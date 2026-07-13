@@ -127,6 +127,10 @@ class App:
         ctk.CTkCheckBox(opts, text="Транскрибировать после стопа",
                         variable=self.autotranscribe_var).grid(
             row=0, column=2, sticky="w", padx=(24, 0))
+        self.delete_wav_var = ctk.BooleanVar(value=self.settings.delete_wav_after)
+        ctk.CTkCheckBox(opts, text="Удалять WAV",
+                        variable=self.delete_wav_var).grid(
+            row=1, column=2, sticky="w", padx=(24, 0), pady=(4, 0))
 
         # --- Timer + status ---
         center = ctk.CTkFrame(root, fg_color="transparent")
@@ -150,6 +154,20 @@ class App:
                                       fg_color="#c0392b", hover_color="#922b21",
                                       height=40, state="disabled")
         self.stop_btn.pack(side="left", expand=True, fill="x", padx=(4, 0))
+
+        # --- Save transcript (enabled after a successful transcription) ---
+        save_row = ctk.CTkFrame(root, fg_color="transparent")
+        save_row.pack(fill="x", padx=24, pady=(0, 4))
+        self.save_btn = ctk.CTkButton(
+            save_row, text="💾 Сохранить транскрипт", command=self._save_outputs,
+            height=36, state="disabled",
+        )
+        self.save_btn.pack(side="left", expand=True, fill="x", padx=(0, 4))
+        self.open_btn = ctk.CTkButton(
+            save_row, text="📂 Открыть папку", command=self._open_output_dir,
+            height=36, state="disabled",
+        )
+        self.open_btn.pack(side="left", expand=True, fill="x", padx=(4, 0))
 
         self.last_label = ctk.CTkLabel(root, text="", text_color="gray")
         self.last_label.pack(pady=(4, 12))
@@ -304,6 +322,62 @@ class App:
                 w.configure(state="normal")
             self._toggle_loopback_picker()
 
+    # ------------------------------------------------------ save outputs
+    def _save_outputs(self) -> None:
+        """Write .txt + .json for the latest transcription (plan items 17, 18)."""
+        from output import write_both
+
+        if not self._last_segments:
+            messagebox.showinfo("Сохранение", "Нет данных для сохранения.")
+            return
+
+        delete_wav = bool(self.delete_wav_var.get())
+        if delete_wav and self._last_wavs:
+            # Confirm before destroying source audio — deletion is permanent.
+            if not messagebox.askyesno(
+                "Удаление WAV",
+                "Удалить исходные WAV-файлы после сохранения?\n"
+                "Это необратимо.",
+            ):
+                delete_wav = False
+
+        try:
+            paths = write_both(
+                self._last_segments,
+                stem=self._last_stem or "meeting",
+                wav_paths=self._last_wavs,
+                delete_wav=delete_wav,
+            )
+        except Exception as exc:
+            log.exception("output write failed")
+            messagebox.showerror("Сохранение", f"Не удалось сохранить: {exc}")
+            return
+        # Disable Save so a second click can't try to unlink already-deleted
+        # WAVs or rewrite stale data. A new transcription re-enables it.
+        self.save_btn.configure(state="disabled")
+        self.status_label.configure(
+            text=f"Статус: сохранено {paths['txt'].name}", text_color="green",
+        )
+        self.last_label.configure(text="Файлы: " + ", ".join(str(p) for p in paths.values()))
+
+    def _open_output_dir(self) -> None:
+        """Open the output folder in the OS file explorer (cross-platform)."""
+        from config import OUTPUT_DIR
+        import subprocess
+        import sys
+        try:
+            if not OUTPUT_DIR.exists():
+                OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+            # Dispatch by platform so this doesn't silently fail off-Windows.
+            if sys.platform.startswith("win"):
+                subprocess.run(["explorer", str(OUTPUT_DIR)], check=False)
+            elif sys.platform == "darwin":
+                subprocess.run(["open", str(OUTPUT_DIR)], check=False)
+            else:
+                subprocess.run(["xdg-open", str(OUTPUT_DIR)], check=False)
+        except Exception as exc:
+            log.warning("open output dir failed: %s", exc)
+
     # ------------------------------------------------------ speaker remap
     def _has_remappable_speakers(self) -> bool:
         """True if raw segments carry >=2 distinct pyannote speakers."""
@@ -391,6 +465,7 @@ class App:
         # Sync GUI state back into settings before persisting.
         self.settings.language = self.lang_var.get()
         self.settings.autotranscribe = bool(self.autotranscribe_var.get())
+        self.settings.delete_wav_after = bool(self.delete_wav_var.get())
         try:
             save(self.settings)
         except Exception:
@@ -548,8 +623,10 @@ class App:
                         text=f"Статус: готово, сегментов: {n}", text_color="green"
                     )
                     self.last_label.configure(
-                        text=f"{stem}: {n} сегментов (вывод в файл — Этап 4)"
+                        text=f"{stem}: {n} сегментов. Нажмите «Сохранить»."
                     )
+                    self.save_btn.configure(state="normal")
+                    self.open_btn.configure(state="normal")
                     # Offer remap for Room mode with ≥2 distinct speakers.
                     if mode == "room" and self._has_remappable_speakers():
                         if messagebox.askyesno(
