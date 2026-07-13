@@ -1,0 +1,35 @@
+# Me/Them Recorder — pinned versions.
+#
+# NOTE on torch / CUDA: pin to a CUDA build explicitly.
+# Install torch FIRST with the index URL for your CUDA toolkit, e.g. CUDA 12.1:
+#   pip install --index-url https://download.pytorch.org/whl/cu121 \
+#       torch==2.4.1 torchaudio==2.4.1
+# Then install the rest with:  pip install -r requirements.txt
+#
+# Pinned set is finalized in Stage 5 after the first known-good install.
+
+# --- Core runtime ---
+customtkinter==5.2.2
+numpy==1.26.4
+soundfile==0.12.1
+
+# --- Audio capture: sounddevice uses portaudio; pyaudiowpatch is the loopback fallback ---
+sounddevice==0.4.7
+PyAudioWPatch==0.2.14.2
+
+# --- Environment / config ---
+python-dotenv==1.0.1
+
+# --- Transcription (local) ---
+# Faster-whisper is pulled in by whisperx. Pin here for clarity.
+faster-whisper==1.0.3
+whisperx==3.3.1
+
+# --- Diarization (only needed for "Room" mode) ---
+pyannote.audio==3.3.2
+
+# --- Cloud transcription ---
+groq==0.11.0
+
+# --- Dev / test ---
+pytest==8.3.3

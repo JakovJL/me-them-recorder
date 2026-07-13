@@ -1,0 +1,44 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- Virtual envs ---
+.venv/
+venv/
+env/
+
+# --- Project artifacts ---
+# Recorded audio (keep test fixtures under tests/data/*.wav explicitly)
+recordings/
+*.wav
+!tests/data/*.wav
+
+# Transcription outputs
+output/
+*.txt
+!README.md
+!requirements.txt
+!tests/**/*.txt
+
+# Models cache
+models/
+~/.cache/
+
+# Secrets
+.env
+*.key
+
+# Logs
+logs/
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
