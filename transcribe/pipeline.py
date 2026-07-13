@@ -82,14 +82,45 @@ def transcribe_room(
     engine_key: str,
     params: TranscribeParams,
     progress: Optional[Callable[[int, int], None]] = None,
+    with_diarization: bool = True,
+    max_speakers: Optional[int] = None,
 ) -> list[Segment]:
-    """Room mode (Stage 2): transcribe one mic stream; speakers stay None.
+    """Room mode: transcribe one mic stream and (optionally) diarize.
 
-    Diarization + me/them assignment happens in Stage 3 (whisperx.align +
-    diarize for local; pyannote + merge for groq). Until then we return
-    segments with speaker=None so the pipeline is end-to-end runnable.
+    Local path uses WhisperX align+diarize (one pipeline, no manual merge).
+    Groq path transcribes then runs pyannote separately and fuses via
+    diarize.merge.
+
+    Set with_diarization=False for a plain transcript (used by tests and by
+    a future "no speaker split" option).
+
+    Segments are returned with RAW pyannote labels ("SPEAKER_00", "unknown"),
+    NOT me/them. The caller applies diarize.assign.assign_me_them when it
+    wants the default mapping — typically after the user has had a chance to
+    override it in the remap dialog. Keeping raw labels here is what makes
+    manual reassignment reversible.
     """
-    return _run_engine(engine_key, mono_wav, params, progress, label_prefix=None)
+    if not with_diarization:
+        return _run_engine(engine_key, mono_wav, params, progress, label_prefix=None)
+
+    if engine_key == "local":
+        # Single pass: align_and_diarize transcribes + aligns + diarizes.
+        # Skipping the separate _run_engine avoids transcribing twice.
+        from transcribe.whisperx_engine import WhisperXEngine
+        engine = WhisperXEngine()
+        return engine.align_and_diarize(
+            mono_wav, params, progress=progress, max_speakers=max_speakers,
+        )
+
+    # Groq: transcribe first, then fuse with a separate pyannote pass.
+    segments = _run_engine(engine_key, mono_wav, params, progress, label_prefix=None)
+    from diarize import pyannote_diar, merge as merge_mod
+    try:
+        turns = pyannote_diar.diarize(mono_wav, max_speakers=max_speakers)
+        merge_mod.merge(segments, turns)
+    except pyannote_diar.DiarizationError as exc:
+        log.warning("room: diarization skipped (%s)", exc)
+    return segments
 
 
 def _run_engine(

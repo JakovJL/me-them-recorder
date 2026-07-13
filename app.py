@@ -6,6 +6,7 @@ live timer, and autosave of WAV files on close-during-record (plan items
 """
 from __future__ import annotations
 
+import copy
 import logging
 import queue
 import threading
@@ -43,7 +44,10 @@ class App:
         self._events: queue.Queue = queue.Queue()
         self._transcribe_thread: Optional[threading.Thread] = None
         self._last_wavs: dict[str, Path] = {}  # label -> path from last stop
-        self._last_segments: list = []          # last transcription result
+        self._last_segments: list = []          # last transcription result (me/them)
+        self._last_segments_raw: list = []      # raw pyannote labels, for remap
+        self._last_stem: str = ""               # last recording stem (for output)
+        self._last_mode: str = "call"           # "call" | "room"
         # Monotonic generation token. The worker captures the value at start
         # and checks it before posting events, so a superseded run (user
         # started a new transcription) can't leak stale progress/results.
@@ -300,6 +304,71 @@ class App:
                 w.configure(state="normal")
             self._toggle_loopback_picker()
 
+    # ------------------------------------------------------ speaker remap
+    def _has_remappable_speakers(self) -> bool:
+        """True if raw segments carry >=2 distinct pyannote speakers."""
+        labels = {
+            s.speaker for s in self._last_segments_raw
+            if s.speaker and s.speaker != "unknown"
+        }
+        return len(labels) >= 2
+
+    def _show_remap_dialog(self) -> None:
+        """Let the user reassign each pyannote speaker to me/them (item 10).
+
+        Operates on the RAW copy so re-running is idempotent: we always
+        re-apply the chosen mapping from the original labels, never from the
+        already-assigned me/them values.
+        """
+        if not self._last_segments_raw:
+            return
+        ctk = self.ctk
+        raw = self._last_segments_raw
+        speakers = sorted({
+            s.speaker for s in raw if s.speaker and s.speaker != "unknown"
+        })
+        if not speakers:
+            messagebox.showinfo("Спикеры", "Нет размеченных спикеров для переназначения.")
+            return
+
+        # Default mapping: first speaker -> me (matches assign_me_them).
+        from diarize.assign import first_speaker
+        default_me = first_speaker(raw)
+        mapping: dict[str, str] = {sp: ("me" if sp == default_me else "them") for sp in speakers}
+
+        win = ctk.CTkToplevel(self.root)
+        win.title("Кто есть кто")
+        win.geometry("360x320")
+        win.transient(self.root)
+        win.grab_set()
+
+        ctk.CTkLabel(win, text="Сопоставьте спикеров:",
+                     font=ctk.CTkFont(size=15, weight="bold")).pack(pady=(16, 8))
+
+        vars_: dict[str, ctk.StringVar] = {}
+        for sp in speakers:
+            row = ctk.CTkFrame(win, fg_color="transparent")
+            row.pack(fill="x", padx=24, pady=4)
+            ctk.CTkLabel(row, text=sp, width=120).pack(side="left")
+            v = ctk.StringVar(value=mapping[sp])
+            vars_[sp] = v
+            ctk.CTkOptionMenu(row, values=["me", "them"], variable=v, width=100).pack(side="right")
+
+        def apply_and_close() -> None:
+            for sp, v in vars_.items():
+                mapping[sp] = v.get()
+            # Rebuild from the raw copy so repeated edits stay consistent.
+            from diarize.assign import apply_mapping
+            fresh = copy.deepcopy(raw)
+            apply_mapping(fresh, mapping)
+            self._last_segments = fresh
+            win.destroy()
+            self.status_label.configure(
+                text="Статус: спикеры переназначены", text_color="green",
+            )
+
+        ctk.CTkButton(win, text="Применить", command=apply_and_close).pack(pady=16)
+
     # ----------------------------------------------------------- close
     def _on_close(self) -> None:
         # Re-entrancy guard: a nested event loop (e.g. the "save?" dialog
@@ -411,11 +480,17 @@ class App:
                     segments = pipeline.transcribe_call(
                         *args, params=params, progress=progress
                     )
+                    # Call mode: speakers are already me/them by channel.
+                    put("done", (stem, segments, "call"))
                 else:
                     segments = pipeline.transcribe_room(
                         *args, params=params, progress=progress
                     )
-                put("done", (stem, segments))
+                    # Room mode: pipeline returns RAW pyannote labels. We pass
+                    # them up untouched; the UI stores a copy and applies the
+                    # default me/them heuristic for display, keeping the raw
+                    # copy so the remap dialog can re-map from scratch.
+                    put("done", (stem, segments, "room"))
             except Exception as exc:  # surface any failure to the UI
                 log.exception("transcription failed")
                 put("error", f"{type(exc).__name__}: {exc}")
@@ -455,15 +530,34 @@ class App:
                         return
                     self.start_btn.configure(state="normal")
                 elif kind == "done":
-                    stem, segments = payload
+                    stem, segments, mode = payload
                     n = len(segments)
+                    # Keep a RAW copy (pre me/them) so the remap dialog can
+                    # re-assign from original pyannote labels. For call mode
+                    # there are no raw labels, so the copy is unused.
+                    self._last_segments_raw = copy.deepcopy(segments)
+                    if mode == "room":
+                        from diarize.assign import assign_me_them
+                        assign_me_them(segments)
+                        self._last_mode = "room"
+                    else:
+                        self._last_mode = "call"
+                    self._last_segments = segments
+                    self._last_stem = stem
                     self.status_label.configure(
                         text=f"Статус: готово, сегментов: {n}", text_color="green"
                     )
-                    self._last_segments = segments
                     self.last_label.configure(
                         text=f"{stem}: {n} сегментов (вывод в файл — Этап 4)"
                     )
+                    # Offer remap for Room mode with ≥2 distinct speakers.
+                    if mode == "room" and self._has_remappable_speakers():
+                        if messagebox.askyesno(
+                            "Спикеры",
+                            "Применить автоматическое разделение me/them?\n"
+                            "Можно изменить вручную сейчас.",
+                        ):
+                            self._show_remap_dialog()
                     self.start_btn.configure(state="normal")
         except queue.Empty:
             pass

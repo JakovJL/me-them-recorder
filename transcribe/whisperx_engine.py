@@ -167,6 +167,118 @@ class WhisperXEngine:
             progress(len(segments), 0)
         return segments
 
+    # -- alignment + diarization (Room mode, local path) ------------------
+    def align_and_diarize(
+        self,
+        audio_path: Path,
+        params: TranscribeParams,
+        progress: Optional[Callable[[int, int], None]] = None,
+        max_speakers: Optional[int] = None,
+    ) -> list[Segment]:
+        """Transcribe + forced-align + diarize in one pass (Room mode, local).
+
+        Returns Segments with word-level-tight timestamps and a pyannote
+        speaker label on each. The me/them mapping itself is applied later
+        by diarize.assign.assign_me_them — this method only attaches the
+        raw pyannote label (e.g. "SPEAKER_00").
+        """
+        self._ensure_model()
+        import whisperx  # type: ignore
+
+        audio = whisperx.load_audio(str(audio_path))
+        result = self._model.transcribe(
+            audio,
+            language=params.language_for("local"),
+            beam_size=params.beam_size,
+            vad_filter=params.vad_filter,
+            condition_on_previous_text=params.condition_on_previous_text,
+            no_speech_threshold=params.no_speech_threshold,
+            compression_ratio_threshold=params.compression_ratio_threshold,
+            log_prob_threshold=params.log_prob_threshold,
+            temperature=params.temperatures,
+        )
+
+        # Forced alignment tightens segment boundaries to word level and is
+        # what makes diarization fusion accurate. Model language is the
+        # detected/forced language of the transcript.
+        lang = result.get("language") or params.language_for("local") or "en"
+        align_model, meta = self._get_align_model(lang)
+        try:
+            aligned = whisperx.align(
+                result["segments"], align_model, meta, audio,
+                device=self.device_choice.device,
+                return_char_alignments=False,
+            )
+        except Exception as exc:
+            log.warning("whisperx: align failed (%s), using unaligned segments", exc)
+            aligned = result
+
+        # Diarization. HF token is required; load_diarizer raises a clear
+        # error if it's missing so the GUI can tell the user.
+        diarize_pipeline = self._get_diarizer()
+        if diarize_pipeline is not None:
+            try:
+                diar_kwargs = {}
+                if max_speakers is not None:
+                    diar_kwargs["max_speakers"] = max_speakers
+                diar_segments = diarize_pipeline(audio, **diar_kwargs)
+                merged = whisperx.assign_word_speakers(diar_segments, aligned["segments"])
+            except Exception as exc:
+                log.warning("whisperx: diarize failed (%s), leaving speakers unlabeled", exc)
+                merged = aligned["segments"]
+        else:
+            merged = aligned["segments"]
+
+        segments: list[Segment] = []
+        for seg in merged:
+            text = (seg.get("text") or "").strip()
+            if not text:
+                continue
+            speaker = seg.get("speaker")  # pyannote label, e.g. "SPEAKER_00"
+            segments.append(Segment(
+                start=float(seg.get("start", 0.0)),
+                end=float(seg.get("end", 0.0)),
+                text=text,
+                speaker=speaker,
+                confidence=_avg_logprob_as_conf(seg.get("avg_logprob")),
+            ))
+        if progress is not None:
+            progress(len(segments), 0)
+        return segments
+
+    def _get_align_model(self, lang: str):
+        """Load (and cache) the wav2vec2 alignment model for a language."""
+        import whisperx  # type: ignore
+        if lang in self._align_model_cache:
+            return self._align_model_cache[lang]
+        log.info("whisperx: loading align model for lang=%s", lang)
+        model, meta = whisperx.load_align_model(
+            language_code=lang, device=self.device_choice.device,
+            model_dir=str(MODELS_CACHE),
+        )
+        self._align_model_cache[lang] = (model, meta)
+        return model, meta
+
+    def _get_diarizer(self):
+        """Load the WhisperX-bundled pyannote diarization pipeline.
+
+        Returns None if HF_TOKEN isn't available; callers handle the missing
+        case gracefully (Room mode then yields unlabeled segments).
+        """
+        import whisperx  # type: ignore
+        import os
+        token = os.environ.get("HF_TOKEN")
+        if not token:
+            log.warning("whisperx: HF_TOKEN missing — diarization skipped")
+            return None
+        try:
+            return whisperx.DiarizationPipeline(
+                use_auth_token=token, device=self.device_choice.device,
+            )
+        except Exception as exc:
+            log.warning("whisperx: diarizer load failed (%s)", exc)
+            return None
+
 
 def _avg_logprob_as_conf(avg_logprob: Optional[float]) -> Optional[float]:
     """Map avg_logprob (negative, ~ -1..0) to a rough [0,1] confidence.
