@@ -1,18 +1,311 @@
-"""Me/Them Recorder — application entry point.
+"""Me/Them Recorder — application entry point and GUI (Stage 1).
 
-Stage 0 ships only a placeholder window so the package is importable and
-runnable end-to-end. Real controls (Start/Stop/Pause, device pickers, mode
-and engine selectors) are added in Stage 1 onward.
+Stage 1 scope: device selection, mode (Call / Room), Start / Stop / Pause,
+live timer, and autosave of WAV files on close-during-record (plan items
+1, 2, 12, 15). Transcription wiring comes in Stage 2.
 """
 from __future__ import annotations
 
 import logging
+import time
+import tkinter.messagebox as messagebox
+from dataclasses import dataclass
+from typing import Optional
 
-from config import APP_DIR, ENGINES, MODES
+from config import APP_DIR, ENGINES, MODES, RECORDINGS_DIR
 from logger import setup
-from settings import load
+from settings import Settings, load, save
 
 log = logging.getLogger(__name__)
+
+
+@dataclass
+class DeviceChoice:
+    """A GUI-side pairing of a label string to a backing DeviceInfo."""
+
+    label: str
+    info: Optional[object]  # audio.devices.DeviceInfo, loosely typed to avoid import cycle
+
+
+class App:
+    POLL_MS = 200  # how often the main thread drains state for the UI
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.session = None           # audio.capture.RecordingSession once recording
+        self._timer_id = None
+        self._closing = False
+
+        import customtkinter as ctk
+        self.ctk = ctk
+
+        ctk.set_appearance_mode("System")
+        ctk.set_default_color_theme("blue")
+
+        self.root = ctk.CTk()
+        self.root.title("Me/Them Recorder")
+        self.root.geometry("640x560")
+        self.root.minsize(520, 480)
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        self._build_ui()
+        self._populate_devices()
+
+    # ------------------------------------------------------------------ UI
+    def _build_ui(self) -> None:
+        ctk = self.ctk
+        root = self.root
+
+        title = ctk.CTkLabel(root, text="🎙️  Me/Them Recorder",
+                             font=ctk.CTkFont(size=24, weight="bold"))
+        title.pack(pady=(18, 4))
+
+        # --- Mode + engine frame ---
+        cfg = ctk.CTkFrame(root, fg_color="transparent")
+        cfg.pack(fill="x", padx=24, pady=(8, 4))
+
+        ctk.CTkLabel(cfg, text="Режим:").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.mode_var = ctk.StringVar(value=self.settings.mode)
+        self.mode_menu = ctk.CTkOptionMenu(
+            cfg, values=[m.label for m in MODES], variable=self.mode_var,
+            command=self._on_mode_change, width=260,
+        )
+        self.mode_menu.grid(row=0, column=1, sticky="w")
+
+        ctk.CTkLabel(cfg, text="Движок:").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=(8, 0))
+        self.engine_var = ctk.StringVar(value=_engine_label(self.settings.engine))
+        self.engine_menu = ctk.CTkOptionMenu(
+            cfg, values=[e.label for e in ENGINES], variable=self.engine_var,
+            command=self._on_engine_change, width=260,
+        )
+        self.engine_menu.grid(row=1, column=1, sticky="w", pady=(8, 0))
+
+        # --- Device pickers ---
+        dev = ctk.CTkFrame(root, fg_color="transparent")
+        dev.pack(fill="x", padx=24, pady=(12, 4))
+
+        ctk.CTkLabel(dev, text="Микрофон:").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.mic_var = ctk.StringVar(value="—")
+        self.mic_menu = ctk.CTkOptionMenu(dev, values=["—"], variable=self.mic_var, width=320)
+        self.mic_menu.grid(row=0, column=1, sticky="w")
+
+        ctk.CTkLabel(dev, text="Системный звук:").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=(8, 0))
+        self.lb_var = ctk.StringVar(value="—")
+        self.lb_menu = ctk.CTkOptionMenu(dev, values=["—"], variable=self.lb_var, width=320)
+        self.lb_menu.grid(row=1, column=1, sticky="w", pady=(8, 0))
+        self._toggle_loopback_picker()
+
+        # --- Timer + status ---
+        center = ctk.CTkFrame(root, fg_color="transparent")
+        center.pack(fill="x", padx=24, pady=(16, 4))
+        self.time_label = ctk.CTkLabel(center, text="00:00:00",
+                                       font=ctk.CTkFont(size=34, weight="bold"))
+        self.time_label.pack()
+        self.status_label = ctk.CTkLabel(center, text="Статус: готов", text_color="gray")
+        self.status_label.pack(pady=(2, 8))
+
+        # --- Buttons ---
+        btns = ctk.CTkFrame(root, fg_color="transparent")
+        btns.pack(fill="x", padx=24, pady=(4, 8))
+        self.start_btn = ctk.CTkButton(btns, text="● Запуск", command=self._on_start,
+                                       fg_color="green", hover_color="#2e8b57", height=40)
+        self.start_btn.pack(side="left", expand=True, fill="x", padx=(0, 4))
+        self.pause_btn = ctk.CTkButton(btns, text="⏸ Пауза", command=self._on_pause,
+                                       height=40, state="disabled")
+        self.pause_btn.pack(side="left", expand=True, fill="x", padx=4)
+        self.stop_btn = ctk.CTkButton(btns, text="■ Стоп", command=self._on_stop,
+                                      fg_color="#c0392b", hover_color="#922b21",
+                                      height=40, state="disabled")
+        self.stop_btn.pack(side="left", expand=True, fill="x", padx=(4, 0))
+
+        self.last_label = ctk.CTkLabel(root, text="", text_color="gray")
+        self.last_label.pack(pady=(4, 12))
+
+    def _toggle_loopback_picker(self) -> None:
+        """Hide the loopback picker in Room mode (single mic)."""
+        from config import MODES
+        is_call = _key_for_label(MODES, self.mode_var.get()) == "call"
+        state = "normal" if is_call else "disabled"
+        self.lb_menu.configure(state=state)
+
+    # ----------------------------------------------------------- devices
+    def _populate_devices(self) -> None:
+        from audio import devices as devmod
+        try:
+            inputs = devmod.list_input_devices()
+            loopbacks = devmod.list_loopback_devices()
+        except devmod.DeviceError as exc:
+            messagebox.showerror("Устройства", str(exc))
+            return
+
+        self._input_choices = [DeviceChoice(label=d.label, info=d) for d in inputs] or [
+            DeviceChoice("— (нет устройств)", None)
+        ]
+        self._loopback_choices = [DeviceChoice(label=d.label, info=d) for d in loopbacks] or [
+            DeviceChoice("— (нет loopback)", None)
+        ]
+
+        self.mic_menu.configure(values=[c.label for c in self._input_choices])
+        self.lb_menu.configure(values=[c.label for c in self._loopback_choices])
+        self.mic_var.set(self._input_choices[0].label)
+        self.lb_var.set(self._loopback_choices[0].label)
+
+    # ----------------------------------------------------------- handlers
+    def _on_mode_change(self, _value: str) -> None:
+        from config import MODES
+        self.settings.mode = _key_for_label(MODES, self.mode_var.get())
+        self._toggle_loopback_picker()
+
+    def _on_engine_change(self, _value: str) -> None:
+        from config import ENGINES
+        key = _key_for_label(ENGINES, self.engine_var.get())
+        self.settings.engine = key
+        if key == "groq":
+            self.status_label.configure(
+                text="⚠️ Облачный движок: аудио отправляется на сервер Groq.",
+                text_color="#b8860b",
+            )
+
+    def _selected_device(self, which: str) -> Optional[object]:
+        from config import MODES
+        choices = self._input_choices if which == "mic" else self._loopback_choices
+        var = self.mic_var if which == "mic" else self.lb_var
+        for c in choices:
+            if c.label == var.get():
+                return c.info
+        return None
+
+    def _on_start(self) -> None:
+        from audio import devices as devmod
+        from audio.capture import CaptureError, RecordingSession
+
+        mic = self._selected_device("mic")
+        if mic is None:
+            messagebox.showerror("Запись", "Выберите микрофон.")
+            return
+        loopback = None
+        if _key_for_label(MODES, self.mode_var.get()) == "call":
+            loopback = self._selected_device("loopback")
+            if loopback is None:
+                messagebox.showerror(
+                    "Запись",
+                    "В режиме «Звонок» нужен источник системного звука, "
+                    "но loopback-устройств не найдено.",
+                )
+                return
+            warn = devmod.check_loopback_compatible(loopback)
+            if warn:
+                if not messagebox.askyesno("Loopback", warn + "\n\nПродолжить?"):
+                    return
+
+        try:
+            self.session = RecordingSession(mic_device=mic, loopback_device=loopback)
+            self.session.start()
+        except CaptureError as exc:
+            messagebox.showerror("Запись", str(exc))
+            self.session = None
+            return
+
+        self._set_controls(recording=True)
+        self.status_label.configure(text="Статус: запись…", text_color="red")
+        self._tick_timer()
+
+    def _on_pause(self) -> None:
+        if self.session is None:
+            return
+        from audio.capture import SessionState
+        if self.session.state == SessionState.RECORDING:
+            self.session.pause()
+            self.pause_btn.configure(text="▶ Продолжить")
+            self.status_label.configure(text="Статус: пауза", text_color="#b8860b")
+        elif self.session.state == SessionState.PAUSED:
+            self.session.resume()
+            self.pause_btn.configure(text="⏸ Пауза")
+            self.status_label.configure(text="Статус: запись…", text_color="red")
+
+    def _on_stop(self) -> None:
+        if self.session is None:
+            return
+        stem = time.strftime("meeting_%Y-%m-%d_%H-%M", time.localtime())
+        try:
+            self.session.stop()
+            from audio.io import save_session
+            paths = save_session(self.session.streams(), stem=stem)
+        except Exception as exc:
+            log.exception("save failed")
+            messagebox.showerror("Сохранение", f"Не удалось сохранить WAV: {exc}")
+            paths = {}
+        finally:
+            self.last_label.configure(text="Сохранено: " + ", ".join(str(p) for p in paths.values()))
+            self.status_label.configure(text="Статус: запись сохранена", text_color="gray")
+            self._set_controls(recording=False)
+            self.session = None
+
+    # ----------------------------------------------------------- timer
+    def _tick_timer(self) -> None:
+        if self.session is None or self.session.state.name == "STOPPED":
+            return
+        elapsed = self.session.elapsed()
+        self.time_label.configure(text=_hhmmss(elapsed))
+        self._timer_id = self.root.after(self.POLL_MS, self._tick_timer)
+
+    def _set_controls(self, recording: bool) -> None:
+        if recording:
+            self.start_btn.configure(state="disabled")
+            self.pause_btn.configure(state="normal")
+            self.stop_btn.configure(state="normal")
+            for w in (self.mode_menu, self.engine_menu, self.mic_menu, self.lb_menu):
+                w.configure(state="disabled")
+        else:
+            self.start_btn.configure(state="normal")
+            self.pause_btn.configure(state="disabled", text="⏸ Пауза")
+            self.stop_btn.configure(state="disabled")
+            for w in (self.mode_menu, self.engine_menu, self.mic_menu):
+                w.configure(state="normal")
+            self._toggle_loopback_picker()
+
+    # ----------------------------------------------------------- close
+    def _on_close(self) -> None:
+        if self._closing:
+            return
+        self._closing = True
+        if self.session is not None and self.session.state.name in ("RECORDING", "PAUSED"):
+            if not messagebox.askyesno(
+                "Выход",
+                "Идёт запись. Остановить и сохранить перед закрытием?",
+            ):
+                self._closing = False
+                return
+            self._on_stop()  # autosave (plan item 15)
+        try:
+            save(self.settings)
+        except Exception:
+            log.exception("settings save failed on close")
+        finally:
+            self.root.destroy()
+
+    # ----------------------------------------------------------- run
+    def run(self) -> None:
+        self.root.mainloop()
+
+
+def _hhmmss(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 3600:02d}:{(s % 3600) // 60:02d}:{s % 60:02d}"
+
+
+def _key_for_label(metas, label: str) -> str:
+    for m in metas:
+        if m.label == label:
+            return m.key
+    return metas[0].key
+
+
+def _engine_label(key: str) -> str:
+    for e in ENGINES:
+        if e.key == key:
+            return e.label
+    return ENGINES[0].label
 
 
 def main() -> None:
@@ -21,38 +314,7 @@ def main() -> None:
     log.info("app starting; dir=%s", APP_DIR)
     log.info("settings: mode=%s engine=%s language=%s",
              settings.mode, settings.engine, settings.language)
-
-    # Lazy import: customtkinter is a heavy dependency and the import can
-    # fail in headless environments (e.g. CI). Importing here keeps the
-    # module importable for tests even if ctk isn't installed yet.
-    try:
-        import customtkinter as ctk
-    except ImportError as exc:  # pragma: no cover - environment guard
-        raise SystemExit(
-            "customtkinter не установлен. Установите зависимости: "
-            "pip install -r requirements.txt"
-        ) from exc
-
-    ctk.set_appearance_mode("System")
-    ctk.set_default_color_theme("blue")
-
-    root = ctk.CTk()
-    root.title("Me/Them Recorder")
-    root.geometry("520x320")
-    root.minsize(420, 280)
-
-    title = ctk.CTkLabel(root, text="🎙️  Me/Them Recorder", font=ctk.CTkFont(size=22, weight="bold"))
-    title.pack(pady=(40, 8))
-
-    subtitle = ctk.CTkLabel(root, text="Этап 0: скаффолд. GUI появится в Этапе 1.")
-    subtitle.pack(pady=4)
-
-    modes_txt = "  •  ".join(m.label for m in MODES)
-    engines_txt = "  •  ".join(e.label for e in ENGINES)
-    ctk.CTkLabel(root, text=modes_txt, wraplength=480).pack(pady=(16, 2))
-    ctk.CTkLabel(root, text=engines_txt, wraplength=480).pack(pady=2)
-
-    root.mainloop()
+    App(settings).run()
 
 
 if __name__ == "__main__":
