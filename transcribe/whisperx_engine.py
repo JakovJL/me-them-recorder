@@ -1,0 +1,180 @@
+"""Local transcription via WhisperX (plan item 7).
+
+WhisperX = faster-whisper (CTranslate2) + wav2vec2 forced alignment +
+optional pyannote diarization, all in one pipeline. We use it for the local
+engine because alignment gives word-level timestamps that make the later
+me/them assignment far more precise.
+
+VRAM strategy (item 7):
+- Default compute_type = int8_float16 (fits 4 GB GPUs comfortably).
+- Before loading we probe free VRAM via torch.cuda.mem_get_info when CUDA is
+  available; if free VRAM is too low (< ~2.5 GB) we fall back to int8 on CPU
+  so the app degrades gracefully instead of OOM-ing.
+- Device/compute decisions are logged so the user can see what was chosen.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Optional
+
+from config import DEFAULT_COMPUTE_TYPE, DEFAULT_WHISPER_MODEL, MODELS_CACHE
+from transcribe.params import TranscribeParams
+from transcribe.types import Segment
+
+log = logging.getLogger(__name__)
+
+# Conservative floor: medium at int8_float16 needs ~2 GB; leave headroom.
+MIN_VRAM_BYTES = 2 * 1024 ** 3
+
+
+@dataclass
+class DeviceChoice:
+    """Where the model will run, decided at load time."""
+
+    device: str          # "cuda" | "cpu"
+    compute_type: str    # e.g. "int8_float16", "int8"
+    reason: str          # human-friendly explanation for the log
+
+
+def pick_device(prefer_compute: str = DEFAULT_COMPUTE_TYPE) -> DeviceChoice:
+    """Decide device + compute type from available hardware.
+
+    Tries CUDA first; if CUDA is missing or VRAM is below MIN_VRAM_BYTES,
+    falls back to CPU with int8. The decision is logged and returned so the
+    GUI can surface it.
+    """
+    try:
+        import torch  # type: ignore
+    except ImportError:  # pragma: no cover - torch missing in test env
+        return DeviceChoice("cpu", "int8", "torch не установлен — CPU/int8")
+
+    if not torch.cuda.is_available():
+        return DeviceChoice("cpu", "int8", "CUDA недоступен — CPU/int8")
+
+    try:
+        free, _total = torch.cuda.mem_get_info()
+    except Exception:  # mem_get_info unsupported on some drivers
+        free = MIN_VRAM_BYTES  # assume OK and let CUDA raise if not
+
+    if free < MIN_VRAM_BYTES:
+        log.warning(
+            "whisperx: мало VRAM (%.1f GB free < %.1f GB), fallback на CPU/int8",
+            free / 1024 ** 3, MIN_VRAM_BYTES / 1024 ** 3,
+        )
+        return DeviceChoice(
+            "cpu", "int8",
+            f"мало VRAM ({free / 1024 ** 3:.1f} GB) — CPU/int8",
+        )
+    return DeviceChoice("cuda", prefer_compute, f"CUDA OK — {prefer_compute}")
+
+
+class WhisperXEngine:
+    """Lazy WhisperX wrapper.
+
+    Models are heavy; we defer loading until the first transcribe() call so
+    importing this module (e.g. for tests) doesn't pull torch + CUDA.
+    """
+
+    def __init__(
+        self,
+        model_size: str = DEFAULT_WHISPER_MODEL,
+        compute_type: str = DEFAULT_COMPUTE_TYPE,
+        models_cache: Path = MODELS_CACHE,
+    ) -> None:
+        self.model_size = model_size
+        self.compute_type = compute_type
+        self.models_cache = models_cache
+        self._device_choice: Optional[DeviceChoice] = None
+        self._model = None
+        self._align_model_cache: dict[str, object] = {}
+
+    @property
+    def device_choice(self) -> DeviceChoice:
+        if self._device_choice is None:
+            # Set HF_HOME / cache so models land in our folder, not ~.
+            os.environ.setdefault("HF_HOME", str(self.models_cache))
+            self._device_choice = pick_device(self.compute_type)
+            log.info("whisperx: %s", self._device_choice.reason)
+        return self._device_choice
+
+    def _ensure_model(self) -> None:
+        if self._model is not None:
+            return
+        import whisperx  # type: ignore
+        dc = self.device_choice
+        self._model = whisperx.load_model(
+            self.model_size,
+            device=dc.device,
+            compute_type=dc.compute_type,
+            download_root=str(self.models_cache),
+        )
+
+    def transcribe(
+        self,
+        audio_path: Path,
+        params: TranscribeParams,
+        progress: Optional[Callable[[int, int], None]] = None,
+    ) -> list[Segment]:
+        """Transcribe a 16 kHz mono WAV into Segments.
+
+        `progress(done_segments, total_segments_or_unknown)` is called as
+        segments are produced; total may be 0 if unknown.
+        """
+        self._ensure_model()
+        import whisperx  # type: ignore
+        import numpy as np
+
+        audio = whisperx.load_audio(str(audio_path))
+        # faster-whisper options live in WhisperX's transcribe() kwargs.
+        result = self._model.transcribe(
+            audio,
+            language=params.language_for("local"),
+            beam_size=params.beam_size,
+            vad_filter=params.vad_filter,
+            vad_parameters={
+                "threshold": 0.5,
+                "min_speech_duration_ms": 250,
+                "max_speech_duration_s": float("inf"),
+                "min_silence_duration_ms": 2000,
+                "speech_pad_ms": 400,
+            },
+            condition_on_previous_text=params.condition_on_previous_text,
+            # Anti-hallucination thresholds (CTranslate2 maps these through).
+            # WhisperX passes unknown kwargs via **kwargs to faster-whisper.
+            no_speech_threshold=params.no_speech_threshold,
+            compression_ratio_threshold=params.compression_ratio_threshold,
+            log_prob_threshold=params.log_prob_threshold,
+            temperature=params.temperatures,
+        )
+
+        segments: list[Segment] = []
+        for seg in result.get("segments", []):
+            text = (seg.get("text") or "").strip()
+            if not text:
+                continue
+            segments.append(
+                Segment(
+                    start=float(seg["start"]),
+                    end=float(seg["end"]),
+                    text=text,
+                    confidence=_avg_logprob_as_conf(seg.get("avg_logprob")),
+                )
+            )
+        if progress is not None:
+            progress(len(segments), 0)
+        return segments
+
+
+def _avg_logprob_as_conf(avg_logprob: Optional[float]) -> Optional[float]:
+    """Map avg_logprob (negative, ~ -1..0) to a rough [0,1] confidence.
+
+    Linear mapping with a floor: logprob 0 → 1.0, logprob -1 → ~0.37, very
+    negative → ~0. Good enough for a UI hint, not a calibration.
+    """
+    if avg_logprob is None:
+        return None
+    import math
+    return max(0.0, min(1.0, math.exp(avg_logprob)))

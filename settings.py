@@ -36,6 +36,10 @@ class Settings:
     groq_model: str = "groq/whisper-large-v3-turbo"
     # Language: one of config.SUPPORTED_LANGUAGES.
     language: str = "auto"
+    # Whether to run transcription automatically after stopping a recording.
+    # Defaults to False so existing users don't suddenly consume cloud quota
+    # (Groq) or pay compute cost without explicitly opting in.
+    autotranscribe: bool = False
     # sounddevice/pyaudio device indices/keys selected by the user. None
     # means "use the OS default" / "auto-pick".
     input_device: Any = None       # mic input (int index or name)

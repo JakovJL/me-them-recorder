@@ -7,9 +7,12 @@ live timer, and autosave of WAV files on close-during-record (plan items
 from __future__ import annotations
 
 import logging
+import queue
+import threading
 import time
 import tkinter.messagebox as messagebox
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 from config import APP_DIR, ENGINES, MODES, RECORDINGS_DIR
@@ -35,6 +38,18 @@ class App:
         self.session = None           # audio.capture.RecordingSession once recording
         self._timer_id = None
         self._closing = False
+        # Background transcription plumbing. The worker posts events here;
+        # the UI drains them on the main thread via root.after (plan p.11).
+        self._events: queue.Queue = queue.Queue()
+        self._transcribe_thread: Optional[threading.Thread] = None
+        self._last_wavs: dict[str, Path] = {}  # label -> path from last stop
+        self._last_segments: list = []          # last transcription result
+        # Monotonic generation token. The worker captures the value at start
+        # and checks it before posting events, so a superseded run (user
+        # started a new transcription) can't leak stale progress/results.
+        # Guarded by _gen_lock so the check-then-put is atomic across threads.
+        self._gen = 0
+        self._gen_lock = threading.Lock()
 
         import customtkinter as ctk
         self.ctk = ctk
@@ -94,6 +109,20 @@ class App:
         self.lb_menu = ctk.CTkOptionMenu(dev, values=["—"], variable=self.lb_var, width=320)
         self.lb_menu.grid(row=1, column=1, sticky="w", pady=(8, 0))
         self._toggle_loopback_picker()
+
+        # --- Language + autotranscribe ---
+        opts = ctk.CTkFrame(root, fg_color="transparent")
+        opts.pack(fill="x", padx=24, pady=(8, 4))
+        from config import SUPPORTED_LANGUAGES
+        ctk.CTkLabel(opts, text="Язык:").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.lang_var = ctk.StringVar(value=self.settings.language)
+        ctk.CTkOptionMenu(
+            opts, values=list(SUPPORTED_LANGUAGES), variable=self.lang_var, width=120,
+        ).grid(row=0, column=1, sticky="w")
+        self.autotranscribe_var = ctk.BooleanVar(value=self.settings.autotranscribe)
+        ctk.CTkCheckBox(opts, text="Транскрибировать после стопа",
+                        variable=self.autotranscribe_var).grid(
+            row=0, column=2, sticky="w", padx=(24, 0))
 
         # --- Timer + status ---
         center = ctk.CTkFrame(root, fg_color="transparent")
@@ -223,7 +252,7 @@ class App:
             self.pause_btn.configure(text="⏸ Пауза")
             self.status_label.configure(text="Статус: запись…", text_color="red")
 
-    def _on_stop(self) -> None:
+    def _on_stop(self, suppress_transcription: bool = False) -> None:
         if self.session is None:
             return
         stem = time.strftime("meeting_%Y-%m-%d_%H-%M", time.localtime())
@@ -236,10 +265,17 @@ class App:
             messagebox.showerror("Сохранение", f"Не удалось сохранить WAV: {exc}")
             paths = {}
         finally:
+            self._last_wavs = {k: v for k, v in paths.items()}
             self.last_label.configure(text="Сохранено: " + ", ".join(str(p) for p in paths.values()))
             self.status_label.configure(text="Статус: запись сохранена", text_color="gray")
             self._set_controls(recording=False)
             self.session = None
+
+        # Only auto-transcribe when the user explicitly stopped (not when
+        # we're tearing down the window — that would spend Groq quota on
+        # results the UI is about to discard).
+        if not suppress_transcription and self.autotranscribe_var.get() and paths:
+            self._start_transcription(paths, stem)
 
     # ----------------------------------------------------------- timer
     def _tick_timer(self) -> None:
@@ -266,17 +302,26 @@ class App:
 
     # ----------------------------------------------------------- close
     def _on_close(self) -> None:
+        # Re-entrancy guard: a nested event loop (e.g. the "save?" dialog
+        # below) can re-enter WM_DELETE_WINDOW. Bail out of the second call.
         if self._closing:
             return
-        self._closing = True
+        # Ask before setting _closing=True: if the user cancels the close,
+        # _drain_events must keep running. Setting _closing=True here would
+        # stop its reschedule loop and freeze the transcription UI.
         if self.session is not None and self.session.state.name in ("RECORDING", "PAUSED"):
             if not messagebox.askyesno(
                 "Выход",
                 "Идёт запись. Остановить и сохранить перед закрытием?",
             ):
-                self._closing = False
                 return
-            self._on_stop()  # autosave (plan item 15)
+        # User confirmed (or nothing was recording) — commit to closing.
+        self._closing = True
+        if self.session is not None and self.session.state.name in ("RECORDING", "PAUSED"):
+            self._on_stop(suppress_transcription=True)  # autosave WAV only (item 15)
+        # Sync GUI state back into settings before persisting.
+        self.settings.language = self.lang_var.get()
+        self.settings.autotranscribe = bool(self.autotranscribe_var.get())
         try:
             save(self.settings)
         except Exception:
@@ -286,7 +331,145 @@ class App:
 
     # ----------------------------------------------------------- run
     def run(self) -> None:
+        self.root.after(self.POLL_MS, self._drain_events)
         self.root.mainloop()
+
+    # ------------------------------------------------------ transcription
+    def _start_transcription(self, wavs: dict[str, Path], stem: str) -> None:
+        """Kick off transcription in a background thread (plan p.11, p.14).
+
+        The worker posts events onto self._events; _drain_events runs on the
+        main thread and updates widgets. The engine is chosen from the GUI's
+        current selection; we probe cloud readiness first and fall back /
+        surface an error per plan item 19.
+        """
+        from config import ENGINES
+
+        engine_key = _key_for_label(ENGINES, self.engine_var.get())
+        # Snapshot tk variables on the main thread BEFORE anything else:
+        # tkinter variables are not thread-safe.
+        language = self.lang_var.get()
+        mode_key = _key_for_label(MODES, self.mode_var.get())
+
+        # Bump the generation token and build the `put` helper FIRST, so that
+        # every event we post on this run — including error paths below — is
+        # filtered by the generation check. A previous worker (if any) is NOT
+        # joined; it becomes a zombie whose later posts are dropped because
+        # its captured gen != self._gen.
+        with self._gen_lock:
+            with self._events.mutex:
+                self._events.queue.clear()
+            self._last_segments = []
+            self._gen += 1
+            gen = self._gen
+
+        def put(kind, payload):
+            """Post an event only if this generation is still current.
+
+            The check-and-put is under _gen_lock so a concurrent
+            _start_transcription can't bump _gen + clear the queue in the
+            window between our check and our put (TOCTOU).
+            """
+            with self._gen_lock:
+                if gen != self._gen:
+                    return
+                self._events.put((kind, payload))
+
+        # Resolve mode + channels. Errors here go through the generation-
+        # guarded `put` so they can't leak across runs.
+        if mode_key == "call":
+            if "me" not in wavs or "them" not in wavs:
+                put("error", "Нет одного из каналов для режима «Звонок».")
+                return
+            args = (wavs["me"], wavs["them"], engine_key)
+        else:
+            mono = wavs.get("me") or next(iter(wavs.values()))
+            args = (mono, engine_key)
+
+        put("status", "Транскрипция запущена…")
+        self.start_btn.configure(state="disabled")
+
+        def worker():
+            try:
+                # Probe cloud readiness INSIDE the worker so a slow / failed
+                # TCP connect can't freeze the UI thread (review finding).
+                from transcribe.fallback import probe_cloud
+                probe = probe_cloud(engine_key)
+                if not probe.ok:
+                    put("error", probe.reason)
+                    return
+
+                from transcribe.params import default_params
+                from transcribe import pipeline
+                params = default_params(language)
+
+                def progress(done, total):
+                    if total:
+                        put("progress", (done, total))
+
+                if mode_key == "call":
+                    segments = pipeline.transcribe_call(
+                        *args, params=params, progress=progress
+                    )
+                else:
+                    segments = pipeline.transcribe_room(
+                        *args, params=params, progress=progress
+                    )
+                put("done", (stem, segments))
+            except Exception as exc:  # surface any failure to the UI
+                log.exception("transcription failed")
+                put("error", f"{type(exc).__name__}: {exc}")
+
+        self._transcribe_thread = threading.Thread(
+            target=worker, name="transcribe", daemon=True
+        )
+        self._transcribe_thread.start()
+
+    def _drain_events(self) -> None:
+        """Process worker events on the main thread (plan p.11)."""
+        # Guard against firing after the window has been torn down: once
+        # WM_DELETE_WINDOW starts closing, pending `after` callbacks can still
+        # fire on a half-destroyed widget and raise TclError.
+        if self._closing:
+            return
+        try:
+            while True:
+                kind, payload = self._events.get_nowait()
+                # Re-check _closing on every event: a nested event loop
+                # (messagebox) or a prior iteration may have started close.
+                if self._closing:
+                    return
+                if kind == "status":
+                    self.status_label.configure(text=f"Статус: {payload}", text_color="#1f6feb")
+                elif kind == "progress":
+                    done, total = payload
+                    self.status_label.configure(
+                        text=f"Статус: транскрипция… {done}/{total}", text_color="#1f6feb"
+                    )
+                elif kind == "error":
+                    self.status_label.configure(text=f"Статус: ошибка", text_color="red")
+                    messagebox.showerror("Транскрипция", str(payload))
+                    # showerror runs a nested event loop; the user may have
+                    # closed the main window from inside it.
+                    if self._closing:
+                        return
+                    self.start_btn.configure(state="normal")
+                elif kind == "done":
+                    stem, segments = payload
+                    n = len(segments)
+                    self.status_label.configure(
+                        text=f"Статус: готово, сегментов: {n}", text_color="green"
+                    )
+                    self._last_segments = segments
+                    self.last_label.configure(
+                        text=f"{stem}: {n} сегментов (вывод в файл — Этап 4)"
+                    )
+                    self.start_btn.configure(state="normal")
+        except queue.Empty:
+            pass
+        finally:
+            if not self._closing:
+                self.root.after(self.POLL_MS, self._drain_events)
 
 
 def _hhmmss(seconds: float) -> str:
