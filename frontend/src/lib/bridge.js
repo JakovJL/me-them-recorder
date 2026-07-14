@@ -1,4 +1,4 @@
-import { settings, status, transcript, theme, level, recState, hasLast, lastLabel, toasts } from './store.js';
+import { settings, status, transcript, theme, level, recState, hasLast, lastLabel, toasts, view } from './store.js';
 
 const POLL_MS = 120;
 
@@ -32,6 +32,7 @@ function applyEvent(ev) {
       transcript.set(ev.payload[1]);
       hasLast.set(true);
       status.set(`Статус: готово, сегментов: ${ev.payload[1].length}`);
+      view.set('transcript');
       break;
     }
     default: break;

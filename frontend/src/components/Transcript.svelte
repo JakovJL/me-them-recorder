@@ -1,5 +1,5 @@
 <script>
-  import { transcript } from '../lib/store.js';
+  import { transcript, view } from '../lib/store.js';
   import { _hhmmss } from '../lib/format.js';
   import { call, showToast } from '../lib/bridge.js';
   import RemapDialog from './RemapDialog.svelte';
@@ -32,6 +32,7 @@
   <div class="head">
     <h3>Транскрипт</h3>
     <div class="actions">
+      <button class="again" on:click={() => view.set('recorder')}>● Новая запись</button>
       <button class="copy" on:click={copyTranscript} disabled={$transcript.length === 0}>Копировать</button>
       <button class="remap" on:click={() => (remapOpen = true)} disabled={$transcript.length === 0}>Кто есть кто</button>
     </div>
@@ -56,6 +57,7 @@
   .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   h3 { margin: 0; }
   .actions { display: flex; gap: 6px; }
+  .again { background: var(--bg-elev-2); color: var(--text); padding: 6px 10px; font-size: 13px; }
   .copy { background: var(--accent); color: #fff; padding: 6px 10px; font-size: 13px; }
   .copy:disabled { opacity: 0.5; cursor: default; }
   .remap { background: var(--bg-elev-2); color: var(--text); padding: 6px 10px; font-size: 13px; }
