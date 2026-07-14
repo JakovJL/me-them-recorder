@@ -18,6 +18,8 @@ from typing import Optional
 
 import webview
 
+from credentials import current_tokens, delete_token, TOKEN_NAMES
+
 from config import (
     APP_VERSION,
     ENGINES,
@@ -127,7 +129,6 @@ class WebApi:
         self._gen_lock = threading.Lock()
         self._clock_thread: Optional[threading.Thread] = None
         self._active_engine_key = self.settings.engine
-        from credentials import current_tokens
         tok = current_tokens()
         self._groq_key: str = tok.get("GROQ_API_KEY", "") or ""
         self._hf_key: str = tok.get("HF_TOKEN", "") or ""
@@ -316,6 +317,22 @@ class WebApi:
             return {"ok": False, "error": str(exc)}
         self._groq_key = groq
         self._hf_key = hf
+        return {"ok": True}
+
+    def get_credentials(self) -> dict:
+        return current_tokens()
+
+    def delete_credential(self, name: str) -> dict:
+        if name not in TOKEN_NAMES:
+            return {"ok": False, "error": f"Неизвестный токен: {name}"}
+        try:
+            delete_token(name)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+        if name == "GROQ_API_KEY":
+            self._groq_key = ""
+        elif name == "HF_TOKEN":
+            self._hf_key = ""
         return {"ok": True}
 
     # ---------------------------------------------------------- recording

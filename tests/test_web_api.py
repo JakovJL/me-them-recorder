@@ -107,3 +107,32 @@ def test_set_engine_updates_model_values(monkeypatch):
     events = {ev["kind"]: ev["payload"] for ev in api.poll()}
     assert events["settings"]["model_values"] == list(WHISPER_MODELS)
     assert events["settings"]["model"] in WHISPER_MODELS
+
+
+def test_get_credentials_returns_token_keys(monkeypatch):
+    api = WebApi.__new__(WebApi)
+    creds = api.get_credentials()
+    assert "GROQ_API_KEY" in creds and "HF_TOKEN" in creds
+
+
+def test_delete_credential_unknown_name(monkeypatch):
+    api = WebApi.__new__(WebApi)
+    res = api.delete_credential("NOT_A_TOKEN")
+    assert res["ok"] is False
+
+
+def test_delete_credential_clears_value(monkeypatch, tmp_path):
+    import config as config_mod
+    import credentials as credmod
+
+    env = tmp_path / ".env"
+    env.write_text("GROQ_API_KEY=groqval\nHF_TOKEN=hfval\n", encoding="utf-8")
+    monkeypatch.setattr(config_mod, "ENV_FILE", env)
+    monkeypatch.setattr(credmod, "ENV_FILE", env)
+    monkeypatch.setenv("GROQ_API_KEY", "groqval")
+    monkeypatch.setenv("HF_TOKEN", "hfval")
+
+    api = WebApi.__new__(WebApi)
+    res = api.delete_credential("GROQ_API_KEY")
+    assert res["ok"] is True
+    assert credmod.current_tokens()["GROQ_API_KEY"] == ""
