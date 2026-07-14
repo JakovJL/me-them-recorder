@@ -25,3 +25,5 @@ export const recState = writable('idle');
 export const hasLast = writable(false);
 export const lastLabel = writable('');
 export const toasts = writable([]);
+export const view = writable('recorder');
+export const settingsOpen = writable(false);
