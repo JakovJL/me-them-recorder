@@ -7,30 +7,82 @@ worker and generation-token guard are preserved from the old App class.
 from __future__ import annotations
 
 import copy
+import ctypes
 import logging
 import queue
 import threading
 import time
+from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Optional
 
-from config import APP_DIR, APP_VERSION, ENGINES, MODES, RECORDINGS_DIR
+import webview
+
+from config import (
+    APP_VERSION,
+    ENGINES,
+    GROQ_MODELS,
+    MODES,
+    RECORDINGS_DIR,
+    WHISPER_MODELS,
+)
 from settings import Settings, load, save
 
 log = logging.getLogger(__name__)
 
 POLL_MS = 200
 
+CF_UNICODETEXT = 13  # Standard clipboard format for UTF-16 text (Windows).
+GMEM_MOVEABLE = 0x0002
+
+_user32 = ctypes.windll.user32
+_kernel32 = ctypes.windll.kernel32
+
+_user32.OpenClipboard.argtypes = (ctypes.wintypes.HWND,)
+_user32.OpenClipboard.restype = ctypes.wintypes.BOOL
+_user32.EmptyClipboard.argtypes = ()
+_user32.EmptyClipboard.restype = ctypes.wintypes.BOOL
+_user32.SetClipboardData.argtypes = (ctypes.wintypes.UINT, ctypes.wintypes.HANDLE)
+_user32.SetClipboardData.restype = ctypes.wintypes.HANDLE
+_user32.CloseClipboard.argtypes = ()
+_user32.CloseClipboard.restype = ctypes.wintypes.BOOL
+_kernel32.GlobalAlloc.argtypes = (ctypes.wintypes.UINT, ctypes.c_size_t)
+_kernel32.GlobalAlloc.restype = ctypes.wintypes.HGLOBAL
+_kernel32.GlobalLock.argtypes = (ctypes.wintypes.HGLOBAL,)
+_kernel32.GlobalLock.restype = ctypes.wintypes.LPVOID
+_kernel32.GlobalUnlock.argtypes = (ctypes.wintypes.HGLOBAL,)
+_kernel32.GlobalUnlock.restype = ctypes.wintypes.BOOL
+
+
+def _set_clipboard(text: str) -> None:
+    """Copy text to the Windows clipboard via Win32 API (no extra deps).
+
+    Raises OSError/WindowsError if the clipboard is unavailable (e.g. held by
+    another app). The clipboard takes ownership of the allocated HGLOBAL.
+    """
+    size = (len(text) + 1) * ctypes.sizeof(ctypes.c_wchar)
+    hmem = _kernel32.GlobalAlloc(GMEM_MOVEABLE, size)
+    if not hmem:
+        raise ctypes.WinError()
+    ptr = _kernel32.GlobalLock(hmem)
+    try:
+        ctypes.memmove(ptr, ctypes.c_wchar_p(text), size)
+    finally:
+        _kernel32.GlobalUnlock(hmem)
+    if not _user32.OpenClipboard(0):
+        raise ctypes.WinError()
+    try:
+        _user32.EmptyClipboard()
+        if not _user32.SetClipboardData(CF_UNICODETEXT, hmem):
+            raise ctypes.WinError()
+    finally:
+        _user32.CloseClipboard()
+
 
 @dataclass
 class DeviceChoice:
     label: str
     info: Optional[object]
-
-
-def _hhmmss(seconds: float) -> str:
-    s = int(seconds)
-    return f"{s // 3600:02d}:{(s % 3600) // 60:02d}:{s % 60:02d}"
 
 
 def _key_for_label(metas, label: str) -> str:
@@ -40,22 +92,14 @@ def _key_for_label(metas, label: str) -> str:
     return metas[0].key
 
 
-def _engine_label(key: str) -> str:
-    for e in ENGINES:
-        if e.key == key:
-            return e.label
-    return ENGINES[0].label
-
-
-def _mode_label(key: str) -> str:
-    for mode in MODES:
-        if mode.key == key:
-            return mode.label
-    return MODES[0].label
+def _label_for(metas, key: str) -> str:
+    for m in metas:
+        if m.key == key:
+            return m.label
+    return metas[0].label
 
 
 def _model_values(engine_key: str) -> list[str]:
-    from config import GROQ_MODELS, WHISPER_MODELS
     return list(GROQ_MODELS if engine_key == "groq" else WHISPER_MODELS)
 
 
@@ -108,8 +152,8 @@ class WebApi:
     def get_initial_state(self) -> dict:
         return {
             "version": APP_VERSION,
-            "mode": _mode_label(self.settings.mode),
-            "engine": _engine_label(self.settings.engine),
+            "mode": _label_for(MODES, self.settings.mode),
+            "engine": _label_for(ENGINES, self.settings.engine),
             "model": (
                 self.settings.groq_model if self.settings.engine == "groq"
                 else self.settings.whisper_model
@@ -166,6 +210,23 @@ class WebApi:
             self.settings.whisper_model = self._current_model_value()
         self.settings.engine = key
         self._active_engine_key = key
+        # Pick a valid model for the new engine; the old model label does not
+        # exist in the other engine's list (e.g. "medium" is not a Groq model).
+        new_model = (
+            self.settings.groq_model if key == "groq"
+            else self.settings.whisper_model
+        )
+        if not new_model or new_model not in _model_values(key):
+            new_model = _model_values(key)[0]
+            if key == "groq":
+                self.settings.groq_model = new_model
+            else:
+                self.settings.whisper_model = new_model
+        self._put("settings", {
+            "engine": _label_for(ENGINES, key),
+            "model_values": _model_values(key),
+            "model": new_model,
+        })
         if key == "groq":
             self._put("warn", "Облачный движок: аудио отправляется на сервер Groq.")
 
@@ -364,10 +425,9 @@ class WebApi:
         return {"ok": True}
 
     def _start_transcription(self, wavs, stem, mode_key=None) -> None:
-        from config import ENGINES
         from credentials import activate_tokens
         activate_tokens(self._groq_key, self._hf_key)
-        engine_key = _key_for_label(ENGINES, _engine_label(self.settings.engine))
+        engine_key = _key_for_label(ENGINES, _label_for(ENGINES, self.settings.engine))
         language = self.settings.language
         engine_model = self._current_model_value()
         mode_key = mode_key or _key_for_label(MODES, self.settings.mode)
@@ -466,6 +526,14 @@ class WebApi:
         except Exception as exc:  # noqa: BLE001
             log.warning("open output dir failed: %s", exc)
 
+    def copy_transcript(self, text: str) -> dict:
+        try:
+            _set_clipboard(text)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("copy to clipboard failed: %s", exc)
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True}
+
     # ---------------------------------------------------------- remap
     def remap_speakers(self, mapping: dict) -> dict:
         if not self._last_segments_raw:
@@ -480,14 +548,26 @@ class WebApi:
         self._put("status", "Статус: спикеры переназначены")
         return {"ok": True}
 
+    # ---------------------------------------------------------- window control
+    def minimize_window(self) -> None:
+        try:
+            webview.windows[0].minimize()
+        except Exception:  # noqa: BLE001
+            log.exception("window minimize failed")
+
+    def close_window(self) -> None:
+        self.prepare_close()
+        try:
+            webview.windows[0].destroy()
+        except Exception:  # noqa: BLE001
+            log.exception("window destroy failed")
+
     # ---------------------------------------------------------- close
     def prepare_close(self) -> None:
         if self._closing:
             return
         if self.session is not None and self.session.state.name in ("RECORDING", "PAUSED"):
             self.stop_recording()
-        self.settings.language = self.settings.language
-        self.settings.delete_wav_after = bool(self.settings.delete_wav_after)
         self.settings.input_device = _device_identity(self._choice_info("mic", self._current_device_label("mic")))
         self.settings.loopback_device = _device_identity(self._choice_info("loopback", self._current_device_label("loopback")))
         try:

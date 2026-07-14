@@ -1,10 +1,11 @@
 import queue
-from gui.web_api import WebApi, _hhmmss
+from gui.web_api import WebApi
+from output import _hhmmss
 
 
 def test_hhmmss():
-    assert _hhmmss(0) == "00:00:00"
-    assert _hhmmss(3661) == "01:01:01"
+    assert _hhmmss(0) == "[00:00:00]"
+    assert _hhmmss(3661) == "[01:01:01]"
 
 
 def test_poll_drains_queue():
@@ -59,3 +60,50 @@ def test_set_delete_wav(monkeypatch):
     assert api.settings.delete_wav_after is True
     api.set_delete_wav(0)
     assert api.settings.delete_wav_after is False
+
+
+def test_copy_transcript_calls_clipboard(monkeypatch):
+    import gui.web_api as wa
+
+    captured = {}
+    monkeypatch.setattr(wa, "_set_clipboard", lambda text: captured.update(text=text))
+    api = WebApi.__new__(WebApi)
+    res = api.copy_transcript("привет")
+    assert res == {"ok": True}
+    assert captured["text"] == "привет"
+
+
+def test_copy_transcript_handles_clipboard_error(monkeypatch):
+    import gui.web_api as wa
+
+    def _boom(text):
+        raise OSError("locked")
+
+    monkeypatch.setattr(wa, "_set_clipboard", _boom)
+    api = WebApi.__new__(WebApi)
+    res = api.copy_transcript("x")
+    assert res["ok"] is False
+    assert "locked" in res["error"]
+
+
+def test_set_engine_updates_model_values(monkeypatch):
+    from config import ENGINES, GROQ_MODELS, WHISPER_MODELS
+
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._active_engine_key = api.settings.engine
+
+    groq_label = next(e.label for e in ENGINES if e.key == "groq")
+    whisper_label = next(e.label for e in ENGINES if e.key == "local")
+
+    api.set_engine(groq_label)
+    assert api.settings.engine == "groq"
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["settings"]["model_values"] == list(GROQ_MODELS)
+    assert events["settings"]["model"] in GROQ_MODELS
+
+    api.set_engine(whisper_label)
+    assert api.settings.engine == "local"
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["settings"]["model_values"] == list(WHISPER_MODELS)
+    assert events["settings"]["model"] in WHISPER_MODELS

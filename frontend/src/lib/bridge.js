@@ -1,4 +1,4 @@
-import { settings, status, transcript, devices, theme, level, recState, hasLast, lastLabel, toasts } from './store.js';
+import { settings, status, transcript, theme, level, recState, hasLast, lastLabel, toasts } from './store.js';
 
 const POLL_MS = 120;
 
@@ -27,6 +27,7 @@ function applyEvent(ev) {
     case 'has_last': hasLast.set(ev.payload); break;
     case 'last_label': lastLabel.set(ev.payload); break;
     case 'theme': theme.set(ev.payload); break;
+    case 'settings': settings.update((s) => ({ ...s, ...ev.payload })); break;
     case 'done': {
       transcript.set(ev.payload[1]);
       hasLast.set(true);

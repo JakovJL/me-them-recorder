@@ -1,32 +1,23 @@
 <script>
   import { call } from '../lib/bridge.js';
 
-  function drag(e) {
-    if (e.target.closest('.btns')) return;
-    const w = window.pywebview && window.pywebview.window;
-    if (w && w.start_drag) w.start_drag();
-  }
-
+  // Window drag is handled natively by pywebview: the titlebar carries the
+  // `.pywebview-drag-region` class and `easy_drag=False` makes only that
+  // region draggable (see webview/js/events.py). Buttons stop propagation so
+  // their clicks don't start a drag. Minimize/close go through the Python
+  // bridge, because pywebview does not expose window control to JS.
   function minimize() {
-    const w = window.pywebview && window.pywebview.window;
-    if (w && w.minimize) w.minimize();
+    call('minimize_window');
   }
 
-  async function close() {
-    try {
-      await call('prepare_close');
-    } catch (e) {
-      // dev/browser: prepare_close may be absent; closing is still fine
-    }
-    const w = window.pywebview && window.pywebview.window;
-    if (w && w.destroy) w.destroy();
-    else window.close();
+  function close() {
+    call('close_window');
   }
 </script>
 
-<div class="titlebar" on:mousedown={drag}>
+<div class="titlebar pywebview-drag-region">
   <span class="title">Me/Them Recorder</span>
-  <div class="btns">
+  <div class="btns" on:mousedown|stopPropagation>
     <button class="tb" on:click={minimize} title="Свернуть" aria-label="Свернуть">–</button>
     <button class="tb close" on:click={close} title="Закрыть" aria-label="Закрыть">✕</button>
   </div>
@@ -43,14 +34,13 @@
     background: var(--bg-elev);
     border-bottom: 1px solid var(--border);
     user-select: none;
-    -webkit-app-region: drag;
   }
   .title {
     font-size: 13px;
     font-weight: 600;
     color: var(--text-dim);
   }
-  .btns { display: flex; gap: 4px; -webkit-app-region: no-drag; }
+  .btns { display: flex; gap: 4px; }
   .tb {
     width: 30px;
     height: 24px;
