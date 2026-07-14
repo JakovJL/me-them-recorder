@@ -33,23 +33,23 @@
   </div>
 
   <section class="card">
-    <label>Режим</label>
-    <select value={m.mode} on:change={(e) => call('set_mode', e.target.value)}>
+    <label for="mode">Режим</label>
+    <select id="mode" value={m.mode} on:change={(e) => call('set_mode', e.target.value)}>
       {#each m.mode_values as v}<option>{v}</option>{/each}
     </select>
 
-    <label>Движок</label>
-    <select value={m.engine} on:change={(e) => call('set_engine', e.target.value)}>
+    <label for="engine">Движок</label>
+    <select id="engine" value={m.engine} on:change={(e) => call('set_engine', e.target.value)}>
       {#each m.engine_values as v}<option>{v}</option>{/each}
     </select>
 
-    <label>Модель</label>
-    <select value={m.model} on:change={(e) => call('set_model', e.target.value)}>
+    <label for="model">Модель</label>
+    <select id="model" value={m.model} on:change={(e) => call('set_model', e.target.value)}>
       {#each m.model_values as v}<option>{v}</option>{/each}
     </select>
 
-    <label>Язык</label>
-    <select value={m.language} on:change={(e) => call('set_language', e.target.value)}>
+    <label for="language">Язык</label>
+    <select id="language" value={m.language} on:change={(e) => call('set_language', e.target.value)}>
       {#each m.language_values as v}<option>{v}</option>{/each}
     </select>
   </section>
@@ -59,12 +59,12 @@
       <span>Устройства</span>
       <button class="link" on:click={refreshDevices}>Обновить</button>
     </div>
-    <label>Микрофон</label>
-    <select value={$devices.mic} on:change={(e) => call('set_devices', e.target.value, $devices.loopback)}>
+    <label for="mic">Микрофон</label>
+    <select id="mic" value={$devices.mic} on:change={(e) => call('set_devices', e.target.value, $devices.loopback)}>
       {#each $devices.mic_values as v}<option>{v}</option>{/each}
     </select>
-    <label>Системный звук</label>
-    <select value={$devices.loopback} on:change={(e) => call('set_devices', $devices.mic, e.target.value)}>
+    <label for="loopback">Системный звук</label>
+    <select id="loopback" value={$devices.loopback} on:change={(e) => call('set_devices', $devices.mic, e.target.value)}>
       {#each $devices.loopback_values as v}<option>{v}</option>{/each}
     </select>
   </section>
