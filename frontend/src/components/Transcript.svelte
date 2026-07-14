@@ -13,7 +13,7 @@
 <section class="transcript card">
   <div class="head">
     <h3>Транскрипт</h3>
-    <button class="remap" on:click={() => (remapOpen = true)} disabled={$transcript.length === 0}>Переназначити спикеров</button>
+    <button class="remap" on:click={() => (remapOpen = true)} disabled={$transcript.length === 0}>Кто есть кто</button>
   </div>
   <div class="body">
     {#each $transcript as seg}
