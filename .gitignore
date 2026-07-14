@@ -45,3 +45,10 @@ logs/
 Thumbs.db
 .vscode/
 .idea/
+
+# --- Frontend (Vite + Svelte) ---
+frontend/node_modules/
+frontend/dist/
+
+# --- Brainstorm scratch (design specs / plans) ---
+.superpowers/

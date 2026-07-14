@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from app import App, _mode_label
+from gui.web_api import WebApi, _mode_label
 from settings import load
 
 
@@ -23,9 +23,9 @@ def test_room_mode_uses_display_label():
 
 
 def test_device_selection_is_safe_before_enumeration():
-    app = App.__new__(App)
-    app.mic_var = SimpleNamespace(get=lambda: "—")
-    app.lb_var = SimpleNamespace(get=lambda: "—")
+    app = WebApi.__new__(WebApi)
+    app._input_choices = []
+    app._loopback_choices = []
 
-    assert app._selected_device("mic") is None
-    assert app._selected_device("loopback") is None
+    assert app._choice_info("mic", "—") is None
+    assert app._choice_info("loopback", "—") is None

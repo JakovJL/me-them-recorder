@@ -1,50 +1,82 @@
-# FRONTEND.md — GUI layer
+# FRONTEND.md — Web UI layer
 
-Scope: `app.py`, `settings.py`, `credentials.py`, and the GUI-facing parts of
-`config.py`.
+Scope: `frontend/` (Vite + Svelte 5) and `gui/` (pywebview host + bridge).
+The old CustomTkinter `app.py` GUI was replaced; `app.py` is now a thin entry
+that calls `gui.host.run()`.
 
 > ⚠️ **UI strings are Russian.** Keep user-facing labels, status messages, and
 > dialogs in Russian when editing. Code identifiers and comments are English.
 
-## `app.py`
+## Architecture
 
-A single `App` class (CustomTkinter). Constructed in `main()` with a `Settings`
-object, then `.run()` starts `root.mainloop()`.
+```
+Python (gui/)                         Web (frontend/)
+─────────────                         ────────────────
+WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
+   │                                      │
+   └── method calls ◀── api.<method>() ──┘  Sidebar / Recorder / etc.
+```
 
-### Responsibilities
-- Device pickers (mic + loopback) and mode / engine / model option menus.
-- Live timer (`_tick_timer`, `POLL_MS=200`), status label, transcript box.
-- Buttons: Start / Stop / Pause, "Transcribe last recording", "Save transcript",
-  "Open folder".
-- Credentials entry + "Save keys" (writes the git-ignored `.env`).
-- Speaker remap dialog for Room mode.
+- **`gui/web_api.py`** — a `pywebview` `js_api` object. It ports the former
+  `App` GUI logic (device pickers, recording, transcription worker, generation
+  token, credentials, remap, settings persistence). No tkinter. State/events
+  are pushed onto `self._events` (a `queue.Queue`).
+- **`gui/host.py`** — builds the `pywebview` window, loads `frontend/dist/`
+  (or the Vite dev server when `ME_THEM_DEV=1`), registers `WebApi`, and wires
+  `window.events.closed → api.prepare_close`.
 
-### Background worker + event queue (the tricky part)
-- `_start_transcription(wavs, stem, mode_key)` kicks off a daemon thread.
-- The worker posts events onto `self._events` (`queue.Queue`); `_drain_events`
-  consumes them on the main thread via `root.after`.
-- **Generation token** (`self._gen`): bumped inside `_gen_lock` before clearing
-  the queue and starting the worker. The worker's `put()` checks it, so a new
-  run supersedes an old one cleanly (the old worker becomes a zombie whose
-  posts are dropped).
-- Tk variables are snapshotted on the main thread before the worker starts.
-- The worker probes cloud readiness (`transcribe/fallback.probe_cloud`) *inside*
-  the thread so a slow TCP connect can't freeze the UI.
+### Bridge contract
 
-### Settings persistence
-- `settings.py` loads/saves `settings.json` (`Settings` dataclass: mode, engine,
-  models, language, autotranscribe, delete_wav, last devices).
-- On close (`_on_close`), GUI state is synced back into `Settings` and saved.
-- `credentials.py` manages API tokens (`GROQ_API_KEY`, `HF_TOKEN`) in `.env`
-  via `load_tokens` / `save_tokens` / `activate_tokens`. `.env` is git-ignored.
+Two directions, both thread-safe:
 
-### Speaker remap dialog (`_show_remap_dialog`)
-- Operates on a **RAW copy** of segments (`_last_segments_raw`), never on the
-  already-assigned me/them values.
-- Applies `diarize/assign.apply_mapping` so re-editing stays idempotent.
-- Offered only in Room mode with ≥2 distinct speakers.
+- **JS → Python (user actions):** Svelte calls `await api.<method>(...)`.
+  Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`,
+  `set_language`, `set_theme`, `list_devices`, `set_devices`, `save_credentials`,
+  `start_recording`, `pause_recording`, `stop_recording`, `transcribe_last`,
+  `save_outputs`, `open_folder`, `remap_speakers`.
+- **Python → JS (state/events):** `bridge.js` runs `setInterval(~120ms)` calling
+  `api.poll()`, which drains the queue and returns a list of
+  `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`, `state`,
+  `progress`, `warn`, `error`, `has_last`, `last_label`, `theme`, `done`. The
+  frontend applies them to Svelte stores (`frontend/src/lib/store.js`). No
+  `evaluate_js` from background threads → no threading hazards.
 
-## `config.py` (GUI-facing)
-- `ENGINES`, `MODES` metadata drive the option menus.
-- `SUPPORTED_LANGUAGES = ("auto", "ru", "en")`, model lists, sample rates, Groq
-  chunking constants. No runtime logic — values only.
+The `level` event carries mic RMS (0–1), computed in `WebApi._run_clock` from
+`session.mic.stream.chunks[-1]`; it drives the record-button pulse.
+
+## `frontend/` structure
+
+- `src/App.svelte` — layout: `Sidebar` + content (`Recorder`, `Transcript`) + `Toasts`.
+- `src/lib/bridge.js` — wraps `window.pywebview.api`, poll loop, toasts.
+- `src/lib/store.js` — writable Svelte stores.
+- `src/components/Sidebar.svelte` — mode/engine/model/language, devices, API keys,
+  theme toggle, app logo.
+- `src/components/Recorder.svelte` — record button (volume pulse), timer, controls,
+  transcribe/save/open actions.
+- `src/components/Transcript.svelte` — me/them transcript view.
+- `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode).
+- `src/components/Toasts.svelte` — transient notifications.
+- `src/styles/theme.css` — CSS variables for light/dark themes, indigo accent.
+- `src/assets/logo.svg` — app logo (provided).
+
+## Theming
+
+- Default theme is **dark**; toggle in the sidebar switches `data-theme` on
+  `<html>` and calls `api.set_theme`. All colors are CSS variables in
+  `theme.css`. Accent is indigo `#6366f1`.
+
+## Build & run
+
+```bash
+cd frontend && npm install && npm run build   # → dist/
+ME_THEM_DEV=1 python app.py                    # dev: loads Vite dev server
+python app.py                                  # prod: loads dist/index.html
+```
+
+## Notes / constraints
+
+- The record-button pulse uses a local frontend ticker for the wall-clock timer;
+  the `level` event drives the pulse scale.
+- Destructive actions (delete WAV, quit-while-recording) keep a confirm modal;
+  other notices are toasts.
+- No network at runtime; the logo SVG is bundled by Vite.

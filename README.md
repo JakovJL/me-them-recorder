@@ -59,6 +59,17 @@ For **pyannote / WhisperX diarization**, accept the model terms once:
 python app.py
 ```
 
+## Frontend (web UI)
+
+The GUI is a **Vite + Svelte** single-page app hosted in a `pywebview` window
+(Edge WebView2 on Windows 11). All recording/transcription logic stays in
+Python; the frontend talks to it through a small bridge (`gui/web_api.py`).
+
+- **Dev (HMR):** `cd frontend && npm install && npm run dev`, then run the app
+  with `ME_THEM_DEV=1 python app.py` (points pywebview at `http://localhost:5173`).
+- **Build:** `cd frontend && npm run build` → `frontend/dist/`.
+- **Run:** `python app.py` loads `frontend/dist/index.html` (no network at runtime).
+
 ## Usage
 
 1. Select **mode** (Call / Room) and **engine** (Local / Groq)
@@ -92,16 +103,17 @@ python app.py
 ## Structure
 
 ```
-app.py              GUI (CustomTkinter)
+app.py              entry point → gui.host.run()
+gui/                pywebview host (host.py) + web bridge (web_api.py)
+frontend/           Vite + Svelte web UI (sidebar + recorder + transcript)
 config.py           paths, sample rates, defaults
 settings.py         settings.json (load/save)
-worker (in app.py)  background transcription thread (queue + root.after)
 logger.py           rotating logging (logs/app.log, 5MB x 3)
 audio/              devices, capture, preprocessing, WAV I/O
 transcribe/         WhisperX, Groq, anti-hallucination params, pipeline, fallback
 diarize/            pyannote, merge, me/them assignment
 output.py           .txt + .json, WAV deletion
-tests/              smoke tests (35)
+tests/              smoke tests
 ```
 
 ## Working version set (verified)
