@@ -129,7 +129,10 @@ def list_loopback_devices() -> list[DeviceInfo]:
 
     wasapi_idx = None
     for i, api in enumerate(hostapis):
-        if str(api["name"]).upper() == "WASAPI":
+        # PortAudio on Windows labels this host API 'Windows WASAPI', not
+        # 'WASAPI' — match by substring so we don't miss it (regression: the
+        # exact-match check used to fail and fall through to pyaudiowpatch).
+        if "WASAPI" in str(api["name"]).upper():
             wasapi_idx = i
             break
 
@@ -181,14 +184,30 @@ def _pyaudiowpatch_loopback_devices() -> list[DeviceInfo]:
     returned with their PyAudio index, which capture.py must pass to a
     PyAudio (not sounddevice) stream. The DeviceInfo.hostapi carries the
     string 'PyAudioWPatch' so capture.py can pick the right backend.
+
+    PyAudioWPatch is an OPTIONAL dependency. If it isn't installed we return
+    an empty list (the GUI shows "no loopback") rather than crashing — the
+    user can still record mic-only / Room mode without it.
+
+    If it IS installed but fails to load (corrupt DLL, PortAudio mismatch),
+    we raise DeviceError so the user gets a diagnostic message instead of a
+    silent "no loopback" — that case needs attention, not silent degradation.
     """
     try:
         import pyaudiowpatch as pyaudio  # type: ignore
+    except ImportError:
+        log.info(
+            "devices: pyaudiowpatch не установлен — loopback недоступен. "
+            "Установите опционально: pip install PyAudioWPatch"
+        )
+        return []
     except OSError as exc:
+        # Package is installed but its DLL failed to load (PortAudio mismatch,
+        # corrupt install, etc.). This is fixable by the user, so surface it
+        # rather than silently returning [].
         raise DeviceError(
-            "Loopback недоступен: ни WASAPI через sounddevice, ни "
-            "pyaudiowpatch не сработали. Для записи системного звука "
-            "установите PyAudioWPatch: pip install PyAudioWPatch"
+            f"PyAudioWPatch установлен, но не загрузился ({exc}). "
+            f"Переустановите: pip install --force-reinstall PyAudioWPatch"
         ) from exc
 
     pa = pyaudio.PyAudio()
