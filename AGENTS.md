@@ -63,6 +63,38 @@ decision, not an automatic bump).
 (`feat:` → MINOR/prerelease, `fix:` → PATCH/prerelease, `refactor:`/`docs:`/`test:`
 → PATCH). State the version bump in the body, e.g. `Bump 0.1.0-alpha → 0.1.0-alpha.2`.
 
+## Documentation currency (strict, agent-enforced)
+
+The agent MUST keep `ARCHITECTURE.md`, `FRONTEND.md`, `BACKEND.md`, and
+`README.md` accurate. Doc drift is a recurring failure mode in this repo —
+agents ship code changes without updating the docs that describe them, and the
+next agent trusts stale docs. Do not be that agent.
+
+**Read first (every non-trivial task):** before writing any code, read all four
+docs above in full (plus this file). They are short. You need the current
+contract — component list, bridge methods, pipeline shape — to avoid
+reintroducing removed features or contradicting the real architecture.
+
+**Update in the same commit (every code change):** any commit that adds, removes,
+renames, or changes the behavior of one of the following MUST also update the
+matching doc in the same commit — no separate "docs catch-up" commit later:
+
+| You change… | You MUST update |
+|---|---|
+| a `frontend/` component, store, or `lib/` module | `FRONTEND.md` (component list, bridge contract) |
+| a public `WebApi` method (add/remove/rename/signature) | `FRONTEND.md` "Bridge contract" |
+| `settings.json` keys or `.env` token handling | `README.md` + `BACKEND.md` |
+| transcription/diarization/audio pipeline | `BACKEND.md` + `ARCHITECTURE.md` |
+| the test suite size (add/remove tests) | `README.md` + `AGENTS.md` test counts |
+| the repo map (new/removed top-level file) | `AGENTS.md` "Repository map" + `README.md` "Structure" |
+
+**Self-check before committing:** re-read the sections of the docs that cover
+what you touched. If a doc says X and the code now does Y, fix the doc. The
+review gate (`tools/review.sh`) flags diffs with code-but-no-doc changes; do
+not silence it without updating the docs.
+
+**Pure-docs commits** (only `.md` touched) are fine and need no version bump.
+
 
 ## Stack
 
@@ -112,7 +144,10 @@ pytest tests/ -v      # 82 tests; Groq/HF are mocked, no network/model downloads
 | `tests/` | pytest suite (82 tests) |
 | `tools/review.sh` | Pre-commit review gate |
 
-## Deeper docs (read before changing the relevant area)
+## Deeper docs (read all four before any non-trivial task)
+
+Per "Documentation currency" above, read these in full at the start of a task
+and update the affected one(s) in the same commit as the code:
 
 - **Architecture & data flow:** [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 - **GUI / frontend:** [`FRONTEND.md`](./FRONTEND.md)

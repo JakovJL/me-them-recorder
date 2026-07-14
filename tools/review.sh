@@ -28,6 +28,21 @@ if [[ -z "$DIFF" ]]; then
     exit 0
 fi
 
+# Doc-drift guard (AGENTS.md "Documentation currency"). If code files changed
+# but no .md did, warn loudly — the agent is expected to update the matching
+# doc in the same commit. Lists which docs likely need a touch.
+CODE_CHANGED=$(git diff --cached --name-only -- '*.py' '*.svelte' '*.js' 'frontend/src/lib/*.js' | grep -v '\.venv/' || true)
+DOC_CHANGED=$(git diff --cached --name-only -- '*.md' || true)
+if [[ -n "$CODE_CHANGED" && -z "$DOC_CHANGED" ]]; then
+    echo "⚠ review: code changed but NO .md updated (AGENTS.md 'Documentation currency' rule)."
+    echo "  Likely needs a doc update in the same commit:"
+    # Hint which doc based on what kind of code changed.
+    if git diff --cached --name-only -- 'frontend/' | grep -q .; then echo "    - FRONTEND.md (frontend component/bridge changed)"; fi
+    if git diff --cached --name-only -- 'transcribe/' 'diarize/' 'audio/' 'output.py' | grep -q .; then echo "    - BACKEND.md / ARCHITECTURE.md (processing pipeline changed)"; fi
+    if git diff --cached --name-only -- 'gui/web_api.py' | grep -q .; then echo "    - FRONTEND.md (public bridge API may have changed)"; fi
+    echo "  Update the doc and re-stage, or confirm this is a pure refactor with no contract change."
+fi
+
 PROMPT='You are reviewing a staged diff for a Python desktop app (Me/Them audio recorder).
 Focus ONLY on: bugs, security issues, regressions, data loss, and correctness.
 Do NOT comment on style, naming, or formatting.
