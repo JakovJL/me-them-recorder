@@ -1,77 +1,79 @@
 # Me/Them Recorder
 
-Приложение в духе **Granola** / **Tactiq**: записывает звук (микрофон + системный
-звук или один микрофон), транскрибирует и сохраняет текст в формате `me/them`.
+An app in the spirit of **Granola** / **Tactiq**: it records audio (microphone +
+system sound, or a single microphone), transcribes it, and saves the text in a
+`me/them` format.
 
-## Возможности
+## Features
 
-- **Запуск / Стоп / Пауза** — запись с таймером
-- Два режима:
-  - **Звонок** — микрофон = `me`, системный звук = `them` (100% точное разделение)
-  - **Комната** — один микрофон, диаризация (кто сказал что) через pyannote
-- Два движка транскрипции:
-  - **Локально** (WhisperX, GPU) — приватно, офлайн
-  - **Groq API** (whisper-large-v3-turbo) — быстро, но аудио уходит в облако
-- Язык: `auto` / `ru` / `en` (выбор в GUI)
-- Ручное переназначение спикеров после диаризации
-- Вывод: `.txt` (`[00:00:03] me: ...`) + `.json` с таймстампами и confidence
-- Опциональное удаление WAV после транскрипции (как Granola)
+- **Start / Stop / Pause** — timed recording
+- Two modes:
+  - **Call** — microphone = `me`, system sound = `them` (100% accurate split)
+  - **Room** — single microphone, diarization (who said what) via pyannote
+- Two transcription engines:
+  - **Local** (WhisperX, GPU) — private, offline
+  - **Groq API** (whisper-large-v3-turbo) — fast, but audio is sent to the cloud
+- Language: `auto` / `ru` / `en` (selectable in the GUI)
+- Manual speaker reassignment after diarization
+- Output: `.txt` (`[00:00:03] me: ...`) + `.json` with timestamps and confidence
+- Optional WAV deletion after transcription (like Granola)
 
-## Установка
+## Installation
 
-Требуется **Python 3.12** (не 3.14 — у torch/whisperx/pyannote нет под него wheels)
-и NVIDIA GPU с CUDA 12.1 (RTX 3050 и старше достаточно).
+Requires **Python 3.12** (not 3.14 — there are no wheels for torch/whisperx/
+pyannote) and an NVIDIA GPU with CUDA 12.1 (RTX 3050 or newer is enough).
 
 ```bash
-# 1. Виртуальное окружение на Python 3.12
+# 1. Python 3.12 virtual environment
 py -3.12 -m venv .venv
 .venv\Scripts\activate
 
-# 2. Сначала torch с CUDA 12.1 (важно — отдельный index):
+# 2. Install torch with CUDA 12.1 first (important — separate index):
 pip install --index-url https://download.pytorch.org/whl/cu121 \
     torch==2.3.1+cu121 torchaudio==2.3.1+cu121
 
-# 3. Остальные зависимости:
+# 3. Remaining dependencies:
 pip install -r requirements.txt
 
-# 4. PyAudioWPatch устанавливается из requirements и обеспечивает WASAPI loopback.
+# 4. PyAudioWPatch is installed from requirements and provides WASAPI loopback.
 ```
 
-### Токены
+### Tokens
 
-Ключи можно ввести прямо в приложении и нажать **«Сохранить ключи»**. Они
-хранятся в локальном `.env`, который исключён из Git. Для разработки их также
-можно заполнить вручную в копии `.env.example`:
+Keys can be entered directly in the app and saved with **"Save keys"**. They are
+stored in the local `.env`, which is excluded from Git. For development they can
+also be filled in manually in a copy of `.env.example`:
 
 ```
-GROQ_API_KEY=...      # https://console.groq.com/keys  (только для движка Groq)
-HF_TOKEN=...          # https://huggingface.co/settings/tokens  (для диаризации)
+GROQ_API_KEY=...      # https://console.groq.com/keys  (Groq engine only)
+HF_TOKEN=...          # https://huggingface.co/settings/tokens  (for diarization)
 ```
 
-Для **pyannote/WhisperX диаризации** один раз примите условия моделей:
+For **pyannote / WhisperX diarization**, accept the model terms once:
 - https://huggingface.co/pyannote/speaker-diarization-3.1
 - https://huggingface.co/pyannote/segmentation-3.0
 
-## Запуск
+## Running
 
 ```bash
 python app.py
 ```
 
-## Использование
+## Usage
 
-1. Выберите **режим** (Звонок / Комната) и **движок** (Локально / Groq)
-2. Выберите **микрофон** (и **системный звук** для режима «Звонок»)
-3. Выберите **язык** (`auto` / `ru` / `en`)
-4. При использовании Groq введите API key; для диаризации введите HF token
-5. Нажмите **● Запуск** — пойдёт запись, таймер тикает
-6. **■ Стоп** — запись сохранится в `recordings/`; если включён чекбокс
-   «Транскрибировать после стопа», запустится расшифровка
-7. Если автотранскрипция выключена, нажмите **«Транскрибировать последнюю запись»**
-8. Текст появится в окне; кнопка **💾 Сохранить** создаст `.txt` + `.json` в `output/`
-9. В режиме «Комната» после расшифровки предложат переназначить спикеров
+1. Select **mode** (Call / Room) and **engine** (Local / Groq)
+2. Select the **microphone** (and **system sound** for Call mode)
+3. Select the **language** (`auto` / `ru` / `en`)
+4. When using Groq, enter the API key; for diarization enter the HF token
+5. Press **● Start** — recording begins, the timer ticks
+6. **■ Stop** — the recording is saved to `recordings/`; if the
+   "Transcribe after stop" checkbox is enabled, transcription starts
+7. If autotranscription is off, press **"Transcribe last recording"**
+8. The text appears in the window; the **💾 Save** button creates `.txt` + `.json`
+   in `output/`
+9. In Room mode, after transcription you will be offered to reassign speakers
 
-## Формат вывода
+## Output format
 
 `output/meeting_2026-07-14_14-30.txt`:
 ```
@@ -87,75 +89,79 @@ python app.py
 ]
 ```
 
-## Структура
+## Structure
 
 ```
 app.py              GUI (CustomTkinter)
-config.py           пути, частоты, дефолты
+config.py           paths, sample rates, defaults
 settings.py         settings.json (load/save)
-worker (в app.py)   фоновый поток транскрипции (queue + root.after)
-logger.py           ротируемое логирование (logs/app.log, 5MB × 3)
-audio/              устройства, запись, препроцессинг, WAV-IO
-transcribe/         WhisperX, Groq, анти-галлюц. параметры, pipeline, fallback
+worker (in app.py)  background transcription thread (queue + root.after)
+logger.py           rotating logging (logs/app.log, 5MB x 3)
+audio/              devices, capture, preprocessing, WAV I/O
+transcribe/         WhisperX, Groq, anti-hallucination params, pipeline, fallback
 diarize/            pyannote, merge, me/them assignment
-output.py           .txt + .json, удаление WAV
-tests/              smoke-тесты (35 шт.)
+output.py           .txt + .json, WAV deletion
+tests/              smoke tests (35)
 ```
 
-## Рабочая связка версий (проверено)
+## Working version set (verified)
 
-Платформа: **Windows 11, Python 3.12.0, NVIDIA RTX 3050 Ti Laptop (CUDA 12.1)**.
+Platform: **Windows 11, Python 3.12.0, NVIDIA RTX 3050 Ti Laptop (CUDA 12.1)**.
 
-| Компонент | Версия |
+| Component | Version |
 |---|---|
-| torch | 2.4.1+cu121 |
-| torchaudio | 2.4.1+cu121 |
-| faster-whisper | 1.1.0 (тянет whisperx) |
+| torch | 2.3.1+cu121 |
+| torchaudio | 2.3.1+cu121 |
+| faster-whisper | 1.1.0 (pulls in whisperx) |
 | whisperx | 3.3.1 |
 | ctranslate2 | 4.4.0 |
 | pyannote.audio | 3.3.2 |
-| transformers | 5.13.1 |
-| numpy | 2.5.1 |
+| transformers | 4.48.3 |
+| numpy | 1.26.4 |
 | sounddevice | 0.5.5 |
 | soundfile | 0.12.1 |
 | customtkinter | 6.0.0 |
 | groq | 1.5.0 |
-| matplotlib | 3.11.0 (нужен pyannote.audio при импорте) |
+| matplotlib | 3.11.0 (required by pyannote.audio at import) |
 
-Все версии зафиксированы в `requirements.txt`.
+All versions are pinned in `requirements.txt`.
 
-## Разработка
+## Development
 
-**Ревью-гейт перед коммитом** (через `cmdc`):
+**Review gate before committing** (via `cmdc`):
 ```bash
 git add ...
-tools/review.sh          # ревью staged diff → LGTM или список замечаний
+tools/review.sh          # review staged diff -> LGTM or a list of findings
 git commit -m "..."
 ```
 
-**Тесты:**
+**Tests:**
 ```bash
-pytest tests/ -v         # 35 smoke-тестов
+pytest tests/ -v         # 35 smoke tests
 ```
 
-## Дистрибуция (PyInstaller) — не сделано
+## Distribution (PyInstaller) — not done
 
-Сборка в один `.exe` вынесена отдельно: бандл с torch+CUDA будет ~1.5–2 ГБ,
-что создаёт проблемы с переносом CUDA-dll на машину без CUDA-Toolkit. Пока
-рекомендуется запуск из venv. Если нужен standalone — отдельная задача.
+Building a single `.exe` is tracked separately: a bundle with torch+CUDA is
+~1.5–2 GB, which makes moving the CUDA DLLs to a machine without the
+CUDA-Toolkit problematic. For now, running from the venv is recommended. A
+standalone build is a separate task if needed.
 
-## Ограничения
+## Limitations
 
-- **Стриминг/реалтайм** не делается — запись и расшифровка последовательны.
-  Реалтайм-транскрипция — возможное следующее расширение.
-- **Clock drift**: mic и loopback — независимые часы; для встреч час+ возможен
-  дрейф до ~50 мс. Компенсируется по таймстампам чанков, но не идеально.
-- **Bluetooth HFP**: руки-свободные гарнитуры не дают loopback — программа
-  предупредит при выборе такого устройства.
-- **Groq overlap**: чанкование идёт с 2-секундным перекрытием; дубликаты на
-  швах убираются эвристикой (`_dedupe_overlap`), но не идеально.
+- **Streaming / realtime** is not implemented — recording and transcription are
+  sequential. Realtime transcription is a possible future extension.
+- **Clock drift**: the mic and loopback are independent clocks; for meetings
+  over an hour, drift of up to ~50 ms is possible. It is compensated using
+  chunk timestamps, but not perfectly.
+- **Bluetooth HFP**: hands-free headsets do not provide loopback — the app warns
+  when such a device is selected.
+- **Groq overlap**: chunking uses a 2-second overlap; duplicates at the seams
+  are removed by a heuristic (`_dedupe_overlap`), but not perfectly.
 
-## Статус
+## Status
 
-✅ Этапы 0–4 готовы (запись, транскрипция, диаризация, вывод).
-🚧 Этап 5: версии зафиксированы, тесты зелёные (35/35). PyInstaller — отдельно.
+✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
+   output, version pinning.
+📦 Current release: **v0.1.0-alpha** — all five stages led to this version.
+   The PyInstaller build is a separate task.
