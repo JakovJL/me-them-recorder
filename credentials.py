@@ -47,3 +47,23 @@ def save_tokens(groq_api_key: str, hf_token: str, path: Path = ENV_FILE) -> None
     for name, value in values.items():
         set_key(str(path), name, value, quote_mode="always")
     activate_tokens(groq_api_key, hf_token)
+
+
+def mask_token(value: str) -> str:
+    """Return a display-safe mask like ``gsk_••••aB3x`` for a stored token."""
+    if not value:
+        return ""
+    prefix = value.split("_", 1)[0]
+    return f"{prefix}_••••{value[-4:]}"
+
+
+def delete_token(name: str) -> None:
+    """Remove a single token from ``.env`` and from the process environment."""
+    if name not in TOKEN_NAMES:
+        return
+    path = ENV_FILE
+    if path.exists():
+        lines = path.read_text(encoding="utf-8").splitlines()
+        kept = [ln for ln in lines if not ln.startswith(f"{name}=")]
+        path.write_text(("\n".join(kept)).strip() + "\n", encoding="utf-8")
+    os.environ.pop(name, None)

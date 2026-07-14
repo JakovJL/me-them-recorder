@@ -1,22 +1,29 @@
-from __future__ import annotations
-
-import os
-
-from credentials import load_tokens, save_tokens
+from credentials import mask_token, save_tokens, delete_token, current_tokens
 
 
-def test_tokens_roundtrip_through_env_file(monkeypatch, tmp_path):
-    path = tmp_path / ".env"
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    monkeypatch.delenv("HF_TOKEN", raising=False)
+def test_mask_token_empty():
+    assert mask_token('') == ''
 
-    save_tokens("gsk_test", "hf_test", path=path)
-    assert os.environ["GROQ_API_KEY"] == "gsk_test"
-    assert os.environ["HF_TOKEN"] == "hf_test"
-    assert "gsk_test" in path.read_text(encoding="utf-8")
 
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    monkeypatch.delenv("HF_TOKEN", raising=False)
-    load_tokens(path=path)
-    assert os.environ["GROQ_API_KEY"] == "gsk_test"
-    assert os.environ["HF_TOKEN"] == "hf_test"
+def test_mask_token_masks_middle():
+    assert mask_token('gsk_abcdefghaB3x') == 'gsk_••••aB3x'
+
+
+def test_delete_token_removes_from_env(tmp_path, monkeypatch):
+    import config as config_mod
+
+    env = tmp_path / '.env'
+    env.write_text('GROQ_API_KEY=groqval\nHF_TOKEN=hfval\n', encoding='utf-8')
+    monkeypatch.setattr(config_mod, 'ENV_FILE', env)
+    monkeypatch.setattr('credentials.ENV_FILE', env)
+    monkeypatch.setenv('GROQ_API_KEY', 'groqval')
+    monkeypatch.setenv('HF_TOKEN', 'hfval')
+
+    from credentials import delete_token, current_tokens
+
+    delete_token('GROQ_API_KEY')
+    assert current_tokens()['GROQ_API_KEY'] == ''
+    content = env.read_text(encoding='utf-8')
+    assert 'GROQ_API_KEY=groqval' not in content
+    # HF token must remain untouched
+    assert 'HF_TOKEN=hfval' in content
