@@ -3,6 +3,8 @@
   import { call, showToast } from '../lib/bridge.js';
   import logoUrl from '../assets/logo.svg';
 
+  export let collapsed = false;
+
   let groq = '';
   let hf = '';
   let showTokens = false;
@@ -26,7 +28,7 @@
   $: m = $settings;
 </script>
 
-<aside class="sidebar">
+<aside class="sidebar" class:collapsed>
   <div class="brand">
     <img src={logoUrl} alt="logo" class="logo" />
     <span>Me/Them Recorder</span>
@@ -100,6 +102,7 @@
     gap: 12px;
     overflow-y: auto;
   }
+  .sidebar.collapsed { display: none; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
   .logo { width: 28px; height: 28px; border-radius: 6px; }
   .card { padding: 12px; display: flex; flex-direction: column; gap: 6px; }

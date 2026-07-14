@@ -6,12 +6,15 @@
   import Toasts from './components/Toasts.svelte';
   import { init } from './lib/bridge.js';
 
+  let collapsed = false;
+
   onMount(() => init());
 </script>
 
 <div class="layout">
-  <Sidebar />
+  <Sidebar collapsed={collapsed} />
   <main class="content">
+    <button class="hamburger" on:click={() => (collapsed = !collapsed)} aria-label="Меню">☰</button>
     <Recorder />
     <Transcript />
   </main>
@@ -31,5 +34,12 @@
     gap: 16px;
     padding: 24px;
     overflow-y: auto;
+  }
+  .hamburger {
+    align-self: flex-start;
+    background: var(--bg-elev-2);
+    color: var(--text);
+    padding: 6px 12px;
+    font-size: 18px;
   }
 </style>
