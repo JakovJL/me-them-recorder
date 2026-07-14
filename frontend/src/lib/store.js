@@ -6,7 +6,6 @@ export const settings = writable({
   engine: 'Локально (WhisperX)',
   model: 'medium',
   language: 'auto',
-  autotranscribe: false,
   delete_wav_after: false,
   mode_values: [],
   engine_values: [],

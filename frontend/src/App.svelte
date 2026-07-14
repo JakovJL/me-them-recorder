@@ -4,6 +4,7 @@
   import Recorder from './components/Recorder.svelte';
   import Transcript from './components/Transcript.svelte';
   import Toasts from './components/Toasts.svelte';
+  import TopBar from './components/TopBar.svelte';
   import { init } from './lib/bridge.js';
 
   let collapsed = false;
@@ -11,20 +12,29 @@
   onMount(() => init());
 </script>
 
-<div class="layout">
-  <Sidebar collapsed={collapsed} />
-  <main class="content">
-    <button class="hamburger" on:click={() => (collapsed = !collapsed)} aria-label="Меню">☰</button>
-    <Recorder />
-    <Transcript />
-  </main>
+<div class="app">
+  <TopBar />
+  <div class="layout">
+    <Sidebar collapsed={collapsed} />
+    <main class="content">
+      <button class="hamburger" on:click={() => (collapsed = !collapsed)} aria-label="Меню">☰</button>
+      <Recorder />
+      <Transcript />
+    </main>
+  </div>
 </div>
 <Toasts />
 
 <style>
-  .layout {
+  .app {
     display: flex;
+    flex-direction: column;
     height: 100vh;
+    overflow: hidden;
+  }
+  .layout {
+    flex: 1;
+    display: flex;
     overflow: hidden;
   }
   .content {

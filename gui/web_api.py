@@ -115,7 +115,6 @@ class WebApi:
                 else self.settings.whisper_model
             ),
             "language": self.settings.language,
-            "autotranscribe": self.settings.autotranscribe,
             "delete_wav_after": self.settings.delete_wav_after,
             "mode_values": [m.label for m in MODES],
             "engine_values": [e.label for e in ENGINES],
@@ -187,9 +186,6 @@ class WebApi:
 
     def set_theme(self, theme: str) -> None:
         self._put("theme", theme)
-
-    def set_autotranscribe(self, value: bool) -> None:
-        self.settings.autotranscribe = bool(value)
 
     def set_delete_wav(self, value: bool) -> None:
         self.settings.delete_wav_after = bool(value)
@@ -351,7 +347,7 @@ class WebApi:
             self._put("has_last", bool(paths))
             if paths:
                 self._put("last_label", "Сохранено: " + ", ".join(paths.values()))
-        if self.settings.autotranscribe and paths:
+        if paths:
             self._start_transcription(paths, stem, mode_key=mode_key)
         return {"ok": True, "paths": paths}
 
@@ -491,7 +487,6 @@ class WebApi:
         if self.session is not None and self.session.state.name in ("RECORDING", "PAUSED"):
             self.stop_recording()
         self.settings.language = self.settings.language
-        self.settings.autotranscribe = bool(self.settings.autotranscribe)
         self.settings.delete_wav_after = bool(self.settings.delete_wav_after)
         self.settings.input_device = _device_identity(self._choice_info("mic", self._current_device_label("mic")))
         self.settings.loopback_device = _device_identity(self._choice_info("loopback", self._current_device_label("loopback")))

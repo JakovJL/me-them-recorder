@@ -27,6 +27,7 @@ def run(dev: bool = False) -> None:
         width=1100,
         height=760,
         min_size=(900, 640),
+        frameless=True,
     )
     window.events.closed += api.prepare_close
     webview.start()

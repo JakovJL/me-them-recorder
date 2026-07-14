@@ -53,13 +53,9 @@ def _api_with_settings(monkeypatch):
     return api
 
 
-def test_set_autotranscribe_and_delete_wav(monkeypatch):
+def test_set_delete_wav(monkeypatch):
     api = _api_with_settings(monkeypatch)
-    api.set_autotranscribe(True)
     api.set_delete_wav(True)
-    assert api.settings.autotranscribe is True
     assert api.settings.delete_wav_after is True
-    api.set_autotranscribe(0)
     api.set_delete_wav(0)
-    assert api.settings.autotranscribe is False
     assert api.settings.delete_wav_after is False
