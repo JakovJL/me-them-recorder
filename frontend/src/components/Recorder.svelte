@@ -1,10 +1,11 @@
 <script>
-  import { level, recState, view } from '../lib/store.js';
+  import { level, recState, view, status } from '../lib/store.js';
   import { timer, start } from '../lib/recorder.js';
   import { Mic, Pause } from 'lucide-svelte';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
+  $: showStatus = $status && /[тТ]ранскрипц|готово/.test($status);
 </script>
 
 <section class="recorder">
@@ -33,6 +34,12 @@
   </svg>
 
   <div class="hint">{recording ? 'Идёт запись…' : paused ? 'Пауза' : 'Нажмите, чтобы записать'}</div>
+  {#if showStatus}
+    <div class="status-line">
+      <span class="status-dot"></span>
+      <span class="status-text">{$status}</span>
+    </div>
+  {/if}
   {#if $view === 'transcript'}
     <button class="again" on:click={() => view.set('recorder')}>● Новая запись</button>
   {/if}
@@ -82,6 +89,13 @@
   .lvl-bg { fill: none; stroke: rgba(255,255,255,0.12); stroke-width: 6; }
   .lvl-fg { fill: none; stroke: #e74c3c; stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset 0.1s linear; }
   .hint { color: var(--text-dim); }
+  .status-line { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 13px; min-height: 18px; }
+  .status-dot { width: 12px; height: 12px; border-radius: 50%; background: #8a8f98; animation: dotpulse 1.1s ease-in-out infinite; }
+  .status-text { font-variant-numeric: tabular-nums; }
+  @keyframes dotpulse {
+    0%, 100% { transform: scale(1); opacity: 0.5; }
+    50% { transform: scale(1.5); opacity: 1; }
+  }
   .again { margin-top: 8px; background: var(--bg-elev-2); color: var(--text); padding: 8px 14px; border-radius: 8px; }
   button:disabled { opacity: 0.5; cursor: default; }
 </style>
