@@ -67,3 +67,23 @@ def delete_token(name: str) -> None:
         kept = [ln for ln in lines if not ln.startswith(f"{name}=")]
         path.write_text(("\n".join(kept)).strip() + "\n", encoding="utf-8")
     os.environ.pop(name, None)
+
+
+def verify_groq(api_key: str) -> dict:
+    """Lightweight Groq key check via models.list() (no audio upload)."""
+    if not api_key or not api_key.strip():
+        return {"ok": False, "message": "не вказано"}
+    try:
+        from groq import AuthenticationError, APIConnectionError, Groq
+    except ImportError:
+        return {"ok": False, "message": "Бібліотека groq не встановлена"}
+    try:
+        client = Groq(api_key=api_key.strip())
+        client.models.list()
+    except AuthenticationError:
+        return {"ok": False, "message": "Невалідний ключ (401)"}
+    except APIConnectionError:
+        return {"ok": False, "message": "Немає зʼєднання з Groq"}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "message": f"Groq: {type(exc).__name__}"}
+    return {"ok": True, "message": "Groq підключено"}
