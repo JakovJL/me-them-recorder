@@ -14,7 +14,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.3"
+APP_VERSION = "0.1.0-alpha.4"
 
 # --- Paths -----------------------------------------------------------------
 APP_DIR = Path(__file__).resolve().parent
@@ -37,10 +37,6 @@ MODEL_SAMPLE_RATE = 16000
 # resample both streams to this common rate before writing WAV so the two
 # channel files share a clock domain (plan item 1 — clock-drift mitigation).
 CAPTURE_SAMPLE_RATE = 48000
-
-# Block size (frames) handed to the recorder callback. With a 0.1 s latency
-# target at 48 kHz this is 4800 frames.
-CAPTURE_BLOCKSIZE = 1024
 
 # Channels per stream. Both mic and loopback are captured as mono: for the
 # "Call" mode the streams are already separated by device, so stereo brings
@@ -71,8 +67,6 @@ GROQ_CHUNK_OVERLAP_SECONDS = 2
 GROQ_MAX_RETRIES = 5
 
 # --- Output ----------------------------------------------------------------
-TXT_TIME_FMT = "[%H:%M:%S]"  # wall-clock style is reserved; here we format offsets
-# We actually format offsets like [00:00:03]; see output.py.
 
 # Supported transcript languages offered in the GUI. "auto" lets Whisper
 # detect; "ru"/"en" force the language (plan item 5 — never hardcode "ru").

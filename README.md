@@ -174,6 +174,6 @@ standalone build is a separate task if needed.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.3** — all five stages led to this version.
+📦 Current release: **v0.1.0-alpha.4** — all five stages led to this version.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
    The PyInstaller build is a separate task.
