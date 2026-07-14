@@ -43,3 +43,23 @@ def test_generation_token_drops_stale_puts():
     put("status", "b")
     assert api._events.qsize() == 1
     assert api._events.get()["payload"] == "a"
+
+
+def _api_with_settings(monkeypatch):
+    api = WebApi.__new__(WebApi)
+    from settings import Settings
+
+    api.settings = Settings()
+    return api
+
+
+def test_set_autotranscribe_and_delete_wav(monkeypatch):
+    api = _api_with_settings(monkeypatch)
+    api.set_autotranscribe(True)
+    api.set_delete_wav(True)
+    assert api.settings.autotranscribe is True
+    assert api.settings.delete_wav_after is True
+    api.set_autotranscribe(0)
+    api.set_delete_wav(0)
+    assert api.settings.autotranscribe is False
+    assert api.settings.delete_wav_after is False

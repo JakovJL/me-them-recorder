@@ -187,6 +187,12 @@ class WebApi:
     def set_theme(self, theme: str) -> None:
         self._put("theme", theme)
 
+    def set_autotranscribe(self, value: bool) -> None:
+        self.settings.autotranscribe = bool(value)
+
+    def set_delete_wav(self, value: bool) -> None:
+        self.settings.delete_wav_after = bool(value)
+
     # ---------------------------------------------------------- devices
     def _populate_devices(self) -> None:
         from audio import devices as devmod

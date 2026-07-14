@@ -81,6 +81,18 @@
     <button class="primary" on:click={saveKeys}>Сохранить ключи</button>
   </section>
 
+  <section class="card">
+    <span>Параметры</span>
+    <label class="check">
+      <input type="checkbox" checked={m.autotranscribe} on:change={(e) => call('set_autotranscribe', e.target.checked)} />
+      Авто-транскрипция после записи
+    </label>
+    <label class="check">
+      <input type="checkbox" checked={m.delete_wav_after} on:change={(e) => call('set_delete_wav', e.target.checked)} />
+      Удалять WAV после сохранения
+    </label>
+  </section>
+
   <section class="card theme">
     <span>Тема</span>
     <div class="seg">
