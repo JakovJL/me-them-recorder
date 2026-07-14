@@ -24,7 +24,7 @@ function applyEvent(ev) {
       break;
     case 'warn': showToast(ev.payload, 'warn'); break;
     case 'error': showToast(ev.payload, 'error'); break;
-    case 'has_last': hasLast.set(ev.payload); break;
+    case 'has_last': hasLast.set(ev.payload); if (ev.payload) view.set('transcript'); break;
     case 'last_label': lastLabel.set(ev.payload); break;
     case 'theme': theme.set(ev.payload); break;
     case 'settings': settings.update((s) => ({ ...s, ...ev.payload })); break;

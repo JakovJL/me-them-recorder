@@ -14,7 +14,7 @@
     <span class="ring r3"></span>
   </div>
 
-  <button class="record" class:recording class:paused on:click={start} aria-label="Запись">
+  <button class="record" class:recording class:paused disabled={recording || paused} on:click={start} aria-label="Запись">
     {#if recording}<Mic size={40} color="#fff" />
     {:else if paused}<Pause size={40} color="#fff" />
     {:else}<span class="dot"></span>{/if}

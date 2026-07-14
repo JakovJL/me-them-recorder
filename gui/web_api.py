@@ -337,6 +337,8 @@ class WebApi:
 
     # ---------------------------------------------------------- recording
     def start_recording(self) -> dict:
+        if self.session is not None:
+            return {"ok": False, "error": "Запись уже идёт."}
         from audio import devices as devmod
         from audio.capture import CaptureError, RecordingSession
 
@@ -460,7 +462,15 @@ class WebApi:
         self._put("status", "Транскрипция запущена…")
         with self._gen_lock:
             with self._events.mutex:
+                # Drop stale streaming events (partial/progress/done) from a previous
+                # transcription, but KEEP control-state events (state/status/has_last/...)
+                # that stop_recording just pushed — otherwise the UI stays stuck "recording".
+                _control = frozenset(
+                    {"state", "status", "has_last", "last_label", "error", "level", "timer"}
+                )
+                kept = [e for e in self._events.queue if e[0] in _control]
                 self._events.queue.clear()
+                self._events.queue.extend(kept)
             self._last_segments = []
             self._gen += 1
             gen = self._gen

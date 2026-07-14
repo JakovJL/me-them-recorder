@@ -1,6 +1,6 @@
 import { writable, get } from 'svelte/store';
 import { call, showToast } from './bridge.js';
-import { settings } from './store.js';
+import { settings, recState } from './store.js';
 
 export const timer = writable('00:00:00');
 let elapsed = 0;
@@ -27,8 +27,11 @@ export function stopTicker() {
 }
 
 export async function start() {
+  const st = get(recState);
+  if (st === 'recording' || st === 'paused') return;
   const r = await call('start_recording');
   if (!r.ok) { showToast(r.error, 'error'); return; }
+  stopTicker();
   startTicker();
 }
 

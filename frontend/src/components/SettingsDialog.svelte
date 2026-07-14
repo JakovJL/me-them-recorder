@@ -62,7 +62,11 @@
         <h3>API-ключи</h3>
         <label for="groq">Groq API key</label>
         <div class="row">
-          <input id="groq" type={showGroq ? 'text' : 'password'} bind:value={groq} placeholder="gsk_…" />
+          {#if showGroq}
+            <textarea id="groq" class="key" bind:value={groq} placeholder="gsk_…"></textarea>
+          {:else}
+            <input id="groq" type="password" bind:value={groq} placeholder="gsk_…" />
+          {/if}
           <button class="icon" on:click={() => (showGroq = !showGroq)} aria-label="Показать">
             {#if showGroq}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
           </button>
@@ -72,7 +76,11 @@
 
         <label for="hf">HF token</label>
         <div class="row">
-          <input id="hf" type={showHf ? 'text' : 'password'} bind:value={hf} placeholder="hf_…" />
+          {#if showHf}
+            <textarea id="hf" class="key" bind:value={hf} placeholder="hf_…"></textarea>
+          {:else}
+            <input id="hf" type="password" bind:value={hf} placeholder="hf_…" />
+          {/if}
           <button class="icon" on:click={() => (showHf = !showHf)} aria-label="Показать">
             {#if showHf}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
           </button>
@@ -117,6 +125,7 @@
   label { font-size: 12px; color: var(--text-dim); }
   .row { display: flex; gap: 6px; align-items: center; }
   .row input { flex: 1; background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+  .row .key { flex: 1; min-height: 56px; resize: vertical; word-break: break-all; font-family: inherit; background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
   .hint { font-size: 11px; color: var(--text-dim); }
   .save { display: flex; gap: 6px; align-items: center; justify-content: center; background: var(--accent); color: #fff; padding: 8px; border-radius: 8px; }
   .check { display: flex; gap: 6px; align-items: center; color: var(--text); font-size: 13px; }
