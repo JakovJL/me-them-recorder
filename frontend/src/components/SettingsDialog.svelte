@@ -5,6 +5,8 @@
 
   let groq = '';
   let hf = '';
+  let groqReal = '';
+  let hfReal = '';
   let showGroq = false;
   let showHf = false;
   let saving = false;
@@ -13,8 +15,12 @@
 
   async function load() {
     const c = await call('get_credentials');
-    groq = (c && c.GROQ_API_KEY) || '';
-    hf = (c && c.HF_TOKEN) || '';
+    groqReal = (c && c.GROQ_API_KEY) || '';
+    hfReal = (c && c.HF_TOKEN) || '';
+    groq = '';
+    hf = '';
+    showGroq = false;
+    showHf = false;
   }
   $: if ($settingsOpen) load();
 
@@ -35,7 +41,7 @@
     const r = await call('save_credentials', groq, hf);
     saving = false;
     if (!r.ok) {
-      showToast(`Помилка збереження: ${r.error}`, 'error');
+      showToast(`Ошибка сохранения: ${r.error}`, 'error');
       return;
     }
     setStatus(r);
@@ -55,12 +61,21 @@
   async function del(name) {
     const r = await call('delete_credential', name);
     if (r.ok) {
-      if (name === 'GROQ_API_KEY') { groq = ''; groqStatus = null; }
-      else { hf = ''; hfStatus = null; }
-      showToast('Ключ видалено', 'info');
+      if (name === 'GROQ_API_KEY') { groq = ''; groqReal = ''; groqStatus = null; }
+      else { hf = ''; hfReal = ''; hfStatus = null; }
+      showToast('Ключ удалён', 'info');
     } else {
-      showToast(r.error || 'Помилка', 'error');
+      showToast(r.error || 'Ошибка', 'error');
     }
+  }
+
+  function revealGroq() {
+    showGroq = !showGroq;
+    if (showGroq && !groq && groqReal) groq = groqReal;
+  }
+  function revealHf() {
+    showHf = !showHf;
+    if (showHf && !hf && hfReal) hf = hfReal;
   }
 
   function setTheme(t) {
@@ -93,19 +108,19 @@
           {:else}
             <input id="groq" type="password" bind:value={groq} placeholder="gsk_…" />
           {/if}
-          <button class="icon" on:click={() => (showGroq = !showGroq)} aria-label="Показать">
-            {#if showGroq}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
-          </button>
-          <button class="icon danger" on:click={() => del('GROQ_API_KEY')} aria-label="Удалить"><Trash2 size={16} /></button>
-        </div>
-        {#if groqStatus || saving}
-          <div class="status" class:ok={groqStatus?.ok} class:bad={groqStatus && !groqStatus.ok}>
-            {#if saving}<span class="spin"><Loader size={14} /></span>{:else if groqStatus?.ok}<Check size={14} />{:else if groqStatus}<X size={14} />{/if}
-            {saving ? 'проверка…' : groqStatus.message}
-          </div>
-        {:else if groq && !showGroq}
-          <div class="hint">Встановлено: {mask(groq)}</div>
-        {/if}
+          <button class="icon" on:click={revealGroq} aria-label="Показать">
+             {#if showGroq}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
+           </button>
+           <button class="icon danger" on:click={() => del('GROQ_API_KEY')} aria-label="Удалить"><Trash2 size={16} /></button>
+         </div>
+         {#if groqStatus || saving}
+           <div class="status" class:ok={groqStatus?.ok} class:bad={groqStatus && !groqStatus.ok}>
+             {#if saving}<span class="spin"><Loader size={14} /></span>{:else if groqStatus?.ok}<Check size={14} />{:else if groqStatus}<X size={14} />{/if}
+             {saving ? 'проверка…' : groqStatus.message}
+           </div>
+         {:else if groqReal && !showGroq}
+           <div class="hint">Установлено: {mask(groqReal)}</div>
+         {/if}
 
         <label for="hf">HF token</label>
         <div class="row">
@@ -114,19 +129,19 @@
           {:else}
             <input id="hf" type="password" bind:value={hf} placeholder="hf_…" />
           {/if}
-          <button class="icon" on:click={() => (showHf = !showHf)} aria-label="Показать">
-            {#if showHf}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
-          </button>
-          <button class="icon danger" on:click={() => del('HF_TOKEN')} aria-label="Удалить"><Trash2 size={16} /></button>
-        </div>
-        {#if hfStatus || saving}
-          <div class="status" class:ok={hfStatus?.ok} class:bad={hfStatus && !hfStatus.ok}>
-            {#if saving}<span class="spin"><Loader size={14} /></span>{:else if hfStatus?.ok}<Check size={14} />{:else if hfStatus}<X size={14} />{/if}
-            {saving ? 'проверка…' : hfStatus.message}
-          </div>
-        {:else if hf && !showHf}
-          <div class="hint">Встановлено: {mask(hf)}</div>
-        {/if}
+          <button class="icon" on:click={revealHf} aria-label="Показать">
+             {#if showHf}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
+           </button>
+           <button class="icon danger" on:click={() => del('HF_TOKEN')} aria-label="Удалить"><Trash2 size={16} /></button>
+         </div>
+         {#if hfStatus || saving}
+           <div class="status" class:ok={hfStatus?.ok} class:bad={hfStatus && !hfStatus.ok}>
+             {#if saving}<span class="spin"><Loader size={14} /></span>{:else if hfStatus?.ok}<Check size={14} />{:else if hfStatus}<X size={14} />{/if}
+             {saving ? 'проверка…' : hfStatus.message}
+           </div>
+         {:else if hfReal && !showHf}
+           <div class="hint">Установлено: {mask(hfReal)}</div>
+         {/if}
 
         <div class="actions">
           <button class="save" on:click={saveKeys} disabled={saving}><Save size={16} /> {saving ? 'проверка…' : 'Сохранить ключи'}</button>

@@ -154,6 +154,26 @@ def test_save_credentials_returns_status(monkeypatch, tmp_path):
     assert res["hf"] == {"ok": True, "message": "HF-токен валиден"}
 
 
+def test_save_credentials_keeps_existing_when_empty(monkeypatch, tmp_path):
+    import config as config_mod
+    import credentials as credmod
+
+    env = tmp_path / ".env"
+    env.write_text("GROQ_API_KEY=groqval\nHF_TOKEN=hfval\n", encoding="utf-8")
+    monkeypatch.setattr(config_mod, "ENV_FILE", env)
+    monkeypatch.setattr(credmod, "ENV_FILE", env)
+    monkeypatch.setenv("GROQ_API_KEY", "groqval")
+    monkeypatch.setenv("HF_TOKEN", "hfval")
+    saved = {}
+    monkeypatch.setattr(credmod, "save_tokens", lambda g, h, path=None: saved.update(g=g, h=h))
+    monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "Groq подключён"})
+    monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "HF-токен валиден"})
+    api = WebApi.__new__(WebApi)
+    res = api.save_credentials("", "")
+    assert res["ok"] is True
+    assert saved == {"g": "groqval", "h": "hfval"}, "empty fields must keep existing tokens"
+
+
 def test_verify_credentials_no_disk_write(monkeypatch):
     import credentials as credmod
 
