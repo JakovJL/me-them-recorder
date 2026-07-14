@@ -16,8 +16,10 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
 ## Stack
 
-- **GUI:** CustomTkinter (`app.py`), a single `App` class, main thread + one
-  background `transcribe` worker thread.
+- **GUI:** A web frontend (Vite + Svelte 5) hosted in a `pywebview` window.
+  `app.py` is a thin entry that calls `gui.host.run()`; `gui/web_api.py` is the
+  `pywebview` js_api bridge (ports the former CustomTkinter `App` logic, no
+  tkinter). Transcription runs in a background daemon thread.
 - **Audio capture:** `sounddevice` + `PyAudioWPatch` (WASAPI loopback).
 - **Transcription:** WhisperX (local, GPU) **or** Groq API (cloud).
 - **Diarization:** pyannote.audio (Room mode only).
@@ -39,14 +41,16 @@ Full details and the verified version table are in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 54 tests; Groq is mocked, no network/model downloads
+pytest tests/ -v      # 59 tests; Groq is mocked, no network/model downloads
 ```
 
 ## Repository map
 
 | Path | Responsibility |
 |---|---|
-| `app.py` | GUI, event loop, background transcription worker |
+| `app.py` | Thin entry → `gui.host.run()` (starts the pywebview window) |
+| `gui/` | `host.py` (pywebview window) + `web_api.py` (js_api bridge), no tkinter |
+| `frontend/` | Vite + Svelte 5 web UI (sidebar, recorder, transcript, toasts) |
 | `config.py` | Paths, constants, engine/mode metadata |
 | `settings.py` | `settings.json` load/save (user prefs) |
 | `credentials.py` | API tokens in git-ignored `.env` |
@@ -55,7 +59,7 @@ pytest tests/ -v      # 54 tests; Groq is mocked, no network/model downloads
 | `diarize/` | pyannote diarization, merge, me/them assignment |
 | `output.py` | Write `.txt`/`.json`, optional WAV cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (54 tests) |
+| `tests/` | pytest suite (59 tests) |
 | `tools/review.sh` | Pre-commit review gate |
 
 ## Deeper docs (read before changing the relevant area)

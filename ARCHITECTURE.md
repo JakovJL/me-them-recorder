@@ -71,18 +71,19 @@ Both are created via `transcribe/pipeline._create_engine` and share the
 
 ## Threading model (important)
 
-`app.py` runs the CustomTkinter main loop. Transcription runs in a **daemon
-worker thread** (`_start_transcription` → `worker()`). The worker never touches
-Tk widgets; it posts events (`status` / `progress` / `error` / `done`) onto
-`self._events`, which the main thread drains in `_drain_events` via
-`root.after(POLL_MS=200)`.
+`gui/host.py` starts the `pywebview` event loop; `app.py` is a thin entry that
+calls `gui.host.run()`. Transcription runs in a **daemon worker thread**
+(`_start_transcription` → `worker()`). The worker never touches the DOM; it
+posts events (`status` / `progress` / `error` / `done`) onto `self._events`,
+which the frontend drains via `api.poll()` (a ~120 ms timer loop in
+`frontend/src/lib/bridge.js`).
 
 A monotonic **generation token** (`self._gen`) guards against stale runs: each
 `_start_transcription` bumps it (under `_gen_lock`) and snapshots the value into
 the worker's `put` helper, so a superseded run cannot leak results into the UI.
 
-Always snapshot Tk variables on the main thread before starting the worker —
-Tk variables are not thread-safe.
+The Svelte frontend is single-threaded; all state crosses the pywebview bridge
+one way (calls go `api.<method>()`, events come back via `poll()`).
 
 ## Known limitations
 

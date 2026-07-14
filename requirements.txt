@@ -40,11 +40,10 @@ scikit-learn==1.5.2
 # --- Cloud transcription ---
 groq==1.5.0
 
-# --- Audio capture + GUI ---
+# --- Audio capture ---
 numpy==1.26.4                  # torch 2.3 Windows wheels are built against NumPy 1.x
 soundfile==0.12.1
 sounddevice==0.5.5
-customtkinter==6.0.0
 # Native Windows WASAPI loopback (system audio).
 PyAudioWPatch==0.2.12.8
 

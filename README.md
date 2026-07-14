@@ -132,7 +132,6 @@ Platform: **Windows 11, Python 3.12.0, NVIDIA RTX 3050 Ti Laptop (CUDA 12.1)**.
 | numpy | 1.26.4 |
 | sounddevice | 0.5.5 |
 | soundfile | 0.12.1 |
-| customtkinter | 6.0.0 |
 | groq | 1.5.0 |
 | matplotlib | 3.11.0 (required by pyannote.audio at import) |
 
