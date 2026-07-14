@@ -1,35 +1,46 @@
-# Me/Them Recorder — pinned versions.
+# Me/Them Recorder — pinned, known-good versions (Stage 5 freeze).
 #
-# NOTE on torch / CUDA: pin to a CUDA build explicitly.
-# Install torch FIRST with the index URL for your CUDA toolkit, e.g. CUDA 12.1:
-#   pip install --index-url https://download.pytorch.org/whl/cu121 \
-#       torch==2.4.1 torchaudio==2.4.1
-# Then install the rest with:  pip install -r requirements.txt
+# Tested on: Python 3.12.0, Windows 11, NVIDIA RTX 3050 Ti Laptop (CUDA 12.1).
+# WhisperX pins faster-whisper to 1.1.0 and ctranslate2 to 4.4.0 itself; the
+# versions below match that resolved set so a fresh install is reproducible.
 #
-# Pinned set is finalized in Stage 5 after the first known-good install.
+# ---- Install order (this matters) ----
+#   1. Create venv on Python 3.12:
+#        py -3.12 -m venv .venv && .venv\Scripts\activate
+#   2. Torch first, from the CUDA 12.1 index:
+#        pip install --index-url https://download.pytorch.org/whl/cu121 \
+#            torch==2.4.1+cu121 torchaudio==2.4.1+cu121
+#   3. Then the rest:
+#        pip install -r requirements.txt
+#
+# pyannote.audio is pulled in transitively by whisperx; pinned explicitly
+# below so a resolver change can't silently bump it.
 
-# --- Core runtime ---
-customtkinter==5.2.2
-numpy==1.26.4
-soundfile==0.12.1
+# --- GPU stack (torch installed separately via CUDA index) ---
+ctranslate2==4.4.0
 
-# --- Audio capture: sounddevice uses portaudio; pyaudiowpatch is the loopback fallback ---
-sounddevice==0.4.7
-PyAudioWPatch==0.2.14.2
-
-# --- Environment / config ---
-python-dotenv==1.0.1
-
-# --- Transcription (local) ---
-# Faster-whisper is pulled in by whisperx. Pin here for clarity.
-faster-whisper==1.0.3
+# --- Transcription ---
+faster-whisper==1.1.0          # whisperx requires >=1.0.3, resolves to 1.1.0
 whisperx==3.3.1
 
-# --- Diarization (only needed for "Room" mode) ---
-pyannote.audio==3.3.2
+# --- Diarization (only for "Room" mode) ---
+pyannote.audio==3.3.2          # also brings pyannote.core/database/metrics/pipeline
+matplotlib==3.11.0             # required import-time by pyannote.audio.tasks
 
 # --- Cloud transcription ---
-groq==0.11.0
+groq==1.5.0
+
+# --- Audio capture + GUI ---
+numpy==2.5.1
+soundfile==0.12.1
+sounddevice==0.5.5
+customtkinter==6.0.0
+# Optional: only needed if sounddevice's WASAPI loopback isn't available on
+# your machine. Install separately with:  pip install PyAudioWPatch
+# PyAudioWPatch==0.2.14.2
+
+# --- Config ---
+python-dotenv==1.2.2
 
 # --- Dev / test ---
 pytest==8.3.3
