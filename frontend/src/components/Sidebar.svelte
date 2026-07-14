@@ -33,6 +33,7 @@
     <img src={logoUrl} alt="logo" class="logo" />
     <span>Me/Them Recorder</span>
   </div>
+  <div class="ver">v{$settings.version}</div>
 
   <section class="card">
     <label for="mode">Режим</label>
@@ -117,6 +118,7 @@
   .sidebar.collapsed { display: none; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
   .logo { width: 28px; height: 28px; border-radius: 6px; }
+  .ver { font-size: 11px; color: var(--text-dim); margin-top: -4px; }
   .card { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
   label { font-size: 12px; color: var(--text-dim); }
   select, input { background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }

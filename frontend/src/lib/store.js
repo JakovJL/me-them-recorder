@@ -1,6 +1,7 @@
 import { writable } from 'svelte/store';
 
 export const settings = writable({
+  version: '0.1.0-alpha',
   mode: 'Звонок (микрофон + системный звук)',
   engine: 'Локально (WhisperX)',
   model: 'medium',

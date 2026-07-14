@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
-from config import APP_DIR, ENGINES, MODES, RECORDINGS_DIR
+from config import APP_DIR, APP_VERSION, ENGINES, MODES, RECORDINGS_DIR
 from settings import Settings, load, save
 
 log = logging.getLogger(__name__)
@@ -107,6 +107,7 @@ class WebApi:
     # ---------------------------------------------------------- state
     def get_initial_state(self) -> dict:
         return {
+            "version": APP_VERSION,
             "mode": _mode_label(self.settings.mode),
             "engine": _engine_label(self.settings.engine),
             "model": (
