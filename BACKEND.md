@@ -4,8 +4,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `output.py`, `logger.py`.
 
 ## Audio (`audio/`)
 - `devices.py`: enumerates input + loopback devices (`list_input_devices`,
-  `list_loopback_devices`), `check_loopback_compatible` (warns on Bluetooth
-  HFP). Raises `DeviceError` on failure.
+  `list_loopback_devices`). Raises `DeviceError` on failure.
 - `capture.py`: `RecordingSession` — `start` / `pause` / `resume` / `stop`,
   holds mic + loopback streams, `elapsed()`, `streams()`. Capture is mono,
   48 kHz (`CAPTURE_SAMPLE_RATE`), resampled to 16 kHz (`MODEL_SAMPLE_RATE`)
@@ -29,8 +28,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `output.py`, `logger.py`.
   quiet channel isn't mis-timestamped.
 - `params.py`: `default_params(language)` — anti-hallucination thresholds.
 - `fallback.py`: `probe_cloud(engine_key)` — readiness check (network/token).
-- `types.py`: `Segment` dataclass + `merge_segments_by_speaker` (coalesces
-  consecutive same-speaker segments for display).
+- `types.py`: `Segment` dataclass (engine-agnostic transcript unit).
 
 ## Diarization (`diarize/`)
 - `pyannote_diar.py`: `diarize(wav, max_speakers)` → turns; `DiarizationError`

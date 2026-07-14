@@ -440,7 +440,3 @@ class RecordingSession:
             else now
         )
         return max(0.0, effective_now - self.t0 - self._paused_total)
-
-    def _last_chunk_end(self) -> float:
-        ends = [c.t_end for s in self.streams() for c in s.chunks]
-        return max(ends) if ends else 0.0

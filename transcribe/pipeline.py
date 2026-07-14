@@ -17,15 +17,6 @@ from transcribe.types import Segment
 log = logging.getLogger(__name__)
 
 
-@dataclass
-class EngineHandle:
-    """A prepared, ready-to-call engine instance plus its display name."""
-
-    key: str                       # "local" | "groq"
-    label: str
-    needs_cloud: bool
-
-
 def transcribe_call(
     me_wav: Path,
     them_wav: Path,
@@ -107,7 +98,7 @@ def transcribe_room(
     """
     if not with_diarization:
         return _run_engine(
-            engine_key, mono_wav, params, progress, label_prefix=None,
+            engine_key, mono_wav, params, progress,
             engine_model=engine_model,
         )
 
@@ -122,7 +113,7 @@ def transcribe_room(
 
     # Groq: transcribe first, then fuse with a separate pyannote pass.
     segments = _run_engine(
-        engine_key, mono_wav, params, progress, label_prefix=None,
+        engine_key, mono_wav, params, progress,
         engine_model=engine_model,
     )
     from diarize import pyannote_diar, merge as merge_mod
@@ -139,15 +130,10 @@ def _run_engine(
     audio_path: Path,
     params: TranscribeParams,
     progress: Optional[Callable[[int, int], None]],
-    label_prefix: Optional[str],
     engine_model: Optional[str] = None,
 ) -> list[Segment]:
     engine = _create_engine(engine_key, engine_model)
-    segments = engine.transcribe(audio_path, params, progress=progress)
-    if label_prefix is not None:
-        for s in segments:
-            s.speaker = label_prefix
-    return segments
+    return engine.transcribe(audio_path, params, progress=progress)
 
 
 def _create_engine(engine_key: str, engine_model: Optional[str] = None):

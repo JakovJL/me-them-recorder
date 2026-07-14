@@ -23,10 +23,6 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-# Sentinel returned by input/loopback helpers when no device matches. Callers
-# should treat None as "use PortAudio default" and -1 as "no loopback found".
-NO_DEVICE = -1
-
 
 @dataclass(frozen=True)
 class DeviceInfo:
@@ -253,22 +249,3 @@ def _get_loopback_list(pa: Any) -> list[dict]:
 # Convenience
 # ---------------------------------------------------------------------------
 
-def check_loopback_compatible(device: DeviceInfo | None) -> str | None:
-    """Return a human-readable reason if a device likely can't loopback.
-
-    Used by the GUI to warn early (Bluetooth HFP, etc.) per plan item 2.
-    Returns None if the device looks fine for loopback.
-    """
-    if device is None:
-        return None
-    name_upper = device.name.upper()
-    # Common Bluetooth hands-free profile names expose only telephony audio
-    # (8/16 kHz mono) and don't provide a real loopback endpoint.
-    bluetooth_hints = ("HANDS-FREE", "HEADSET", "HFP", "BLE")
-    if any(h in name_upper for h in bluetooth_hints):
-        return (
-            f"«{device.name}» похоже на Bluetooth-гарнитуру (HFP). "
-            "Запись системного звука с неё, как правило, невозможна — "
-            "выберите реальные динамики/наушники как устройство loopback."
-        )
-    return None

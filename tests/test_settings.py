@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from gui.web_api import WebApi, _mode_label
+from gui.web_api import WebApi, _label_for
 from settings import load
 
 
@@ -19,7 +19,8 @@ def test_old_prefixed_groq_model_is_migrated(tmp_path):
 
 
 def test_room_mode_uses_display_label():
-    assert _mode_label("room") == "Комната (диаризация)"
+    from config import MODES
+    assert _label_for(MODES, "room") == "Комната (диаризация)"
 
 
 def test_device_selection_is_safe_before_enumeration():
