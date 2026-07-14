@@ -136,3 +136,32 @@ def test_delete_credential_clears_value(monkeypatch, tmp_path):
     res = api.delete_credential("GROQ_API_KEY")
     assert res["ok"] is True
     assert credmod.current_tokens()["GROQ_API_KEY"] == ""
+
+
+def test_save_credentials_returns_status(monkeypatch, tmp_path):
+    import config as config_mod
+    import credentials as credmod
+
+    env = tmp_path / ".env"
+    monkeypatch.setattr(config_mod, "ENV_FILE", env)
+    monkeypatch.setattr(credmod, "ENV_FILE", env)
+    monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "Groq підключено"})
+    monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "HF-токен валідний"})
+    api = WebApi.__new__(WebApi)
+    res = api.save_credentials("gsk_x", "hf_y")
+    assert res["ok"] is True
+    assert res["groq"] == {"ok": True, "message": "Groq підключено"}
+    assert res["hf"] == {"ok": True, "message": "HF-токен валідний"}
+
+
+def test_verify_credentials_no_disk_write(monkeypatch):
+    import credentials as credmod
+
+    saved = {}
+    monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "ok"})
+    monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "ok"})
+    monkeypatch.setattr(credmod, "save_tokens", lambda g, h, path=None: saved.update(g=g, h=h))
+    api = WebApi.__new__(WebApi)
+    res = api.verify_credentials("gsk_x", "hf_y")
+    assert "groq" in res and "hf" in res
+    assert saved == {}, "verify_credentials must not call save_tokens"

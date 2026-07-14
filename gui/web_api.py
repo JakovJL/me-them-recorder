@@ -310,14 +310,22 @@ class WebApi:
 
     # ---------------------------------------------------------- credentials
     def save_credentials(self, groq: str, hf: str) -> dict:
-        from credentials import save_tokens
+        from credentials import save_tokens, verify_groq, verify_hf
         try:
             save_tokens(groq, hf)
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)}
         self._groq_key = groq
         self._hf_key = hf
-        return {"ok": True}
+        return {
+            "ok": True,
+            "groq": verify_groq(groq),
+            "hf": verify_hf(hf),
+        }
+
+    def verify_credentials(self, groq: str, hf: str) -> dict:
+        from credentials import verify_groq, verify_hf
+        return {"groq": verify_groq(groq), "hf": verify_hf(hf)}
 
     def get_credentials(self) -> dict:
         return current_tokens()
