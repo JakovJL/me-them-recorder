@@ -40,7 +40,7 @@
     }
     setStatus(r);
     const okAll = r.groq.ok && r.hf.ok;
-    showToast(okAll ? 'Ключі збережено та перевірено ✓' : 'Збережено, але є проблеми з ключами', okAll ? 'ok' : 'warn');
+    showToast(okAll ? 'Ключи сохранены и проверены ✓' : 'Сохранено, но есть проблемы с ключами', okAll ? 'ok' : 'warn');
   }
 
   async function checkOnly() {
@@ -49,7 +49,7 @@
     const r = await call('verify_credentials', groq, hf);
     saving = false;
     setStatus(r);
-    showToast('Перевірку завершено', 'info');
+    showToast('Проверка завершена', 'info');
   }
 
   async function del(name) {
@@ -93,15 +93,15 @@
           {:else}
             <input id="groq" type="password" bind:value={groq} placeholder="gsk_…" />
           {/if}
-          <button class="icon" on:click={() => (showGroq = !showGroq)} aria-label="Показати">
+          <button class="icon" on:click={() => (showGroq = !showGroq)} aria-label="Показать">
             {#if showGroq}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
           </button>
-          <button class="icon danger" on:click={() => del('GROQ_API_KEY')} aria-label="Видалити"><Trash2 size={16} /></button>
+          <button class="icon danger" on:click={() => del('GROQ_API_KEY')} aria-label="Удалить"><Trash2 size={16} /></button>
         </div>
         {#if groqStatus || saving}
           <div class="status" class:ok={groqStatus?.ok} class:bad={groqStatus && !groqStatus.ok}>
             {#if saving}<span class="spin"><Loader size={14} /></span>{:else if groqStatus?.ok}<Check size={14} />{:else if groqStatus}<X size={14} />{/if}
-            {saving ? 'перевірка…' : groqStatus.message}
+            {saving ? 'проверка…' : groqStatus.message}
           </div>
         {:else if groq && !showGroq}
           <div class="hint">Встановлено: {mask(groq)}</div>
@@ -114,23 +114,23 @@
           {:else}
             <input id="hf" type="password" bind:value={hf} placeholder="hf_…" />
           {/if}
-          <button class="icon" on:click={() => (showHf = !showHf)} aria-label="Показати">
+          <button class="icon" on:click={() => (showHf = !showHf)} aria-label="Показать">
             {#if showHf}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
           </button>
-          <button class="icon danger" on:click={() => del('HF_TOKEN')} aria-label="Видалити"><Trash2 size={16} /></button>
+          <button class="icon danger" on:click={() => del('HF_TOKEN')} aria-label="Удалить"><Trash2 size={16} /></button>
         </div>
         {#if hfStatus || saving}
           <div class="status" class:ok={hfStatus?.ok} class:bad={hfStatus && !hfStatus.ok}>
             {#if saving}<span class="spin"><Loader size={14} /></span>{:else if hfStatus?.ok}<Check size={14} />{:else if hfStatus}<X size={14} />{/if}
-            {saving ? 'перевірка…' : hfStatus.message}
+            {saving ? 'проверка…' : hfStatus.message}
           </div>
         {:else if hf && !showHf}
           <div class="hint">Встановлено: {mask(hf)}</div>
         {/if}
 
         <div class="actions">
-          <button class="save" on:click={saveKeys} disabled={saving}><Save size={16} /> {saving ? 'перевірка…' : 'Сохранить ключи'}</button>
-          <button class="check" on:click={checkOnly} disabled={saving}>Перевірити</button>
+          <button class="save" on:click={saveKeys} disabled={saving}><Save size={16} /> {saving ? 'проверка…' : 'Сохранить ключи'}</button>
+          <button class="check" on:click={checkOnly} disabled={saving}>Проверить</button>
         </div>
       </section>
 

@@ -5,15 +5,15 @@ import credentials
 def test_verify_groq_ok(monkeypatch):
     import groq
     fake = type("C", (), {"models": type("M", (), {"list": lambda self: []})()})()
-    monkeypatch.setattr(groq, "Groq", lambda api_key: fake)
+    monkeypatch.setattr(groq, "Groq", lambda api_key, **kw: fake)
     res = credentials.verify_groq("gsk_valid")
-    assert res == {"ok": True, "message": "Groq підключено"}
+    assert res == {"ok": True, "message": "Groq подключён"}
 
 
 def test_verify_groq_401(monkeypatch):
     import groq
     import httpx
-    def boom(api_key):
+    def boom(api_key, **kw):
             raise groq.AuthenticationError(
                 "401",
                 response=httpx.Response(401, request=httpx.Request("GET", "http://x")),
@@ -28,18 +28,18 @@ def test_verify_groq_401(monkeypatch):
 def test_verify_groq_network_error(monkeypatch):
     import groq
     import httpx
-    def boom(api_key):
+    def boom(api_key, **kw):
         raise groq.APIConnectionError(
             message="boom", request=httpx.Request("GET", "http://x")
         )
     monkeypatch.setattr(groq, "Groq", boom)
     res = credentials.verify_groq("gsk_valid")
     assert res["ok"] is False
-    assert "зʼєднан" in res["message"]
+    assert "соединен" in res["message"]
 
 
 def test_verify_groq_empty():
-    assert credentials.verify_groq("") == {"ok": False, "message": "не вказано"}
+    assert credentials.verify_groq("") == {"ok": False, "message": "не указано"}
 
 
 import io
@@ -65,7 +65,7 @@ def test_verify_hf_ok(monkeypatch):
     import urllib.request
     monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=10: _fake_urlopen(200))
     res = credentials.verify_hf("hf_valid")
-    assert res == {"ok": True, "message": "HF-токен валідний"}
+    assert res == {"ok": True, "message": "HF-токен валиден"}
 
 
 def test_verify_hf_401(monkeypatch):
@@ -83,9 +83,9 @@ def test_verify_hf_connection_error(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", _raise(err))
     res = credentials.verify_hf("hf_valid")
     assert res["ok"] is False
-    assert "зʼєднан" in res["message"]
+    assert "соединен" in res["message"]
 
 
 def test_verify_hf_empty():
     res = credentials.verify_hf("")
-    assert res == {"ok": True, "message": "не вказано (необовʼязково)"}
+    assert res == {"ok": True, "message": "не указано (необязательно)"}

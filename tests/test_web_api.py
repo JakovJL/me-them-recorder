@@ -145,13 +145,13 @@ def test_save_credentials_returns_status(monkeypatch, tmp_path):
     env = tmp_path / ".env"
     monkeypatch.setattr(config_mod, "ENV_FILE", env)
     monkeypatch.setattr(credmod, "ENV_FILE", env)
-    monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "Groq підключено"})
-    monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "HF-токен валідний"})
+    monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "Groq подключён"})
+    monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "HF-токен валиден"})
     api = WebApi.__new__(WebApi)
     res = api.save_credentials("gsk_x", "hf_y")
     assert res["ok"] is True
-    assert res["groq"] == {"ok": True, "message": "Groq підключено"}
-    assert res["hf"] == {"ok": True, "message": "HF-токен валідний"}
+    assert res["groq"] == {"ok": True, "message": "Groq подключён"}
+    assert res["hf"] == {"ok": True, "message": "HF-токен валиден"}
 
 
 def test_verify_credentials_no_disk_write(monkeypatch):

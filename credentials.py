@@ -72,28 +72,27 @@ def delete_token(name: str) -> None:
 def verify_groq(api_key: str) -> dict:
     """Lightweight Groq key check via models.list() (no audio upload)."""
     if not api_key or not api_key.strip():
-        return {"ok": False, "message": "не вказано"}
+        return {"ok": False, "message": "не указано"}
     try:
         from groq import AuthenticationError, APIConnectionError, Groq
     except ImportError:
-        return {"ok": False, "message": "Бібліотека groq не встановлена"}
+        return {"ok": False, "message": "Библиотека groq не установлена"}
     try:
-        client = Groq(api_key=api_key.strip())
+        client = Groq(api_key=api_key.strip(), timeout=10)
         client.models.list()
     except AuthenticationError:
-        return {"ok": False, "message": "Невалідний ключ (401)"}
+        return {"ok": False, "message": "Невалидный ключ (401)"}
     except APIConnectionError:
-        return {"ok": False, "message": "Немає зʼєднання з Groq"}
+        return {"ok": False, "message": "Нет соединения с Groq"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": f"Groq: {type(exc).__name__}"}
-    return {"ok": True, "message": "Groq підключено"}
+    return {"ok": True, "message": "Groq подключён"}
 
 
 def verify_hf(token: str) -> dict:
     """Lightweight HF token check via the whoami-v2 API (stdlib urllib)."""
     if not token or not token.strip():
-        return {"ok": True, "message": "не вказано (необовʼязково)"}
-    import json
+        return {"ok": True, "message": "не указано (необязательно)"}
     import urllib.error
     import urllib.request
 
@@ -108,10 +107,10 @@ def verify_hf(token: str) -> dict:
                 return {"ok": False, "message": f"HF: HTTP {status}"}
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
-            return {"ok": False, "message": "Невалідний HF-токен (401)"}
+            return {"ok": False, "message": "Невалидный HF-токен (401)"}
         return {"ok": False, "message": f"HF: HTTP {exc.code}"}
     except urllib.error.URLError:
-        return {"ok": False, "message": "Немає зʼєднання з HF"}
+        return {"ok": False, "message": "Нет соединения с HF"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": f"HF: {type(exc).__name__}"}
-    return {"ok": True, "message": "HF-токен валідний"}
+    return {"ok": True, "message": "HF-токен валиден"}
