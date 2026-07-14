@@ -10,10 +10,16 @@ from config import ENV_FILE
 TOKEN_NAMES = ("GROQ_API_KEY", "HF_TOKEN")
 
 
-def load_tokens(path: Path = ENV_FILE) -> None:
-    """Load tokens from ``.env`` while preserving explicitly set env vars."""
+def load_tokens(path: Path | None = None) -> None:
+    """Load tokens from ``.env`` while preserving explicitly set env vars.
+
+    ``path`` defaults to the current ``config.ENV_FILE`` resolved at call time
+    (NOT at import time) so tests that monkeypatch it are honored.
+    """
     from dotenv import load_dotenv
 
+    if path is None:
+        path = ENV_FILE
     load_dotenv(dotenv_path=path, override=False)
 
 
@@ -32,10 +38,19 @@ def activate_tokens(groq_api_key: str, hf_token: str) -> None:
             os.environ.pop(name, None)
 
 
-def save_tokens(groq_api_key: str, hf_token: str, path: Path = ENV_FILE) -> None:
-    """Persist tokens to the git-ignored ``.env`` and activate them now."""
+def save_tokens(groq_api_key: str, hf_token: str, path: Path | None = None) -> None:
+    """Persist tokens to the git-ignored ``.env`` and activate them now.
+
+    ``path`` defaults to the current ``config.ENV_FILE`` resolved at call time
+    (NOT at import time). The old ``path: Path = ENV_FILE`` default captured
+    the real path once at import, which made test monkeypatches of
+    ``credentials.ENV_FILE`` ineffective — so tests silently wrote ``gsk_x`` /
+    ``hf_y`` into the real ``.env``, wiping the user's saved keys every run.
+    """
     from dotenv import set_key
 
+    if path is None:
+        path = ENV_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
         path.touch()
@@ -74,16 +89,28 @@ def verify_groq(api_key: str) -> dict:
     if not api_key or not api_key.strip():
         return {"ok": False, "message": "не указано"}
     try:
-        from groq import AuthenticationError, APIConnectionError, Groq
+        from groq import (
+            APIConnectionError,
+            APIStatusError,
+            AuthenticationError,
+            Groq,
+            RateLimitError,
+        )
     except ImportError:
         return {"ok": False, "message": "Библиотека groq не установлена"}
     try:
-        client = Groq(api_key=api_key.strip(), timeout=10)
+        # max_retries=0 so the timeout=10 is the real ceiling: with the SDK
+        # default (2 retries + backoff) a hanging endpoint can take ~30s.
+        client = Groq(api_key=api_key.strip(), timeout=10, max_retries=0)
         client.models.list()
     except AuthenticationError:
         return {"ok": False, "message": "Невалидный ключ (401)"}
+    except RateLimitError:
+        return {"ok": False, "message": "Превышен лимит запросов Groq (429)"}
     except APIConnectionError:
         return {"ok": False, "message": "Нет соединения с Groq"}
+    except APIStatusError as exc:  # 4xx/5xx not covered above
+        return {"ok": False, "message": f"Groq: HTTP {exc.status_code}"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": f"Groq: {type(exc).__name__}"}
     return {"ok": True, "message": "Groq подключён"}
@@ -101,10 +128,9 @@ def verify_hf(token: str) -> dict:
         url, headers={"Authorization": f"Bearer {token.strip()}"}
     )
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            status = getattr(resp, "status", 200)
-            if status != 200:
-                return {"ok": False, "message": f"HF: HTTP {status}"}
+        # urllib raises HTTPError for any non-2xx, so a plain 200 return means OK.
+        with urllib.request.urlopen(req, timeout=10):
+            pass
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
             return {"ok": False, "message": "Невалидный HF-токен (401)"}

@@ -185,3 +185,35 @@ def test_verify_credentials_no_disk_write(monkeypatch):
     res = api.verify_credentials("gsk_x", "hf_y")
     assert "groq" in res and "hf" in res
     assert saved == {}, "verify_credentials must not call save_tokens"
+
+
+def test_verify_credentials_keeps_existing_when_empty(monkeypatch):
+    """Regression: empty field must fall back to the stored token, so opening
+    Settings and clicking "Проверить" reports the saved key instead of "не указано"."""
+    import credentials as credmod
+
+    monkeypatch.setenv("GROQ_API_KEY", "groqval")
+    monkeypatch.setenv("HF_TOKEN", "hfval")
+    seen = {}
+    monkeypatch.setattr(credmod, "verify_groq", lambda k: seen.update(g=k) or {"ok": True, "message": "ok"})
+    monkeypatch.setattr(credmod, "verify_hf", lambda t: seen.update(h=t) or {"ok": True, "message": "ok"})
+    api = WebApi.__new__(WebApi)
+    res = api.verify_credentials("", "")
+    assert seen == {"g": "groqval", "h": "hfval"}, "empty fields must resolve to stored tokens"
+    assert res["groq"]["ok"] is True and res["hf"]["ok"] is True
+
+
+def test_save_credentials_surfaces_save_failure(monkeypatch, tmp_path):
+    import config as config_mod
+    import credentials as credmod
+
+    monkeypatch.setattr(config_mod, "ENV_FILE", tmp_path / ".env")
+    monkeypatch.setattr(credmod, "ENV_FILE", tmp_path / ".env")
+
+    def _boom(g, h, path=None):
+        raise OSError("disk full")
+    monkeypatch.setattr(credmod, "save_tokens", _boom)
+    api = WebApi.__new__(WebApi)
+    res = api.save_credentials("gsk_x", "hf_y")
+    assert res["ok"] is False
+    assert "disk full" in res["error"]

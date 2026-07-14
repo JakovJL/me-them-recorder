@@ -45,6 +45,10 @@
       return;
     }
     setStatus(r);
+    // Refresh the masked "stored" values so the hint stays accurate if the
+    // status row is later cleared. Empty field => kept existing (already current).
+    if (groq) groqReal = groq;
+    if (hf) hfReal = hf;
     const okAll = r.groq.ok && r.hf.ok;
     showToast(okAll ? 'Ключи сохранены и проверены ✓' : 'Сохранено, но есть проблемы с ключами', okAll ? 'ok' : 'warn');
   }

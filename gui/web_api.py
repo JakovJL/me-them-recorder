@@ -327,8 +327,14 @@ class WebApi:
         }
 
     def verify_credentials(self, groq: str, hf: str) -> dict:
-        from credentials import verify_groq, verify_hf
-        return {"groq": verify_groq(groq), "hf": verify_hf(hf)}
+        from credentials import current_tokens, verify_groq, verify_hf
+        # Mirror save_credentials: an empty field means "the stored key is kept",
+        # so resolve it before verifying — otherwise the UI would always report a
+        # saved key as "не указано" right after opening Settings.
+        existing = current_tokens()
+        g = groq.strip() if groq and groq.strip() else (existing.get("GROQ_API_KEY") or "")
+        h = hf.strip() if hf and hf.strip() else (existing.get("HF_TOKEN") or "")
+        return {"groq": verify_groq(g), "hf": verify_hf(h)}
 
     def get_credentials(self) -> dict:
         return current_tokens()

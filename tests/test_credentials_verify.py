@@ -38,6 +38,36 @@ def test_verify_groq_network_error(monkeypatch):
     assert "соединен" in res["message"]
 
 
+def test_verify_groq_rate_limit(monkeypatch):
+    import groq
+    import httpx
+    def boom(api_key, **kw):
+        raise groq.RateLimitError(
+            "429",
+            response=httpx.Response(429, request=httpx.Request("GET", "http://x")),
+            body=None,
+        )
+    monkeypatch.setattr(groq, "Groq", boom)
+    res = credentials.verify_groq("gsk_valid")
+    assert res["ok"] is False
+    assert "429" in res["message"]
+
+
+def test_verify_groq_passes_max_retries_zero(monkeypatch):
+    """The timeout must be a real ceiling: max_retries=0 disables SDK backoff."""
+    import groq
+    captured = {}
+    fake = type("C", (), {"models": type("M", (), {"list": lambda self: []})()})()
+
+    def spy(api_key, **kw):
+        captured.update(kw)
+        return fake
+    monkeypatch.setattr(groq, "Groq", spy)
+    credentials.verify_groq("gsk_valid")
+    assert captured.get("max_retries") == 0
+    assert captured.get("timeout") == 10
+
+
 def test_verify_groq_empty():
     assert credentials.verify_groq("") == {"ok": False, "message": "не указано"}
 
