@@ -87,3 +87,31 @@ def verify_groq(api_key: str) -> dict:
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": f"Groq: {type(exc).__name__}"}
     return {"ok": True, "message": "Groq підключено"}
+
+
+def verify_hf(token: str) -> dict:
+    """Lightweight HF token check via the whoami-v2 API (stdlib urllib)."""
+    if not token or not token.strip():
+        return {"ok": True, "message": "не вказано (необовʼязково)"}
+    import json
+    import urllib.error
+    import urllib.request
+
+    url = "https://huggingface.co/api/whoami-v2"
+    req = urllib.request.Request(
+        url, headers={"Authorization": f"Bearer {token.strip()}"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            status = getattr(resp, "status", 200)
+            if status != 200:
+                return {"ok": False, "message": f"HF: HTTP {status}"}
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            return {"ok": False, "message": "Невалідний HF-токен (401)"}
+        return {"ok": False, "message": f"HF: HTTP {exc.code}"}
+    except urllib.error.URLError:
+        return {"ok": False, "message": "Немає зʼєднання з HF"}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "message": f"HF: {type(exc).__name__}"}
+    return {"ok": True, "message": "HF-токен валідний"}

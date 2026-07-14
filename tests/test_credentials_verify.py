@@ -40,3 +40,52 @@ def test_verify_groq_network_error(monkeypatch):
 
 def test_verify_groq_empty():
     assert credentials.verify_groq("") == {"ok": False, "message": "не вказано"}
+
+
+import io
+import urllib.error
+from unittest.mock import MagicMock
+
+
+def _fake_urlopen(status=200, body=b"{}"):
+    resp = MagicMock()
+    resp.status = status
+    resp.read.return_value = body
+    resp.__enter__.return_value = resp
+    return resp
+
+
+def _raise(err):
+    def _inner(req, timeout=10):
+        raise err
+    return _inner
+
+
+def test_verify_hf_ok(monkeypatch):
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=10: _fake_urlopen(200))
+    res = credentials.verify_hf("hf_valid")
+    assert res == {"ok": True, "message": "HF-токен валідний"}
+
+
+def test_verify_hf_401(monkeypatch):
+    import urllib.request
+    err = urllib.error.HTTPError("u", 401, "no", {}, io.BytesIO(b"{}"))
+    monkeypatch.setattr(urllib.request, "urlopen", _raise(err))
+    res = credentials.verify_hf("hf_bad")
+    assert res["ok"] is False
+    assert "401" in res["message"]
+
+
+def test_verify_hf_connection_error(monkeypatch):
+    import urllib.request
+    err = urllib.error.URLError("down")
+    monkeypatch.setattr(urllib.request, "urlopen", _raise(err))
+    res = credentials.verify_hf("hf_valid")
+    assert res["ok"] is False
+    assert "зʼєднан" in res["message"]
+
+
+def test_verify_hf_empty():
+    res = credentials.verify_hf("")
+    assert res == {"ok": True, "message": "не вказано (необовʼязково)"}
