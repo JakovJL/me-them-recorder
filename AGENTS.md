@@ -11,8 +11,58 @@ system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
 - Current release: **v0.1.0-alpha** (Stages 0–5 complete; a PyInstaller build is
-  a separate, not-yet-done task).
+  a separate, not-yet-done task). The canonical number lives in `config.APP_VERSION`
+  — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
+
+## Versioning (strict, agent-enforced)
+
+The agent MUST keep `config.APP_VERSION` accurate on every change. There is no
+human-in-the-loop bump; the agent decides the next version by classifying the
+change and applying SemVer strictly. Never skip a bump, never round down.
+
+**Source of truth:** `config.APP_VERSION` only. After changing it, sync the same
+string into the human-readable spots (`README.md` "Current release", and the
+note in this file above). Do not edit those docs independently of the constant.
+
+**Format:** `MAJOR.MINOR.PATCH[-pre][.N]`
+(e.g. `0.1.0-alpha`, `0.1.0-alpha.2`, `0.2.0`, `1.0.0`).
+
+**Classification — pick the HIGHEST level that applies:**
+
+- **MAJOR** — breaking change to anything external:
+  - user-facing behavior changes in a way old users must relearn;
+  - `settings.json` key removed/renamed (old files break) or its meaning changes;
+  - output file format (`.txt`/`.json`) changes incompatibly;
+  - public bridge API (`WebApi` method signature) or CLI changes;
+  - a feature is removed.
+  - Rule: `MAJOR + 1`, `MINOR = 0`, `PATCH = 0`, drop prerelease.
+
+- **MINOR** — new, backward-compatible capability:
+  - new feature, UI screen, mode, engine, or settings key *added* (old data still loads);
+  - new dependency that adds user-visible behavior;
+  - meaningful UX/behavior improvement without breaking existing flows.
+  - Rule: `MINOR + 1`, `PATCH = 0`. While in prerelease, stay on the same MAJOR.MINOR
+    and bump the prerelease counter instead (see below).
+
+- **PATCH** — no behavior change to the shipped product:
+  - bug fixes, crash fixes, a11y/labels, logging, refactors with identical behavior;
+  - tests, docs, build/config, dependency pin bumps with no user-visible change.
+  - Rule: `PATCH + 1`.
+
+**Prerelease handling (current stage = alpha):** while the version carries a
+prerelease tag (`-alpha`), ANY user-facing change (feature OR fix) increments the
+prerelease counter: `0.1.0-alpha` → `0.1.0-alpha.2` → … A pure docs/test/PATCH with
+zero user-visible effect may stay on the same prerelease number. When a change
+would, under the rules above, start a new `MINOR`/`MAJOR`, keep the prerelease tag
+and just advance the counter (e.g. a new feature → `0.1.0-alpha.N`, not `0.2.0`);
+drop the `-alpha` only when the project is declared stable (a deliberate MAJOR-style
+decision, not an automatic bump).
+
+**Commit message:** use the conventional prefix that reflects the level
+(`feat:` → MINOR/prerelease, `fix:` → PATCH/prerelease, `refactor:`/`docs:`/`test:`
+→ PATCH). State the version bump in the body, e.g. `Bump 0.1.0-alpha → 0.1.0-alpha.2`.
+
 
 ## Stack
 

@@ -5,6 +5,7 @@ import os
 
 import webview
 
+from config import APP_VERSION
 from gui.web_api import WebApi
 from settings import load
 
@@ -20,7 +21,7 @@ def run(dev: bool = False) -> None:
     else:
         url = DIST if os.path.exists(DIST) else "http://localhost:5173"
     window = webview.create_window(
-        "Me/Them Recorder",
+        f"Me/Them Recorder {APP_VERSION}",
         url=url,
         js_api=api,
         width=1100,
