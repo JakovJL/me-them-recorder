@@ -98,10 +98,10 @@
           </button>
           <button class="icon danger" on:click={() => del('GROQ_API_KEY')} aria-label="Видалити"><Trash2 size={16} /></button>
         </div>
-        {#if groqStatus}
-          <div class="status" class:ok={groqStatus.ok} class:bad={!groqStatus.ok}>
-            {#if saving}<Loader size={14} class="spin" />{:else if groqStatus.ok}<Check size={14} />{:else}<X size={14} />{/if}
-            Groq: {groqStatus.message}
+        {#if groqStatus || saving}
+          <div class="status" class:ok={groqStatus?.ok} class:bad={groqStatus && !groqStatus.ok}>
+            {#if saving}<span class="spin"><Loader size={14} /></span>{:else if groqStatus?.ok}<Check size={14} />{:else if groqStatus}<X size={14} />{/if}
+            {saving ? 'перевірка…' : groqStatus.message}
           </div>
         {:else if groq && !showGroq}
           <div class="hint">Встановлено: {mask(groq)}</div>
@@ -119,10 +119,10 @@
           </button>
           <button class="icon danger" on:click={() => del('HF_TOKEN')} aria-label="Видалити"><Trash2 size={16} /></button>
         </div>
-        {#if hfStatus}
-          <div class="status" class:ok={hfStatus.ok} class:bad={!hfStatus.ok}>
-            {#if saving}<Loader size={14} class="spin" />{:else if hfStatus.ok}<Check size={14} />{:else}<X size={14} />{/if}
-            HF: {hfStatus.message}
+        {#if hfStatus || saving}
+          <div class="status" class:ok={hfStatus?.ok} class:bad={hfStatus && !hfStatus.ok}>
+            {#if saving}<span class="spin"><Loader size={14} /></span>{:else if hfStatus?.ok}<Check size={14} />{:else if hfStatus}<X size={14} />{/if}
+            {saving ? 'перевірка…' : hfStatus.message}
           </div>
         {:else if hf && !showHf}
           <div class="hint">Встановлено: {mask(hf)}</div>
@@ -136,7 +136,7 @@
 
       <section>
         <h3>Параметры</h3>
-        <label class="check">
+        <label class="checkbox">
           <input type="checkbox" checked={$settings.delete_wav_after} on:change={setDeleteWav} />
           Удалять WAV после сохранения
         </label>
@@ -171,7 +171,8 @@
   .row .key { flex: 1; min-height: 56px; resize: vertical; word-break: break-all; font-family: inherit; background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
   .hint { font-size: 11px; color: var(--text-dim); }
   .save { display: flex; gap: 6px; align-items: center; justify-content: center; background: var(--accent); color: #fff; padding: 8px; border-radius: 8px; }
-  .check { display: flex; gap: 6px; align-items: center; color: var(--text); font-size: 13px; }
+  .check { display: flex; gap: 6px; align-items: center; color: var(--text); font-size: 13px; background: var(--bg-elev-2); padding: 8px 12px; border-radius: 8px; }
+  .checkbox { display: flex; gap: 6px; align-items: center; color: var(--text); font-size: 13px; }
   .seg { display: flex; gap: 6px; }
   .seg button { flex: 1; background: var(--bg-elev-2); color: var(--text); padding: 8px; border-radius: 8px; }
   .seg button.active { background: var(--accent); color: #fff; }
@@ -179,7 +180,6 @@
   .status { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 2px; }
   .status.ok { color: #2ecc71; }
   .status.bad { color: #e74c3c; }
-  .status .spin { animation: spin 1s linear infinite; }
+  .spin { display: inline-flex; animation: spin 1s linear infinite; }
   @keyframes spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
-  .check { background: var(--bg-elev-2); color: var(--text); padding: 8px 12px; border-radius: 8px; }
 </style>
