@@ -45,7 +45,8 @@ def probe_cloud(engine_key: str) -> CloudProbe:
     if not os.environ.get("GROQ_API_KEY"):
         return CloudProbe(
             False,
-            "Нет GROQ_API_KEY. Добавьте ключ в .env или переключитесь на локальный движок.",
+            "Нет Groq API key. Введите его в приложении, нажмите «Сохранить ключи» "
+            "или переключитесь на локальный движок.",
         )
 
     # Cheap reachability check: TCP connect to the API host. We run the

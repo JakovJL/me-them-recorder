@@ -21,9 +21,9 @@ log = logging.getLogger(__name__)
 def save_stream_wav(stream: CapturedStream, path: Path) -> Path:
     """Concatenate the stream's chunks and write a single WAV.
 
-    Chunks are stored int16; we write them verbatim at the capture sample
-    rate. Returns the written path. Empty streams produce a valid but silent
-    WAV so downstream code doesn't need a special case.
+    Chunks are stored int16 and placed at their compact session timestamps.
+    This restores real gaps (especially loopback silence before playback)
+    while application-level pauses remain excluded by RecordingSession.
     """
     try:
         import soundfile as sf  # type: ignore
@@ -34,15 +34,45 @@ def save_stream_wav(stream: CapturedStream, path: Path) -> Path:
         ) from exc
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    if stream.chunks:
-        data = np.concatenate([c.samples for c in stream.chunks], axis=0)
-    else:
-        data = np.zeros((0, stream.channels), dtype=np.int16)
-
     subtype = "PCM_16"
-    sf.write(str(path), data, stream.sample_rate, subtype=subtype)
-    log.info("wav: wrote %s (%d frames, %d ch)", path, len(data), stream.channels)
+    cursor = 0
+    with sf.SoundFile(
+        str(path), mode="w", samplerate=stream.sample_rate,
+        channels=stream.channels, subtype=subtype,
+    ) as wav:
+        for chunk in sorted(stream.chunks, key=lambda item: item.t_start):
+            samples = chunk.samples
+            start = int(round(chunk.t_start * stream.sample_rate))
+            if start < 0:
+                samples = samples[min(len(samples), -start):]
+                start = 0
+            if start > cursor:
+                _write_silence(wav, start - cursor, stream.channels)
+                cursor = start
+            elif start < cursor:
+                samples = samples[min(len(samples), cursor - start):]
+            if len(samples):
+                wav.write(samples)
+                cursor += len(samples)
+
+        duration_frames = int(round(stream.duration * stream.sample_rate))
+        if duration_frames > cursor:
+            _write_silence(wav, duration_frames - cursor, stream.channels)
+            cursor = duration_frames
+
+    log.info("wav: wrote %s (%d frames, %d ch)", path, cursor, stream.channels)
     return path
+
+
+def _write_silence(wav, frames: int, channels: int) -> None:
+    """Write silence in bounded blocks so long meetings do not double RAM."""
+    block_frames = 65536
+    silence = np.zeros((block_frames, channels), dtype=np.int16)
+    remaining = frames
+    while remaining > 0:
+        count = min(block_frames, remaining)
+        wav.write(silence[:count])
+        remaining -= count
 
 
 def save_session(

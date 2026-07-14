@@ -32,9 +32,11 @@ class _FakeTranscriptions:
     def __init__(self, behavior):
         self.behavior = behavior
         self.calls = 0
+        self.last_kwargs = None
 
     def create(self, **kwargs):
         self.calls += 1
+        self.last_kwargs = kwargs
         b = self.behavior
         if isinstance(b, Exception):
             raise b
@@ -64,18 +66,60 @@ def test_missing_api_key_raises(monkeypatch):
         eng.transcribe(__file__, default_params("ru"))
 
 
-def test_chunk_planning_respects_overlap():
+def test_sdk_base_url_has_no_duplicate_openai_prefix():
+    client = GroqEngine()._make_client("test-key")
+    assert str(client.base_url).rstrip("/") == "https://api.groq.com"
+
+
+def test_vad_chunking_finds_speech_span_not_anchored_at_zero():
     eng = GroqEngine()
     sr = 16000
-    samples = np.zeros(sr * 1300, dtype=np.float32)  # ~21.7 min
+    # 40s of near-silence with a 3s speech burst at 27-30s. This mirrors a
+    # quiet mic channel: Groq used to anchor the first utterance at 0 even
+    # though the real speech starts at ~27s. VAD chunking must place the
+    # chunk at the speech, not at 0.
+    samples = np.zeros(sr * 40, dtype=np.float32)
+    samples[27 * sr:30 * sr] = 1.0
     chunks = eng._plan_chunks(samples, sr)
-    assert len(chunks) >= 2
-    # First chunk starts at 0; second starts one step later, not at chunk end.
-    assert chunks[0].start == 0.0
-    step_seconds = 600 - 2  # CHUNK - OVERLAP
-    assert abs(chunks[1].start - step_seconds) < 1e-6
-    # Last chunk must not exceed source length.
-    assert chunks[-1].start + chunks[-1].duration <= 1300 + 1e-6
+    assert chunks, "expected at least one speech chunk"
+    assert chunks[0].start > 20.0
+    assert abs(chunks[0].start - 27.0) < 1.0
+
+
+def test_vad_spans_detects_silence_as_empty():
+    eng = GroqEngine()
+    assert eng._vad_spans(np.zeros(16000, dtype=np.float32), 16000) == []
+
+
+def test_chunk_planning_skips_full_length_silence():
+    eng = GroqEngine()
+    samples = np.zeros(20 * 16000, dtype=np.float32)
+    assert eng._plan_chunks(samples, 16000) == []
+
+
+def test_parse_verbose_json_dictionary_segments():
+    response = _FakeResponse([
+        {"start": 0.25, "end": 1.5, "text": " recognized text "},
+    ])
+
+    segments = GroqEngine()._parse(response)
+
+    assert len(segments) == 1
+    assert segments[0].start == 0.25
+    assert segments[0].end == 1.5
+    assert segments[0].text == "recognized text"
+
+
+def test_parse_falls_back_to_aggregate_text():
+    class TextOnlyResponse:
+        text = " full transcription "
+
+    segments = GroqEngine()._parse(TextOnlyResponse(), fallback_duration=12.0)
+
+    assert len(segments) == 1
+    assert segments[0].start == 0.0
+    assert segments[0].end == 12.0
+    assert segments[0].text == "full transcription"
 
 
 def test_segment_timestamps_offset_onto_timeline(monkeypatch, tmp_path):
@@ -92,7 +136,8 @@ def test_segment_timestamps_offset_onto_timeline(monkeypatch, tmp_path):
     def behavior(_calls):
         return _resp_with([(1.0, 2.0, "привет")])
 
-    eng._make_client = lambda key: _FakeClient(behavior)  # type: ignore
+    client = _FakeClient(behavior)
+    eng._make_client = lambda key: client  # type: ignore
     # Pre-inject a chunk at offset 100s so the global shift is visible.
     eng._plan_chunks = lambda samples, sr: [gm._ChunkPlan(  # type: ignore
         start=100.0, duration=1.0, samples=samples
@@ -101,6 +146,9 @@ def test_segment_timestamps_offset_onto_timeline(monkeypatch, tmp_path):
     assert len(segs) == 1
     assert abs(segs[0].start - 101.0) < 1e-6
     assert abs(segs[0].end - 102.0) < 1e-6
+    assert client.audio.transcriptions.last_kwargs["response_format"] == "verbose_json"
+    assert client.audio.transcriptions.last_kwargs["timestamp_granularities"] == ["segment"]
+    assert "timestamps" not in client.audio.transcriptions.last_kwargs
 
 
 class _StatusExc(Exception):

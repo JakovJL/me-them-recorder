@@ -2,13 +2,13 @@
 
 We need three kinds of devices:
   - microphone inputs (any host API)
-  - WASAPI loopback "inputs" (an output device captured as if it were input)
-  - a fallback path via pyaudiowpatch if sounddevice cannot open loopback
+  - WASAPI loopback inputs exposed by PyAudioWPatch
+  - a Stereo Mix fallback when the driver exposes one as a real input
 
 Windows specifics make this fiddly:
-  - WASAPI loopback devices are output endpoints exposed as inputs. sounddevice
-    lists them under hostapi 'WASAPI' with max_output_channels > 0. To record
-    one, we open it as an InputStream with the device's output endpoint.
+  - python-sounddevice lists WASAPI output endpoints, but cannot open those
+    output-only devices as InputStream loopbacks. PyAudioWPatch provides the
+    actual loopback-capable virtual input devices.
   - Bluetooth HFP hands-free devices do NOT expose loopback; the user must be
     told this clearly instead of getting a cryptic PortAudio error.
 
@@ -110,67 +110,35 @@ def list_input_devices() -> list[DeviceInfo]:
 
 
 def list_loopback_devices() -> list[DeviceInfo]:
-    """Return WASAPI loopback devices (outputs captured as inputs).
+    """Return devices that the capture layer can actually record.
 
-    On Windows with sounddevice + WASAPI, loopback endpoints show up as
-    devices with max_output_channels > 0 on the WASAPI host API. We mark
-    them is_loopback=True. We prefer these over the pyaudiowpatch fallback
-    because sounddevice shares the PortAudio session already used for the
-    mic, avoiding two separate audio stacks.
-
-    If WASAPI isn't present (non-Windows, or no WASAPI devices), we fall
-    back to pyaudiowpatch via _pyaudiowpatch_loopback_devices().
+    PyAudioWPatch is the primary Windows backend.  If it is unavailable, a
+    driver-provided Stereo Mix input remains usable through sounddevice.  We
+    intentionally do not advertise sounddevice's output-only WASAPI devices:
+    opening those as InputStream is what previously made Call mode fail.
     """
-    sd = _sd()
-    try:
-        hostapis = sd.query_hostapis()
-    except OSError as exc:
-        raise DeviceError(f"Не удалось получить host APIs: {exc}") from exc
+    patched = _pyaudiowpatch_loopback_devices()
+    if patched:
+        return patched
 
-    wasapi_idx = None
-    for i, api in enumerate(hostapis):
-        # PortAudio on Windows labels this host API 'Windows WASAPI', not
-        # 'WASAPI' — match by substring so we don't miss it (regression: the
-        # exact-match check used to fail and fall through to pyaudiowpatch).
-        if "WASAPI" in str(api["name"]).upper():
-            wasapi_idx = i
-            break
-
-    if wasapi_idx is None:
-        log.info("devices: WASAPI не найден, fallback на pyaudiowpatch для loopback")
-        return _pyaudiowpatch_loopback_devices()
-
-    out: list[DeviceInfo] = []
-    try:
-        devices = sd.query_devices()
-    except OSError as exc:
-        raise DeviceError(f"Не удалось получить список устройств: {exc}") from exc
-
-    for dev_idx in hostapis[wasapi_idx]["devices"]:
-        if dev_idx < 0 or dev_idx >= len(devices):
-            continue
-        dev = devices[dev_idx]
-        # Loopback = a WASAPI output endpoint we can capture. We require an
-        # output endpoint; max_input_channels may be 0 for pure speakers,
-        # which is exactly the loopback case.
-        if dev["max_output_channels"] < 1:
-            continue
-        out.append(
-            DeviceInfo(
-                index=dev_idx,
-                name=str(dev["name"]),
-                hostapi="WASAPI",
-                max_input_channels=int(dev["max_input_channels"]),
-                max_output_channels=int(dev["max_output_channels"]),
-                default_sample_rate=float(dev["default_samplerate"]),
-                is_loopback=True,
+    stereo_mix_hints = ("STEREO MIX", "СТЕРЕО МИКШЕР", "WHAT U HEAR")
+    fallback: list[DeviceInfo] = []
+    for dev in list_input_devices():
+        if any(hint in dev.name.upper() for hint in stereo_mix_hints):
+            fallback.append(
+                DeviceInfo(
+                    index=dev.index,
+                    name=dev.name,
+                    hostapi=dev.hostapi,
+                    max_input_channels=dev.max_input_channels,
+                    max_output_channels=dev.max_output_channels,
+                    default_sample_rate=dev.default_sample_rate,
+                    is_loopback=True,
+                )
             )
-        )
-
-    if not out:
-        log.info("devices: WASAPI loopback пуст, fallback на pyaudiowpatch")
-        return _pyaudiowpatch_loopback_devices()
-    return out
+    if fallback:
+        log.warning("devices: PyAudioWPatch недоступен, используется Stereo Mix")
+    return fallback
 
 
 # ---------------------------------------------------------------------------
@@ -210,10 +178,28 @@ def _pyaudiowpatch_loopback_devices() -> list[DeviceInfo]:
             f"Переустановите: pip install --force-reinstall PyAudioWPatch"
         ) from exc
 
-    pa = pyaudio.PyAudio()
+    try:
+        pa = pyaudio.PyAudio()
+    except Exception as exc:
+        raise DeviceError(
+            f"Не удалось инициализировать PyAudioWPatch ({exc}). "
+            "Режим «Комната» с микрофоном остаётся доступен."
+        ) from exc
     out: list[DeviceInfo] = []
     try:
-        loopbacks = _get_loopback_list(pa)
+        default_loopback_index = None
+        default_getter = getattr(pa, "get_default_wasapi_loopback", None)
+        if callable(default_getter):
+            try:
+                default_loopback_index = int(default_getter()["index"])
+            except Exception:
+                log.debug("devices: default WASAPI loopback unavailable", exc_info=True)
+        try:
+            loopbacks = _get_loopback_list(pa)
+        except Exception as exc:
+            raise DeviceError(
+                f"Не удалось получить loopback-устройства PyAudioWPatch ({exc})."
+            ) from exc
         # Defensive: some PyAudioWPatch versions return a single device dict.
         # If we got a mapping, iterating would yield its string keys; detect
         # and normalize to a one-element list.
@@ -233,20 +219,29 @@ def _pyaudiowpatch_loopback_devices() -> list[DeviceInfo]:
                     is_loopback=True,
                 )
             )
+        out = _prefer_default_loopback(out, default_loopback_index)
     finally:
-        pa.terminate()
+        try:
+            pa.terminate()
+        except Exception:
+            log.debug("devices: PyAudioWPatch terminate failed", exc_info=True)
     return out
+
+
+def _prefer_default_loopback(
+    candidates: list[DeviceInfo], default_index: int | None,
+) -> list[DeviceInfo]:
+    """Put the loopback matching Windows' current output device first."""
+    if default_index is None:
+        return candidates
+    return sorted(candidates, key=lambda device: device.index != default_index)
 
 
 def _get_loopback_list(pa: Any) -> list[dict]:
     """Resolve loopback device list across PyAudioWPatch API variants."""
-    getter = getattr(pa, "get_loopback_device_info", None)
+    getter = getattr(pa, "get_loopback_device_info_generator", None)
     if callable(getter):
-        try:
-            return list(getter())
-        except TypeError:
-            # Some versions return a single dict; wrap it.
-            return [getter()]
+        return list(getter())
     # Older / alternate API: filter the full device generator.
     return [
         d for d in pa.get_device_info_generator()

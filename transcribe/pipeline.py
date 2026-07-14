@@ -32,6 +32,7 @@ def transcribe_call(
     engine_key: str,
     params: TranscribeParams,
     progress: Optional[Callable[[int, int], None]] = None,
+    engine_model: Optional[str] = None,
 ) -> list[Segment]:
     """Call mode: transcribe mic + loopback, tag by channel.
 
@@ -46,6 +47,7 @@ def transcribe_call(
     intra-phase progress. The phase counter is strictly monotonic.
     """
     state = {"phase": 0}
+    engine = _create_engine(engine_key, engine_model)
 
     def wrap_cb() -> Optional[Callable[[int, int], None]]:
         if progress is None:
@@ -65,7 +67,9 @@ def transcribe_call(
 
     def run_phase(path: Path, label: str) -> list[Segment]:
         cb = wrap_cb()
-        segs = _run_engine(engine_key, path, params, cb, label_prefix=label)
+        segs = engine.transcribe(path, params, progress=cb)
+        for segment in segs:
+            segment.speaker = label
         state["phase"] += 1
         return segs
 
@@ -84,6 +88,7 @@ def transcribe_room(
     progress: Optional[Callable[[int, int], None]] = None,
     with_diarization: bool = True,
     max_speakers: Optional[int] = None,
+    engine_model: Optional[str] = None,
 ) -> list[Segment]:
     """Room mode: transcribe one mic stream and (optionally) diarize.
 
@@ -101,19 +106,25 @@ def transcribe_room(
     manual reassignment reversible.
     """
     if not with_diarization:
-        return _run_engine(engine_key, mono_wav, params, progress, label_prefix=None)
+        return _run_engine(
+            engine_key, mono_wav, params, progress, label_prefix=None,
+            engine_model=engine_model,
+        )
 
     if engine_key == "local":
         # Single pass: align_and_diarize transcribes + aligns + diarizes.
         # Skipping the separate _run_engine avoids transcribing twice.
         from transcribe.whisperx_engine import WhisperXEngine
-        engine = WhisperXEngine()
+        engine = WhisperXEngine(model_size=engine_model) if engine_model else WhisperXEngine()
         return engine.align_and_diarize(
             mono_wav, params, progress=progress, max_speakers=max_speakers,
         )
 
     # Groq: transcribe first, then fuse with a separate pyannote pass.
-    segments = _run_engine(engine_key, mono_wav, params, progress, label_prefix=None)
+    segments = _run_engine(
+        engine_key, mono_wav, params, progress, label_prefix=None,
+        engine_model=engine_model,
+    )
     from diarize import pyannote_diar, merge as merge_mod
     try:
         turns = pyannote_diar.diarize(mono_wav, max_speakers=max_speakers)
@@ -129,18 +140,23 @@ def _run_engine(
     params: TranscribeParams,
     progress: Optional[Callable[[int, int], None]],
     label_prefix: Optional[str],
+    engine_model: Optional[str] = None,
 ) -> list[Segment]:
-    if engine_key == "local":
-        from transcribe.whisperx_engine import WhisperXEngine
-        engine = WhisperXEngine()
-    elif engine_key == "groq":
-        from transcribe.groq_engine import GroqEngine
-        engine = GroqEngine()
-    else:
-        raise ValueError(f"Неизвестный движок: {engine_key!r}")
-
+    engine = _create_engine(engine_key, engine_model)
     segments = engine.transcribe(audio_path, params, progress=progress)
     if label_prefix is not None:
         for s in segments:
             s.speaker = label_prefix
     return segments
+
+
+def _create_engine(engine_key: str, engine_model: Optional[str] = None):
+    if engine_key == "local":
+        from transcribe.whisperx_engine import WhisperXEngine
+        engine = WhisperXEngine(model_size=engine_model) if engine_model else WhisperXEngine()
+    elif engine_key == "groq":
+        from transcribe.groq_engine import GroqEngine
+        engine = GroqEngine(model=engine_model) if engine_model else GroqEngine()
+    else:
+        raise ValueError(f"Неизвестный движок: {engine_key!r}")
+    return engine

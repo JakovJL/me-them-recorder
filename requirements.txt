@@ -9,7 +9,7 @@
 #        py -3.12 -m venv .venv && .venv\Scripts\activate
 #   2. Torch first, from the CUDA 12.1 index:
 #        pip install --index-url https://download.pytorch.org/whl/cu121 \
-#            torch==2.4.1+cu121 torchaudio==2.4.1+cu121
+#            torch==2.3.1+cu121 torchaudio==2.3.1+cu121
 #   3. Then the rest:
 #        pip install -r requirements.txt
 #
@@ -22,22 +22,31 @@ ctranslate2==4.4.0
 # --- Transcription ---
 faster-whisper==1.1.0          # whisperx requires >=1.0.3, resolves to 1.1.0
 whisperx==3.3.1
+transformers==4.48.3           # 5.x requires torch>=2.4 (incompatible with CT2 4.4/cuDNN 8)
 
 # --- Diarization (only for "Room" mode) ---
 pyannote.audio==3.3.2          # also brings pyannote.core/database/metrics/pipeline
+pyannote.core==5.0.0
+pyannote.database==5.1.0
+pyannote.metrics==3.2.1
+pyannote.pipeline==3.0.1
 matplotlib==3.11.0             # required import-time by pyannote.audio.tasks
+# 1.1.0 lazy-imports optional k2 during Lightning's inspect.stack on Python 3.12.
+speechbrain==1.0.3
+scipy==1.13.1
+pandas==2.2.3
+scikit-learn==1.5.2
 
 # --- Cloud transcription ---
 groq==1.5.0
 
 # --- Audio capture + GUI ---
-numpy==2.5.1
+numpy==1.26.4                  # torch 2.3 Windows wheels are built against NumPy 1.x
 soundfile==0.12.1
 sounddevice==0.5.5
 customtkinter==6.0.0
-# Optional: only needed if sounddevice's WASAPI loopback isn't available on
-# your machine. Install separately with:  pip install PyAudioWPatch
-# PyAudioWPatch==0.2.14.2
+# Native Windows WASAPI loopback (system audio).
+PyAudioWPatch==0.2.12.8
 
 # --- Config ---
 python-dotenv==1.2.2

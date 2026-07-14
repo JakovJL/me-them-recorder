@@ -1,0 +1,49 @@
+"""Load and persist application API tokens without putting them in settings.json."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from config import ENV_FILE
+
+
+TOKEN_NAMES = ("GROQ_API_KEY", "HF_TOKEN")
+
+
+def load_tokens(path: Path = ENV_FILE) -> None:
+    """Load tokens from ``.env`` while preserving explicitly set env vars."""
+    from dotenv import load_dotenv
+
+    load_dotenv(dotenv_path=path, override=False)
+
+
+def current_tokens() -> dict[str, str]:
+    """Return the current token values for populating masked GUI entries."""
+    return {name: os.environ.get(name, "") for name in TOKEN_NAMES}
+
+
+def activate_tokens(groq_api_key: str, hf_token: str) -> None:
+    """Apply entry values to this process without writing them to disk."""
+    values = {"GROQ_API_KEY": groq_api_key.strip(), "HF_TOKEN": hf_token.strip()}
+    for name, value in values.items():
+        if value:
+            os.environ[name] = value
+        else:
+            os.environ.pop(name, None)
+
+
+def save_tokens(groq_api_key: str, hf_token: str, path: Path = ENV_FILE) -> None:
+    """Persist tokens to the git-ignored ``.env`` and activate them now."""
+    from dotenv import set_key
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.touch()
+
+    values = {
+        "GROQ_API_KEY": groq_api_key.strip(),
+        "HF_TOKEN": hf_token.strip(),
+    }
+    for name, value in values.items():
+        set_key(str(path), name, value, quote_mode="always")
+    activate_tokens(groq_api_key, hf_token)

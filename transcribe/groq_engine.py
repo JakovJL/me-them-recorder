@@ -20,12 +20,12 @@ import io
 import logging
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
 from config import (
-    GROQ_BASE_URL,
     GROQ_CHUNK_OVERLAP_SECONDS,
     GROQ_CHUNK_SECONDS,
     GROQ_MAX_RETRIES,
@@ -67,8 +67,8 @@ class GroqEngine:
         api_key = os.environ.get("GROQ_API_KEY")
         if not api_key:
             raise GroqError(
-                "GROQ_API_KEY не задан. Добавьте ключ в .env или переключите "
-                "движок на локальный."
+                "Groq API key не задан. Введите его в приложении и нажмите "
+                "«Сохранить ключи» или переключите движок на локальный."
             )
         client = self._make_client(api_key)
 
@@ -80,7 +80,10 @@ class GroqEngine:
         segments: list[Segment] = []
         for i, chunk in enumerate(chunks):
             payload, filename, mime = self._encode_audio(chunk.samples, sr)
-            chunk_segs = self._transcribe_one(client, payload, params, filename, mime)
+            chunk_segs = self._transcribe_one(
+                client, payload, params, filename, mime,
+                fallback_duration=chunk.duration,
+            )
             for s in chunk_segs:
                 # Shift onto the global timeline and clamp overlap overlap.
                 s.start += chunk.start
@@ -99,48 +102,122 @@ class GroqEngine:
             raise GroqError(
                 "Библиотека groq не установлена. pip install groq"
             ) from exc
-        return Groq(api_key=api_key, base_url=GROQ_BASE_URL)
+        # The SDK itself appends /openai/v1 to its default API origin.
+        # Passing https://api.groq.com/openai/v1 as base_url would therefore
+        # produce /openai/v1/openai/v1/audio/transcriptions and a 404.
+        return Groq(api_key=api_key)
 
     def _load_mono(self, path: Path):
         import soundfile as sf  # type: ignore
         import numpy as np
-        data, sr = sf.read(str(path), always_2d=True)
-        data = data.mean(axis=1).astype(np.float32)
-        # Resample to MODEL_SAMPLE_RATE for consistent chunk sizing.
-        if sr != MODEL_SAMPLE_RATE:
-            from audio.preprocess import resample_linear
-            data = resample_linear(data, sr, MODEL_SAMPLE_RATE)
-            sr = MODEL_SAMPLE_RATE
-        return data, sr
+        from audio.preprocess import preprocess
+
+        data, sr = sf.read(str(path), dtype="float32", always_2d=True)
+        # Loopback devices can emit tiny non-zero dither even when no system
+        # audio is present.  Peak-normalizing that noise would turn it into a
+        # loud, billable cloud request and can provoke hallucinations.
+        peak = float(np.max(np.abs(data))) if data.size else 0.0
+        if peak < 1e-4:  # below -80 dBFS: effectively digital silence
+            return np.zeros(0, dtype=np.float32), MODEL_SAMPLE_RATE
+        prepared = preprocess(data, sr, target_sr=MODEL_SAMPLE_RATE, normalize=True)
+        return prepared.samples, prepared.sample_rate
 
     def _plan_chunks(self, samples, sr: int) -> list[_ChunkPlan]:
-        """Slice into fixed-duration chunks with overlap.
+        """Split audio into real speech spans and return one plan per span.
 
-        Overlap is small (2 s) and we dedupe on the merge side by trusting
-        timestamps: a word spoken at the boundary will appear in both chunks
-        but at very close timestamps, so a later dedupe step (in merge.py)
-        collapses them. For Stage 2 we accept minor duplication at seams;
-        it's far less harmful than truncating a sentence mid-word.
+        Sending each speech region to Groq *separately* (instead of the whole
+        file at once) makes the returned segment timestamps accurate: Groq no
+        longer anchors the first utterance at 0 when the mic has a long silent
+        lead-in, and a quiet channel stops being collapsed into one broad
+        [0-T] block. ``transcribe`` re-offsets every returned segment onto the
+        global timeline by ``chunk.start`` (see _ChunkPlan.start).
         """
         import numpy as np
+
         total = len(samples)
-        if total == 0:
+        # A missing capture channel is persisted as a meeting-length silent
+        # WAV so the two files retain a shared timeline.  Do not turn that
+        # placeholder into billable cloud requests.
+        if total == 0 or not np.any(samples):
             return []
-        chunk_n = int(GROQ_CHUNK_SECONDS * sr)
-        step_n = max(1, chunk_n - int(GROQ_CHUNK_OVERLAP_SECONDS * sr))
+
+        spans = self._vad_spans(samples, sr)
+        if not spans:
+            return []
+
+        pad = 0.15  # small context padding so Groq doesn't clip word edges
+        total_s = total / sr
         plans: list[_ChunkPlan] = []
-        pos = 0
-        while pos < total:
-            end = min(pos + chunk_n, total)
+        for (s, e) in spans:
+            start = max(0.0, s - pad)
+            end = min(total_s, e + pad)
+            seg = samples[int(round(start * sr)):int(round(end * sr))]
             plans.append(_ChunkPlan(
-                start=pos / sr,
-                duration=(end - pos) / sr,
-                samples=samples[pos:end],
+                start=start,
+                duration=end - start,
+                samples=seg,
             ))
-            if end >= total:
-                break
-            pos += step_n
         return plans
+
+    def _vad_spans(
+        self,
+        samples,
+        sr: int,
+        frame_ms: int = 20,
+        merge_gap_s: float = 0.25,
+        min_span_s: float = 0.2,
+    ) -> list[tuple[float, float]]:
+        """Return ``[(start, end), ...]`` speech spans (seconds) via energy VAD.
+
+        Uses a noise-floor-aware threshold (a low percentile of frame energy
+        plus a fraction of the dynamic range) so it works for both
+        mostly-silent mic audio and mostly-speech system audio. Gaps shorter
+        than ``merge_gap_s`` are bridged; spans shorter than ``min_span_s``
+        are dropped as transient noise.
+        """
+        import numpy as np
+
+        if samples.size == 0:
+            return []
+        frame = max(1, int(sr * frame_ms / 1000))
+        n = len(samples) // frame
+        if n == 0:
+            return []
+
+        energies = np.empty(n, dtype=np.float64)
+        for i in range(n):
+            chunk = samples[i * frame:(i + 1) * frame]
+            energies[i] = float(np.sqrt(np.mean(chunk * chunk))) if chunk.size else 0.0
+
+        peak = float(energies.max())
+        if peak < 1e-4:
+            return []  # effectively silent
+
+        floor = float(np.percentile(energies, 10))
+        thr = floor + 0.10 * (peak - floor)
+        speech = energies > thr
+
+        idx = np.where(speech)[0]
+        if idx.size == 0:
+            return []
+
+        gap_frames = max(1, int(merge_gap_s * sr / frame))
+        spans: list[tuple[int, int]] = []
+        start = prev = int(idx[0])
+        for k in idx[1:]:
+            if k - prev > gap_frames:
+                spans.append((start, prev + 1))
+                start = int(k)
+            prev = int(k)
+        spans.append((start, prev + 1))
+
+        out: list[tuple[float, float]] = []
+        for (a, b) in spans:
+            s = a * frame / sr
+            e = b * frame / sr
+            if e - s >= min_span_s:
+                out.append((s, e))
+        return out
 
     def _encode_audio(self, samples, sr: int):
         """Encode float32 mono to compressed bytes, picking the best codec.
@@ -169,8 +246,15 @@ class GroqEngine:
                 buf.truncate(0)
         raise GroqError(f"Не удалось закодировать аудио ни в один формат: {last_err}")
 
-    def _transcribe_one(self, client, payload: bytes, params: TranscribeParams,
-                        filename: str, mime: str) -> list[Segment]:
+    def _transcribe_one(
+        self,
+        client,
+        payload: bytes,
+        params: TranscribeParams,
+        filename: str,
+        mime: str,
+        fallback_duration: float = 0.0,
+    ) -> list[Segment]:
         """POST one chunk with retry on 429/5xx, parse segments."""
         last_exc: Optional[Exception] = None
         for attempt in range(GROQ_MAX_RETRIES):
@@ -181,11 +265,14 @@ class GroqEngine:
                     # or Groq rejects / mis-parses the upload.
                     file=(filename, payload, mime),
                     response_format="verbose_json",
-                    timestamps="segment",
+                    # Groq's Python SDK accepts a list here.  `timestamps`
+                    # is not a valid argument and makes the request fail
+                    # locally before any audio reaches the API.
+                    timestamp_granularities=["segment"],
                     language=params.language_for("groq") or None,
                     temperature=params.temperatures[0],
                 )
-                return self._parse(resp)
+                return self._parse(resp, fallback_duration=fallback_duration)
             except Exception as exc:
                 last_exc = exc
                 if not self._is_retryable(exc):
@@ -209,25 +296,43 @@ class GroqEngine:
         name = type(exc).__name__.lower()
         return "timeout" in name or "connection" in name or "temporar" in name
 
-    def _parse(self, resp) -> list[Segment]:
+    def _parse(self, resp, fallback_duration: float = 0.0) -> list[Segment]:
         """Convert Groq verbose_json response into Segments (chunk-local times)."""
         segs = []
-        for s in getattr(resp, "segments", []) or []:
-            text = (getattr(s, "text", "") or "").strip()
+        raw_segments = _response_field(resp, "segments", []) or []
+        for s in raw_segments:
+            # groq==1.5.0 models only the top-level `text` field. Extra
+            # verbose_json fields are retained, but nested segments remain
+            # plain dictionaries rather than typed SDK objects.
+            text = (_response_field(s, "text", "") or "").strip()
             if not text:
                 continue
             segs.append(Segment(
-                start=float(getattr(s, "start", 0.0)),
-                end=float(getattr(s, "end", 0.0)),
+                start=float(_response_field(s, "start", 0.0)),
+                end=float(_response_field(s, "end", 0.0)),
                 text=text,
                 confidence=None,  # Groq doesn't expose per-segment confidence
             ))
+        if not segs:
+            # Older SDK/API combinations may expose only the aggregate text
+            # even when verbose_json was requested. Returning it is better
+            # than incorrectly telling the user that nothing was recognized.
+            text = (_response_field(resp, "text", "") or "").strip()
+            if text:
+                segs.append(Segment(0.0, fallback_duration, text, confidence=None))
         return segs
 
 
 def _norm(text: str) -> str:
     """Lowercase + collapse whitespace, for fuzzy text comparison."""
     return " ".join((text or "").lower().split())
+
+
+def _response_field(value, name: str, default=None):
+    """Read a Groq response field from an SDK model or raw JSON mapping."""
+    if isinstance(value, Mapping):
+        return value.get(name, default)
+    return getattr(value, name, default)
 
 
 def _dedupe_overlap(segments: list, overlap: float) -> list:

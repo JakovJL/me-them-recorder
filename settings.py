@@ -12,7 +12,14 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from config import MODES, SUPPORTED_LANGUAGES, SETTINGS_FILE, ENGINES
+from config import (
+    ENGINES,
+    GROQ_MODELS,
+    MODES,
+    SETTINGS_FILE,
+    SUPPORTED_LANGUAGES,
+    WHISPER_MODELS,
+)
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +40,7 @@ class Settings:
     # Local Whisper model size.
     whisper_model: str = "medium"
     # Groq model id.
-    groq_model: str = "groq/whisper-large-v3-turbo"
+    groq_model: str = "whisper-large-v3-turbo"
     # Language: one of config.SUPPORTED_LANGUAGES.
     language: str = "auto"
     # Whether to run transcription automatically after stopping a recording.
@@ -60,6 +67,10 @@ class Settings:
             problems.append(f"Неизвестный движок: {self.engine!r}")
         if self.language not in SUPPORTED_LANGUAGES:
             problems.append(f"Неизвестный язык: {self.language!r}")
+        if self.whisper_model not in WHISPER_MODELS:
+            problems.append(f"Неизвестная Whisper-модель: {self.whisper_model!r}")
+        if self.groq_model not in GROQ_MODELS:
+            problems.append(f"Неизвестная Groq-модель: {self.groq_model!r}")
         return problems
 
     # ---- (de)serialization ------------------------------------------------
@@ -101,6 +112,10 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         else:
             log.debug("settings: ignoring unknown key %r", key)
 
+    # Older builds stored an OpenRouter-style "groq/" prefix which the
+    # official Groq transcription API does not accept.
+    if isinstance(merged.get("groq_model"), str):
+        merged["groq_model"] = merged["groq_model"].removeprefix("groq/")
     settings = Settings(**merged)
     for problem in settings.validate():
         log.warning("settings: %s", problem)

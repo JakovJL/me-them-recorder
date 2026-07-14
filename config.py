@@ -45,6 +45,7 @@ CAPTURE_CHANNELS = 1
 # Default local model size; "medium" is a good speed/accuracy tradeoff on a
 # 4 GB GPU (RTX 3050 laptop) at int8_float16.
 DEFAULT_WHISPER_MODEL = "medium"
+WHISPER_MODELS = ("small", "medium", "large-v3")
 
 # Default CTranslate2 compute type. int8_float16 fits comfortably in 4 GB
 # VRAM while keeping good accuracy. See transcribe/whisperx_engine.py for
@@ -52,7 +53,6 @@ DEFAULT_WHISPER_MODEL = "medium"
 DEFAULT_COMPUTE_TYPE = "int8_float16"
 
 # --- Groq ------------------------------------------------------------------
-GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 # Whisper-large-v3-turbo: fast, accurate, cheap. Other options surfaced in GUI.
 GROQ_MODELS = ("whisper-large-v3-turbo", "whisper-large-v3")
 

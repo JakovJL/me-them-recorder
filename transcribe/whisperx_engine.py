@@ -94,22 +94,40 @@ class WhisperXEngine:
     @property
     def device_choice(self) -> DeviceChoice:
         if self._device_choice is None:
-            # Set HF_HOME / cache so models land in our folder, not ~.
+            # Keep every downloaded component (Whisper, VAD, alignment) in
+            # the project cache. WhisperX otherwise writes its VAD model to
+            # ~/.cache/torch, which breaks portable/restricted installs.
             os.environ.setdefault("HF_HOME", str(self.models_cache))
+            os.environ.setdefault("TORCH_HOME", str(self.models_cache / "torch"))
             self._device_choice = pick_device(self.compute_type)
             log.info("whisperx: %s", self._device_choice.reason)
         return self._device_choice
 
-    def _ensure_model(self) -> None:
+    def _ensure_model(self, params: TranscribeParams) -> None:
         if self._model is not None:
             return
+        # Set caches before importing WhisperX: its import chain initializes
+        # Transformers and may otherwise touch the user-wide HF cache.
+        os.environ.setdefault("HF_HOME", str(self.models_cache))
+        os.environ.setdefault("TORCH_HOME", str(self.models_cache / "torch"))
         import whisperx  # type: ignore
         dc = self.device_choice
+        asr_options = {
+            "beam_size": params.beam_size,
+            "temperatures": list(params.temperatures),
+            "condition_on_previous_text": params.condition_on_previous_text,
+            "no_speech_threshold": params.no_speech_threshold,
+            "compression_ratio_threshold": params.compression_ratio_threshold,
+            "log_prob_threshold": params.log_prob_threshold,
+        }
         self._model = whisperx.load_model(
             self.model_size,
             device=dc.device,
             compute_type=dc.compute_type,
             download_root=str(self.models_cache),
+            language=params.language_for("local"),
+            asr_options=asr_options,
+            vad_options={"vad_onset": 0.5, "vad_offset": 0.363},
         )
 
     def transcribe(
@@ -123,31 +141,18 @@ class WhisperXEngine:
         `progress(done_segments, total_segments_or_unknown)` is called as
         segments are produced; total may be 0 if unknown.
         """
-        self._ensure_model()
+        self._ensure_model(params)
         import whisperx  # type: ignore
         import numpy as np
+        from audio.preprocess import peak_normalize
 
-        audio = whisperx.load_audio(str(audio_path))
+        audio = peak_normalize(
+            np.asarray(whisperx.load_audio(str(audio_path)), dtype=np.float32),
+        )
         # faster-whisper options live in WhisperX's transcribe() kwargs.
         result = self._model.transcribe(
             audio,
             language=params.language_for("local"),
-            beam_size=params.beam_size,
-            vad_filter=params.vad_filter,
-            vad_parameters={
-                "threshold": 0.5,
-                "min_speech_duration_ms": 250,
-                "max_speech_duration_s": float("inf"),
-                "min_silence_duration_ms": 2000,
-                "speech_pad_ms": 400,
-            },
-            condition_on_previous_text=params.condition_on_previous_text,
-            # Anti-hallucination thresholds (CTranslate2 maps these through).
-            # WhisperX passes unknown kwargs via **kwargs to faster-whisper.
-            no_speech_threshold=params.no_speech_threshold,
-            compression_ratio_threshold=params.compression_ratio_threshold,
-            log_prob_threshold=params.log_prob_threshold,
-            temperature=params.temperatures,
         )
 
         segments: list[Segment] = []
@@ -182,20 +187,17 @@ class WhisperXEngine:
         by diarize.assign.assign_me_them — this method only attaches the
         raw pyannote label (e.g. "SPEAKER_00").
         """
-        self._ensure_model()
+        self._ensure_model(params)
         import whisperx  # type: ignore
+        import numpy as np
+        from audio.preprocess import peak_normalize
 
-        audio = whisperx.load_audio(str(audio_path))
+        audio = peak_normalize(
+            np.asarray(whisperx.load_audio(str(audio_path)), dtype=np.float32),
+        )
         result = self._model.transcribe(
             audio,
             language=params.language_for("local"),
-            beam_size=params.beam_size,
-            vad_filter=params.vad_filter,
-            condition_on_previous_text=params.condition_on_previous_text,
-            no_speech_threshold=params.no_speech_threshold,
-            compression_ratio_threshold=params.compression_ratio_threshold,
-            log_prob_threshold=params.log_prob_threshold,
-            temperature=params.temperatures,
         )
 
         # Forced alignment tightens segment boundaries to word level and is

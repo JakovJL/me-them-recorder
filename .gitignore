@@ -33,6 +33,9 @@ models/
 .env
 *.key
 
+# Per-user GUI preferences
+settings.json
+
 # Logs
 logs/
 *.log
