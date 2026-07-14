@@ -15,6 +15,8 @@ system sound, or a single microphone), transcribes it, and saves the text in a
   - **Groq API** (whisper-large-v3-turbo) — fast, but audio is sent to the cloud
 - Language: `auto` / `ru` / `en` (selectable in the GUI)
 - Manual speaker reassignment after diarization
+- **Settings** dialog: API-key CRUD with per-key verification (Groq + HF),
+  theme toggle, WAV-deletion option
 - Output: `.txt` (`[00:00:03] me: ...`) + `.json` with timestamps and confidence
 - Optional WAV deletion after transcription (like Granola)
 
@@ -75,14 +77,13 @@ Python; the frontend talks to it through a small bridge (`gui/web_api.py`).
 1. Select **mode** (Call / Room) and **engine** (Local / Groq)
 2. Select the **microphone** (and **system sound** for Call mode)
 3. Select the **language** (`auto` / `ru` / `en`)
-4. When using Groq, enter the API key; for diarization enter the HF token
+4. When using Groq, enter the API key (in **Settings**); for diarization enter the HF token
 5. Press **● Start** — recording begins, the timer ticks
-6. **■ Stop** — the recording is saved to `recordings/`; if the
-   "Transcribe after stop" checkbox is enabled, transcription starts
-7. If autotranscription is off, press **"Transcribe last recording"**
-8. The text appears in the window; the **💾 Save** button creates `.txt` + `.json`
+6. **■ Stop** — the recording is saved to `recordings/` and transcription starts
+   automatically
+7. The text appears in the window; the **💾 Save** button creates `.txt` + `.json`
    in `output/`
-9. In Room mode, after transcription you will be offered to reassign speakers
+8. In Room mode, after transcription you will be offered to reassign speakers
 
 ## Output format
 
@@ -105,7 +106,9 @@ Python; the frontend talks to it through a small bridge (`gui/web_api.py`).
 ```
 app.py              entry point → gui.host.run()
 gui/                pywebview host (host.py) + web bridge (web_api.py)
-frontend/           Vite + Svelte web UI (sidebar + recorder + transcript)
+frontend/           Vite + Svelte web UI (TopBar, Sidebar, Recorder, Transcript, RightSidebar, SettingsDialog)
+frontend/src/lib/   bridge.js (pywebview calls), store.js (Svelte stores), recorder.js (timer/controls)
+credentials.py      API tokens in git-ignored .env (load/save/verify/delete)
 config.py           paths, sample rates, defaults
 settings.py         settings.json (load/save)
 logger.py           rotating logging (logs/app.log, 5MB x 3)
@@ -148,7 +151,7 @@ git commit -m "..."
 
 **Tests:**
 ```bash
-pytest tests/ -v         # 35 smoke tests
+pytest tests/ -v         # 82 tests; Groq/HF are mocked, no network/model downloads
 ```
 
 ## Distribution (PyInstaller) — not done

@@ -91,7 +91,7 @@ Full details and the verified version table are in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 59 tests; Groq is mocked, no network/model downloads
+pytest tests/ -v      # 82 tests; Groq/HF are mocked, no network/model downloads
 ```
 
 ## Repository map
@@ -100,16 +100,16 @@ pytest tests/ -v      # 59 tests; Groq is mocked, no network/model downloads
 |---|---|
 | `app.py` | Thin entry → `gui.host.run()` (starts the pywebview window) |
 | `gui/` | `host.py` (pywebview window) + `web_api.py` (js_api bridge), no tkinter |
-| `frontend/` | Vite + Svelte 5 web UI (sidebar, recorder, transcript, toasts) |
+| `frontend/` | Vite + Svelte 5 web UI (TopBar, Sidebar, Recorder, Transcript, RightSidebar, SettingsDialog, toasts) |
 | `config.py` | Paths, constants, engine/mode metadata |
 | `settings.py` | `settings.json` load/save (user prefs) |
-| `credentials.py` | API tokens in git-ignored `.env` |
+| `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
 | `audio/` | Device enumeration, `RecordingSession`, WAV I/O |
 | `transcribe/` | `pipeline`, WhisperX + Groq engines, params, fallback |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
 | `output.py` | Write `.txt`/`.json`, optional WAV cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (59 tests) |
+| `tests/` | pytest suite (82 tests) |
 | `tools/review.sh` | Pre-commit review gate |
 
 ## Deeper docs (read before changing the relevant area)
