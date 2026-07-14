@@ -1,28 +1,13 @@
 <script>
-  import { settings, devices, theme } from '../lib/store.js';
-  import { call, showToast } from '../lib/bridge.js';
+  import { settings, devices } from '../lib/store.js';
+  import { call } from '../lib/bridge.js';
   import logoUrl from '../assets/logo.svg';
 
   export let collapsed = false;
 
-  let groq = '';
-  let hf = '';
-  let showTokens = false;
-
   async function refreshDevices() {
     const d = await call('list_devices');
     devices.set(d);
-  }
-
-  async function saveKeys() {
-    const r = await call('save_credentials', groq, hf);
-    showToast(r.ok ? 'Ключи сохранены' : `Ошибка: ${r.error}`, r.ok ? 'ok' : 'error');
-  }
-
-  function setTheme(t) {
-    theme.set(t);
-    document.documentElement.setAttribute('data-theme', t);
-    call('set_theme', t);
   }
 
   $: m = $settings;
@@ -74,28 +59,7 @@
 
   <section class="card">
     <div class="row-head"><span>API-ключи</span></div>
-    <label for="groq-key">Groq API key</label>
-    <input id="groq-key" type="password" bind:value={groq} placeholder="gsk_…" />
-    <label for="hf-token">HF token</label>
-    <input id="hf-token" type="password" bind:value={hf} placeholder="hf_…" />
-    <label class="check"><input type="checkbox" bind:checked={showTokens} /> Показать</label>
-    <button class="primary" on:click={saveKeys}>Сохранить ключи</button>
-  </section>
-
-  <section class="card">
-    <span>Параметры</span>
-    <label class="check">
-      <input type="checkbox" checked={m.delete_wav_after} on:change={(e) => call('set_delete_wav', e.target.checked)} />
-      Удалять WAV после сохранения
-    </label>
-  </section>
-
-  <section class="card theme">
-    <span>Тема</span>
-    <div class="seg">
-      <button class:active={$theme === 'dark'} on:click={() => setTheme('dark')}>Тёмная</button>
-      <button class:active={$theme === 'light'} on:click={() => setTheme('light')}>Светлая</button>
-    </div>
+    <p class="hint">Управление ключами — в окне «Настройки» (кнопка вверху).</p>
   </section>
 </aside>
 
@@ -121,6 +85,7 @@
   .primary { background: var(--accent); color: #fff; padding: 8px; margin-top: 4px; }
   .link { background: none; color: var(--accent); padding: 0; }
   .row-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+  .hint { font-size: 12px; color: var(--text-dim); margin: 0; }
   .seg { display: flex; gap: 6px; }
   .seg button { flex: 1; background: var(--bg-elev-2); color: var(--text); padding: 8px; }
   .seg button.active { background: var(--accent); color: #fff; }

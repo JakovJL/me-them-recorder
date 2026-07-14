@@ -1,5 +1,10 @@
 <script>
   import { call } from '../lib/bridge.js';
+  import { settingsOpen } from '../lib/store.js';
+
+  function openSettings() {
+    settingsOpen.set(true);
+  }
 
   // Window drag is handled natively by pywebview: the titlebar carries the
   // `.pywebview-drag-region` class and `easy_drag=False` makes only that
@@ -17,6 +22,7 @@
 
 <div class="titlebar pywebview-drag-region">
   <span class="title">Me/Them Recorder</span>
+  <button class="settings-btn" on:click={openSettings}>Настройки</button>
   <div class="btns" on:mousedown|stopPropagation>
     <button class="tb" on:click={minimize} title="Свернуть" aria-label="Свернуть">–</button>
     <button class="tb close" on:click={close} title="Закрыть" aria-label="Закрыть">✕</button>
@@ -40,6 +46,14 @@
     font-weight: 600;
     color: var(--text-dim);
   }
+  .settings-btn {
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 13px;
+    padding: 4px 10px;
+    border-radius: 6px;
+  }
+  .settings-btn:hover { background: var(--bg-elev-2); color: var(--text); }
   .btns { display: flex; gap: 4px; }
   .tb {
     width: 30px;
