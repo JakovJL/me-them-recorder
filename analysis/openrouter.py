@@ -1,4 +1,4 @@
-"""Meeting analysis through OpenRouter's free models.
+"""Meeting analysis through user-selected OpenRouter models.
 
 The transcript remains a local artifact until the user explicitly starts this
 optional step. Requests use OpenRouter's OpenAI-compatible endpoint and a
@@ -12,14 +12,17 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from config import DEFAULT_OPENROUTER_MODEL
+from config import DEFAULT_OPENROUTER_MODEL, valid_openrouter_model_id
 from transcribe.types import Segment
 
 log = logging.getLogger(__name__)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 MAX_CHUNK_CHARS = 24_000
 MAX_RETRIES = 3
 MAX_RESULT_RETRIES = 3
@@ -172,17 +175,110 @@ def _chunk_transcript(
     return chunks
 
 
-def _free_model(model: str) -> str:
+def _selected_model(model: str) -> str:
     value = (
         model.strip()
         if isinstance(model, str) and model.strip()
         else DEFAULT_OPENROUTER_MODEL
     )
-    if value != DEFAULT_OPENROUTER_MODEL and not value.endswith(":free"):
-        raise AnalysisError(
-            "Разрешены только openrouter/free или модели с суффиксом :free"
-        )
+    if not valid_openrouter_model_id(value):
+        raise AnalysisError("Некорректный идентификатор OpenRouter-модели")
     return value
+
+
+def _price_per_million(value: Any) -> float | None:
+    try:
+        price = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    if price < 0:
+        return None
+    return float(price * 1_000_000)
+
+
+def list_models() -> list[dict[str, Any]]:
+    """Fetch current OpenRouter models that accept and return text."""
+    request = urllib.request.Request(
+        OPENROUTER_MODELS_URL,
+        headers={"Accept": "application/json", "X-Title": "Me/Them Recorder"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise AnalysisError(
+            "Не удалось загрузить список моделей OpenRouter"
+        ) from exc
+
+    entries = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        raise AnalysisError("OpenRouter вернул некорректный список моделей")
+
+    today = date.today()
+    models: list[dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        model_id = str(entry.get("id") or "").strip()
+        pricing = entry.get("pricing") or {}
+        if (
+            not model_id
+            or model_id == DEFAULT_OPENROUTER_MODEL
+            or not isinstance(pricing, dict)
+        ):
+            continue
+        prompt_price = _price_per_million(pricing.get("prompt"))
+        completion_price = _price_per_million(pricing.get("completion"))
+        if prompt_price is None or completion_price is None:
+            continue
+
+        supported = set(entry.get("supported_parameters") or [])
+        supports_structured_output = bool(
+            {"structured_outputs", "response_format"} & supported
+        )
+        architecture = entry.get("architecture") or {}
+        if not isinstance(architecture, dict):
+            continue
+        input_modalities = architecture.get("input_modalities")
+        output_modalities = architecture.get("output_modalities")
+        if isinstance(input_modalities, list) and "text" not in input_modalities:
+            continue
+        if isinstance(output_modalities, list) and set(output_modalities) != {"text"}:
+            continue
+
+        expiration = entry.get("expiration_date")
+        if isinstance(expiration, str) and expiration:
+            try:
+                if date.fromisoformat(expiration[:10]) < today:
+                    continue
+            except ValueError:
+                expiration = None
+        else:
+            expiration = None
+
+        try:
+            context_length = int(entry.get("context_length") or 0)
+        except (TypeError, ValueError):
+            context_length = 0
+        models.append({
+            "id": model_id,
+            "name": str(entry.get("name") or model_id),
+            "context_length": context_length or None,
+            "expiration_date": expiration,
+            "is_free": prompt_price == 0 and completion_price == 0,
+            "prompt_price": prompt_price,
+            "completion_price": completion_price,
+            "supports_structured_output": supports_structured_output,
+        })
+
+    models.sort(
+        key=lambda model: (
+            not model["is_free"],
+            model["name"].casefold(),
+            model["id"].casefold(),
+        )
+    )
+    return models
 
 
 def _payload(
@@ -194,8 +290,14 @@ def _payload(
     schema_name: str = "meeting_analysis",
     max_tokens: int = 2_500,
     allow_data_collection: bool = False,
+    structured_output: bool = True,
 ) -> dict[str, Any]:
-    return {
+    if not structured_output:
+        system_prompt = (
+            f"{system_prompt}\nReturn one JSON object matching this schema exactly:\n"
+            f"{json.dumps(schema, ensure_ascii=False, separators=(',', ':'))}"
+        )
+    payload = {
         "model": model,
         "messages": [
             {"role": "system", "content": system_prompt},
@@ -203,19 +305,21 @@ def _payload(
         ],
         "temperature": 0.1,
         "max_tokens": max_tokens,
-        "response_format": {
+        "provider": {
+            "data_collection": "allow" if allow_data_collection else "deny",
+        },
+    }
+    if structured_output:
+        payload["response_format"] = {
             "type": "json_schema",
             "json_schema": {
                 "name": schema_name,
                 "strict": True,
                 "schema": schema,
             },
-        },
-        "provider": {
-            "require_parameters": True,
-            "data_collection": "allow" if allow_data_collection else "deny",
-        },
-    }
+        }
+        payload["provider"]["require_parameters"] = True
+    return payload
 
 
 def _read_error(exc: urllib.error.HTTPError) -> str:
@@ -429,7 +533,7 @@ def _request_validated(
     api_key: str,
     parser: Callable[[dict[str, Any]], tuple[dict[str, Any], str]],
 ) -> tuple[dict[str, Any], str]:
-    """Retry free-model responses that arrived but failed result validation."""
+    """Retry model responses that arrived but failed result validation."""
     for attempt in range(MAX_RESULT_RETRIES):
         response = _request_json(payload, api_key)
         try:
@@ -458,7 +562,10 @@ def _request_validated(
 
 
 def _question_payload(
-    model: str, prompt: str, allow_data_collection: bool = False
+    model: str,
+    prompt: str,
+    allow_data_collection: bool = False,
+    structured_output: bool = True,
 ) -> dict[str, Any]:
     return _payload(
         model,
@@ -468,11 +575,15 @@ def _question_payload(
         schema_name="transcript_question_answer",
         max_tokens=1_500,
         allow_data_collection=allow_data_collection,
+        structured_output=structured_output,
     )
 
 
 def _question_merge_payload(
-    model: str, prompt: str, allow_data_collection: bool = False
+    model: str,
+    prompt: str,
+    allow_data_collection: bool = False,
+    structured_output: bool = True,
 ) -> dict[str, Any]:
     return _payload(
         model,
@@ -482,6 +593,7 @@ def _question_merge_payload(
         schema_name="transcript_question_answer",
         max_tokens=1_500,
         allow_data_collection=allow_data_collection,
+        structured_output=structured_output,
     )
 
 
@@ -510,6 +622,7 @@ def _answer_part(
     model: str,
     key: str,
     allow_data_collection: bool,
+    structured_output: bool,
 ) -> tuple[dict[str, Any], str]:
     prompt = (
         f"Answer the user question using transcript part {index} of {total}. "
@@ -520,7 +633,12 @@ def _answer_part(
         f"<transcript_part>\n{chunk}\n</transcript_part>"
     )
     return _request_validated(
-        _question_payload(model, prompt, allow_data_collection),
+        _question_payload(
+            model,
+            prompt,
+            allow_data_collection,
+            structured_output,
+        ),
         key,
         _question_from_response,
     )
@@ -567,6 +685,7 @@ def _analyze_part(
     model: str,
     key: str,
     allow_data_collection: bool,
+    structured_output: bool,
 ) -> tuple[dict[str, Any], str]:
     prompt = (
         f"Analyze transcript part {index} of {total}. Extract a concise summary, "
@@ -579,6 +698,7 @@ def _analyze_part(
             model,
             prompt,
             allow_data_collection=allow_data_collection,
+            structured_output=structured_output,
         ),
         key,
         _content_from_response,
@@ -591,13 +711,14 @@ def analyze_transcript(
     model: str = DEFAULT_OPENROUTER_MODEL,
     progress: Callable[[int, int], None] | None = None,
     allow_data_collection: bool = False,
+    structured_output: bool = True,
 ) -> dict[str, Any]:
     """Analyze a completed transcript and return the stable UI/output shape."""
     if not api_key or not api_key.strip():
         raise AnalysisError("Не указан ключ OpenRouter")
     if not segments:
         raise AnalysisError("Нет транскрипта для анализа")
-    selected_model = _free_model(model)
+    selected_model = _selected_model(model)
     chunks = _chunk_transcript(segments)
     total_requests = len(chunks) + (1 if len(chunks) > 1 else 0)
     part_results: list[dict[str, Any]] = []
@@ -610,6 +731,7 @@ def analyze_transcript(
             selected_model,
             api_key,
             allow_data_collection,
+            structured_output,
         )
         part_results.append(part)
         if actual_model:
@@ -632,6 +754,7 @@ def analyze_transcript(
                 selected_model,
                 prompt,
                 allow_data_collection=allow_data_collection,
+                structured_output=structured_output,
             ),
             api_key,
             _content_from_response,
@@ -655,6 +778,7 @@ def answer_question(
     history: list[dict[str, Any]] | None = None,
     progress: Callable[[int, int], None] | None = None,
     allow_data_collection: bool = False,
+    structured_output: bool = True,
 ) -> dict[str, Any]:
     """Answer a user question using only timestamped transcript evidence."""
     if not api_key or not api_key.strip():
@@ -667,7 +791,7 @@ def answer_question(
     if len(clean_question) > 2_000:
         raise AnalysisError("Вопрос слишком длинный (максимум 2000 символов)")
 
-    selected_model = _free_model(model)
+    selected_model = _selected_model(model)
     chunks = _chunk_transcript(segments)
     total_requests = len(chunks) + (1 if len(chunks) > 1 else 0)
     conversation = _question_context(history)
@@ -683,6 +807,7 @@ def answer_question(
             selected_model,
             api_key,
             allow_data_collection,
+            structured_output,
         )
         partials.append(result)
         if actual_model:
@@ -704,7 +829,10 @@ def answer_question(
         )
         result, actual_model = _request_validated(
             _question_merge_payload(
-                selected_model, prompt, allow_data_collection
+                selected_model,
+                prompt,
+                allow_data_collection,
+                structured_output,
             ),
             api_key,
             _question_from_response,

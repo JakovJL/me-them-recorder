@@ -15,7 +15,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   already stored by `CapturedStream`; callback writes and live health reads use
   the same stream lock.
 - `io.py`: `save_session(session, stem)` → `recordings/<stem>_me.wav` /
-  `_them.wav` (Call) or a single wav (Room).
+  `_them.wav` (Call) or a single wav (Room). Source recordings remain mono
+  48 kHz PCM-16 WAV; conversion to 16 kHz happens only for inference.
 - `preprocess.py`: resampling utilities.
 - Loopback uses **PyAudioWPatch** (WASAPI) — required for system-audio capture
   on Windows. `settings.json` key `loopback_auto` defaults to `true`; the
@@ -28,8 +29,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   logs include device, block count, peak RMS, duration, and state.
 - `gui.web_api` reports the total size/count of direct `recordings/*.wav`
   files against a 5 GiB warning threshold. `clear_recordings()` is blocked
-  while recording/transcribing/analyzing/answering and deletes source WAVs only; transcript TXT/
-  JSON files are never part of this cleanup.
+  while recording/saving/transcribing/analyzing/answering and deletes source
+  WAVs only; transcript TXT/JSON files are never part of this cleanup. The
+  recording stop gate publishes `saving` before disk I/O and treats repeated
+  Stop calls as the same operation, preventing duplicate WAV pairs and duplicate
+  automatic transcription.
 - `settings.json` stores the validated `theme` value (`dark` or `light`); old
   files and invalid values safely fall back to `dark`.
 
@@ -68,15 +72,29 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `{summary, decisions, tasks, questions, chapters, model, requested_model, parts}`.
   OpenRouter is asked for a strict JSON Schema; malformed or incomplete
   transport responses become `AnalysisError` instead of leaking into the UI.
+  Models that do not advertise structured output receive the same schema in the
+  system prompt and their plain JSON response goes through the same validation
+  and bounded result retries.
 - Long transcripts are split at `Segment` boundaries (24,000 characters per
   part), processed independently, then consolidated in a final request for
   both summaries and Q&A. Progress counts part requests and consolidation.
-- Cost safety is enforced in both settings and the analyzer: the model must be
-  `openrouter/free` (default) or end in `:free`. Requests always set
-  `provider.require_parameters=true`. `provider.data_collection` is `deny` by
-  default and changes to `allow` only when the user explicitly enables the
+- `openrouter/free` remains the default, but settings and the analyzer also
+  accept explicitly selected free or paid OpenRouter model IDs. Strict-schema
+  requests set `provider.require_parameters=true`; compatible plain-JSON requests
+  omit it so models without that parameter remain usable. `provider.data_collection`
+  is `deny` by default and changes to `allow` only when the user explicitly enables the
   `openrouter_allow_data_collection` setting. Invalid/non-boolean stored values
   are migrated back to the safe `false` default.
+- `list_models()` reads the public OpenRouter model catalogue and filters it to
+  current models that accept text and return text-only results. It marks
+  zero-priced and paid models plus structured-output capability, converts token
+  prices into dollars per million input/output tokens, and returns each group in
+  alphabetical order. The bridge caches the list for the app session and always
+  prepends the random `openrouter/free` router. If a concrete model was restored
+  from settings before the picker opens, its structured-output capability is
+  resolved in the analysis worker before the first request; if the catalogue is
+  temporarily unavailable, the validated compatible JSON mode is used. Refresh
+  and manual model ID input remain available.
 - Free providers that train on prompts can still be blocked by stricter
   account-wide OpenRouter privacy settings. A matching 404 is translated into
   an actionable message directing the user to both consent controls.

@@ -29,7 +29,7 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
                                     │ explicit, optional
                                     ▼
                  ┌──────────── Meeting analysis ───────────┐
-                 │ analysis/openrouter (free models only)  │
+                 │ analysis/openrouter (selected model)    │
                  │ summary / decisions / tasks / questions │
                  │ / timestamped chapters                  │
                  └────► <stem>.summary.md + .analysis.json ┘
@@ -119,11 +119,20 @@ retry. A monotonic generation token (`self._gen`) additionally prevents stale
 transcription events from leaking into the UI. Starting a new recording,
 transcription, or speaker remap invalidates previous analysis and Q&A history.
 
+Stopping has a separate admission gate. The first Stop call changes the public
+recording state to `saving` before WAV I/O starts; repeated Stop calls are
+idempotent until persistence finishes. This prevents one long in-memory session
+from being written and transcribed multiple times when the bridge receives
+several clicks during a slow save.
+
 Analysis and Q&A are local-first by default: no transcript leaves the machine
 until the user explicitly starts an optional action. `analysis/openrouter.py`
 formats speaker turns with timestamps, splits long input at segment boundaries, asks
-for a strict JSON schema, and consolidates multi-part results. Only
-`openrouter/free` or explicitly pinned `:free` model IDs are accepted. Q&A uses
+for a strict JSON schema when the selected model supports it, otherwise embeds
+the same schema in the prompt and validates the returned JSON, then consolidates
+multi-part results. The random
+`openrouter/free` router remains the default; the user may explicitly pin a
+free or paid model. Q&A uses
 the transcript as its only factual source, returns timestamped evidence, keeps
 up to 50 UI entries, and sends only the last six exchanges as follow-up context.
 
@@ -134,6 +143,14 @@ training in the OpenRouter account privacy settings. The app never relaxes this
 policy silently. Temporary transport failures and received-but-invalid model
 results use separate bounded retry loops (three attempts each); permanent key,
 privacy-policy, and other client errors fail immediately.
+
+The settings bridge fetches OpenRouter's current model catalogue and exposes
+all current models that accept text and return text-only results. Free and paid
+models are marked separately, structured-output capability and context size are
+preserved for UI sorting, and paid entries include the current input/output
+price per million tokens. The `openrouter/free` random router remains the
+default, and manual model IDs remain available if catalogue loading fails or a
+model is not listed. Selecting a paid model requires explicit UI confirmation.
 
 The backend recording timer comes from `RecordingSession.elapsed()` rather than
 a browser wall clock. Pause intervals therefore do not advance it. WAV storage

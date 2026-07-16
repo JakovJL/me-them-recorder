@@ -19,17 +19,21 @@ system sound, or a single microphone), transcribes it, and saves the text in a
 - Native Windows taskbar identity and branded desktop shortcut without a
   console window
 - WAV-storage meter with a red warning above 5 GiB and confirmed cleanup
+- Idempotent Stop handling: a slow save cannot create duplicate WAV pairs or
+  launch duplicate transcription
 - One transcription job at a time, with a persistent retryable error state
 - Manual speaker reassignment after diarization
-- Optional **meeting analysis through free OpenRouter models**: summary,
+- Optional **meeting analysis through free or paid OpenRouter models**: summary,
   decisions, tasks/assignees, key questions, and timestamped chapters
 - **Questions about the transcript** with follow-up history and supporting
   speaker/timestamp excerpts; unsupported answers are marked as not found
-- Bounded automatic retries when a free OpenRouter endpoint returns a temporary
+- Bounded automatic retries when an OpenRouter endpoint returns a temporary
   network error, malformed structured result, or empty model answer
 - **Settings** dialog: API-key CRUD with per-key verification (Groq + HF +
-  OpenRouter), free-model selection, explicit data-policy consent, theme
-  toggle, WAV-deletion option
+  OpenRouter), three focused sections for AI models, service access, and app
+  preferences; complete searchable free/paid text-model list with filtering and
+  sorting, current per-million-token prices plus random/manual selection,
+  explicit data-policy consent, theme toggle, and WAV-deletion option
 - Output: `.txt` (`[00:00:03] me: ...`) + `.json` with timestamps and confidence
 - Optional WAV deletion after transcription (like Granola)
 
@@ -103,12 +107,19 @@ Python; the frontend talks to it through a small bridge (`gui/web_api.py`).
 4. When using Groq, enter the API key (in **Settings**); for diarization enter the HF token
 5. Press **● Start** — recording begins, the timer ticks
 6. **■ Stop** — the recording is saved to `recordings/` and transcription starts
-   automatically
+   automatically. While the 48 kHz PCM-16 WAV is being written, the UI shows
+   a separate saving state and repeated Stop clicks are ignored.
 7. The text appears in the window; the **💾 Save** button creates `.txt` + `.json`
    in `output/`
 8. Optionally add an OpenRouter key and press **Create meeting summary**. Only
    then is the timestamped transcript sent to OpenRouter; the default
-   `openrouter/free` router and explicitly selected `:free` models are allowed.
+   `openrouter/free` router remains the default. Settings loads compatible free
+   and paid text-result models, groups them separately, and provides search plus
+   free/paid and name/reliability/context/price sorting controls. Models without
+   strict JSON support remain available in a validated compatibility mode. Current
+   input/output prices are shown per million tokens. Selecting a paid model requires
+   confirmation; manual model ID input remains available. Long transcripts can require several
+   requests, so the final charge depends on both transcript and response length.
    If OpenRouter reports no endpoint for `Free model training`, enable the
    explicit data-processing consent in app settings and allow free-model
    training in the linked OpenRouter Privacy Settings.
@@ -132,8 +143,11 @@ transcript so an incomplete result cannot look successful.
 `settings.json` stores `loopback_auto` (default `true`). Old settings files gain
 the new default automatically; selecting a concrete loopback device sets it to
 `false` without changing the existing `loopback_device` identity format.
-It also stores `openrouter_model` (default `openrouter/free`); paid model IDs
-are rejected by both settings and the backend.
+It also stores `openrouter_model` (default `openrouter/free`). Before the model
+picker saves a paid ID, it displays a cost warning and asks for confirmation.
+Loading the current public model catalogue does not send a
+transcript or require an OpenRouter key. Catalogue prices can change; OpenRouter
+billing is authoritative.
 `openrouter_allow_data_collection` defaults to `false`. When disabled,
 OpenRouter requests use `data_collection=deny`; enabling it requires a warning
 confirmation because a free provider may retain the transcript or use it for
@@ -183,7 +197,7 @@ logger.py           rotating logging (logs/app.log, 5MB x 3)
 audio/              devices, capture, preprocessing, WAV I/O
 transcribe/         WhisperX, Groq, anti-hallucination params, pipeline, fallback
 diarize/            pyannote, merge, me/them assignment
-analysis/           optional OpenRouter meeting analysis (free models only)
+analysis/           optional OpenRouter meeting analysis and transcript Q&A
 output.py           transcript .txt/.json + analysis .md/.json, WAV deletion
 tests/              smoke tests
 ```
@@ -220,7 +234,7 @@ git commit -m "..."
 
 **Tests:**
 ```bash
-pytest tests/ -v         # 129 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v         # 131 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 ## Distribution (PyInstaller) — not done
@@ -232,9 +246,10 @@ standalone build is a separate task if needed.
 
 ## Limitations
 
-- **Meeting analysis and Q&A are cloud-only in this release:** they are opt-in and limited
-  to free OpenRouter models, whose availability and rate limits can vary. A
-  fully local LLM backend is not implemented yet.
+- **Meeting analysis and Q&A are cloud-only in this release:** they are opt-in
+  and use a selected OpenRouter model. Free models can be unavailable or rate
+  limited; paid models consume the user's OpenRouter balance. A fully local LLM
+  backend is not implemented yet.
 - **Streaming / realtime** is not implemented — recording and transcription are
   sequential. Realtime transcription is a possible future extension.
 - **Clock drift**: the mic and loopback are independent clocks; for meetings
@@ -250,7 +265,7 @@ standalone build is a separate task if needed.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.20** — fixes light-theme surfaces and contrast,
-   persists the selected theme, and hardens credential activation rollback.
+📦 Current release: **v0.1.0-alpha.24** — reorganizes Settings into focused AI,
+   API-key, and application sections with clearer descriptions and less scrolling.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
    The PyInstaller build is a separate task.

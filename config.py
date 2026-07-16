@@ -14,7 +14,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.20"
+APP_VERSION = "0.1.0-alpha.24"
 
 # --- Paths -----------------------------------------------------------------
 APP_DIR = Path(__file__).resolve().parent
@@ -72,8 +72,16 @@ GROQ_MAX_RETRIES = 5
 
 # --- Optional meeting analysis --------------------------------------------
 # The automatic free router is the safe default. A user may pin another
-# OpenRouter model only when its id ends with ``:free``.
+# OpenRouter defaults to its random free router; settings may pin any model.
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
+
+
+def valid_openrouter_model_id(value: object) -> bool:
+    """Return whether value has OpenRouter's required provider/model shape."""
+    if not isinstance(value, str) or any(char.isspace() for char in value):
+        return False
+    provider, separator, model = value.partition("/")
+    return bool(provider and separator and model and "/" not in model)
 
 # --- Output ----------------------------------------------------------------
 

@@ -2,14 +2,15 @@
   import { level, channelHealth, captureWarning, recState, view, status, recordingElapsed, transcriptionState, transcriptionError, hasWav } from '../lib/store.js';
   import { start, transcribe } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
-  import { Mic, Pause } from 'lucide-svelte';
+  import { Loader2, Mic, Pause } from 'lucide-svelte';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
+  $: saving = $recState === 'saving';
   // The explicit bridge state keeps progress/error/ready UI independent from
   // localized status-message wording.
   $: transcribing = $transcriptionState === 'running';
-  $: showStatus = transcribing;
+  $: showStatus = saving || transcribing;
 
   function stateLabel(channel) {
     if (!channel) return '';
@@ -37,9 +38,10 @@
       />
     </svg>
 
-    <button class="record" class:recording class:paused disabled={recording || paused || transcribing} on:click={start} aria-label="Запись">
+    <button class="record" class:recording class:paused disabled={recording || paused || saving || transcribing} on:click={start} aria-label="Запись">
       {#if recording}<Mic size={40} color="#fff" />
       {:else if paused}<Pause size={40} color="#fff" />
+      {:else if saving}<Loader2 class="spin" size={38} color="#fff" />
       {:else}<span class="dot"></span>{/if}
     </button>
   </div>
@@ -71,7 +73,7 @@
     <div class="capture-warning" role="alert">{$captureWarning}</div>
   {/if}
 
-  <div class="hint">{recording ? 'Идёт запись…' : paused ? 'Пауза' : transcribing ? 'Обрабатываем запись…' : 'Нажмите, чтобы записать'}</div>
+  <div class="hint">{recording ? 'Идёт запись…' : paused ? 'Пауза' : saving ? 'Сохраняем WAV…' : transcribing ? 'Обрабатываем запись…' : 'Нажмите, чтобы записать'}</div>
   {#if showStatus}
     <div class="status-line">
       <span class="status-dot"></span>
@@ -134,6 +136,7 @@
   }
   .record.paused { background: #d98000; box-shadow: 0 0 0 10px rgba(217,128,0,0.15); }
   .record .dot { width: 26px; height: 26px; border-radius: 50%; background: #fff; }
+  .record :global(.spin) { animation: rotate 1s linear infinite; }
   @keyframes breathe {
     0%, 100% { transform: scale(1); }
     50% { transform: scale(1.04); }
@@ -142,6 +145,7 @@
     0% { transform: scale(1); opacity: 0.6; }
     100% { transform: scale(1.9); opacity: 0; }
   }
+  @keyframes rotate { to { transform: rotate(360deg); } }
   .timer { font-size: var(--font-size-display); font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; }
   .channels { width: min(420px, 90%); display: flex; flex-direction: column; gap: 9px; }
   .channel { display: flex; flex-direction: column; gap: 5px; }

@@ -54,7 +54,8 @@ Two directions, both thread-safe:
 
 - **JS → Python (user actions):** Svelte calls `await api.<method>(...)`.
   Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`,
-  `set_openrouter_model`, `set_openrouter_data_collection`, `set_language`,
+  `set_openrouter_model`, `list_openrouter_models`,
+  `set_openrouter_data_collection`, `set_language`,
   `set_theme`, `set_delete_wav`,
   `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
@@ -106,12 +107,14 @@ when Auto resolves a new Windows output.
   source-WAV cleanup. The meter turns red above 5 GiB.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
   pulse rings), timer, separate mic/system meters, persistent capture warning,
-  transcription progress/error-and-retry state, and "Новая запись".
+  explicit WAV-saving and transcription progress/error-and-retry states, and
+  "Новая запись".
 - `src/components/RightSidebar.svelte` — compact workflow-oriented control
   panel with three numbered cards: recording (start/pause/stop), transcript
   processing, and saved results. It intentionally has no redundant panel title
   or global status badge; contextual state stays inside the relevant action.
-  Analysis actions live inside the Summary tab, where their context is clear.
+  Stop controls lock immediately in the `saving` state. Analysis actions live
+  inside the Summary tab, where their context is clear.
 - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
   transcript, summary, and question views; tab badges expose analysis progress,
   summary readiness, and question count.
@@ -125,9 +128,13 @@ when Auto resolves a new Windows output.
   prompts, a fixed composer, per-answer model metadata, retry state, and
   clickable evidence excerpts. Its send action uses an unambiguous upward arrow.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
-  verification status (Groq + HF + OpenRouter), free OpenRouter model,
-  explicit provider-data/training consent, OpenRouter Privacy Settings link,
-  theme toggle, delete-WAV option.
+  verification status (Groq + HF + OpenRouter), organized into three focused
+  navigation sections: AI models, API keys, and application preferences. The
+  model section contains the searchable current catalogue, visible free/paid
+  filter buttons, name/reliability/context/price sorting, selected-model and
+  compatibility notices, per-million-token prices, random/manual choices, and
+  explicit provider-data consent. API keys use provider cards that explain each
+  key's purpose; theme and delete-WAV behavior live in the application section.
 - `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode).
 - `src/components/Toasts.svelte` — transient notifications.
 - `src/styles/theme.css` — CSS variables for light/dark themes, indigo accent,
@@ -168,7 +175,8 @@ powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
   events, so paused time is excluded. `level` drives the SVG ring,
   `channel_health` drives both channel meters, and the `recording` state
   triggers the expanding pulse rings. Room mode hides the system meter.
-- Recording, transcription, analysis, and Q&A are explicit, separate UI states.
+- Recording, WAV saving, transcription, analysis, and Q&A are explicit,
+  separate UI states.
   Only one processing job can run; conflicting action buttons and all
   configuration controls are disabled during active work.
 - Settings opens with **empty** key fields by design — the stored key is kept
@@ -177,10 +185,16 @@ powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
 - OpenRouter provider data collection is disabled by default. Enabling it
   requires a confirmation that free providers may retain the transcript or use
   it for training; account-level `Free model training` must also allow routing.
+- `openrouter/free` remains the no-cost default. Selecting a known paid model
+  or entering a manual ID without the `:free` suffix shows a cost warning and
+  requires explicit confirmation before it is saved. The catalogue includes all
+  text-result models; models without declared strict-JSON support remain selectable
+  and display a compatibility warning because a retry may be needed.
 - Folder cleanup requires confirmation, deletes only `recordings/*.wav`, and
   is disabled during recording/transcription/analysis/Q&A. Key deletion remains immediate;
   other notices are toasts or persistent state panels.
 - Runtime network is used only for selected cloud actions: Groq transcription,
-  Groq/HF/OpenRouter verification, explicit OpenRouter meeting analysis, and
-  transcript questions.
+  Groq/HF/OpenRouter verification, loading the current OpenRouter model
+  catalogue when settings open (or when a restored concrete model first needs
+  capability resolution), explicit meeting analysis, and transcript questions.
   The logo SVG is bundled by Vite.

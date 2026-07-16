@@ -13,7 +13,9 @@
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
-  $: active = recording || paused;
+  $: saving = $recState === 'saving';
+  $: controllable = recording || paused;
+  $: active = controllable || saving;
   $: transcribing = $transcriptionState === 'running';
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
@@ -25,23 +27,24 @@
     <div class="section-title"><span>1</span><strong>Запись</strong></div>
     <button
       class="record-main"
-      class:active
+      class:active={recording}
       class:paused
+      class:saving
       on:click={start}
       disabled={active || processing}
     >
       <span class="button-icon"><Mic size={20} /></span>
       <span class="button-copy">
-        <strong>{recording ? 'Запись идёт' : paused ? 'Запись на паузе' : 'Начать запись'}</strong>
-        <small>{active ? 'Используйте кнопки ниже' : processing ? 'Дождитесь завершения обработки' : 'Микрофон и системный звук'}</small>
+        <strong>{recording ? 'Запись идёт' : paused ? 'Запись на паузе' : saving ? 'Сохраняем запись…' : 'Начать запись'}</strong>
+        <small>{controllable ? 'Используйте кнопки ниже' : saving ? 'Создаём WAV и готовим транскрипцию' : processing ? 'Дождитесь завершения обработки' : 'Микрофон и системный звук'}</small>
       </span>
     </button>
 
     <div class="record-actions">
-      <button class:resume={paused} on:click={pause} disabled={!active}>
+      <button class:resume={paused} on:click={pause} disabled={!controllable}>
         {#if paused}<Play size={15} />Продолжить{:else}<Pause size={15} />Пауза{/if}
       </button>
-      <button class="stop" on:click={stop} disabled={!active}><Square size={14} />Стоп</button>
+      <button class="stop" on:click={stop} disabled={!controllable}><Square size={14} />Стоп</button>
     </div>
   </section>
 
@@ -114,9 +117,11 @@
   .record-main:hover:not(:disabled) { border-color: var(--accent-hover); transform: translateY(-1px); }
   .record-main.active:disabled { opacity: 1; border-color: rgba(231, 76, 60, 0.35); background: rgba(192, 57, 43, 0.1); }
   .record-main.paused:disabled { border-color: rgba(224, 164, 88, 0.35); background: rgba(224, 164, 88, 0.08); }
+  .record-main.saving:disabled { opacity: 1; border-color: rgba(99, 102, 241, 0.38); background: rgba(99, 102, 241, 0.1); }
   .button-icon, .action-icon { width: 36px; height: 36px; flex: 0 0 36px; display: grid; place-items: center; border-radius: 10px; background: rgba(99, 102, 241, 0.17); color: var(--accent-hover); }
   .record-main.active .button-icon { background: rgba(231, 76, 60, 0.17); color: var(--danger-text); }
   .record-main.paused .button-icon { background: rgba(224, 164, 88, 0.15); color: var(--warning-text); }
+  .record-main.saving .button-icon { animation: pulse 1.2s ease-in-out infinite; }
   .button-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
   .button-copy strong { font-size: var(--font-size-body); line-height: var(--line-height-tight); font-weight: var(--font-weight-semibold); }
   .button-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
@@ -135,6 +140,7 @@
   .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(99, 102, 241, 0.25); border-radius: 9px; background: rgba(99, 102, 241, 0.08); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
   :global(.spin) { animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pulse { 50% { opacity: 0.5; } }
   @media (max-height: 700px) {
     .right { gap: 8px; padding-top: 12px; }
     .control-card { padding: 9px; }

@@ -409,6 +409,64 @@ def test_empty_channel_warning_does_not_block_automatic_transcription(monkeypatc
     assert "Системный звук не записан" in api._capture_warning
 
 
+def test_repeated_stop_during_save_does_not_duplicate_recording(monkeypatch, tmp_path):
+    import audio.io as audio_io
+    import gui.web_api as web_api
+    from settings import Settings
+
+    save_started = threading.Event()
+    allow_save = threading.Event()
+    save_calls = []
+
+    def blocking_save(streams, stem):
+        save_calls.append((streams, stem))
+        save_started.set()
+        assert allow_save.wait(timeout=2)
+        return {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="call")
+    api._events = queue.Queue()
+    api._recording_stop_lock = threading.Lock()
+    api._saving_recording = False
+    api._capture_warning = ""
+    api._last_wavs = {}
+    api._last_stem = ""
+    api._last_mode = "call"
+    api._closing = True
+    api.session = SimpleNamespace(
+        stop=lambda: None,
+        streams=lambda: ["me", "them"],
+        loopback=object(),
+    )
+    health = {
+        "mode": "call",
+        "me": {"state": "ok", "peak_dbfs": -20.0},
+        "them": {"state": "ok", "peak_dbfs": -20.0},
+    }
+    api._channel_health = lambda session: health
+    api._log_channel_health = lambda payload: None
+    monkeypatch.setattr(audio_io, "save_session", blocking_save)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {})
+
+    first_result = {}
+    first = threading.Thread(
+        target=lambda: first_result.update(api.stop_recording()), daemon=True
+    )
+    first.start()
+    assert save_started.wait(timeout=2)
+
+    repeated = api.stop_recording()
+    allow_save.set()
+    first.join(timeout=2)
+
+    assert repeated == {"ok": True, "saving": True}
+    assert first_result["ok"] is True
+    assert len(save_calls) == 1
+    assert api.session is None
+    assert api._saving_recording is False
+
+
 def test_recordings_storage_counts_only_wav_files(monkeypatch, tmp_path):
     import gui.web_api as web_api
 
@@ -560,7 +618,7 @@ def test_processing_admission_blocks_analysis_and_transcription_overlap():
     assert api._begin_transcription() is True
 
 
-def test_set_openrouter_model_allows_only_free_models(monkeypatch):
+def test_set_openrouter_model_accepts_free_and_paid_models(monkeypatch):
     from settings import Settings
 
     api = WebApi.__new__(WebApi)
@@ -568,13 +626,60 @@ def test_set_openrouter_model_allows_only_free_models(monkeypatch):
     api.session = None
     api._transcribing = False
     api._analyzing = False
+    api._asking_question = False
 
-    rejected = api.set_openrouter_model("openai/gpt-4.1")
-    accepted = api.set_openrouter_model("example/model:free")
+    monkeypatch.setattr(
+        "analysis.list_models",
+        lambda: [
+            {
+                "id": "example/model:free",
+                "name": "Example Free",
+                "context_length": 32_000,
+                "expiration_date": None,
+                "is_free": True,
+                "prompt_price": 0,
+                "completion_price": 0,
+                "supports_structured_output": False,
+            },
+            {
+                "id": "openai/gpt-4.1",
+                "name": "GPT-4.1",
+                "context_length": 1_000_000,
+                "expiration_date": None,
+                "is_free": False,
+                "prompt_price": 2,
+                "completion_price": 8,
+                "supports_structured_output": True,
+            },
+        ],
+    )
+
+    rejected = api.set_openrouter_model("broken-id")
+    assert api.set_openrouter_model("/model")["ok"] is False
+    assert api.set_openrouter_model("provider/")["ok"] is False
+    assert api.set_openrouter_model("provider/nested/model")["ok"] is False
+    paid = api.set_openrouter_model("openai/gpt-4.1")
+    free = api.set_openrouter_model("example/model:free")
 
     assert rejected["ok"] is False
-    assert accepted == {"ok": True, "model": "example/model:free"}
+    assert paid == {"ok": True, "model": "openai/gpt-4.1"}
+    assert free == {"ok": True, "model": "example/model:free"}
     assert api.settings.openrouter_model == "example/model:free"
+    assert api._openrouter_supports_structured_output("example/model:free") is False
+    listed = api.list_openrouter_models()
+    assert [model["id"] for model in listed["models"]] == [
+        "openrouter/free",
+        "example/model:free",
+        "openai/gpt-4.1",
+    ]
+    assert api._openrouter_supports_structured_output("openrouter/free") is True
+    assert api._openrouter_supports_structured_output("custom/model") is False
+    api._openrouter_models_cache = None
+    monkeypatch.setattr(
+        "analysis.list_models",
+        lambda: (_ for _ in ()).throw(RuntimeError("offline")),
+    )
+    assert api._openrouter_supports_structured_output("custom/model") is False
     consent = api.set_openrouter_data_collection(True)
     assert consent == {"ok": True, "enabled": True}
     assert api.settings.openrouter_allow_data_collection is True
@@ -596,12 +701,20 @@ def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
     }
     seen = {}
 
-    def fake_analysis(segments, key, model, progress, allow_data_collection):
+    def fake_analysis(
+        segments,
+        key,
+        model,
+        progress,
+        allow_data_collection,
+        structured_output,
+    ):
         seen.update(
             segments=segments,
             key=key,
             model=model,
             allow_data_collection=allow_data_collection,
+            structured_output=structured_output,
         )
         progress(1, 1)
         return expected
@@ -636,6 +749,7 @@ def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
     assert seen["key"] == "sk-or-key"
     assert seen["model"] == "openrouter/free"
     assert seen["allow_data_collection"] is False
+    assert seen["structured_output"] is True
     assert api._last_analysis == expected
     assert api._analysis_state == "ready"
     assert any(e["kind"] == "analysis_progress" for e in events)
@@ -684,6 +798,7 @@ def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
         history,
         progress,
         allow_data_collection,
+        structured_output,
     ):
         seen.update(
             key=key,
@@ -691,6 +806,7 @@ def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
             model=model,
             history=history,
             allow_data_collection=allow_data_collection,
+            structured_output=structured_output,
         )
         progress(1, 1)
         return expected
@@ -725,6 +841,7 @@ def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
     assert seen["question"] == "Когда релиз?"
     assert len(seen["history"]) == 1
     assert seen["allow_data_collection"] is False
+    assert seen["structured_output"] is True
     assert api._question_state == "ready"
     assert api._question_history[-1] == {
         "question": "Когда релиз?",

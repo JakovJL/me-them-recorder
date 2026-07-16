@@ -74,6 +74,85 @@ def test_transcript_chunks_preserve_speakers_and_timestamps():
     assert chunks == ["[00:00:03] me: Привет", "[00:01:05] them: Ответ"]
 
 
+def test_model_list_includes_text_models_without_structured_json(monkeypatch):
+    payload = {
+        "data": [
+            {
+                "id": "large/model:free",
+                "name": "Large",
+                "context_length": 131_072,
+                "pricing": {"prompt": "0", "completion": "0"},
+                "supported_parameters": ["structured_outputs"],
+                "architecture": {"output_modalities": ["text"]},
+            },
+            {
+                "id": "future/model:free",
+                "name": "Future",
+                "context_length": 32_000,
+                "expiration_date": "2999-01-01",
+                "pricing": {"prompt": 0, "completion": 0},
+                "supported_parameters": ["response_format"],
+            },
+            {
+                "id": "paid/model",
+                "name": "Paid",
+                "context_length": 64_000,
+                "pricing": {"prompt": "0.000001", "completion": "0.000003"},
+                "supported_parameters": ["structured_outputs"],
+            },
+            {
+                "id": "plain/model:free",
+                "name": "Plain JSON",
+                "context_length": 8_192,
+                "pricing": {"prompt": "0", "completion": "0"},
+                "supported_parameters": [],
+                "architecture": {
+                    "input_modalities": ["text"],
+                    "output_modalities": ["text"],
+                },
+            },
+            {
+                "id": "expired/model:free",
+                "expiration_date": "2020-01-01",
+                "pricing": {"prompt": "0", "completion": "0"},
+                "supported_parameters": ["structured_outputs"],
+            },
+            {
+                "id": "image/model:free",
+                "pricing": {"prompt": "0", "completion": "0"},
+                "supported_parameters": ["structured_outputs"],
+                "architecture": {"output_modalities": ["image"]},
+            },
+        ]
+    }
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps(payload).encode()
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: Response())
+
+    models = openrouter.list_models()
+
+    assert [model["id"] for model in models] == [
+        "future/model:free",
+        "large/model:free",
+        "plain/model:free",
+        "paid/model",
+    ]
+    assert models[0]["is_free"] is True
+    assert models[2]["supports_structured_output"] is False
+    assert models[3]["is_free"] is False
+    assert models[3]["prompt_price"] == 1.0
+    assert models[3]["completion_price"] == 3.0
+
+
 def test_single_part_analysis_uses_strict_schema_and_reports_model(monkeypatch):
     seen = {}
 
@@ -110,6 +189,15 @@ def test_single_part_analysis_uses_strict_schema_and_reports_model(monkeypatch):
     )
     assert seen["payload"]["provider"]["data_collection"] == "allow"
 
+    analyze_transcript(
+        [Segment(0, 2, "Обсудим релиз", speaker="me")],
+        "secret",
+        structured_output=False,
+    )
+    assert "response_format" not in seen["payload"]
+    assert seen["payload"]["provider"] == {"data_collection": "deny"}
+    assert "matching this schema exactly" in seen["payload"]["messages"][0]["content"]
+
 
 def test_long_transcript_is_analyzed_in_parts_then_merged(monkeypatch):
     calls = []
@@ -138,19 +226,30 @@ def test_long_transcript_is_analyzed_in_parts_then_merged(monkeypatch):
     assert progress == [(1, 3), (2, 3), (3, 3)]
 
 
-def test_paid_model_is_rejected_before_request(monkeypatch):
-    monkeypatch.setattr(
-        openrouter,
-        "_request_json",
-        lambda *_: pytest.fail("request must not be sent"),
+def test_paid_model_is_sent_when_explicitly_selected(monkeypatch):
+    seen = {}
+
+    def fake_request(payload, key):
+        seen.update(payload=payload, key=key)
+        return _response(model="openai/gpt-4.1")
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+
+    result = analyze_transcript(
+        [Segment(0, 1, "text")],
+        "key",
+        model="openai/gpt-4.1",
     )
 
-    with pytest.raises(AnalysisError, match=":free"):
-        analyze_transcript(
-            [Segment(0, 1, "text")],
-            "key",
-            model="openai/gpt-4.1",
-        )
+    assert seen["payload"]["model"] == "openai/gpt-4.1"
+    assert result["requested_model"] == "openai/gpt-4.1"
+    for invalid_model in ("/model", "provider/", "provider/nested/model"):
+        with pytest.raises(AnalysisError, match="идентификатор"):
+            analyze_transcript(
+                [Segment(0, 1, "text")],
+                "key",
+                model=invalid_model,
+            )
 
 
 def test_empty_key_and_transcript_are_rejected():

@@ -20,6 +20,7 @@ from config import (
     SETTINGS_FILE,
     SUPPORTED_LANGUAGES,
     WHISPER_MODELS,
+    valid_openrouter_model_id,
 )
 
 log = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ class Settings:
     whisper_model: str = "medium"
     # Groq model id.
     groq_model: str = "whisper-large-v3-turbo"
-    # OpenRouter free router or an explicitly selected ``:free`` model.
+    # OpenRouter random free router or an explicitly selected model.
     openrouter_model: str = DEFAULT_OPENROUTER_MODEL
     # Explicit privacy opt-in. False restricts requests to providers that do
     # not collect data; some free models require True to have any endpoint.
@@ -79,13 +80,8 @@ class Settings:
             problems.append(f"Неизвестная Whisper-модель: {self.whisper_model!r}")
         if self.groq_model not in GROQ_MODELS:
             problems.append(f"Неизвестная Groq-модель: {self.groq_model!r}")
-        if not isinstance(self.openrouter_model, str) or (
-            self.openrouter_model != DEFAULT_OPENROUTER_MODEL
-            and not self.openrouter_model.endswith(":free")
-        ):
-            problems.append(
-                "OpenRouter-модель должна быть openrouter/free или оканчиваться на :free"
-            )
+        if not valid_openrouter_model_id(self.openrouter_model):
+            problems.append("Некорректный идентификатор OpenRouter-модели")
         if not isinstance(self.openrouter_allow_data_collection, bool):
             problems.append("OpenRouter data collection должна быть true или false")
         if self.theme not in {"dark", "light"}:

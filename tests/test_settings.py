@@ -45,9 +45,14 @@ def test_old_settings_get_free_openrouter_default(tmp_path):
     assert settings.validate() == []
 
 
-def test_paid_openrouter_model_is_rejected():
-    assert Settings(openrouter_model="openai/gpt-4.1").validate()
+def test_openrouter_model_id_accepts_free_and_paid_models():
+    assert Settings(openrouter_model="openai/gpt-4.1").validate() == []
     assert Settings(openrouter_model="example/model:free").validate() == []
+    assert Settings(openrouter_model="broken-id").validate()
+    assert Settings(openrouter_model="openai/bad model").validate()
+    assert Settings(openrouter_model="/model").validate()
+    assert Settings(openrouter_model="provider/").validate()
+    assert Settings(openrouter_model="provider/nested/model").validate()
     assert Settings(theme="light").validate() == []
     assert Settings(theme="sepia").validate()
 

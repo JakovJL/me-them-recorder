@@ -12,7 +12,7 @@
       // pywebview. In the real app, window.pywebview is provided by pywebview.
       if (!window.pywebview) {
         const s = {
-          version: '0.1.0-alpha.20',
+          version: '0.1.0-alpha.24',
           mode: 'Звонок (микрофон + системный звук)',
           engine: 'Локально (WhisperX)',
           model: 'medium',
@@ -47,6 +47,15 @@
             set_model: async () => {}, set_language: async () => {},
             set_theme: async () => {}, set_delete_wav: async () => {},
             set_openrouter_model: async (model) => ({ ok: true, model }),
+            list_openrouter_models: async () => ({
+              ok: true,
+              models: [
+                { id: 'openrouter/free', name: 'Автоматически — случайная бесплатная модель', context_length: null, is_free: true, prompt_price: 0, completion_price: 0, supports_structured_output: true },
+                { id: 'google/gemma-3-27b-it:free', name: 'Google: Gemma 3 27B', context_length: 131072, is_free: true, prompt_price: 0, completion_price: 0, supports_structured_output: true },
+                { id: 'qwen/qwen3-14b:free', name: 'Qwen: Qwen3 14B', context_length: 40960, is_free: true, prompt_price: 0, completion_price: 0, supports_structured_output: false },
+                { id: 'anthropic/claude-sonnet-4', name: 'Anthropic: Claude Sonnet 4', context_length: 200000, is_free: false, prompt_price: 3, completion_price: 15, supports_structured_output: true },
+              ],
+            }),
             set_openrouter_data_collection: async (enabled) => ({ ok: true, enabled }),
             list_devices: async () => ({ mic_values: s.mic_values, loopback_values: s.loopback_values, mic: s.mic, loopback: s.loopback }),
             set_devices: async () => {},

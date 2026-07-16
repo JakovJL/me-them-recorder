@@ -32,6 +32,7 @@ from config import (
     RECORDINGS_STORAGE_LIMIT_BYTES,
     SUPPORTED_LANGUAGES,
     WHISPER_MODELS,
+    valid_openrouter_model_id,
 )
 from settings import Settings, load, save
 
@@ -229,6 +230,9 @@ class WebApi:
         self.session = None
         self._closing = False
         self._events: queue.Queue = queue.Queue()
+        self._recording_stop_lock = threading.Lock()
+        self._saving_recording = False
+        self._openrouter_models_cache: Optional[list[dict]] = None
         self._transcribe_state_lock = threading.Lock()
         self._transcribing = False
         self._transcription_state = "idle"
@@ -334,7 +338,9 @@ class WebApi:
 
     # ---------------------------------------------------------- settings
     def _configuration_locked(self) -> bool:
-        return getattr(self, "session", None) is not None or bool(
+        return bool(getattr(self, "_saving_recording", False)) or getattr(
+            self, "session", None
+        ) is not None or bool(
             getattr(self, "_transcribing", False)
         ) or bool(getattr(self, "_analyzing", False)) or bool(
             getattr(self, "_asking_question", False)
@@ -345,7 +351,8 @@ class WebApi:
             return False
         self._put(
             "warn",
-            "Настройки заблокированы во время записи, транскрипции, анализа или ответа.",
+            "Настройки недоступны во время записи, сохранения, транскрибации, "
+            "анализа или ответа на вопрос.",
         )
         return True
 
@@ -392,13 +399,57 @@ class WebApi:
         if self._configuration_locked():
             return {"ok": False, "error": "Дождитесь завершения текущей операции."}
         model = (value or DEFAULT_OPENROUTER_MODEL).strip()
-        if model != DEFAULT_OPENROUTER_MODEL and not model.endswith(":free"):
+        if not valid_openrouter_model_id(model):
             return {
                 "ok": False,
-                "error": "Разрешены только openrouter/free или модели с суффиксом :free.",
+                "error": "Некорректный идентификатор OpenRouter-модели.",
             }
         self.settings.openrouter_model = model
         return {"ok": True, "model": model}
+
+    def list_openrouter_models(self, force_refresh: bool = False) -> dict:
+        """Return current compatible models plus the random free router."""
+        random_model = {
+            "id": DEFAULT_OPENROUTER_MODEL,
+            "name": "Автоматически — случайная бесплатная модель",
+            "context_length": None,
+            "expiration_date": None,
+            "is_free": True,
+            "prompt_price": 0.0,
+            "completion_price": 0.0,
+            "supports_structured_output": True,
+        }
+        cached = getattr(self, "_openrouter_models_cache", None)
+        if cached is not None and not force_refresh:
+            return {"ok": True, "models": [random_model, *cached]}
+        try:
+            from analysis import list_models
+
+            models = list_models()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("OpenRouter model list failed: %s", exc)
+            return {"ok": False, "error": str(exc), "models": [random_model]}
+        self._openrouter_models_cache = models
+        return {"ok": True, "models": [random_model, *models]}
+
+    def _openrouter_supports_structured_output(self, model_id: str) -> bool:
+        """Use relaxed JSON prompting for catalog models without schema support."""
+        if model_id == DEFAULT_OPENROUTER_MODEL:
+            return True
+        cached = getattr(self, "_openrouter_models_cache", None)
+        if cached is None:
+            try:
+                from analysis import list_models
+
+                cached = list_models()
+                self._openrouter_models_cache = cached
+            except Exception as exc:  # noqa: BLE001
+                log.warning("OpenRouter model capability lookup failed: %s", exc)
+                return False
+        for model in cached:
+            if model.get("id") == model_id:
+                return bool(model.get("supports_structured_output", True))
+        return False
 
     def set_openrouter_data_collection(self, value: bool) -> dict:
         if self._configuration_locked():
@@ -583,6 +634,8 @@ class WebApi:
 
     # ---------------------------------------------------------- recording
     def start_recording(self) -> dict:
+        if getattr(self, "_saving_recording", False):
+            return {"ok": False, "error": "Дождитесь сохранения предыдущей записи."}
         if self.session is not None:
             return {"ok": False, "error": "Запись уже идёт."}
         if getattr(self, "_transcribing", False):
@@ -704,6 +757,8 @@ class WebApi:
             )
 
     def pause_recording(self) -> None:
+        if getattr(self, "_saving_recording", False):
+            return
         if self.session is None:
             return
         from audio.capture import SessionState
@@ -717,20 +772,31 @@ class WebApi:
             self._put("status", "Статус: запись…")
 
     def stop_recording(self) -> dict:
-        if self.session is None:
-            return {"ok": False, "error": "Нет активной записи."}
-        stem = time.strftime("meeting_%Y-%m-%d_%H-%M-%S", time.localtime())
-        mode_key = "call" if self.session.loopback is not None else "room"
+        stop_lock = getattr(self, "_recording_stop_lock", None)
+        if stop_lock is None:
+            stop_lock = self._recording_stop_lock = threading.Lock()
+        with stop_lock:
+            if getattr(self, "_saving_recording", False):
+                return {"ok": True, "saving": True}
+            if self.session is None:
+                return {"ok": False, "error": "Нет активной записи."}
+            session = self.session
+            stem = time.strftime("meeting_%Y-%m-%d_%H-%M-%S", time.localtime())
+            mode_key = "call" if session.loopback is not None else "room"
+            self._saving_recording = True
+
         paths: dict[str, str] = {}
         save_error = ""
         try:
-            self.session.stop()
-            health = self._channel_health(self.session)
+            self._put("state", "saving")
+            self._put("status", "Статус: сохраняем WAV…")
+            session.stop()
+            health = self._channel_health(session)
             self._put("channel_health", health)
             self._log_channel_health(health)
             self._set_capture_warning(self._warning_from_health(health, final=True))
             from audio.io import save_session
-            saved = save_session(self.session.streams(), stem=stem)
+            saved = save_session(session.streams(), stem=stem)
             paths = {k: str(v) for k, v in saved.items()}
         except Exception as exc:  # noqa: BLE001
             log.exception("save failed")
@@ -740,7 +806,10 @@ class WebApi:
             self._last_wavs = dict(paths)
             self._last_stem = stem
             self._last_mode = mode_key
-            self.session = None
+            with stop_lock:
+                if self.session is session:
+                    self.session = None
+                self._saving_recording = False
             self._put("state", "idle")
             self._put(
                 "status",
@@ -1006,6 +1075,9 @@ class WebApi:
                     allow_data_collection=(
                         self.settings.openrouter_allow_data_collection
                     ),
+                    structured_output=(
+                        self._openrouter_supports_structured_output(model)
+                    ),
                 )
                 self._last_analysis = result
                 self._put("analysis_done", result)
@@ -1098,6 +1170,9 @@ class WebApi:
                     progress=progress,
                     allow_data_collection=(
                         self.settings.openrouter_allow_data_collection
+                    ),
+                    structured_output=(
+                        self._openrouter_supports_structured_output(model)
                     ),
                 )
                 entry = {"question": clean_question, "answer": answer}
