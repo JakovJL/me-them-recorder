@@ -39,15 +39,12 @@ import threading
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Optional
+from typing import Optional
 
 import numpy as np
 
 from config import CAPTURE_CHANNELS, CAPTURE_SAMPLE_RATE
 from audio import devices
-
-if TYPE_CHECKING:  # avoid runtime cycle for the type-only reference
-    from audio.capture import RecordingSession  # noqa: F401
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +60,7 @@ class SessionState(Enum):
     STOPPED = "stopped"
 
 
-@dataclass
+@dataclass(slots=True)
 class Chunk:
     """One timestamped block of audio from one device.
 
@@ -74,8 +71,7 @@ class Chunk:
     t_start: float
     t_end: float
     samples: np.ndarray = field(repr=False)  # int16, shape (frames, channels)
-    sample_rate: int
-    device_index: int
+    rms: float = field(default=0.0, kw_only=True)  # linear RMS in 0..1
 
 
 @dataclass
@@ -88,6 +84,12 @@ class CapturedStream:
     sample_rate: int = 0
     channels: int = CAPTURE_CHANNELS
     duration: float = 0.0       # compact session duration (pauses excluded)
+    peak_rms: float = 0.0       # highest callback-block RMS in 0..1
+    lock: threading.Lock = field(
+        default_factory=threading.Lock,
+        repr=False,
+        compare=False,
+    )
 
 
 class CaptureError(RuntimeError):
@@ -119,7 +121,6 @@ class CaptureStream:
         )
         self._sd_stream = None  # type: ignore[assignment]
         self._active = False
-        self._chunk_lock = threading.Lock()
         # After the first block establishes this stream's offset on the
         # shared session timeline, audio frames are contiguous.  Callback
         # arrival times are deliberately not used for later blocks: Python
@@ -162,10 +163,6 @@ class CaptureStream:
                 pass
         self._sd_stream = None
 
-    @property
-    def active(self) -> bool:
-        return self._active
-
     # -- sounddevice callback (audio thread) ------------------------------
     def _callback(self, indata: np.ndarray, frames: int, time_info, status) -> None:
         # Runs on PortAudio's audio thread — must be fast and non-blocking.
@@ -187,7 +184,10 @@ class CaptureStream:
         block_duration = frames / self.sample_rate
         # Callback buffers are owned/reused by the audio backend -> copy.
         owned_samples = samples.copy()
-        with self._chunk_lock:
+        squared = owned_samples.astype(np.float32)
+        np.square(squared, out=squared)
+        rms = float(np.sqrt(np.mean(squared)) / 32768.0) if squared.size else 0.0
+        with self.stream.lock:
             if self._next_t_end is None:
                 # Only the first callback uses its arrival time, to retain
                 # the startup offset between the independently opened mic
@@ -203,10 +203,10 @@ class CaptureStream:
                     t_start=t_start,
                     t_end=t_end,
                     samples=owned_samples,
-                    sample_rate=self.sample_rate,
-                    device_index=self.device.index,
+                    rms=rms,
                 )
             )
+            self.stream.peak_rms = max(self.stream.peak_rms, rms)
             self._next_t_end = t_end
 
 

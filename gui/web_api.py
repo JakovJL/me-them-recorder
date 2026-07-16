@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import copy
 import ctypes
+from ctypes import wintypes
 import logging
+import math
 import queue
 import threading
 import time
-from ctypes import wintypes
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 import webview
@@ -22,10 +24,13 @@ from credentials import current_tokens, delete_token, TOKEN_NAMES
 
 from config import (
     APP_VERSION,
+    DEFAULT_OPENROUTER_MODEL,
     ENGINES,
     GROQ_MODELS,
     MODES,
     RECORDINGS_DIR,
+    RECORDINGS_STORAGE_LIMIT_BYTES,
+    SUPPORTED_LANGUAGES,
     WHISPER_MODELS,
 )
 from settings import Settings, load, save
@@ -33,6 +38,36 @@ from settings import Settings, load, save
 log = logging.getLogger(__name__)
 
 POLL_MS = 200
+MISSING_CALLBACK_GRACE_SECONDS = 3.0
+QUIET_SIGNAL_GRACE_SECONDS = 15.0
+QUIET_SIGNAL_DBFS = -50.0
+EMPTY_SIGNAL_DBFS = -80.0
+
+_TRANSCRIPTION_CONTROL_EVENTS = frozenset(
+    {
+        "state",
+        "status",
+        "has_wav",
+        "has_transcript",
+        "transcription_state",
+        "error",
+        "storage",
+        "level",
+        "timer",
+        "channel_health",
+        "capture_warning",
+        "devices",
+        "analysis_state",
+        "analysis_progress",
+        "analysis_error",
+        "analysis_done",
+        "question_state",
+        "question_progress",
+        "question_error",
+        "question_done",
+        "question_reset",
+    }
+)
 
 CF_UNICODETEXT = 13  # Standard clipboard format for UTF-16 text (Windows).
 GMEM_MOVEABLE = 0x0002
@@ -40,20 +75,20 @@ GMEM_MOVEABLE = 0x0002
 _user32 = ctypes.windll.user32
 _kernel32 = ctypes.windll.kernel32
 
-_user32.OpenClipboard.argtypes = (ctypes.wintypes.HWND,)
-_user32.OpenClipboard.restype = ctypes.wintypes.BOOL
+_user32.OpenClipboard.argtypes = (wintypes.HWND,)
+_user32.OpenClipboard.restype = wintypes.BOOL
 _user32.EmptyClipboard.argtypes = ()
-_user32.EmptyClipboard.restype = ctypes.wintypes.BOOL
-_user32.SetClipboardData.argtypes = (ctypes.wintypes.UINT, ctypes.wintypes.HANDLE)
-_user32.SetClipboardData.restype = ctypes.wintypes.HANDLE
+_user32.EmptyClipboard.restype = wintypes.BOOL
+_user32.SetClipboardData.argtypes = (wintypes.UINT, wintypes.HANDLE)
+_user32.SetClipboardData.restype = wintypes.HANDLE
 _user32.CloseClipboard.argtypes = ()
-_user32.CloseClipboard.restype = ctypes.wintypes.BOOL
-_kernel32.GlobalAlloc.argtypes = (ctypes.wintypes.UINT, ctypes.c_size_t)
-_kernel32.GlobalAlloc.restype = ctypes.wintypes.HGLOBAL
-_kernel32.GlobalLock.argtypes = (ctypes.wintypes.HGLOBAL,)
-_kernel32.GlobalLock.restype = ctypes.wintypes.LPVOID
-_kernel32.GlobalUnlock.argtypes = (ctypes.wintypes.HGLOBAL,)
-_kernel32.GlobalUnlock.restype = ctypes.wintypes.BOOL
+_user32.CloseClipboard.restype = wintypes.BOOL
+_kernel32.GlobalAlloc.argtypes = (wintypes.UINT, ctypes.c_size_t)
+_kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+_kernel32.GlobalLock.argtypes = (wintypes.HGLOBAL,)
+_kernel32.GlobalLock.restype = wintypes.LPVOID
+_kernel32.GlobalUnlock.argtypes = (wintypes.HGLOBAL,)
+_kernel32.GlobalUnlock.restype = wintypes.BOOL
 
 
 def _set_clipboard(text: str) -> None:
@@ -85,6 +120,7 @@ def _set_clipboard(text: str) -> None:
 class DeviceChoice:
     label: str
     info: Optional[object]
+    automatic: bool = False
 
 
 def _key_for_label(metas, label: str) -> str:
@@ -111,13 +147,100 @@ def _device_identity(device) -> Optional[dict]:
     return {"name": device.name, "hostapi": device.hostapi}
 
 
+def _dbfs(rms: float) -> float:
+    """Convert linear RMS to dBFS while keeping JSON payloads finite."""
+    if rms <= 0.0:
+        return -120.0
+    return max(-120.0, 20.0 * math.log10(rms))
+
+
+def _level_from_rms(rms: float) -> float:
+    """Map -60..-10 dBFS logarithmically onto the UI's 0..1 meter."""
+    return min(1.0, max(0.0, (_dbfs(rms) + 60.0) / 50.0))
+
+
+def _recordings_storage_state() -> dict:
+    """Return storage usage for source WAV files in ``recordings/``."""
+    total = 0
+    count = 0
+    try:
+        paths = list(RECORDINGS_DIR.glob("*.wav"))
+    except OSError as exc:
+        log.warning("recordings scan failed: %s", exc)
+        paths = []
+    for path in paths:
+        try:
+            if path.is_file():
+                total += path.stat().st_size
+                count += 1
+        except OSError as exc:
+            log.warning("recording stat failed for %s: %s", path, exc)
+    limit = RECORDINGS_STORAGE_LIMIT_BYTES
+    return {
+        "bytes": total,
+        "limit_bytes": limit,
+        "ratio": total / limit if limit else 0.0,
+        "over_limit": total > limit,
+        "count": count,
+        "path": str(RECORDINGS_DIR.resolve()),
+    }
+
+
+def _stream_health(stream, elapsed: float) -> dict:
+    """Build a lightweight health snapshot from callback-time RMS metadata."""
+    with stream.lock:
+        chunks = stream.chunks
+        count = len(chunks)
+        latest_rms = float(chunks[-1].rms) if chunks else 0.0
+        cutoff = max(0.0, elapsed - QUIET_SIGNAL_GRACE_SECONDS)
+        recent_peak = 0.0
+        for chunk in reversed(chunks):
+            if chunk.t_end < cutoff:
+                break
+            recent_peak = max(recent_peak, float(chunk.rms))
+        peak_rms = float(stream.peak_rms)
+        duration = float(stream.duration or elapsed)
+
+    if count == 0 and elapsed >= MISSING_CALLBACK_GRACE_SECONDS:
+        state = "missing"
+        message = "Нет данных от устройства"
+    elif elapsed >= QUIET_SIGNAL_GRACE_SECONDS and _dbfs(recent_peak) < QUIET_SIGNAL_DBFS:
+        state = "silent"
+        message = "Тишина или слабый сигнал"
+    else:
+        state = "ok"
+        message = "Сигнал поступает" if count else "Ожидание сигнала"
+
+    return {
+        "level": _level_from_rms(latest_rms),
+        "state": state,
+        "message": message,
+        "chunks": count,
+        "rms_dbfs": round(_dbfs(latest_rms), 1),
+        "peak_dbfs": round(_dbfs(peak_rms), 1),
+        "duration": round(duration, 3),
+        "device": stream.device.name,
+    }
+
+
 class WebApi:
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or load()
         self.session = None
         self._closing = False
         self._events: queue.Queue = queue.Queue()
-        self._transcribe_thread: Optional[threading.Thread] = None
+        self._transcribe_state_lock = threading.Lock()
+        self._transcribing = False
+        self._transcription_state = "idle"
+        self._analyzing = False
+        self._analysis_state = "idle"
+        self._analysis_error = ""
+        self._last_analysis: Optional[dict] = None
+        self._asking_question = False
+        self._question_state = "idle"
+        self._question_error = ""
+        self._question_history: list[dict] = []
+        self._has_transcript = False
         self._last_wavs: dict[str, str] = {}
         self._last_segments: list = []
         self._last_segments_raw: list = []
@@ -127,11 +250,11 @@ class WebApi:
         self._loopback_choices: list[DeviceChoice] = []
         self._gen = 0
         self._gen_lock = threading.Lock()
-        self._clock_thread: Optional[threading.Thread] = None
-        self._active_engine_key = self.settings.engine
+        self._capture_warning: str = ""
         tok = current_tokens()
         self._groq_key: str = tok.get("GROQ_API_KEY", "") or ""
         self._hf_key: str = tok.get("HF_TOKEN", "") or ""
+        self._openrouter_key: str = tok.get("OPENROUTER_API_KEY", "") or ""
         self._populate_devices()
         self._restore_last_recording()
 
@@ -161,16 +284,27 @@ class WebApi:
             ),
             "language": self.settings.language,
             "delete_wav_after": self.settings.delete_wav_after,
+            "theme": self.settings.theme,
             "mode_values": [m.label for m in MODES],
             "engine_values": [e.label for e in ENGINES],
             "model_values": _model_values(self.settings.engine),
-            "language_values": list(__import__("config").SUPPORTED_LANGUAGES),
-            "mic_values": [c.label for c in self._input_choices],
-            "loopback_values": [c.label for c in self._loopback_choices],
-            "mic": self._current_device_label("mic"),
-            "loopback": self._current_device_label("loopback"),
-            "has_last": bool(self._last_wavs),
-            "last_label": self._last_label_text(),
+            "language_values": list(SUPPORTED_LANGUAGES),
+            **self._device_state(),
+            "has_wav": bool(self._last_wavs),
+            "has_transcript": self._has_transcript,
+            "transcription_state": self._transcription_state,
+            "openrouter_model": self.settings.openrouter_model,
+            "openrouter_allow_data_collection": (
+                self.settings.openrouter_allow_data_collection
+            ),
+            "analysis_state": self._analysis_state,
+            "analysis_error": self._analysis_error,
+            "analysis": self._last_analysis,
+            "question_state": self._question_state,
+            "question_error": self._question_error,
+            "question_history": self._question_history,
+            "capture_warning": self._capture_warning,
+            "storage": _recordings_storage_state(),
         }
 
     def _current_device_label(self, which: str) -> str:
@@ -181,6 +315,10 @@ class WebApi:
         )
         if not choices:
             return "—"
+        if which == "loopback" and self.settings.loopback_auto:
+            for choice in choices:
+                if choice.automatic:
+                    return choice.label
         for c in choices:
             info = c.info
             if info is None:
@@ -194,48 +332,80 @@ class WebApi:
                 return c.label
         return choices[0].label
 
-    def _last_label_text(self) -> str:
-        if not self._last_wavs:
-            return ""
-        return "Последняя запись готова к транскрипции."
-
     # ---------------------------------------------------------- settings
+    def _configuration_locked(self) -> bool:
+        return getattr(self, "session", None) is not None or bool(
+            getattr(self, "_transcribing", False)
+        ) or bool(getattr(self, "_analyzing", False)) or bool(
+            getattr(self, "_asking_question", False)
+        )
+
+    def _reject_locked_configuration(self) -> bool:
+        if not self._configuration_locked():
+            return False
+        self._put(
+            "warn",
+            "Настройки заблокированы во время записи, транскрипции, анализа или ответа.",
+        )
+        return True
+
     def set_mode(self, value: str) -> None:
+        if self._reject_locked_configuration():
+            return
         self.settings.mode = _key_for_label(MODES, value)
 
     def set_engine(self, value: str) -> None:
+        if self._reject_locked_configuration():
+            return
         key = _key_for_label(ENGINES, value)
-        if self._active_engine_key == "groq":
-            self.settings.groq_model = self._current_model_value()
-        else:
-            self.settings.whisper_model = self._current_model_value()
         self.settings.engine = key
-        self._active_engine_key = key
         # Pick a valid model for the new engine; the old model label does not
         # exist in the other engine's list (e.g. "medium" is not a Groq model).
+        model_values = _model_values(key)
         new_model = (
             self.settings.groq_model if key == "groq"
             else self.settings.whisper_model
         )
-        if not new_model or new_model not in _model_values(key):
-            new_model = _model_values(key)[0]
+        if not new_model or new_model not in model_values:
+            new_model = model_values[0]
             if key == "groq":
                 self.settings.groq_model = new_model
             else:
                 self.settings.whisper_model = new_model
         self._put("settings", {
             "engine": _label_for(ENGINES, key),
-            "model_values": _model_values(key),
+            "model_values": model_values,
             "model": new_model,
         })
         if key == "groq":
             self._put("warn", "Облачный движок: аудио отправляется на сервер Groq.")
 
     def set_model(self, value: str) -> None:
+        if self._reject_locked_configuration():
+            return
         if self.settings.engine == "groq":
             self.settings.groq_model = value
         else:
             self.settings.whisper_model = value
+
+    def set_openrouter_model(self, value: str) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": "Дождитесь завершения текущей операции."}
+        model = (value or DEFAULT_OPENROUTER_MODEL).strip()
+        if model != DEFAULT_OPENROUTER_MODEL and not model.endswith(":free"):
+            return {
+                "ok": False,
+                "error": "Разрешены только openrouter/free или модели с суффиксом :free.",
+            }
+        self.settings.openrouter_model = model
+        return {"ok": True, "model": model}
+
+    def set_openrouter_data_collection(self, value: bool) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": "Дождитесь завершения текущей операции."}
+        enabled = bool(value)
+        self.settings.openrouter_allow_data_collection = enabled
+        return {"ok": True, "enabled": enabled}
 
     def _current_model_value(self) -> str:
         return (
@@ -244,12 +414,19 @@ class WebApi:
         )
 
     def set_language(self, value: str) -> None:
+        if self._reject_locked_configuration():
+            return
         self.settings.language = value
 
     def set_theme(self, theme: str) -> None:
+        if theme not in {"dark", "light"}:
+            theme = "dark"
+        self.settings.theme = theme
         self._put("theme", theme)
 
     def set_delete_wav(self, value: bool) -> None:
+        if self._reject_locked_configuration():
+            return
         self.settings.delete_wav_after = bool(value)
 
     # ---------------------------------------------------------- devices
@@ -266,29 +443,53 @@ class WebApi:
         self._input_choices = [DeviceChoice(label=d.label, info=d) for d in inputs] or [
             DeviceChoice("— (нет устройств)", None)
         ]
-        self._loopback_choices = [DeviceChoice(label=d.label, info=d) for d in loopbacks] or [
-            DeviceChoice("— (нет loopback)", None)
-        ]
+        if loopbacks:
+            current = loopbacks[0]
+            self._loopback_choices = [
+                DeviceChoice(
+                    label=f"Авто — {current.label}",
+                    info=current,
+                    automatic=True,
+                ),
+                *[DeviceChoice(label=d.label, info=d) for d in loopbacks],
+            ]
+        else:
+            self._loopback_choices = [DeviceChoice("— (нет loopback)", None)]
 
-    def list_devices(self) -> dict:
-        self._populate_devices()
+    def _device_state(self) -> dict:
         return {
             "mic_values": [c.label for c in self._input_choices],
             "loopback_values": [c.label for c in self._loopback_choices],
             "mic": self._current_device_label("mic"),
             "loopback": self._current_device_label("loopback"),
+            "loopback_auto": self.settings.loopback_auto,
         }
 
+    def list_devices(self) -> dict:
+        if self._configuration_locked():
+            return self._device_state()
+        self._populate_devices()
+        return self._device_state()
+
     def set_devices(self, mic_label: str, lb_label: str) -> None:
+        if self._reject_locked_configuration():
+            return
         self.settings.input_device = _device_identity(self._choice_info("mic", mic_label))
-        self.settings.loopback_device = _device_identity(self._choice_info("loopback", lb_label))
+        choice = self._choice("loopback", lb_label)
+        self.settings.loopback_auto = bool(choice and choice.automatic)
+        if choice is not None and not choice.automatic:
+            self.settings.loopback_device = _device_identity(choice.info)
+
+    def _choice(self, which: str, label: str) -> Optional[DeviceChoice]:
+        choices = self._input_choices if which == "mic" else self._loopback_choices
+        for choice in choices:
+            if choice.label == label:
+                return choice
+        return None
 
     def _choice_info(self, which: str, label: str):
-        choices = self._input_choices if which == "mic" else self._loopback_choices
-        for c in choices:
-            if c.label == label:
-                return c.info
-        return None
+        choice = self._choice(which, label)
+        return choice.info if choice is not None else None
 
     def _restore_last_recording(self) -> None:
         me_files = sorted(
@@ -309,37 +510,63 @@ class WebApi:
         self._last_stem = stem
 
     # ---------------------------------------------------------- credentials
-    def save_credentials(self, groq: str, hf: str) -> dict:
-        from credentials import save_tokens, verify_groq, verify_hf, current_tokens
+    def save_credentials(self, groq: str, hf: str, openrouter: str = "") -> dict:
+        from credentials import (
+            current_tokens,
+            save_tokens,
+            verify_groq,
+            verify_hf,
+            verify_openrouter,
+        )
+        if self._configuration_locked():
+            return {"ok": False, "error": "Настройки заблокированы во время текущей операции."}
         existing = current_tokens()
         g = groq.strip() if groq and groq.strip() else (existing.get("GROQ_API_KEY") or "")
         h = hf.strip() if hf and hf.strip() else (existing.get("HF_TOKEN") or "")
+        o = (
+            openrouter.strip()
+            if openrouter and openrouter.strip()
+            else (existing.get("OPENROUTER_API_KEY") or "")
+        )
         try:
-            save_tokens(g, h)
+            save_tokens(g, h, openrouter_api_key=o)
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)}
         self._groq_key = g
         self._hf_key = h
+        self._openrouter_key = o
         return {
             "ok": True,
             "groq": verify_groq(g),
             "hf": verify_hf(h),
+            "openrouter": verify_openrouter(o),
         }
 
-    def verify_credentials(self, groq: str, hf: str) -> dict:
-        from credentials import current_tokens, verify_groq, verify_hf
+    def verify_credentials(self, groq: str, hf: str, openrouter: str = "") -> dict:
+        from credentials import current_tokens, verify_groq, verify_hf, verify_openrouter
         # Mirror save_credentials: an empty field means "the stored key is kept",
         # so resolve it before verifying — otherwise the UI would always report a
         # saved key as "не указано" right after opening Settings.
         existing = current_tokens()
         g = groq.strip() if groq and groq.strip() else (existing.get("GROQ_API_KEY") or "")
         h = hf.strip() if hf and hf.strip() else (existing.get("HF_TOKEN") or "")
-        return {"groq": verify_groq(g), "hf": verify_hf(h)}
+        o = (
+            openrouter.strip()
+            if openrouter and openrouter.strip()
+            else (existing.get("OPENROUTER_API_KEY") or "")
+        )
+        return {
+            "groq": verify_groq(g),
+            "hf": verify_hf(h),
+            "openrouter": verify_openrouter(o),
+        }
 
     def get_credentials(self) -> dict:
         return current_tokens()
 
     def delete_credential(self, name: str) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": "Настройки заблокированы во время текущей операции."}
         if name not in TOKEN_NAMES:
             return {"ok": False, "error": f"Неизвестный токен: {name}"}
         try:
@@ -350,20 +577,34 @@ class WebApi:
             self._groq_key = ""
         elif name == "HF_TOKEN":
             self._hf_key = ""
+        elif name == "OPENROUTER_API_KEY":
+            self._openrouter_key = ""
         return {"ok": True}
 
     # ---------------------------------------------------------- recording
     def start_recording(self) -> dict:
         if self.session is not None:
             return {"ok": False, "error": "Запись уже идёт."}
-        from audio import devices as devmod
+        if getattr(self, "_transcribing", False):
+            return {"ok": False, "error": "Дождитесь завершения транскрипции."}
+        if getattr(self, "_analyzing", False):
+            return {"ok": False, "error": "Дождитесь завершения анализа."}
+        if getattr(self, "_asking_question", False):
+            return {"ok": False, "error": "Дождитесь ответа на вопрос."}
         from audio.capture import CaptureError, RecordingSession
+
+        mode_key = self.settings.mode
+        # Auto mode follows the Windows output at recording time, not merely
+        # the endpoint that was default when the app started.
+        if mode_key == "call" and self.settings.loopback_auto:
+            self._populate_devices()
+            self._put("devices", self._device_state())
 
         mic = self._choice_info("mic", self._current_device_label("mic"))
         if mic is None:
             return {"ok": False, "error": "Выберите микрофон."}
         loopback = None
-        if _key_for_label(MODES, self.settings.mode) == "call":
+        if mode_key == "call":
             loopback = self._choice_info("loopback", self._current_device_label("loopback"))
             if loopback is None:
                 return {"ok": False, "error": "В режиме «Звонок» нужен источник системного звука."}
@@ -373,39 +614,94 @@ class WebApi:
         except CaptureError as exc:
             self.session = None
             return {"ok": False, "error": str(exc)}
+        self._last_segments = []
+        self._last_segments_raw = []
+        self._has_transcript = False
+        self._transcription_state = "idle"
+        self._clear_analysis()
+        self._clear_questions()
         self._put("state", "recording")
+        self._put("timer", 0.0)
+        self._put("has_transcript", False)
+        self._put("transcription_state", "idle")
         self._put("status", "Статус: запись…")
+        self._set_capture_warning("")
+        self._put("channel_health", self._channel_health(self.session))
         self._start_clock()
         return {"ok": True}
 
     def _start_clock(self) -> None:
-        self._clock_thread = threading.Thread(target=self._run_clock, name="clock", daemon=True)
-        self._clock_thread.start()
+        threading.Thread(target=self._run_clock, name="clock", daemon=True).start()
 
     def _run_clock(self) -> None:
-        while self.session is not None and not self._closing:
+        while not self._closing:
+            session = self.session
+            if session is None:
+                break
             try:
-                elapsed = self.session.elapsed()
+                elapsed = session.elapsed()
             except Exception:  # noqa: BLE001
                 elapsed = 0.0
             self._put("timer", elapsed)
-            self._put("level", self._current_level())
-            if getattr(self.session, "state", None) is not None and self.session.state.name == "STOPPED":
+            health = self._channel_health(session, elapsed)
+            self._put("channel_health", health)
+            self._put("level", health["me"]["level"])
+            self._set_capture_warning(self._warning_from_health(health))
+            if getattr(session, "state", None) is not None and session.state.name == "STOPPED":
                 break
             time.sleep(POLL_MS / 1000.0)
 
-    def _current_level(self) -> float:
-        if self.session is None:
-            return 0.0
-        chunks = self.session.mic.stream.chunks
-        if not chunks:
-            return 0.0
-        import numpy as np
-        samples = chunks[-1].samples.astype(np.float32)
-        if samples.size == 0:
-            return 0.0
-        rms = float(np.sqrt(np.mean(samples ** 2)) / 32768.0)
-        return min(1.0, rms * 3.0)
+    def _channel_health(self, session, elapsed: Optional[float] = None) -> dict:
+        elapsed = session.elapsed() if elapsed is None else elapsed
+        payload = {
+            "mode": "call" if session.loopback is not None else "room",
+            "me": _stream_health(session.mic.stream, elapsed),
+            "them": None,
+        }
+        if session.loopback is not None:
+            payload["them"] = _stream_health(session.loopback.stream, elapsed)
+        return payload
+
+    @staticmethod
+    def _warning_from_health(health: dict, final: bool = False) -> str:
+        warnings = []
+        me = health.get("me")
+        them = health.get("them")
+        me_empty = bool(me) and (
+            me["state"] == "missing" or (final and me["peak_dbfs"] <= EMPTY_SIGNAL_DBFS)
+        )
+        them_empty = bool(them) and (
+            them["state"] == "missing" or (final and them["peak_dbfs"] <= EMPTY_SIGNAL_DBFS)
+        )
+        if me_empty:
+            warnings.append("Микрофон не записывается; транскрипт будет неполным.")
+        if them_empty:
+            warnings.append(
+                "Системный звук не записан; транскрипт содержит только микрофон."
+            )
+        return " ".join(warnings)
+
+    def _set_capture_warning(self, warning: str) -> None:
+        if warning == self._capture_warning:
+            return
+        self._capture_warning = warning
+        self._put("capture_warning", warning)
+
+    @staticmethod
+    def _log_channel_health(health: dict) -> None:
+        for label in ("me", "them"):
+            channel = health.get(label)
+            if channel is None:
+                continue
+            log.info(
+                "capture health: %s device=%r chunks=%d peak_rms=%.1f dBFS duration=%.3fs state=%s",
+                label,
+                channel["device"],
+                channel["chunks"],
+                channel["peak_dbfs"],
+                channel["duration"],
+                channel["state"],
+            )
 
     def pause_recording(self) -> None:
         if self.session is None:
@@ -424,71 +720,133 @@ class WebApi:
         if self.session is None:
             return {"ok": False, "error": "Нет активной записи."}
         stem = time.strftime("meeting_%Y-%m-%d_%H-%M-%S", time.localtime())
-        mode_key = _key_for_label(MODES, self.settings.mode)
+        mode_key = "call" if self.session.loopback is not None else "room"
         paths: dict[str, str] = {}
+        save_error = ""
         try:
             self.session.stop()
+            health = self._channel_health(self.session)
+            self._put("channel_health", health)
+            self._log_channel_health(health)
+            self._set_capture_warning(self._warning_from_health(health, final=True))
             from audio.io import save_session
             saved = save_session(self.session.streams(), stem=stem)
             paths = {k: str(v) for k, v in saved.items()}
         except Exception as exc:  # noqa: BLE001
             log.exception("save failed")
-            self._put("error", f"Не удалось сохранить WAV: {exc}")
+            save_error = f"Не удалось сохранить WAV: {exc}"
+            self._put("error", save_error)
         finally:
             self._last_wavs = dict(paths)
             self._last_stem = stem
             self._last_mode = mode_key
             self.session = None
             self._put("state", "idle")
-            self._put("status", "Статус: запись сохранена")
-            self._put("has_last", bool(paths))
-            if paths:
-                self._put("last_label", "Сохранено: " + ", ".join(paths.values()))
-        if paths:
+            self._put(
+                "status",
+                "Статус: запись сохранена" if paths else "Статус: ошибка сохранения записи",
+            )
+            self._put("has_wav", bool(paths))
+            self._put("storage", _recordings_storage_state())
+        if paths and not getattr(self, "_closing", False):
             self._start_transcription(paths, stem, mode_key=mode_key)
+        if not paths:
+            return {"ok": False, "error": save_error or "WAV-файлы не были сохранены.", "paths": paths}
         return {"ok": True, "paths": paths}
 
     # ---------------------------------------------------------- transcription
     def transcribe_last(self) -> dict:
-        import pathlib
-        existing = {k: v for k, v in self._last_wavs.items() if pathlib.Path(v).exists()}
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": "Сначала остановите запись."}
+        existing = {k: v for k, v in self._last_wavs.items() if Path(v).exists()}
         if not existing:
             return {"ok": False, "error": "Сначала сделайте или выберите запись."}
-        self._start_transcription(
-            existing, self._last_stem or pathlib.Path(next(iter(existing.values()))).stem,
+        started = self._start_transcription(
+            existing, self._last_stem or Path(next(iter(existing.values()))).stem,
             mode_key=self._last_mode,
         )
+        if not started:
+            return {"ok": False, "error": "Не удалось запустить транскрипцию."}
         return {"ok": True}
 
-    def _start_transcription(self, wavs, stem, mode_key=None) -> None:
+    def _begin_transcription(self) -> bool:
+        with self._transcribe_state_lock:
+            if (
+                getattr(self, "_transcribing", False)
+                or getattr(self, "_analyzing", False)
+                or getattr(self, "_asking_question", False)
+            ):
+                return False
+            self._transcribing = True
+            self._transcription_state = "running"
+            self._has_transcript = False
+            self._analysis_state = "idle"
+            self._analysis_error = ""
+            self._last_analysis = None
+            self._question_state = "idle"
+            self._question_error = ""
+            self._question_history = []
+        self._put("transcription_state", "running")
+        self._put("has_transcript", False)
+        self._put("analysis_state", "idle")
+        self._put("analysis_error", "")
+        self._put("analysis_done", None)
+        self._put("question_reset", None)
+        self._put("question_state", "idle")
+        self._put("question_error", "")
+        return True
+
+    def _finish_transcription(self, state: str, has_transcript: bool, emit=None) -> None:
+        with self._transcribe_state_lock:
+            self._transcribing = False
+            self._transcription_state = state
+            self._has_transcript = has_transcript
+        send = emit or self._put
+        send("transcription_state", state)
+        send("has_transcript", has_transcript)
+
+    def _start_transcription(self, wavs, stem, mode_key=None) -> bool:
         from credentials import activate_tokens
-        activate_tokens(self._groq_key, self._hf_key)
-        engine_key = _key_for_label(ENGINES, _label_for(ENGINES, self.settings.engine))
+        engine_key = self.settings.engine
         language = self.settings.language
         engine_model = self._current_model_value()
-        mode_key = mode_key or _key_for_label(MODES, self.settings.mode)
+        mode_key = mode_key or self.settings.mode
         if mode_key == "call":
             if "me" not in wavs or "them" not in wavs:
                 self._put("error", "Нет одного из каналов для режима «Звонок».")
-                return
+                return False
             args = (wavs["me"], wavs["them"], engine_key)
         else:
             mono = wavs.get("me") or next(iter(wavs.values()))
             args = (mono, engine_key)
 
+        if not self._begin_transcription():
+            self._put("error", "Транскрипция уже выполняется.")
+            return False
+        try:
+            activate_tokens(self._groq_key, self._hf_key, self._openrouter_key)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("credential activation failed")
+            self._put("error", f"Не удалось подготовить ключи: {exc}")
+            self._put("status", "Статус: ошибка транскрипции")
+            self._finish_transcription("error", False)
+            return False
+
         self._put("status", "Транскрипция запущена…")
         with self._gen_lock:
             with self._events.mutex:
                 # Drop stale streaming events (partial/progress/done) from a previous
-                # transcription, but KEEP control-state events (state/status/has_last/...)
+                # transcription, but keep recording/control-state events
                 # that stop_recording just pushed — otherwise the UI stays stuck "recording".
-                _control = frozenset(
-                    {"state", "status", "has_last", "last_label", "error", "level", "timer"}
-                )
-                kept = [e for e in self._events.queue if e[0] in _control]
+                kept = [
+                    event
+                    for event in self._events.queue
+                    if event[0] in _TRANSCRIPTION_CONTROL_EVENTS
+                ]
                 self._events.queue.clear()
                 self._events.queue.extend(kept)
             self._last_segments = []
+            self._last_segments_raw = []
             self._gen += 1
             gen = self._gen
 
@@ -504,6 +862,8 @@ class WebApi:
                 probe = probe_cloud(engine_key)
                 if not probe.ok:
                     put("error", probe.reason)
+                    put("status", "Статус: ошибка транскрипции")
+                    self._finish_transcription("error", False, put)
                     return
                 from transcribe.params import default_params
                 from transcribe import pipeline
@@ -519,41 +879,286 @@ class WebApi:
                     segments = pipeline.transcribe_call(*args, params=params, progress=progress, engine_model=engine_model)
                 else:
                     segments = pipeline.transcribe_room(*args, params=params, progress=progress, engine_model=engine_model)
-                self._last_segments_raw = copy.deepcopy(segments)
                 if mode_key == "room":
+                    self._last_segments_raw = copy.deepcopy(segments)
                     from diarize.assign import assign_me_them
                     assign_me_them(segments)
                     self._last_mode = "room"
                 else:
+                    self._last_segments_raw = []
                     self._last_mode = "call"
                 self._last_segments = segments
                 self._last_stem = stem
                 put("done", (stem, [
                     {"start": s.start, "speaker": s.speaker, "text": s.text} for s in segments
                 ], mode_key))
+                self._finish_transcription("ready", bool(segments), put)
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcription failed")
                 put("error", f"{type(exc).__name__}: {exc}")
+                put("status", "Статус: ошибка транскрипции")
+                self._finish_transcription("error", False, put)
 
-        self._transcribe_thread = threading.Thread(target=worker, name="transcribe", daemon=True)
-        self._transcribe_thread.start()
+        threading.Thread(target=worker, name="transcribe", daemon=True).start()
+        return True
 
     # ---------------------------------------------------------- output
     def save_outputs(self, delete_wav: bool) -> dict:
-        import pathlib
         from output import write_both
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": "Сначала остановите запись."}
+        if getattr(self, "_transcribing", False):
+            return {"ok": False, "error": "Дождитесь завершения транскрипции."}
+        if getattr(self, "_analyzing", False):
+            return {"ok": False, "error": "Дождитесь завершения анализа."}
+        if getattr(self, "_asking_question", False):
+            return {"ok": False, "error": "Дождитесь ответа на вопрос."}
         if not self._last_segments:
             return {"ok": False, "error": "Нет данных для сохранения."}
         try:
             paths = write_both(
                 self._last_segments, stem=self._last_stem or "meeting",
-                wav_paths={k: pathlib.Path(v) for k, v in self._last_wavs.items()},
+                wav_paths={k: Path(v) for k, v in self._last_wavs.items()},
                 delete_wav=bool(delete_wav),
             )
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)}
         self._put("status", f"Статус: сохранено {paths['txt'].name}")
+        if delete_wav:
+            self._last_wavs = {
+                key: value for key, value in self._last_wavs.items()
+                if Path(value).exists()
+            }
+            self._put("has_wav", bool(self._last_wavs))
+            self._put("storage", _recordings_storage_state())
         return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
+
+    # ---------------------------------------------------------- analysis
+    def _clear_analysis(self) -> None:
+        self._last_analysis = None
+        self._analysis_state = "idle"
+        self._analysis_error = ""
+        self._put("analysis_done", None)
+        self._put("analysis_state", "idle")
+        self._put("analysis_error", "")
+
+    def _clear_questions(self) -> None:
+        self._question_state = "idle"
+        self._question_error = ""
+        self._question_history = []
+        self._put("question_reset", None)
+        self._put("question_state", "idle")
+        self._put("question_error", "")
+
+    def _begin_analysis(self) -> bool:
+        with self._transcribe_state_lock:
+            if (
+                getattr(self, "_transcribing", False)
+                or getattr(self, "_analyzing", False)
+                or getattr(self, "_asking_question", False)
+            ):
+                return False
+            self._analyzing = True
+            self._analysis_state = "running"
+            self._analysis_error = ""
+            self._last_analysis = None
+        self._put("analysis_done", None)
+        self._put("analysis_error", "")
+        self._put("analysis_progress", (0, 0))
+        self._put("analysis_state", "running")
+        return True
+
+    def _finish_analysis(self, state: str, error: str = "", emit=None) -> None:
+        with self._transcribe_state_lock:
+            self._analyzing = False
+            self._analysis_state = state
+            self._analysis_error = error
+        send = emit or self._put
+        send("analysis_error", error)
+        send("analysis_state", state)
+
+    def analyze_transcript(self) -> dict:
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": "Сначала остановите запись."}
+        if not self._last_segments:
+            return {"ok": False, "error": "Нет транскрипта для анализа."}
+        if not self._openrouter_key:
+            return {"ok": False, "error": "Добавьте ключ OpenRouter в настройках."}
+        if not self._begin_analysis():
+            return {"ok": False, "error": "Дождитесь завершения текущей обработки."}
+
+        segments = copy.deepcopy(self._last_segments)
+        key = self._openrouter_key
+        model = self.settings.openrouter_model
+
+        def worker():
+            try:
+                from analysis import analyze_transcript as run_analysis
+
+                def progress(done, total):
+                    self._put("analysis_progress", (done, total))
+
+                result = run_analysis(
+                    segments,
+                    key,
+                    model=model,
+                    progress=progress,
+                    allow_data_collection=(
+                        self.settings.openrouter_allow_data_collection
+                    ),
+                )
+                self._last_analysis = result
+                self._put("analysis_done", result)
+                self._put("status", "Статус: резюме встречи готово")
+                self._finish_analysis("ready")
+            except Exception as exc:  # noqa: BLE001
+                log.exception("meeting analysis failed")
+                message = str(exc) or type(exc).__name__
+                self._put("status", "Статус: ошибка анализа")
+                self._finish_analysis("error", message)
+
+        self._put("status", "Статус: анализ встречи…")
+        threading.Thread(target=worker, name="analysis", daemon=True).start()
+        return {"ok": True}
+
+    def save_analysis(self) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": "Дождитесь завершения текущей операции."}
+        if not self._last_analysis:
+            return {"ok": False, "error": "Нет резюме для сохранения."}
+        try:
+            from output import write_analysis
+
+            paths = write_analysis(
+                self._last_analysis,
+                stem=self._last_stem or "meeting",
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)}
+        self._put("status", f"Статус: сохранено {paths['summary'].name}")
+        return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
+
+    def _begin_question(self) -> bool:
+        with self._transcribe_state_lock:
+            if (
+                getattr(self, "_transcribing", False)
+                or getattr(self, "_analyzing", False)
+                or getattr(self, "_asking_question", False)
+            ):
+                return False
+            self._asking_question = True
+            self._question_state = "running"
+            self._question_error = ""
+        self._put("question_error", "")
+        self._put("question_progress", (0, 0))
+        self._put("question_state", "running")
+        return True
+
+    def _finish_question(self, state: str, error: str = "") -> None:
+        with self._transcribe_state_lock:
+            self._asking_question = False
+            self._question_state = state
+            self._question_error = error
+        self._put("question_error", error)
+        self._put("question_state", state)
+
+    def ask_transcript(self, question: str) -> dict:
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": "Сначала остановите запись."}
+        if not self._last_segments:
+            return {"ok": False, "error": "Нет транскрипта для вопроса."}
+        if not self._openrouter_key:
+            return {"ok": False, "error": "Добавьте ключ OpenRouter в настройках."}
+        clean_question = str(question or "").strip()
+        if not clean_question:
+            return {"ok": False, "error": "Введите вопрос."}
+        if len(clean_question) > 2_000:
+            return {"ok": False, "error": "Вопрос слишком длинный (максимум 2000 символов)."}
+        if not self._begin_question():
+            return {"ok": False, "error": "Дождитесь завершения текущей обработки."}
+
+        segments = copy.deepcopy(self._last_segments)
+        history = copy.deepcopy(self._question_history[-6:])
+        key = self._openrouter_key
+        model = self.settings.openrouter_model
+
+        def worker():
+            try:
+                from analysis import answer_question
+
+                def progress(done, total):
+                    self._put("question_progress", (done, total))
+
+                answer = answer_question(
+                    segments,
+                    key,
+                    clean_question,
+                    model=model,
+                    history=history,
+                    progress=progress,
+                    allow_data_collection=(
+                        self.settings.openrouter_allow_data_collection
+                    ),
+                )
+                entry = {"question": clean_question, "answer": answer}
+                self._question_history.append(entry)
+                self._question_history = self._question_history[-50:]
+                self._put("question_done", entry)
+                self._put("status", "Статус: ответ готов")
+                self._finish_question("ready")
+            except Exception as exc:  # noqa: BLE001
+                log.exception("transcript question failed")
+                message = str(exc) or type(exc).__name__
+                self._put("status", "Статус: ошибка ответа")
+                self._finish_question("error", message)
+
+        self._put("status", "Статус: ищем ответ в транскрипте…")
+        threading.Thread(target=worker, name="question", daemon=True).start()
+        return {"ok": True}
+
+    def clear_recordings(self) -> dict:
+        """Delete source WAV files only; completed transcript files are untouched."""
+        if self._configuration_locked():
+            return {
+                "ok": False,
+                "error": "Очистка недоступна во время текущей операции.",
+            }
+        deleted = 0
+        freed_bytes = 0
+        errors = []
+        try:
+            paths = list(RECORDINGS_DIR.glob("*.wav"))
+        except OSError as exc:
+            log.warning("recordings cleanup scan failed: %s", exc)
+            return {"ok": False, "error": f"Не удалось прочитать папку записей: {exc}"}
+        for path in paths:
+            try:
+                size = path.stat().st_size
+            except OSError:
+                size = 0
+            try:
+                path.unlink()
+                deleted += 1
+                freed_bytes += size
+            except OSError as exc:
+                log.warning("recording cleanup failed for %s: %s", path, exc)
+                errors.append(path.name)
+        self._last_wavs = {
+            key: value for key, value in self._last_wavs.items()
+            if Path(value).exists()
+        }
+        storage = _recordings_storage_state()
+        self._put("has_wav", bool(self._last_wavs))
+        self._put("storage", storage)
+        result = {
+            "ok": not errors,
+            "deleted": deleted,
+            "freed_bytes": freed_bytes,
+            "storage": storage,
+        }
+        if errors:
+            result["error"] = "Не удалось удалить: " + ", ".join(errors)
+        return result
 
     def open_folder(self) -> None:
         from config import OUTPUT_DIR
@@ -570,6 +1175,14 @@ class WebApi:
         except Exception as exc:  # noqa: BLE001
             log.warning("open output dir failed: %s", exc)
 
+    def open_openrouter_privacy(self) -> None:
+        import webbrowser
+
+        try:
+            webbrowser.open("https://openrouter.ai/settings/privacy", new=2)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("open OpenRouter privacy settings failed: %s", exc)
+
     def copy_transcript(self, text: str) -> dict:
         try:
             _set_clipboard(text)
@@ -580,12 +1193,16 @@ class WebApi:
 
     # ---------------------------------------------------------- remap
     def remap_speakers(self, mapping: dict) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": "Дождитесь завершения текущей операции."}
         if not self._last_segments_raw:
             return {"ok": False, "error": "Нет сегментов для переназначения."}
         from diarize.assign import apply_mapping
         fresh = copy.deepcopy(self._last_segments_raw)
         apply_mapping(fresh, mapping)
         self._last_segments = fresh
+        self._clear_analysis()
+        self._clear_questions()
         self._put("done", (self._last_stem, [
             {"start": s.start, "speaker": s.speaker, "text": s.text} for s in fresh
         ], self._last_mode))
@@ -610,10 +1227,14 @@ class WebApi:
     def prepare_close(self) -> None:
         if self._closing:
             return
+        self._closing = True
         if self.session is not None and self.session.state.name in ("RECORDING", "PAUSED"):
             self.stop_recording()
         self.settings.input_device = _device_identity(self._choice_info("mic", self._current_device_label("mic")))
-        self.settings.loopback_device = _device_identity(self._choice_info("loopback", self._current_device_label("loopback")))
+        if not self.settings.loopback_auto:
+            self.settings.loopback_device = _device_identity(
+                self._choice_info("loopback", self._current_device_label("loopback"))
+            )
         try:
             save(self.settings)
         except Exception:  # noqa: BLE001

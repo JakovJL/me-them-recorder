@@ -8,6 +8,7 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
                  ┌──────────────── Record ────────────────┐
   mic ─────────► │ audio/capture.RecordingSession         │
   loopback ─────►│   start / pause / resume / stop        │
+                 │   per-channel RMS / callback health    │
                  │ audio/io.save_session                  │
                  └────► recordings/<stem>_me.wav  ─┐
                         recordings/<stem>_them.wav ─┤
@@ -24,7 +25,16 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
                  ┌──────────── Assign / Output ────────────┐
   Room: diarize/assign.assign_me_them (or manual remap)    │
   output.write_both ─► output/<stem>.txt + .json           │
-                 └─────────────────────────────────────────┘
+                 └──────────────────┬──────────────────────┘
+                                    │ explicit, optional
+                                    ▼
+                 ┌──────────── Meeting analysis ───────────┐
+                 │ analysis/openrouter (free models only)  │
+                 │ summary / decisions / tasks / questions │
+                 │ / timestamped chapters                  │
+                 └────► <stem>.summary.md + .analysis.json ┘
+                                    │
+                                    └─► grounded Q&A + timestamped evidence
 ```
 
 ## Core data model
@@ -69,18 +79,66 @@ Downstream code is engine-agnostic because everything normalizes to `Segment`.
 Both are created via `transcribe/pipeline._create_engine` and share the
 `engine.transcribe(path, params, progress=...)` interface.
 
+Groq VAD calculates adaptive thresholds in 60-second analysis windows using a
+robust RMS percentile, so a clipped click cannot hide quiet speech across a
+long meeting. Detected spans are kept on their real timeline and grouped into
+continuous upload windows of at most 600 seconds; only a speech span that
+itself crosses a boundary uses the configured 2-second overlap. Frame RMS is
+calculated in a vectorized pass; chunk plans retain zero-copy views and each
+window is normalized only immediately before upload, bounding extra memory to
+one upload window.
+
+## Capture health and automatic output
+
+In Call mode, `loopback_auto` resolves the current default Windows loopback
+again immediately before recording starts. `CapturedStream` tracks per-block
+RMS and a session peak while capture callbacks append chunks. The bridge turns
+that metadata into `channel_health` events without rescanning the recorded WAV.
+High-volume `Chunk` records use slots and keep only timing, samples, and RMS;
+device/rate metadata remains once on the owning `CapturedStream`.
+The callback and health monitor share that stream's lock, so live snapshots do
+not race with chunk appends.
+No callbacks for 3 seconds is `missing`; 15 seconds below -50 dBFS is `silent`.
+These states warn the user but never stop recording or automatic transcription.
+
 ## Threading model (important)
 
 `gui/host.py` starts the `pywebview` event loop; `app.py` is a thin entry that
-calls `gui.host.run()`. Transcription runs in a **daemon worker thread**
-(`_start_transcription` → `worker()`). The worker never touches the DOM; it
-posts events (`status` / `progress` / `error` / `done`) onto `self._events`,
+calls `gui.host.run()`. Transcription, optional OpenRouter analysis, and
+transcript Q&A run in separate **daemon worker threads**. Workers never touch
+the DOM; they post events (`status` / `progress` / `error` / `done`,
+`analysis_*`, and `question_*`) onto `self._events`,
 which the frontend drains via `api.poll()` (a ~120 ms timer loop in
 `frontend/src/lib/bridge.js`).
 
-A monotonic **generation token** (`self._gen`) guards against stale runs: each
-`_start_transcription` bumps it (under `_gen_lock`) and snapshots the value into
-the worker's `put` helper, so a superseded run cannot leak results into the UI.
+One admission lock allows **one processing job at a time**: transcription,
+meeting analysis, or a transcript question. While one is running, conflicting
+recording/processing requests and configuration mutations are rejected. Each worker releases its
+state into `ready` or `error`; a failed transcription keeps its WAV inputs for
+retry. A monotonic generation token (`self._gen`) additionally prevents stale
+transcription events from leaking into the UI. Starting a new recording,
+transcription, or speaker remap invalidates previous analysis and Q&A history.
+
+Analysis and Q&A are local-first by default: no transcript leaves the machine
+until the user explicitly starts an optional action. `analysis/openrouter.py`
+formats speaker turns with timestamps, splits long input at segment boundaries, asks
+for a strict JSON schema, and consolidates multi-part results. Only
+`openrouter/free` or explicitly pinned `:free` model IDs are accepted. Q&A uses
+the transcript as its only factual source, returns timestamped evidence, keeps
+up to 50 UI entries, and sends only the last six exchanges as follow-up context.
+
+OpenRouter requests use `data_collection=deny` by default. Because some free
+endpoints may train on or retain prompts, they remain unavailable until the
+user explicitly enables data collection in the app and permits free-model
+training in the OpenRouter account privacy settings. The app never relaxes this
+policy silently. Temporary transport failures and received-but-invalid model
+results use separate bounded retry loops (three attempts each); permanent key,
+privacy-policy, and other client errors fail immediately.
+
+The backend recording timer comes from `RecordingSession.elapsed()` rather than
+a browser wall clock. Pause intervals therefore do not advance it. WAV storage
+usage is rescanned after each save/delete and sent as a `storage` event; cleanup
+is restricted to direct `recordings/*.wav` files and is unavailable while busy.
 
 The Svelte frontend is single-threaded; all state crosses the pywebview bridge
 one way (calls go `api.<method>()`, events come back via `poll()`).
@@ -90,6 +148,7 @@ one way (calls go `api.<method>()`, events come back via `poll()`).
 - **Clock drift:** mic and loopback are independent clocks; drift up to ~50 ms
   per hour, compensated via chunk timestamps (not perfect).
 - **Bluetooth HFP:** hands-free headsets expose no loopback; the GUI warns.
-- **Groq overlap:** 2 s chunk overlap; seam duplicates removed heuristically by
+- **Groq overlap:** a 2 s overlap is used when a continuous speech span crosses
+  a 600 s boundary; seam duplicates are removed heuristically by
   `_dedupe_overlap` (not perfect).
 - **No streaming/realtime:** recording and transcription are sequential.

@@ -119,3 +119,42 @@ def test_verify_hf_connection_error(monkeypatch):
 def test_verify_hf_empty():
     res = credentials.verify_hf("")
     assert res == {"ok": True, "message": "не указано (необязательно)"}
+
+
+def test_verify_openrouter_ok(monkeypatch):
+    import urllib.request
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=10: _fake_urlopen(200),
+    )
+    res = credentials.verify_openrouter("sk-or-valid")
+    assert res == {"ok": True, "message": "OpenRouter подключён"}
+
+
+def test_verify_openrouter_401(monkeypatch):
+    import urllib.request
+    err = urllib.error.HTTPError("u", 401, "no", {}, io.BytesIO(b"{}"))
+    monkeypatch.setattr(urllib.request, "urlopen", _raise(err))
+    res = credentials.verify_openrouter("sk-or-bad")
+    assert res["ok"] is False
+    assert "401" in res["message"]
+
+
+def test_verify_openrouter_connection_error(monkeypatch):
+    import urllib.request
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        _raise(urllib.error.URLError("down")),
+    )
+    res = credentials.verify_openrouter("sk-or-valid")
+    assert res["ok"] is False
+    assert "соединен" in res["message"]
+
+
+def test_verify_openrouter_empty_is_optional():
+    assert credentials.verify_openrouter("") == {
+        "ok": True,
+        "message": "не указано (необязательно)",
+    }

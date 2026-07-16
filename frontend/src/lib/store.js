@@ -1,12 +1,13 @@
 import { writable } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha',
+  version: '0.1.0-alpha.20',
   mode: 'Звонок (микрофон + системный звук)',
   engine: 'Локально (WhisperX)',
   model: 'medium',
   language: 'auto',
   delete_wav_after: false,
+  theme: 'dark',
   mode_values: [],
   engine_values: [],
   model_values: [],
@@ -15,15 +16,42 @@ export const settings = writable({
   loopback_values: ['—'],
   mic: '—',
   loopback: '—',
+  loopback_auto: true,
+  openrouter_model: 'openrouter/free',
+  openrouter_allow_data_collection: false,
 });
 export const status = writable('Статус: готов');
 export const transcript = writable([]);
 export const devices = writable({ mic_values: ['—'], loopback_values: ['—'], mic: '—', loopback: '—' });
 export const theme = writable('dark');
 export const level = writable(0);
+export const channelHealth = writable({ mode: 'call', me: null, them: null });
+export const captureWarning = writable('');
 export const recState = writable('idle');
-export const hasLast = writable(false);
-export const lastLabel = writable('');
+export const hasWav = writable(false);
+export const hasTranscript = writable(false);
+export const transcriptionState = writable('idle');
+export const transcriptionError = writable('');
+export const analysis = writable(null);
+export const analysisState = writable('idle');
+export const analysisError = writable('');
+export const analysisProgress = writable([0, 0]);
+export const questionState = writable('idle');
+export const questionError = writable('');
+export const questionProgress = writable([0, 0]);
+export const questionHistory = writable([]);
+export const meetingTab = writable('transcript');
+export const transcriptFocus = writable(null);
+export const transcriptMode = writable(null);
+export const recordingElapsed = writable(0);
+export const storage = writable({
+  bytes: 0,
+  limit_bytes: 5 * 1024 ** 3,
+  ratio: 0,
+  over_limit: false,
+  count: 0,
+  path: '',
+});
 export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);

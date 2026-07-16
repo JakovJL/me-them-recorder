@@ -18,7 +18,18 @@ def test_run_builds_window_with_api(monkeypatch):
             self.events = FakeEvents()
 
     monkeypatch.setattr(host.webview, "create_window", lambda *a, **k: FakeWindow(**k))
-    monkeypatch.setattr(host.webview, "start", lambda *a, **k: None)
+    started = {}
+
+    def fake_start(func=None, args=None, **_kwargs):
+        started.update(func=func, args=args)
+
+    monkeypatch.setattr(host, "_set_windows_app_id", lambda: None)
+    monkeypatch.setattr(host.webview, "start", fake_start)
     host.run(dev=False)
     assert "js_api" in captured
     assert captured["js_api"] is not None
+    assert started == {
+        "func": host._set_window_icon,
+        "args": (f"Me/Them Recorder {host.APP_VERSION}",),
+    }
+    assert host.APP_ICON.exists()

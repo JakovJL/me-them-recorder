@@ -16,8 +16,8 @@ def test_save_stream_restores_timeline_silence(tmp_path):
     stream = CapturedStream(
         label="them", device=device, sample_rate=10, channels=1, duration=2.0,
         chunks=[
-            Chunk(0.0, 0.2, np.array([[100], [100]], dtype=np.int16), 10, 1),
-            Chunk(1.0, 1.2, np.array([[200], [200]], dtype=np.int16), 10, 1),
+            Chunk(0.0, 0.2, np.array([[100], [100]], dtype=np.int16)),
+            Chunk(1.0, 1.2, np.array([[200], [200]], dtype=np.int16)),
         ],
     )
     path = save_stream_wav(stream, tmp_path / "timeline.wav")

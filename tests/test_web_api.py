@@ -1,5 +1,13 @@
 import queue
-from gui.web_api import WebApi
+import threading
+from types import SimpleNamespace
+
+from gui.web_api import (
+    DeviceChoice,
+    WebApi,
+    _recordings_storage_state,
+    _stream_health,
+)
 from output import _hhmmss
 
 
@@ -91,7 +99,6 @@ def test_set_engine_updates_model_values(monkeypatch):
 
     api = _api_with_settings(monkeypatch)
     api._events = queue.Queue()
-    api._active_engine_key = api.settings.engine
 
     groq_label = next(e.label for e in ENGINES if e.key == "groq")
     whisper_label = next(e.label for e in ENGINES if e.key == "local")
@@ -112,7 +119,7 @@ def test_set_engine_updates_model_values(monkeypatch):
 def test_get_credentials_returns_token_keys(monkeypatch):
     api = WebApi.__new__(WebApi)
     creds = api.get_credentials()
-    assert "GROQ_API_KEY" in creds and "HF_TOKEN" in creds
+    assert {"GROQ_API_KEY", "HF_TOKEN", "OPENROUTER_API_KEY"} <= set(creds)
 
 
 def test_delete_credential_unknown_name(monkeypatch):
@@ -131,6 +138,7 @@ def test_delete_credential_clears_value(monkeypatch, tmp_path):
     monkeypatch.setattr(credmod, "ENV_FILE", env)
     monkeypatch.setenv("GROQ_API_KEY", "groqval")
     monkeypatch.setenv("HF_TOKEN", "hfval")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
     api = WebApi.__new__(WebApi)
     res = api.delete_credential("GROQ_API_KEY")
@@ -147,6 +155,7 @@ def test_save_credentials_returns_status(monkeypatch, tmp_path):
     monkeypatch.setattr(credmod, "ENV_FILE", env)
     monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "Groq подключён"})
     monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "HF-токен валиден"})
+    monkeypatch.setattr(credmod, "verify_openrouter", lambda t: {"ok": True, "message": "OpenRouter подключён"})
     api = WebApi.__new__(WebApi)
     res = api.save_credentials("gsk_x", "hf_y")
     assert res["ok"] is True
@@ -164,14 +173,22 @@ def test_save_credentials_keeps_existing_when_empty(monkeypatch, tmp_path):
     monkeypatch.setattr(credmod, "ENV_FILE", env)
     monkeypatch.setenv("GROQ_API_KEY", "groqval")
     monkeypatch.setenv("HF_TOKEN", "hfval")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     saved = {}
-    monkeypatch.setattr(credmod, "save_tokens", lambda g, h, path=None: saved.update(g=g, h=h))
+    monkeypatch.setattr(
+        credmod,
+        "save_tokens",
+        lambda g, h, path=None, openrouter_api_key="": saved.update(
+            g=g, h=h, o=openrouter_api_key
+        ),
+    )
     monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "Groq подключён"})
     monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "HF-токен валиден"})
+    monkeypatch.setattr(credmod, "verify_openrouter", lambda t: {"ok": True, "message": "ok"})
     api = WebApi.__new__(WebApi)
     res = api.save_credentials("", "")
     assert res["ok"] is True
-    assert saved == {"g": "groqval", "h": "hfval"}, "empty fields must keep existing tokens"
+    assert saved == {"g": "groqval", "h": "hfval", "o": ""}, "empty fields must keep existing tokens"
 
 
 def test_verify_credentials_no_disk_write(monkeypatch):
@@ -180,7 +197,12 @@ def test_verify_credentials_no_disk_write(monkeypatch):
     saved = {}
     monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "ok"})
     monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "ok"})
-    monkeypatch.setattr(credmod, "save_tokens", lambda g, h, path=None: saved.update(g=g, h=h))
+    monkeypatch.setattr(credmod, "verify_openrouter", lambda t: {"ok": True, "message": "ok"})
+    monkeypatch.setattr(
+        credmod,
+        "save_tokens",
+        lambda g, h, path=None, openrouter_api_key="": saved.update(g=g, h=h),
+    )
     api = WebApi.__new__(WebApi)
     res = api.verify_credentials("gsk_x", "hf_y")
     assert "groq" in res and "hf" in res
@@ -197,6 +219,7 @@ def test_verify_credentials_keeps_existing_when_empty(monkeypatch):
     seen = {}
     monkeypatch.setattr(credmod, "verify_groq", lambda k: seen.update(g=k) or {"ok": True, "message": "ok"})
     monkeypatch.setattr(credmod, "verify_hf", lambda t: seen.update(h=t) or {"ok": True, "message": "ok"})
+    monkeypatch.setattr(credmod, "verify_openrouter", lambda t: {"ok": True, "message": "ok"})
     api = WebApi.__new__(WebApi)
     res = api.verify_credentials("", "")
     assert seen == {"g": "groqval", "h": "hfval"}, "empty fields must resolve to stored tokens"
@@ -210,10 +233,532 @@ def test_save_credentials_surfaces_save_failure(monkeypatch, tmp_path):
     monkeypatch.setattr(config_mod, "ENV_FILE", tmp_path / ".env")
     monkeypatch.setattr(credmod, "ENV_FILE", tmp_path / ".env")
 
-    def _boom(g, h, path=None):
+    def _boom(g, h, path=None, openrouter_api_key=""):
         raise OSError("disk full")
     monkeypatch.setattr(credmod, "save_tokens", _boom)
     api = WebApi.__new__(WebApi)
     res = api.save_credentials("gsk_x", "hf_y")
     assert res["ok"] is False
     assert "disk full" in res["error"]
+
+
+def test_auto_loopback_is_refreshed_immediately_before_recording(monkeypatch):
+    import audio.capture as capture_mod
+    from audio.devices import DeviceInfo
+    from settings import Settings
+
+    mic = DeviceInfo(1, "Mic", "WASAPI", 1, 0, 48000.0)
+    old_output = DeviceInfo(16, "Speakers", "PyAudioWPatch", 2, 0, 48000.0, True)
+    new_output = DeviceInfo(17, "Headphones", "PyAudioWPatch", 2, 0, 48000.0, True)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(
+        mode="call",
+        input_device={"name": mic.name, "hostapi": mic.hostapi},
+        loopback_auto=True,
+    )
+    api.session = None
+    api._events = queue.Queue()
+    api._capture_warning = ""
+    api._input_choices = [DeviceChoice(mic.label, mic)]
+    api._loopback_choices = [DeviceChoice("Авто — Speakers", old_output, automatic=True)]
+
+    def refresh_devices():
+        api._input_choices = [DeviceChoice(mic.label, mic)]
+        api._loopback_choices = [
+            DeviceChoice("Авто — Headphones", new_output, automatic=True),
+            DeviceChoice(new_output.label, new_output),
+        ]
+
+    selected = {}
+
+    class FakeSession:
+        def __init__(self, mic_device, loopback_device):
+            selected.update(mic=mic_device, loopback=loopback_device)
+
+        def start(self):
+            pass
+
+    api._populate_devices = refresh_devices
+    api._channel_health = lambda session: {"me": {"level": 0.0}, "them": None}
+    api._set_capture_warning = lambda warning: None
+    api._start_clock = lambda: None
+    monkeypatch.setattr(capture_mod, "RecordingSession", FakeSession)
+
+    result = api.start_recording()
+
+    assert result["ok"] is True
+    assert selected["loopback"] is new_output
+
+
+def test_room_mode_starts_without_loopback(monkeypatch):
+    import audio.capture as capture_mod
+    from audio.devices import DeviceInfo
+    from settings import Settings
+
+    mic = DeviceInfo(1, "Mic", "WASAPI", 1, 0, 48000.0)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="room")
+    api.session = None
+    api._events = queue.Queue()
+    api._capture_warning = ""
+    api._input_choices = [DeviceChoice(mic.label, mic)]
+    api._loopback_choices = [DeviceChoice("— (нет loopback)", None)]
+    selected = {}
+
+    class FakeSession:
+        def __init__(self, mic_device, loopback_device):
+            selected.update(mic=mic_device, loopback=loopback_device)
+            self.loopback = loopback_device
+
+        def start(self):
+            pass
+
+    api._channel_health = lambda session: {"me": {"level": 0.0}, "them": None}
+    api._set_capture_warning = lambda warning: None
+    api._start_clock = lambda: None
+    monkeypatch.setattr(capture_mod, "RecordingSession", FakeSession)
+
+    result = api.start_recording()
+
+    assert result["ok"] is True
+    assert selected == {"mic": mic, "loopback": None}
+
+
+def test_channel_health_marks_missing_then_recovers():
+    stream = SimpleNamespace(
+        chunks=[],
+        peak_rms=0.0,
+        duration=0.0,
+        device=SimpleNamespace(name="System audio"),
+        lock=threading.Lock(),
+    )
+
+    assert _stream_health(stream, 2.9)["state"] == "ok"
+    assert _stream_health(stream, 3.0)["state"] == "missing"
+
+    stream.chunks.append(SimpleNamespace(t_end=3.1, rms=0.01))
+    stream.peak_rms = 0.01
+    assert _stream_health(stream, 3.2)["state"] == "ok"
+
+
+def test_channel_health_marks_fifteen_seconds_of_weak_signal():
+    stream = SimpleNamespace(
+        chunks=[SimpleNamespace(t_end=15.0, rms=0.001)],
+        peak_rms=0.001,
+        duration=0.0,
+        device=SimpleNamespace(name="Quiet mic"),
+        lock=threading.Lock(),
+    )
+
+    assert _stream_health(stream, 14.9)["state"] == "ok"
+    assert _stream_health(stream, 15.0)["state"] == "silent"
+
+
+def test_empty_loopback_produces_persistent_result_warning():
+    health = {
+        "me": {"state": "ok", "peak_dbfs": -20.0},
+        "them": {"state": "silent", "peak_dbfs": -120.0},
+    }
+
+    warning = WebApi._warning_from_health(health, final=True)
+
+    assert warning == "Системный звук не записан; транскрипт содержит только микрофон."
+
+
+def test_empty_channel_warning_does_not_block_automatic_transcription(monkeypatch, tmp_path):
+    import audio.io as audio_io
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="call")
+    api._events = queue.Queue()
+    api._capture_warning = ""
+    api._last_wavs = {}
+    api._last_stem = ""
+    api._last_mode = "call"
+    api.session = SimpleNamespace(
+        stop=lambda: None,
+        streams=lambda: [],
+        loopback=object(),
+    )
+    health = {
+        "mode": "call",
+        "me": {
+            "state": "ok", "peak_dbfs": -20.0, "device": "Mic",
+            "chunks": 10, "duration": 5.0,
+        },
+        "them": {
+            "state": "missing", "peak_dbfs": -120.0, "device": "Output",
+            "chunks": 0, "duration": 5.0,
+        },
+    }
+    api._channel_health = lambda session: health
+    api._log_channel_health = lambda payload: None
+    saved = {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
+    monkeypatch.setattr(audio_io, "save_session", lambda streams, stem: saved)
+    started = {}
+    api._start_transcription = lambda paths, stem, mode_key: started.update(
+        paths=paths, stem=stem, mode=mode_key,
+    )
+
+    result = api.stop_recording()
+
+    assert result["ok"] is True
+    assert started["mode"] == "call"
+    assert started["paths"]["them"].endswith("them.wav")
+    assert "Системный звук не записан" in api._capture_warning
+
+
+def test_recordings_storage_counts_only_wav_files(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    (tmp_path / "one.wav").write_bytes(b"a" * 25)
+    (tmp_path / "transcript.txt").write_bytes(b"b" * 90)
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    monkeypatch.setattr(web_api, "RECORDINGS_STORAGE_LIMIT_BYTES", 100)
+
+    state = _recordings_storage_state()
+
+    assert state["bytes"] == 25
+    assert state["count"] == 1
+    assert state["ratio"] == 0.25
+    assert state["over_limit"] is False
+    assert state["path"] == str(tmp_path.resolve())
+
+
+def test_recordings_storage_turns_over_limit_only_above_threshold(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    wav = tmp_path / "recording.wav"
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    monkeypatch.setattr(web_api, "RECORDINGS_STORAGE_LIMIT_BYTES", 5)
+    wav.write_bytes(b"12345")
+    assert _recordings_storage_state()["over_limit"] is False
+
+    wav.write_bytes(b"123456")
+    assert _recordings_storage_state()["over_limit"] is True
+
+
+def test_clear_recordings_removes_wav_but_preserves_transcripts(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    wav = tmp_path / "meeting_me.wav"
+    transcript = tmp_path / "meeting.txt"
+    wav.write_bytes(b"audio")
+    transcript.write_text("keep", encoding="utf-8")
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = False
+    api._events = queue.Queue()
+    api._last_wavs = {"me": str(wav)}
+
+    result = api.clear_recordings()
+
+    assert result["ok"] is True
+    assert result["deleted"] == 1
+    assert result["freed_bytes"] == 5
+    assert not wav.exists()
+    assert transcript.read_text(encoding="utf-8") == "keep"
+    assert api._last_wavs == {}
+
+
+def test_clear_recordings_is_blocked_while_busy(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    wav = tmp_path / "active.wav"
+    wav.write_bytes(b"audio")
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    api = WebApi.__new__(WebApi)
+    api.session = object()
+    api._transcribing = False
+
+    result = api.clear_recordings()
+
+    assert result["ok"] is False
+    assert wav.exists()
+
+
+def test_only_one_transcription_can_run_at_a_time():
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api.settings = Settings(mode="call")
+
+    assert api._begin_transcription() is True
+    assert api._begin_transcription() is False
+    assert api._start_transcription(
+        {"me": "me.wav", "them": "them.wav"},
+        "meeting",
+        mode_key="call",
+    ) is False
+    assert any(
+        event["kind"] == "error" and "уже выполняется" in event["payload"]
+        for event in api.poll()
+    )
+
+    api._finish_transcription("error", False)
+    assert api._transcribing is False
+    assert api._transcription_state == "error"
+    assert api._begin_transcription() is True
+
+
+def test_configuration_is_locked_during_recording():
+    from config import MODES
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="call")
+    api.session = object()
+    api._transcribing = False
+    api._events = queue.Queue()
+    room_label = next(mode.label for mode in MODES if mode.key == "room")
+
+    api.set_mode(room_label)
+
+    assert api.settings.mode == "call"
+    event = api.poll()[0]
+    assert event["kind"] == "warn"
+    assert "заблокированы" in event["payload"]
+
+
+def test_start_recording_is_blocked_during_transcription():
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = True
+
+    result = api.start_recording()
+
+    assert result == {"ok": False, "error": "Дождитесь завершения транскрипции."}
+
+
+def test_save_outputs_is_blocked_during_transcription():
+    api = WebApi.__new__(WebApi)
+    api._transcribing = True
+
+    result = api.save_outputs(delete_wav=False)
+
+    assert result == {"ok": False, "error": "Дождитесь завершения транскрипции."}
+
+
+def test_processing_admission_blocks_analysis_and_transcription_overlap():
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+
+    assert api._begin_analysis() is True
+    assert api._begin_transcription() is False
+    api._finish_analysis("error", "stop")
+    assert api._begin_question() is True
+    assert api._begin_transcription() is False
+    api._finish_question("error", "stop")
+    assert api._begin_transcription() is True
+
+
+def test_set_openrouter_model_allows_only_free_models(monkeypatch):
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._transcribing = False
+    api._analyzing = False
+
+    rejected = api.set_openrouter_model("openai/gpt-4.1")
+    accepted = api.set_openrouter_model("example/model:free")
+
+    assert rejected["ok"] is False
+    assert accepted == {"ok": True, "model": "example/model:free"}
+    assert api.settings.openrouter_model == "example/model:free"
+    consent = api.set_openrouter_data_collection(True)
+    assert consent == {"ok": True, "enabled": True}
+    assert api.settings.openrouter_allow_data_collection is True
+
+
+def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+
+    expected = {
+        "summary": "Готово",
+        "decisions": [],
+        "tasks": [],
+        "questions": [],
+        "chapters": [],
+        "model": "model:free",
+    }
+    seen = {}
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection):
+        seen.update(
+            segments=segments,
+            key=key,
+            model=model,
+            allow_data_collection=allow_data_collection,
+        )
+        progress(1, 1)
+        return expected
+
+    class ImmediateThread:
+        def __init__(self, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._transcribing = False
+    api._analyzing = False
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._last_segments = [Segment(0, 1, "Текст", speaker="me")]
+    api._last_stem = "meeting"
+    api._openrouter_key = "sk-or-key"
+
+    result = api.analyze_transcript()
+    events = api.poll()
+
+    assert result == {"ok": True}
+    assert seen["key"] == "sk-or-key"
+    assert seen["model"] == "openrouter/free"
+    assert seen["allow_data_collection"] is False
+    assert api._last_analysis == expected
+    assert api._analysis_state == "ready"
+    assert any(e["kind"] == "analysis_progress" for e in events)
+    assert any(e["kind"] == "analysis_done" and e["payload"] == expected for e in events)
+
+
+def test_analyze_transcript_requires_key():
+    from settings import Settings
+    from transcribe.types import Segment
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._last_segments = [Segment(0, 1, "Текст")]
+    api._openrouter_key = ""
+
+    result = api.analyze_transcript()
+
+    assert result["ok"] is False
+    assert "OpenRouter" in result["error"]
+
+
+def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+
+    expected = {
+        "answer": "В пятницу",
+        "not_found": False,
+        "evidence": [{
+            "timestamp": "00:00:05",
+            "speaker": "them",
+            "excerpt": "В пятницу",
+        }],
+        "model": "model:free",
+    }
+    seen = {}
+
+    def fake_answer(
+        segments,
+        key,
+        question,
+        model,
+        history,
+        progress,
+        allow_data_collection,
+    ):
+        seen.update(
+            key=key,
+            question=question,
+            model=model,
+            history=history,
+            allow_data_collection=allow_data_collection,
+        )
+        progress(1, 1)
+        return expected
+
+    class ImmediateThread:
+        def __init__(self, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = [{"question": "Раньше?", "answer": {"answer": "Да"}}]
+    api._last_segments = [Segment(5, 7, "В пятницу", speaker="them")]
+    api._openrouter_key = "sk-or-key"
+
+    result = api.ask_transcript("Когда релиз?")
+    events = api.poll()
+
+    assert result == {"ok": True}
+    assert seen["question"] == "Когда релиз?"
+    assert len(seen["history"]) == 1
+    assert seen["allow_data_collection"] is False
+    assert api._question_state == "ready"
+    assert api._question_history[-1] == {
+        "question": "Когда релиз?",
+        "answer": expected,
+    }
+    assert any(e["kind"] == "question_progress" for e in events)
+    assert any(e["kind"] == "question_done" for e in events)
+
+
+def test_ask_transcript_validates_question_and_key():
+    from settings import Settings
+    from transcribe.types import Segment
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._last_segments = [Segment(0, 1, "Текст")]
+    api._openrouter_key = ""
+
+    assert "OpenRouter" in api.ask_transcript("Что?")["error"]
+    api._openrouter_key = "key"
+    assert "Введите вопрос" in api.ask_transcript("  ")["error"]
+
+
+def test_clear_questions_resets_history_and_emits_event():
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._question_state = "ready"
+    api._question_error = "old"
+    api._question_history = [{"question": "Q", "answer": {"answer": "A"}}]
+
+    api._clear_questions()
+
+    assert api._question_history == []
+    assert api._question_state == "idle"
+    assert api._question_error == ""
+    assert any(e["kind"] == "question_reset" for e in api.poll())

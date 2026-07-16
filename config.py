@@ -14,7 +14,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.6"
+APP_VERSION = "0.1.0-alpha.20"
 
 # --- Paths -----------------------------------------------------------------
 APP_DIR = Path(__file__).resolve().parent
@@ -24,6 +24,10 @@ LOGS_DIR = APP_DIR / "logs"
 SETTINGS_FILE = APP_DIR / "settings.json"
 ENV_FILE = APP_DIR / ".env"
 MODELS_CACHE = APP_DIR / "models"
+
+# The recorder keeps source WAV files until the user saves with automatic WAV
+# deletion enabled or explicitly clears the recordings folder from the UI.
+RECORDINGS_STORAGE_LIMIT_BYTES = 5 * 1024**3
 
 for _p in (RECORDINGS_DIR, OUTPUT_DIR, LOGS_DIR, MODELS_CACHE):
     _p.mkdir(parents=True, exist_ok=True)
@@ -66,6 +70,11 @@ GROQ_CHUNK_SECONDS = 600  # 10 minutes
 GROQ_CHUNK_OVERLAP_SECONDS = 2
 GROQ_MAX_RETRIES = 5
 
+# --- Optional meeting analysis --------------------------------------------
+# The automatic free router is the safe default. A user may pin another
+# OpenRouter model only when its id ends with ``:free``.
+DEFAULT_OPENROUTER_MODEL = "openrouter/free"
+
 # --- Output ----------------------------------------------------------------
 
 # Supported transcript languages offered in the GUI. "auto" lets Whisper
@@ -74,30 +83,20 @@ SUPPORTED_LANGUAGES = ("auto", "ru", "en")
 
 
 @dataclass(frozen=True)
-class EngineMeta:
-    """Static metadata about a transcription engine, used by the GUI."""
+class ChoiceMeta:
+    """Key/label pair used by mode and engine selectors."""
 
     key: str
     label: str
-    needs_cloud: bool
 
 
 ENGINES = (
-    EngineMeta("local", "Локально (WhisperX)", needs_cloud=False),
-    EngineMeta("groq", "Groq API", needs_cloud=True),
+    ChoiceMeta("local", "Локально (WhisperX)"),
+    ChoiceMeta("groq", "Groq API"),
 )
 
 
-@dataclass(frozen=True)
-class ModeMeta:
-    """Static metadata about a recording mode, used by the GUI."""
-
-    key: str
-    label: str
-    needs_diarization: bool
-
-
 MODES = (
-    ModeMeta("call", "Звонок (микрофон + системный звук)", needs_diarization=False),
-    ModeMeta("room", "Комната (диаризация)", needs_diarization=True),
+    ChoiceMeta("call", "Звонок (микрофон + системный звук)"),
+    ChoiceMeta("room", "Комната (диаризация)"),
 )

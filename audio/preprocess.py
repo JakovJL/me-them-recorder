@@ -29,10 +29,6 @@ class AudioBuffer:
     samples: np.ndarray
     sample_rate: int
 
-    @property
-    def duration(self) -> float:
-        return len(self.samples) / self.sample_rate if self.sample_rate else 0.0
-
 
 def to_mono(samples: np.ndarray) -> np.ndarray:
     """Collapse (n, c) or (c, n) to (n,) by averaging channels.

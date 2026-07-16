@@ -48,14 +48,12 @@ def test_chunks_share_common_t0():
 
     mic_chunks = [
         Chunk(t_start=t0 + i * block_dur, t_end=t0 + (i + 1) * block_dur,
-              samples=np.zeros((frames, 1), dtype=np.int16),
-              sample_rate=sr, device_index=1)
+              samples=np.zeros((frames, 1), dtype=np.int16))
         for i in range(5)
     ]
     lb_chunks = [
         Chunk(t_start=t0 + i * block_dur, t_end=t0 + (i + 1) * block_dur,
-              samples=np.zeros((frames, 1), dtype=np.int16),
-              sample_rate=sr, device_index=2)
+              samples=np.zeros((frames, 1), dtype=np.int16))
         for i in range(5)
     ]
     # Invariant: each mic chunk must align within one block to the matching
@@ -156,6 +154,8 @@ def test_pyaudio_callback_downmixes_stereo():
     stream._pa_callback(stereo.tobytes(), 2, None, None)
     assert len(stream.stream.chunks) == 1
     assert stream.stream.chunks[0].samples[:, 0].tolist() == [200, -200]
+    assert stream.stream.chunks[0].rms == pytest.approx(200 / 32768)
+    assert stream.stream.peak_rms == pytest.approx(200 / 32768)
 
 
 def test_pause_time_is_removed_from_session_timeline(monkeypatch):

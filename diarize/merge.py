@@ -21,8 +21,6 @@ Inputs are plain dataclasses so this module is testable without pyannote.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
-
 from transcribe.types import Segment
 
 

@@ -5,7 +5,7 @@
   import TopBar from './components/TopBar.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Recorder from './components/Recorder.svelte';
-  import Transcript from './components/Transcript.svelte';
+  import MeetingWorkspace from './components/MeetingWorkspace.svelte';
   import RightSidebar from './components/RightSidebar.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
 
@@ -20,7 +20,7 @@
       {#if $view === 'recorder'}
         <Recorder />
       {:else}
-        <Transcript />
+        <MeetingWorkspace />
       {/if}
     </main>
     <RightSidebar />

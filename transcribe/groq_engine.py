@@ -3,9 +3,9 @@
 Groq caps a single request at ~25 MB / ~30 min. We don't trust the network
 with hour-long files in one shot, so we:
 
-1. Run a lightweight VAD pass (webrtcvad-like energy gate) to find speech
-   spans, then pack them into ~GROQ_CHUNK_SECONDS chunks with a small
-   overlap so boundaries never split a word.
+1. Run a robust, window-adaptive energy VAD pass to find speech spans, then
+   pack nearby spans into continuous ~GROQ_CHUNK_SECONDS chunks. Long speech
+   spans use a small overlap so boundaries never split a word.
 2. Encode each chunk to opus (10–20× smaller than WAV) before upload.
 3. POST with retry on 429 / 5xx using exponential backoff.
 4. Offset each returned segment's timestamps by the chunk's start time on
@@ -48,7 +48,7 @@ class _ChunkPlan:
 
     start: float   # global timeline offset (seconds)
     duration: float
-    samples: object  # np.ndarray float32 mono, model sample rate
+    samples: object  # zero-copy np.ndarray view, normalized just before upload
 
 
 class GroqEngine:
@@ -79,7 +79,8 @@ class GroqEngine:
 
         segments: list[Segment] = []
         for i, chunk in enumerate(chunks):
-            payload, filename, mime = self._encode_audio(chunk.samples, sr)
+            normalized = self._robust_normalize(chunk.samples)
+            payload, filename, mime = self._encode_audio(normalized, sr)
             chunk_segs = self._transcribe_one(
                 client, payload, params, filename, mime,
                 fallback_duration=chunk.duration,
@@ -119,18 +120,19 @@ class GroqEngine:
         peak = float(np.max(np.abs(data))) if data.size else 0.0
         if peak < 1e-4:  # below -80 dBFS: effectively digital silence
             return np.zeros(0, dtype=np.float32), MODEL_SAMPLE_RATE
-        prepared = preprocess(data, sr, target_sr=MODEL_SAMPLE_RATE, normalize=True)
+        # VAD must see the original dynamic range. A single clipped click can
+        # otherwise dominate whole-file peak normalization and hide quiet
+        # speech. Each selected upload window is normalized independently.
+        prepared = preprocess(data, sr, target_sr=MODEL_SAMPLE_RATE, normalize=False)
         return prepared.samples, prepared.sample_rate
 
     def _plan_chunks(self, samples, sr: int) -> list[_ChunkPlan]:
-        """Split audio into real speech spans and return one plan per span.
+        """Find speech and pack it into continuous, timestamp-safe windows.
 
-        Sending each speech region to Groq *separately* (instead of the whole
-        file at once) makes the returned segment timestamps accurate: Groq no
-        longer anchors the first utterance at 0 when the mic has a long silent
-        lead-in, and a quiet channel stops being collapsed into one broad
-        [0-T] block. ``transcribe`` re-offsets every returned segment onto the
-        global timeline by ``chunk.start`` (see _ChunkPlan.start).
+        Every window begins near real speech, avoiding Groq's tendency to
+        anchor an utterance at zero after a long silent lead-in. Nearby spans
+        remain in one continuous slice (including their real gaps), which
+        preserves local timestamps and avoids one API request per sentence.
         """
         import numpy as np
 
@@ -145,12 +147,28 @@ class GroqEngine:
         if not spans:
             return []
 
-        pad = 0.15  # small context padding so Groq doesn't clip word edges
+        pad = 0.30
         total_s = total / sr
+        expanded: list[tuple[float, float]] = []
+        for speech_start, speech_end in spans:
+            start = max(0.0, speech_start - pad)
+            end = min(total_s, speech_end + pad)
+            # A continuous speech region can itself exceed the API window.
+            while end - start > GROQ_CHUNK_SECONDS:
+                split_end = start + GROQ_CHUNK_SECONDS
+                expanded.append((start, split_end))
+                start = split_end - GROQ_CHUNK_OVERLAP_SECONDS
+            expanded.append((start, end))
+
+        grouped: list[tuple[float, float]] = []
+        for start, end in expanded:
+            if grouped and end - grouped[-1][0] <= GROQ_CHUNK_SECONDS:
+                grouped[-1] = (grouped[-1][0], max(grouped[-1][1], end))
+            else:
+                grouped.append((start, end))
+
         plans: list[_ChunkPlan] = []
-        for (s, e) in spans:
-            start = max(0.0, s - pad)
-            end = min(total_s, e + pad)
+        for start, end in grouped:
             seg = samples[int(round(start * sr)):int(round(end * sr))]
             plans.append(_ChunkPlan(
                 start=start,
@@ -164,16 +182,15 @@ class GroqEngine:
         samples,
         sr: int,
         frame_ms: int = 20,
-        merge_gap_s: float = 0.25,
-        min_span_s: float = 0.2,
+        merge_gap_s: float = 0.35,
+        min_span_s: float = 0.4,
     ) -> list[tuple[float, float]]:
         """Return ``[(start, end), ...]`` speech spans (seconds) via energy VAD.
 
-        Uses a noise-floor-aware threshold (a low percentile of frame energy
-        plus a fraction of the dynamic range) so it works for both
-        mostly-silent mic audio and mostly-speech system audio. Gaps shorter
-        than ``merge_gap_s`` are bridged; spans shorter than ``min_span_s``
-        are dropped as transient noise.
+        Each 60-second analysis window uses a low percentile as its noise floor
+        and the 99.5th percentile as a robust ceiling. A single clipped click
+        therefore cannot raise the threshold for an hour-long recording. Gaps
+        shorter than ``merge_gap_s`` are bridged; short impulses are dropped.
         """
         import numpy as np
 
@@ -184,18 +201,35 @@ class GroqEngine:
         if n == 0:
             return []
 
-        energies = np.empty(n, dtype=np.float64)
-        for i in range(n):
-            chunk = samples[i * frame:(i + 1) * frame]
-            energies[i] = float(np.sqrt(np.mean(chunk * chunk))) if chunk.size else 0.0
+        frames = samples[:n * frame].reshape(n, frame)
+        energies = np.sqrt(
+            np.einsum(
+                "ij,ij->i",
+                frames,
+                frames,
+                dtype=np.float64,
+                optimize=True,
+            ) / frame
+        )
 
-        peak = float(energies.max())
-        if peak < 1e-4:
+        if float(energies.max()) < 1e-4:
             return []  # effectively silent
 
-        floor = float(np.percentile(energies, 10))
-        thr = floor + 0.10 * (peak - floor)
-        speech = energies > thr
+        speech = np.zeros(n, dtype=bool)
+        window_frames = max(1, int(60.0 * sr / frame))
+        for window_start in range(0, n, window_frames):
+            window_end = min(n, window_start + window_frames)
+            window = energies[window_start:window_end]
+            floor = float(np.percentile(window, 10))
+            ceiling = float(np.percentile(window, 99.5))
+            if ceiling < 1e-4:
+                continue
+            dynamic = ceiling - floor
+            if dynamic <= 1e-6:
+                threshold = max(1e-4, floor * 0.5)
+            else:
+                threshold = max(1e-4, floor + 0.10 * dynamic)
+            speech[window_start:window_end] = window > threshold
 
         idx = np.where(speech)[0]
         if idx.size == 0:
@@ -218,6 +252,22 @@ class GroqEngine:
             if e - s >= min_span_s:
                 out.append((s, e))
         return out
+
+    @staticmethod
+    def _robust_normalize(samples):
+        """Normalize a selected window without letting rare clicks set gain."""
+        import numpy as np
+
+        data = np.asarray(samples, dtype=np.float32)
+        if data.size == 0:
+            return data
+        reference = float(np.percentile(np.abs(data), 99.9))
+        if reference < 1e-6:
+            return data
+        target = 10.0 ** (-3.0 / 20.0)
+        max_gain = 10.0 ** (30.0 / 20.0)
+        gain = min(target / reference, max_gain)
+        return np.clip(data * gain, -1.0, 1.0).astype(np.float32, copy=False)
 
     def _encode_audio(self, samples, sr: int):
         """Encode float32 mono to compressed bytes, picking the best codec.

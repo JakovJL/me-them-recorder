@@ -3,8 +3,20 @@
   --accent-hover: #818cf8;
   --accent-active: #4f46e5;
   --radius: 12px;
-  --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-size-micro: 10px;
+  --font-size-caption: 11px;
+  --font-size-control: 12px;
+  --font-size-body: 13px;
+  --font-size-subheading: 15px;
+  --font-size-heading: 18px;
+  --font-size-page-title: 20px;
+  --font-size-display: 34px;
+  --line-height-tight: 1.25;
+  --line-height-body: 1.5;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
 }
 
 :root[data-theme="dark"] {
@@ -14,15 +26,37 @@
   --text: #e6e9ef;
   --text-dim: #9aa3b2;
   --border: #262b36;
+  --panel-gradient-end: #151920;
+  --card-bg: rgba(26, 29, 36, 0.72);
+  --surface-subtle: rgba(255, 255, 255, 0.035);
+  --surface-chip: rgba(255, 255, 255, 0.05);
+  --success-text: #67c48a;
+  --warning-text: #e0a458;
+  --danger-text: #ef9a9a;
+  --info-text: #6eb2ea;
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --shadow-soft: 0 8px 22px rgba(0, 0, 0, 0.12);
 }
 
 :root[data-theme="light"] {
+  --accent-hover: #4f46e5;
+  --accent-active: #4338ca;
   --bg: #f5f6f8;
   --bg-elev: #ffffff;
   --bg-elev-2: #eef0f4;
   --text: #1a1d24;
   --text-dim: #5b6472;
   --border: #d7dbe3;
+  --panel-gradient-end: #eef1f5;
+  --card-bg: rgba(255, 255, 255, 0.92);
+  --surface-subtle: rgba(26, 29, 36, 0.045);
+  --surface-chip: rgba(26, 29, 36, 0.06);
+  --success-text: #237a4b;
+  --warning-text: #915a08;
+  --danger-text: #b42318;
+  --info-text: #23679f;
+  --shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
+  --shadow-soft: 0 8px 22px rgba(15, 23, 42, 0.08);
 }
 
 * { box-sizing: border-box; }
@@ -30,6 +64,8 @@
 body {
   margin: 0;
   font-family: var(--font);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
   background: var(--bg);
   color: var(--text);
   -webkit-user-select: none;
@@ -37,8 +73,11 @@ body {
   user-select: none;
 }
 
+button, input, select, textarea {
+  font: inherit;
+}
+
 button {
-  font-family: var(--font);
   cursor: pointer;
   border: none;
   border-radius: var(--radius);

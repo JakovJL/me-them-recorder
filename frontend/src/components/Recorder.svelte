@@ -1,14 +1,22 @@
 <script>
-  import { level, recState, view, status } from '../lib/store.js';
-  import { timer, start } from '../lib/recorder.js';
+  import { level, channelHealth, captureWarning, recState, view, status, recordingElapsed, transcriptionState, transcriptionError, hasWav } from '../lib/store.js';
+  import { start, transcribe } from '../lib/recorder.js';
+  import { _hhmmss } from '../lib/format.js';
   import { Mic, Pause } from 'lucide-svelte';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
-  // Show the busy indicator only while actively working: "Транскрипция…" and
-  // the local-engine "Подготовка модели…" stage. NOT on "готово" — that would
-  // leave a pulsing dot on an idle recorder after returning from the transcript.
-  $: showStatus = $status && /[тТ]ранскрипц|[пП]одготовк[аи]/.test($status);
+  // The explicit bridge state keeps progress/error/ready UI independent from
+  // localized status-message wording.
+  $: transcribing = $transcriptionState === 'running';
+  $: showStatus = transcribing;
+
+  function stateLabel(channel) {
+    if (!channel) return '';
+    if (channel.state === 'missing') return 'Нет данных';
+    if (channel.state === 'silent') return 'Слабый сигнал';
+    return channel.message;
+  }
 </script>
 
 <section class="recorder">
@@ -29,20 +37,52 @@
       />
     </svg>
 
-    <button class="record" class:recording class:paused disabled={recording || paused} on:click={start} aria-label="Запись">
+    <button class="record" class:recording class:paused disabled={recording || paused || transcribing} on:click={start} aria-label="Запись">
       {#if recording}<Mic size={40} color="#fff" />
       {:else if paused}<Pause size={40} color="#fff" />
       {:else}<span class="dot"></span>{/if}
     </button>
   </div>
 
-  <div class="timer">{$timer}</div>
+  <div class="timer">{_hhmmss($recordingElapsed)}</div>
 
-  <div class="hint">{recording ? 'Идёт запись…' : paused ? 'Пауза' : 'Нажмите, чтобы записать'}</div>
+  <div class="channels">
+    {#if $channelHealth.me}
+      <div class="channel {$channelHealth.me.state}">
+        <div class="channel-head">
+          <span>Микрофон</span>
+          <span>{stateLabel($channelHealth.me)}</span>
+        </div>
+        <div class="meter"><span style={`width: ${$channelHealth.me.level * 100}%`}></span></div>
+      </div>
+    {/if}
+    {#if $channelHealth.mode === 'call' && $channelHealth.them}
+      <div class="channel {$channelHealth.them.state}">
+        <div class="channel-head">
+          <span>Системный звук</span>
+          <span>{stateLabel($channelHealth.them)}</span>
+        </div>
+        <div class="meter"><span style={`width: ${$channelHealth.them.level * 100}%`}></span></div>
+      </div>
+    {/if}
+  </div>
+
+  {#if $captureWarning}
+    <div class="capture-warning" role="alert">{$captureWarning}</div>
+  {/if}
+
+  <div class="hint">{recording ? 'Идёт запись…' : paused ? 'Пауза' : transcribing ? 'Обрабатываем запись…' : 'Нажмите, чтобы записать'}</div>
   {#if showStatus}
     <div class="status-line">
       <span class="status-dot"></span>
       <span class="status-text">{$status}</span>
+    </div>
+  {/if}
+  {#if $transcriptionState === 'error'}
+    <div class="transcription-error" role="alert">
+      <strong>Транскрипция не завершена</strong>
+      <span>{$transcriptionError || 'Произошла неизвестная ошибка.'}</span>
+      <button on:click={transcribe} disabled={!$hasWav}>Повторить</button>
     </div>
   {/if}
   {#if $view === 'transcript'}
@@ -102,11 +142,24 @@
     0% { transform: scale(1); opacity: 0.6; }
     100% { transform: scale(1.9); opacity: 0; }
   }
-  .timer { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .timer { font-size: var(--font-size-display); font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; }
+  .channels { width: min(420px, 90%); display: flex; flex-direction: column; gap: 9px; }
+  .channel { display: flex; flex-direction: column; gap: 5px; }
+  .channel-head { display: flex; justify-content: space-between; gap: 12px; font-size: var(--font-size-control); color: var(--text-dim); }
+  .channel-head span:first-child { color: var(--text); font-weight: var(--font-weight-semibold); }
+  .meter { height: 8px; overflow: hidden; border-radius: 999px; background: rgba(200,205,212,0.16); }
+  .meter span { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: #4caf78; transition: width 0.12s linear; }
+  .channel.silent .meter span { background: #d69a28; }
+  .channel.missing .meter span { background: #d84a4a; }
+  .channel.silent .channel-head span:last-child { color: var(--warning-text); }
+  .channel.missing .channel-head span:last-child { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
+  .capture-warning { width: min(520px, 90%); padding: 10px 12px; border: 1px solid #b94949; border-radius: 8px; background: rgba(185,73,73,0.12); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
   .hint { color: var(--text-dim); }
-  .status-line { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 13px; min-height: 18px; }
+  .status-line { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: var(--font-size-body); min-height: 18px; }
   .status-dot { width: 12px; height: 12px; border-radius: 50%; background: #8a8f98; animation: dotpulse 1.1s ease-in-out infinite; }
   .status-text { font-variant-numeric: tabular-nums; }
+  .transcription-error { width: min(520px, 90%); display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 11px 13px; border: 1px solid #b94949; border-radius: 8px; background: rgba(185,73,73,0.12); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
+  .transcription-error button { padding: 7px 12px; border-radius: 7px; background: var(--bg-elev-2); color: var(--text); }
   @keyframes dotpulse {
     0%, 100% { transform: scale(1); opacity: 0.5; }
     50% { transform: scale(1.5); opacity: 1; }

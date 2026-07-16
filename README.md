@@ -14,9 +14,22 @@ system sound, or a single microphone), transcribes it, and saves the text in a
   - **Local** (WhisperX, GPU) — private, offline
   - **Groq API** (whisper-large-v3-turbo) — fast, but audio is sent to the cloud
 - Language: `auto` / `ru` / `en` (selectable in the GUI)
+- Automatic system-output tracking plus separate live mic/system health meters
+- Persistent warning when a recording channel is missing or too quiet
+- Native Windows taskbar identity and branded desktop shortcut without a
+  console window
+- WAV-storage meter with a red warning above 5 GiB and confirmed cleanup
+- One transcription job at a time, with a persistent retryable error state
 - Manual speaker reassignment after diarization
-- **Settings** dialog: API-key CRUD with per-key verification (Groq + HF),
-  theme toggle, WAV-deletion option
+- Optional **meeting analysis through free OpenRouter models**: summary,
+  decisions, tasks/assignees, key questions, and timestamped chapters
+- **Questions about the transcript** with follow-up history and supporting
+  speaker/timestamp excerpts; unsupported answers are marked as not found
+- Bounded automatic retries when a free OpenRouter endpoint returns a temporary
+  network error, malformed structured result, or empty model answer
+- **Settings** dialog: API-key CRUD with per-key verification (Groq + HF +
+  OpenRouter), free-model selection, explicit data-policy consent, theme
+  toggle, WAV-deletion option
 - Output: `.txt` (`[00:00:03] me: ...`) + `.json` with timestamps and confidence
 - Optional WAV deletion after transcription (like Granola)
 
@@ -49,6 +62,7 @@ also be filled in manually in a copy of `.env.example`:
 ```
 GROQ_API_KEY=...      # https://console.groq.com/keys  (Groq engine only)
 HF_TOKEN=...          # https://huggingface.co/settings/tokens  (for diarization)
+OPENROUTER_API_KEY=... # https://openrouter.ai/settings/keys  (summaries and Q&A)
 ```
 
 For **pyannote / WhisperX diarization**, accept the model terms once:
@@ -59,6 +73,13 @@ For **pyannote / WhisperX diarization**, accept the model terms once:
 
 ```bash
 python app.py
+```
+
+To create or refresh a branded desktop shortcut that launches without a
+console window:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
 ```
 
 ## Frontend (web UI)
@@ -75,7 +96,9 @@ Python; the frontend talks to it through a small bridge (`gui/web_api.py`).
 ## Usage
 
 1. Select **mode** (Call / Room) and **engine** (Local / Groq)
-2. Select the **microphone** (and **system sound** for Call mode)
+2. Select the **microphone**. In Call mode, **system sound** defaults to
+   `Auto`, which follows the current Windows output; a fixed endpoint can still
+   be selected manually.
 3. Select the **language** (`auto` / `ru` / `en`)
 4. When using Groq, enter the API key (in **Settings**); for diarization enter the HF token
 5. Press **● Start** — recording begins, the timer ticks
@@ -83,7 +106,48 @@ Python; the frontend talks to it through a small bridge (`gui/web_api.py`).
    automatically
 7. The text appears in the window; the **💾 Save** button creates `.txt` + `.json`
    in `output/`
-8. In Room mode, after transcription you will be offered to reassign speakers
+8. Optionally add an OpenRouter key and press **Create meeting summary**. Only
+   then is the timestamped transcript sent to OpenRouter; the default
+   `openrouter/free` router and explicitly selected `:free` models are allowed.
+   If OpenRouter reports no endpoint for `Free model training`, enable the
+   explicit data-processing consent in app settings and allow free-model
+   training in the linked OpenRouter Privacy Settings.
+9. Save the analysis as `.summary.md` + `.analysis.json` if needed
+10. Press **Ask a question** in the transcript, enter a question, and inspect
+    the supporting timestamped excerpts. Enter sends; Shift+Enter adds a line.
+11. In Room mode, after transcription you can reassign speakers
+
+The timer is driven by the recording session, so paused time is not counted.
+Configuration controls are locked during recording, transcription, analysis,
+and transcript Q&A.
+
+### Audio safeguards
+
+Call mode shows separate live meters for the microphone and system sound. A
+channel with no callback data is marked after 3 seconds; 15 seconds below
+-50 dBFS is shown as a weak-signal warning. Recording and automatic
+transcription continue, but an empty channel leaves a persistent warning on the
+transcript so an incomplete result cannot look successful.
+
+`settings.json` stores `loopback_auto` (default `true`). Old settings files gain
+the new default automatically; selecting a concrete loopback device sets it to
+`false` without changing the existing `loopback_device` identity format.
+It also stores `openrouter_model` (default `openrouter/free`); paid model IDs
+are rejected by both settings and the backend.
+`openrouter_allow_data_collection` defaults to `false`. When disabled,
+OpenRouter requests use `data_collection=deny`; enabling it requires a warning
+confirmation because a free provider may retain the transcript or use it for
+training. A stricter OpenRouter account setting still takes precedence.
+The selected `theme` (`dark` or `light`) is persisted across application
+restarts; old settings files default to `dark`.
+
+### Recording storage
+
+The sidebar shows the total size of source `recordings/*.wav` files against a
+5 GiB warning level. It turns red above that level and shows the folder path.
+**Clear WAV** asks for confirmation and removes only WAV files from
+`recordings/`; saved `.txt`/`.json` results in `output/` are untouched. Cleanup
+is disabled while recording, transcription, analysis, or Q&A is active.
 
 ## Output format
 
@@ -101,13 +165,17 @@ Python; the frontend talks to it through a small bridge (`gui/web_api.py`).
 ]
 ```
 
+Optional analysis creates two additional files without changing the transcript
+formats: `meeting_….summary.md` and `meeting_….analysis.json`.
+
 ## Structure
 
 ```
 app.py              entry point → gui.host.run()
 gui/                pywebview host (host.py) + web bridge (web_api.py)
-frontend/           Vite + Svelte web UI (TopBar, Sidebar, Recorder, Transcript, RightSidebar, SettingsDialog)
-frontend/src/lib/   bridge.js (pywebview calls), store.js (Svelte stores), recorder.js (timer/controls)
+frontend/           Vite + Svelte web UI (recorder plus tabbed transcript/summary/Q&A workspace)
+frontend/src/lib/   bridge.js (pywebview calls), store.js (Svelte stores), recorder.js (controls), meeting.js (timestamp navigation)
+tools/              review gate + create_shortcut.ps1 (branded desktop launcher)
 credentials.py      API tokens in git-ignored .env (load/save/verify/delete)
 config.py           paths, sample rates, defaults
 settings.py         settings.json (load/save)
@@ -115,7 +183,8 @@ logger.py           rotating logging (logs/app.log, 5MB x 3)
 audio/              devices, capture, preprocessing, WAV I/O
 transcribe/         WhisperX, Groq, anti-hallucination params, pipeline, fallback
 diarize/            pyannote, merge, me/them assignment
-output.py           .txt + .json, WAV deletion
+analysis/           optional OpenRouter meeting analysis (free models only)
+output.py           transcript .txt/.json + analysis .md/.json, WAV deletion
 tests/              smoke tests
 ```
 
@@ -151,7 +220,7 @@ git commit -m "..."
 
 **Tests:**
 ```bash
-pytest tests/ -v         # 82 tests; Groq/HF are mocked, no network/model downloads
+pytest tests/ -v         # 129 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 ## Distribution (PyInstaller) — not done
@@ -163,6 +232,9 @@ standalone build is a separate task if needed.
 
 ## Limitations
 
+- **Meeting analysis and Q&A are cloud-only in this release:** they are opt-in and limited
+  to free OpenRouter models, whose availability and rate limits can vary. A
+  fully local LLM backend is not implemented yet.
 - **Streaming / realtime** is not implemented — recording and transcription are
   sequential. Realtime transcription is a possible future extension.
 - **Clock drift**: the mic and loopback are independent clocks; for meetings
@@ -170,13 +242,15 @@ standalone build is a separate task if needed.
   chunk timestamps, but not perfectly.
 - **Bluetooth HFP**: hands-free headsets do not provide loopback — the app warns
   when such a device is selected.
-- **Groq overlap**: chunking uses a 2-second overlap; duplicates at the seams
-  are removed by a heuristic (`_dedupe_overlap`), but not perfectly.
+- **Groq overlap**: a continuous speech span that crosses a 600-second boundary
+  uses a 2-second overlap; duplicates at the seam are removed by a heuristic
+  (`_dedupe_overlap`), but not perfectly.
 
 ## Status
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.6** — all five stages led to this version.
+📦 Current release: **v0.1.0-alpha.20** — fixes light-theme surfaces and contrast,
+   persists the selected theme, and hardens credential activation rollback.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
    The PyInstaller build is a separate task.

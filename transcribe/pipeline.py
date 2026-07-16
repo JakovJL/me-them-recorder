@@ -7,7 +7,6 @@ pipeline emits finalized me/them Segments immediately.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -37,31 +36,27 @@ def transcribe_call(
     (1 of 2, then 2 of 2) and let the engine's own (done, total) describe
     intra-phase progress. The phase counter is strictly monotonic.
     """
-    state = {"phase": 0}
+    phase = 0
     engine = _create_engine(engine_key, engine_model)
 
-    def wrap_cb() -> Optional[Callable[[int, int], None]]:
-        if progress is None:
-            return None
-
-        def cb(done: int, total: int) -> None:
-            # Encode phase as the high word so the UI sees a monotonic,
-            # unit-consistent value: phase index in the numerator's high bits.
-            # We pass (phase, done, total) and let the UI format it; but the
-            # GUI's signature is (done, total), so we synthesize a monotonic
-            # pair by scaling the phase into the denominator.
-            phase = state["phase"]
-            # Denominator grows by 1000 per phase; numerator = phase*1000 +
-            # done. This keeps ordering without claiming false precision.
-            progress(phase * 1000 + done, (phase + 1) * 1000 + total)
-        return cb
-
     def run_phase(path: Path, label: str) -> list[Segment]:
-        cb = wrap_cb()
+        nonlocal phase
+        cb = None
+        if progress is not None:
+            phase_index = phase
+
+            def cb(done: int, total: int) -> None:
+                # Scale each engine-specific phase into a monotonic pair
+                # without pretending their progress units are comparable.
+                progress(
+                    phase_index * 1000 + done,
+                    (phase_index + 1) * 1000 + total,
+                )
+
         segs = engine.transcribe(path, params, progress=cb)
         for segment in segs:
             segment.speaker = label
-        state["phase"] += 1
+        phase += 1
         return segs
 
     me_segments = run_phase(me_wav, "me")

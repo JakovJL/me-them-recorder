@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import asdict
 from pathlib import Path
 from typing import Iterable
 
@@ -100,3 +99,62 @@ def write_both(
             except OSError as exc:
                 log.warning("output: couldn't delete %s: %s", wav, exc)
     return {"txt": txt_path, "json": json_path}
+
+
+def _analysis_item(item: dict, text_key: str = "text") -> str:
+    timestamp = item.get("timestamp") or item.get("start")
+    prefix = f"[{timestamp}] " if timestamp else ""
+    return f"{prefix}{str(item.get(text_key) or '').strip()}".strip()
+
+
+def write_analysis(
+    analysis: dict, stem: str, out_dir: Path = OUTPUT_DIR
+) -> dict[str, Path]:
+    """Save optional meeting analysis without changing transcript schemas."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    markdown_path = out_dir / f"{stem}.summary.md"
+    json_path = out_dir / f"{stem}.analysis.json"
+
+    lines = ["# Резюме встречи", "", str(analysis.get("summary") or "—").strip()]
+    sections = (
+        ("Решения", "decisions"),
+        ("Задачи", "tasks"),
+        ("Ключевые вопросы", "questions"),
+    )
+    for title, key in sections:
+        lines.extend(["", f"## {title}", ""])
+        items = analysis.get(key) or []
+        if not items:
+            lines.append("—")
+            continue
+        for item in items:
+            text = _analysis_item(item)
+            if key == "tasks":
+                details = []
+                if item.get("assignee"):
+                    details.append(f"ответственный: {item['assignee']}")
+                if item.get("deadline"):
+                    details.append(f"срок: {item['deadline']}")
+                if details:
+                    text += f" ({'; '.join(details)})"
+            lines.append(f"- {text}")
+
+    lines.extend(["", "## Главы", ""])
+    chapters = analysis.get("chapters") or []
+    if chapters:
+        for chapter in chapters:
+            title = _analysis_item(chapter, "title")
+            summary = str(chapter.get("summary") or "").strip()
+            lines.append(f"- **{title}** — {summary}" if summary else f"- **{title}**")
+    else:
+        lines.append("—")
+    if analysis.get("model"):
+        lines.extend(["", f"_Модель: {analysis['model']}_"])
+
+    markdown_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    json_path.write_text(
+        json.dumps(analysis, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    log.info("output: wrote meeting analysis %s and %s", markdown_path, json_path)
+    return {"summary": markdown_path, "analysis": json_path}

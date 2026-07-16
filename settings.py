@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from config import (
+    DEFAULT_OPENROUTER_MODEL,
     ENGINES,
     GROQ_MODELS,
     MODES,
@@ -41,15 +42,26 @@ class Settings:
     whisper_model: str = "medium"
     # Groq model id.
     groq_model: str = "whisper-large-v3-turbo"
+    # OpenRouter free router or an explicitly selected ``:free`` model.
+    openrouter_model: str = DEFAULT_OPENROUTER_MODEL
+    # Explicit privacy opt-in. False restricts requests to providers that do
+    # not collect data; some free models require True to have any endpoint.
+    openrouter_allow_data_collection: bool = False
     # Language: one of config.SUPPORTED_LANGUAGES.
     language: str = "auto"
     # sounddevice/pyaudio device indices/keys selected by the user. None
     # means "use the OS default" / "auto-pick".
     input_device: Any = None       # mic input (int index or name)
     loopback_device: Any = None    # system-audio loopback (int index or name)
+    # Follow the current Windows default output before every Call recording.
+    # A manually selected loopback sets this to False while keeping the saved
+    # identity above, so users can still pin a non-default output endpoint.
+    loopback_auto: bool = True
     # Whether to delete intermediate WAV files after a successful
     # transcription (plan item 18, Granola-style).
     delete_wav_after: bool = False
+    # UI color theme: "dark" | "light".
+    theme: str = "dark"
     # Output directory override; None = config.OUTPUT_DIR.
     output_dir: Any = None
 
@@ -67,15 +79,22 @@ class Settings:
             problems.append(f"Неизвестная Whisper-модель: {self.whisper_model!r}")
         if self.groq_model not in GROQ_MODELS:
             problems.append(f"Неизвестная Groq-модель: {self.groq_model!r}")
+        if not isinstance(self.openrouter_model, str) or (
+            self.openrouter_model != DEFAULT_OPENROUTER_MODEL
+            and not self.openrouter_model.endswith(":free")
+        ):
+            problems.append(
+                "OpenRouter-модель должна быть openrouter/free или оканчиваться на :free"
+            )
+        if not isinstance(self.openrouter_allow_data_collection, bool):
+            problems.append("OpenRouter data collection должна быть true или false")
+        if self.theme not in {"dark", "light"}:
+            problems.append(f"Неизвестная тема: {self.theme!r}")
         return problems
 
     # ---- (de)serialization ------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
-
-
-def _default_settings() -> Settings:
-    return Settings()
 
 
 def load(path: Path = SETTINGS_FILE) -> Settings:
@@ -87,21 +106,21 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     """
     if not path.exists():
         log.info("settings: file missing, using defaults -> %s", path)
-        return _default_settings()
+        return Settings()
 
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         log.warning("settings: failed to read %s (%s), using defaults", path, exc)
-        return _default_settings()
+        return Settings()
 
     if not isinstance(raw, dict):
         log.warning("settings: top-level JSON is not an object, using defaults")
-        return _default_settings()
+        return Settings()
 
     # Merge stored over defaults so unknown keys are ignored and missing
     # keys are filled in.
-    merged = _default_settings().to_dict()
+    merged = Settings().to_dict()
     for key, value in raw.items():
         if key in merged:
             merged[key] = value
@@ -112,6 +131,10 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     # official Groq transcription API does not accept.
     if isinstance(merged.get("groq_model"), str):
         merged["groq_model"] = merged["groq_model"].removeprefix("groq/")
+    if not isinstance(merged.get("openrouter_allow_data_collection"), bool):
+        merged["openrouter_allow_data_collection"] = False
+    if merged.get("theme") not in {"dark", "light"}:
+        merged["theme"] = "dark"
     settings = Settings(**merged)
     for problem in settings.validate():
         log.warning("settings: %s", problem)

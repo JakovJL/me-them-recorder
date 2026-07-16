@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from gui.web_api import WebApi, _label_for
-from settings import load
+from gui.web_api import DeviceChoice, WebApi, _label_for
+from settings import Settings, load
 
 
 def test_old_prefixed_groq_model_is_migrated(tmp_path):
@@ -16,6 +16,40 @@ def test_old_prefixed_groq_model_is_migrated(tmp_path):
     settings = load(path)
     assert settings.groq_model == "whisper-large-v3-turbo"
     assert settings.validate() == []
+
+
+def test_old_settings_enable_loopback_auto_by_default(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({
+            "loopback_device": {"name": "Old speakers", "hostapi": "PyAudioWPatch"},
+        }),
+        encoding="utf-8",
+    )
+
+    settings = load(path)
+
+    assert settings.loopback_auto is True
+    assert settings.loopback_device["name"] == "Old speakers"
+
+
+def test_old_settings_get_free_openrouter_default(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"language": "ru"}), encoding="utf-8")
+
+    settings = load(path)
+
+    assert settings.openrouter_model == "openrouter/free"
+    assert settings.openrouter_allow_data_collection is False
+    assert settings.theme == "dark"
+    assert settings.validate() == []
+
+
+def test_paid_openrouter_model_is_rejected():
+    assert Settings(openrouter_model="openai/gpt-4.1").validate()
+    assert Settings(openrouter_model="example/model:free").validate() == []
+    assert Settings(theme="light").validate() == []
+    assert Settings(theme="sepia").validate()
 
 
 def test_room_mode_uses_display_label():
@@ -30,3 +64,31 @@ def test_device_selection_is_safe_before_enumeration():
 
     assert app._choice_info("mic", "—") is None
     assert app._choice_info("loopback", "—") is None
+
+
+def test_auto_and_fixed_loopback_choices_preserve_user_intent():
+    automatic = SimpleNamespace(name="Headphones", hostapi="PyAudioWPatch")
+    fixed = SimpleNamespace(name="Speakers", hostapi="PyAudioWPatch")
+    mic = SimpleNamespace(name="Microphone", hostapi="WASAPI")
+    app = WebApi.__new__(WebApi)
+    app.settings = Settings(
+        input_device={"name": mic.name, "hostapi": mic.hostapi},
+        loopback_device={"name": fixed.name, "hostapi": fixed.hostapi},
+        loopback_auto=True,
+    )
+    app._input_choices = [DeviceChoice("Microphone", mic)]
+    app._loopback_choices = [
+        DeviceChoice("Авто — Headphones", automatic, automatic=True),
+        DeviceChoice("Speakers", fixed),
+    ]
+
+    assert app._current_device_label("loopback") == "Авто — Headphones"
+    assert app._choice_info("loopback", app._current_device_label("loopback")) is automatic
+
+    app.set_devices("Microphone", "Speakers")
+
+    assert app.settings.loopback_auto is False
+    assert app.settings.loopback_device == {
+        "name": "Speakers",
+        "hostapi": "PyAudioWPatch",
+    }

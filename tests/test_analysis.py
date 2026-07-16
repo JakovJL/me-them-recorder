@@ -1,0 +1,372 @@
+"""Tests for optional OpenRouter meeting analysis (network is always mocked)."""
+from __future__ import annotations
+
+import json
+import io
+import urllib.error
+import urllib.request
+
+import pytest
+
+from analysis import openrouter
+from analysis.openrouter import AnalysisError, analyze_transcript, answer_question
+from transcribe.types import Segment
+
+
+def _analysis(summary: str = "Кратко") -> dict:
+    return {
+        "summary": summary,
+        "decisions": [{"text": "Решили", "timestamp": "00:00:03"}],
+        "tasks": [{
+            "text": "Сделать",
+            "assignee": "me",
+            "deadline": None,
+            "timestamp": "00:00:05",
+        }],
+        "questions": [{"text": "Когда?", "timestamp": "00:00:07"}],
+        "chapters": [{
+            "title": "Начало",
+            "start": "00:00:00",
+            "summary": "Вступление",
+        }],
+    }
+
+
+def _response(summary: str = "Кратко", model: str = "provider/model:free") -> dict:
+    return {
+        "model": model,
+        "choices": [{"message": {"content": json.dumps(_analysis(summary))}}],
+    }
+
+
+def _question_response(
+    answer: str = "В пятницу",
+    *,
+    not_found: bool = False,
+    excerpt: str = "Выпускаем в пятницу",
+    timestamp: str = "[00:00:05]",
+    speaker: str = "them",
+    model: str = "provider/model:free",
+) -> dict:
+    value = {
+        "answer": answer,
+        "not_found": not_found,
+        "evidence": [{
+            "timestamp": timestamp,
+            "speaker": speaker,
+            "excerpt": excerpt,
+        }],
+    }
+    return {
+        "model": model,
+        "choices": [{"message": {"content": json.dumps(value)}}],
+    }
+
+
+def test_transcript_chunks_preserve_speakers_and_timestamps():
+    segments = [
+        Segment(3, 4, "Привет", speaker="me"),
+        Segment(65, 67, "Ответ", speaker="them"),
+    ]
+
+    chunks = openrouter._chunk_transcript(segments, max_chars=35)
+
+    assert chunks == ["[00:00:03] me: Привет", "[00:01:05] them: Ответ"]
+
+
+def test_single_part_analysis_uses_strict_schema_and_reports_model(monkeypatch):
+    seen = {}
+
+    def fake_request(payload, key):
+        seen.update(payload=payload, key=key)
+        return _response()
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    progress = []
+    result = analyze_transcript(
+        [Segment(0, 2, "Обсудим релиз", speaker="me")],
+        " secret ",
+        progress=lambda done, total: progress.append((done, total)),
+    )
+
+    assert result["summary"] == "Кратко"
+    assert result["model"] == "provider/model:free"
+    assert result["requested_model"] == "openrouter/free"
+    assert result["parts"] == 1
+    assert progress == [(1, 1)]
+    assert seen["key"] == " secret "
+    assert seen["payload"]["response_format"]["type"] == "json_schema"
+    assert seen["payload"]["provider"] == {
+        "require_parameters": True,
+        "data_collection": "deny",
+    }
+    user_prompt = seen["payload"]["messages"][1]["content"]
+    assert "[00:00:00] me: Обсудим релиз" in user_prompt
+
+    analyze_transcript(
+        [Segment(0, 2, "Обсудим релиз", speaker="me")],
+        "secret",
+        allow_data_collection=True,
+    )
+    assert seen["payload"]["provider"]["data_collection"] == "allow"
+
+
+def test_long_transcript_is_analyzed_in_parts_then_merged(monkeypatch):
+    calls = []
+
+    def fake_request(payload, key):
+        calls.append(payload)
+        return _response(summary=f"Ответ {len(calls)}")
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    progress = []
+    segments = [
+        Segment(0, 1, "а" * 13_000, speaker="me"),
+        Segment(60, 61, "б" * 13_000, speaker="them"),
+    ]
+
+    result = analyze_transcript(
+        segments,
+        "key",
+        progress=lambda done, total: progress.append((done, total)),
+    )
+
+    assert len(calls) == 3
+    assert "<partial_analyses>" in calls[-1]["messages"][1]["content"]
+    assert result["summary"] == "Ответ 3"
+    assert result["parts"] == 2
+    assert progress == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_paid_model_is_rejected_before_request(monkeypatch):
+    monkeypatch.setattr(
+        openrouter,
+        "_request_json",
+        lambda *_: pytest.fail("request must not be sent"),
+    )
+
+    with pytest.raises(AnalysisError, match=":free"):
+        analyze_transcript(
+            [Segment(0, 1, "text")],
+            "key",
+            model="openai/gpt-4.1",
+        )
+
+
+def test_empty_key_and_transcript_are_rejected():
+    with pytest.raises(AnalysisError, match="ключ"):
+        analyze_transcript([Segment(0, 1, "text")], "")
+    with pytest.raises(AnalysisError, match="транскрипта"):
+        analyze_transcript([], "key")
+
+
+def test_json_code_fence_is_tolerated():
+    response = {
+        "model": "model:free",
+        "choices": [{
+            "message": {"content": "```json\n" + json.dumps(_analysis()) + "\n```"}
+        }],
+    }
+
+    result, model = openrouter._content_from_response(response)
+
+    assert result["summary"] == "Кратко"
+    assert model == "model:free"
+
+
+def test_text_part_content_is_tolerated():
+    response = {
+        "model": "model:free",
+        "choices": [{
+            "message": {
+                "content": [{"type": "text", "text": json.dumps(_analysis())}]
+            }
+        }],
+    }
+
+    result, model = openrouter._content_from_response(response)
+
+    assert result["summary"] == "Кратко"
+    assert model == "model:free"
+
+
+def test_invalid_analysis_result_is_retried_automatically(monkeypatch):
+    responses = iter([
+        {"model": "bad:free", "choices": [{
+            "message": {"content": None}, "finish_reason": "stop",
+        }]},
+        {"model": "bad:free", "choices": [{
+            "message": {"content": "not json"}, "finish_reason": "stop",
+        }]},
+        _response(summary="После повтора"),
+    ])
+    calls = []
+
+    def fake_request(payload, key):
+        calls.append(payload)
+        return next(responses)
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    monkeypatch.setattr(openrouter.time, "sleep", lambda _delay: None)
+
+    result = analyze_transcript([Segment(0, 1, "Текст", speaker="me")], "key")
+
+    assert result["summary"] == "После повтора"
+    assert len(calls) == 3
+
+
+def test_empty_question_result_is_retried_automatically(monkeypatch):
+    responses = iter([
+        _question_response(answer=""),
+        _question_response(answer="В пятницу"),
+    ])
+    calls = []
+
+    def fake_request(payload, key):
+        calls.append(payload)
+        return next(responses)
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    monkeypatch.setattr(openrouter.time, "sleep", lambda _delay: None)
+
+    result = answer_question(
+        [Segment(5, 7, "Выпускаем в пятницу", speaker="them")],
+        "key",
+        "Когда релиз?",
+    )
+
+    assert result["answer"] == "В пятницу"
+    assert len(calls) == 2
+
+
+def test_question_is_grounded_and_uses_conversation_context(monkeypatch):
+    seen = {}
+
+    def fake_request(payload, key):
+        seen.update(payload=payload, key=key)
+        return _question_response()
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    progress = []
+    result = answer_question(
+        [Segment(5, 7, "Выпускаем в пятницу", speaker="them")],
+        "key",
+        "Когда релиз?",
+        history=[{"question": "Что обсуждали?", "answer": {"answer": "Релиз"}}],
+        progress=lambda done, total: progress.append((done, total)),
+    )
+
+    assert result["answer"] == "В пятницу"
+    assert result["evidence"] == [{
+        "timestamp": "00:00:05",
+        "speaker": "them",
+        "excerpt": "Выпускаем в пятницу",
+    }]
+    assert result["parts"] == 1
+    assert progress == [(1, 1)]
+    payload = seen["payload"]
+    assert payload["response_format"]["json_schema"]["name"] == "transcript_question_answer"
+    prompt = payload["messages"][1]["content"]
+    assert "Когда релиз?" in prompt
+    assert "Что обсуждали?" in prompt
+    assert "[00:00:05] them: Выпускаем в пятницу" in prompt
+
+
+def test_long_transcript_question_merges_partial_answers(monkeypatch):
+    calls = []
+
+    def fake_request(payload, key):
+        calls.append(payload)
+        return _question_response(
+            answer=f"Ответ {len(calls)}",
+            excerpt="а" * 10,
+            timestamp="[00:00:00]",
+            speaker="me",
+        )
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    progress = []
+    result = answer_question(
+        [
+            Segment(0, 1, "а" * 13_000, speaker="me"),
+            Segment(60, 61, "б" * 13_000, speaker="them"),
+        ],
+        "key",
+        "Что решили?",
+        progress=lambda done, total: progress.append((done, total)),
+    )
+
+    assert len(calls) == 3
+    assert "<partial_answers>" in calls[-1]["messages"][1]["content"]
+    assert result["answer"] == "Ответ 3"
+    assert result["parts"] == 2
+    assert progress == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_not_found_answer_drops_unsupported_evidence(monkeypatch):
+    monkeypatch.setattr(
+        openrouter,
+        "_request_json",
+        lambda payload, key: _question_response(
+            answer="В транскрипте этого нет",
+            not_found=True,
+        ),
+    )
+
+    result = answer_question([Segment(0, 1, "Привет")], "key", "Какой бюджет?")
+
+    assert result["not_found"] is True
+    assert result["evidence"] == []
+
+    monkeypatch.setattr(
+        openrouter,
+        "_request_json",
+        lambda payload, key: _question_response(
+            answer="Выдуманный бюджет",
+            excerpt="Этой цитаты нет",
+            timestamp="[00:00:00]",
+            speaker="unknown",
+        ),
+    )
+    unsupported = answer_question(
+        [Segment(0, 1, "Привет")], "key", "Какой бюджет?"
+    )
+    assert unsupported["not_found"] is True
+    assert "подтвердить" in unsupported["answer"]
+
+
+def test_question_validation_happens_before_network(monkeypatch):
+    monkeypatch.setattr(
+        openrouter,
+        "_request_json",
+        lambda *_: pytest.fail("request must not be sent"),
+    )
+    segments = [Segment(0, 1, "Текст")]
+
+    with pytest.raises(AnalysisError, match="Введите вопрос"):
+        answer_question(segments, "key", "  ")
+    with pytest.raises(AnalysisError, match="слишком длинный"):
+        answer_question(segments, "key", "x" * 2_001)
+
+
+def test_data_policy_404_has_actionable_privacy_message(monkeypatch):
+    body = json.dumps({
+        "error": {
+            "message": "No endpoints found matching your data policy (Free model training)."
+        }
+    }).encode()
+    error = urllib.error.HTTPError(
+        "https://openrouter.ai/api/v1/chat/completions",
+        404,
+        "Not Found",
+        {},
+        io.BytesIO(body),
+    )
+
+    def fail(request, timeout=120):
+        raise error
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+
+    with pytest.raises(AnalysisError, match="Free model training"):
+        openrouter._request_json({"model": "openrouter/free"}, "key")

@@ -1,7 +1,12 @@
 """pywebview host: build the window and start the event loop."""
 from __future__ import annotations
 
+import ctypes
+import logging
 import os
+import time
+from ctypes import wintypes
+from pathlib import Path
 
 import webview
 
@@ -9,19 +14,135 @@ from config import APP_VERSION
 from gui.web_api import WebApi
 from settings import load
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-DIST = os.path.join(os.path.dirname(HERE), "frontend", "dist", "index.html")
+log = logging.getLogger(__name__)
+
+HERE = Path(__file__).resolve().parent
+APP_ROOT = HERE.parent
+DIST = APP_ROOT / "frontend" / "dist" / "index.html"
+APP_ICON = APP_ROOT / "frontend" / "src" / "assets" / "logo.ico"
+WINDOWS_APP_ID = "MeThemRecorder.Desktop"
+_ICON_HANDLES: list[int] = []
+
+
+def _set_windows_app_id() -> None:
+    """Give the Python-hosted window a stable Windows taskbar identity."""
+    if os.name != "nt":
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            WINDOWS_APP_ID
+        )
+    except (AttributeError, OSError):
+        log.warning("Could not set Windows AppUserModelID", exc_info=True)
+
+
+def _find_process_window(title: str) -> int:
+    user32 = ctypes.windll.user32
+    current_pid = os.getpid()
+    found = 0
+    callback_type = ctypes.WINFUNCTYPE(
+        wintypes.BOOL, wintypes.HWND, wintypes.LPARAM
+    )
+
+    @callback_type
+    def callback(hwnd, _lparam):
+        nonlocal found
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value != current_pid:
+            return True
+        length = user32.GetWindowTextLengthW(hwnd)
+        buffer = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buffer, len(buffer))
+        if buffer.value == title:
+            found = int(hwnd)
+            return False
+        return True
+
+    user32.EnumWindows(callback, 0)
+    return found
+
+
+def _apply_window_icon(title: str) -> None:
+    """Replace pywebview's inherited Python icon after its HWND exists."""
+    if os.name != "nt" or not APP_ICON.exists():
+        return
+    hwnd = 0
+    for _attempt in range(30):
+        hwnd = _find_process_window(title)
+        if hwnd:
+            break
+        time.sleep(0.1)
+    if not hwnd:
+        log.warning("Could not find application window for icon setup")
+        return
+
+    user32 = ctypes.windll.user32
+    user32.LoadImageW.argtypes = [
+        wintypes.HINSTANCE,
+        wintypes.LPCWSTR,
+        wintypes.UINT,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.UINT,
+    ]
+    user32.LoadImageW.restype = wintypes.HANDLE
+    user32.SendMessageW.argtypes = [
+        wintypes.HWND,
+        wintypes.UINT,
+        wintypes.WPARAM,
+        wintypes.LPARAM,
+    ]
+    user32.SendMessageW.restype = ctypes.c_ssize_t
+
+    image_icon = 1
+    load_from_file = 0x0010
+    wm_seticon = 0x0080
+    icon_small, icon_big = 0, 1
+    big = user32.LoadImageW(
+        None,
+        str(APP_ICON),
+        image_icon,
+        user32.GetSystemMetrics(11),
+        user32.GetSystemMetrics(12),
+        load_from_file,
+    )
+    small = user32.LoadImageW(
+        None,
+        str(APP_ICON),
+        image_icon,
+        user32.GetSystemMetrics(49),
+        user32.GetSystemMetrics(50),
+        load_from_file,
+    )
+    if big:
+        user32.SendMessageW(hwnd, wm_seticon, icon_big, big)
+        _ICON_HANDLES.append(int(big))
+    if small:
+        user32.SendMessageW(hwnd, wm_seticon, icon_small, small)
+        _ICON_HANDLES.append(int(small))
+    if big or small:
+        log.info("Windows application icon applied: %s", APP_ICON)
+
+
+def _set_window_icon(title: str) -> None:
+    try:
+        _apply_window_icon(title)
+    except (AttributeError, OSError, TypeError, ValueError):
+        log.exception("Could not apply Windows application icon")
 
 
 def run(dev: bool = False) -> None:
+    _set_windows_app_id()
     settings = load()
     api = WebApi(settings)
     if dev:
         url = os.environ.get("VITE_DEV_URL", "http://localhost:5173")
     else:
-        url = DIST if os.path.exists(DIST) else "http://localhost:5173"
+        url = str(DIST) if DIST.exists() else "http://localhost:5173"
+    title = f"Me/Them Recorder {APP_VERSION}"
     window = webview.create_window(
-        f"Me/Them Recorder {APP_VERSION}",
+        title,
         url=url,
         js_api=api,
         width=1100,
@@ -32,4 +153,4 @@ def run(dev: bool = False) -> None:
         text_select=True,
     )
     window.events.closed += api.prepare_close
-    webview.start()
+    webview.start(_set_window_icon, args=(title,))

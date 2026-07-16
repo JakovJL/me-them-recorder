@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from output import _hhmmss, write_both, write_json, write_text
+from output import _hhmmss, write_analysis, write_both, write_json, write_text
 from transcribe.types import Segment
 
 
@@ -105,3 +105,28 @@ def test_wav_survives_if_out_dir_missing(tmp_path):
         write_both(segs, "mtg", out_dir=bad_out,
                    wav_paths={"me": wav}, delete_wav=True)
     assert wav.exists(), "WAV must survive a failed write"
+
+
+def test_write_analysis_creates_markdown_and_json(tmp_path):
+    analysis = {
+        "summary": "Обсудили релиз.",
+        "decisions": [{"text": "Выпустить в пятницу", "timestamp": "00:01:10"}],
+        "tasks": [{
+            "text": "Подготовить сборку",
+            "assignee": "Иван",
+            "deadline": "пятница",
+            "timestamp": "00:02:00",
+        }],
+        "questions": [],
+        "chapters": [{"title": "Релиз", "start": "00:00:30", "summary": "План"}],
+        "model": "example/model:free",
+    }
+
+    paths = write_analysis(analysis, "meeting", out_dir=tmp_path)
+
+    assert paths["summary"].name == "meeting.summary.md"
+    assert paths["analysis"].name == "meeting.analysis.json"
+    markdown = paths["summary"].read_text(encoding="utf-8")
+    assert "Обсудили релиз" in markdown
+    assert "ответственный: Иван" in markdown
+    assert json.loads(paths["analysis"].read_text(encoding="utf-8")) == analysis

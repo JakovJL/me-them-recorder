@@ -1,23 +1,79 @@
-from credentials import mask_token, save_tokens, delete_token, current_tokens
+import pytest
+
+from credentials import (
+    TOKEN_NAMES,
+    activate_tokens,
+    current_tokens,
+    delete_token,
+    save_tokens,
+)
 
 
-def test_mask_token_empty():
-    assert mask_token('') == ''
+def test_save_tokens_persists_and_activates(tmp_path, monkeypatch):
+    env = tmp_path / '.env'
+    for name in TOKEN_NAMES:
+        monkeypatch.delenv(name, raising=False)
+
+    save_tokens(
+        ' gsk_value ',
+        ' hf_value ',
+        path=env,
+        openrouter_api_key=' sk-or-value ',
+    )
+
+    assert current_tokens() == {
+        'GROQ_API_KEY': 'gsk_value',
+        'HF_TOKEN': 'hf_value',
+        'OPENROUTER_API_KEY': 'sk-or-value',
+    }
+    content = env.read_text(encoding='utf-8')
+    assert 'GROQ_API_KEY=' in content
+    assert 'HF_TOKEN=' in content
+    assert 'OPENROUTER_API_KEY=' in content
 
 
-def test_mask_token_masks_middle():
-    assert mask_token('gsk_abcdefghaB3x') == 'gsk_••••aB3x'
+def test_activate_tokens_rolls_back_on_failure(monkeypatch):
+    import credentials
+
+    class FailingEnvironment(dict):
+        fail_once = True
+
+        def __setitem__(self, key, value):
+            if key == 'HF_TOKEN' and self.fail_once:
+                self.fail_once = False
+                raise OSError('environment update failed')
+            super().__setitem__(key, value)
+
+    environment = FailingEnvironment({
+        'GROQ_API_KEY': 'old-groq',
+        'HF_TOKEN': 'old-hf',
+        'OPENROUTER_API_KEY': 'old-openrouter',
+    })
+    monkeypatch.setattr(credentials.os, 'environ', environment)
+
+    with pytest.raises(OSError, match='environment update failed'):
+        activate_tokens('new-groq', 'new-hf', 'new-openrouter')
+
+    assert environment == {
+        'GROQ_API_KEY': 'old-groq',
+        'HF_TOKEN': 'old-hf',
+        'OPENROUTER_API_KEY': 'old-openrouter',
+    }
 
 
 def test_delete_token_removes_from_env(tmp_path, monkeypatch):
     import config as config_mod
 
     env = tmp_path / '.env'
-    env.write_text('GROQ_API_KEY=groqval\nHF_TOKEN=hfval\n', encoding='utf-8')
+    env.write_text(
+        'GROQ_API_KEY=groqval\nHF_TOKEN=hfval\nOPENROUTER_API_KEY=orval\n',
+        encoding='utf-8',
+    )
     monkeypatch.setattr(config_mod, 'ENV_FILE', env)
     monkeypatch.setattr('credentials.ENV_FILE', env)
     monkeypatch.setenv('GROQ_API_KEY', 'groqval')
     monkeypatch.setenv('HF_TOKEN', 'hfval')
+    monkeypatch.setenv('OPENROUTER_API_KEY', 'orval')
 
     from credentials import delete_token, current_tokens
 

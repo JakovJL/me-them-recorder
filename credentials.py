@@ -7,7 +7,7 @@ from pathlib import Path
 from config import ENV_FILE
 
 
-TOKEN_NAMES = ("GROQ_API_KEY", "HF_TOKEN")
+TOKEN_NAMES = ("GROQ_API_KEY", "HF_TOKEN", "OPENROUTER_API_KEY")
 
 
 def load_tokens(path: Path | None = None) -> None:
@@ -28,17 +28,38 @@ def current_tokens() -> dict[str, str]:
     return {name: os.environ.get(name, "") for name in TOKEN_NAMES}
 
 
-def activate_tokens(groq_api_key: str, hf_token: str) -> None:
-    """Apply entry values to this process without writing them to disk."""
-    values = {"GROQ_API_KEY": groq_api_key.strip(), "HF_TOKEN": hf_token.strip()}
-    for name, value in values.items():
-        if value:
-            os.environ[name] = value
-        else:
-            os.environ.pop(name, None)
+def activate_tokens(
+    groq_api_key: str, hf_token: str, openrouter_api_key: str = ""
+) -> None:
+    """Apply entry values atomically without writing them to disk."""
+    values = {
+        "GROQ_API_KEY": groq_api_key.strip(),
+        "HF_TOKEN": hf_token.strip(),
+        "OPENROUTER_API_KEY": openrouter_api_key.strip(),
+    }
+    previous = {name: os.environ.get(name) for name in values}
+    try:
+        for name, value in values.items():
+            if value:
+                os.environ[name] = value
+            else:
+                os.environ.pop(name, None)
+    except Exception:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        raise
 
 
-def save_tokens(groq_api_key: str, hf_token: str, path: Path | None = None) -> None:
+def save_tokens(
+    groq_api_key: str,
+    hf_token: str,
+    path: Path | None = None,
+    *,
+    openrouter_api_key: str = "",
+) -> None:
     """Persist tokens to the git-ignored ``.env`` and activate them now.
 
     ``path`` defaults to the current ``config.ENV_FILE`` resolved at call time
@@ -58,18 +79,11 @@ def save_tokens(groq_api_key: str, hf_token: str, path: Path | None = None) -> N
     values = {
         "GROQ_API_KEY": groq_api_key.strip(),
         "HF_TOKEN": hf_token.strip(),
+        "OPENROUTER_API_KEY": openrouter_api_key.strip(),
     }
     for name, value in values.items():
         set_key(str(path), name, value, quote_mode="always")
-    activate_tokens(groq_api_key, hf_token)
-
-
-def mask_token(value: str) -> str:
-    """Return a display-safe mask like ``gsk_••••aB3x`` for a stored token."""
-    if not value:
-        return ""
-    prefix = value.split("_", 1)[0]
-    return f"{prefix}_••••{value[-4:]}"
+    activate_tokens(groq_api_key, hf_token, openrouter_api_key)
 
 
 def delete_token(name: str) -> None:
@@ -140,3 +154,30 @@ def verify_hf(token: str) -> dict:
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": f"HF: {type(exc).__name__}"}
     return {"ok": True, "message": "HF-токен валиден"}
+
+
+def verify_openrouter(api_key: str) -> dict:
+    """Check an OpenRouter key without sending transcript content."""
+    if not api_key or not api_key.strip():
+        return {"ok": True, "message": "не указано (необязательно)"}
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(
+        "https://openrouter.ai/api/v1/key",
+        headers={"Authorization": f"Bearer {api_key.strip()}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10):
+            pass
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            return {"ok": False, "message": "Невалидный ключ OpenRouter (401)"}
+        if exc.code == 429:
+            return {"ok": False, "message": "Превышен лимит OpenRouter (429)"}
+        return {"ok": False, "message": f"OpenRouter: HTTP {exc.code}"}
+    except urllib.error.URLError:
+        return {"ok": False, "message": "Нет соединения с OpenRouter"}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "message": f"OpenRouter: {type(exc).__name__}"}
+    return {"ok": True, "message": "OpenRouter подключён"}

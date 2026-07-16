@@ -18,12 +18,15 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
 ```
 
 - **`gui/web_api.py`** — a `pywebview` `js_api` object. It ports the former
-  `App` GUI logic (device pickers, recording, transcription worker, generation
-  token, credentials, remap, settings persistence). No tkinter. State/events
+  `App` GUI logic (device pickers, recording, transcription/analysis/Q&A workers,
+  generation token, credentials, remap, settings persistence). No tkinter. State/events
   are pushed onto `self._events` (a `queue.Queue`).
 - **`gui/host.py`** — builds the `pywebview` window (frameless, custom title
   bar), loads `frontend/dist/` (or the Vite dev server when `ME_THEM_DEV=1`),
   registers `WebApi`, and wires `window.events.closed → api.prepare_close`.
+  On Windows it assigns the stable `MeThemRecorder.Desktop` AppUserModelID and
+  replaces pywebview's inherited Python icon on the native window with
+  `src/assets/logo.ico`.
 
 ### Layout
 
@@ -32,14 +35,18 @@ TopBar                                          (title + window controls: drag/m
 ┌──────────┬────────────────────────┬──────────┐
 │ Sidebar  │  content               │ Right    │
 │          │   ├─ Recorder (view)   │ Sidebar  │
-│          │   └─ Transcript (view) │          │
+│          │   └─ MeetingWorkspace  │          │
+│          │      ├─ Transcript tab │          │
+│          │      ├─ Summary tab    │          │
+│          │      └─ Questions tab  │          │
 └──────────┴────────────────────────┴──────────┘
 SettingsDialog (modal overlay, opened from Sidebar)
 ```
 
 `App.svelte` mounts `TopBar` + a flex `layout` (`Sidebar` + `content` +
 `RightSidebar`) + `SettingsDialog`. The `view` store toggles `content` between
-`Recorder` and `Transcript`.
+`Recorder` and `MeetingWorkspace`; the separate `meetingTab` store switches
+between transcript, summary, and Q&A without mixing their content.
 
 ### Bridge contract
 
@@ -47,52 +54,103 @@ Two directions, both thread-safe:
 
 - **JS → Python (user actions):** Svelte calls `await api.<method>(...)`.
   Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`,
-  `set_language`, `set_theme`, `set_delete_wav`, `list_devices`, `set_devices`,
+  `set_openrouter_model`, `set_openrouter_data_collection`, `set_language`,
+  `set_theme`, `set_delete_wav`,
+  `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
   `delete_credential`, `start_recording`, `pause_recording`, `stop_recording`,
-  `transcribe_last`, `save_outputs`, `open_folder`, `copy_transcript`,
+  `transcribe_last`, `save_outputs`, `analyze_transcript`, `save_analysis`,
+  `ask_transcript`,
+  `clear_recordings`, `open_folder`, `open_openrouter_privacy`, `copy_transcript`,
   `remap_speakers`, `minimize_window`, `close_window`.
 - **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
   timer, which drains the queue and returns a list of
-  `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`, `state`,
-  `progress`, `warn`, `error`, `has_last`, `last_label`, `theme`, `settings`,
-  `done`. The frontend applies them to Svelte stores (`frontend/src/lib/store.js`).
+  `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,
+  `channel_health`, `capture_warning`, `devices`, `state`, `progress`, `warn`,
+  `error`, `has_wav`, `has_transcript`, `transcription_state`, `storage`,
+  `theme`, `settings`, `done`, `analysis_state`, `analysis_progress`,
+  `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
+  `question_error`, `question_done`, and `question_reset`. The frontend
+  applies them to Svelte stores (`frontend/src/lib/store.js`).
   No `evaluate_js` from background threads → no threading hazards.
 
-The `level` event carries mic RMS (0–1), computed in `WebApi._run_clock` from
-`session.mic.stream.chunks[-1]`; it drives the record-button level ring.
+The `level` event carries mic RMS (0–1) from the latest callback metadata; it
+remains for compatibility and drives the record-button ring. `channel_health`
+adds log-scaled `me` / `them` levels plus `ok` / `silent` / `missing` states.
+`capture_warning` is a persistent banner, and `devices` refreshes the selectors
+when Auto resolves a new Windows output.
 
 ## `frontend/` structure
 
 - `src/App.svelte` — layout: `TopBar` + `Sidebar` + `content` (`Recorder` /
-  `Transcript`, toggled by the `view` store) + `RightSidebar` + `SettingsDialog`.
+  `MeetingWorkspace`, toggled by the `view` store) + `RightSidebar` +
+  `SettingsDialog`.
 - `src/lib/bridge.js` — wraps `window.pywebview.api`, poll loop, toast helper.
 - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
-  `transcript`, `level`, `recState`, `view`, `settingsOpen`, …).
+  `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
+  `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
+  `analysis`, `analysisState`, `analysisError`, `analysisProgress`, `storage`,
+  `questionState`, `questionError`, `questionProgress`, `questionHistory`,
+  `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, …).
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
-  `pause` / `transcribe` / `save`) + the wall-clock `timer` store and ticker.
+  `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
+  `askQuestion`). The authoritative elapsed time comes from backend `timer`
+  events.
 - `src/lib/format.js` — small formatting helpers.
+- `src/lib/meeting.js` — shared timestamp normalization and navigation from a
+  summary item or Q&A evidence back to the highlighted transcript segment.
 - `src/components/TopBar.svelte` — frameless title bar: app title/version,
   native window drag, minimize & close buttons.
-- `src/components/Sidebar.svelte` — app logo + buttons to open Settings.
+- `src/components/Sidebar.svelte` — app logo, mode/engine/device selectors, an
+  explicit `Авто` system-output option, and a WAV-storage meter with confirmed
+  source-WAV cleanup. The meter turns red above 5 GiB.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
-  pulse rings), timer, busy indicator, "Новая запись".
-- `src/components/RightSidebar.svelte` — mode/engine/model/language pickers,
-  device selectors, transcribe/save/open actions.
-- `src/components/Transcript.svelte` — me/them transcript view, copy to
-  clipboard.
+  pulse rings), timer, separate mic/system meters, persistent capture warning,
+  transcription progress/error-and-retry state, and "Новая запись".
+- `src/components/RightSidebar.svelte` — compact workflow-oriented control
+  panel with three numbered cards: recording (start/pause/stop), transcript
+  processing, and saved results. It intentionally has no redundant panel title
+  or global status badge; contextual state stays inside the relevant action.
+  Analysis actions live inside the Summary tab, where their context is clear.
+- `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
+  transcript, summary, and question views; tab badges expose analysis progress,
+  summary readiness, and question count.
+- `src/components/TranscriptView.svelte` — focused me/them transcript with
+  search, copy, speaker remapping, persistent incomplete-capture warning, and
+  temporary source highlighting after a timestamp jump.
+- `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
+  states plus cards for the overview, decisions, tasks, questions, and chapters;
+  timestamp chips navigate to the corresponding transcript fragment.
+- `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
+  prompts, a fixed composer, per-answer model metadata, retry state, and
+  clickable evidence excerpts. Its send action uses an unambiguous upward arrow.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
-  verification status (Groq + HF), theme toggle, delete-WAV option.
+  verification status (Groq + HF + OpenRouter), free OpenRouter model,
+  explicit provider-data/training consent, OpenRouter Privacy Settings link,
+  theme toggle, delete-WAV option.
 - `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode).
 - `src/components/Toasts.svelte` — transient notifications.
-- `src/styles/theme.css` — CSS variables for light/dark themes, indigo accent.
-- `src/assets/logo.svg` — app logo (provided).
+- `src/styles/theme.css` — CSS variables for light/dark themes, indigo accent,
+  and the shared semantic typography scale.
+- `src/assets/logo.svg` — in-app logo; `logo.ico` is its multi-resolution
+  Windows window/shortcut variant.
 
 ## Theming
 
 - Default theme is **dark**; toggle in the sidebar switches `data-theme` on
-  `<html>` and calls `api.set_theme`. All colors are CSS variables in
-  `theme.css`. Accent is indigo `#6366f1`.
+  `<html>` and calls `api.set_theme`. The selected `dark` / `light` value is
+  persisted in `settings.json` and restored on the next launch. All colors are
+  CSS variables in `theme.css`. Accent is indigo `#6366f1`.
+- Theme variables also cover panel gradients, translucent cards, subtle hover
+  and chip surfaces, shadows, and semantic success/warning/error/info text.
+  Components must use these roles instead of dark-only translucent white/black
+  fills so disabled and secondary content keeps sufficient contrast in both
+  themes.
+- Typography also comes from `theme.css`: micro metadata `10px`, captions
+  `11px`, controls `12px`, body copy `13px`, subheadings `15px`, headings
+  `18px`, page titles `20px`, and the recorder timer `34px`. Components use
+  these semantic variables instead of local one-off sizes; body copy shares a
+  `1.5` line height and standard medium/semibold/bold weights.
 
 ## Build & run
 
@@ -100,17 +158,29 @@ The `level` event carries mic RMS (0–1), computed in `WebApi._run_clock` from
 cd frontend && npm install && npm run build   # → dist/
 ME_THEM_DEV=1 python app.py                    # dev: loads Vite dev server
 python app.py                                  # prod: loads dist/index.html
+powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
+                                               # branded desktop shortcut
 ```
 
 ## Notes / constraints
 
-- The wall-clock timer is a local frontend ticker (`recorder.js`); the `level`
-  event drives the SVG level ring around the record button, and the `recording`
-  state triggers the expanding pulse rings.
+- The timer uses `RecordingSession.elapsed()` delivered by backend `timer`
+  events, so paused time is excluded. `level` drives the SVG ring,
+  `channel_health` drives both channel meters, and the `recording` state
+  triggers the expanding pulse rings. Room mode hides the system meter.
+- Recording, transcription, analysis, and Q&A are explicit, separate UI states.
+  Only one processing job can run; conflicting action buttons and all
+  configuration controls are disabled during active work.
 - Settings opens with **empty** key fields by design — the stored key is kept
   (shown as a masked hint) and only revealed into the field on eye-click. Both
   "Save" and "Verify" resolve an empty field to the stored token.
-- Destructive actions (delete WAV, delete key, quit-while-recording) act
-  immediately; other notices are toasts.
-- No network at runtime (except the Groq/HF verify calls from Settings); the
-  logo SVG is bundled by Vite.
+- OpenRouter provider data collection is disabled by default. Enabling it
+  requires a confirmation that free providers may retain the transcript or use
+  it for training; account-level `Free model training` must also allow routing.
+- Folder cleanup requires confirmation, deletes only `recordings/*.wav`, and
+  is disabled during recording/transcription/analysis/Q&A. Key deletion remains immediate;
+  other notices are toasts or persistent state panels.
+- Runtime network is used only for selected cloud actions: Groq transcription,
+  Groq/HF/OpenRouter verification, explicit OpenRouter meeting analysis, and
+  transcript questions.
+  The logo SVG is bundled by Vite.

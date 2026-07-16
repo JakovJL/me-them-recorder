@@ -97,6 +97,45 @@ def test_chunk_planning_skips_full_length_silence():
     assert eng._plan_chunks(samples, 16000) == []
 
 
+def test_vad_ignores_loud_click_and_keeps_quiet_speech():
+    eng = GroqEngine()
+    sr = 1000
+    samples = np.zeros(sr * 60, dtype=np.float32)
+    samples[10 * sr] = 1.0
+    samples[20 * sr:23 * sr] = 0.002
+
+    spans = eng._vad_spans(samples, sr)
+
+    assert any(start <= 20.1 and end >= 22.9 for start, end in spans)
+    assert all(not (start <= 10.0 <= end) for start, end in spans)
+
+
+def test_vad_drops_isolated_transient():
+    eng = GroqEngine()
+    sr = 1000
+    samples = np.zeros(sr * 10, dtype=np.float32)
+    samples[5 * sr:5 * sr + 20] = 1.0
+
+    assert eng._vad_spans(samples, sr) == []
+
+
+def test_sparse_long_recording_is_grouped_into_bounded_windows():
+    eng = GroqEngine()
+    sr = 100
+    samples = np.ones(sr * 1400, dtype=np.float32) * 0.001
+    eng._vad_spans = lambda data, rate: [  # type: ignore
+        (10.0, 12.0), (500.0, 502.0), (605.0, 607.0), (1200.0, 1202.0),
+    ]
+
+    chunks = eng._plan_chunks(samples, sr)
+
+    assert len(chunks) == 2
+    assert all(chunk.duration <= 600.0 for chunk in chunks)
+    assert chunks[0].start == pytest.approx(9.7)
+    assert chunks[0].duration == pytest.approx(597.6)
+    assert chunks[1].start == pytest.approx(1199.7)
+
+
 def test_parse_verbose_json_dictionary_segments():
     response = _FakeResponse([
         {"start": 0.25, "end": 1.5, "text": " recognized text "},
