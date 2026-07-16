@@ -1,7 +1,6 @@
 <script>
   import { settings, devices, recState, transcriptionState, storage } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
-  import logoUrl from '../assets/logo.svg';
 
   export let collapsed = false;
 
@@ -56,12 +55,6 @@
 </script>
 
 <aside class="sidebar" class:collapsed>
-  <div class="brand">
-    <img src={logoUrl} alt="logo" class="logo" />
-    <span>Me/Them Recorder</span>
-  </div>
-  <div class="ver">v{$settings.version}</div>
-
   <section class="card">
     <label for="mode">Режим</label>
     <select id="mode" value={m.mode} disabled={locked} on:change={(e) => changeSetting('set_mode', 'mode', e.target.value)}>
@@ -140,9 +133,6 @@
     overflow-y: auto;
   }
   .sidebar.collapsed { display: none; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: var(--font-weight-bold); font-size: var(--font-size-heading); }
-  .logo { width: 28px; height: 28px; border-radius: 6px; }
-  .ver { font-size: var(--font-size-caption); color: var(--text-dim); margin-top: -4px; }
   .card { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
   label { font-size: var(--font-size-control); color: var(--text-dim); }
   select { background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }

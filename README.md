@@ -265,7 +265,7 @@ standalone build is a separate task if needed.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.24** — reorganizes Settings into focused AI,
-   API-key, and application sections with clearer descriptions and less scrolling.
+📦 Current release: **v0.1.0-alpha.25** — moves the single app logo/title/version
+   identity into the native-style top bar and removes duplicate sidebar branding.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
    The PyInstaller build is a separate task.

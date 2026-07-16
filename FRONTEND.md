@@ -100,11 +100,13 @@ when Auto resolves a new Windows output.
 - `src/lib/format.js` — small formatting helpers.
 - `src/lib/meeting.js` — shared timestamp normalization and navigation from a
   summary item or Q&A evidence back to the highlighted transcript segment.
-- `src/components/TopBar.svelte` — frameless title bar: app title/version,
-  native window drag, minimize & close buttons.
-- `src/components/Sidebar.svelte` — app logo, mode/engine/device selectors, an
-  explicit `Авто` system-output option, and a WAV-storage meter with confirmed
-  source-WAV cleanup. The meter turns red above 5 GiB.
+- `src/components/TopBar.svelte` — frameless title bar: the single app identity
+  (logo, title, and compact version), native window drag, Settings, minimize,
+  and close buttons.
+- `src/components/Sidebar.svelte` — mode/engine/device selectors, an explicit
+  `Авто` system-output option, and a WAV-storage meter with confirmed source-WAV
+  cleanup. It starts directly with controls instead of repeating app branding.
+  The meter turns red above 5 GiB.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
   pulse rings), timer, separate mic/system meters, persistent capture warning,
   explicit WAV-saving and transcription progress/error-and-retry states, and
