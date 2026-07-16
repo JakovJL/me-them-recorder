@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.25** (Stages 0–5 complete; a PyInstaller build is
+- Current release: **v0.1.0-alpha.26** (Stages 0–5 complete; a PyInstaller build is
   a separate, not-yet-done task). The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -109,16 +109,14 @@ not silence it without updating the docs.
 
 ## Quickstart
 
-```bash
-py -3.12 -m venv .venv
-.venv\Scripts\activate
-pip install --index-url https://download.pytorch.org/whl/cu121 `
-    torch==2.3.1+cu121 torchaudio==2.3.1+cu121
-pip install -r requirements.txt
-python app.py
+```powershell
+.\Install.cmd
 ```
 
-Full details and the verified version table are in `README.md`.
+The one-click Windows installer creates the Python 3.12 environment, installs
+the pinned CUDA/Python dependencies, builds the frontend, and generates branded
+shortcuts in both the project root and on the desktop. Manual commands and the
+verified version table remain in `README.md`.
 
 ## Tests
 
@@ -130,6 +128,8 @@ pytest tests/ -v      # 131 tests; Groq/HF/OpenRouter are mocked, no network/mod
 
 | Path | Responsibility |
 |---|---|
+| `Install.cmd` | One-click Windows installer entry point |
+| `launch.bat` | Console launcher for diagnostics after installation |
 | `app.py` | Thin entry → `gui.host.run()` (starts the pywebview window) |
 | `gui/` | `host.py` (pywebview window) + `web_api.py` (js_api bridge), no tkinter |
 | `frontend/` | Vite + Svelte 5 web UI (recorder plus tabbed transcript/summary/Q&A workspace, sidebars, settings, toasts) |
@@ -143,7 +143,7 @@ pytest tests/ -v      # 131 tests; Groq/HF/OpenRouter are mocked, no network/mod
 | `output.py` | Write transcript/analysis files, optional WAV cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
 | `tests/` | pytest suite (131 tests) |
-| `tools/` | Pre-commit review gate plus Windows shortcut creation script |
+| `tools/` | Installer implementation, review gate, and Windows shortcut creation |
 
 ## Deeper docs (read all four before any non-trivial task)
 

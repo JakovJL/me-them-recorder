@@ -164,6 +164,7 @@ when Auto resolves a new Windows output.
 ## Build & run
 
 ```bash
+Install.cmd                                      # full one-click Windows setup
 cd frontend && npm install && npm run build   # → dist/
 ME_THEM_DEV=1 python app.py                    # dev: loads Vite dev server
 python app.py                                  # prod: loads dist/index.html

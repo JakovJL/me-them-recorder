@@ -18,6 +18,8 @@ system sound, or a single microphone), transcribes it, and saves the text in a
 - Persistent warning when a recording channel is missing or too quiet
 - Native Windows taskbar identity and branded desktop shortcut without a
   console window
+- One-click Windows installation with automatic frontend build and branded
+  project/desktop shortcuts
 - WAV-storage meter with a red warning above 5 GiB and confirmed cleanup
 - Idempotent Stop handling: a slow save cannot create duplicate WAV pairs or
   launch duplicate transcription
@@ -40,21 +42,48 @@ system sound, or a single microphone), transcribes it, and saves the text in a
 ## Installation
 
 Requires **Python 3.12** (not 3.14 — there are no wheels for torch/whisperx/
-pyannote) and an NVIDIA GPU with CUDA 12.1 (RTX 3050 or newer is enough).
+pyannote), an installed **Node.js LTS**, and an NVIDIA GPU with a current driver
+(RTX 3050 or newer is enough).
 
-```bash
+### One-click installation
+
+Double-click **`Install.cmd`** in the project folder. It automatically:
+
+1. verifies Python 3.12 and Node.js;
+2. creates or reuses `.venv`;
+3. installs PyTorch/torchaudio for CUDA 12.1;
+4. installs `requirements.txt`;
+5. installs and builds the Svelte frontend;
+6. creates `Me Them Recorder.lnk` with the app logo in both the project folder
+   and on the desktop.
+
+The generated `.lnk` is intentionally not stored in Git because a Windows
+shortcut contains the absolute path of the current computer. Re-running
+`Install.cmd` repairs the installation and refreshes both shortcuts.
+
+### Manual installation
+
+```powershell
 # 1. Python 3.12 virtual environment
 py -3.12 -m venv .venv
-.venv\Scripts\activate
 
 # 2. Install torch with CUDA 12.1 first (important — separate index):
-pip install --index-url https://download.pytorch.org/whl/cu121 \
+.venv\Scripts\python.exe -m pip install --index-url https://download.pytorch.org/whl/cu121 `
     torch==2.3.1+cu121 torchaudio==2.3.1+cu121
 
 # 3. Remaining dependencies:
-pip install -r requirements.txt
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# 4. PyAudioWPatch is installed from requirements and provides WASAPI loopback.
+# 4. Build frontend:
+Set-Location frontend
+npm ci
+npm run build
+Set-Location ..
+
+# 5. Generate project and desktop shortcuts:
+powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1 `
+    -ShortcutPath ".\Me Them Recorder.lnk"
+powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
 ```
 
 ### Tokens
@@ -75,15 +104,14 @@ For **pyannote / WhisperX diarization**, accept the model terms once:
 
 ## Running
 
-```bash
-python app.py
-```
+After installation, double-click **`Me Them Recorder.lnk`** in the project
+folder or on the desktop. Both shortcuts launch without a console window and
+use the bundled logo.
 
-To create or refresh a branded desktop shortcut that launches without a
-console window:
+For diagnostics with a visible console, use:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
+```bat
+launch.bat
 ```
 
 ## Frontend (web UI)
@@ -186,10 +214,12 @@ formats: `meeting_….summary.md` and `meeting_….analysis.json`.
 
 ```
 app.py              entry point → gui.host.run()
+Install.cmd         one-click Windows dependency/frontend/shortcut installer
+launch.bat          console launcher for diagnostics
 gui/                pywebview host (host.py) + web bridge (web_api.py)
 frontend/           Vite + Svelte web UI (recorder plus tabbed transcript/summary/Q&A workspace)
 frontend/src/lib/   bridge.js (pywebview calls), store.js (Svelte stores), recorder.js (controls), meeting.js (timestamp navigation)
-tools/              review gate + create_shortcut.ps1 (branded desktop launcher)
+tools/              install.ps1 + review gate + branded shortcut generator
 credentials.py      API tokens in git-ignored .env (load/save/verify/delete)
 config.py           paths, sample rates, defaults
 settings.py         settings.json (load/save)
@@ -265,7 +295,8 @@ standalone build is a separate task if needed.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.25** — moves the single app logo/title/version
-   identity into the native-style top bar and removes duplicate sidebar branding.
+📦 Current release: **v0.1.0-alpha.26** — adds a one-click Windows installer that
+   creates the environment, installs dependencies, builds the UI, and generates
+   branded shortcuts in the project folder and on the desktop.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
    The PyInstaller build is a separate task.
