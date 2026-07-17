@@ -1,3 +1,9 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
 def test_run_builds_window_with_api(monkeypatch):
     import gui.host as host
 
@@ -33,3 +39,13 @@ def test_run_builds_window_with_api(monkeypatch):
         "args": (f"Me/Them Recorder {host.APP_VERSION}",),
     }
     assert host.APP_ICON.exists()
+
+
+def test_production_html_cannot_install_fake_pywebview_api():
+    html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    bridge = (ROOT / "frontend" / "src" / "lib" / "bridge.js").read_text(
+        encoding="utf-8"
+    )
+
+    assert "window.pywebview =" not in html
+    assert "if (import.meta.env.DEV)" in bridge

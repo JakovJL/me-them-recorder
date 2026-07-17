@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.28** (Stages 0–5 complete; a PyInstaller build is
+- Current release: **v0.1.0-alpha.29** (Stages 0–5 complete; a PyInstaller build is
   a separate, not-yet-done task). The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -121,7 +121,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 135 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v      # 137 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 ## Repository map
@@ -142,7 +142,7 @@ pytest tests/ -v      # 135 tests; Groq/HF/OpenRouter are mocked, no network/mod
 | `analysis/` | Optional meeting analysis through selected OpenRouter models |
 | `output.py` | Write transcript/analysis files, optional WAV cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (135 tests) |
+| `tests/` | pytest suite (137 tests) |
 | `tools/` | Installer implementation, review gate, and Windows shortcut creation |
 
 ## Deeper docs (read all four before any non-trivial task)

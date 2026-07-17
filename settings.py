@@ -138,7 +138,7 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
 
 
 def save(settings: Settings, path: Path = SETTINGS_FILE) -> None:
-    """Persist settings to disk. Raises are logged, not re-raised."""
+    """Persist settings to disk and propagate failures to the UI boundary."""
     tmp = path.with_suffix(path.suffix + ".tmp")
     try:
         tmp.write_text(
@@ -153,3 +153,4 @@ def save(settings: Settings, path: Path = SETTINGS_FILE) -> None:
                 tmp.unlink()
             except OSError:
                 pass
+        raise

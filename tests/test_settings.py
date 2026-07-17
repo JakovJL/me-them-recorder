@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from gui.web_api import DeviceChoice, WebApi, _label_for
 from settings import Settings, load, save
 
@@ -39,6 +41,15 @@ def test_save_round_trips_all_user_preferences(tmp_path):
     save(expected, path)
 
     assert load(path) == expected
+
+
+def test_save_propagates_file_errors_after_cleanup(tmp_path):
+    path = tmp_path / "missing" / "settings.json"
+
+    with pytest.raises(OSError):
+        save(Settings(theme="light"), path)
+
+    assert not path.with_suffix(".json.tmp").exists()
 
 
 def test_old_settings_enable_loopback_auto_by_default(tmp_path):

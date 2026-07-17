@@ -12,8 +12,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   atomic temp-file replacement under a serialization lock. Settings therefore
   survive restarts even when the app does not reach its normal close callback;
   window close remains a final save checkpoint. Old and partial files continue
-  to merge over validated defaults. File-system errors are logged and surfaced
-  as UI warnings without raising through the `pywebview` bridge.
+  to merge over validated defaults. `settings.save` cleans up its temporary file
+  and re-raises file-system errors to the `WebApi` persistence boundary, which
+  logs them and surfaces UI warnings without raising through the `pywebview`
+  bridge.
 
 ## Audio (`audio/`)
 - `devices.py`: enumerates input + loopback devices (`list_input_devices`,

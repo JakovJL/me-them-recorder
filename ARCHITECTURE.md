@@ -158,7 +158,9 @@ usage is rescanned after each save/delete and sent as a `storage` event; cleanup
 is restricted to direct `recordings/*.wav` files and is unavailable while busy.
 
 The Svelte frontend is single-threaded; all state crosses the pywebview bridge
-one way (calls go `api.<method>()`, events come back via `poll()`).
+one way (calls go `api.<method>()`, events come back via `poll()`). Startup waits
+for `pywebviewready` before reading persisted state. The plain-browser fake API
+is Vite-dev-only and is compiled out of the desktop production bundle.
 
 ## Known limitations
 

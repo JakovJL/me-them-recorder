@@ -89,7 +89,11 @@ when Auto resolves a new Windows output.
 - `src/App.svelte` — layout: `TopBar` + `Sidebar` + `content` (`Recorder` /
   `MeetingWorkspace`, toggled by the `view` store) + `RightSidebar` +
   `SettingsDialog`.
-- `src/lib/bridge.js` — wraps `window.pywebview.api`, poll loop, toast helper.
+- `src/lib/bridge.js` — wraps `window.pywebview.api`, poll loop, and toast
+  helper. Startup waits for the real `pywebviewready` event before reading
+  initial settings. The fake browser API exists only behind Vite's compile-time
+  `DEV` flag after a short grace period, so it is removed from production
+  bundles and cannot replace restored preferences with development defaults.
 - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
   `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
@@ -200,9 +204,10 @@ powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
   "Save" and "Verify" resolve an empty field to the stored token.
 - Mode, engines/models, language, devices, OpenRouter policy, theme, and WAV
   cleanup preferences are saved atomically after each accepted change and are
-  restored from `settings.json` on the next launch. Closing the window performs
-  the same save once more as a final checkpoint. If the file cannot be written,
-  the preference still applies for the current session and the UI shows a warning.
+  restored from the Python bridge after `pywebviewready` on the next launch.
+  Closing the window performs the same save once more as a final checkpoint. If
+  the file cannot be written, the preference still applies for the current
+  session and the UI shows a warning.
 - OpenRouter provider data collection is disabled by default. Enabling it
   requires a confirmation that free providers may retain the transcript or use
   it for training; account-level `Free model training` must also allow routing.

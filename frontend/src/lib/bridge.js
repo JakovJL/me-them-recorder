@@ -10,6 +10,116 @@ import {
 
 const POLL_MS = 120;
 
+function installDevApi() {
+  const state = {
+    version: 'dev',
+    mode: 'Звонок (микрофон + системный звук)',
+    engine: 'Локально (WhisperX)',
+    model: 'medium',
+    language: 'auto',
+    delete_wav_after: false,
+    theme: 'dark',
+    openrouter_model: 'openrouter/free',
+    openrouter_allow_data_collection: false,
+    mode_values: ['Звонок (микрофон + системный звук)', 'Комната (диаризация)'],
+    engine_values: ['Локально (WhisperX)', 'Groq API'],
+    model_values: ['small', 'medium', 'large-v3'],
+    language_values: ['auto', 'ru', 'en'],
+    mic_values: ['Микрофон (по умолчанию)'],
+    loopback_values: ['Системный звук (по умолчанию)'],
+    mic: 'Микрофон (по умолчанию)',
+    loopback: 'Системный звук (по умолчанию)',
+    loopback_auto: true,
+    has_wav: false,
+    has_transcript: false,
+    transcription_state: 'idle',
+    analysis_state: 'idle',
+    analysis_error: '',
+    analysis: null,
+    question_state: 'idle',
+    question_error: '',
+    question_history: [],
+    capture_warning: '',
+  };
+  const ok = async () => ({ ok: true });
+  window.pywebview = {
+    api: {
+      get_initial_state: async () => state,
+      poll: async () => [],
+      set_mode: ok,
+      set_engine: ok,
+      set_model: ok,
+      set_language: ok,
+      set_theme: ok,
+      set_delete_wav: ok,
+      set_openrouter_model: async (model) => ({ ok: true, model }),
+      list_openrouter_models: async () => ({
+        ok: true,
+        models: [
+          {
+            id: 'openrouter/free',
+            name: 'Автоматически — случайная бесплатная модель',
+            context_length: null,
+            is_free: true,
+            prompt_price: 0,
+            completion_price: 0,
+            supports_structured_output: true,
+          },
+          {
+            id: 'deepseek/deepseek-chat-v3-0324:free',
+            name: 'DeepSeek V3 0324',
+            context_length: 163840,
+            is_free: true,
+            prompt_price: 0,
+            completion_price: 0,
+            supports_structured_output: true,
+          },
+        ],
+      }),
+      set_openrouter_data_collection: async (enabled) => ({ ok: true, enabled }),
+      list_devices: async () => ({
+        mic_values: state.mic_values,
+        loopback_values: state.loopback_values,
+        mic: state.mic,
+        loopback: state.loopback,
+        loopback_auto: state.loopback_auto,
+      }),
+      set_devices: ok,
+      get_credentials: async () => ({
+        GROQ_API_KEY: '', HF_TOKEN: '', OPENROUTER_API_KEY: '',
+      }),
+      save_credentials: async () => ({
+        ok: true,
+        groq: { ok: true, message: 'dev' },
+        hf: { ok: true, message: 'dev' },
+        openrouter: { ok: true, message: 'dev' },
+      }),
+      verify_credentials: async () => ({
+        groq: { ok: true, message: 'dev' },
+        hf: { ok: true, message: 'dev' },
+        openrouter: { ok: true, message: 'dev' },
+      }),
+      delete_credential: ok,
+      start_recording: ok,
+      pause_recording: ok,
+      stop_recording: ok,
+      transcribe_last: ok,
+      save_outputs: ok,
+      analyze_transcript: ok,
+      ask_transcript: ok,
+      save_analysis: ok,
+      clear_recordings: ok,
+      copy_transcript: ok,
+      remap_speakers: ok,
+      open_folder: async () => {},
+      open_openrouter_privacy: async () => {},
+      minimize_window: async () => {},
+      close_window: async () => {},
+    },
+  };
+  console.warn('pywebview not found — using Vite dev API');
+}
+
 function api() {
   return window.pywebview && window.pywebview.api;
 }
@@ -144,9 +254,22 @@ function applyEvent(ev) {
 function ready() {
   return new Promise((resolve) => {
     if (window.pywebview && window.pywebview.api) return resolve();
-    window.addEventListener('pywebviewready', () => resolve(), { once: true });
-    // Dev shim (no real pywebview): resolve after a short grace period.
-    setTimeout(() => resolve(), 500);
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('pywebviewready', finish);
+      resolve();
+    };
+    window.addEventListener('pywebviewready', finish, { once: true });
+    // Vite replaces DEV with false in the production bundle, so the desktop
+    // build can never shadow pywebview with the browser-only fake API.
+    if (import.meta.env.DEV) {
+      setTimeout(() => {
+        if (!api()) installDevApi();
+        finish();
+      }, 500);
+    }
   });
 }
 

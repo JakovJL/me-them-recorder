@@ -176,7 +176,9 @@ transcript so an incomplete result cannot look successful.
 Whisper/Groq model, OpenRouter model, language, microphone and loopback,
 `loopback_auto`, delete-WAV preference, privacy consent, and theme. Every
 accepted change is written immediately with an atomic file replacement and is
-restored on the next launch; normal window close saves the same state once more.
+restored through the real desktop bridge on the next launch; normal window close
+saves the same state once more. The browser-only development API is compiled out
+of production and cannot replace stored values with its defaults.
 If the settings file cannot be written, the app keeps the change for the current
 session and shows a warning instead of interrupting the settings screen.
 Old settings files gain missing defaults automatically. Selecting a concrete
@@ -274,7 +276,7 @@ git commit -m "..."
 
 **Tests:**
 ```bash
-pytest tests/ -v         # 135 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v         # 137 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 ## Distribution (PyInstaller) — not done
@@ -305,8 +307,8 @@ standalone build is a separate task if needed.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.28** — saves every accepted preference
-   immediately, so selected AI models, devices, language, theme, and other app
-   settings are restored after restart without relying on a clean window close.
+📦 Current release: **v0.1.0-alpha.29** — restores persisted preferences only
+   after the real desktop bridge is ready, so selected AI models and other
+   settings are no longer replaced by browser-development defaults at startup.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
    The PyInstaller build is a separate task.
