@@ -59,10 +59,12 @@ def _api_with_settings(monkeypatch):
     from settings import Settings
 
     api.settings = Settings()
+    api._settings_save_lock = threading.Lock()
     return api
 
 
 def test_set_delete_wav(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = _api_with_settings(monkeypatch)
     api.set_delete_wav(True)
     assert api.settings.delete_wav_after is True
@@ -97,6 +99,7 @@ def test_copy_transcript_handles_clipboard_error(monkeypatch):
 def test_set_engine_updates_model_values(monkeypatch):
     from config import ENGINES, GROQ_MODELS, WHISPER_MODELS
 
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = _api_with_settings(monkeypatch)
     api._events = queue.Queue()
 
@@ -114,6 +117,70 @@ def test_set_engine_updates_model_values(monkeypatch):
     events = {ev["kind"]: ev["payload"] for ev in api.poll()}
     assert events["settings"]["model_values"] == list(WHISPER_MODELS)
     assert events["settings"]["model"] in WHISPER_MODELS
+
+
+def test_all_user_setting_changes_are_persisted_immediately(monkeypatch):
+    from config import ENGINES, GROQ_MODELS, MODES
+    from settings import Settings
+
+    snapshots = []
+    monkeypatch.setattr(
+        "gui.web_api.save",
+        lambda settings: snapshots.append(settings.to_dict()),
+    )
+    mic = SimpleNamespace(name="Microphone", hostapi="WASAPI")
+    speakers = SimpleNamespace(name="Speakers", hostapi="PyAudioWPatch")
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._settings_save_lock = threading.Lock()
+    api.session = None
+    api._events = queue.Queue()
+    api._input_choices = [DeviceChoice("Microphone", mic)]
+    api._loopback_choices = [DeviceChoice("Speakers", speakers)]
+
+    api.set_mode(next(mode.label for mode in MODES if mode.key == "room"))
+    api.set_engine(next(engine.label for engine in ENGINES if engine.key == "groq"))
+    api.set_model(GROQ_MODELS[-1])
+    api.set_openrouter_model("example/model:free")
+    api.set_openrouter_data_collection(True)
+    api.set_language("ru")
+    api.set_theme("light")
+    api.set_delete_wav(True)
+    api.set_devices("Microphone", "Speakers")
+
+    assert len(snapshots) == 9
+    assert snapshots[-1] == api.settings.to_dict()
+    expected = {
+        "mode": "room",
+        "engine": "groq",
+        "groq_model": GROQ_MODELS[-1],
+        "openrouter_model": "example/model:free",
+        "openrouter_allow_data_collection": True,
+        "language": "ru",
+        "input_device": {"name": "Microphone", "hostapi": "WASAPI"},
+        "loopback_device": {"name": "Speakers", "hostapi": "PyAudioWPatch"},
+        "loopback_auto": False,
+        "delete_wav_after": True,
+        "theme": "light",
+    }
+    assert {key: snapshots[-1][key] for key in expected} == expected
+
+
+def test_setting_save_failure_does_not_break_ui_update(monkeypatch):
+    def fail_save(settings):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("gui.web_api.save", fail_save)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    api.set_theme("light")
+
+    assert api.settings.theme == "light"
+    events = api.poll()
+    assert any(event == {"kind": "theme", "payload": "light"} for event in events)
+    warning = next(event["payload"] for event in events if event["kind"] == "warn")
+    assert "Не удалось сохранить настройки" in warning
 
 
 def test_get_credentials_returns_token_keys(monkeypatch):
@@ -649,6 +716,7 @@ def test_processing_admission_blocks_analysis_and_transcription_overlap():
 def test_set_openrouter_model_accepts_free_and_paid_models(monkeypatch):
     from settings import Settings
 
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = WebApi.__new__(WebApi)
     api.settings = Settings()
     api.session = None

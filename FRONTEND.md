@@ -19,8 +19,11 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
 
 - **`gui/web_api.py`** — a `pywebview` `js_api` object. It ports the former
   `App` GUI logic (device pickers, recording, transcription/analysis/Q&A workers,
-  generation token, credentials, remap, settings persistence). No tkinter. State/events
-  are pushed onto `self._events` (a `queue.Queue`).
+  generation token, credentials, remap, settings persistence). Every successful
+  preference setter writes `settings.json` immediately, while window close is a
+  final persistence checkpoint. A write failure is logged and shown as a warning
+  without interrupting the in-session UI update. No tkinter. State/events are
+  pushed onto `self._events` (a `queue.Queue`).
 - **`gui/host.py`** — builds the `pywebview` window (frameless, custom title
   bar), loads `frontend/dist/` (or the Vite dev server when `ME_THEM_DEV=1`),
   registers `WebApi`, and wires `window.events.closed → api.prepare_close`.
@@ -142,6 +145,8 @@ when Auto resolves a new Windows output.
   compatibility notices, per-million-token prices, random/manual choices, and
   explicit provider-data consent. API keys use provider cards that explain each
   key's purpose; theme and delete-WAV behavior live in the application section.
+  Model, policy, theme, and cleanup choices persist across app restarts as soon
+  as they are changed.
 - `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode).
 - `src/components/Toasts.svelte` — transient notifications.
 - `src/styles/theme.css` — CSS variables for light/dark themes, indigo accent,
@@ -193,6 +198,11 @@ powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
 - Settings opens with **empty** key fields by design — the stored key is kept
   (shown as a masked hint) and only revealed into the field on eye-click. Both
   "Save" and "Verify" resolve an empty field to the stored token.
+- Mode, engines/models, language, devices, OpenRouter policy, theme, and WAV
+  cleanup preferences are saved atomically after each accepted change and are
+  restored from `settings.json` on the next launch. Closing the window performs
+  the same save once more as a final checkpoint. If the file cannot be written,
+  the preference still applies for the current session and the UI shows a warning.
 - OpenRouter provider data collection is disabled by default. Enabling it
   requires a confirmation that free providers may retain the transcript or use
   it for training; account-level `Free model training` must also allow routing.

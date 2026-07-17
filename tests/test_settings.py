@@ -4,7 +4,7 @@ import json
 from types import SimpleNamespace
 
 from gui.web_api import DeviceChoice, WebApi, _label_for
-from settings import Settings, load
+from settings import Settings, load, save
 
 
 def test_old_prefixed_groq_model_is_migrated(tmp_path):
@@ -16,6 +16,29 @@ def test_old_prefixed_groq_model_is_migrated(tmp_path):
     settings = load(path)
     assert settings.groq_model == "whisper-large-v3-turbo"
     assert settings.validate() == []
+
+
+def test_save_round_trips_all_user_preferences(tmp_path):
+    path = tmp_path / "settings.json"
+    expected = Settings(
+        mode="room",
+        engine="groq",
+        whisper_model="small",
+        groq_model="whisper-large-v3",
+        openrouter_model="example/model:free",
+        openrouter_allow_data_collection=True,
+        language="ru",
+        input_device={"name": "Microphone", "hostapi": "WASAPI"},
+        loopback_device={"name": "Speakers", "hostapi": "PyAudioWPatch"},
+        loopback_auto=False,
+        delete_wav_after=True,
+        theme="light",
+        output_dir="custom-output",
+    )
+
+    save(expected, path)
+
+    assert load(path) == expected
 
 
 def test_old_settings_enable_loopback_auto_by_default(tmp_path):
@@ -71,7 +94,8 @@ def test_device_selection_is_safe_before_enumeration():
     assert app._choice_info("loopback", "—") is None
 
 
-def test_auto_and_fixed_loopback_choices_preserve_user_intent():
+def test_auto_and_fixed_loopback_choices_preserve_user_intent(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     automatic = SimpleNamespace(name="Headphones", hostapi="PyAudioWPatch")
     fixed = SimpleNamespace(name="Speakers", hostapi="PyAudioWPatch")
     mic = SimpleNamespace(name="Microphone", hostapi="WASAPI")

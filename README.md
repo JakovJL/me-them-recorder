@@ -37,7 +37,8 @@ system sound, or a single microphone), transcribes it, and saves the text in a
   OpenRouter), three focused sections for AI models, service access, and app
   preferences; complete searchable free/paid text-model list with filtering and
   sorting, current per-million-token prices plus random/manual selection,
-  explicit data-policy consent, theme toggle, and WAV-deletion option
+  explicit data-policy consent, theme toggle, and WAV-deletion option. All
+  accepted preferences are saved immediately and restored after restart
 - Output: `.txt` (`[00:00:03] me: ...`) + `.json` with timestamps and confidence
 - Optional WAV deletion after transcription (like Granola)
 
@@ -171,14 +172,20 @@ channel with no callback data is marked after 3 seconds; 15 seconds below
 transcription continue, but an empty channel leaves a persistent warning on the
 transcript so an incomplete result cannot look successful.
 
-`settings.json` stores `loopback_auto` (default `true`). Old settings files gain
-the new default automatically; selecting a concrete loopback device sets it to
-`false` without changing the existing `loopback_device` identity format.
-It also stores `openrouter_model` (default `openrouter/free`). Before the model
-picker saves a paid ID, it displays a cost warning and asks for confirmation.
-Loading the current public model catalogue does not send a
-transcript or require an OpenRouter key. Catalogue prices can change; OpenRouter
-billing is authoritative.
+`settings.json` stores the selected recording mode, transcription engine and
+Whisper/Groq model, OpenRouter model, language, microphone and loopback,
+`loopback_auto`, delete-WAV preference, privacy consent, and theme. Every
+accepted change is written immediately with an atomic file replacement and is
+restored on the next launch; normal window close saves the same state once more.
+If the settings file cannot be written, the app keeps the change for the current
+session and shows a warning instead of interrupting the settings screen.
+Old settings files gain missing defaults automatically. Selecting a concrete
+loopback device sets `loopback_auto` to `false` without changing the existing
+`loopback_device` identity format. `openrouter_model` defaults to
+`openrouter/free`. Before the model picker saves a paid ID, it displays a cost
+warning and asks for confirmation. Loading the current public model catalogue
+does not send a transcript or require an OpenRouter key. Catalogue prices can
+change; OpenRouter billing is authoritative.
 `openrouter_allow_data_collection` defaults to `false`. When disabled,
 OpenRouter requests use `data_collection=deny`; enabling it requires a warning
 confirmation because a free provider may retain the transcript or use it for
@@ -267,7 +274,7 @@ git commit -m "..."
 
 **Tests:**
 ```bash
-pytest tests/ -v         # 132 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v         # 135 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 ## Distribution (PyInstaller) — not done
@@ -298,8 +305,8 @@ standalone build is a separate task if needed.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.27** — keeps completed transcript saving
-   available during background analysis and Q&A, confirms successful output in
-   the Save control, and presents meeting summaries as one text document.
+📦 Current release: **v0.1.0-alpha.28** — saves every accepted preference
+   immediately, so selected AI models, devices, language, theme, and other app
+   settings are restored after restart without relying on a clean window close.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
    The PyInstaller build is a separate task.

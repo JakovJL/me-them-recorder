@@ -233,6 +233,7 @@ class WebApi:
         self._recording_stop_lock = threading.Lock()
         self._saving_recording = False
         self._openrouter_models_cache: Optional[list[dict]] = None
+        self._settings_save_lock = threading.Lock()
         self._transcribe_state_lock = threading.Lock()
         self._transcribing = False
         self._transcription_state = "idle"
@@ -356,10 +357,31 @@ class WebApi:
         )
         return True
 
+    def _persist_settings(self) -> bool:
+        """Write preferences without letting an I/O failure break the bridge."""
+        lock = getattr(self, "_settings_save_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._settings_save_lock = lock
+        try:
+            with lock:
+                save(self.settings)
+        except Exception:  # noqa: BLE001
+            log.exception("settings save failed")
+            if getattr(self, "_events", None) is not None:
+                self._put(
+                    "warn",
+                    "Не удалось сохранить настройки. Изменение действует только "
+                    "до закрытия приложения.",
+                )
+            return False
+        return True
+
     def set_mode(self, value: str) -> None:
         if self._reject_locked_configuration():
             return
         self.settings.mode = _key_for_label(MODES, value)
+        self._persist_settings()
 
     def set_engine(self, value: str) -> None:
         if self._reject_locked_configuration():
@@ -379,6 +401,7 @@ class WebApi:
                 self.settings.groq_model = new_model
             else:
                 self.settings.whisper_model = new_model
+        self._persist_settings()
         self._put("settings", {
             "engine": _label_for(ENGINES, key),
             "model_values": model_values,
@@ -394,6 +417,7 @@ class WebApi:
             self.settings.groq_model = value
         else:
             self.settings.whisper_model = value
+        self._persist_settings()
 
     def set_openrouter_model(self, value: str) -> dict:
         if self._configuration_locked():
@@ -405,6 +429,7 @@ class WebApi:
                 "error": "Некорректный идентификатор OpenRouter-модели.",
             }
         self.settings.openrouter_model = model
+        self._persist_settings()
         return {"ok": True, "model": model}
 
     def list_openrouter_models(self, force_refresh: bool = False) -> dict:
@@ -456,6 +481,7 @@ class WebApi:
             return {"ok": False, "error": "Дождитесь завершения текущей операции."}
         enabled = bool(value)
         self.settings.openrouter_allow_data_collection = enabled
+        self._persist_settings()
         return {"ok": True, "enabled": enabled}
 
     def _current_model_value(self) -> str:
@@ -468,17 +494,20 @@ class WebApi:
         if self._reject_locked_configuration():
             return
         self.settings.language = value
+        self._persist_settings()
 
     def set_theme(self, theme: str) -> None:
         if theme not in {"dark", "light"}:
             theme = "dark"
         self.settings.theme = theme
+        self._persist_settings()
         self._put("theme", theme)
 
     def set_delete_wav(self, value: bool) -> None:
         if self._reject_locked_configuration():
             return
         self.settings.delete_wav_after = bool(value)
+        self._persist_settings()
 
     # ---------------------------------------------------------- devices
     def _populate_devices(self) -> None:
@@ -530,6 +559,7 @@ class WebApi:
         self.settings.loopback_auto = bool(choice and choice.automatic)
         if choice is not None and not choice.automatic:
             self.settings.loopback_device = _device_identity(choice.info)
+        self._persist_settings()
 
     def _choice(self, which: str, label: str) -> Optional[DeviceChoice]:
         choices = self._input_choices if which == "mic" else self._loopback_choices
@@ -1308,7 +1338,4 @@ class WebApi:
             self.settings.loopback_device = _device_identity(
                 self._choice_info("loopback", self._current_device_label("loopback"))
             )
-        try:
-            save(self.settings)
-        except Exception:  # noqa: BLE001
-            log.exception("settings save failed on close")
+        self._persist_settings()

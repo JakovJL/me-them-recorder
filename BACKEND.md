@@ -1,7 +1,19 @@
 # BACKEND.md — processing layer
 
 Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
-`credentials.py`, `logger.py`.
+`settings.py`, `credentials.py`, `logger.py`.
+
+## Settings (`settings.py`)
+- `Settings` is the stable schema for `settings.json`: recording mode,
+  transcription engine and Whisper/Groq models, selected OpenRouter model and
+  privacy policy, language, microphone/loopback identity and Auto mode,
+  delete-WAV behavior, theme, and the optional output override.
+- Every accepted `WebApi` preference change immediately performs the existing
+  atomic temp-file replacement under a serialization lock. Settings therefore
+  survive restarts even when the app does not reach its normal close callback;
+  window close remains a final save checkpoint. Old and partial files continue
+  to merge over validated defaults. File-system errors are logged and surfaced
+  as UI warnings without raising through the `pywebview` bridge.
 
 ## Audio (`audio/`)
 - `devices.py`: enumerates input + loopback devices (`list_input_devices`,
@@ -34,8 +46,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   recording stop gate publishes `saving` before disk I/O and treats repeated
   Stop calls as the same operation, preventing duplicate WAV pairs and duplicate
   automatic transcription.
-- `settings.json` stores the validated `theme` value (`dark` or `light`); old
-  files and invalid values safely fall back to `dark`.
+- The validated `theme` value is `dark` or `light`; old files and invalid
+  values safely fall back to `dark`.
 
 ## Transcription (`transcribe/`)
 - `pipeline.py`: `transcribe_call` / `transcribe_room` orchestrate mode →
