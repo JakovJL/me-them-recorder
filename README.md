@@ -24,6 +24,8 @@ system sound, or a single microphone), transcribes it, and saves the text in a
 - Idempotent Stop handling: a slow save cannot create duplicate WAV pairs or
   launch duplicate transcription
 - One transcription job at a time, with a persistent retryable error state
+- Transcript output remains saveable while optional summary or Q&A work runs;
+  a check icon appears only after `.txt` and `.json` are written successfully
 - Manual speaker reassignment after diarization
 - Optional **meeting analysis through free or paid OpenRouter models**: summary,
   decisions, tasks/assignees, key questions, and timestamped chapters
@@ -137,8 +139,9 @@ Python; the frontend talks to it through a small bridge (`gui/web_api.py`).
 6. **■ Stop** — the recording is saved to `recordings/` and transcription starts
    automatically. While the 48 kHz PCM-16 WAV is being written, the UI shows
    a separate saving state and repeated Stop clicks are ignored.
-7. The text appears in the window; the **💾 Save** button creates `.txt` + `.json`
-   in `output/`
+7. The text appears in the window; the **Save transcript** button creates
+   `.txt` + `.json` in `output/`. It remains available while a summary or Q&A
+   runs in the background and changes to a check after a successful save.
 8. Optionally add an OpenRouter key and press **Create meeting summary**. Only
    then is the timestamped transcript sent to OpenRouter; the default
    `openrouter/free` router remains the default. Settings loads compatible free
@@ -264,7 +267,7 @@ git commit -m "..."
 
 **Tests:**
 ```bash
-pytest tests/ -v         # 131 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v         # 132 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 ## Distribution (PyInstaller) — not done
@@ -295,8 +298,8 @@ standalone build is a separate task if needed.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.26** — adds a one-click Windows installer that
-   creates the environment, installs dependencies, builds the UI, and generates
-   branded shortcuts in the project folder and on the desktop.
+📦 Current release: **v0.1.0-alpha.27** — keeps completed transcript saving
+   available during background analysis and Q&A, confirms successful output in
+   the Save control, and presents meeting summaries as one text document.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
    The PyInstaller build is a separate task.

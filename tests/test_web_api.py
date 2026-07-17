@@ -601,6 +601,34 @@ def test_save_outputs_is_blocked_during_transcription():
     assert result == {"ok": False, "error": "Дождитесь завершения транскрипции."}
 
 
+def test_save_outputs_is_allowed_during_analysis_and_question(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_write_both(segments, stem, wav_paths, delete_wav):
+        calls.append((segments, stem, wav_paths, delete_wav))
+        return {
+            "txt": tmp_path / "meeting.txt",
+            "json": tmp_path / "meeting.json",
+        }
+
+    monkeypatch.setattr("output.write_both", fake_write_both)
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = False
+    api._last_segments = [object()]
+    api._last_stem = "meeting"
+    api._last_wavs = {}
+    api._events = queue.Queue()
+
+    for analyzing, asking in ((True, False), (False, True)):
+        api._analyzing = analyzing
+        api._asking_question = asking
+        result = api.save_outputs(delete_wav=False)
+        assert result["ok"] is True
+
+    assert len(calls) == 2
+
+
 def test_processing_admission_blocks_analysis_and_transcription_overlap():
     api = WebApi.__new__(WebApi)
     api._events = queue.Queue()

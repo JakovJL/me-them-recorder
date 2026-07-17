@@ -978,12 +978,10 @@ class WebApi:
             return {"ok": False, "error": "Сначала остановите запись."}
         if getattr(self, "_transcribing", False):
             return {"ok": False, "error": "Дождитесь завершения транскрипции."}
-        if getattr(self, "_analyzing", False):
-            return {"ok": False, "error": "Дождитесь завершения анализа."}
-        if getattr(self, "_asking_question", False):
-            return {"ok": False, "error": "Дождитесь ответа на вопрос."}
         if not self._last_segments:
             return {"ok": False, "error": "Нет данных для сохранения."}
+        # Analysis and Q&A use deep-copied transcript snapshots, so persisting
+        # the completed transcript is independent of either background worker.
         try:
             paths = write_both(
                 self._last_segments, stem=self._last_stem or "meeting",

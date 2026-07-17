@@ -4,8 +4,8 @@
     Mic, Pause, Play, Save, Square,
   } from 'lucide-svelte';
   import {
-    recState, hasWav, hasTranscript, transcriptionState, analysisState,
-    questionState,
+    recState, hasWav, hasTranscript, transcriptSaveState, transcriptionState,
+    analysisState, questionState,
   } from '../lib/store.js';
   import {
     start, stop, pause, transcribe, save, openFolder,
@@ -19,6 +19,8 @@
   $: transcribing = $transcriptionState === 'running';
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
+  $: savingTranscript = $transcriptSaveState === 'saving';
+  $: transcriptSaved = $transcriptSaveState === 'saved';
   $: processing = transcribing || analyzing || asking;
 </script>
 
@@ -71,14 +73,15 @@
     <button
       class="action-row"
       on:click={save}
-      disabled={!$hasTranscript || active || processing}
+      disabled={!$hasTranscript || active || transcribing || savingTranscript}
+      aria-busy={savingTranscript}
     >
-      <span class="action-icon success">
-        {#if $hasTranscript}<CheckCircle2 size={18} />{:else}<Save size={18} />{/if}
+      <span class="action-icon" class:success={transcriptSaved}>
+        {#if savingTranscript}<Loader2 class="spin" size={18} />{:else if transcriptSaved}<CheckCircle2 size={18} />{:else}<Save size={18} />{/if}
       </span>
       <span class="button-copy">
-        <strong>Сохранить транскрипт</strong>
-        <small>TXT и JSON с таймкодами</small>
+        <strong>{savingTranscript ? 'Сохраняем транскрипт…' : transcriptSaved ? 'Транскрипт сохранён' : 'Сохранить транскрипт'}</strong>
+        <small>{transcriptSaved ? 'Можно сохранить повторно после изменений' : 'TXT и JSON с таймкодами'}</small>
       </span>
     </button>
     <button class="folder" on:click={openFolder}>

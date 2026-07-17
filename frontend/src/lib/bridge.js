@@ -1,6 +1,7 @@
 import {
   settings, status, transcript, theme, level, channelHealth, captureWarning,
-  recState, hasWav, hasTranscript, transcriptionState, transcriptionError, transcriptMode,
+  recState, hasWav, hasTranscript, transcriptSaveState, transcriptionState,
+  transcriptionError, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
   analysis, analysisState, analysisError, analysisProgress,
   questionState, questionError, questionProgress, questionHistory,
@@ -31,6 +32,7 @@ function applyEvent(ev) {
     case 'state':
       recState.set(ev.payload);
       if (ev.payload === 'recording') {
+        transcriptSaveState.set('idle');
         transcriptionError.set('');
         analysis.set(null);
         analysisState.set('idle');
@@ -56,6 +58,7 @@ function applyEvent(ev) {
     case 'has_transcript':
       hasTranscript.set(ev.payload);
       if (!ev.payload) {
+        transcriptSaveState.set('idle');
         transcript.set([]);
         transcriptMode.set(null);
       }
@@ -63,6 +66,7 @@ function applyEvent(ev) {
     case 'transcription_state':
       transcriptionState.set(ev.payload);
       if (ev.payload === 'running') {
+        transcriptSaveState.set('idle');
         transcript.set([]);
         transcriptMode.set(null);
         transcriptionError.set('');
@@ -121,6 +125,7 @@ function applyEvent(ev) {
       break;
     case 'settings': settings.update((s) => ({ ...s, ...ev.payload })); break;
     case 'done': {
+      transcriptSaveState.set('idle');
       transcript.set(ev.payload[1]);
       transcriptMode.set(ev.payload[2]);
       transcriptionError.set('');

@@ -128,6 +128,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `[{start, end, speaker, text, confidence}]`.
 - `write_both` writes both, then (optionally, only after both succeed) deletes
   source WAVs (`delete_wav`). WAVs are never deleted on a write failure.
+- `gui.web_api.save_outputs` may persist a completed transcript while meeting
+  analysis or Q&A runs because both cloud workers use deep-copied transcript
+  snapshots; saving remains blocked during recording and transcription.
 - `write_analysis` separately writes `<stem>.summary.md` for people and
   `<stem>.analysis.json` for integrations. Existing transcript schemas stay
   unchanged.

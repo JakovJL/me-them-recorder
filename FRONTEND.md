@@ -90,13 +90,15 @@ when Auto resolves a new Windows output.
 - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
   `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
-  `analysis`, `analysisState`, `analysisError`, `analysisProgress`, `storage`,
+  `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
+  `analysisProgress`, `storage`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
   `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, …).
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
   `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
-  `askQuestion`). The authoritative elapsed time comes from backend `timer`
-  events.
+  `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
+  feedback and reports `saved` only after the bridge confirms both output
+  files. The authoritative elapsed time comes from backend `timer` events.
 - `src/lib/format.js` — small formatting helpers.
 - `src/lib/meeting.js` — shared timestamp normalization and navigation from a
   summary item or Q&A evidence back to the highlighted transcript segment.
@@ -115,7 +117,9 @@ when Auto resolves a new Windows output.
   panel with three numbered cards: recording (start/pause/stop), transcript
   processing, and saved results. It intentionally has no redundant panel title
   or global status badge; contextual state stays inside the relevant action.
-  Stop controls lock immediately in the `saving` state. Analysis actions live
+  Stop controls lock immediately in the `saving` state. A completed transcript
+  can be saved while analysis or Q&A continues in the background, and the Save
+  icon changes to a check only after successful output. Analysis actions live
   inside the Summary tab, where their context is clear.
 - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
   transcript, summary, and question views; tab badges expose analysis progress,
@@ -124,8 +128,9 @@ when Auto resolves a new Windows output.
   search, copy, speaker remapping, persistent incomplete-capture warning, and
   temporary source highlighting after a timestamp jump.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
-  states plus cards for the overview, decisions, tasks, questions, and chapters;
-  timestamp chips navigate to the corresponding transcript fragment.
+  states plus one continuous text document for the overview, decisions, tasks,
+  questions, and chapters; inline timestamp links navigate to the corresponding
+  transcript fragment.
 - `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
   prompts, a fixed composer, per-answer model metadata, retry state, and
   clickable evidence excerpts. Its send action uses an unambiguous upward arrow.
@@ -182,6 +187,9 @@ powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
   separate UI states.
   Only one processing job can run; conflicting action buttons and all
   configuration controls are disabled during active work.
+  Persisting an already completed transcript is independent: its Save action
+  remains available during analysis and Q&A, whose workers use transcript
+  snapshots, but stays disabled during recording and transcription.
 - Settings opens with **empty** key fields by design — the stored key is kept
   (shown as a masked hint) and only revealed into the field on eye-click. Both
   "Save" and "Verify" resolve an empty field to the stored token.

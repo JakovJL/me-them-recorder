@@ -1,5 +1,5 @@
 <script>
-  import { Clock3, RefreshCw, Save, Settings2, Sparkles } from 'lucide-svelte';
+  import { RefreshCw, Save, Settings2, Sparkles } from 'lucide-svelte';
   import {
     analysis, analysisState, analysisError, analysisProgress,
     questionState, settingsOpen,
@@ -18,7 +18,7 @@
   <header class="view-head">
     <div>
       <h3>Резюме встречи</h3>
-      <p>Решения, задачи и важные темы — отдельно от исходного текста</p>
+      <p>Краткое содержание, решения и задачи — одним текстом</p>
     </div>
     {#if $analysis}
       <div class="actions">
@@ -39,10 +39,11 @@
         {#if $analysisProgress[1]}<b>{$analysisProgress[0]}/{$analysisProgress[1]}</b>{/if}
       </div>
       <div class="progress"><span style={`width: ${$analysisProgress[1] ? ($analysisProgress[0] / $analysisProgress[1]) * 100 : 18}%`}></span></div>
-      <div class="skeleton-grid">
-        <div class="skeleton wide"></div>
-        <div class="skeleton"></div>
-        <div class="skeleton"></div>
+      <div class="skeleton-lines" aria-hidden="true">
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
       </div>
     </div>
   {:else if $analysisError}
@@ -65,70 +66,80 @@
     </div>
   {:else}
     <div class="summary-content">
-      <article class="summary-card hero">
-        <div class="section-title"><span class="marker accent">✦</span><h4>Кратко</h4></div>
-        <p>{$analysis.summary || 'Краткое содержание не сформировано.'}</p>
-      </article>
+      <article class="summary-document">
+        <section class="summary-section">
+          <h4>Краткое содержание</h4>
+          <p>{$analysis.summary || 'Краткое содержание не сформировано.'}</p>
+        </section>
 
-      <div class="summary-grid">
-        <article class="summary-card">
-          <div class="section-title"><span class="marker green">✓</span><h4>Решения</h4><b>{($analysis.decisions || []).length}</b></div>
-          <div class="items">
-            {#each $analysis.decisions || [] as item}
-              <div class="summary-item">
-                {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title="Открыть в транскрипте"><Clock3 size={12} />{itemTimestamp(item)}</button>{/if}
-                <span>{item.text}</span>
-              </div>
-            {:else}<div class="nothing">Не зафиксированы</div>{/each}
-          </div>
-        </article>
-
-        <article class="summary-card">
-          <div class="section-title"><span class="marker blue">→</span><h4>Задачи и ответственные</h4><b>{($analysis.tasks || []).length}</b></div>
-          <div class="items">
-            {#each $analysis.tasks || [] as item}
-              <div class="summary-item task">
-                <div>
-                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title="Открыть в транскрипте"><Clock3 size={12} />{itemTimestamp(item)}</button>{/if}
+        <section class="summary-section">
+          <h4>Решения</h4>
+          {#if ($analysis.decisions || []).length}
+            <ul>
+              {#each $analysis.decisions || [] as item}
+                <li>
+                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title="Открыть в транскрипте">[{itemTimestamp(item)}]</button>{/if}
                   <span>{item.text}</span>
-                </div>
-                {#if item.assignee || item.deadline}
-                  <div class="tags">
-                    {#if item.assignee}<span>{item.assignee}</span>{/if}
-                    {#if item.deadline}<span>Срок: {item.deadline}</span>{/if}
+                </li>
+              {/each}
+            </ul>
+          {:else}<p class="nothing">Не зафиксированы.</p>{/if}
+        </section>
+
+        <section class="summary-section">
+          <h4>Задачи и ответственные</h4>
+          {#if ($analysis.tasks || []).length}
+            <ul>
+              {#each $analysis.tasks || [] as item}
+                <li>
+                  <div>
+                    {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title="Открыть в транскрипте">[{itemTimestamp(item)}]</button>{/if}
+                    <span>{item.text}</span>
                   </div>
-                {/if}
-              </div>
-            {:else}<div class="nothing">Не зафиксированы</div>{/each}
-          </div>
-        </article>
+                  {#if item.assignee || item.deadline}
+                    <span class="item-meta">
+                      {#if item.assignee}Ответственный: {item.assignee}{/if}{#if item.assignee && item.deadline} · {/if}{#if item.deadline}Срок: {item.deadline}{/if}
+                    </span>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          {:else}<p class="nothing">Не зафиксированы.</p>{/if}
+        </section>
 
-        <article class="summary-card">
-          <div class="section-title"><span class="marker amber">?</span><h4>Ключевые вопросы</h4><b>{($analysis.questions || []).length}</b></div>
-          <div class="items">
-            {#each $analysis.questions || [] as item}
-              <div class="summary-item">
-                {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title="Открыть в транскрипте"><Clock3 size={12} />{itemTimestamp(item)}</button>{/if}
-                <span>{item.text}</span>
-              </div>
-            {:else}<div class="nothing">Не зафиксированы</div>{/each}
-          </div>
-        </article>
+        <section class="summary-section">
+          <h4>Ключевые вопросы</h4>
+          {#if ($analysis.questions || []).length}
+            <ul>
+              {#each $analysis.questions || [] as item}
+                <li>
+                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title="Открыть в транскрипте">[{itemTimestamp(item)}]</button>{/if}
+                  <span>{item.text}</span>
+                </li>
+              {/each}
+            </ul>
+          {:else}<p class="nothing">Не зафиксированы.</p>{/if}
+        </section>
 
-        <article class="summary-card">
-          <div class="section-title"><span class="marker violet">§</span><h4>Главы встречи</h4><b>{($analysis.chapters || []).length}</b></div>
-          <div class="items chapters">
-            {#each $analysis.chapters || [] as chapter}
-              <div class="summary-item chapter">
-                {#if itemTimestamp(chapter)}<button class="timestamp" on:click={() => goToTranscript(chapter)} title="Открыть в транскрипте"><Clock3 size={12} />{itemTimestamp(chapter)}</button>{/if}
-                <div><strong>{chapter.title}</strong>{#if chapter.summary}<p>{chapter.summary}</p>{/if}</div>
-              </div>
-            {:else}<div class="nothing">Не сформированы</div>{/each}
-          </div>
-        </article>
-      </div>
+        <section class="summary-section">
+          <h4>Главы встречи</h4>
+          {#if ($analysis.chapters || []).length}
+            <ol class="chapters">
+              {#each $analysis.chapters || [] as chapter}
+                <li>
+                  <div>
+                    {#if itemTimestamp(chapter)}<button class="timestamp" on:click={() => goToTranscript(chapter)} title="Открыть в транскрипте">[{itemTimestamp(chapter)}]</button>{/if}
+                    <strong>{chapter.title}</strong>
+                  </div>
+                  {#if chapter.summary}<p>{chapter.summary}</p>{/if}
+                </li>
+              {/each}
+            </ol>
+          {:else}<p class="nothing">Не сформированы.</p>{/if}
+        </section>
 
-      <footer class="model">Модель: {$analysis.model || 'не указана'}{#if $analysis.parts > 1} · частей: {$analysis.parts}{/if}</footer>
+        <footer class="model">Модель: {$analysis.model || 'не указана'}{#if $analysis.parts > 1} · частей: {$analysis.parts}{/if}</footer>
+      </article>
     </div>
   {/if}
 </section>
@@ -161,34 +172,28 @@
   .loading-copy b { margin-left: auto; color: var(--text-dim); font-size: var(--font-size-control); }
   .progress { height: 4px; margin: 14px 0 16px; overflow: hidden; border-radius: 999px; background: var(--bg-elev-2); }
   .progress span { display: block; height: 100%; min-width: 12%; border-radius: inherit; background: var(--accent); transition: width 0.25s; }
-  .skeleton-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
-  .skeleton { min-height: 150px; border-radius: 11px; background: linear-gradient(100deg, var(--bg-elev-2) 25%, rgba(99, 102, 241, 0.09) 42%, var(--bg-elev-2) 58%); background-size: 220% 100%; animation: shimmer 1.4s infinite; }
-  .skeleton.wide { grid-column: 1 / -1; min-height: 100px; }
+  .skeleton-lines { display: flex; flex-direction: column; gap: 11px; }
+  .skeleton-lines div { height: 13px; border-radius: 999px; background: linear-gradient(100deg, var(--bg-elev-2) 25%, rgba(99, 102, 241, 0.09) 42%, var(--bg-elev-2) 58%); background-size: 220% 100%; animation: shimmer 1.4s infinite; }
+  .skeleton-lines div:nth-child(1) { width: 42%; }
+  .skeleton-lines div:nth-child(2) { width: 94%; }
+  .skeleton-lines div:nth-child(3) { width: 86%; }
+  .skeleton-lines div:nth-child(4) { width: 68%; }
   .summary-content { min-height: 0; margin-top: 16px; padding-right: 6px; overflow-y: auto; user-select: text; }
-  .summary-grid { margin-top: 11px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 11px; }
-  .summary-card { padding: 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-elev-2); }
-  .summary-card.hero { background: linear-gradient(135deg, rgba(99, 102, 241, 0.12), var(--bg-elev-2) 60%); }
-  .summary-card.hero > p { margin: 10px 0 0; white-space: pre-wrap; font-size: var(--font-size-body); line-height: var(--line-height-body); }
-  .section-title { display: flex; align-items: center; gap: 8px; }
-  .section-title h4 { margin: 0; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
-  .section-title b { margin-left: auto; min-width: 20px; height: 20px; display: grid; place-items: center; border-radius: 999px; background: var(--surface-chip); color: var(--text-dim); font-size: var(--font-size-micro); }
-  .marker { width: 23px; height: 23px; display: grid; place-items: center; border-radius: 7px; font-size: var(--font-size-control); font-weight: var(--font-weight-bold); }
-  .marker.accent, .marker.violet { background: rgba(99, 102, 241, 0.15); color: var(--accent-hover); }
-  .marker.green { background: rgba(76, 175, 120, 0.14); color: var(--success-text); }
-  .marker.blue { background: rgba(62, 142, 208, 0.14); color: var(--info-text); }
-  .marker.amber { background: rgba(224, 164, 88, 0.14); color: var(--warning-text); }
-  .items { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
-  .summary-item { padding-top: 8px; border-top: 1px solid rgba(154, 163, 178, 0.12); font-size: var(--font-size-body); line-height: var(--line-height-body); }
-  .summary-item:first-child { padding-top: 0; border-top: none; }
-  .summary-item.task > div:first-child { display: block; }
-  .timestamp { min-height: 22px; margin: 0 7px 3px 0; padding: 0 6px; border: 1px solid rgba(99, 102, 241, 0.25); border-radius: 6px; background: rgba(99, 102, 241, 0.1); color: var(--accent-hover); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; vertical-align: middle; }
-  .timestamp:hover { border-color: var(--accent); }
-  .tags { margin-top: 6px; display: flex; gap: 5px; flex-wrap: wrap; }
-  .tags span { padding: 2px 7px; border-radius: 999px; background: var(--surface-chip); color: var(--text-dim); font-size: var(--font-size-caption); }
-  .chapter { display: flex; align-items: flex-start; }
-  .chapter p { margin: 2px 0 0; color: var(--text-dim); }
+  .summary-document { width: min(760px, 100%); margin: 0 auto; }
+  .summary-section { padding: 18px 2px; border-top: 1px solid var(--border); }
+  .summary-section:first-child { padding-top: 2px; border-top: none; }
+  .summary-section h4 { margin: 0 0 9px; font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
+  .summary-section p { margin: 0; white-space: pre-wrap; font-size: var(--font-size-body); line-height: var(--line-height-body); }
+  .summary-section ul, .summary-section ol { margin: 0; padding-left: 22px; }
+  .summary-section li { margin: 7px 0; padding-left: 3px; font-size: var(--font-size-body); line-height: var(--line-height-body); }
+  .summary-section li:first-child { margin-top: 0; }
+  .summary-section li:last-child { margin-bottom: 0; }
+  .timestamp { min-height: auto; margin: 0 4px 0 0; padding: 0; border: none; background: transparent; color: var(--accent-hover); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; vertical-align: baseline; }
+  .timestamp:hover { text-decoration: underline; }
+  .item-meta { display: block; margin-top: 2px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .chapters li + li { margin-top: 12px; }
+  .chapters p { margin-top: 2px; color: var(--text-dim); }
   .nothing { color: var(--text-dim); font-size: var(--font-size-control); }
-  .model { padding: 12px 2px 2px; color: var(--text-dim); font-size: var(--font-size-micro); }
+  .model { padding: 12px 2px 2px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: var(--font-size-micro); }
   @keyframes shimmer { to { background-position-x: -220%; } }
-  @media (max-width: 980px) { .summary-grid { grid-template-columns: 1fr; } }
 </style>

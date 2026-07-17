@@ -1,7 +1,8 @@
 import { get } from 'svelte/store';
 import { call, showToast } from './bridge.js';
 import {
-  settings, recState, transcriptionState, analysisState, questionState,
+  settings, transcript, recState, transcriptSaveState, transcriptionState,
+  analysisState, questionState,
 } from './store.js';
 
 export async function start() {
@@ -27,9 +28,24 @@ export async function transcribe() {
 }
 
 export async function save() {
+  if (get(transcriptSaveState) === 'saving') return false;
+  const transcriptAtStart = get(transcript);
+  transcriptSaveState.set('saving');
   const deleteWav = get(settings).delete_wav_after;
-  const r = await call('save_outputs', deleteWav);
-  showToast(r.ok ? 'Сохранено' : `Ошибка: ${r.error}`, r.ok ? 'ok' : 'error');
+  try {
+    const r = await call('save_outputs', deleteWav);
+    const isCurrentTranscript = get(transcript) === transcriptAtStart;
+    if (isCurrentTranscript) transcriptSaveState.set(r.ok ? 'saved' : 'idle');
+    const message = r.ok
+      ? (isCurrentTranscript ? 'Сохранено' : 'Сохранена предыдущая версия транскрипта')
+      : `Ошибка: ${r.error}`;
+    showToast(message, r.ok ? (isCurrentTranscript ? 'ok' : 'warn') : 'error');
+    return r.ok;
+  } catch (error) {
+    if (get(transcript) === transcriptAtStart) transcriptSaveState.set('idle');
+    showToast(`Ошибка: ${error?.message || error}`, 'error');
+    return false;
+  }
 }
 
 export async function analyze() {
