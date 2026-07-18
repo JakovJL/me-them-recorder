@@ -1,4 +1,5 @@
 <script>
+  import { onDestroy } from 'svelte';
   import { level, channelHealth, captureWarning, recState, view, status, recordingElapsed, transcriptionState, transcriptionError, hasWav } from '../lib/store.js';
   import { start, transcribe } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
@@ -18,6 +19,49 @@
     if (channel.state === 'silent') return 'Слабый сигнал';
     return channel.message;
   }
+
+  // --- Peak hold ----------------------------------------------------------
+  // Tracks the loudest observed level per channel and slowly decays so the
+  // user sees both the live level and the recent crest. Pure local UI state;
+  // the bridge keeps emitting the live level as before.
+  //
+  // Reactive blocks only ever RAISE the peak; decay happens exclusively in a
+  // setInterval. Writing the decay inside a `$:` block would re-trigger the
+  // block on every assignment and collapse the peak to the live level within
+  // a single tick.
+  let peakMe = 0;
+  let peakThem = 0;
+  let peakDecayTimer = null;
+
+  $: if ($channelHealth?.me) {
+    const live = $channelHealth.me.level || 0;
+    if (live > peakMe) peakMe = live;
+    ensurePeakDecay();
+  }
+  $: if ($channelHealth?.them) {
+    const live = $channelHealth.them.level || 0;
+    if (live > peakThem) peakThem = live;
+    ensurePeakDecay();
+  }
+
+  function ensurePeakDecay() {
+    if (peakDecayTimer) return;
+    peakDecayTimer = setInterval(() => {
+      const liveMe = $channelHealth?.me?.level || 0;
+      const liveThem = $channelHealth?.them?.level || 0;
+      // Only decay; never raise — raising is the reactive block's job.
+      if (peakMe > liveMe) peakMe = Math.max(liveMe, peakMe - 0.05);
+      if (peakThem > liveThem) peakThem = Math.max(liveThem, peakThem - 0.05);
+      if (peakMe <= liveMe && peakThem <= liveThem && peakDecayTimer) {
+        clearInterval(peakDecayTimer);
+        peakDecayTimer = null;
+      }
+    }, 100);
+  }
+
+  onDestroy(() => {
+    if (peakDecayTimer) clearInterval(peakDecayTimer);
+  });
 </script>
 
 <section class="recorder">
@@ -55,7 +99,10 @@
           <span>Микрофон</span>
           <span>{stateLabel($channelHealth.me)}</span>
         </div>
-        <div class="meter"><span style={`width: ${$channelHealth.me.level * 100}%`}></span></div>
+        <div class="meter">
+          <span style={`width: ${$channelHealth.me.level * 100}%`}></span>
+          <span class="peak" style={`left: ${peakMe * 100}%`} aria-hidden="true"></span>
+        </div>
       </div>
     {/if}
     {#if $channelHealth.mode === 'call' && $channelHealth.them}
@@ -64,7 +111,10 @@
           <span>Системный звук</span>
           <span>{stateLabel($channelHealth.them)}</span>
         </div>
-        <div class="meter"><span style={`width: ${$channelHealth.them.level * 100}%`}></span></div>
+        <div class="meter">
+          <span style={`width: ${$channelHealth.them.level * 100}%`}></span>
+          <span class="peak" style={`left: ${peakThem * 100}%`} aria-hidden="true"></span>
+        </div>
       </div>
     {/if}
   </div>
@@ -151,10 +201,17 @@
   .channel { display: flex; flex-direction: column; gap: 5px; }
   .channel-head { display: flex; justify-content: space-between; gap: 12px; font-size: var(--font-size-control); color: var(--text-dim); }
   .channel-head span:first-child { color: var(--text); font-weight: var(--font-weight-semibold); }
-  .meter { height: 8px; overflow: hidden; border-radius: 999px; background: rgba(200,205,212,0.16); }
-  .meter span { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: #4caf78; transition: width 0.12s linear; }
-  .channel.silent .meter span { background: #d69a28; }
-  .channel.missing .meter span { background: #d84a4a; }
+  .meter { height: 8px; overflow: hidden; border-radius: 999px; background: rgba(200,205,212,0.16); position: relative; }
+  .meter > span:not(.peak) { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: #4caf78; transition: width 0.12s linear; }
+  .meter .peak {
+    position: absolute; top: -1px; bottom: -1px; width: 2px;
+    background: rgba(255, 255, 255, 0.85);
+    box-shadow: 0 0 4px rgba(255, 255, 255, 0.5);
+    pointer-events: none;
+    transform: translateX(-1px);
+  }
+  .channel.silent .meter > span:not(.peak) { background: #d69a28; }
+  .channel.missing .meter > span:not(.peak) { background: #d84a4a; }
   .channel.silent .channel-head span:last-child { color: var(--warning-text); }
   .channel.missing .channel-head span:last-child { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
   .capture-warning { width: min(520px, 90%); padding: 10px 12px; border: 1px solid #b94949; border-radius: 8px; background: rgba(185,73,73,0.12); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }

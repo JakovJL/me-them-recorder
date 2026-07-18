@@ -57,6 +57,7 @@ frontend/.vite.err
 # --- Brainstorm scratch (design specs / plans) ---
 .superpowers/
 docs/superpowers/
+.zcode/
 
 # --- Transient runtime/screenshot artifacts (never tracked) ---
 .app.err

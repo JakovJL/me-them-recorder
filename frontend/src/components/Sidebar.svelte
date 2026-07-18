@@ -46,6 +46,34 @@
     return `${Math.round(value / 1024)} КиБ`;
   }
 
+  // Continuous hue interpolation for the storage gauge: indigo at empty,
+  // amber near the limit, red over the limit. Replaces the former binary
+  // "flip to red at 5 GiB" for a smoother perception of approach.
+  const GAUGE_STOPS = [
+    { at: 0.0, color: [99, 102, 241] },    // indigo (--accent)
+    { at: 0.7, color: [224, 164, 88] },    // amber (--warning-text dark)
+    { at: 1.0, color: [216, 74, 74] },     // red
+    { at: 1.3, color: [192, 60, 60] },     // deeper red past the limit
+  ];
+  function ratioColor(ratio) {
+    const clamped = Math.max(0, Math.min(1.3, ratio));
+    for (let i = 1; i < GAUGE_STOPS.length; i++) {
+      const prev = GAUGE_STOPS[i - 1];
+      const curr = GAUGE_STOPS[i];
+      if (clamped <= curr.at) {
+        const span = curr.at - prev.at || 1;
+        const t = (clamped - prev.at) / span;
+        const r = Math.round(prev.color[0] + (curr.color[0] - prev.color[0]) * t);
+        const g = Math.round(prev.color[1] + (curr.color[1] - prev.color[1]) * t);
+        const b = Math.round(prev.color[2] + (curr.color[2] - prev.color[2]) * t);
+        return `rgb(${r}, ${g}, ${b})`;
+      }
+    }
+    const last = GAUGE_STOPS[GAUGE_STOPS.length - 1];
+    return `rgb(${last.color[0]}, ${last.color[1]}, ${last.color[2]})`;
+  }
+  $: gaugeColor = ratioColor($storage.ratio);
+
   async function clearWavs() {
     const current = $storage;
     const confirmed = window.confirm(
@@ -133,7 +161,7 @@
       aria-valuemax={$storage.limit_bytes}
       aria-valuenow={$storage.bytes}
     >
-      <span style={`width: ${Math.min(100, Math.max(0, $storage.ratio * 100))}%`}></span>
+      <span style={`width: ${Math.min(100, Math.max(0, $storage.ratio * 100))}%; background: ${gaugeColor};`}></span>
     </div>
     <div class="storage-meta">{$storage.count} WAV · лимит предупреждения {formatBytes($storage.limit_bytes)}</div>
     {#if $storage.over_limit}
@@ -173,15 +201,21 @@
   .link { background: none; color: var(--accent); padding: 0; }
   .row-head { display: flex; justify-content: space-between; align-items: center; font-weight: var(--font-weight-semibold); }
   .hint { font-size: var(--font-size-control); color: var(--text-dim); margin: 0; }
-  .storage { border: 1px solid var(--border); }
-  .storage.over { border-color: #c94b4b; background: rgba(201,75,75,0.08); }
+  .storage { border: 1px solid var(--border); transition: border-color 0.3s ease, background 0.3s ease; }
+  .storage.over { border-color: #c94b4b; background: rgba(201,75,75,0.08); animation: storagePulse 1.6s ease-in-out infinite; }
   .storage-value { color: var(--text-dim); font-size: var(--font-size-control); font-variant-numeric: tabular-nums; }
   .storage.over .storage-value { color: var(--danger-text); }
   .storage-track { height: 9px; overflow: hidden; border-radius: 999px; background: var(--bg-elev-2); }
-  .storage-track span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.25s ease; }
-  .storage.over .storage-track span { background: #d84a4a; }
+  .storage-track span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.25s ease, background 0.3s ease; }
   .storage-meta { color: var(--text-dim); font-size: var(--font-size-caption); }
   .storage-warning { margin: 2px 0; color: var(--danger-text); font-size: var(--font-size-caption); overflow-wrap: anywhere; }
-  .cleanup { margin-top: 2px; padding: 7px 9px; border-radius: 7px; background: var(--bg-elev-2); color: var(--text); }
+  .cleanup { margin-top: 2px; padding: 7px 9px; border-radius: 7px; background: var(--bg-elev-2); color: var(--text); transition: background 0.3s ease, color 0.3s ease; }
   .storage.over .cleanup { background: #b83f3f; color: #fff; }
+  @keyframes storagePulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(216, 74, 74, 0); }
+    50% { box-shadow: 0 0 0 2px rgba(216, 74, 74, 0.45); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .storage.over { animation: none; }
+  }
 </style>

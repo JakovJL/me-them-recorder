@@ -112,7 +112,8 @@ when Auto resolves a new Windows output.
   `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
   feedback and reports `saved` only after the bridge confirms both output
   files. The authoritative elapsed time comes from backend `timer` events.
-- `src/lib/format.js` — small formatting helpers.
+- `src/lib/format.js` — small formatting helpers, including `_hhmmss` and the
+  inverse `parseTimestamp` (string → seconds) used to place chapter markers.
 - `src/lib/meeting.js` — shared timestamp normalization and navigation from a
   summary item or Q&A evidence back to the highlighted transcript segment.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
@@ -122,9 +123,12 @@ when Auto resolves a new Windows output.
   the left, then `Запись` / `История встреч`), mode/engine/device selectors, an
   explicit `Авто` system-output option, and a WAV-storage meter with confirmed
   source-WAV cleanup. It starts directly with controls instead of repeating app
-  branding. The meter turns red above 5 GiB.
+  branding. The gauge fill interpolates hue indigo → amber → red as usage
+  approaches and crosses the 5 GiB warning, and the card border gently pulses
+  once over the limit.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
-  pulse rings), timer, separate mic/system meters, persistent capture warning,
+  pulse rings), timer, separate mic/system meters with a slow-decaying peak
+  marker per channel (broadcast-style peak hold), persistent capture warning,
   explicit WAV-saving and transcription progress/error-and-retry states, and
   "Новая запись".
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
@@ -144,7 +148,13 @@ when Auto resolves a new Windows output.
   summary readiness, and question count.
 - `src/components/TranscriptView.svelte` — focused me/them transcript with
   search, copy, speaker remapping, persistent incomplete-capture warning, and
-  temporary source highlighting after a timestamp jump.
+  temporary source highlighting after a timestamp jump. A speaker-timeline
+  scrubber above the list colors each segment by speaker, proportional to its
+  duration, and clicking a slice jumps to that segment. A thin chapter rail on
+  the left marks each analysis chapter boundary and jumps to it on click.
+  Segments whose timestamp matches an analysis decision or task carry a
+  colored left border and faint tint (indigo for decisions, emerald for tasks)
+  so the transcript visibly carries forward from the analysis.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
   states plus a preflight card showing estimated parts/requests, token range,
   ordinary latency range, and selected-model cost. Ready output is one continuous
