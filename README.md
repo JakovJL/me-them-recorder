@@ -364,11 +364,13 @@ before calling the alpha publicly distributable.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.32** — adds a standalone Windows `onedir`
+📦 Current release: **v0.1.0-alpha.33** — adds a standalone Windows `onedir`
    release pipeline, per-user writable storage with legacy-state migration,
    frozen-runtime smoke testing, and an Inno Setup installer definition. Also
    adds a saved-meeting history screen with search/reopen and a preflight
    analysis estimate (parts/requests, token range, usual time, model cost),
    served from a TTL-cached OpenRouter catalogue to keep the bridge responsive.
+   The Settings button moved from the title bar into the left sidebar, and the
+   AI-models section uses a Cpu icon instead of the rotated BrainCircuit.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
    Authenticode signing and clean-machine release certification remain pending.

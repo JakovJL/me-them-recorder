@@ -2,7 +2,7 @@
   import { settingsOpen, settings } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import {
-    BrainCircuit,
+    Cpu,
     Check,
     Eye,
     EyeOff,
@@ -365,7 +365,7 @@
             on:click={() => activeSection = 'models'}
             aria-current={activeSection === 'models' ? 'page' : undefined}
           >
-            <BrainCircuit size={18} />
+            <Cpu size={18} />
             <span><strong>ИИ-модели</strong><small>Резюме и вопросы</small></span>
           </button>
           <button

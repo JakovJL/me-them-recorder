@@ -1,8 +1,8 @@
 <script>
-  import { History, Mic } from 'lucide-svelte';
+  import { History, Mic, Settings } from 'lucide-svelte';
   import {
     settings, devices, recState, transcriptionState, analysisState,
-    questionState, storage, view,
+    questionState, storage, view, settingsOpen,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
 
@@ -11,6 +11,11 @@
   $: active = ['recording', 'paused', 'saving'].includes($recState);
   $: locked = active || $transcriptionState === 'running'
     || $analysisState === 'running' || $questionState === 'running';
+
+  function openSettings() {
+    if (locked) return;
+    settingsOpen.set(true);
+  }
 
   async function refreshDevices() {
     const d = await call('list_devices');
@@ -61,6 +66,15 @@
 
 <aside class="sidebar" class:collapsed>
   <nav class="primary-nav" aria-label="Основные разделы">
+    <button
+      class="settings-toggle"
+      on:click={openSettings}
+      disabled={locked}
+      title={locked ? 'Недоступно во время записи или обработки' : 'Настройки'}
+      aria-label="Настройки"
+    >
+      <Settings size={16} />
+    </button>
     <button class:active={$view === 'recorder'} on:click={() => view.set('recorder')} disabled={locked}>
       <Mic size={16} />Запись
     </button>
@@ -130,7 +144,7 @@
 
   <section class="card">
     <div class="row-head"><span>API-ключи</span></div>
-    <p class="hint">Управление ключами — в окне «Настройки» (кнопка вверху).</p>
+    <p class="hint">Управление ключами — в окне «Настройки» (кнопка слева в верхнем меню).</p>
   </section>
 </aside>
 
@@ -148,9 +162,11 @@
   }
   .sidebar.collapsed { display: none; }
   .card { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
-  .primary-nav { padding: 4px; display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 4px; border-radius: 10px; background: var(--bg-elev-2); }
+  .primary-nav { padding: 4px; display: grid; grid-template-columns: 34px 1fr 1fr; gap: 4px; border-radius: 10px; background: var(--bg-elev-2); }
   .primary-nav button { min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; color: var(--text-dim); font-size: var(--font-size-control); }
   .primary-nav button.active { background: var(--bg-elev); color: var(--text); box-shadow: var(--shadow-soft); }
+  .primary-nav .settings-toggle { width: 34px; }
+  .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
   label { font-size: var(--font-size-control); color: var(--text-dim); }
   select { background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
   select:disabled, button:disabled { opacity: 0.5; cursor: default; }
