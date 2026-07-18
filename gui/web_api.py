@@ -67,6 +67,8 @@ _TRANSCRIPTION_CONTROL_EVENTS = frozenset(
         "question_error",
         "question_done",
         "question_reset",
+        "meeting_history",
+        "meeting_loaded",
     }
 )
 
@@ -233,6 +235,11 @@ class WebApi:
         self._recording_stop_lock = threading.Lock()
         self._saving_recording = False
         self._openrouter_models_cache: Optional[list[dict]] = None
+        # Catalogue is served from cache for this long before a refresh hits the
+        # network. ``get_analysis_estimate`` runs on the bridge thread and would
+        # otherwise block the UI for up to 15 s on every model/transcript change.
+        self._openrouter_models_cache_at: float = 0.0
+        self._openrouter_models_cache_ttl = 300.0  # seconds
         self._settings_save_lock = threading.Lock()
         self._transcribe_state_lock = threading.Lock()
         self._transcribing = False
@@ -310,7 +317,17 @@ class WebApi:
             "question_history": self._question_history,
             "capture_warning": self._capture_warning,
             "storage": _recordings_storage_state(),
+            "meeting_history": self._meeting_history(),
         }
+
+    @staticmethod
+    def _meeting_history() -> list[dict]:
+        from output import list_saved_meetings
+
+        return list_saved_meetings()
+
+    def _emit_meeting_history(self) -> None:
+        self._put("meeting_history", self._meeting_history())
 
     def _current_device_label(self, which: str) -> str:
         choices = self._input_choices if which == "mic" else self._loopback_choices
@@ -445,7 +462,15 @@ class WebApi:
             "supports_structured_output": True,
         }
         cached = getattr(self, "_openrouter_models_cache", None)
-        if cached is not None and not force_refresh:
+        cached_at = getattr(self, "_openrouter_models_cache_at", 0.0)
+        cache_ttl = getattr(self, "_openrouter_models_cache_ttl", 300.0)
+        cache_age = time.monotonic() - cached_at
+        cache_fresh = (
+            cached is not None
+            and not force_refresh
+            and cache_age < cache_ttl
+        )
+        if cache_fresh:
             return {"ok": True, "models": [random_model, *cached]}
         try:
             from analysis import list_models
@@ -455,6 +480,7 @@ class WebApi:
             log.warning("OpenRouter model list failed: %s", exc)
             return {"ok": False, "error": str(exc), "models": [random_model]}
         self._openrouter_models_cache = models
+        self._openrouter_models_cache_at = time.monotonic()
         return {"ok": True, "models": [random_model, *models]}
 
     def _openrouter_supports_structured_output(self, model_id: str) -> bool:
@@ -468,6 +494,7 @@ class WebApi:
 
                 cached = list_models()
                 self._openrouter_models_cache = cached
+                self._openrouter_models_cache_at = time.monotonic()
             except Exception as exc:  # noqa: BLE001
                 log.warning("OpenRouter model capability lookup failed: %s", exc)
                 return False
@@ -1028,7 +1055,78 @@ class WebApi:
             }
             self._put("has_wav", bool(self._last_wavs))
             self._put("storage", _recordings_storage_state())
+        self._emit_meeting_history()
         return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
+
+    def list_meetings(self) -> dict:
+        """Return saved transcripts that can be reopened in the workspace."""
+        return {"ok": True, "meetings": self._meeting_history()}
+
+    def load_meeting(self, stem: str) -> dict:
+        """Replace the current workspace with one saved transcript."""
+        if self._configuration_locked():
+            return {"ok": False, "error": "Дождитесь завершения текущей операции."}
+        try:
+            from output import load_saved_meeting
+
+            loaded = load_saved_meeting(stem)
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+        segments = loaded["segments"]
+        self._last_segments = segments
+        self._last_segments_raw = []
+        self._last_stem = str(loaded["stem"])
+        self._last_mode = "saved"
+        self._has_transcript = bool(segments)
+        self._transcription_state = "ready" if segments else "idle"
+        self._last_analysis = loaded["analysis"]
+        self._analysis_state = "ready" if self._last_analysis else "idle"
+        self._analysis_error = ""
+        self._question_state = "idle"
+        self._question_error = ""
+        self._question_history = []
+        self._capture_warning = ""
+
+        me_path = RECORDINGS_DIR / f"{self._last_stem}_me.wav"
+        them_path = RECORDINGS_DIR / f"{self._last_stem}_them.wav"
+        self._last_wavs = {}
+        if me_path.is_file():
+            self._last_wavs["me"] = str(me_path)
+        if them_path.is_file():
+            self._last_wavs["them"] = str(them_path)
+        if "me" in self._last_wavs and "them" in self._last_wavs:
+            self._last_mode = "call"
+        elif "me" in self._last_wavs:
+            self._last_mode = "room"
+
+        meeting = next(
+            (
+                item for item in self._meeting_history()
+                if item.get("stem") == self._last_stem
+            ),
+            {
+                "stem": self._last_stem,
+                "saved_at": loaded["saved_at"],
+                "segment_count": len(segments),
+                "duration": max((segment.end for segment in segments), default=0),
+                "excerpt": "",
+                "has_analysis": self._last_analysis is not None,
+            },
+        )
+        self._put("done", (self._last_stem, [
+            {"start": s.start, "speaker": s.speaker, "text": s.text}
+            for s in segments
+        ], "saved"))
+        self._put("has_wav", bool(self._last_wavs))
+        self._put("capture_warning", "")
+        self._put("analysis_done", self._last_analysis)
+        self._put("analysis_state", self._analysis_state)
+        self._put("analysis_error", "")
+        self._put("question_reset", None)
+        self._put("meeting_loaded", meeting)
+        self._put("status", f"Статус: открыта встреча {self._last_stem}")
+        return {"ok": True, "meeting": meeting}
 
     # ---------------------------------------------------------- analysis
     def _clear_analysis(self) -> None:
@@ -1121,6 +1219,35 @@ class WebApi:
         threading.Thread(target=worker, name="analysis", daemon=True).start()
         return {"ok": True}
 
+    def get_analysis_estimate(self) -> dict:
+        """Return a deliberately broad preflight estimate for current analysis."""
+        if not self._last_segments:
+            return {"ok": False, "error": "Нет транскрипта для оценки."}
+        model_id = self.settings.openrouter_model
+        prompt_price = None
+        completion_price = None
+        catalogue = {"ok": True, "models": []}
+        if model_id == DEFAULT_OPENROUTER_MODEL:
+            prompt_price = 0.0
+            completion_price = 0.0
+        else:
+            catalogue = self.list_openrouter_models()
+            for model in catalogue.get("models", []):
+                if model.get("id") == model_id:
+                    prompt_price = model.get("prompt_price")
+                    completion_price = model.get("completion_price")
+                    break
+        from analysis import estimate_analysis
+
+        estimate = estimate_analysis(
+            self._last_segments,
+            prompt_price=prompt_price,
+            completion_price=completion_price,
+        )
+        estimate["model"] = model_id
+        estimate["catalogue_available"] = bool(catalogue.get("ok"))
+        return {"ok": True, "estimate": estimate}
+
     def save_analysis(self) -> dict:
         if self._configuration_locked():
             return {"ok": False, "error": "Дождитесь завершения текущей операции."}
@@ -1136,6 +1263,7 @@ class WebApi:
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)}
         self._put("status", f"Статус: сохранено {paths['summary'].name}")
+        self._emit_meeting_history()
         return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
 
     def _begin_question(self) -> bool:

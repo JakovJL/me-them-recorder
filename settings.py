@@ -1,8 +1,9 @@
 """User settings persistence (plan item 13).
 
-Settings live in settings.json next to the app and are written immediately
-after each successful preference change. On load we merge stored values over
-defaults so new keys added in later versions don't break old config files.
+Source runs keep settings.json in the project; frozen releases store it under
+the current user's LocalAppData. Settings are written immediately after each
+successful preference change. On load we merge stored values over defaults so
+new keys added in later versions don't break old config files.
 """
 from __future__ import annotations
 

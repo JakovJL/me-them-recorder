@@ -6,20 +6,17 @@ import logging
 import os
 import time
 from ctypes import wintypes
-from pathlib import Path
 
 import webview
 
-from config import APP_VERSION
+from config import APP_VERSION, RESOURCE_DIR
 from gui.web_api import WebApi
 from settings import load
 
 log = logging.getLogger(__name__)
 
-HERE = Path(__file__).resolve().parent
-APP_ROOT = HERE.parent
-DIST = APP_ROOT / "frontend" / "dist" / "index.html"
-APP_ICON = APP_ROOT / "frontend" / "src" / "assets" / "logo.ico"
+DIST = RESOURCE_DIR / "frontend" / "dist" / "index.html"
+APP_ICON = RESOURCE_DIR / "frontend" / "src" / "assets" / "logo.ico"
 WINDOWS_APP_ID = "MeThemRecorder.Desktop"
 _ICON_HANDLES: list[int] = []
 

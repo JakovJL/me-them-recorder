@@ -2,7 +2,7 @@
   import { FileText, MessageCircle, Sparkles } from 'lucide-svelte';
   import {
     meetingTab, transcript, analysis, analysisState,
-    questionHistory, questionState,
+    questionHistory, questionState, currentMeeting,
   } from '../lib/store.js';
   import TranscriptView from './TranscriptView.svelte';
   import SummaryView from './SummaryView.svelte';
@@ -10,13 +10,23 @@
 
   $: transcriptCount = $transcript.length;
   $: questionCount = $questionHistory.length;
+
+  function meetingDate(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric', month: 'long', year: 'numeric',
+      hour: '2-digit', minute: '2-digit',
+    }).format(date);
+  }
 </script>
 
 <section class="workspace">
   <header class="workspace-head">
     <div>
       <h2>Материалы встречи</h2>
-      <p>{transcriptCount} {transcriptCount === 1 ? 'сегмент' : 'сегментов'} в транскрипте</p>
+      <p>{#if $currentMeeting?.saved_at}{meetingDate($currentMeeting.saved_at)} · {/if}{transcriptCount} {transcriptCount === 1 ? 'сегмент' : 'сегментов'} в транскрипте</p>
     </div>
   </header>
 

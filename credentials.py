@@ -1,4 +1,8 @@
-"""Load and persist application API tokens without putting them in settings.json."""
+"""Load and persist API tokens outside settings.json.
+
+Source runs use the project-local git-ignored ``.env``; frozen releases resolve
+the same private file format under the current user's LocalAppData.
+"""
 from __future__ import annotations
 
 import os

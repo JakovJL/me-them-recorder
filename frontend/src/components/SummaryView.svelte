@@ -1,9 +1,10 @@
 <script>
-  import { RefreshCw, Save, Settings2, Sparkles } from 'lucide-svelte';
+  import { Clock3, Coins, Layers3, RefreshCw, Save, Settings2, Sparkles } from 'lucide-svelte';
   import {
     analysis, analysisState, analysisError, analysisProgress,
-    questionState, settingsOpen,
+    questionState, settingsOpen, settings, transcript,
   } from '../lib/store.js';
+  import { call } from '../lib/bridge.js';
   import { analyze, saveAnalysis } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
 
@@ -12,6 +13,72 @@
   $: showSettings = ($analysisError || '').toLocaleLowerCase().includes('openrouter')
     || ($analysisError || '').toLocaleLowerCase().includes('privacy')
     || ($analysisError || '').toLocaleLowerCase().includes('настрой');
+  let estimate = null;
+  let estimating = false;
+  let estimateSignature = '';
+  let estimateRequest = 0;
+  $: signature = `${$settings.openrouter_model}:${$transcript.length}:${$transcript.reduce((total, item) => total + (item.text || '').length, 0)}`;
+  $: if (signature && signature !== estimateSignature) {
+    estimateSignature = signature;
+    refreshEstimate();
+  }
+
+  async function refreshEstimate() {
+    const request = ++estimateRequest;
+    estimating = true;
+    try {
+      const result = await call('get_analysis_estimate');
+      if (request === estimateRequest) estimate = result.ok ? result.estimate : null;
+    } catch (_) {
+      if (request === estimateRequest) estimate = null;
+    } finally {
+      if (request === estimateRequest) estimating = false;
+    }
+  }
+
+  function compactNumber(value) {
+    const number = Math.max(0, Number(value) || 0);
+    if (number >= 1000) return `${(number / 1000).toFixed(number >= 10000 ? 0 : 1)} тыс.`;
+    return `${Math.round(number)}`;
+  }
+
+  function timeValue(seconds) {
+    const value = Math.max(0, Number(seconds) || 0);
+    return value < 60 ? `${Math.round(value)} сек` : `${Math.ceil(value / 60)} мин`;
+  }
+
+  function timeRange(value) {
+    return `${timeValue(value.low)}–${timeValue(value.high)}`;
+  }
+
+  function tokenRange() {
+    const low = estimate.input_tokens.low + estimate.output_tokens.low;
+    const high = estimate.input_tokens.high + estimate.output_tokens.high;
+    return `${compactNumber(low)}–${compactNumber(high)}`;
+  }
+
+  function partLabel(value) {
+    const last = value % 10;
+    const lastTwo = value % 100;
+    if (last === 1 && lastTwo !== 11) return `${value} часть`;
+    if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return `${value} части`;
+    return `${value} частей`;
+  }
+
+  function requestLabel(value) {
+    const last = value % 10;
+    const lastTwo = value % 100;
+    if (last === 1 && lastTwo !== 11) return `${value} запрос`;
+    if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return `${value} запроса`;
+    return `${value} запросов`;
+  }
+
+  function costRange(cost) {
+    if (cost.free) return 'Бесплатно';
+    if (!cost.known) return 'Цена неизвестна';
+    if (cost.high < 0.01) return '< $0.01';
+    return `$${cost.low.toFixed(2)}–$${cost.high.toFixed(2)}`;
+  }
 </script>
 
 <section class="summary-view" aria-live="polite">
@@ -35,6 +102,7 @@
         <div>
           <strong>Создаём резюме</strong>
           <span>Анализируем только содержание текущего транскрипта</span>
+          {#if estimate}<small>Обычно {timeRange(estimate.seconds)} · {requestLabel(estimate.requests)}</small>{/if}
         </div>
         {#if $analysisProgress[1]}<b>{$analysisProgress[0]}/{$analysisProgress[1]}</b>{/if}
       </div>
@@ -61,6 +129,27 @@
       <span class="empty-spark"><Sparkles size={28} /></span>
       <h4>Соберите итоги встречи</h4>
       <p>OpenRouter выделит краткое содержание, решения, задачи, ключевые вопросы и главы с таймкодами.</p>
+      <div class="estimate-card" aria-busy={estimating}>
+        {#if estimating && !estimate}
+          <span class="estimate-loading"><RefreshCw class="spin" size={15} />Считаем объём и стоимость…</span>
+        {:else if estimate}
+          <div>
+            <span><Layers3 size={15} />Объём</span>
+            <strong>{partLabel(estimate.parts)} · {requestLabel(estimate.requests)}</strong>
+          </div>
+          <div>
+            <span><Clock3 size={15} />Обычно</span>
+            <strong>{timeRange(estimate.seconds)}</strong>
+          </div>
+          <div>
+            <span><Coins size={15} />Стоимость</span>
+            <strong>{costRange(estimate.cost_usd)}</strong>
+          </div>
+          <small>≈ {tokenRange()} токенов. Очередь модели и повторные запросы могут увеличить время и цену.</small>
+        {:else}
+          <span class="estimate-loading">Оценка временно недоступна</span>
+        {/if}
+      </div>
       <button class="primary create" on:click={analyze} disabled={asking}><Sparkles size={16} />Создать резюме</button>
       <small>Транскрипт будет отправлен выбранной облачной модели</small>
     </div>
@@ -155,12 +244,18 @@
   .primary { background: var(--accent); color: #fff; }
   .primary:hover:not(:disabled) { background: var(--accent-hover); }
   .subtle { border: 1px solid var(--border); background: var(--bg-elev-2); color: var(--text); }
-  .empty-state { width: min(470px, 90%); margin: auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .empty-state { width: min(560px, 94%); margin: auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
   .empty-spark, .spark { width: 54px; height: 54px; display: inline-flex; align-items: center; justify-content: center; border-radius: 16px; background: rgba(99, 102, 241, 0.14); color: var(--accent-hover); }
   .empty-state h4 { margin: 16px 0 7px; font-size: var(--font-size-heading); line-height: var(--line-height-tight); }
   .empty-state p { margin: 0; color: var(--text-dim); font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .empty-state .create { margin-top: 18px; min-height: 38px; padding: 0 15px; }
   .empty-state small { margin-top: 10px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .estimate-card { width: 100%; min-height: 88px; margin-top: 18px; padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-subtle); text-align: left; }
+  .estimate-card > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .estimate-card > div > span { display: flex; align-items: center; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .estimate-card strong { font-size: var(--font-size-control); line-height: var(--line-height-tight); }
+  .estimate-card > small { grid-column: 1 / -1; margin: 0; line-height: 1.4; }
+  .estimate-loading { grid-column: 1 / -1; align-self: center; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--text-dim); font-size: var(--font-size-control); }
   .error-state .empty-icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: rgba(185, 73, 73, 0.14); color: var(--danger-text); font-size: var(--font-size-page-title); font-weight: var(--font-weight-bold); }
   .error-state .empty-actions { margin-top: 17px; }
   .loading-state { margin-top: 18px; overflow: hidden; }
@@ -169,6 +264,7 @@
   .loading-copy div { display: flex; flex-direction: column; gap: 3px; }
   .loading-copy strong { font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
   .loading-copy span { color: var(--text-dim); font-size: var(--font-size-control); }
+  .loading-copy small { margin-top: 2px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .loading-copy b { margin-left: auto; color: var(--text-dim); font-size: var(--font-size-control); }
   .progress { height: 4px; margin: 14px 0 16px; overflow: hidden; border-radius: 999px; background: var(--bg-elev-2); }
   .progress span { display: block; height: 100%; min-width: 12%; border-radius: inherit; background: var(--accent); transition: width 0.25s; }
@@ -196,4 +292,6 @@
   .nothing { color: var(--text-dim); font-size: var(--font-size-control); }
   .model { padding: 12px 2px 2px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: var(--font-size-micro); }
   @keyframes shimmer { to { background-position-x: -220%; } }
+  :global(.spin) { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
 </style>

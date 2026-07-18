@@ -1,11 +1,16 @@
 <script>
-  import { settings, devices, recState, transcriptionState, storage } from '../lib/store.js';
+  import { History, Mic } from 'lucide-svelte';
+  import {
+    settings, devices, recState, transcriptionState, analysisState,
+    questionState, storage, view,
+  } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
 
   export let collapsed = false;
 
-  $: active = $recState === 'recording' || $recState === 'paused';
-  $: locked = active || $transcriptionState === 'running';
+  $: active = ['recording', 'paused', 'saving'].includes($recState);
+  $: locked = active || $transcriptionState === 'running'
+    || $analysisState === 'running' || $questionState === 'running';
 
   async function refreshDevices() {
     const d = await call('list_devices');
@@ -55,6 +60,15 @@
 </script>
 
 <aside class="sidebar" class:collapsed>
+  <nav class="primary-nav" aria-label="Основные разделы">
+    <button class:active={$view === 'recorder'} on:click={() => view.set('recorder')} disabled={locked}>
+      <Mic size={16} />Запись
+    </button>
+    <button class:active={$view === 'history'} on:click={() => view.set('history')} disabled={locked}>
+      <History size={16} />История встреч
+    </button>
+  </nav>
+
   <section class="card">
     <label for="mode">Режим</label>
     <select id="mode" value={m.mode} disabled={locked} on:change={(e) => changeSetting('set_mode', 'mode', e.target.value)}>
@@ -134,6 +148,9 @@
   }
   .sidebar.collapsed { display: none; }
   .card { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .primary-nav { padding: 4px; display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 4px; border-radius: 10px; background: var(--bg-elev-2); }
+  .primary-nav button { min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; color: var(--text-dim); font-size: var(--font-size-control); }
+  .primary-nav button.active { background: var(--bg-elev); color: var(--text); box-shadow: var(--shadow-soft); }
   label { font-size: var(--font-size-control); color: var(--text-dim); }
   select { background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
   select:disabled, button:disabled { opacity: 0.5; cursor: default; }

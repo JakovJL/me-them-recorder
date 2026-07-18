@@ -18,17 +18,21 @@ system sound, or a single microphone), transcribes it, and saves the text in a
 - Persistent warning when a recording channel is missing or too quiet
 - Native Windows taskbar identity and branded desktop shortcut without a
   console window
-- One-click Windows installation with automatic frontend build and branded
-  project/desktop shortcuts
+- Standalone Windows installer with Start-menu integration and uninstall;
+  release users do not need Python, Node.js, or the source tree
 - WAV-storage meter with a red warning above 5 GiB and confirmed cleanup
 - Idempotent Stop handling: a slow save cannot create duplicate WAV pairs or
   launch duplicate transcription
 - One transcription job at a time, with a persistent retryable error state
 - Transcript output remains saveable while optional summary or Q&A work runs;
   a check icon appears only after `.txt` and `.json` are written successfully
+- Searchable **meeting history** built from saved local JSON transcripts, with
+  date, duration, excerpt, summary status, and one-click workspace restore
 - Manual speaker reassignment after diarization
 - Optional **meeting analysis through free or paid OpenRouter models**: summary,
   decisions, tasks/assignees, key questions, and timestamped chapters
+- Preflight analysis estimate with actual chunk/request count plus broad token,
+  usual-time, and current selected-model cost ranges
 - **Questions about the transcript** with follow-up history and supporting
   speaker/timestamp excerpts; unsupported answers are marked as not found
 - Bounded automatic retries when an OpenRouter endpoint returns a temporary
@@ -44,13 +48,30 @@ system sound, or a single microphone), transcribes it, and saves the text in a
 
 ## Installation
 
-Requires **Python 3.12** (not 3.14 — there are no wheels for torch/whisperx/
-pyannote), an installed **Node.js LTS**, and an NVIDIA GPU with a current driver
-(RTX 3050 or newer is enough).
+### Release installer
 
-### One-click installation
+Run `MeThemRecorder-<version>-Setup.exe`. It installs the self-contained
+application for the current Windows user, adds a Start-menu entry, offers an
+optional desktop shortcut, and registers a normal uninstaller. Python, Node.js,
+the source tree, and a CUDA Toolkit installation are not required on the target
+machine. Windows 10 22H2 (build 19045) or later, 64-bit, is required; the local
+engine needs a supported NVIDIA driver, while Groq transcription remains
+available without a local GPU.
 
-Double-click **`Install.cmd`** in the project folder. It automatically:
+The release contains the local ML runtime but not downloaded Whisper/pyannote
+models. Models are stored in the user profile and downloaded on first use, so
+application upgrades do not replace them. The current on-disk runtime bundle is
+about 4.6 GiB before installer compression.
+
+The generated alpha installer is not Authenticode-signed yet, so Windows
+SmartScreen may display an unknown-publisher warning. Signing is the next public
+release hardening step.
+
+### Source/development installation
+
+Source development requires **Python 3.12**, **Node.js LTS**, and an NVIDIA GPU
+with a current driver for the local engine. Double-click **`Install.cmd`** in
+the project folder. It automatically:
 
 1. verifies Python 3.12 and Node.js;
 2. creates or reuses `.venv`;
@@ -60,9 +81,9 @@ Double-click **`Install.cmd`** in the project folder. It automatically:
 6. creates `Me Them Recorder.lnk` with the app logo in both the project folder
    and on the desktop.
 
-The generated `.lnk` is intentionally not stored in Git because a Windows
-shortcut contains the absolute path of the current computer. Re-running
-`Install.cmd` repairs the installation and refreshes both shortcuts.
+The generated development `.lnk` is intentionally not stored in Git because a
+Windows shortcut contains the absolute path of the current computer. Re-running
+`Install.cmd` repairs the source environment and refreshes both shortcuts.
 
 ### Manual installation
 
@@ -91,9 +112,10 @@ powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
 
 ### Tokens
 
-Keys can be entered directly in the app and saved with **"Save keys"**. They are
-stored in the local `.env`, which is excluded from Git. For development they can
-also be filled in manually in a copy of `.env.example`:
+Keys can be entered directly in the app and saved with **"Save keys"**. Frozen
+releases store the private `.env` under `%LOCALAPPDATA%\MeThemRecorder`; source
+runs keep the existing project-local git-ignored file. For development the file
+can also be filled in manually from `.env.example`:
 
 ```
 GROQ_API_KEY=...      # https://console.groq.com/keys  (Groq engine only)
@@ -107,9 +129,10 @@ For **pyannote / WhisperX diarization**, accept the model terms once:
 
 ## Running
 
-After installation, double-click **`Me Them Recorder.lnk`** in the project
-folder or on the desktop. Both shortcuts launch without a console window and
-use the bundled logo.
+After release installation, open **Me/Them Recorder** from the Start menu or
+the optional desktop shortcut. Source developers can continue to use
+**`Me Them Recorder.lnk`** in the project folder. Both launch without a console
+window and use the bundled logo.
 
 For diagnostics with a visible console, use:
 
@@ -143,7 +166,10 @@ Python; the frontend talks to it through a small bridge (`gui/web_api.py`).
 7. The text appears in the window; the **Save transcript** button creates
    `.txt` + `.json` in `output/`. It remains available while a summary or Q&A
    runs in the background and changes to a check after a successful save.
-8. Optionally add an OpenRouter key and press **Create meeting summary**. Only
+8. Open the Summary tab to inspect the estimated parts/requests, token range,
+   ordinary processing time, and selected-model cost. These are broad estimates:
+   model queues, tokenization, and automatic retries can increase them.
+9. Optionally add an OpenRouter key and press **Create meeting summary**. Only
    then is the timestamped transcript sent to OpenRouter; the default
    `openrouter/free` router remains the default. Settings loads compatible free
    and paid text-result models, groups them separately, and provides search plus
@@ -155,10 +181,11 @@ Python; the frontend talks to it through a small bridge (`gui/web_api.py`).
    If OpenRouter reports no endpoint for `Free model training`, enable the
    explicit data-processing consent in app settings and allow free-model
    training in the linked OpenRouter Privacy Settings.
-9. Save the analysis as `.summary.md` + `.analysis.json` if needed
-10. Press **Ask a question** in the transcript, enter a question, and inspect
+10. Save the analysis as `.summary.md` + `.analysis.json` if needed
+11. Press **Ask a question** in the transcript, enter a question, and inspect
     the supporting timestamped excerpts. Enter sends; Shift+Enter adds a line.
-11. In Room mode, after transcription you can reassign speakers
+12. Open **Meeting history** to search and reopen any saved transcript together
+    with its saved analysis. In Room mode, after transcription you can reassign speakers.
 
 The timer is driven by the recording session, so paused time is not counted.
 Configuration controls are locked during recording, transcription, analysis,
@@ -195,6 +222,14 @@ training. A stricter OpenRouter account setting still takes precedence.
 The selected `theme` (`dark` or `light`) is persisted across application
 restarts; old settings files default to `dark`.
 
+In a frozen release, writable state is separated from immutable application
+files under `%LOCALAPPDATA%\MeThemRecorder`: settings, credentials, logs,
+recordings, saved outputs, and downloaded models survive reinstall and upgrade.
+Source runs retain the historical project-local layout. A first frozen run can
+copy missing legacy settings, credentials, and saved meeting files from a
+source specified by `ME_THEM_LEGACY_DATA_DIR`; existing destination files are
+never overwritten, and large WAV/model caches are not copied during startup.
+
 ### Recording storage
 
 The sidebar shows the total size of source `recordings/*.wav` files against a
@@ -221,21 +256,26 @@ is disabled while recording, transcription, analysis, or Q&A is active.
 
 Optional analysis creates two additional files without changing the transcript
 formats: `meeting_….summary.md` and `meeting_….analysis.json`.
+The History screen reads these existing files directly; it adds no database or
+new output format. Invalid transcript JSON files are skipped and logged.
 
 ## Structure
 
 ```
 app.py              entry point → gui.host.run()
-Install.cmd         one-click Windows dependency/frontend/shortcut installer
+storage.py          frozen writable paths + safe legacy-state migration
+Install.cmd         source dependency/frontend/shortcut bootstrap
 launch.bat          console launcher for diagnostics
+requirements-build.txt  pinned PyInstaller release tooling
+packaging/          PyInstaller onedir spec + Inno Setup installer definition
 gui/                pywebview host (host.py) + web bridge (web_api.py)
 frontend/           Vite + Svelte web UI (recorder plus tabbed transcript/summary/Q&A workspace)
 frontend/src/lib/   bridge.js (pywebview calls), store.js (Svelte stores), recorder.js (controls), meeting.js (timestamp navigation)
-tools/              install.ps1 + review gate + branded shortcut generator
-credentials.py      API tokens in git-ignored .env (load/save/verify/delete)
-config.py           paths, sample rates, defaults
-settings.py         settings.json (load/save)
-logger.py           rotating logging (logs/app.log, 5MB x 3)
+tools/              source/release builders + review gate + version/shortcut tools
+credentials.py      API tokens in private .env (load/save/verify/delete)
+config.py           resource/user-data paths, sample rates, defaults
+settings.py         per-user settings.json (load/save)
+logger.py           per-user rotating logging (logs/app.log, 5MB x 3)
 audio/              devices, capture, preprocessing, WAV I/O
 transcribe/         WhisperX, Groq, anti-hallucination params, pipeline, fallback
 diarize/            pyannote, merge, me/them assignment
@@ -276,15 +316,32 @@ git commit -m "..."
 
 **Tests:**
 ```bash
-pytest tests/ -v         # 137 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v         # 151 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
-## Distribution (PyInstaller) — not done
+**Windows release:**
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+powershell -ExecutionPolicy Bypass -File tools/build_release.ps1
+```
 
-Building a single `.exe` is tracked separately: a bundle with torch+CUDA is
-~1.5–2 GB, which makes moving the CUDA DLLs to a machine without the
-CUDA-Toolkit problematic. For now, running from the venv is recommended. A
-standalone build is a separate task if needed.
+The release command rebuilds the frontend, runs the test suite, generates
+Windows version metadata from `config.APP_VERSION`, creates a PyInstaller
+`onedir` bundle, runs a frozen-runtime smoke test, compiles the Inno Setup
+installer, and writes SHA-256 checksums plus `release-manifest.json` under
+`release/`. Inno Setup 6 or 7 must be installed; `-SkipInstaller` produces only
+the verified bundle, and `-PortableZip` additionally emits a diagnostic ZIP.
+
+## Distribution
+
+The supported package is PyInstaller `onedir` wrapped by Inno Setup. A one-file
+executable is intentionally not used: the Torch/CUDA runtime is several GiB,
+and extracting it to a temporary directory on every launch would make startup
+slower and duplicate disk usage. Models and all writable user data remain
+outside the installed application directory. Release validation currently
+covers the complete frozen import/runtime surface; clean-machine install,
+local-model inference, upgrade, and uninstall checks remain release-gate work
+before calling the alpha publicly distributable.
 
 ## Limitations
 
@@ -307,8 +364,11 @@ standalone build is a separate task if needed.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.29** — restores persisted preferences only
-   after the real desktop bridge is ready, so selected AI models and other
-   settings are no longer replaced by browser-development defaults at startup.
+📦 Current release: **v0.1.0-alpha.32** — adds a standalone Windows `onedir`
+   release pipeline, per-user writable storage with legacy-state migration,
+   frozen-runtime smoke testing, and an Inno Setup installer definition. Also
+   adds a saved-meeting history screen with search/reopen and a preflight
+   analysis estimate (parts/requests, token range, usual time, model cost),
+   served from a TTL-cached OpenRouter catalogue to keep the bridge responsive.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
-   The PyInstaller build is a separate task.
+   Authenticode signing and clean-machine release certification remain pending.

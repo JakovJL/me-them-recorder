@@ -1,7 +1,20 @@
 # BACKEND.md — processing layer
 
 Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
-`settings.py`, `credentials.py`, `logger.py`.
+`settings.py`, `credentials.py`, `storage.py`, `logger.py`.
+
+## Runtime storage (`config.py`, `storage.py`)
+- Source runs retain the project-local `recordings/`, `output/`, `logs/`,
+  `models/`, `settings.json`, and `.env` paths used by development and tests.
+- Frozen releases separate immutable resources from writable state. The
+  PyInstaller `_internal` tree provides frontend/icon resources, while all
+  writable locations resolve under `%LOCALAPPDATA%/MeThemRecorder` (or the
+  explicit `ME_THEM_DATA_DIR` diagnostic override), so upgrades and uninstall
+  do not replace user data or downloaded models.
+- `migrate_legacy_state` performs a best-effort, non-overwriting import of
+  settings, credentials, and `meeting_*` output files from an explicitly
+  selected legacy root or compatible adjacent frozen/source layout. Large
+  recordings and model caches never block application startup with a copy.
 
 ## Settings (`settings.py`)
 - `Settings` is the stable schema for `settings.json`: recording mode,
@@ -16,6 +29,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   and re-raises file-system errors to the `WebApi` persistence boundary, which
   logs them and surfaces UI warnings without raising through the `pywebview`
   bridge.
+- Frozen settings and the private `.env` credential file live under the user
+  data root rather than the installation directory. Source behavior stays
+  project-local for compatibility.
 
 ## Audio (`audio/`)
 - `devices.py`: enumerates input + loopback devices (`list_input_devices`,
@@ -92,6 +108,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - Long transcripts are split at `Segment` boundaries (24,000 characters per
   part), processed independently, then consolidated in a final request for
   both summaries and Q&A. Progress counts part requests and consolidation.
+- `estimate_analysis()` applies the same chunk plan before a request is sent and
+  returns broad input/output token, request-count, latency, and USD cost ranges.
+  The bridge resolves current per-million-token catalogue prices when available;
+  the random free router is known locally as zero-cost. The result is an estimate,
+  not a billing guarantee, because tokenizers, provider queues, and retries vary.
 - `openrouter/free` remains the default, but settings and the analyzer also
   accept explicitly selected free or paid OpenRouter model IDs. Strict-schema
   requests set `provider.require_parameters=true`; compatible plain-JSON requests
@@ -148,6 +169,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `write_analysis` separately writes `<stem>.summary.md` for people and
   `<stem>.analysis.json` for integrations. Existing transcript schemas stay
   unchanged.
+- `list_saved_meetings` scans transcript JSON files newest-first and returns
+  compact history metadata; malformed files are logged and skipped.
+  `load_saved_meeting` validates the exact filename stem, reconstructs the
+  stable `Segment` objects, and loads optional `.analysis.json`. The bridge
+  blocks workspace replacement during active work, then restores transcript,
+  saved-analysis, source-WAV availability, and frontend state without changing
+  either on-disk schema.
 
 ## Logging (`logger.py`)
 - Rotating handler to `logs/app.log` (5 MB × 3). Use `logging.getLogger(__name__)`.

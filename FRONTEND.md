@@ -27,6 +27,8 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
 - **`gui/host.py`** — builds the `pywebview` window (frameless, custom title
   bar), loads `frontend/dist/` (or the Vite dev server when `ME_THEM_DEV=1`),
   registers `WebApi`, and wires `window.events.closed → api.prepare_close`.
+  Frozen builds resolve the compiled frontend and icon from the immutable
+  PyInstaller resource root, independently of the per-user writable data root.
   On Windows it assigns the stable `MeThemRecorder.Desktop` AppUserModelID and
   replaces pywebview's inherited Python icon on the native window with
   `src/assets/logo.ico`.
@@ -38,6 +40,7 @@ TopBar                                          (title + window controls: drag/m
 ┌──────────┬────────────────────────┬──────────┐
 │ Sidebar  │  content               │ Right    │
 │          │   ├─ Recorder (view)   │ Sidebar  │
+│          │   ├─ HistoryView       │          │
 │          │   └─ MeetingWorkspace  │          │
 │          │      ├─ Transcript tab │          │
 │          │      ├─ Summary tab    │          │
@@ -48,7 +51,8 @@ SettingsDialog (modal overlay, opened from Sidebar)
 
 `App.svelte` mounts `TopBar` + a flex `layout` (`Sidebar` + `content` +
 `RightSidebar`) + `SettingsDialog`. The `view` store toggles `content` between
-`Recorder` and `MeetingWorkspace`; the separate `meetingTab` store switches
+`Recorder`, `HistoryView`, and `MeetingWorkspace`; the right workflow sidebar
+is hidden on the history screen. The separate `meetingTab` store switches
 between transcript, summary, and Q&A without mixing their content.
 
 ### Bridge contract
@@ -63,10 +67,11 @@ Two directions, both thread-safe:
   `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
   `delete_credential`, `start_recording`, `pause_recording`, `stop_recording`,
-  `transcribe_last`, `save_outputs`, `analyze_transcript`, `save_analysis`,
-  `ask_transcript`,
-  `clear_recordings`, `open_folder`, `open_openrouter_privacy`, `copy_transcript`,
-  `remap_speakers`, `minimize_window`, `close_window`.
+  `transcribe_last`, `save_outputs`, `analyze_transcript`,
+  `get_analysis_estimate`, `save_analysis`, `ask_transcript`,
+  `list_meetings`, `load_meeting`,
+          `clear_recordings`, `open_folder`, `open_openrouter_privacy`, `copy_transcript`,
+          `remap_speakers`, `minimize_window`, `close_window`, `prepare_close`.
 - **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
   timer, which drains the queue and returns a list of
   `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,
@@ -74,7 +79,8 @@ Two directions, both thread-safe:
   `error`, `has_wav`, `has_transcript`, `transcription_state`, `storage`,
   `theme`, `settings`, `done`, `analysis_state`, `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
-  `question_error`, `question_done`, and `question_reset`. The frontend
+  `question_error`, `question_done`, `question_reset`, `meeting_history`, and
+  `meeting_loaded`. The frontend
   applies them to Svelte stores (`frontend/src/lib/store.js`).
   No `evaluate_js` from background threads → no threading hazards.
 
@@ -87,7 +93,7 @@ when Auto resolves a new Windows output.
 ## `frontend/` structure
 
 - `src/App.svelte` — layout: `TopBar` + `Sidebar` + `content` (`Recorder` /
-  `MeetingWorkspace`, toggled by the `view` store) + `RightSidebar` +
+  `HistoryView` / `MeetingWorkspace`, toggled by the `view` store) + `RightSidebar` +
   `SettingsDialog`.
 - `src/lib/bridge.js` — wraps `window.pywebview.api`, poll loop, and toast
   helper. Startup waits for the real `pywebviewready` event before reading
@@ -98,7 +104,7 @@ when Auto resolves a new Windows output.
   `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
   `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
-  `analysisProgress`, `storage`,
+  `analysisProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
   `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, …).
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
@@ -120,6 +126,10 @@ when Auto resolves a new Windows output.
   pulse rings), timer, separate mic/system meters, persistent capture warning,
   explicit WAV-saving and transcription progress/error-and-retry states, and
   "Новая запись".
+- `src/components/HistoryView.svelte` — searchable, newest-first list of saved
+  transcript JSON files with date, duration, segment count, excerpt, and summary
+  badge. Opening an item restores its transcript and optional saved analysis;
+  malformed files are omitted without breaking the list.
 - `src/components/RightSidebar.svelte` — compact workflow-oriented control
   panel with three numbered cards: recording (start/pause/stop), transcript
   processing, and saved results. It intentionally has no redundant panel title
@@ -135,9 +145,10 @@ when Auto resolves a new Windows output.
   search, copy, speaker remapping, persistent incomplete-capture warning, and
   temporary source highlighting after a timestamp jump.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
-  states plus one continuous text document for the overview, decisions, tasks,
-  questions, and chapters; inline timestamp links navigate to the corresponding
-  transcript fragment.
+  states plus a preflight card showing estimated parts/requests, token range,
+  ordinary latency range, and selected-model cost. Ready output is one continuous
+  document for the overview, decisions, tasks, questions, and chapters; inline
+  timestamp links navigate to the corresponding transcript fragment.
 - `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
   prompts, a fixed composer, per-answer model metadata, retry state, and
   clickable evidence excerpts. Its send action uses an unambiguous upward arrow.
@@ -184,7 +195,14 @@ ME_THEM_DEV=1 python app.py                    # dev: loads Vite dev server
 python app.py                                  # prod: loads dist/index.html
 powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
                                                # branded desktop shortcut
+powershell -ExecutionPolicy Bypass -File tools/build_release.ps1
+                                               # tests + onedir + smoke + Setup
 ```
+
+The release builder includes `frontend/dist` and `logo.ico` in the frozen
+resource tree, generates EXE version metadata from `config.APP_VERSION`, and
+runs the completed executable in `--release-smoke-test` mode before Inno Setup
+is allowed to package it.
 
 ## Notes / constraints
 

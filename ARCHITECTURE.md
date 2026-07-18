@@ -26,6 +26,8 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
   Room: diarize/assign.assign_me_them (or manual remap)    │
   output.write_both ─► output/<stem>.txt + .json           │
                  └──────────────────┬──────────────────────┘
+                                    ├─► local meeting history
+                                    │   list / search / reopen saved JSON
                                     │ explicit, optional
                                     ▼
                  ┌──────────── Meeting analysis ───────────┐
@@ -136,6 +138,18 @@ free or paid model. Q&A uses
 the transcript as its only factual source, returns timestamped evidence, keeps
 up to 50 UI entries, and sends only the last six exchanges as follow-up context.
 
+Before analysis, the bridge applies the real 24,000-character chunk plan and
+combines it with current catalogue prices to return deliberately broad request,
+token, usual-time, and cost ranges. Estimation does not send the transcript.
+Provider queues, tokenizers, and automatic retries can exceed the displayed
+range, so it is never presented as a billing guarantee.
+
+Saved-meeting history is filesystem-backed and local. `output/*.json` remains
+the source of truth; `output.list_saved_meetings` derives compact metadata and
+skips malformed files, while `load_saved_meeting` validates the exact stem and
+reconstructs `Segment` objects plus optional saved analysis. Loading is rejected
+during recording or processing and does not alter the existing output schemas.
+
 OpenRouter requests use `data_collection=deny` by default. Because some free
 endpoints may train on or retain prompts, they remain unavailable until the
 user explicitly enables data collection in the app and permits free-model
@@ -161,6 +175,26 @@ The Svelte frontend is single-threaded; all state crosses the pywebview bridge
 one way (calls go `api.<method>()`, events come back via `poll()`). Startup waits
 for `pywebviewready` before reading persisted state. The plain-browser fake API
 is Vite-dev-only and is compiled out of the desktop production bundle.
+
+## Runtime layout and Windows delivery
+
+Source runs use the repository root for resources and writable data. Frozen
+releases split those concerns: PyInstaller's immutable `_internal` tree contains
+the compiled frontend, icon, Python runtime, audio stack, and local ML/CUDA
+runtime, while `%LOCALAPPDATA%/MeThemRecorder` contains settings, credentials,
+logs, source recordings, saved meetings, and downloaded model caches. The
+`ME_THEM_DATA_DIR` override exists for portable diagnostics and frozen smoke
+tests. Startup migration copies only missing legacy settings, credentials, and
+saved-meeting files; it never overwrites current data or synchronously copies
+multi-gigabyte WAV/model directories.
+
+`tools/build_release.ps1` is the release orchestrator: frontend build → pytest →
+Windows version metadata from the canonical `APP_VERSION` → PyInstaller
+`onedir` → frozen ML/audio/resource smoke test → Inno Setup → SHA-256 manifest.
+The one-folder package is deliberate because the Torch/CUDA runtime is several
+GiB and a one-file executable would extract that payload on every launch.
+Inno installs per-user under `%LOCALAPPDATA%/Programs/MeThemRecorder`, registers
+Start-menu/uninstall integration, and leaves the separate data root intact.
 
 ## Known limitations
 

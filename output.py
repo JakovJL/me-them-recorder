@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
@@ -18,6 +20,126 @@ from config import OUTPUT_DIR
 from transcribe.types import Segment
 
 log = logging.getLogger(__name__)
+
+
+def _safe_stem(stem: str) -> str:
+    """Validate a filename stem accepted by the public history bridge."""
+    value = str(stem or "").strip()
+    if not value or Path(value).name != value or value in {".", ".."}:
+        raise ValueError("Некорректный идентификатор встречи.")
+    return value
+
+
+def _segments_from_payload(payload: object) -> list[Segment]:
+    """Convert the stable transcript JSON schema back into Segment objects."""
+    if not isinstance(payload, list):
+        raise ValueError("Файл транскрипта имеет неверный формат.")
+    segments: list[Segment] = []
+    for item in payload:
+        if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+            raise ValueError("Файл транскрипта содержит повреждённый сегмент.")
+        try:
+            start = float(item["start"])
+            end = float(item["end"])
+            confidence_value = item.get("confidence")
+            confidence = (
+                None if confidence_value is None else float(confidence_value)
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                "Файл транскрипта содержит некорректные таймкоды."
+            ) from exc
+        if (
+            not math.isfinite(start)
+            or not math.isfinite(end)
+            or start < 0
+            or end < start
+            or (confidence is not None and not math.isfinite(confidence))
+        ):
+            raise ValueError("Файл транскрипта содержит некорректные числа.")
+        speaker = item.get("speaker")
+        segments.append(Segment(
+            start=start,
+            end=end,
+            text=item["text"],
+            speaker=str(speaker) if speaker else "unknown",
+            confidence=confidence,
+        ))
+    return segments
+
+
+def load_saved_meeting(
+    stem: str, out_dir: Path = OUTPUT_DIR
+) -> dict[str, object]:
+    """Load one saved transcript and its optional analysis by exact stem."""
+    safe_stem = _safe_stem(stem)
+    transcript_path = out_dir / f"{safe_stem}.json"
+    try:
+        transcript_payload = json.loads(transcript_path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise ValueError("Сохранённая встреча не найдена.") from exc
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("Не удалось прочитать сохранённый транскрипт.") from exc
+    segments = _segments_from_payload(transcript_payload)
+
+    analysis = None
+    analysis_path = out_dir / f"{safe_stem}.analysis.json"
+    if analysis_path.is_file():
+        try:
+            value = json.loads(analysis_path.read_text(encoding="utf-8"))
+            if isinstance(value, dict):
+                analysis = value
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            log.warning("saved analysis read failed for %s: %s", safe_stem, exc)
+    try:
+        saved_at = datetime.strptime(
+            safe_stem, "meeting_%Y-%m-%d_%H-%M-%S"
+        ).astimezone().isoformat()
+    except ValueError:
+        saved_at = datetime.fromtimestamp(
+            transcript_path.stat().st_mtime, tz=timezone.utc
+        ).isoformat()
+    return {
+        "stem": safe_stem,
+        "segments": segments,
+        "analysis": analysis,
+        "saved_at": saved_at,
+    }
+
+
+def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
+    """Return readable saved transcripts, newest first, for the history UI."""
+    meetings: list[dict[str, object]] = []
+    try:
+        paths = list(out_dir.glob("*.json"))
+    except OSError as exc:
+        log.warning("meeting history scan failed: %s", exc)
+        return meetings
+    for path in paths:
+        if path.name.endswith(".analysis.json"):
+            continue
+        try:
+            loaded = load_saved_meeting(path.stem, out_dir=out_dir)
+            segments = loaded["segments"]
+            assert isinstance(segments, list)
+            saved_at = str(loaded["saved_at"])
+            excerpt = next(
+                (segment.text.strip() for segment in segments if segment.text.strip()),
+                "",
+            )
+            duration = max((segment.end for segment in segments), default=0.0)
+            meetings.append({
+                "stem": path.stem,
+                "saved_at": saved_at,
+                "segment_count": len(segments),
+                "duration": round(max(0.0, duration), 3),
+                "excerpt": excerpt[:180],
+                "has_analysis": loaded["analysis"] is not None,
+            })
+        except (OSError, ValueError) as exc:
+            log.warning("skipping invalid saved meeting %s: %s", path, exc)
+    meetings.sort(key=lambda item: str(item["saved_at"]), reverse=True)
+    return meetings
 
 
 def _hhmmss(seconds: float) -> str:

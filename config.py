@@ -6,6 +6,8 @@ live in settings.json and are managed by settings.py.
 """
 from __future__ import annotations
 
+import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,16 +16,50 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.29"
+APP_VERSION = "0.1.0-alpha.32"
 
 # --- Paths -----------------------------------------------------------------
-APP_DIR = Path(__file__).resolve().parent
-RECORDINGS_DIR = APP_DIR / "recordings"
-OUTPUT_DIR = APP_DIR / "output"
-LOGS_DIR = APP_DIR / "logs"
-SETTINGS_FILE = APP_DIR / "settings.json"
-ENV_FILE = APP_DIR / ".env"
-MODELS_CACHE = APP_DIR / "models"
+# Bundled resources are immutable, while recordings/settings/models must
+# survive application upgrades. Source runs intentionally keep the historical
+# project-local layout; a frozen release uses the current user's LocalAppData.
+RESOURCE_DIR = Path(__file__).resolve().parent
+APP_DIR = RESOURCE_DIR  # Backward-compatible alias for internal imports.
+IS_FROZEN = bool(getattr(sys, "frozen", False))
+
+
+def resolve_data_dir(
+    *,
+    frozen: bool | None = None,
+    environ: dict[str, str] | None = None,
+    home: Path | None = None,
+) -> Path:
+    """Resolve the writable application root without touching the filesystem.
+
+    ``ME_THEM_DATA_DIR`` is primarily for portable diagnostics and release
+    smoke tests. Development remains project-local; installed builds default
+    to ``%LOCALAPPDATA%/MeThemRecorder``.
+    """
+    values = os.environ if environ is None else environ
+    override = str(values.get("ME_THEM_DATA_DIR") or "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    is_frozen = IS_FROZEN if frozen is None else frozen
+    if not is_frozen:
+        return RESOURCE_DIR
+    local_app_data = str(values.get("LOCALAPPDATA") or "").strip()
+    if local_app_data:
+        return Path(local_app_data).expanduser().resolve() / "MeThemRecorder"
+    user_home = Path.home() if home is None else home
+    return user_home / "AppData" / "Local" / "MeThemRecorder"
+
+
+DATA_DIR = resolve_data_dir()
+RECORDINGS_DIR = DATA_DIR / "recordings"
+OUTPUT_DIR = DATA_DIR / "output"
+LOGS_DIR = DATA_DIR / "logs"
+SETTINGS_FILE = DATA_DIR / "settings.json"
+ENV_FILE = DATA_DIR / ".env"
+MODELS_CACHE = DATA_DIR / "models"
 
 # The recorder keeps source WAV files until the user saves with automatic WAV
 # deletion enabled or explicitly clears the recordings folder from the UI.

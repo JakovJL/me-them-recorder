@@ -2,6 +2,8 @@ import queue
 import threading
 from types import SimpleNamespace
 
+import pytest
+
 from gui.web_api import (
     DeviceChoice,
     WebApi,
@@ -771,6 +773,8 @@ def test_set_openrouter_model_accepts_free_and_paid_models(monkeypatch):
     assert api._openrouter_supports_structured_output("openrouter/free") is True
     assert api._openrouter_supports_structured_output("custom/model") is False
     api._openrouter_models_cache = None
+    api._openrouter_models_cache_at = 0.0
+    api._openrouter_models_cache_ttl = 300.0
     monkeypatch.setattr(
         "analysis.list_models",
         lambda: (_ for _ in ()).throw(RuntimeError("offline")),
@@ -975,3 +979,120 @@ def test_clear_questions_resets_history_and_emits_event():
     assert api._question_state == "idle"
     assert api._question_error == ""
     assert any(e["kind"] == "question_reset" for e in api.poll())
+
+
+def test_analysis_estimate_uses_free_router_without_catalogue_request(monkeypatch):
+    from settings import Settings
+    from transcribe.types import Segment
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._last_segments = [Segment(0, 10, "Текст встречи", speaker="me")]
+    monkeypatch.setattr(
+        api,
+        "list_openrouter_models",
+        lambda: pytest.fail("free router price is already known"),
+    )
+
+    result = api.get_analysis_estimate()
+
+    assert result["ok"] is True
+    assert result["estimate"]["model"] == "openrouter/free"
+    assert result["estimate"]["cost_usd"]["free"] is True
+
+
+def test_list_openrouter_models_serves_fresh_cache_without_network(monkeypatch):
+    from settings import Settings
+    import time as time_module
+
+    api = WebApi.__new__(WebApi)
+    api._openrouter_models_cache = [{"id": "cached/model", "name": "Cached"}]
+    api._openrouter_models_cache_at = time_module.monotonic()
+    api._openrouter_models_cache_ttl = 300.0
+    api._openrouter_key = ""
+    api.settings = Settings()
+    monkeypatch.setattr(
+        "analysis.list_models",
+        lambda: pytest.fail("fresh cache must not hit the network"),
+    )
+
+    result = api.list_openrouter_models()
+
+    cached_ids = [model["id"] for model in result["models"]]
+    assert "cached/model" in cached_ids
+    assert result["ok"] is True
+
+
+def test_list_openrouter_models_refreshes_when_cache_is_stale(monkeypatch):
+    from settings import Settings
+    import time as time_module
+
+    api = WebApi.__new__(WebApi)
+    api._openrouter_models_cache = [{"id": "stale/model"}]
+    api._openrouter_models_cache_at = time_module.monotonic() - 600
+    api._openrouter_models_cache_ttl = 300.0
+    api._openrouter_key = ""
+    api.settings = Settings()
+    monkeypatch.setattr(
+        "analysis.list_models",
+        lambda: [{"id": "fresh/model", "name": "Fresh"}],
+    )
+
+    result = api.list_openrouter_models()
+
+    cached_ids = [model["id"] for model in result["models"]]
+    assert "stale/model" not in cached_ids
+    assert "fresh/model" in cached_ids
+
+
+def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+    import output as output_module
+    from transcribe.types import Segment
+
+    segments = [Segment(0, 5, "Сохранённый текст", speaker="them")]
+    analysis = {"summary": "Итоги", "decisions": []}
+    meeting = {
+        "stem": "meeting_saved",
+        "saved_at": "2026-07-17T10:00:00+00:00",
+        "segment_count": 1,
+        "duration": 5.0,
+        "excerpt": "Сохранённый текст",
+        "has_analysis": True,
+    }
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    (tmp_path / "meeting_saved_me.wav").write_bytes(b"RIFF")
+    (tmp_path / "meeting_saved_them.wav").write_bytes(b"RIFF")
+    monkeypatch.setattr(
+        output_module,
+        "load_saved_meeting",
+        lambda stem: {
+            "stem": stem,
+            "segments": segments,
+            "analysis": analysis,
+            "saved_at": meeting["saved_at"],
+        },
+    )
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._saving_recording = False
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._events = queue.Queue()
+    api._meeting_history = lambda: [meeting]
+
+    result = api.load_meeting("meeting_saved")
+    events = api.poll()
+
+    assert result == {"ok": True, "meeting": meeting}
+    assert api._last_segments == segments
+    assert api._last_analysis == analysis
+    assert api._analysis_state == "ready"
+    assert api._last_mode == "call"
+    done_event = next(event for event in events if event["kind"] == "done")
+    assert done_event["payload"][2] == "saved"
+    assert any(
+        event["kind"] == "meeting_loaded" and event["payload"] == meeting
+        for event in events
+    )

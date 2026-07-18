@@ -74,6 +74,40 @@ def test_transcript_chunks_preserve_speakers_and_timestamps():
     assert chunks == ["[00:00:03] me: Привет", "[00:01:05] them: Ответ"]
 
 
+def test_analysis_estimate_reports_requests_ranges_and_paid_cost():
+    segments = [
+        Segment(0, 1, "а" * 13_000, speaker="me"),
+        Segment(60, 61, "б" * 13_000, speaker="them"),
+    ]
+
+    estimate = openrouter.estimate_analysis(
+        segments,
+        prompt_price=1.0,
+        completion_price=3.0,
+    )
+
+    assert estimate["parts"] == 2
+    assert estimate["requests"] == 3
+    assert estimate["input_tokens"]["high"] > estimate["input_tokens"]["low"]
+    assert estimate["seconds"] == {"low": 24, "high": 135}
+    assert estimate["cost_usd"]["known"] is True
+    assert estimate["cost_usd"]["free"] is False
+    assert estimate["cost_usd"]["high"] > estimate["cost_usd"]["low"] > 0
+
+
+def test_analysis_estimate_keeps_unknown_price_explicit():
+    estimate = openrouter.estimate_analysis([Segment(0, 1, "Текст")])
+
+    assert estimate["parts"] == 1
+    assert estimate["requests"] == 1
+    assert estimate["cost_usd"] == {
+        "known": False,
+        "free": False,
+        "low": None,
+        "high": None,
+    }
+
+
 def test_model_list_includes_text_models_without_structured_json(monkeypatch):
     payload = {
         "data": [

@@ -10,8 +10,9 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.29** (Stages 0–5 complete; a PyInstaller build is
-  a separate, not-yet-done task). The canonical number lives in `config.APP_VERSION`
+- Current release: **v0.1.0-alpha.32** (Stages 0–5 complete; standalone Windows
+  packaging is available, plus saved-meeting history and a preflight analysis
+  estimate). The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
 
@@ -121,7 +122,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 137 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v      # 151 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 ## Repository map
@@ -131,6 +132,9 @@ pytest tests/ -v      # 137 tests; Groq/HF/OpenRouter are mocked, no network/mod
 | `Install.cmd` | One-click Windows installer entry point |
 | `launch.bat` | Console launcher for diagnostics after installation |
 | `app.py` | Thin entry → `gui.host.run()` (starts the pywebview window) |
+| `storage.py` | Frozen-release writable paths and legacy state migration |
+| `packaging/` | PyInstaller onedir spec + Inno Setup definition; `packaging/README.md` is the release build runbook (read before changing the pipeline) |
+| `requirements-build.txt` | Pinned release-only build tooling |
 | `gui/` | `host.py` (pywebview window) + `web_api.py` (js_api bridge), no tkinter |
 | `frontend/` | Vite + Svelte 5 web UI (recorder plus tabbed transcript/summary/Q&A workspace, sidebars, settings, toasts) |
 | `config.py` | Paths, constants, engine/mode metadata |
@@ -142,8 +146,8 @@ pytest tests/ -v      # 137 tests; Groq/HF/OpenRouter are mocked, no network/mod
 | `analysis/` | Optional meeting analysis through selected OpenRouter models |
 | `output.py` | Write transcript/analysis files, optional WAV cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (137 tests) |
-| `tools/` | Installer implementation, review gate, and Windows shortcut creation |
+| `tests/` | pytest suite (151 tests) |
+| `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)
 

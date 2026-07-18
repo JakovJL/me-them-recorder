@@ -3,6 +3,7 @@ import {
   recState, hasWav, hasTranscript, transcriptSaveState, transcriptionState,
   transcriptionError, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
+  meetings, currentMeeting,
   analysis, analysisState, analysisError, analysisProgress,
   questionState, questionError, questionProgress, questionHistory,
   meetingTab, transcriptFocus,
@@ -11,6 +12,7 @@ import {
 const POLL_MS = 120;
 
 function installDevApi() {
+  const eventQueue = [];
   const state = {
     version: 'dev',
     mode: 'Звонок (микрофон + системный звук)',
@@ -40,12 +42,30 @@ function installDevApi() {
     question_error: '',
     question_history: [],
     capture_warning: '',
+    meeting_history: [
+      {
+        stem: 'meeting_2026-07-17_10-30-00',
+        saved_at: '2026-07-17T07:30:00+00:00',
+        segment_count: 24,
+        duration: 1860,
+        excerpt: 'Обсудили план следующего релиза и распределили задачи.',
+        has_analysis: true,
+      },
+      {
+        stem: 'meeting_2026-07-16_15-10-00',
+        saved_at: '2026-07-16T12:10:00+00:00',
+        segment_count: 18,
+        duration: 1240,
+        excerpt: 'Сверили сроки, риски и следующие шаги по проекту.',
+        has_analysis: false,
+      },
+    ],
   };
   const ok = async () => ({ ok: true });
   window.pywebview = {
     api: {
       get_initial_state: async () => state,
-      poll: async () => [],
+      poll: async () => eventQueue.splice(0),
       set_mode: ok,
       set_engine: ok,
       set_model: ok,
@@ -108,6 +128,41 @@ function installDevApi() {
       analyze_transcript: ok,
       ask_transcript: ok,
       save_analysis: ok,
+      get_analysis_estimate: async () => ({
+        ok: true,
+        estimate: {
+          model: state.openrouter_model,
+          parts: 2,
+          requests: 3,
+          transcript_chars: 32000,
+          input_tokens: { low: 9800, high: 19400 },
+          output_tokens: { low: 1050, high: 4500 },
+          seconds: { low: 24, high: 135 },
+          cost_usd: { known: true, free: true, low: 0, high: 0 },
+        },
+      }),
+      list_meetings: async () => ({ ok: true, meetings: state.meeting_history }),
+      load_meeting: async (stem) => {
+        const meeting = state.meeting_history.find((item) => item.stem === stem);
+        if (!meeting) return { ok: false, error: 'Встреча не найдена' };
+        eventQueue.push(
+          {
+            kind: 'done',
+            payload: [stem, [
+              { start: 0, speaker: 'me', text: 'Обсудили цели и текущий статус.' },
+              { start: 45, speaker: 'them', text: 'Сверили сроки и следующие шаги.' },
+            ], 'saved'],
+          },
+          { kind: 'analysis_done', payload: meeting.has_analysis ? {
+            summary: 'Команда сверила план релиза.',
+            decisions: [], tasks: [], questions: [], chapters: [],
+            model: 'dev/model', parts: 1,
+          } : null },
+          { kind: 'analysis_state', payload: meeting.has_analysis ? 'ready' : 'idle' },
+          { kind: 'meeting_loaded', payload: meeting },
+        );
+        return { ok: true, meeting };
+      },
       clear_recordings: ok,
       copy_transcript: ok,
       remap_speakers: ok,
@@ -152,6 +207,7 @@ function applyEvent(ev) {
         questionError.set('');
         meetingTab.set('transcript');
         transcriptFocus.set(null);
+        currentMeeting.set(null);
         view.set('recorder');
       }
       break;
@@ -229,6 +285,12 @@ function applyEvent(ev) {
       questionError.set('');
       break;
     case 'storage': storage.set(ev.payload); break;
+    case 'meeting_history': meetings.set(ev.payload || []); break;
+    case 'meeting_loaded':
+      currentMeeting.set(ev.payload || null);
+      transcriptSaveState.set('saved');
+      view.set('transcript');
+      break;
     case 'theme':
       document.documentElement.setAttribute('data-theme', ev.payload);
       theme.set(ev.payload);
@@ -244,6 +306,7 @@ function applyEvent(ev) {
       status.set(`Статус: готово, сегментов: ${ev.payload[1].length}`);
       meetingTab.set('transcript');
       transcriptFocus.set(null);
+      currentMeeting.set({ stem: ev.payload[0] });
       view.set('transcript');
       break;
     }
@@ -299,6 +362,7 @@ export async function init() {
     bytes: 0, limit_bytes: 5 * 1024 ** 3, ratio: 0,
     over_limit: false, count: 0, path: '',
   });
+  meetings.set(s.meeting_history || []);
   document.documentElement.setAttribute('data-theme', initialTheme);
   theme.set(initialTheme);
   pollLoop();

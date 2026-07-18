@@ -1,7 +1,7 @@
 import { writable } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha.29',
+  version: '0.1.0-alpha.32',
   mode: 'Звонок (микрофон + системный звук)',
   engine: 'Локально (WhisperX)',
   model: 'medium',
@@ -53,6 +53,8 @@ export const storage = writable({
   count: 0,
   path: '',
 });
+export const meetings = writable([]);
+export const currentMeeting = writable(null);
 export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);

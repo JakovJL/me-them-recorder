@@ -10,7 +10,15 @@ from pathlib import Path
 
 import pytest
 
-from output import _hhmmss, write_analysis, write_both, write_json, write_text
+from output import (
+    _hhmmss,
+    list_saved_meetings,
+    load_saved_meeting,
+    write_analysis,
+    write_both,
+    write_json,
+    write_text,
+)
 from transcribe.types import Segment
 
 
@@ -130,3 +138,52 @@ def test_write_analysis_creates_markdown_and_json(tmp_path):
     assert "Обсудили релиз" in markdown
     assert "ответственный: Иван" in markdown
     assert json.loads(paths["analysis"].read_text(encoding="utf-8")) == analysis
+
+
+def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
+    segments = [
+        Segment(0, 3, "Обсудили релиз", speaker="me", confidence=0.9),
+        Segment(4, 8, "Выпускаем завтра", speaker="them"),
+    ]
+    analysis = {"summary": "Релиз завтра", "decisions": []}
+    write_both(segments, "meeting_2026-07-17_10-00-00", out_dir=tmp_path)
+    write_analysis(analysis, "meeting_2026-07-17_10-00-00", out_dir=tmp_path)
+
+    loaded = load_saved_meeting("meeting_2026-07-17_10-00-00", out_dir=tmp_path)
+    history = list_saved_meetings(out_dir=tmp_path)
+
+    assert [segment.text for segment in loaded["segments"]] == [
+        "Обсудили релиз",
+        "Выпускаем завтра",
+    ]
+    assert loaded["analysis"] == analysis
+    assert str(loaded["saved_at"]).startswith("2026-07-17T10:00:00")
+    assert history == [{
+        "stem": "meeting_2026-07-17_10-00-00",
+        "saved_at": loaded["saved_at"],
+        "segment_count": 2,
+        "duration": 8.0,
+        "excerpt": "Обсудили релиз",
+        "has_analysis": True,
+    }]
+
+
+def test_saved_meeting_history_skips_invalid_transcript(tmp_path):
+    (tmp_path / "broken.json").write_text("not-json", encoding="utf-8")
+    (tmp_path / "bad_numbers.json").write_text(
+        json.dumps([{
+            "start": float("nan"), "end": 1, "text": "bad",
+            "speaker": "me", "confidence": None,
+        }]),
+        encoding="utf-8",
+    )
+    write_json([Segment(0, 1, "Рабочий", speaker="me")], tmp_path / "ok.json")
+
+    history = list_saved_meetings(out_dir=tmp_path)
+
+    assert [item["stem"] for item in history] == ["ok"]
+
+
+def test_load_saved_meeting_rejects_path_traversal(tmp_path):
+    with pytest.raises(ValueError, match="идентификатор"):
+        load_saved_meeting("../outside", out_dir=tmp_path)

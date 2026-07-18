@@ -6,6 +6,7 @@
   import Sidebar from './components/Sidebar.svelte';
   import Recorder from './components/Recorder.svelte';
   import MeetingWorkspace from './components/MeetingWorkspace.svelte';
+  import HistoryView from './components/HistoryView.svelte';
   import RightSidebar from './components/RightSidebar.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
 
@@ -19,11 +20,13 @@
     <main class="content">
       {#if $view === 'recorder'}
         <Recorder />
+      {:else if $view === 'history'}
+        <HistoryView />
       {:else}
         <MeetingWorkspace />
       {/if}
     </main>
-    <RightSidebar />
+    {#if $view !== 'history'}<RightSidebar />{/if}
   </div>
   <SettingsDialog />
 </div>
