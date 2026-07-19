@@ -954,7 +954,7 @@ class WebApi:
             if getattr(self, "_saving_recording", False):
                 return {"ok": True, "saving": True}
             if self.session is None:
-                return {"ok": False, "error": "Нет активной записи."}
+                return {"ok": False, "error": _msg("error.unexpected", message="Нет активной записи.")}
             session = self.session
             stem = getattr(self, "_recording_stem", "") or time.strftime(
                 "meeting_%Y-%m-%d_%H-%M-%S", time.localtime()
