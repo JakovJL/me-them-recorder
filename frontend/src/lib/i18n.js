@@ -243,6 +243,7 @@ const en = {
   'summary.requestMany': '{{value}} requests',
   'summary.sec': '{{value}} sec',
   'summary.min': '{{value}} min',
+  'summary.chaptersNone': 'Not formed.',
   'questions.welcome': 'What would you like to clarify?',
   'questions.welcomeDesc': 'Ask about decisions, deadlines, tasks, or any discussed topic.',
   'questions.sugDecisions': 'What decisions were made?',
@@ -561,6 +562,7 @@ const ru = {
   'summary.requestMany': '{{value}} запросов',
   'summary.sec': '{{value}} сек',
   'summary.min': '{{value}} мин',
+  'summary.chaptersNone': 'Не сформированы.',
   'questions.welcome': 'Что хотите уточнить?',
   'questions.welcomeDesc': 'Спросите о решениях, сроках, задачах или любом обсуждавшемся вопросе.',
   'questions.sugDecisions': 'Какие решения были приняты?',
@@ -668,7 +670,14 @@ function resolveLang(locale) {
 
 function interpolate(template, params) {
   if (!params) return template;
-  return template.replace(/\{\{(\w+)\}\}/g, (_, name) =>
+  let result = template.replace(
+    /\{\{#if\s+(\w+)\s*>\s*(\d+)\}\}([\s\S]*?)\{\{\/if\}\}/g,
+    (_, name, num, body) => {
+      const value = Number(params[name]);
+      return !Number.isNaN(value) && value > Number(num) ? body : '';
+    }
+  );
+  return result.replace(/\{\{(\w+)\}\}/g, (_, name) =>
     params[name] === undefined ? '' : String(params[name])
   );
 }
