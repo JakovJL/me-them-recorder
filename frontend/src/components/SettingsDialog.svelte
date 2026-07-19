@@ -1,6 +1,7 @@
 <script>
   import { settingsOpen, settings } from '../lib/store.js';
-  import { call, showToast } from '../lib/bridge.js';
+  import { call, showToast, setUiLanguage as callSetUiLanguage } from '../lib/bridge.js';
+  import { t, UI_LANGUAGES, applyLocale } from '../lib/i18n.js';
   import {
     Cpu,
     Check,
@@ -52,7 +53,7 @@
   let openrouterModelChoice = RANDOM_MODEL;
   let openrouterModels = [{
     id: RANDOM_MODEL,
-    name: 'Автоматически — случайная бесплатная модель',
+    name: t('openrouter.randomModel'),
     context_length: null,
     is_free: true,
     prompt_price: 0,
@@ -146,7 +147,7 @@
     const r = await call('save_credentials', groq, hf, openrouter);
     saving = false;
     if (!r.ok) {
-      showToast(`Ошибка сохранения: ${r.error}`, 'error');
+      showToast(t('settings.saveError', { error: r.error }), 'error');
       return;
     }
     setStatus(r);
@@ -158,7 +159,7 @@
     const okAll = (!groqReal || r.groq.ok)
       && (!hfReal || r.hf.ok)
       && (!openrouterReal || r.openrouter.ok);
-    showToast(okAll ? 'Ключи сохранены и проверены ✓' : 'Сохранено, но есть проблемы с ключами', okAll ? 'ok' : 'warn');
+    showToast(okAll ? t('settings.keysSaved') : t('settings.keysSavedIssues'), okAll ? 'ok' : 'warn');
   }
 
   async function checkOnly() {
@@ -167,7 +168,7 @@
     const r = await call('verify_credentials', groq, hf, openrouter);
     saving = false;
     setStatus(r);
-    showToast('Проверка завершена', 'info');
+    showToast(t('settings.verifyDone'), 'info');
   }
 
   async function del(name) {
@@ -176,9 +177,9 @@
       if (name === 'GROQ_API_KEY') { groq = ''; groqReal = ''; groqStatus = null; }
       else if (name === 'HF_TOKEN') { hf = ''; hfReal = ''; hfStatus = null; }
       else { openrouter = ''; openrouterReal = ''; openrouterStatus = null; }
-      showToast('Ключ удалён', 'info');
+      showToast(t('settings.keyDeleted'), 'info');
     } else {
-      showToast(r.error || 'Ошибка', 'error');
+      showToast(r.error || t('settings.saveError', { error: '' }), 'error');
     }
   }
 
@@ -244,30 +245,23 @@
     return price.toFixed(digits).replace(/0+$/, '').replace(/\.$/, '') || '0';
   }
 
-  function pluralizeModels(count, one, few, many) {
-    const lastTwo = count % 100;
-    const last = count % 10;
-    if (lastTwo >= 11 && lastTwo <= 14) return many;
-    if (last === 1) return one;
-    if (last >= 2 && last <= 4) return few;
-    return many;
-  }
-
   function modelLabel(model) {
     if (model.id === RANDOM_MODEL) return model.name;
     const context = Number(model.context_length || 0);
     const contextLabel = context ? ` · ${Math.round(context / 1000)}K` : '';
     const priceLabel = model.is_free
-      ? ' · бесплатно'
+      ? ` · ${t('settings.free')}`
       : ` · $${formatPrice(model.prompt_price)}/$${formatPrice(model.completion_price)}`;
     return `${model.name || model.id}${contextLabel}${priceLabel}`;
   }
 
   function paidModelMessage(model) {
-    const price = model
-      ? `Текущий тариф: $${formatPrice(model.prompt_price)} за 1M входных и $${formatPrice(model.completion_price)} за 1M выходных токенов.`
-      : 'Тариф этой модели не загружен — проверьте его на OpenRouter.';
-    return `Вы выбрали платную модель OpenRouter. ${price}\n\nРезюме и ответы на вопросы будут расходовать баланс. Продолжить?`;
+    if (model) {
+      const priceIn = `$${formatPrice(model.prompt_price)}`;
+      const priceOut = `$${formatPrice(model.completion_price)}`;
+      return t('settings.confirmPaidBody', { priceIn, priceOut });
+    }
+    return t('settings.checkActualPrice');
   }
 
   function confirmPaidModel(modelId) {
@@ -285,7 +279,7 @@
     const r = await call('list_openrouter_models', forceRefresh);
     modelListLoading = false;
     openrouterModels = Array.isArray(r?.models) ? r.models : [];
-    modelListError = r?.ok ? '' : (r?.error || 'Не удалось загрузить список моделей');
+    modelListError = r?.ok ? '' : (r?.error || t('settings.catalogError'));
     syncOpenrouterModelChoice();
   }
 
@@ -317,9 +311,7 @@
   async function setOpenrouterDataCollection(event) {
     const enabled = event.currentTarget.checked;
     if (enabled) {
-      const confirmed = window.confirm(
-        'Провайдер модели сможет хранить отправленный транскрипт и использовать его для обучения моделей. Разрешить?'
-      );
+      const confirmed = window.confirm(t('settings.confirmDataTraining'));
       if (!confirmed) {
         event.currentTarget.checked = false;
         return;
@@ -337,16 +329,22 @@
     }));
     showToast(
       r.enabled
-        ? 'Обработка данных провайдерами разрешена'
-        : 'Включён приватный режим OpenRouter',
+        ? t('settings.privacyModeOn')
+        : t('settings.privacyModeOff'),
       r.enabled ? 'warn' : 'ok',
     );
   }
 
-  function setTheme(t) {
-    settings.update((s) => ({ ...s, theme: t }));
-    document.documentElement.setAttribute('data-theme', t);
-    call('set_theme', t);
+  function setTheme(theme) {
+    settings.update((s) => ({ ...s, theme }));
+    document.documentElement.setAttribute('data-theme', theme);
+    call('set_theme', theme);
+  }
+
+  function setUiLanguage(value) {
+    settings.update((s) => ({ ...s, ui_language: value }));
+    applyLocale(value);
+    callSetUiLanguage(value);
   }
 
   function setDeleteWav(e) {
@@ -381,25 +379,25 @@
 
 {#if $settingsOpen}
   <div class="overlay">
-    <button class="backdrop" on:click={close} aria-label="Закрыть настройки"></button>
+    <button class="backdrop" on:click={close} aria-label={t('settings.close')}></button>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="head">
         <div>
-          <h2 id="settings-title">Настройки</h2>
-          <p>Модели, доступы и поведение приложения</p>
+          <h2 id="settings-title">{t('settings.title')}</h2>
+          <p>{t('settings.subtitle')}</p>
         </div>
-        <button class="icon close" on:click={close} aria-label="Закрыть"><X size={18} /></button>
+        <button class="icon close" on:click={close} aria-label={t('settings.close')}><X size={18} /></button>
       </div>
 
       <div class="settings-layout">
-        <nav class="settings-nav" aria-label="Разделы настроек">
+        <nav class="settings-nav" aria-label={t('sidebar.nav')}>
           <button
             class:active={activeSection === 'models'}
             on:click={() => activeSection = 'models'}
             aria-current={activeSection === 'models' ? 'page' : undefined}
           >
             <Cpu size={18} />
-            <span><strong>ИИ-модели</strong><small>Резюме и вопросы</small></span>
+            <span><strong>{t('settings.aiModels')}</strong><small>{t('settings.modelForSummary')}</small></span>
           </button>
           <button
             class:active={activeSection === 'keys'}
@@ -407,7 +405,7 @@
             aria-current={activeSection === 'keys' ? 'page' : undefined}
           >
             <KeyRound size={18} />
-            <span><strong>API-ключи</strong><small>Доступ к сервисам</small></span>
+            <span><strong>{t('settings.apiKeys')}</strong><small>{t('settings.apiKeysIntro')}</small></span>
           </button>
           <button
             class:active={activeSection === 'app'}
@@ -415,13 +413,13 @@
             aria-current={activeSection === 'app' ? 'page' : undefined}
           >
             <Settings2 size={18} />
-            <span><strong>Приложение</strong><small>Тема и файлы</small></span>
+            <span><strong>{t('settings.application')}</strong><small>{t('settings.themeDesc')}</small></span>
           </button>
         </nav>
 
         <div class="settings-content">
           {#if activeSection === 'models'}
-            <div class="provider-list" aria-label="Провайдеры ИИ-моделей">
+            <div class="provider-list" aria-label={t('settings.aiModels')}>
               {#each providers as p (p.key)}
                 <div class="provider-item">
                   <button
@@ -437,47 +435,47 @@
             <section>
               <div class="section-head">
                 <div>
-                  <h3>Модель для резюме и вопросов</h3>
-                  <p>OpenRouter получает транскрипт только после вашего действия.</p>
+                  <h3>{t('settings.modelForSummary')}</h3>
+                  <p>{t('settings.modelReceivesTranscript')}</p>
                 </div>
               </div>
 
               {#if !openrouterReal && !openrouter}
                 <div class="setup-banner">
                   <div>
-                    <strong>Сначала добавьте ключ OpenRouter</strong>
-                    <span>Без него резюме и ответы на вопросы не запустятся.</span>
+                    <strong>{t('settings.addOpenrouterFirst')}</strong>
+                    <span>{t('settings.modelForSummary')}</span>
                   </div>
-                  <button on:click={() => activeSection = 'keys'}>Добавить ключ</button>
+                  <button on:click={() => activeSection = 'keys'}>{t('settings.apiKeys')}</button>
                 </div>
               {/if}
 
               <div class="current-model">
                 <div>
-                  <span>Используется сейчас</span>
+                  <span>{t('settings.currentModel')}</span>
                   <strong>{selectedOpenrouterModel?.name || openrouterModel}</strong>
                   {#if selectedOpenrouterModel && selectedOpenrouterModel.id !== RANDOM_MODEL}
                     <small>{selectedOpenrouterModel.id}</small>
                   {/if}
                 </div>
                 <span class="model-type" class:paid={selectedModelIsPaid}>
-                  {selectedModelIsPaid ? 'Платная' : 'Бесплатная'}
+                  {selectedModelIsPaid ? t('settings.modelTypePaid') : t('settings.modelTypeFree')}
                 </span>
               </div>
 
               <div class="model-toolbar">
-                <div class="kind-filter" aria-label="Фильтр моделей OpenRouter">
-                  <button class:active={modelKind === 'all'} aria-pressed={modelKind === 'all'} on:click={() => modelKind = 'all'}>Все</button>
-                  <button class:active={modelKind === 'free'} aria-pressed={modelKind === 'free'} on:click={() => modelKind = 'free'}>Бесплатные</button>
-                  <button class:active={modelKind === 'paid'} aria-pressed={modelKind === 'paid'} on:click={() => modelKind = 'paid'}>Платные</button>
+                <div class="kind-filter" aria-label={t('settings.aiModels')}>
+                  <button class:active={modelKind === 'all'} aria-pressed={modelKind === 'all'} on:click={() => modelKind = 'all'}>{t('settings.all')}</button>
+                  <button class:active={modelKind === 'free'} aria-pressed={modelKind === 'free'} on:click={() => modelKind = 'free'}>{t('settings.free')}</button>
+                  <button class:active={modelKind === 'paid'} aria-pressed={modelKind === 'paid'} on:click={() => modelKind = 'paid'}>{t('settings.paid')}</button>
                 </div>
                 <label class="sort-control">
-                  <span>Сортировка</span>
-                  <select bind:value={modelSort} aria-label="Сортировка моделей OpenRouter">
-                    <option value="name">По названию</option>
-                    <option value="reliability">Сначала надёжные</option>
-                    <option value="context">По контексту</option>
-                    <option value="price">По цене</option>
+                  <span>{t('settings.sortLabel')}</span>
+                  <select bind:value={modelSort} aria-label={t('settings.sortLabel')}>
+                    <option value="name">{t('settings.sortName')}</option>
+                    <option value="reliability">{t('settings.sortReliability')}</option>
+                    <option value="context">{t('settings.sortContext')}</option>
+                    <option value="price">{t('settings.sortPrice')}</option>
                   </select>
                 </label>
               </div>
@@ -487,50 +485,50 @@
                   id="openrouter-model-search"
                   class="model-search"
                   bind:value={modelSearch}
-                  placeholder="Найти модель по названию или ID…"
-                  aria-label="Поиск модели OpenRouter"
+                  placeholder={t('settings.searchPlaceholder')}
+                  aria-label={t('settings.searchPlaceholder')}
                 />
                 <button
                   class="icon refresh"
                   on:click={() => loadOpenrouterModels(true)}
                   disabled={modelListLoading}
-                  aria-label="Обновить список моделей"
-                  title="Обновить список моделей"
+                  aria-label={t('settings.refreshModels')}
+                  title={t('settings.refreshModels')}
                 >
                   <RefreshCw class={modelListLoading ? 'spin' : ''} size={16} />
                 </button>
               </div>
 
-              <label class="field-label" for="openrouter-model">Выбрать модель</label>
+              <label class="field-label" for="openrouter-model">{t('settings.selectModel')}</label>
               <div class="model-row">
                 <select
                   id="openrouter-model"
-                  aria-label="Модель OpenRouter"
+                  aria-label={t('settings.selectModel')}
                   bind:value={openrouterModelChoice}
                   on:change={chooseOpenrouterModel}
                   disabled={modelListLoading}
                 >
-                  <option value={RANDOM_MODEL}>Автоматически — случайная бесплатная</option>
+                  <option value={RANDOM_MODEL}>{t('openrouter.randomModel')}</option>
                   {#if selectedModelOutsideFilter}
-                    <optgroup label="Текущая модель — вне фильтра">
+                    <optgroup label={t('settings.outsideFilter')}>
                       <option value={selectedOpenrouterModel.id}>{modelLabel(selectedOpenrouterModel)}</option>
                     </optgroup>
                   {/if}
                   {#if freeModels.length}
-                    <optgroup label="Бесплатные модели">
+                    <optgroup label={t('settings.freeModels')}>
                       {#each freeModels as model (model.id)}
                         <option value={model.id}>{modelLabel(model)}</option>
                       {/each}
                     </optgroup>
                   {/if}
                   {#if paidModels.length}
-                    <optgroup label="Платные — вход / выход за 1M токенов">
+                    <optgroup label={t('settings.paidModels')}>
                       {#each paidModels as model (model.id)}
                         <option value={model.id}>{modelLabel(model)}</option>
                       {/each}
                     </optgroup>
                   {/if}
-                  <option value={CUSTOM_MODEL}>Указать ID вручную…</option>
+                  <option value={CUSTOM_MODEL}>{t('settings.customModelId')}</option>
                 </select>
               </div>
               {#if openrouterModelChoice === CUSTOM_MODEL}
@@ -539,44 +537,47 @@
                   bind:value={openrouterModel}
                   on:change={() => saveOpenrouterModel(true)}
                   placeholder="provider/model"
-                  aria-label="Идентификатор модели OpenRouter"
+                  aria-label={t('settings.modelId')}
                 />
               {/if}
 
               {#if modelListError}
-                <div class="hint model-error">{modelListError}. Автовыбор и ручной ID доступны.</div>
+                <div class="hint model-error">{modelListError}</div>
               {:else}
                 <div class="catalog-hint">
-                  <span>{catalogFreeCount} {pluralizeModels(catalogFreeCount, 'бесплатная', 'бесплатные', 'бесплатных')}</span>
-                  <span>{catalogPaidCount} {pluralizeModels(catalogPaidCount, 'платная', 'платные', 'платных')}</span>
-                  <span>Под фильтр: {freeModels.length + paidModels.length}</span>
+                  <span>{catalogFreeCount} {t('settings.free')}</span>
+                  <span>{catalogPaidCount} {t('settings.paid')}</span>
+                  <span>{t('settings.underFilter', { count: freeModels.length + paidModels.length })}</span>
                 </div>
               {/if}
 
               {#if selectedModelIsPaid}
                 <div class="notice warning">
-                  <strong>Платная модель</strong>
+                  <strong>{t('settings.paidModelWarning')}</strong>
                   {#if selectedOpenrouterModel}
-                    <span>${formatPrice(selectedOpenrouterModel.prompt_price)} вход / ${formatPrice(selectedOpenrouterModel.completion_price)} выход за 1M токенов.</span>
+                    <span>{t('settings.paidModelNotice', {
+                      priceIn: `$${formatPrice(selectedOpenrouterModel.prompt_price)}`,
+                      priceOut: `$${formatPrice(selectedOpenrouterModel.completion_price)}`,
+                    })}</span>
                   {:else}
-                    <span>Проверьте актуальную цену выбранного ID на OpenRouter.</span>
+                    <span>{t('settings.checkActualPrice')}</span>
                   {/if}
                 </div>
               {/if}
               {#if (selectedOpenrouterModel && !selectedOpenrouterModel.supports_structured_output) || (!selectedOpenrouterModel && openrouterModelChoice === CUSTOM_MODEL)}
                 <div class="notice">
-                  <strong>Совместимый режим</strong>
-                  <span>Строгий JSON не заявлен. Ответ проверяется автоматически, но иногда запрос потребуется повторить.</span>
+                  <strong>{t('settings.compatMode')}</strong>
+                  <span>{t('settings.strictJsonNote')}</span>
                 </div>
               {/if}
 
               <div class="privacy-card">
                 <div>
-                  <strong>Приватность OpenRouter</strong>
+                  <strong>{t('settings.privacyTitle')}</strong>
                   <span>
                     {$settings.openrouter_allow_data_collection
-                      ? 'Провайдеру разрешено хранить данные и использовать их для обучения.'
-                      : 'Хранение и обучение у провайдера запрещены.'}
+                      ? t('settings.privacyAllowed')
+                      : t('settings.privacyDenied')}
                   </span>
                 </div>
                 <label class="checkbox privacy-consent">
@@ -585,16 +586,16 @@
                     checked={$settings.openrouter_allow_data_collection}
                     on:change={setOpenrouterDataCollection}
                   />
-                  Разрешить хранение и обучение
+                  {t('settings.allowStorageTraining')}
                 </label>
                 <button class="privacy-link" on:click={() => call('open_openrouter_privacy')}>
-                  Настройки приватности OpenRouter
+                  {t('settings.privacyLink')}
                 </button>
               </div>
             </section>
                       {:else}
                         <section class="coming-soon">
-                          <p>Этот провайдер появится в будущих версиях. Сейчас доступен только <strong>Open Router</strong> — откройте его, чтобы настроить модель для резюме и вопросов.</p>
+                          <p>{t('settings.providerSoon')}</p>
                         </section>
                       {/if}
                     </div>
@@ -606,111 +607,123 @@
             <section>
               <div class="section-head">
                 <div>
-                  <h3>API-ключи</h3>
-                  <p>Ключи хранятся локально на этом компьютере и не попадают в транскрипты.</p>
+                  <h3>{t('settings.apiKeys')}</h3>
+                  <p>{t('settings.apiKeysIntro')}</p>
                 </div>
               </div>
 
               <div class="key-card">
                 <div class="key-head">
-                  <div><strong>OpenRouter</strong><span>Резюме и вопросы по транскрипту</span></div>
-                  <span class="saved-badge" class:ready={Boolean(openrouterReal)}>{openrouterReal ? 'Сохранён' : 'Не добавлен'}</span>
+                  <div><strong>OpenRouter</strong><span>{t('settings.openrouterDesc')}</span></div>
+                  <span class="saved-badge" class:ready={Boolean(openrouterReal)}>{openrouterReal ? t('settings.saved') : t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
                   <input id="openrouter" type={showOpenrouter ? 'text' : 'password'} bind:value={openrouter} placeholder={openrouterReal ? mask(openrouterReal) : 'sk-or-v1-…'} />
-                  <button class="icon" on:click={revealOpenrouter} aria-label="Показать ключ OpenRouter" title="Показать ключ">
+                  <button class="icon" on:click={revealOpenrouter} aria-label={t('settings.reveal')} title={t('settings.reveal')}>
                     {#if showOpenrouter}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="icon danger" on:click={() => del('OPENROUTER_API_KEY')} disabled={!openrouterReal} aria-label="Удалить ключ OpenRouter" title="Удалить ключ"><Trash2 size={16} /></button>
+                  <button class="icon danger" on:click={() => del('OPENROUTER_API_KEY')} disabled={!openrouterReal} aria-label={t('settings.keyDeleted')} title={t('settings.keyDeleted')}><Trash2 size={16} /></button>
                 </div>
                 {#if openrouterStatus || saving}
                   <div class="status" class:ok={openrouterStatus?.ok} class:bad={openrouterStatus && !openrouterStatus.ok}>
                     {#if saving}<span class="spin"><Loader size={14} /></span>{:else if openrouterStatus?.ok}<Check size={14} />{:else if openrouterStatus}<X size={14} />{/if}
-                    {saving ? 'Проверяем…' : openrouterStatus.message}
+                    {saving ? t('settings.verifying') : openrouterStatus.message}
                   </div>
                 {/if}
               </div>
 
               <div class="key-card">
                 <div class="key-head">
-                  <div><strong>Groq</strong><span>Быстрая облачная транскрибация</span></div>
-                  <span class="saved-badge" class:ready={Boolean(groqReal)}>{groqReal ? 'Сохранён' : 'Не добавлен'}</span>
+                  <div><strong>Groq</strong><span>{t('settings.groqDesc')}</span></div>
+                  <span class="saved-badge" class:ready={Boolean(groqReal)}>{groqReal ? t('settings.saved') : t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
                   <input id="groq" type={showGroq ? 'text' : 'password'} bind:value={groq} placeholder={groqReal ? mask(groqReal) : 'gsk_…'} />
-                  <button class="icon" on:click={revealGroq} aria-label="Показать ключ Groq" title="Показать ключ">
+                  <button class="icon" on:click={revealGroq} aria-label={t('settings.reveal')} title={t('settings.reveal')}>
                     {#if showGroq}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="icon danger" on:click={() => del('GROQ_API_KEY')} disabled={!groqReal} aria-label="Удалить ключ Groq" title="Удалить ключ"><Trash2 size={16} /></button>
+                  <button class="icon danger" on:click={() => del('GROQ_API_KEY')} disabled={!groqReal} aria-label={t('settings.keyDeleted')} title={t('settings.keyDeleted')}><Trash2 size={16} /></button>
                 </div>
                 {#if groqStatus || saving}
                   <div class="status" class:ok={groqStatus?.ok} class:bad={groqStatus && !groqStatus.ok}>
                     {#if saving}<span class="spin"><Loader size={14} /></span>{:else if groqStatus?.ok}<Check size={14} />{:else if groqStatus}<X size={14} />{/if}
-                    {saving ? 'Проверяем…' : groqStatus.message}
+                    {saving ? t('settings.verifying') : groqStatus.message}
                   </div>
                 {/if}
               </div>
 
               <div class="key-card">
                 <div class="key-head">
-                  <div><strong>Hugging Face</strong><span>Разделение говорящих в режиме «Комната»</span></div>
-                  <span class="saved-badge" class:ready={Boolean(hfReal)}>{hfReal ? 'Сохранён' : 'Не добавлен'}</span>
+                  <div><strong>Hugging Face</strong><span>{t('settings.huggingfaceDesc')}</span></div>
+                  <span class="saved-badge" class:ready={Boolean(hfReal)}>{hfReal ? t('settings.saved') : t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
                   <input id="hf" type={showHf ? 'text' : 'password'} bind:value={hf} placeholder={hfReal ? mask(hfReal) : 'hf_…'} />
-                  <button class="icon" on:click={revealHf} aria-label="Показать токен Hugging Face" title="Показать токен">
+                  <button class="icon" on:click={revealHf} aria-label={t('settings.reveal')} title={t('settings.reveal')}>
                     {#if showHf}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="icon danger" on:click={() => del('HF_TOKEN')} disabled={!hfReal} aria-label="Удалить токен Hugging Face" title="Удалить токен"><Trash2 size={16} /></button>
+                  <button class="icon danger" on:click={() => del('HF_TOKEN')} disabled={!hfReal} aria-label={t('settings.keyDeleted')} title={t('settings.keyDeleted')}><Trash2 size={16} /></button>
                 </div>
                 {#if hfStatus || saving}
                   <div class="status" class:ok={hfStatus?.ok} class:bad={hfStatus && !hfStatus.ok}>
                     {#if saving}<span class="spin"><Loader size={14} /></span>{:else if hfStatus?.ok}<Check size={14} />{:else if hfStatus}<X size={14} />{/if}
-                    {saving ? 'Проверяем…' : hfStatus.message}
+                    {saving ? t('settings.verifying') : hfStatus.message}
                   </div>
                 {/if}
               </div>
 
               <div class="actions">
-                <button class="save" on:click={saveKeys} disabled={saving}><Save size={16} /> {saving ? 'Проверяем…' : 'Сохранить и проверить'}</button>
-                <button class="check" on:click={checkOnly} disabled={saving}>Только проверить</button>
+                <button class="save" on:click={saveKeys} disabled={saving}><Save size={16} /> {saving ? t('settings.verifying') : t('settings.saveAndVerify')}</button>
+                <button class="check" on:click={checkOnly} disabled={saving}>{t('settings.verifyOnly')}</button>
               </div>
             </section>
           {:else}
             <section>
               <div class="section-head">
                 <div>
-                  <h3>Приложение</h3>
-                  <p>Внешний вид и управление исходными аудиофайлами.</p>
+                  <h3>{t('settings.application')}</h3>
+                  <p>{t('settings.themeDesc')}</p>
                 </div>
               </div>
 
               <div class="preference-card">
                 <div>
-                  <strong>Тема</strong>
-                  <span>Выберите комфортное оформление интерфейса.</span>
+                  <strong>{t('settings.interfaceLanguage')}</strong>
+                  <span>{t('settings.interfaceLanguageDesc')}</span>
                 </div>
-                <div class="seg" aria-label="Тема приложения">
-                  <button class:active={$settings.theme === 'dark'} on:click={() => setTheme('dark')}>Тёмная</button>
-                  <button class:active={$settings.theme === 'light'} on:click={() => setTheme('light')}>Светлая</button>
+                <div class="seg" aria-label={t('settings.interfaceLanguage')}>
+                  {#each UI_LANGUAGES as lang}
+                    <button class:active={$settings.ui_language === lang.key} on:click={() => setUiLanguage(lang.key)}>{lang.label}</button>
+                  {/each}
+                </div>
+              </div>
+
+              <div class="preference-card">
+                <div>
+                  <strong>{t('settings.theme')}</strong>
+                  <span>{t('settings.themeDesc')}</span>
+                </div>
+                <div class="seg" aria-label={t('settings.theme')}>
+                  <button class:active={$settings.theme === 'dark'} on:click={() => setTheme('dark')}>{t('settings.dark')}</button>
+                  <button class:active={$settings.theme === 'light'} on:click={() => setTheme('light')}>{t('settings.light')}</button>
                 </div>
               </div>
 
               <div class="preference-card horizontal">
                 <div>
-                  <strong>Удалять исходные WAV</strong>
-                  <span>После успешного сохранения транскрипта освобождать место на диске.</span>
+                  <strong>{t('settings.deleteWav')}</strong>
+                  <span>{t('settings.deleteWavDesc')}</span>
                 </div>
                 <label class="checkbox compact">
                   <input type="checkbox" checked={$settings.delete_wav_after} on:change={setDeleteWav} />
-                  {$settings.delete_wav_after ? 'Включено' : 'Выключено'}
+                  {$settings.delete_wav_after ? t('common.yes') : t('common.no')}
                 </label>
               </div>
 
               <div class="preference-card horizontal">
                 <div>
-                  <strong>Живая транскрипция</strong>
-                  <span>Показывать черновик расшифровки во время звонка (только режим «Звонок»).</span>
+                  <strong>{t('settings.liveTranscription')}</strong>
+                  <span>{t('settings.liveTranscriptionDesc')}</span>
                 </div>
                 <label class="checkbox compact">
                   <input
@@ -719,33 +732,33 @@
                     on:change={setLiveTranscription}
                     disabled={isRoom}
                   />
-                  {$settings.live_transcription ? 'Включено' : 'Выключено'}
+                  {$settings.live_transcription ? t('common.yes') : t('common.no')}
                 </label>
               </div>
               {#if isRoom}
-                <div class="hint live-hint">Живая транскрипция доступна только в режиме «Звонок».</div>
+                <div class="hint live-hint">{t('settings.liveOnlyCall')}</div>
               {/if}
 
               <div class="preference-card">
                 <div>
-                  <strong>Интервал частей живой транскрипции</strong>
-                  <span>Сколько секунд аудио накапливать перед следующей частичной расшифровкой (1–600).</span>
+                  <strong>{t('settings.liveInterval')}</strong>
+                  <span>{t('settings.liveIntervalDesc')}</span>
                 </div>
                 <div class="live-interval">
                   <input
                     type="range" min="5" max="120" step="5"
                     bind:value={liveChunkInput}
                     on:change={setLiveChunkSeconds}
-                    aria-label="Интервал живой транскрипции (ползунок)"
+                    aria-label={t('settings.liveInterval')}
                   />
                   <input
                     type="number" min="1" max="600" step="1"
                     bind:value={liveChunkInput}
                     on:change={setLiveChunkSeconds}
                     class="live-interval-num"
-                    aria-label="Интервал живой транскрипции (число)"
+                    aria-label={t('settings.liveInterval')}
                   />
-                  <span class="live-interval-unit">сек</span>
+                  <span class="live-interval-unit">{t('summary.sec', { value: '' })}</span>
                 </div>
               </div>
             </section>
