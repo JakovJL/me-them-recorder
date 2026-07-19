@@ -177,13 +177,14 @@ when Auto resolves a new Windows output.
    navigation sections: AI models, API keys, and application preferences.
    Within the AI-models section five ordinary provider buttons (Open Router,
    OpenAI, DeepSeek API, Ollama, Custom API) are stacked vertically, one per
-   row, as an accordion that starts collapsed: the section shows only the
-   button column, and clicking a button expands its settings panel below and
-   collapses the rest (clicking the open one collapses it). Only Open Router
-   has a real panel; the other four expand a "coming soon" note that prefigures
-   future multi-provider support. The OpenRouter model catalogue lives under
-   the Open Router panel. The model section contains the searchable current
-   catalogue, visible free/paid
+   row, each a self-contained accordion item that starts collapsed. Clicking a
+   button unfolds its settings panel DIRECTLY BENEATH that button (not at the
+   bottom of the list), and collapses any other open one; clicking the open
+   button again collapses it. This keeps the panel next to its trigger even
+   with many providers. Only Open Router has a real panel; the other four
+   unfold a "coming soon" note that prefigures future multi-provider support.
+   The OpenRouter model catalogue lives inside the Open Router item. The model
+   section contains the searchable current catalogue, visible free/paid
   filter buttons, name/reliability/context/price sorting, selected-model and
   compatibility notices, per-million-token prices, random/manual choices, and
   explicit provider-data consent. API keys use provider cards that explain each

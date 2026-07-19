@@ -26,6 +26,15 @@
   function toggleProvider(key) {
     activeProvider = activeProvider === key ? null : key;
   }
+  // Ordered provider list. Each renders as a self-contained accordion item so
+  // its settings panel unfolds directly beneath the button (scales to many).
+  const providers = [
+    { key: 'openrouter', label: 'Open Router' },
+    { key: 'openai', label: 'OpenAI' },
+    { key: 'deepseek', label: 'DeepSeek API' },
+    { key: 'ollama', label: 'Ollama' },
+    { key: 'custom', label: 'Custom API' },
+  ];
   let groq = '';
   let hf = '';
   let openrouter = '';
@@ -412,14 +421,19 @@
 
         <div class="settings-content">
           {#if activeSection === 'models'}
-            <div class="provider-buttons" aria-label="Провайдеры ИИ-моделей">
-              <button class="provider-btn" class:open={activeProvider === 'openrouter'} aria-expanded={activeProvider === 'openrouter'} on:click={() => toggleProvider('openrouter')}>Open Router</button>
-              <button class="provider-btn" class:open={activeProvider === 'openai'} aria-expanded={activeProvider === 'openai'} on:click={() => toggleProvider('openai')}>OpenAI</button>
-              <button class="provider-btn" class:open={activeProvider === 'deepseek'} aria-expanded={activeProvider === 'deepseek'} on:click={() => toggleProvider('deepseek')}>DeepSeek API</button>
-              <button class="provider-btn" class:open={activeProvider === 'ollama'} aria-expanded={activeProvider === 'ollama'} on:click={() => toggleProvider('ollama')}>Ollama</button>
-              <button class="provider-btn" class:open={activeProvider === 'custom'} aria-expanded={activeProvider === 'custom'} on:click={() => toggleProvider('custom')}>Custom API</button>
-            </div>
-            {#if activeProvider === 'openrouter'}
+            <div class="provider-list" aria-label="Провайдеры ИИ-моделей">
+              {#each providers as p (p.key)}
+                <div class="provider-item">
+                  <button
+                    class="provider-btn"
+                    class:open={activeProvider === p.key}
+                    aria-expanded={activeProvider === p.key}
+                    aria-controls={'provider-panel-' + p.key}
+                    on:click={() => toggleProvider(p.key)}
+                  >{p.label}</button>
+                  {#if activeProvider === p.key}
+                    <div class="provider-panel" id={'provider-panel-' + p.key}>
+                      {#if p.key === 'openrouter'}
             <section>
               <div class="section-head">
                 <div>
@@ -578,11 +592,16 @@
                 </button>
               </div>
             </section>
-            {:else if activeProvider}
-            <section class="coming-soon">
-              <p>Этот провайдер появится в будущих версиях. Сейчас доступен только <strong>Open Router</strong> — откройте его, чтобы настроить модель для резюме и вопросов.</p>
-            </section>
-            {/if}
+                      {:else}
+                        <section class="coming-soon">
+                          <p>Этот провайдер появится в будущих версиях. Сейчас доступен только <strong>Open Router</strong> — откройте его, чтобы настроить модель для резюме и вопросов.</p>
+                        </section>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
+              {/each}
+            </div>
           {:else if activeSection === 'keys'}
             <section>
               <div class="section-head">
@@ -780,7 +799,8 @@
   .settings-nav small { margin-top: 1px; color: var(--text-dim); font-size: var(--font-size-micro); }
 
   .settings-content { min-width: 0; overflow-y: auto; padding: 20px 22px 24px; }
-  .provider-buttons { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
+  .provider-list { display: flex; flex-direction: column; gap: 8px; }
+  .provider-item { display: flex; flex-direction: column; }
   .provider-btn {
     display: flex; align-items: center; justify-content: flex-start;
     width: 100%; padding: 10px 14px; border-radius: 8px; text-align: left;
@@ -791,6 +811,9 @@
   }
   .provider-btn:hover { color: var(--text); border-color: var(--accent); }
   .provider-btn.open { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .provider-panel {
+    margin: 8px 0 4px; padding-left: 14px; border-left: 2px solid var(--border);
+  }
   .coming-soon {
     padding: 14px 16px; border: 1px dashed var(--border); border-radius: 10px;
     background: var(--surface-subtle); color: var(--text-dim);
