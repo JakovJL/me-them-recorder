@@ -5,6 +5,7 @@
   import { _hhmmss } from '../lib/format.js';
   import { Loader2, Mic, Pause } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
+  import { t } from '../lib/i18n.svelte.js';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -17,9 +18,10 @@
 
   function stateLabel(channel) {
     if (!channel) return '';
-    if (channel.state === 'missing') return 'Нет данных';
-    if (channel.state === 'silent') return 'Слабый сигнал';
-    return channel.message;
+    if (channel.state === 'missing') return t('recorder.noData');
+    if (channel.state === 'silent') return t('recorder.weakSignal');
+    const m = channel.message;
+    return m && typeof m === 'object' && m.key ? t(m.key, m.params) : m;
   }
 
   // --- Peak hold ----------------------------------------------------------
@@ -86,7 +88,7 @@
       />
     </svg>
 
-    <button class="record" class:recording class:paused disabled={recording || paused || saving || transcribing} on:click={start} aria-label="Запись">
+     <button class="record" class:recording class:paused disabled={recording || paused || saving || transcribing} on:click={start} aria-label={t('recorder.ariaRecord')}>
       {#if recording}<Mic size={40} color="#fff" />
       {:else if paused}<Pause size={40} color="#fff" />
       {:else if saving}<Loader2 class="spin" size={38} color="#fff" />
@@ -101,7 +103,7 @@
     {#if $channelHealth.me}
       <div class="channel {$channelHealth.me.state}">
         <div class="channel-head">
-          <span>Микрофон</span>
+          <span>{t('recorder.mic')}</span>
           <span>{stateLabel($channelHealth.me)}</span>
         </div>
         <div class="meter">
@@ -113,7 +115,7 @@
     {#if $channelHealth.mode === 'call' && $channelHealth.them}
       <div class="channel {$channelHealth.them.state}">
         <div class="channel-head">
-          <span>Системный звук</span>
+          <span>{t('recorder.systemSound')}</span>
           <span>{stateLabel($channelHealth.them)}</span>
         </div>
         <div class="meter">
@@ -129,7 +131,7 @@
     <div class="capture-warning" role="alert">{$captureWarning}</div>
   {/if}
 
-  <div class="hint">{recording ? 'Идёт запись…' : paused ? 'Пауза' : saving ? 'Сохраняем WAV…' : transcribing ? 'Обрабатываем запись…' : 'Нажмите, чтобы записать'}</div>
+   <div class="hint">{t(recording ? 'recorder.recording' : paused ? 'recorder.paused' : saving ? 'recorder.saving' : transcribing ? 'recorder.processing' : 'recorder.pressToRecord')}</div>
   {#if showStatus}
     <div class="status-line">
       <span class="status-dot"></span>
@@ -138,13 +140,13 @@
   {/if}
   {#if $transcriptionState === 'error'}
     <div class="transcription-error" role="alert">
-      <strong>Транскрипция не завершена</strong>
-      <span>{$transcriptionError || 'Произошла неизвестная ошибка.'}</span>
-      <button on:click={transcribe} disabled={!$hasWav}>Повторить</button>
+      <strong>{t('recorder.transcriptionFailed')}</strong>
+      <span>{$transcriptionError || t('recorder.unknownError')}</span>
+      <button on:click={transcribe} disabled={!$hasWav}>{t('recorder.retry')}</button>
     </div>
   {/if}
   {#if $view === 'transcript'}
-    <button class="again" on:click={() => view.set('recorder')}>● Новая запись</button>
+    <button class="again" on:click={() => view.set('recorder')}>{t('recorder.newRecording')}</button>
   {/if}
   <LivePanel />
 </section>
