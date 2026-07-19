@@ -371,7 +371,7 @@ before calling the alpha publicly distributable.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.46** — adds a standalone Windows `onedir`
+📦 Current release: **v0.1.0-alpha.47** — adds a standalone Windows `onedir`
    release pipeline, per-user writable storage with legacy-state migration,
    frozen-runtime smoke testing, and an Inno Setup installer definition. Also
    adds a saved-meeting history screen with search/reopen and a preflight

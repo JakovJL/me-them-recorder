@@ -19,9 +19,10 @@
   const CUSTOM_MODEL = '__custom__';
 
   let activeSection = 'models';
-  let activeProvider = 'openrouter';
+  let activeProvider = null;
   // Accordion: clicking a provider button expands its settings panel and
   // collapses any other; clicking the open one again collapses it (null).
+  // Starts collapsed so the AI-models section shows only the button column.
   function toggleProvider(key) {
     activeProvider = activeProvider === key ? null : key;
   }
@@ -106,7 +107,7 @@
     showHf = false;
     showOpenrouter = false;
     activeSection = 'models';
-    activeProvider = 'openrouter';
+    activeProvider = null;
     modelSearch = '';
     modelKind = 'all';
     modelSort = 'name';
@@ -779,10 +780,10 @@
   .settings-nav small { margin-top: 1px; color: var(--text-dim); font-size: var(--font-size-micro); }
 
   .settings-content { min-width: 0; overflow-y: auto; padding: 20px 22px 24px; }
-  .provider-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+  .provider-buttons { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
   .provider-btn {
-    display: inline-flex; align-items: center;
-    padding: 9px 14px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: flex-start;
+    width: 100%; padding: 10px 14px; border-radius: 8px; text-align: left;
     color: var(--text-dim); background: var(--bg-elev-2);
     border: 1px solid var(--border); font-size: var(--font-size-control);
     cursor: pointer;
