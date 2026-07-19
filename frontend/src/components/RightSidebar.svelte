@@ -3,6 +3,7 @@
     CheckCircle2, FileAudio, FolderOpen, Loader2,
     Mic, Pause, Play, Save, Square,
   } from 'lucide-svelte';
+  import { t } from '../lib/i18n.svelte.js';
   import {
     recState, hasWav, hasTranscript, transcriptSaveState, transcriptionState,
     analysisState, questionState,
@@ -26,7 +27,7 @@
 
 <aside class="right">
   <section class="control-card record-card">
-    <div class="section-title"><span>1</span><strong>Запись</strong></div>
+    <div class="section-title"><span>1</span><strong>{t('rightbar.recording')}</strong></div>
     <button
       class="record-main"
       class:active={recording}
@@ -37,21 +38,21 @@
     >
       <span class="button-icon"><Mic size={20} /></span>
       <span class="button-copy">
-        <strong>{recording ? 'Запись идёт' : paused ? 'Запись на паузе' : saving ? 'Сохраняем запись…' : 'Начать запись'}</strong>
-        <small>{controllable ? 'Используйте кнопки ниже' : saving ? 'Создаём WAV и готовим транскрипцию' : processing ? 'Дождитесь завершения обработки' : 'Микрофон и системный звук'}</small>
+        <strong>{t(recording ? 'rightbar.recordingOn' : paused ? 'rightbar.recordingPaused' : saving ? 'rightbar.saving' : 'rightbar.startRecording')}</strong>
+        <small>{t(controllable ? 'rightbar.useButtons' : saving ? 'rightbar.creatingWav' : processing ? 'rightbar.processing' : 'rightbar.micAndSystem')}</small>
       </span>
     </button>
 
     <div class="record-actions">
       <button class:resume={paused} on:click={pause} disabled={!controllable}>
-        {#if paused}<Play size={15} />Продолжить{:else}<Pause size={15} />Пауза{/if}
+        {#if paused}<Play size={15} />{t('rightbar.resume')}{:else}<Pause size={15} />{t('rightbar.pause')}{/if}
       </button>
-      <button class="stop" on:click={stop} disabled={!controllable}><Square size={14} />Стоп</button>
+      <button class="stop" on:click={stop} disabled={!controllable}><Square size={14} />{t('rightbar.stop')}</button>
     </div>
   </section>
 
   <section class="control-card">
-    <div class="section-title"><span>2</span><strong>Обработка</strong></div>
+    <div class="section-title"><span>2</span><strong>{t('rightbar.processingTitle')}</strong></div>
     <button
       class="action-row"
       on:click={transcribe}
@@ -61,15 +62,15 @@
         {#if transcribing}<Loader2 class="spin" size={18} />{:else}<FileAudio size={18} />{/if}
       </span>
       <span class="button-copy">
-        <strong>{transcribing ? 'Распознаём запись…' : $hasTranscript ? 'Транскрибировать заново' : 'Транскрибировать запись'}</strong>
-        <small>{transcribing ? 'Можно продолжить после завершения' : 'Использовать последний сохранённый WAV'}</small>
+        <strong>{t(transcribing ? 'rightbar.transcribing' : $hasTranscript ? 'rightbar.transcribeAgain' : 'rightbar.transcribe')}</strong>
+        <small>{t(transcribing ? 'rightbar.transcribeHint' : 'rightbar.useLastWav')}</small>
       </span>
       {#if $hasWav && !transcribing}<span class="available">WAV</span>{/if}
     </button>
   </section>
 
   <section class="control-card results-card">
-    <div class="section-title"><span>3</span><strong>Результаты</strong></div>
+    <div class="section-title"><span>3</span><strong>{t('rightbar.results')}</strong></div>
     <button
       class="action-row"
       on:click={save}
@@ -80,20 +81,20 @@
         {#if savingTranscript}<Loader2 class="spin" size={18} />{:else if transcriptSaved}<CheckCircle2 size={18} />{:else}<Save size={18} />{/if}
       </span>
       <span class="button-copy">
-        <strong>{savingTranscript ? 'Сохраняем транскрипт…' : transcriptSaved ? 'Транскрипт сохранён' : 'Сохранить транскрипт'}</strong>
-        <small>{transcriptSaved ? 'Можно сохранить повторно после изменений' : 'TXT и JSON с таймкодами'}</small>
+        <strong>{t(savingTranscript ? 'rightbar.savingTranscript' : transcriptSaved ? 'rightbar.transcriptSaved' : 'rightbar.saveTranscript')}</strong>
+        <small>{t(transcriptSaved ? 'rightbar.resaveHint' : 'rightbar.saveFormatHint')}</small>
       </span>
     </button>
     <button class="folder" on:click={openFolder}>
       <FolderOpen size={16} />
-      <span>Открыть папку результатов</span>
+      <span>{t('rightbar.openFolder')}</span>
     </button>
   </section>
 
   {#if analyzing || asking}
     <div class="background-job">
       <Loader2 class="spin" size={15} />
-      <span>{analyzing ? 'Резюме создаётся во вкладке «Резюме»' : 'Ответ появится во вкладке «Вопросы»'}</span>
+      <span>{t(analyzing ? 'rightbar.analysisInSummary' : 'rightbar.answerInQuestions')}</span>
     </div>
   {/if}
 </aside>
