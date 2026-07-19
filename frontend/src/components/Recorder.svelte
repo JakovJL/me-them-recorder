@@ -4,6 +4,7 @@
   import { start, transcribe } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
   import { Loader2, Mic, Pause } from 'lucide-svelte';
+  import LivePanel from './LivePanel.svelte';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -140,6 +141,7 @@
   {#if $view === 'transcript'}
     <button class="again" on:click={() => view.set('recorder')}>● Новая запись</button>
   {/if}
+  <LivePanel />
 </section>
 
 <style>
@@ -151,6 +153,7 @@
     justify-content: center;
     gap: 18px;
     user-select: none;
+    position: relative;
   }
   /* Concentric "stage": a fixed square that absolutely centers every child so
      the red button, the level ring, and the pulse rings all share one center. */
