@@ -1,18 +1,48 @@
 <script>
-  import { liveTranscript, recState, settings } from '../lib/store.js';
+  import { liveTranscript, liveActive } from '../lib/store.js';
   import { afterUpdate } from 'svelte';
+  import { Copy } from 'lucide-svelte';
 
-  $: isCall = Boolean($settings.mode) && !$settings.mode.includes('Комната');
-  $: visible = $settings.live_transcription && $recState === 'recording' && isCall;
+  $: visible = $liveActive;
+  // Auto-follow the newest line until the user scrolls up to read; scrolling
+  // back to the bottom re-enables following.
+  let following = true;
 
   let listEl;
   let lastCount = 0;
+
+  $: if (visible) following = true;
+
+  function onScroll() {
+    if (!listEl) return;
+    const distance = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight;
+    following = distance <= 24;
+    // Snap to the very latest line when the user returns to the bottom.
+    if (following) listEl.scrollTop = listEl.scrollHeight;
+  }
+
   afterUpdate(() => {
-    if (visible && listEl && $liveTranscript.length !== lastCount) {
+    if (visible && following && listEl && $liveTranscript.length !== lastCount) {
       lastCount = $liveTranscript.length;
       listEl.scrollTop = listEl.scrollHeight;
     }
   });
+
+  async function copyLive() {
+    const text = $liveTranscript.map((s) => `${s.speaker}: ${s.text}`).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      // Clipboard API may be blocked; fall back to a temporary selection.
+      if (listEl) {
+        const range = document.createRange();
+        range.selectNodeContents(listEl);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    }
+  }
 </script>
 
 {#if visible}
@@ -21,8 +51,11 @@
       <span class="live-dot"></span>
       <span class="live-label">LIVE</span>
       <span class="live-sub">Живая транскрипция</span>
+      <button class="live-copy" on:click={copyLive} title="Копировать текст" aria-label="Копировать текст">
+        <Copy size={14} />
+      </button>
     </div>
-    <div class="live-list" bind:this={listEl}>
+    <div class="live-list" bind:this={listEl} on:scroll={onScroll}>
       {#each $liveTranscript as seg, i (i)}
         <div class="line {seg.speaker === 'me' ? 'me' : seg.speaker === 'them' ? 'them' : 'unknown'}">
           <span class="speaker">{seg.speaker}:</span>
@@ -36,9 +69,16 @@
 {/if}
 
 <style>
+  /* The drawer only renders while live transcription is active. It sits in the
+     normal flex flow below the compact top controls and grows to fill the rest
+     of the panel (flex:1) so it can never collapse to zero height. */
   .live-drawer {
-    position: absolute; left: 0; right: 0; bottom: 0;
-    max-height: 42%; display: flex; flex-direction: column;
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    margin-top: 12px;
+    display: flex; flex-direction: column;
     background: var(--bg-elev); border-top: 1px solid var(--border);
     box-shadow: 0 -10px 24px rgba(0,0,0,0.25);
     animation: slideUp 0.22s ease-out; z-index: 5;
@@ -47,7 +87,25 @@
   .live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger-text); animation: livepulse 1.1s ease-in-out infinite; }
   .live-label { font-size: var(--font-size-control); font-weight: var(--font-weight-bold); letter-spacing: 0.08em; color: var(--danger-text); }
   .live-sub { color: var(--text-dim); font-size: var(--font-size-caption); }
-  .live-list { overflow-y: auto; padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 7px; }
+  .live-copy {
+    margin-left: auto;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; border-radius: 7px;
+    color: var(--text-dim); background: transparent; cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .live-copy:hover { background: var(--bg-elev-2); color: var(--text); }
+  /* The list owns the scroll: it fills the remaining drawer height and scrolls
+     internally. Re-enable text selection (the parent .recorder disables it). */
+  .live-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 14px 14px;
+    display: flex; flex-direction: column; gap: 7px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
   .line { display: flex; gap: 8px; font-size: var(--font-size-body); line-height: 1.45; }
   .speaker { font-weight: var(--font-weight-semibold); flex: 0 0 auto; }
   .text { color: var(--text); }

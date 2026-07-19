@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.39** (Stages 0–5 complete; standalone Windows
+- Current release: **v0.1.0-alpha.44** (Stages 0–5 complete; standalone Windows
   packaging is available, plus saved-meeting history, a preflight analysis
   estimate, a visual pass — inline decision/task highlights, peak-hold meters,
   continuous storage gauge — human-friendly model names in analysis/Q&A output,
@@ -176,3 +176,6 @@ and update the affected one(s) in the same commit as the code:
   rewritten once during the alpha; that is done).
 - Match the existing style: 4-space indentation, `from __future__ import
   annotations`, dataclasses for data. No external linters are configured yet.
+
+
+

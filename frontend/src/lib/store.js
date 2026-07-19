@@ -1,7 +1,7 @@
-import { writable } from 'svelte/store';
+import { writable, derived } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha.39',
+  version: '0.1.0-alpha.44',
   mode: 'Звонок (микрофон + системный звук)',
   engine: 'Локально (WhisperX)',
   model: 'medium',
@@ -61,3 +61,18 @@ export const currentMeeting = writable(null);
 export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);
+
+// True only while the live transcript drawer should be shown: live transcription
+// enabled, actively recording, and a Call-mode capture (mic + system audio).
+// Single source of truth shared by Recorder (compact controls) and LivePanel
+// (expanded drawer) so they stay in sync.
+export const liveActive = derived(
+  [settings, recState],
+  ([$settings, $recState]) => {
+    const isCall = Boolean($settings.mode) && !$settings.mode.includes('Комната');
+    return Boolean($settings.live_transcription) && $recState === 'recording' && isCall;
+  }
+);
+
+
+

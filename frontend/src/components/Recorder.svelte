@@ -1,6 +1,6 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { level, channelHealth, captureWarning, recState, view, status, recordingElapsed, transcriptionState, transcriptionError, hasWav } from '../lib/store.js';
+  import { level, channelHealth, captureWarning, recState, view, status, recordingElapsed, transcriptionState, transcriptionError, hasWav, liveActive } from '../lib/store.js';
   import { start, transcribe } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
   import { Loader2, Mic, Pause } from 'lucide-svelte';
@@ -9,6 +9,7 @@
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
   $: saving = $recState === 'saving';
+  $: live = $liveActive;
   // The explicit bridge state keeps progress/error/ready UI independent from
   // localized status-message wording.
   $: transcribing = $transcriptionState === 'running';
@@ -65,7 +66,9 @@
   });
 </script>
 
-<section class="recorder">
+<section class="recorder" class:live>
+  <div class="topbar">
+  <div class="recbar">
   <div class="stage">
     <div class="rings" class:recording>
       <span class="ring r1"></span>
@@ -92,6 +95,7 @@
   </div>
 
   <div class="timer">{_hhmmss($recordingElapsed)}</div>
+  </div>
 
   <div class="channels">
     {#if $channelHealth.me}
@@ -118,6 +122,7 @@
         </div>
       </div>
     {/if}
+  </div>
   </div>
 
   {#if $captureWarning}
@@ -147,6 +152,7 @@
 <style>
   .recorder {
     flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -154,7 +160,54 @@
     gap: 18px;
     user-select: none;
     position: relative;
+    transition: gap 0.28s ease, padding 0.28s ease, justify-content 0.28s ease;
   }
+  /* When the live transcript drawer is open, the centered record UI morphs into
+     a compact horizontal status bar at the top (pulsing dot + timer + two mini
+     meters) so the transcript can use the rest of the panel. The morph animates
+     via size/axis transitions; flex-direction reflows to a row. */
+  .recorder.live {
+    justify-content: flex-start;
+    padding-top: 14px;
+    gap: 12px;
+  }
+  .topbar { display: contents; }
+  .recorder.live .topbar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 18px;
+  }
+  .recbar {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    transition: gap 0.28s ease;
+  }
+  .recorder.live .recbar {
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+  }
+  .recorder.live .stage { width: 44px; height: 44px; }
+  .recorder.live .level { display: none; }
+  .recorder.live .rings { width: 34px; height: 34px; }
+  .recorder.live .record { width: 38px; height: 38px; }
+  .recorder.live .record .dot { width: 12px; height: 12px; }
+  .recorder.live .record :global(svg) { width: 18px; height: 18px; }
+  .recorder.live .timer { font-size: 18px; }
+  .recorder.live .channels {
+    flex-direction: row;
+    width: auto;
+    gap: 16px;
+    align-items: center;
+  }
+  .recorder.live .channel { width: 92px; }
+  .recorder.live .channel-head { display: none; }
+  .recorder.live .meter { height: 6px; }
+  .recorder.live .hint,
+  .recorder.live .capture-warning { display: none; }
   /* Concentric "stage": a fixed square that absolutely centers every child so
      the red button, the level ring, and the pulse rings all share one center. */
   .stage {
@@ -164,8 +217,9 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    transition: width 0.28s ease, height 0.28s ease;
   }
-  .rings { position: absolute; z-index: 1; width: 120px; height: 120px; }
+  .rings { position: absolute; z-index: 1; width: 120px; height: 120px; transition: width 0.28s ease, height 0.28s ease; }
   .ring {
     position: absolute; inset: 0; border-radius: 50%;
     border: 2px solid rgba(192,57,43,0.25);
@@ -175,7 +229,7 @@
   .rings.recording .r2 { animation-delay: 0.6s; }
   .rings.recording .r3 { animation-delay: 1.2s; }
   /* level ring sits between the rings (z1) and the button (z2) */
-  .level { position: absolute; z-index: 1; width: 200px; height: 200px; transform: rotate(-90deg); opacity: 0.5; pointer-events: none; }
+  .level { position: absolute; z-index: 1; width: 200px; height: 200px; transform: rotate(-90deg); opacity: 0.5; pointer-events: none; transition: width 0.28s ease, height 0.28s ease; }
   .lvl-bg { fill: none; stroke: rgba(200,205,212,0.16); stroke-width: 6; }
   .lvl-fg { fill: none; stroke: #e74c3c; stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset 0.1s linear; }
   .record {
@@ -186,6 +240,7 @@
     display: flex; align-items: center; justify-content: center;
     box-shadow: 0 0 0 10px rgba(192,57,43,0.15);
     animation: breathe 2.4s ease-in-out infinite;
+    transition: width 0.28s ease, height 0.28s ease;
   }
   .record.paused { background: #d98000; box-shadow: 0 0 0 10px rgba(217,128,0,0.15); }
   .record .dot { width: 26px; height: 26px; border-radius: 50%; background: #fff; }
@@ -199,8 +254,8 @@
     100% { transform: scale(1.9); opacity: 0; }
   }
   @keyframes rotate { to { transform: rotate(360deg); } }
-  .timer { font-size: var(--font-size-display); font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; }
-  .channels { width: min(420px, 90%); display: flex; flex-direction: column; gap: 9px; }
+  .timer { font-size: var(--font-size-display); font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; transition: font-size 0.28s ease; }
+  .channels { width: min(420px, 90%); display: flex; flex-direction: column; gap: 9px; transition: width 0.28s ease; }
   .channel { display: flex; flex-direction: column; gap: 5px; }
   .channel-head { display: flex; justify-content: space-between; gap: 12px; font-size: var(--font-size-control); color: var(--text-dim); }
   .channel-head span:first-child { color: var(--text); font-weight: var(--font-weight-semibold); }

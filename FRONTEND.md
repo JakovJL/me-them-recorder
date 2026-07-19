@@ -134,7 +134,11 @@ when Auto resolves a new Windows output.
   pulse rings), timer, separate mic/system meters with a slow-decaying peak
   marker per channel (broadcast-style peak hold), persistent capture warning,
   explicit WAV-saving and transcription progress/error-and-retry states, and
-  "Новая запись".
+  "Новая запись". When live transcription is active (`liveActive`), the
+  centered record UI morphs into a compact horizontal status bar at the top
+  (small pulsing dot + timer + two mini meters) with a smooth transition, and
+  the `LivePanel` drawer (in normal flex flow, `flex: 1`) fills the remaining
+  space below it.
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
   transcript JSON files with date, duration, segment count, excerpt, and summary
   badge. Opening an item restores its transcript and optional saved analysis;
@@ -181,8 +185,14 @@ when Auto resolves a new Windows output.
 - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
   Recorder during a Call-mode recording when live transcription is enabled;
   shows the accumulating me/them transcript (indigo/amber speaker colors) from
-  the `liveTranscript` store and auto-scrolls to the newest segment. Hidden on
-  stop. Mounted by `Recorder.svelte`.
+  the `liveTranscript` store and auto-scrolls to the newest segment. It is only
+  ever rendered while `liveActive`, sits in normal flex flow with `flex: 1`, and
+  fills all space below the compact top controls (no fixed reserve, so it cannot
+  collapse). The list scrolls internally (`overflow-y: auto`, text selection
+  re-enabled) and follows the latest line until the user scrolls up to read;
+  scrolling back to the bottom resumes following. A header "Копировать" button
+  copies the full accumulating transcript. Hidden on stop. Mounted by
+  `Recorder.svelte`.
 
 - `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode).
 - `src/components/Toasts.svelte` — transient notifications.
