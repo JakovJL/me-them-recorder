@@ -1,5 +1,3 @@
-import { writable } from 'svelte/store';
-
 export const UI_LANGUAGES = [
   { key: 'en', label: 'English' },
   { key: 'ru', label: 'Русский' },
@@ -660,21 +658,8 @@ for (const [base, one, few, many] of PLURAL_ALIASES) {
 
 export const messages = { en, ru };
 
-export const locale = writable('en');
-
-import { get } from 'svelte/store';
-
-function localeValue() {
-  try {
-    return get(locale);
-  } catch {
-    return 'en';
-  }
-}
-
-function resolveLang() {
-  const lang = localeValue();
-  return messages[lang] ? lang : 'en';
+function resolveLang(locale) {
+  return messages[locale] ? locale : 'en';
 }
 
 function interpolate(template, params) {
@@ -684,8 +669,8 @@ function interpolate(template, params) {
   );
 }
 
-function translateKey(key, params) {
-  const lang = resolveLang();
+export function translate(locale, key, params) {
+  const lang = resolveLang(locale);
   const table = messages[lang] || messages.en;
   const value = table[key];
   if (value === undefined) {
@@ -697,16 +682,12 @@ function translateKey(key, params) {
   return interpolate(value, params);
 }
 
-export function t(key, params) {
-  return translateKey(key, params);
-}
-
 // Plural-aware translation. For count === 1 uses `.one`, else `.other` for en;
 // for ru uses the standard 1 / 2-4 / 5+ rule selecting `.one`/`.few`/`.many`.
-export function nt(key, count, params) {
+export function translatePlural(locale, key, count, params) {
   const p = { ...(params || {}), value: count };
   let suffix;
-  if (localeValue() === 'ru') {
+  if (resolveLang(locale) === 'ru') {
     const n = Math.abs(Number(count) || 0);
     const lastTwo = n % 100;
     const last = n % 10;
@@ -716,34 +697,15 @@ export function nt(key, count, params) {
   } else {
     suffix = Number(count) === 1 ? '.one' : '.other';
   }
-  return translateKey(key + suffix, p);
+  return translate(locale, key + suffix, p);
 }
 
 // Unwrap a backend message payload {key, params} into a display string.
-export function msg(payload) {
+export function translateMsg(locale, payload, fallbackKey) {
   if (payload && typeof payload === 'object' && payload.key) {
-    return translateKey(payload.key, payload.params || {});
+    return translate(locale, payload.key, payload.params || {});
   }
-  return typeof payload === 'string' ? payload : '';
+  if (typeof payload === 'string') return payload;
+  if (fallbackKey) return translate(locale, fallbackKey);
+  return '';
 }
-
-export function applyLocale(lang) {
-  if (!messages[lang]) lang = 'en';
-  locale.set(lang);
-  if (typeof document !== 'undefined') document.documentElement.lang = lang;
-}
-
-export function initLocale(value) {
-  applyLocale(value || 'en');
-}
-
-// Convenience aliases matching the task-3 spec naming.
-export function getLanguage() {
-  return resolveLang();
-}
-
-export function setLanguage(value) {
-  applyLocale(value);
-}
-
-export const initI18n = initLocale;

@@ -1,7 +1,7 @@
 <script>
   import { settingsOpen, settings } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage } from '../lib/bridge.js';
-  import { t, UI_LANGUAGES, applyLocale } from '../lib/i18n.js';
+  import { t, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import {
     Cpu,
     Check,

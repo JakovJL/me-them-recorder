@@ -10,7 +10,7 @@ import {
   liveTranscript,
 } from './store.js';
 
-import { t, msg, initLocale } from './i18n.js';
+import { t, msg, initLocale } from './i18n.svelte.js';
 
 const POLL_MS = 120;
 
