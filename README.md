@@ -364,20 +364,20 @@ before calling the alpha publicly distributable.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.35** — adds a standalone Windows `onedir`
+📦 Current release: **v0.1.0-alpha.36** — adds a standalone Windows `onedir`
    release pipeline, per-user writable storage with legacy-state migration,
    frozen-runtime smoke testing, and an Inno Setup installer definition. Also
    adds a saved-meeting history screen with search/reopen and a preflight
    analysis estimate (parts/requests, token range, usual time, model cost),
    served from a TTL-cached OpenRouter catalogue to keep the bridge responsive.
    The Settings button moved from the title bar into the left sidebar, and the
-   AI-models section uses a Cpu icon instead of the rotated BrainCircuit. This
-   release also ships a visual pass on the workspace: speaker-timeline
-   scrubber (discrete bars, indigo me / amber them), analysis chapter rail,
-   inline decision/task highlights in the transcript, peak-hold markers on the
-   recorder meters, and a continuously hue-interpolated storage gauge with a
-   pulsing over-limit border. Analysis and Q&A footers now show the model's
-   human-friendly name (e.g. "Cohere: North Mini Code (free)") instead of the
-   raw provider/model id.
+   AI-models section uses a Cpu icon instead of the rotated BrainCircuit. The
+   workspace visual pass keeps inline decision/task highlights, peak-hold
+   markers on the recorder meters, and a continuously hue-interpolated storage
+   gauge with a pulsing over-limit border; the speaker-timeline scrubber and
+   the analysis chapter rail were removed after feedback that they were
+   unreadable on real-world transcripts. Analysis and Q&A footers now show the
+   model's human-friendly name (e.g. "Cohere: North Mini Code (free)") instead
+   of the raw provider/model id.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
    Authenticode signing and clean-machine release certification remain pending.

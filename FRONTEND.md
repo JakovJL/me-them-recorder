@@ -112,8 +112,7 @@ when Auto resolves a new Windows output.
   `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
   feedback and reports `saved` only after the bridge confirms both output
   files. The authoritative elapsed time comes from backend `timer` events.
-- `src/lib/format.js` — small formatting helpers, including `_hhmmss` and the
-  inverse `parseTimestamp` (string → seconds) used to place chapter markers.
+- `src/lib/format.js` — small formatting helpers (`_hhmmss`).
 - `src/lib/meeting.js` — shared timestamp normalization and navigation from a
   summary item or Q&A evidence back to the highlighted transcript segment.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
@@ -148,14 +147,11 @@ when Auto resolves a new Windows output.
   summary readiness, and question count.
 - `src/components/TranscriptView.svelte` — focused me/them transcript with
   search, copy, speaker remapping, persistent incomplete-capture warning, and
-  temporary source highlighting after a timestamp jump. A speaker-timeline
-  scrubber above the list renders one discrete bar per segment, proportional
-  to its duration, colored by speaker (indigo for `me`, amber for `them`);
-  clicking a bar jumps to that segment. A thin chapter rail on the left marks
-  each analysis chapter boundary and jumps to it on click. Segments whose
-  timestamp matches an analysis decision or task carry a colored left border
-  and faint tint (indigo for decisions, emerald for tasks) so the transcript
-  visibly carries forward from the analysis.
+  temporary source highlighting after a timestamp jump. Speaker labels are
+  color-coded (indigo for `me`, amber for `them`). Segments whose timestamp
+  matches an analysis decision or task carry a colored left border and faint
+  tint (indigo for decisions, emerald for tasks) so the transcript visibly
+  carries forward from the analysis.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
   states plus a preflight card showing estimated parts/requests, token range,
   ordinary latency range, and selected-model cost. Ready output is one continuous
