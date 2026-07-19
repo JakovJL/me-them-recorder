@@ -78,14 +78,15 @@ Two directions, both thread-safe:
   `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,
   `channel_health`, `capture_warning`, `devices`, `state`, `progress`, `warn`,
   `error`, `has_wav`, `has_transcript`, `transcription_state`, `storage`,
-  `theme`, `settings`, `done`, `analysis_state`, `analysis_progress`,
+   `theme`, `settings`, `done`, `partial`, `analysis_state`, `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
    `question_error`, `question_done`, `question_reset`, `meeting_history`, and
    `meeting_loaded`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`).
    `partial` carries the live (in-recording) transcript during Call-mode
    live transcription: `(stem, [segments], "call")` — same shape as
-   `done`, so the store can replace its transcript live.
+   `done`, written to the `liveTranscript` store so the `LivePanel` drawer
+   can show it without touching the final `transcript` store.
   No `evaluate_js` from background threads → no threading hazards.
 
 The `level` event carries mic RMS (0–1) from the latest callback metadata; it
@@ -110,7 +111,7 @@ when Auto resolves a new Windows output.
   `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
   `analysisProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
-  `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, …).
+   `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`, …).
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
   `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
   `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
@@ -177,6 +178,12 @@ when Auto resolves a new Windows output.
   key's purpose; theme and delete-WAV behavior live in the application section.
   Model, policy, theme, and cleanup choices persist across app restarts as soon
   as they are changed.
+- `src/components/LivePanel.svelte` — bottom drawer that slides up over the
+  Recorder during a Call-mode recording when live transcription is enabled;
+  shows the accumulating me/them transcript (indigo/amber speaker colors) from
+  the `liveTranscript` store and auto-scrolls to the newest segment. Hidden on
+  stop. Mounted by `Recorder.svelte`.
+
 - `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode).
 - `src/components/Toasts.svelte` — transient notifications.
 - `src/styles/theme.css` — CSS variables for light/dark themes, indigo accent,

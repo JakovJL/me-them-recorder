@@ -7,9 +7,10 @@ system sound, or a single microphone), transcribes it, and saves the text in a
 ## Features
 
 - **Start / Stop / Pause** — timed recording
-- **Live (semi-streaming) transcription** in Call mode: the transcript
-  builds while you record (engine stays hot; each ~30 s window is
-  transcribed independently), so results appear before you stop
+- **Live (semi-streaming) transcription** in Call mode: enable it in Settings
+  and watch a transcript build in a bottom drawer while you record (engine
+  stays hot; each ~30 s window is transcribed independently), so results
+  appear before you stop. Tune the window size (1–600 s) in Settings.
 - Two modes:
   - **Call** — microphone = `me`, system sound = `them` (100% accurate split)
   - **Room** — single microphone, diarization (who said what) via pyannote
@@ -370,7 +371,7 @@ before calling the alpha publicly distributable.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.38** — adds a standalone Windows `onedir`
+📦 Current release: **v0.1.0-alpha.39** — adds a standalone Windows `onedir`
    release pipeline, per-user writable storage with legacy-state migration,
    frozen-runtime smoke testing, and an Inno Setup installer definition. Also
    adds a saved-meeting history screen with search/reopen and a preflight
