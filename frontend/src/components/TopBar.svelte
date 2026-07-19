@@ -1,6 +1,7 @@
 <script>
   import { call } from '../lib/bridge.js';
   import { settings } from '../lib/store.js';
+  import { t } from '../lib/i18n.svelte.js';
   import logoUrl from '../assets/logo.svg';
 
   // Window drag is handled natively by pywebview: the titlebar carries the
@@ -24,8 +25,8 @@
     <span class="version">v{$settings.version}</span>
   </div>
   <div class="btns">
-    <button class="tb" on:mousedown|stopPropagation on:click={minimize} title="Свернуть" aria-label="Свернуть">–</button>
-    <button class="tb close" on:mousedown|stopPropagation on:click={close} title="Закрыть" aria-label="Закрыть">✕</button>
+    <button class="tb" on:mousedown|stopPropagation on:click={minimize} title={t('topbar.minimize')} aria-label={t('topbar.minimize')}>–</button>
+    <button class="tb close" on:mousedown|stopPropagation on:click={close} title={t('topbar.close')} aria-label={t('topbar.close')}>✕</button>
   </div>
 </div>
 
