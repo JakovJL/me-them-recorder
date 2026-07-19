@@ -88,6 +88,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `params.py`: `default_params(language)` — anti-hallucination thresholds.
 - `fallback.py`: `probe_cloud(engine_key)` — readiness check (network/token).
 - `types.py`: `Segment` dataclass (engine-agnostic transcript unit).
+- `live.py`: `transcribe_live_chunk` — Call-mode live (semi-streaming)
+  transcription. `gui.web_api` runs a per-chunk worker during an active
+  Call recording when `settings.live_transcription` is on: every
+  `live_chunk_seconds` it drains new audio via `audio.io.collect_chunk_samples`,
+  transcribes it through the hot engine from `engine_pool`, and emits `partial`
+  events; on stop the accumulated `Segment`s become the final transcript
+  (the post-stop pipeline is skipped). Room mode is excluded — its per-chunk
+  diarization would drift.
 - `gui.web_api` admits only one transcription worker at a time. Its public
   state is `idle` / `running` / `ready` / `error`; failures release the lock,
   retain the source WAV for retry, and emit a persistent error state. Recording

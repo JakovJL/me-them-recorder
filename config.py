@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.37"
+APP_VERSION = "0.1.0-alpha.38"
 
 # --- Paths -----------------------------------------------------------------
 # Bundled resources are immutable, while recordings/settings/models must
@@ -82,6 +82,12 @@ CAPTURE_SAMPLE_RATE = 48000
 # "Call" mode the streams are already separated by device, so stereo brings
 # no extra information and doubles the data.
 CAPTURE_CHANNELS = 1
+
+# Live (semi-streaming) transcription: how often the worker drains newly
+# captured audio and sends one window to the engine. Each window is
+# transcribed independently and concatenated; the engine stays hot in the
+# pool so the per-chunk cost is just inference, not model load.
+LIVE_CHUNK_SECONDS = 30.0
 
 # --- Whisper / diarization defaults ---------------------------------------
 # Anti-hallucination thresholds are centralized in transcribe/params.py.

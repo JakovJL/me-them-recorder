@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from config import (
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
     GROQ_MODELS,
+    LIVE_CHUNK_SECONDS,
     MODES,
     SETTINGS_FILE,
     SUPPORTED_LANGUAGES,
@@ -66,11 +68,21 @@ class Settings:
     theme: str = "dark"
     # Output directory override; None = config.OUTPUT_DIR.
     output_dir: Any = None
+    # Live (semi-streaming) transcription: transcribe Call-mode audio in
+    # ~live chunks during the recording instead of only after stopping.
+    live_transcription: bool = False
+    # Window length / cadence (seconds) for the live worker. Each pass
+    # drains the audio captured since the previous pass.
+    live_chunk_seconds: float = LIVE_CHUNK_SECONDS
 
     # ---- validation -------------------------------------------------------
     def validate(self) -> list[str]:
         """Return a list of human-readable problems; empty list == OK."""
         problems: list[str] = []
+        if not isinstance(self.live_transcription, bool):
+            problems.append("live_transcription должно быть true или false")
+        if not isinstance(self.live_chunk_seconds, (int, float)) or self.live_chunk_seconds <= 0:
+            problems.append("live_chunk_seconds должно быть положительным числом")
         if self.mode not in {m.key for m in MODES}:
             problems.append(f"Неизвестный режим: {self.mode!r}")
         if self.engine not in {e.key for e in ENGINES}:
@@ -132,6 +144,16 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["openrouter_allow_data_collection"] = False
     if merged.get("theme") not in {"dark", "light"}:
         merged["theme"] = "dark"
+    if not isinstance(merged.get("live_transcription"), bool):
+        merged["live_transcription"] = False
+    if not isinstance(merged.get("live_chunk_seconds"), (int, float)) or merged.get("live_chunk_seconds") <= 0:
+        merged["live_chunk_seconds"] = 30.0
+    elif not math.isfinite(merged["live_chunk_seconds"]):
+        merged["live_chunk_seconds"] = 30.0
+    elif merged["live_chunk_seconds"] < 1.0:
+        merged["live_chunk_seconds"] = 1.0
+    elif merged["live_chunk_seconds"] > 600.0:
+        merged["live_chunk_seconds"] = 600.0
     settings = Settings(**merged)
     for problem in settings.validate():
         log.warning("settings: %s", problem)

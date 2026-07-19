@@ -7,6 +7,9 @@ system sound, or a single microphone), transcribes it, and saves the text in a
 ## Features
 
 - **Start / Stop / Pause** — timed recording
+- **Live (semi-streaming) transcription** in Call mode: the transcript
+  builds while you record (engine stays hot; each ~30 s window is
+  transcribed independently), so results appear before you stop
 - Two modes:
   - **Call** — microphone = `me`, system sound = `them` (100% accurate split)
   - **Room** — single microphone, diarization (who said what) via pyannote
@@ -316,7 +319,7 @@ git commit -m "..."
 
 **Tests:**
 ```bash
-pytest tests/ -v         # 167 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v         # 177 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 **Windows release:**
@@ -349,8 +352,11 @@ before calling the alpha publicly distributable.
   and use a selected OpenRouter model. Free models can be unavailable or rate
   limited; paid models consume the user's OpenRouter balance. A fully local LLM
   backend is not implemented yet.
-- **Streaming / realtime** is not implemented — recording and transcription are
-  sequential. Realtime transcription is a possible future extension.
+- **Live (semi-streaming) transcription** is available in **Call** mode: when
+  enabled, audio is transcribed in ~30 s windows during the recording (the
+  engine stays hot in the pool, so each window costs only inference, not a
+  model reload) and a running transcript appears before you stop. Full
+  realtime streaming for **Room** mode is not implemented yet.
 - **Clock drift**: the mic and loopback are independent clocks; for meetings
   over an hour, drift of up to ~50 ms is possible. It is compensated using
   chunk timestamps, but not perfectly.
@@ -364,7 +370,7 @@ before calling the alpha publicly distributable.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.37** — adds a standalone Windows `onedir`
+📦 Current release: **v0.1.0-alpha.38** — adds a standalone Windows `onedir`
    release pipeline, per-user writable storage with legacy-state migration,
    frozen-runtime smoke testing, and an Inno Setup installer definition. Also
    adds a saved-meeting history screen with search/reopen and a preflight
@@ -381,5 +387,8 @@ before calling the alpha publicly distributable.
    view is. Analysis and Q&A footers now show the
    model's human-friendly name (e.g. "Cohere: North Mini Code (free)") instead
    of the raw provider/model id.
+   Live (semi-streaming) transcription in Call mode is now available:
+   enable it in settings and the transcript builds during the recording via
+   the hot engine pool, with no separate post-stop pass.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
    Authenticode signing and clean-machine release certification remain pending.

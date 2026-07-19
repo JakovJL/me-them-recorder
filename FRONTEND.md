@@ -71,7 +71,8 @@ Two directions, both thread-safe:
   `get_analysis_estimate`, `save_analysis`, `ask_transcript`,
   `list_meetings`, `load_meeting`,
           `clear_recordings`, `open_folder`, `open_openrouter_privacy`, `copy_transcript`,
-          `remap_speakers`, `minimize_window`, `close_window`, `prepare_close`.
+          `remap_speakers`, `minimize_window`, `close_window`, `prepare_close`,
+   `set_live_transcription`, `set_live_chunk_seconds`.
 - **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
   timer, which drains the queue and returns a list of
   `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,
@@ -79,9 +80,12 @@ Two directions, both thread-safe:
   `error`, `has_wav`, `has_transcript`, `transcription_state`, `storage`,
   `theme`, `settings`, `done`, `analysis_state`, `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
-  `question_error`, `question_done`, `question_reset`, `meeting_history`, and
-  `meeting_loaded`. The frontend
-  applies them to Svelte stores (`frontend/src/lib/store.js`).
+   `question_error`, `question_done`, `question_reset`, `meeting_history`, and
+   `meeting_loaded`. The frontend
+   applies them to Svelte stores (`frontend/src/lib/store.js`).
+   `partial` carries the live (in-recording) transcript during Call-mode
+   live transcription: `(stem, [segments], "call")` — same shape as
+   `done`, so the store can replace its transcript live.
   No `evaluate_js` from background threads → no threading hazards.
 
 The `level` event carries mic RMS (0–1) from the latest callback metadata; it

@@ -263,6 +263,19 @@ class WebApi:
         self._gen = 0
         self._gen_lock = threading.Lock()
         self._capture_warning: str = ""
+        # --- live (semi-streaming) transcription -------------------------
+        # Drained/accumulated during an active Call-mode recording when
+        # settings.live_transcription is on. The worker thread owns the
+        # loop; the bridge harvests the buffer on stop.
+        self._live_running: bool = False
+        self._live_attempted: bool = False
+        self._live_thread: Optional[threading.Thread] = None
+        self._live_stop_event: Optional[threading.Event] = None
+        self._live_segments: list = []
+        self._live_segments_lock: threading.Lock = threading.Lock()
+        # Shared stem for one recording session so live events and the saved
+        # WAVs use the same filename prefix.
+        self._recording_stem: str = ""
         tok = current_tokens()
         self._groq_key: str = tok.get("GROQ_API_KEY", "") or ""
         self._hf_key: str = tok.get("HF_TOKEN", "") or ""
@@ -297,6 +310,8 @@ class WebApi:
             "language": self.settings.language,
             "delete_wav_after": self.settings.delete_wav_after,
             "theme": self.settings.theme,
+            "live_transcription": self.settings.live_transcription,
+            "live_chunk_seconds": self.settings.live_chunk_seconds,
             "mode_values": [m.label for m in MODES],
             "engine_values": [e.label for e in ENGINES],
             "model_values": _model_values(self.settings.engine),
@@ -557,6 +572,38 @@ class WebApi:
         self.settings.delete_wav_after = bool(value)
         self._persist_settings()
 
+    def set_live_transcription(self, value: bool) -> None:
+        if self._reject_locked_configuration():
+            return
+        self.settings.live_transcription = bool(value)
+        self._persist_settings()
+        self._put("settings", {"live_transcription": self.settings.live_transcription})
+
+    def set_live_chunk_seconds(self, value: float) -> None:
+        if self._reject_locked_configuration():
+            return
+        try:
+            seconds = float(value)
+        except (TypeError, ValueError):
+            self._put(
+                "warn",
+                "Некорректное значение интервала живой транскрипции.",
+            )
+            return
+        if not math.isfinite(seconds):
+            self._put(
+                "warn",
+                "Некорректное значение интервала живой транскрипции.",
+            )
+            return
+        if seconds < 1.0:
+            seconds = 1.0
+        if seconds > 600.0:
+            seconds = 600.0
+        self.settings.live_chunk_seconds = seconds
+        self._persist_settings()
+        self._put("settings", {"live_chunk_seconds": self.settings.live_chunk_seconds})
+
     # ---------------------------------------------------------- devices
     def _populate_devices(self) -> None:
         from audio import devices as devmod
@@ -758,6 +805,19 @@ class WebApi:
         self._put("status", "Статус: запись…")
         self._set_capture_warning("")
         self._put("channel_health", self._channel_health(self.session))
+        self._recording_stem = time.strftime(
+            "meeting_%Y-%m-%d_%H-%M-%S", time.localtime()
+        )
+        # Reset live-transcription state and, for opted-in Call mode,
+        # start the worker that drains/transcribes audio during recording.
+        self._live_running = False
+        self._live_attempted = False
+        self._live_thread = None
+        self._live_stop_event = None
+        self._live_segments = []
+        if self.settings.live_transcription and mode_key == "call" \
+                and self.session.loopback is not None:
+            self._start_live_worker(self._recording_stem)
         self._start_clock()
         return {"ok": True}
 
@@ -859,9 +919,17 @@ class WebApi:
             if self.session is None:
                 return {"ok": False, "error": "Нет активной записи."}
             session = self.session
-            stem = time.strftime("meeting_%Y-%m-%d_%H-%M-%S", time.localtime())
+            stem = getattr(self, "_recording_stem", "") or time.strftime(
+                "meeting_%Y-%m-%d_%H-%M-%S", time.localtime()
+            )
             mode_key = "call" if session.loopback is not None else "room"
             self._saving_recording = True
+            # Stop the live worker first so it finishes its final drain while
+            # the capture streams are still open; otherwise session.stop()
+            # could tear them down under a mid-drain read.
+            live_attempted = bool(getattr(self, "_live_attempted", False))
+            if live_attempted:
+                self._stop_live_worker()
 
         paths: dict[str, str] = {}
         save_error = ""
@@ -884,6 +952,13 @@ class WebApi:
             self._last_wavs = dict(paths)
             self._last_stem = stem
             self._last_mode = mode_key
+            # If live transcription was attempted and the WAV saved, finalize
+            # its in-memory buffer into the transcript before teardown.
+            if live_attempted and paths:
+                self._harvest_live_transcript(session, stem, mode_key)
+            elif live_attempted:
+                # WAV save failed: stop the worker, publish nothing.
+                self._stop_live_worker()
             with stop_lock:
                 if self.session is session:
                     self.session = None
@@ -895,11 +970,233 @@ class WebApi:
             )
             self._put("has_wav", bool(paths))
             self._put("storage", _recordings_storage_state())
-        if paths and not getattr(self, "_closing", False):
+        if live_attempted and paths:
+            self._live_attempted = False
+        elif paths and not getattr(self, "_closing", False):
             self._start_transcription(paths, stem, mode_key=mode_key)
         if not paths:
             return {"ok": False, "error": save_error or "WAV-файлы не были сохранены.", "paths": paths}
         return {"ok": True, "paths": paths}
+
+    # ---------------------------------------------------------- live transcription
+    def _start_live_worker(self, stem: str) -> None:
+        """Spawn the per-chunk live worker for an active Call-mode recording.
+
+        The worker drains newly captured audio every ``live_chunk_seconds``,
+        transcribes it through the hot engine from ``engine_pool``, and emits
+        ``partial`` events. ``stop_recording`` harvests the accumulated buffer.
+        """
+        from audio.capture import SessionState
+
+        self._live_running = True
+        self._live_attempted = True
+        self._live_stop_event = threading.Event()
+        self._live_segments = []
+        self._put("transcription_state", "running")
+        self._put("has_transcript", False)
+        thread = threading.Thread(
+            target=self._run_live, args=(stem,), name="live", daemon=True
+        )
+        self._live_thread = thread
+        thread.start()
+        # Reference SessionState so a failed import surfaces early, not mid-run.
+        _ = SessionState
+
+    def _run_live(self, stem: str) -> None:
+        """Live worker body: drain → transcribe → emit until stopped."""
+        from audio.capture import SessionState
+        from transcribe.engine_pool import get_engine
+        from transcribe.params import default_params
+
+        engine_key = self.settings.engine
+        params = default_params(self.settings.language)
+        try:
+            engine = get_engine(engine_key, self._current_model_value())
+        except Exception:  # noqa: BLE001
+            log.exception("live: engine warmup failed")
+            self._put("warn", "Не удалось подготовить движок для живой транскрипции.")
+            # Fall back to the normal post-stop pipeline on stop.
+            self._live_attempted = False
+            self._live_running = False
+            return
+
+        session = self.session
+        if session is None:
+            self._live_running = False
+            return
+
+        cadence = max(1.0, min(600.0, float(self.settings.live_chunk_seconds)))
+        if not math.isfinite(cadence):
+            cadence = 30.0
+        me_start = 0
+        them_start = 0
+        deadline = time.monotonic() + cadence
+
+        try:
+            while self._live_running and self.session is not None:
+                session = self.session
+                # While paused, no audio is captured — skip draining but stay
+                # responsive to a stop request via the wake event.
+                if session.state != SessionState.RECORDING:
+                    if self._live_stop_event.wait(0.2):
+                        break
+                    continue
+                remaining = deadline - time.monotonic()
+                if remaining > 0 and not self._live_stop_event.wait(remaining):
+                    continue
+                if not self._live_running:
+                    break
+                try:
+                    me_start, them_start = self._live_drain_once(
+                        session, engine, engine_key, params, stem, me_start, them_start
+                    )
+                except Exception:  # noqa: BLE001
+                    # A mid-run failure (engine/inference error) must not
+                    # silently drop the transcript: fall back to the normal
+                    # post-stop pipeline so the saved WAV still gets transcribed.
+                    log.exception("live: chunk transcription failed")
+                    self._put(
+                        "warn",
+                        "Ошибка живой транскрипции; запись будет "
+                        "обработана после остановки.",
+                    )
+                    self._live_attempted = False
+                    self._live_running = False
+                    return
+                deadline = time.monotonic() + cadence
+
+            # Final drain to capture audio recorded after the last cadence tick.
+            if self.session is not None:
+                try:
+                    self._live_drain_once(
+                        self.session, engine, engine_key, params, stem,
+                        me_start, them_start,
+                    )
+                except Exception:  # noqa: BLE001
+                    log.exception("live: final drain failed")
+                    self._live_attempted = False
+        finally:
+            # The worker thread is exiting: drop our handles so a
+            # later stop_recording cannot join a stale thread.
+            self._live_thread = None
+            self._live_stop_event = None
+            self._live_running = False
+
+    def _live_drain_once(
+        self,
+        session,
+        engine,
+        engine_key: str,
+        params,
+        stem: str,
+        me_start: int,
+        them_start: int,
+    ) -> tuple[int, int]:
+        """Transcribe one window and accumulate the resulting segments."""
+        from audio.io import collect_chunk_samples
+        from transcribe.live import transcribe_live_chunk
+
+        mic_stream = session.mic.stream
+        lb_stream = session.loopback.stream
+
+        # True timeline offset of the first undrained chunk per channel. The
+        # two device clocks drift, so we take whichever channel actually has
+        # new audio; within a window the inter-channel offset stays within the
+        # documented drift budget (~50 ms/hour).
+        with mic_stream.lock:
+            me_chunks = mic_stream.chunks
+            me_idx = min(me_start, len(me_chunks))
+            me_offset = (
+                me_chunks[me_idx].t_start
+                if 0 <= me_idx < len(me_chunks) else 0.0
+            )
+        with lb_stream.lock:
+            them_chunks = lb_stream.chunks
+            them_idx = min(them_start, len(them_chunks))
+            them_offset = (
+                them_chunks[them_idx].t_start
+                if 0 <= them_idx < len(them_chunks) else 0.0
+            )
+        # ``collect_chunk_samples`` is called below (outside these locks,
+        # because it re-acquires the same non-reentrant lock). The offset
+        # stays valid: captures only *append* to ``chunks``, and the
+        # first chunk of the drained window is ``chunks[me_start]`` whose
+        # ``t_start`` is never mutated, so the returned buffer's initial
+        # timestamp always equals the offset computed here.
+
+        me_samples, me_next = collect_chunk_samples(mic_stream, me_start)
+        them_samples, them_next = collect_chunk_samples(lb_stream, them_start)
+
+        if me_samples.size == 0 and them_samples.size == 0:
+            return me_next, them_next
+
+        offset = me_offset if me_samples.size > 0 else them_offset
+        segments = transcribe_live_chunk(
+            me_samples=me_samples,
+            them_samples=them_samples,
+            t_offset=offset,
+            engine_key=engine_key,
+            params=params,
+            engine=engine,
+        )
+        if segments:
+            # Guard the shared buffer so the harvest (which may run
+            # concurrently during a stop) reads a consistent snapshot.
+            with self._live_segments_lock:
+                self._live_segments.extend(segments)
+                self._put(
+                    "partial",
+                    (
+                        stem,
+                        [
+                            {"start": s.start, "speaker": s.speaker, "text": s.text}
+                            for s in self._live_segments
+                        ],
+                        "call",
+                    ),
+                )
+        return me_next, them_next
+
+    def _stop_live_worker(self) -> None:
+        """Signal the live worker to stop and wait for it to exit."""
+        self._live_running = False
+        event = self._live_stop_event
+        if event is not None:
+            event.set()
+        thread = self._live_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=60.0)
+            if thread.is_alive():
+                # Engine may be wedged; leave the daemon thread rather
+                # than lose the handle, and surface it.
+                log.warning("live: worker did not stop within timeout")
+                return
+        self._live_thread = None
+        self._live_stop_event = None
+
+    def _harvest_live_transcript(self, session, stem: str, mode_key: str) -> None:
+        """Stop the live worker, then publish its buffer as the transcript."""
+        self._stop_live_worker()
+        with self._live_segments_lock:
+            segments = list(self._live_segments)
+        segments.sort(key=lambda s: s.start)
+        self._last_segments = segments
+        self._last_segments_raw = []
+        self._last_mode = mode_key
+        self._last_stem = stem
+        self._has_transcript = bool(segments)
+        self._put(
+            "done",
+            (
+                stem,
+                [
+                    {"start": s.start, "speaker": s.speaker, "text": s.text}
+                    for s in segments
+                ],
+                "call",
+            ),
+        )
+        self._finish_transcription("ready", bool(segments))
 
     # ---------------------------------------------------------- transcription
     def transcribe_last(self) -> dict:
