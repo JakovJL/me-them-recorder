@@ -20,6 +20,11 @@
 
   let activeSection = 'models';
   let activeProvider = 'openrouter';
+  // Accordion: clicking a provider button expands its settings panel and
+  // collapses any other; clicking the open one again collapses it (null).
+  function toggleProvider(key) {
+    activeProvider = activeProvider === key ? null : key;
+  }
   let groq = '';
   let hf = '';
   let openrouter = '';
@@ -406,17 +411,12 @@
 
         <div class="settings-content">
           {#if activeSection === 'models'}
-            <div class="provider-tabs" role="tablist" aria-label="Провайдеры ИИ-моделей">
-              <button
-                class="provider-tab"
-                class:active={activeProvider === 'openrouter'}
-                role="tab"
-                aria-selected={activeProvider === 'openrouter'}
-                on:click={() => activeProvider = 'openrouter'}
-              >Open Router</button>
-              <button class="provider-tab" role="tab" aria-selected="false" disabled title="Скоро">DeepSeek API <span class="soon">скоро</span></button>
-              <button class="provider-tab" role="tab" aria-selected="false" disabled title="Скоро">OpenAI <span class="soon">скоро</span></button>
-              <button class="provider-tab" role="tab" aria-selected="false" disabled title="Скоро">Custom API <span class="soon">скоро</span></button>
+            <div class="provider-buttons" aria-label="Провайдеры ИИ-моделей">
+              <button class="provider-btn" class:open={activeProvider === 'openrouter'} aria-expanded={activeProvider === 'openrouter'} on:click={() => toggleProvider('openrouter')}>Open Router</button>
+              <button class="provider-btn" class:open={activeProvider === 'openai'} aria-expanded={activeProvider === 'openai'} on:click={() => toggleProvider('openai')}>OpenAI</button>
+              <button class="provider-btn" class:open={activeProvider === 'deepseek'} aria-expanded={activeProvider === 'deepseek'} on:click={() => toggleProvider('deepseek')}>DeepSeek API</button>
+              <button class="provider-btn" class:open={activeProvider === 'ollama'} aria-expanded={activeProvider === 'ollama'} on:click={() => toggleProvider('ollama')}>Ollama</button>
+              <button class="provider-btn" class:open={activeProvider === 'custom'} aria-expanded={activeProvider === 'custom'} on:click={() => toggleProvider('custom')}>Custom API</button>
             </div>
             {#if activeProvider === 'openrouter'}
             <section>
@@ -576,6 +576,10 @@
                   Настройки приватности OpenRouter
                 </button>
               </div>
+            </section>
+            {:else if activeProvider}
+            <section class="coming-soon">
+              <p>Этот провайдер появится в будущих версиях. Сейчас доступен только <strong>Open Router</strong> — откройте его, чтобы настроить модель для резюме и вопросов.</p>
             </section>
             {/if}
           {:else if activeSection === 'keys'}
@@ -775,21 +779,22 @@
   .settings-nav small { margin-top: 1px; color: var(--text-dim); font-size: var(--font-size-micro); }
 
   .settings-content { min-width: 0; overflow-y: auto; padding: 20px 22px 24px; }
-  .provider-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
-  .provider-tab {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 8px 12px; border-radius: 9px;
+  .provider-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+  .provider-btn {
+    display: inline-flex; align-items: center;
+    padding: 9px 14px; border-radius: 8px;
     color: var(--text-dim); background: var(--bg-elev-2);
     border: 1px solid var(--border); font-size: var(--font-size-control);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   }
-  .provider-tab:hover:not(:disabled) { color: var(--text); }
-  .provider-tab.active { color: #fff; background: var(--accent); border-color: var(--accent); }
-  .provider-tab:disabled { opacity: 0.55; cursor: default; }
-  .provider-tab .soon {
-    font-size: var(--font-size-micro); padding: 1px 5px; border-radius: 999px;
-    background: var(--surface-chip); color: var(--text-dim);
+  .provider-btn:hover { color: var(--text); border-color: var(--accent); }
+  .provider-btn.open { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .coming-soon {
+    padding: 14px 16px; border: 1px dashed var(--border); border-radius: 10px;
+    background: var(--surface-subtle); color: var(--text-dim);
+    font-size: var(--font-size-body); line-height: 1.5;
   }
-  .provider-tab.active .soon { background: rgba(255,255,255,0.18); color: #fff; }
   section { display: flex; flex-direction: column; gap: 13px; max-width: 540px; }
   .section-head { display: flex; justify-content: space-between; align-items: flex-start; }
   .section-head h3 { margin: 0; font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }

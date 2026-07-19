@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.45** (Stages 0–5 complete; standalone Windows
+- Current release: **v0.1.0-alpha.46** (Stages 0–5 complete; standalone Windows
   packaging is available, plus saved-meeting history, a preflight analysis
   estimate, a visual pass — inline decision/task highlights, peak-hold meters,
   continuous storage gauge — human-friendly model names in analysis/Q&A output,

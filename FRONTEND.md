@@ -175,10 +175,12 @@ when Auto resolves a new Windows output.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
   verification status (Groq + HF + OpenRouter), organized into three focused
    navigation sections: AI models, API keys, and application preferences.
-   Within the AI-models section a horizontal provider tab strip switches
-   between "Open Router" (active) and disabled placeholders (DeepSeek API,
-   OpenAI, Custom API) that prefigure future multi-provider support; the
-   OpenRouter model catalogue lives under the Open Router tab. The
+   Within the AI-models section five ordinary provider buttons (Open Router,
+   OpenAI, DeepSeek API, Ollama, Custom API) act as an accordion: clicking one
+   expands its settings panel below and collapses the rest (clicking the open
+   one collapses it). Only Open Router has a real panel; the other four expand a
+   "coming soon" note that prefigures future multi-provider support. The
+   OpenRouter model catalogue lives under the Open Router panel. The
    model section contains the searchable current catalogue, visible free/paid
   filter buttons, name/reliability/context/price sorting, selected-model and
   compatibility notices, per-million-token prices, random/manual choices, and
