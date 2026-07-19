@@ -503,6 +503,27 @@ class WebApi:
                 return bool(model.get("supports_structured_output", True))
         return False
 
+    def _resolve_model_name(self, model_id: str) -> str:
+        """Return a human-friendly model name if the catalogue is already loaded.
+
+        Deliberately never triggers a network fetch: if the cache is empty we
+        fall back to the raw id rather than block the worker thread on an HTTP
+        call. The catalogue is normally warm by the time an analysis completes
+        because the user picked the model from the settings dialog.
+        """
+        if not model_id:
+            return ""
+        if model_id == DEFAULT_OPENROUTER_MODEL:
+            return "Автоматически — случайная бесплатная модель"
+        cached = getattr(self, "_openrouter_models_cache", None)
+        if not cached:
+            return model_id
+        for model in cached:
+            if model.get("id") == model_id:
+                name = model.get("name")
+                return str(name) if isinstance(name, str) and name.strip() else model_id
+        return model_id
+
     def set_openrouter_data_collection(self, value: bool) -> dict:
         if self._configuration_locked():
             return {"ok": False, "error": "Дождитесь завершения текущей операции."}
@@ -1081,6 +1102,13 @@ class WebApi:
         self._has_transcript = bool(segments)
         self._transcription_state = "ready" if segments else "idle"
         self._last_analysis = loaded["analysis"]
+        # Older saved analyses do not carry model_name; fill it from the
+        # catalogue cache (no network) so the workspace header stays friendly.
+        if isinstance(self._last_analysis, dict) and self._last_analysis.get("model") \
+                and not self._last_analysis.get("model_name"):
+            self._last_analysis["model_name"] = self._resolve_model_name(
+                str(self._last_analysis["model"])
+            )
         self._analysis_state = "ready" if self._last_analysis else "idle"
         self._analysis_error = ""
         self._question_state = "idle"
@@ -1204,6 +1232,12 @@ class WebApi:
                     structured_output=(
                         self._openrouter_supports_structured_output(model)
                     ),
+                )
+                # Decorate with a human-friendly model name so the UI can show
+                # "Cohere: North Mini Code (free)" instead of the raw id. The
+                # catalogue is consulted without any network call (see helper).
+                result["model_name"] = self._resolve_model_name(
+                    str(result.get("model") or model)
                 )
                 self._last_analysis = result
                 self._put("analysis_done", result)
@@ -1330,6 +1364,9 @@ class WebApi:
                     structured_output=(
                         self._openrouter_supports_structured_output(model)
                     ),
+                )
+                answer["model_name"] = self._resolve_model_name(
+                    str(answer.get("model") or model)
                 )
                 entry = {"question": clean_question, "answer": answer}
                 self._question_history.append(entry)

@@ -149,20 +149,24 @@ when Auto resolves a new Windows output.
 - `src/components/TranscriptView.svelte` — focused me/them transcript with
   search, copy, speaker remapping, persistent incomplete-capture warning, and
   temporary source highlighting after a timestamp jump. A speaker-timeline
-  scrubber above the list colors each segment by speaker, proportional to its
-  duration, and clicking a slice jumps to that segment. A thin chapter rail on
-  the left marks each analysis chapter boundary and jumps to it on click.
-  Segments whose timestamp matches an analysis decision or task carry a
-  colored left border and faint tint (indigo for decisions, emerald for tasks)
-  so the transcript visibly carries forward from the analysis.
+  scrubber above the list renders one discrete bar per segment, proportional
+  to its duration, colored by speaker (indigo for `me`, amber for `them`);
+  clicking a bar jumps to that segment. A thin chapter rail on the left marks
+  each analysis chapter boundary and jumps to it on click. Segments whose
+  timestamp matches an analysis decision or task carry a colored left border
+  and faint tint (indigo for decisions, emerald for tasks) so the transcript
+  visibly carries forward from the analysis.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
   states plus a preflight card showing estimated parts/requests, token range,
   ordinary latency range, and selected-model cost. Ready output is one continuous
   document for the overview, decisions, tasks, questions, and chapters; inline
-  timestamp links navigate to the corresponding transcript fragment.
+  timestamp links navigate to the corresponding transcript fragment. The footer
+  shows the model's human-friendly name (`model_name`, e.g. "Cohere: North Mini
+  Code (free)") and falls back to the raw `model` id when the name is missing.
 - `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
-  prompts, a fixed composer, per-answer model metadata, retry state, and
-  clickable evidence excerpts. Its send action uses an unambiguous upward arrow.
+  prompts, a fixed composer, per-answer model metadata (preferring the friendly
+  `model_name` over the raw id), retry state, and clickable evidence excerpts.
+  Its send action uses an unambiguous upward arrow.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
   verification status (Groq + HF + OpenRouter), organized into three focused
   navigation sections: AI models, API keys, and application preferences. The

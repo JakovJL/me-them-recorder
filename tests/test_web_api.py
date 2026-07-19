@@ -1096,3 +1096,43 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
         event["kind"] == "meeting_loaded" and event["payload"] == meeting
         for event in events
     )
+
+
+def test_resolve_model_name_uses_cached_catalogue_without_network(monkeypatch):
+    api = WebApi.__new__(WebApi)
+    api._openrouter_models_cache = [
+        {"id": "cohere/north-mini-code:free", "name": "Cohere: North Mini Code (free)"},
+    ]
+    api._openrouter_models_cache_at = 0.0
+    api._openrouter_models_cache_ttl = 300.0
+    monkeypatch.setattr(
+        "analysis.list_models",
+        lambda: pytest.fail("resolve must use cache, not network"),
+    )
+
+    assert api._resolve_model_name("cohere/north-mini-code:free") == (
+        "Cohere: North Mini Code (free)"
+    )
+
+
+def test_resolve_model_name_falls_back_to_id_when_cache_empty():
+    api = WebApi.__new__(WebApi)
+    api._openrouter_models_cache = None
+
+    assert api._resolve_model_name("provider/model:free") == "provider/model:free"
+
+
+def test_resolve_model_name_free_router_has_friendly_label():
+    api = WebApi.__new__(WebApi)
+    api._openrouter_models_cache = None
+
+    assert api._resolve_model_name("openrouter/free") == (
+        "Автоматически — случайная бесплатная модель"
+    )
+
+
+def test_resolve_model_name_falls_back_to_id_for_unknown_model():
+    api = WebApi.__new__(WebApi)
+    api._openrouter_models_cache = [{"id": "other/model", "name": "Other"}]
+
+    assert api._resolve_model_name("unknown/model") == "unknown/model"

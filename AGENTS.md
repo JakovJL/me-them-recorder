@@ -10,10 +10,11 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.34** (Stages 0–5 complete; standalone Windows
+- Current release: **v0.1.0-alpha.35** (Stages 0–5 complete; standalone Windows
   packaging is available, plus saved-meeting history, a preflight analysis
-  estimate, and a Tier 1 visual pass — speaker scrubber, chapter rail, inline
-  decision/task highlights, peak-hold meters, continuous storage gauge). The canonical number lives in `config.APP_VERSION`
+  estimate, a Tier 1 visual pass — speaker scrubber, chapter rail, inline
+  decision/task highlights, peak-hold meters, continuous storage gauge — and
+  human-friendly model names in analysis/Q&A output). The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
 
@@ -123,7 +124,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 151 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v      # 155 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 ## Repository map
@@ -147,7 +148,7 @@ pytest tests/ -v      # 151 tests; Groq/HF/OpenRouter are mocked, no network/mod
 | `analysis/` | Optional meeting analysis through selected OpenRouter models |
 | `output.py` | Write transcript/analysis files, optional WAV cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (151 tests) |
+| `tests/` | pytest suite (155 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)

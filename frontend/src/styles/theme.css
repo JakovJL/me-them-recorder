@@ -2,11 +2,11 @@
   --accent: #6366f1;
   --accent-hover: #818cf8;
   --accent-active: #4f46e5;
-  /* Speaker / analysis color language. me = indigo, them = teal. decision reuses
-     the me hue; task reuses the success-green. Kept as tokens so the timeline
-     scrubber, transcript labels, and inline highlights stay consistent. */
+  /* Speaker / analysis color language. me = indigo, them = warm amber so the
+     two are clearly distinct in the scrubber and the transcript labels.
+     decision reuses the me hue; task reuses the success-green. */
   --me-color: #818cf8;
-  --them-color: #2dd4bf;
+  --them-color: #e0a458;
   --decision-color: #818cf8;
   --task-color: #67c48a;
   --radius: 12px;
@@ -49,7 +49,7 @@
   --accent-hover: #4f46e5;
   --accent-active: #4338ca;
   --me-color: #4f46e5;
-  --them-color: #0d9488;
+  --them-color: #915a08;
   --decision-color: #4f46e5;
   --task-color: #237a4b;
   --bg: #f5f6f8;

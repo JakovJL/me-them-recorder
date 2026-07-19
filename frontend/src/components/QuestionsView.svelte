@@ -80,7 +80,7 @@
                 {/each}
               </div>
             {/if}
-            <div class="model">{item.answer.model || 'OpenRouter'}{#if item.answer.parts > 1} · частей: {item.answer.parts}{/if}</div>
+            <div class="model">{item.answer.model_name || item.answer.model || 'OpenRouter'}{#if item.answer.parts > 1} · частей: {item.answer.parts}{/if}</div>
           </div>
         </div>
       </article>

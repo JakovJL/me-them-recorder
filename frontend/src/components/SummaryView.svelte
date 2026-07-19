@@ -227,7 +227,7 @@
           {:else}<p class="nothing">Не сформированы.</p>{/if}
         </section>
 
-        <footer class="model">Модель: {$analysis.model || 'не указана'}{#if $analysis.parts > 1} · частей: {$analysis.parts}{/if}</footer>
+        <footer class="model">Модель: {$analysis.model_name || $analysis.model || 'не указана'}{#if $analysis.parts > 1} · частей: {$analysis.parts}{/if}</footer>
       </article>
     </div>
   {/if}

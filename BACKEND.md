@@ -100,6 +100,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   source does not support an answer, `not_found` is true and evidence is empty.
 - The stable result shape is
   `{summary, decisions, tasks, questions, chapters, model, requested_model, parts}`.
+  The bridge additionally attaches a human-friendly `model_name` (resolved from
+  the cached OpenRouter catalogue, never via a network call) so the UI can show
+  "Cohere: North Mini Code (free)" instead of the raw `model` id. The same
+  decoration is applied to `answer_question` results and back-filled onto saved
+  analyses loaded by `load_meeting` when they predate the field.
   OpenRouter is asked for a strict JSON Schema; malformed or incomplete
   transport responses become `AnalysisError` instead of leaking into the UI.
   Models that do not advertise structured output receive the same schema in the

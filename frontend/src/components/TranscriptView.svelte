@@ -222,14 +222,20 @@
   .search input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-control); }
   .search span { font-size: var(--font-size-caption); white-space: nowrap; }
 
-  /* Speaker Timeline Scrubber: a thin proportional bar of me/them segments. */
+  /* Speaker Timeline Scrubber: discrete bars (one per segment) with small
+     gaps between them, so each turn reads as its own block instead of a
+     continuous pill. Bar width is proportional to the segment duration. */
   .scrubber {
-    display: flex; gap: 1px; height: 6px; margin-bottom: 12px;
-    border-radius: 999px; overflow: hidden; background: var(--bg-elev-2);
+    display: flex; align-items: stretch; gap: 2px; height: 14px;
+    margin-bottom: 12px; padding: 2px;
+    border-radius: 6px; background: var(--bg-elev-2);
     user-select: none;
   }
-  .scrub-seg { padding: 0; border: none; min-width: 1px; opacity: 0.7; transition: opacity 0.15s; cursor: pointer; }
-  .scrub-seg:hover { opacity: 1; }
+  .scrub-seg {
+    padding: 0; border: none; min-width: 3px; border-radius: 2px;
+    opacity: 0.75; transition: opacity 0.15s, transform 0.15s; cursor: pointer;
+  }
+  .scrub-seg:hover { opacity: 1; transform: scaleY(1.08); }
   .scrub-seg.me { background: var(--me-color); }
   .scrub-seg.them { background: var(--them-color); }
   .scrub-seg.unknown { background: var(--text-dim); }

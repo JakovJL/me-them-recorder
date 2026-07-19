@@ -316,7 +316,7 @@ git commit -m "..."
 
 **Tests:**
 ```bash
-pytest tests/ -v         # 151 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v         # 155 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 **Windows release:**
@@ -364,7 +364,7 @@ before calling the alpha publicly distributable.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.34** — adds a standalone Windows `onedir`
+📦 Current release: **v0.1.0-alpha.35** — adds a standalone Windows `onedir`
    release pipeline, per-user writable storage with legacy-state migration,
    frozen-runtime smoke testing, and an Inno Setup installer definition. Also
    adds a saved-meeting history screen with search/reopen and a preflight
@@ -373,8 +373,11 @@ before calling the alpha publicly distributable.
    The Settings button moved from the title bar into the left sidebar, and the
    AI-models section uses a Cpu icon instead of the rotated BrainCircuit. This
    release also ships a visual pass on the workspace: speaker-timeline
-   scrubber, analysis chapter rail, inline decision/task highlights in the
-   transcript, peak-hold markers on the recorder meters, and a continuously
-   hue-interpolated storage gauge with a pulsing over-limit border.
+   scrubber (discrete bars, indigo me / amber them), analysis chapter rail,
+   inline decision/task highlights in the transcript, peak-hold markers on the
+   recorder meters, and a continuously hue-interpolated storage gauge with a
+   pulsing over-limit border. Analysis and Q&A footers now show the model's
+   human-friendly name (e.g. "Cohere: North Mini Code (free)") instead of the
+   raw provider/model id.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.
    Authenticode signing and clean-machine release certification remain pending.
