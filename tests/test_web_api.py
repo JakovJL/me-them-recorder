@@ -95,7 +95,8 @@ def test_copy_transcript_handles_clipboard_error(monkeypatch):
     api = WebApi.__new__(WebApi)
     res = api.copy_transcript("x")
     assert res["ok"] is False
-    assert "locked" in res["error"]
+    assert res["error"]["key"] == "error.copyFailed"
+    assert "locked" in res["error"]["params"]["message"]
 
 
 def test_set_engine_updates_model_values(monkeypatch):
@@ -105,8 +106,8 @@ def test_set_engine_updates_model_values(monkeypatch):
     api = _api_with_settings(monkeypatch)
     api._events = queue.Queue()
 
-    groq_label = next(e.label for e in ENGINES if e.key == "groq")
-    whisper_label = next(e.label for e in ENGINES if e.key == "local")
+    groq_label = next(e.key for e in ENGINES if e.key == "groq")
+    whisper_label = next(e.key for e in ENGINES if e.key == "local")
 
     api.set_engine(groq_label)
     assert api.settings.engine == "groq"
@@ -140,8 +141,8 @@ def test_all_user_setting_changes_are_persisted_immediately(monkeypatch):
     api._input_choices = [DeviceChoice("Microphone", mic)]
     api._loopback_choices = [DeviceChoice("Speakers", speakers)]
 
-    api.set_mode(next(mode.label for mode in MODES if mode.key == "room"))
-    api.set_engine(next(engine.label for engine in ENGINES if engine.key == "groq"))
+    api.set_mode(next(mode.key for mode in MODES if mode.key == "room"))
+    api.set_engine(next(engine.key for engine in ENGINES if engine.key == "groq"))
     api.set_model(GROQ_MODELS[-1])
     api.set_openrouter_model("example/model:free")
     api.set_openrouter_data_collection(True)
@@ -182,7 +183,7 @@ def test_setting_save_failure_does_not_break_ui_update(monkeypatch):
     events = api.poll()
     assert any(event == {"kind": "theme", "payload": "light"} for event in events)
     warning = next(event["payload"] for event in events if event["kind"] == "warn")
-    assert "Не удалось сохранить настройки" in warning
+    assert warning == {"key": "warn.settingsSaveFailed", "params": {}}
 
 
 def test_get_credentials_returns_token_keys(monkeypatch):
@@ -308,7 +309,8 @@ def test_save_credentials_surfaces_save_failure(monkeypatch, tmp_path):
     api = WebApi.__new__(WebApi)
     res = api.save_credentials("gsk_x", "hf_y")
     assert res["ok"] is False
-    assert "disk full" in res["error"]
+    assert res["error"]["key"] == "error.unexpected"
+    assert "disk full" in res["error"]["params"]["message"]
 
 
 def test_auto_loopback_is_refreshed_immediately_before_recording(monkeypatch):
@@ -431,7 +433,7 @@ def test_empty_loopback_produces_persistent_result_warning():
 
     warning = WebApi._warning_from_health(health, final=True)
 
-    assert warning == "Системный звук не записан; транскрипт содержит только микрофон."
+    assert warning == [{"key": "warn.themNotRecorded", "params": {}}]
 
 
 def test_empty_channel_warning_does_not_block_automatic_transcription(monkeypatch, tmp_path):
@@ -475,7 +477,7 @@ def test_empty_channel_warning_does_not_block_automatic_transcription(monkeypatc
     assert result["ok"] is True
     assert started["mode"] == "call"
     assert started["paths"]["them"].endswith("them.wav")
-    assert "Системный звук не записан" in api._capture_warning
+    assert {"key": "warn.themNotRecorded", "params": {}} in api._capture_warning
 
 
 def test_repeated_stop_during_save_does_not_duplicate_recording(monkeypatch, tmp_path):
@@ -622,7 +624,8 @@ def test_only_one_transcription_can_run_at_a_time():
         mode_key="call",
     ) is False
     assert any(
-        event["kind"] == "error" and "уже выполняется" in event["payload"]
+        event["kind"] == "error"
+        and event["payload"] == {"key": "error.transcriptionRunning", "params": {}}
         for event in api.poll()
     )
 
@@ -641,14 +644,14 @@ def test_configuration_is_locked_during_recording():
     api.session = object()
     api._transcribing = False
     api._events = queue.Queue()
-    room_label = next(mode.label for mode in MODES if mode.key == "room")
+    room_label = next(mode.key for mode in MODES if mode.key == "room")
 
     api.set_mode(room_label)
 
     assert api.settings.mode == "call"
     event = api.poll()[0]
     assert event["kind"] == "warn"
-    assert "заблокированы" in event["payload"]
+    assert event["payload"] == {"key": "warn.settingsLocked", "params": {}}
 
 
 def test_start_recording_is_blocked_during_transcription():
@@ -658,7 +661,8 @@ def test_start_recording_is_blocked_during_transcription():
 
     result = api.start_recording()
 
-    assert result == {"ok": False, "error": "Дождитесь завершения транскрипции."}
+    assert result["ok"] is False
+    assert result["error"] == {"key": "error.waitTranscription", "params": {}}
 
 
 def test_save_outputs_is_blocked_during_transcription():
@@ -667,7 +671,8 @@ def test_save_outputs_is_blocked_during_transcription():
 
     result = api.save_outputs(delete_wav=False)
 
-    assert result == {"ok": False, "error": "Дождитесь завершения транскрипции."}
+    assert result["ok"] is False
+    assert result["error"] == {"key": "error.waitTranscription", "params": {}}
 
 
 def test_save_outputs_is_allowed_during_analysis_and_question(monkeypatch, tmp_path):
@@ -869,7 +874,7 @@ def test_analyze_transcript_requires_key():
     result = api.analyze_transcript()
 
     assert result["ok"] is False
-    assert "OpenRouter" in result["error"]
+    assert result["error"] == {"key": "error.noOpenrouterKey", "params": {}}
 
 
 def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
@@ -961,9 +966,15 @@ def test_ask_transcript_validates_question_and_key():
     api._last_segments = [Segment(0, 1, "Текст")]
     api._openrouter_key = ""
 
-    assert "OpenRouter" in api.ask_transcript("Что?")["error"]
+    assert api.ask_transcript("Что?")["error"] == {
+        "key": "error.noOpenrouterKey",
+        "params": {},
+    }
     api._openrouter_key = "key"
-    assert "Введите вопрос" in api.ask_transcript("  ")["error"]
+    assert api.ask_transcript("  ")["error"] == {
+        "key": "error.emptyQuestion",
+        "params": {},
+    }
 
 
 def test_clear_questions_resets_history_and_emits_event():

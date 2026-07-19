@@ -140,6 +140,16 @@ def _label_for(metas, key: str) -> str:
     return metas[0].label
 
 
+def _msg(key: str, **params) -> dict:
+    """Build a locale-agnostic message payload.
+
+    The backend never translates: it emits an i18n key plus substitution
+    parameters, and the frontend dictionary (frontend/src/lib/i18n.js) owns
+    every human-readable string.
+    """
+    return {"key": key, "params": params}
+
+
 def _model_values(engine_key: str) -> list[str]:
     return list(GROQ_MODELS if engine_key == "groq" else WHISPER_MODELS)
 
@@ -206,13 +216,17 @@ def _stream_health(stream, elapsed: float) -> dict:
 
     if count == 0 and elapsed >= MISSING_CALLBACK_GRACE_SECONDS:
         state = "missing"
-        message = "Нет данных от устройства"
+        message = _msg("recorder.noData")
     elif elapsed >= QUIET_SIGNAL_GRACE_SECONDS and _dbfs(recent_peak) < QUIET_SIGNAL_DBFS:
         state = "silent"
-        message = "Тишина или слабый сигнал"
+        message = _msg("recorder.weakSignal")
     else:
         state = "ok"
-        message = "Сигнал поступает" if count else "Ожидание сигнала"
+        message = (
+            _msg("recorder.recording")
+            if count
+            else _msg("recorder.pressToRecord")
+        )
 
     return {
         "level": _level_from_rms(latest_rms),
@@ -301,8 +315,8 @@ class WebApi:
     def get_initial_state(self) -> dict:
         return {
             "version": APP_VERSION,
-            "mode": _label_for(MODES, self.settings.mode),
-            "engine": _label_for(ENGINES, self.settings.engine),
+            "mode": self.settings.mode,
+            "engine": self.settings.engine,
             "model": (
                 self.settings.groq_model if self.settings.engine == "groq"
                 else self.settings.whisper_model
@@ -312,9 +326,10 @@ class WebApi:
             "theme": self.settings.theme,
             "live_transcription": self.settings.live_transcription,
             "live_chunk_seconds": self.settings.live_chunk_seconds,
-            "mode_values": [m.label for m in MODES],
-            "engine_values": [e.label for e in ENGINES],
+            "mode_values": [m.key for m in MODES],
+            "engine_values": [e.key for e in ENGINES],
             "model_values": _model_values(self.settings.engine),
+            "ui_language": self.settings.ui_language,
             "language_values": list(SUPPORTED_LANGUAGES),
             **self._device_state(),
             "has_wav": bool(self._last_wavs),
@@ -384,8 +399,7 @@ class WebApi:
             return False
         self._put(
             "warn",
-            "Настройки заблокированы во время записи, сохранения, транскрибации, "
-            "анализа или ответа на вопрос.",
+            _msg("warn.settingsLocked"),
         )
         return True
 
@@ -403,8 +417,7 @@ class WebApi:
             if getattr(self, "_events", None) is not None:
                 self._put(
                     "warn",
-                    "Не удалось сохранить настройки. Изменение действует только "
-                    "до закрытия приложения.",
+                    _msg("warn.settingsSaveFailed"),
                 )
             return False
         return True
@@ -412,13 +425,25 @@ class WebApi:
     def set_mode(self, value: str) -> None:
         if self._reject_locked_configuration():
             return
-        self.settings.mode = _key_for_label(MODES, value)
+        if value not in {m.key for m in MODES}:
+            self._put(
+                "error",
+                _msg("error.unexpected", message=f"Неизвестный режим: {value!r}"),
+            )
+            return
+        self.settings.mode = value
         self._persist_settings()
 
     def set_engine(self, value: str) -> None:
         if self._reject_locked_configuration():
             return
-        key = _key_for_label(ENGINES, value)
+        if value not in {e.key for e in ENGINES}:
+            self._put(
+                "error",
+                _msg("error.unexpected", message=f"Неизвестный движок: {value!r}"),
+            )
+            return
+        key = value
         self.settings.engine = key
         # Pick a valid model for the new engine; the old model label does not
         # exist in the other engine's list (e.g. "medium" is not a Groq model).
@@ -435,12 +460,18 @@ class WebApi:
                 self.settings.whisper_model = new_model
         self._persist_settings()
         self._put("settings", {
-            "engine": _label_for(ENGINES, key),
+            "engine": key,
             "model_values": model_values,
             "model": new_model,
         })
         if key == "groq":
-            self._put("warn", "Облачный движок: аудио отправляется на сервер Groq.")
+            self._put("warn", _msg("warn.cloudEngine"))
+
+    def set_ui_language(self, value: str) -> None:
+        if value not in {"en", "ru"}:
+            return
+        self.settings.ui_language = value
+        self._persist_settings()
 
     def set_model(self, value: str) -> None:
         if self._reject_locked_configuration():
@@ -453,12 +484,15 @@ class WebApi:
 
     def set_openrouter_model(self, value: str) -> dict:
         if self._configuration_locked():
-            return {"ok": False, "error": "Дождитесь завершения текущей операции."}
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
         model = (value or DEFAULT_OPENROUTER_MODEL).strip()
         if not valid_openrouter_model_id(model):
             return {
                 "ok": False,
-                "error": "Некорректный идентификатор OpenRouter-модели.",
+                "error": _msg(
+                    "error.unexpected",
+                    message="Некорректный идентификатор OpenRouter-модели.",
+                ),
             }
         self.settings.openrouter_model = model
         self._persist_settings()
@@ -493,7 +527,7 @@ class WebApi:
             models = list_models()
         except Exception as exc:  # noqa: BLE001
             log.warning("OpenRouter model list failed: %s", exc)
-            return {"ok": False, "error": str(exc), "models": [random_model]}
+            return {"ok": False, "error": _msg("error.unexpected", message=str(exc)), "models": [random_model]}
         self._openrouter_models_cache = models
         self._openrouter_models_cache_at = time.monotonic()
         return {"ok": True, "models": [random_model, *models]}
@@ -541,7 +575,7 @@ class WebApi:
 
     def set_openrouter_data_collection(self, value: bool) -> dict:
         if self._configuration_locked():
-            return {"ok": False, "error": "Дождитесь завершения текущей операции."}
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
         enabled = bool(value)
         self.settings.openrouter_allow_data_collection = enabled
         self._persist_settings()
@@ -587,13 +621,13 @@ class WebApi:
         except (TypeError, ValueError):
             self._put(
                 "warn",
-                "Некорректное значение интервала живой транскрипции.",
+                _msg("warn.liveIntervalInvalid"),
             )
             return
         if not math.isfinite(seconds):
             self._put(
                 "warn",
-                "Некорректное значение интервала живой транскрипции.",
+                _msg("warn.liveIntervalInvalid"),
             )
             return
         if seconds < 1.0:
@@ -621,11 +655,7 @@ class WebApi:
         if loopbacks:
             current = loopbacks[0]
             self._loopback_choices = [
-                DeviceChoice(
-                    label=f"Авто — {current.label}",
-                    info=current,
-                    automatic=True,
-                ),
+                DeviceChoice(label=current.label, info=current, automatic=True),
                 *[DeviceChoice(label=d.label, info=d) for d in loopbacks],
             ]
         else:
@@ -633,8 +663,14 @@ class WebApi:
 
     def _device_state(self) -> dict:
         return {
-            "mic_values": [c.label for c in self._input_choices],
-            "loopback_values": [c.label for c in self._loopback_choices],
+            "mic_values": [
+                {"name": c.label, "automatic": c.automatic}
+                for c in self._input_choices
+            ],
+            "loopback_values": [
+                {"name": c.label, "automatic": c.automatic}
+                for c in self._loopback_choices
+            ],
             "mic": self._current_device_label("mic"),
             "loopback": self._current_device_label("loopback"),
             "loopback_auto": self.settings.loopback_auto,
@@ -695,7 +731,7 @@ class WebApi:
             verify_openrouter,
         )
         if self._configuration_locked():
-            return {"ok": False, "error": "Настройки заблокированы во время текущей операции."}
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
         existing = current_tokens()
         g = groq.strip() if groq and groq.strip() else (existing.get("GROQ_API_KEY") or "")
         h = hf.strip() if hf and hf.strip() else (existing.get("HF_TOKEN") or "")
@@ -707,7 +743,7 @@ class WebApi:
         try:
             save_tokens(g, h, openrouter_api_key=o)
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
         self._groq_key = g
         self._hf_key = h
         self._openrouter_key = o
@@ -742,13 +778,16 @@ class WebApi:
 
     def delete_credential(self, name: str) -> dict:
         if self._configuration_locked():
-            return {"ok": False, "error": "Настройки заблокированы во время текущей операции."}
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
         if name not in TOKEN_NAMES:
-            return {"ok": False, "error": f"Неизвестный токен: {name}"}
+            return {
+                "ok": False,
+                "error": _msg("error.unexpected", message=f"Неизвестный токен: {name}"),
+            }
         try:
             delete_token(name)
         except Exception as e:  # noqa: BLE001
-            return {"ok": False, "error": str(e)}
+            return {"ok": False, "error": _msg("error.unexpected", message=str(e))}
         if name == "GROQ_API_KEY":
             self._groq_key = ""
         elif name == "HF_TOKEN":
@@ -760,15 +799,15 @@ class WebApi:
     # ---------------------------------------------------------- recording
     def start_recording(self) -> dict:
         if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": "Дождитесь сохранения предыдущей записи."}
+            return {"ok": False, "error": _msg("error.waitSavePrevious")}
         if self.session is not None:
-            return {"ok": False, "error": "Запись уже идёт."}
+            return {"ok": False, "error": _msg("error.recordingInProgress")}
         if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": "Дождитесь завершения транскрипции."}
+            return {"ok": False, "error": _msg("error.waitTranscription")}
         if getattr(self, "_analyzing", False):
-            return {"ok": False, "error": "Дождитесь завершения анализа."}
+            return {"ok": False, "error": _msg("error.waitAnalysis")}
         if getattr(self, "_asking_question", False):
-            return {"ok": False, "error": "Дождитесь ответа на вопрос."}
+            return {"ok": False, "error": _msg("error.waitQuestion")}
         from audio.capture import CaptureError, RecordingSession
 
         mode_key = self.settings.mode
@@ -780,18 +819,18 @@ class WebApi:
 
         mic = self._choice_info("mic", self._current_device_label("mic"))
         if mic is None:
-            return {"ok": False, "error": "Выберите микрофон."}
+            return {"ok": False, "error": _msg("error.selectMic")}
         loopback = None
         if mode_key == "call":
             loopback = self._choice_info("loopback", self._current_device_label("loopback"))
             if loopback is None:
-                return {"ok": False, "error": "В режиме «Звонок» нужен источник системного звука."}
+                return {"ok": False, "error": _msg("error.needLoopback")}
         try:
             self.session = RecordingSession(mic_device=mic, loopback_device=loopback)
             self.session.start()
         except CaptureError as exc:
             self.session = None
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
         self._last_segments = []
         self._last_segments_raw = []
         self._has_transcript = False
@@ -802,7 +841,7 @@ class WebApi:
         self._put("timer", 0.0)
         self._put("has_transcript", False)
         self._put("transcription_state", "idle")
-        self._put("status", "Статус: запись…")
+        self._put("status", _msg("status.recording"))
         self._set_capture_warning("")
         self._put("channel_health", self._channel_health(self.session))
         self._recording_stem = time.strftime(
@@ -854,7 +893,7 @@ class WebApi:
         return payload
 
     @staticmethod
-    def _warning_from_health(health: dict, final: bool = False) -> str:
+    def _warning_from_health(health: dict, final: bool = False) -> list[dict]:
         warnings = []
         me = health.get("me")
         them = health.get("them")
@@ -865,12 +904,10 @@ class WebApi:
             them["state"] == "missing" or (final and them["peak_dbfs"] <= EMPTY_SIGNAL_DBFS)
         )
         if me_empty:
-            warnings.append("Микрофон не записывается; транскрипт будет неполным.")
+            warnings.append(_msg("warn.micNotRecorded"))
         if them_empty:
-            warnings.append(
-                "Системный звук не записан; транскрипт содержит только микрофон."
-            )
-        return " ".join(warnings)
+            warnings.append(_msg("warn.themNotRecorded"))
+        return warnings
 
     def _set_capture_warning(self, warning: str) -> None:
         if warning == self._capture_warning:
@@ -903,11 +940,11 @@ class WebApi:
         if self.session.state == SessionState.RECORDING:
             self.session.pause()
             self._put("state", "paused")
-            self._put("status", "Статус: пауза")
+            self._put("status", _msg("status.paused"))
         elif self.session.state == SessionState.PAUSED:
             self.session.resume()
             self._put("state", "recording")
-            self._put("status", "Статус: запись…")
+        self._put("status", _msg("status.recording"))
 
     def stop_recording(self) -> dict:
         stop_lock = getattr(self, "_recording_stop_lock", None)
@@ -935,7 +972,7 @@ class WebApi:
         save_error = ""
         try:
             self._put("state", "saving")
-            self._put("status", "Статус: сохраняем WAV…")
+            self._put("status", _msg("status.savingWav"))
             session.stop()
             health = self._channel_health(session)
             self._put("channel_health", health)
@@ -946,8 +983,8 @@ class WebApi:
             paths = {k: str(v) for k, v in saved.items()}
         except Exception as exc:  # noqa: BLE001
             log.exception("save failed")
-            save_error = f"Не удалось сохранить WAV: {exc}"
-            self._put("error", save_error)
+            save_error = str(exc)
+            self._put("error", _msg("error.saveFailed", message=save_error))
         finally:
             self._last_wavs = dict(paths)
             self._last_stem = stem
@@ -966,7 +1003,7 @@ class WebApi:
             self._put("state", "idle")
             self._put(
                 "status",
-                "Статус: запись сохранена" if paths else "Статус: ошибка сохранения записи",
+                _msg("status.savedRecording") if paths else _msg("status.saveError"),
             )
             self._put("has_wav", bool(paths))
             self._put("storage", _recordings_storage_state())
@@ -975,7 +1012,14 @@ class WebApi:
         elif paths and not getattr(self, "_closing", False):
             self._start_transcription(paths, stem, mode_key=mode_key)
         if not paths:
-            return {"ok": False, "error": save_error or "WAV-файлы не были сохранены.", "paths": paths}
+            return {
+                "ok": False,
+                "error": _msg(
+                    "error.saveFailed",
+                    message=save_error or "WAV-файлы не были сохранены.",
+                ),
+                "paths": paths,
+            }
         return {"ok": True, "paths": paths}
 
     # ---------------------------------------------------------- live transcription
@@ -1014,7 +1058,7 @@ class WebApi:
             engine = get_engine(engine_key, self._current_model_value())
         except Exception:  # noqa: BLE001
             log.exception("live: engine warmup failed")
-            self._put("warn", "Не удалось подготовить движок для живой транскрипции.")
+            self._put("warn", _msg("warn.liveEngineFailed"))
             # Fall back to the normal post-stop pipeline on stop.
             self._live_attempted = False
             self._live_running = False
@@ -1057,8 +1101,7 @@ class WebApi:
                     log.exception("live: chunk transcription failed")
                     self._put(
                         "warn",
-                        "Ошибка живой транскрипции; запись будет "
-                        "обработана после остановки.",
+                        _msg("warn.liveError"),
                     )
                     self._live_attempted = False
                     self._live_running = False
@@ -1201,16 +1244,19 @@ class WebApi:
     # ---------------------------------------------------------- transcription
     def transcribe_last(self) -> dict:
         if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": "Сначала остановите запись."}
+            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
         existing = {k: v for k, v in self._last_wavs.items() if Path(v).exists()}
         if not existing:
-            return {"ok": False, "error": "Сначала сделайте или выберите запись."}
+            return {"ok": False, "error": _msg("error.noDataToSave")}
         started = self._start_transcription(
             existing, self._last_stem or Path(next(iter(existing.values()))).stem,
             mode_key=self._last_mode,
         )
         if not started:
-            return {"ok": False, "error": "Не удалось запустить транскрипцию."}
+            return {
+                "ok": False,
+                "error": _msg("error.unexpected", message="Не удалось запустить транскрипцию."),
+            }
         return {"ok": True}
 
     def _begin_transcription(self) -> bool:
@@ -1257,7 +1303,7 @@ class WebApi:
         mode_key = mode_key or self.settings.mode
         if mode_key == "call":
             if "me" not in wavs or "them" not in wavs:
-                self._put("error", "Нет одного из каналов для режима «Звонок».")
+                self._put("error", _msg("error.noChannelsCall"))
                 return False
             args = (wavs["me"], wavs["them"], engine_key)
         else:
@@ -1265,18 +1311,18 @@ class WebApi:
             args = (mono, engine_key)
 
         if not self._begin_transcription():
-            self._put("error", "Транскрипция уже выполняется.")
+            self._put("error", _msg("error.transcriptionRunning"))
             return False
         try:
             activate_tokens(self._groq_key, self._hf_key, self._openrouter_key)
         except Exception as exc:  # noqa: BLE001
             log.exception("credential activation failed")
-            self._put("error", f"Не удалось подготовить ключи: {exc}")
-            self._put("status", "Статус: ошибка транскрипции")
+            self._put("error", _msg("error.keysFailed", message=str(exc)))
+            self._put("status", _msg("status.transcriptionError"))
             self._finish_transcription("error", False)
             return False
 
-        self._put("status", "Транскрипция запущена…")
+        self._put("status", _msg("status.transcriptionStarted"))
         with self._gen_lock:
             with self._events.mutex:
                 # Drop stale streaming events (partial/progress/done) from a previous
@@ -1305,15 +1351,18 @@ class WebApi:
                 from transcribe.fallback import probe_cloud
                 probe = probe_cloud(engine_key)
                 if not probe.ok:
-                    put("error", probe.reason)
-                    put("status", "Статус: ошибка транскрипции")
+                    put(
+                    "error",
+                    _msg("error.unexpected", message=probe.reason),
+                )
+                    put("status", _msg("status.transcriptionError"))
                     self._finish_transcription("error", False, put)
                     return
                 from transcribe.params import default_params
                 from transcribe import pipeline
                 params = default_params(language)
                 if engine_key == "local":
-                    put("status", f"Подготовка модели {engine_model}…")
+                    put("status", _msg("status.transcribing"))
 
                 def progress(done, total):
                     if total:
@@ -1339,8 +1388,8 @@ class WebApi:
                 self._finish_transcription("ready", bool(segments), put)
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcription failed")
-                put("error", f"{type(exc).__name__}: {exc}")
-                put("status", "Статус: ошибка транскрипции")
+                put("error", _msg("error.unexpected", message=f"{type(exc).__name__}: {exc}"))
+                put("status", _msg("status.transcriptionError"))
                 self._finish_transcription("error", False, put)
 
         threading.Thread(target=worker, name="transcribe", daemon=True).start()
@@ -1350,11 +1399,11 @@ class WebApi:
     def save_outputs(self, delete_wav: bool) -> dict:
         from output import write_both
         if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": "Сначала остановите запись."}
+            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
         if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": "Дождитесь завершения транскрипции."}
+            return {"ok": False, "error": _msg("error.waitTranscription")}
         if not self._last_segments:
-            return {"ok": False, "error": "Нет данных для сохранения."}
+            return {"ok": False, "error": _msg("error.noDataToSave")}
         # Analysis and Q&A use deep-copied transcript snapshots, so persisting
         # the completed transcript is independent of either background worker.
         try:
@@ -1364,8 +1413,8 @@ class WebApi:
                 delete_wav=bool(delete_wav),
             )
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": str(exc)}
-        self._put("status", f"Статус: сохранено {paths['txt'].name}")
+            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+        self._put("status", _msg("status.savedFile", name=paths["txt"].name))
         if delete_wav:
             self._last_wavs = {
                 key: value for key, value in self._last_wavs.items()
@@ -1383,13 +1432,13 @@ class WebApi:
     def load_meeting(self, stem: str) -> dict:
         """Replace the current workspace with one saved transcript."""
         if self._configuration_locked():
-            return {"ok": False, "error": "Дождитесь завершения текущей операции."}
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
         try:
             from output import load_saved_meeting
 
             loaded = load_saved_meeting(stem)
         except (OSError, ValueError) as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
 
         segments = loaded["segments"]
         self._last_segments = segments
@@ -1450,7 +1499,7 @@ class WebApi:
         self._put("analysis_error", "")
         self._put("question_reset", None)
         self._put("meeting_loaded", meeting)
-        self._put("status", f"Статус: открыта встреча {self._last_stem}")
+        self._put("status", _msg("status.openedMeeting", stem=self._last_stem))
         return {"ok": True, "meeting": meeting}
 
     # ---------------------------------------------------------- analysis
@@ -1499,13 +1548,13 @@ class WebApi:
 
     def analyze_transcript(self) -> dict:
         if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": "Сначала остановите запись."}
+            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
         if not self._last_segments:
-            return {"ok": False, "error": "Нет транскрипта для анализа."}
+            return {"ok": False, "error": _msg("error.noTranscript")}
         if not self._openrouter_key:
-            return {"ok": False, "error": "Добавьте ключ OpenRouter в настройках."}
+            return {"ok": False, "error": _msg("error.noOpenrouterKey")}
         if not self._begin_analysis():
-            return {"ok": False, "error": "Дождитесь завершения текущей обработки."}
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
 
         segments = copy.deepcopy(self._last_segments)
         key = self._openrouter_key
@@ -1538,22 +1587,24 @@ class WebApi:
                 )
                 self._last_analysis = result
                 self._put("analysis_done", result)
-                self._put("status", "Статус: резюме встречи готово")
+                self._put("status", _msg("status.analysisReady"))
                 self._finish_analysis("ready")
             except Exception as exc:  # noqa: BLE001
                 log.exception("meeting analysis failed")
                 message = str(exc) or type(exc).__name__
-                self._put("status", "Статус: ошибка анализа")
-                self._finish_analysis("error", message)
+                self._put("status", _msg("status.analysisError"))
+                self._finish_analysis(
+                    "error", _msg("error.unexpected", message=message)
+                )
 
-        self._put("status", "Статус: анализ встречи…")
+        self._put("status", _msg("status.analyzing"))
         threading.Thread(target=worker, name="analysis", daemon=True).start()
         return {"ok": True}
 
     def get_analysis_estimate(self) -> dict:
         """Return a deliberately broad preflight estimate for current analysis."""
         if not self._last_segments:
-            return {"ok": False, "error": "Нет транскрипта для оценки."}
+            return {"ok": False, "error": _msg("error.noTranscript")}
         model_id = self.settings.openrouter_model
         prompt_price = None
         completion_price = None
@@ -1581,9 +1632,9 @@ class WebApi:
 
     def save_analysis(self) -> dict:
         if self._configuration_locked():
-            return {"ok": False, "error": "Дождитесь завершения текущей операции."}
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
         if not self._last_analysis:
-            return {"ok": False, "error": "Нет резюме для сохранения."}
+            return {"ok": False, "error": _msg("error.noAnalysis")}
         try:
             from output import write_analysis
 
@@ -1592,8 +1643,8 @@ class WebApi:
                 stem=self._last_stem or "meeting",
             )
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": str(exc)}
-        self._put("status", f"Статус: сохранено {paths['summary'].name}")
+            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+        self._put("status", _msg("status.savedFile", name=paths["summary"].name))
         self._emit_meeting_history()
         return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
 
@@ -1623,18 +1674,18 @@ class WebApi:
 
     def ask_transcript(self, question: str) -> dict:
         if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": "Сначала остановите запись."}
+            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
         if not self._last_segments:
-            return {"ok": False, "error": "Нет транскрипта для вопроса."}
+            return {"ok": False, "error": _msg("error.noTranscriptForQuestion")}
         if not self._openrouter_key:
-            return {"ok": False, "error": "Добавьте ключ OpenRouter в настройках."}
+            return {"ok": False, "error": _msg("error.noOpenrouterKey")}
         clean_question = str(question or "").strip()
         if not clean_question:
-            return {"ok": False, "error": "Введите вопрос."}
+            return {"ok": False, "error": _msg("error.emptyQuestion")}
         if len(clean_question) > 2_000:
-            return {"ok": False, "error": "Вопрос слишком длинный (максимум 2000 символов)."}
+            return {"ok": False, "error": _msg("error.questionTooLong")}
         if not self._begin_question():
-            return {"ok": False, "error": "Дождитесь завершения текущей обработки."}
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
 
         segments = copy.deepcopy(self._last_segments)
         history = copy.deepcopy(self._question_history[-6:])
@@ -1669,15 +1720,17 @@ class WebApi:
                 self._question_history.append(entry)
                 self._question_history = self._question_history[-50:]
                 self._put("question_done", entry)
-                self._put("status", "Статус: ответ готов")
+                self._put("status", _msg("status.questionReady"))
                 self._finish_question("ready")
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcript question failed")
                 message = str(exc) or type(exc).__name__
-                self._put("status", "Статус: ошибка ответа")
-                self._finish_question("error", message)
+                self._put("status", _msg("status.questionError"))
+                self._finish_question(
+                    "error", _msg("error.unexpected", message=message)
+                )
 
-        self._put("status", "Статус: ищем ответ в транскрипте…")
+        self._put("status", _msg("status.searchingAnswer"))
         threading.Thread(target=worker, name="question", daemon=True).start()
         return {"ok": True}
 
@@ -1686,7 +1739,7 @@ class WebApi:
         if self._configuration_locked():
             return {
                 "ok": False,
-                "error": "Очистка недоступна во время текущей операции.",
+                "error": _msg("warn.clearUnavailable"),
             }
         deleted = 0
         freed_bytes = 0
@@ -1695,7 +1748,10 @@ class WebApi:
             paths = list(RECORDINGS_DIR.glob("*.wav"))
         except OSError as exc:
             log.warning("recordings cleanup scan failed: %s", exc)
-            return {"ok": False, "error": f"Не удалось прочитать папку записей: {exc}"}
+            return {
+                "ok": False,
+                "error": _msg("error.folderReadFailed", message=str(exc)),
+            }
         for path in paths:
             try:
                 size = path.stat().st_size
@@ -1722,7 +1778,7 @@ class WebApi:
             "storage": storage,
         }
         if errors:
-            result["error"] = "Не удалось удалить: " + ", ".join(errors)
+            result["error"] = _msg("error.deleteFailed", names=", ".join(errors))
         return result
 
     def open_folder(self) -> None:
@@ -1753,15 +1809,15 @@ class WebApi:
             _set_clipboard(text)
         except Exception as exc:  # noqa: BLE001
             log.warning("copy to clipboard failed: %s", exc)
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": _msg("error.copyFailed", message=str(exc))}
         return {"ok": True}
 
     # ---------------------------------------------------------- remap
     def remap_speakers(self, mapping: dict) -> dict:
         if self._configuration_locked():
-            return {"ok": False, "error": "Дождитесь завершения текущей операции."}
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
         if not self._last_segments_raw:
-            return {"ok": False, "error": "Нет сегментов для переназначения."}
+            return {"ok": False, "error": _msg("error.noSegmentsRemap")}
         from diarize.assign import apply_mapping
         fresh = copy.deepcopy(self._last_segments_raw)
         apply_mapping(fresh, mapping)
@@ -1771,7 +1827,7 @@ class WebApi:
         self._put("done", (self._last_stem, [
             {"start": s.start, "speaker": s.speaker, "text": s.text} for s in fresh
         ], self._last_mode))
-        self._put("status", "Статус: спикеры переназначены")
+        self._put("status", _msg("status.remapDone"))
         return {"ok": True}
 
     # ---------------------------------------------------------- window control
