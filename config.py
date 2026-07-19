@@ -131,6 +131,9 @@ def valid_openrouter_model_id(value: object) -> bool:
 # detect; "ru"/"en" force the language (plan item 5 — never hardcode "ru").
 SUPPORTED_LANGUAGES = ("auto", "ru", "en")
 
+# Interface (UI) languages offered in Settings. Distinct from the
+# transcription `language` codes in SUPPORTED_LANGUAGES.
+UI_LANGUAGES = ("en", "ru")
 
 @dataclass(frozen=True)
 class ChoiceMeta:
