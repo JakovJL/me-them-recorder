@@ -90,3 +90,41 @@ def save_session(
         save_stream_wav(s, p)
         paths[s.label] = p
     return paths
+
+
+def collect_chunk_samples(
+    stream: CapturedStream,
+    start_index: int = 0,
+) -> tuple[np.ndarray, int]:
+    """Concatenate chunks ``[start_index:]`` into a single int16 mono buffer.
+
+    The live-transcription worker calls this on each iteration to drain only
+    the audio that arrived since the previous pass. The read happens under
+    ``stream.lock`` so it stays consistent with the writer in the audio
+    callback thread.
+
+    Returns ``(samples, next_index)``. ``samples`` is int16 mono with shape
+    ``(frames,)``; ``next_index`` is the new ``start_index`` to pass on the
+    next call (== ``len(stream.chunks)`` at the moment of the snapshot). If
+    no new chunks are available, returns an empty array and the unchanged
+    index.
+    """
+    with stream.lock:
+        chunks_snapshot = stream.chunks[start_index:]
+        next_index = len(stream.chunks)
+
+    if not chunks_snapshot:
+        return np.zeros(0, dtype=np.int16), next_index
+
+    # Each chunk's samples are int16 with shape (frames, channels). Collapse
+    # to mono by averaging when channels > 1 so downstream preprocess always
+    # receives a 1-D signal.
+    arrays: list[np.ndarray] = []
+    for chunk in chunks_snapshot:
+        s = chunk.samples
+        if s.ndim == 2 and s.shape[-1] > 1:
+            s = s.mean(axis=-1)
+        arrays.append(np.asarray(s, dtype=np.int16).reshape(-1))
+    if not arrays:
+        return np.zeros(0, dtype=np.int16), next_index
+    return np.concatenate(arrays), next_index

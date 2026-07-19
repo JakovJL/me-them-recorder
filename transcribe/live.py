@@ -1,0 +1,114 @@
+"""Live (semi-streaming) transcription for Call mode.
+
+Every ~``chunk_seconds`` during an active Call-mode recording, the live
+worker drains new audio from the capture buffers and calls
+``transcribe_live_chunk`` to turn it into finalized me/them ``Segment``s.
+This is *not* true streaming inference — each window is transcribed
+independently and concatenated. The trick is keeping the engine hot
+(``transcribe.engine_pool``) so the per-chunk overhead is just the
+inference, not the model load.
+
+Constraints:
+  - Call mode only. Room mode's per-chunk pyannote label drift makes live
+    diarization unreliable; the regular post-stop pipeline covers it.
+  - Both local (WhisperX) and Groq engines are supported.
+  - The worker thread is the sole producer of ``partial`` events; the
+    pipeline is single-threaded per chunk.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Optional
+
+import numpy as np
+
+from audio.preprocess import preprocess
+from config import CAPTURE_SAMPLE_RATE
+from transcribe.engine_pool import get_engine
+from transcribe.params import TranscribeParams
+from transcribe.types import Segment
+
+log = logging.getLogger(__name__)
+
+
+def transcribe_live_chunk(
+    me_samples: np.ndarray,
+    them_samples: np.ndarray,
+    t_offset: float,
+    engine_key: str,
+    params: TranscribeParams,
+    engine_model: Optional[str] = None,
+    engine: Optional[object] = None,
+) -> list[Segment]:
+    """Transcribe one ~60 s window and return segments on the global timeline.
+
+    ``me_samples`` / ``them_samples`` are int16 mono at ``CAPTURE_SAMPLE_RATE``
+    (typically 48 kHz) — exactly what ``audio.io.collect_chunk_samples``
+    yields. ``t_offset`` is the wall-clock start of this window in seconds
+    relative to the session t0; all returned segment timestamps carry it.
+
+    The function accepts an optional pre-warmed ``engine`` so the worker
+    thread can reuse one instance across chunks. When ``engine`` is ``None``
+    we fall back to ``engine_pool.get_engine`` so even an ad-hoc caller gets
+    the cached instance.
+
+    No diarization — Call mode identifies speakers by device. Returned
+    segments are tagged ``"me"`` / ``"them"`` directly.
+    """
+    resolved_engine = engine if engine is not None else get_engine(engine_key, engine_model)
+
+    me_segments = _transcribe_one_channel(
+        resolved_engine, engine_key, me_samples, params,
+    )
+    them_segments = _transcribe_one_channel(
+        resolved_engine, engine_key, them_samples, params,
+    )
+
+    for seg in me_segments:
+        seg.start += t_offset
+        seg.end += t_offset
+        seg.speaker = "me"
+    for seg in them_segments:
+        seg.start += t_offset
+        seg.end += t_offset
+        seg.speaker = "them"
+
+    merged = me_segments + them_segments
+    merged.sort(key=lambda s: s.start)
+    return merged
+
+
+def _transcribe_one_channel(
+    engine: object,
+    engine_key: str,
+    samples: np.ndarray,
+    params: TranscribeParams,
+) -> list[Segment]:
+    """Run the engine on one channel's int16 buffer and return Segments.
+
+    Empty or near-silent windows return an empty list — WhisperX/Groq would
+    hallucinate on digital silence and Groq would charge for it. The silence
+    gate uses a small RMS threshold (≈ -54 dBFS for int16) so a stray DC
+    offset of ±1 doesn't trigger a full inference pass on an otherwise silent
+    minute.
+    """
+    arr = np.asarray(samples, dtype=np.int16).reshape(-1)
+    if arr.size == 0:
+        return []
+    # int16 range is ±32768. An RMS of ~64 corresponds to roughly -54 dBFS,
+    # well below any real speech but well above DC/quantization noise.
+    rms = float(np.sqrt(np.mean(arr.astype(np.float32) ** 2)))
+    if rms < 64.0:
+        return []
+
+    # preprocess returns 16 kHz mono float32 — exactly what both engines
+    # expect on their array entry points.
+    buffer = preprocess(arr, src_sr=CAPTURE_SAMPLE_RATE, normalize=True)
+
+    if engine_key == "local":
+        # WhisperXEngine.transcribe_array accepts float32 mono.
+        return engine.transcribe_array(buffer.samples, params)
+    if engine_key == "groq":
+        # GroqEngine.transcribe_array accepts float32 mono + its sample rate.
+        return engine.transcribe_array(buffer.samples, buffer.sample_rate, params)
+    raise ValueError(f"Неизвестный движок: {engine_key!r}")

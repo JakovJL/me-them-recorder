@@ -124,7 +124,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 155 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v      # 167 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 ## Repository map
@@ -143,12 +143,12 @@ pytest tests/ -v      # 155 tests; Groq/HF/OpenRouter are mocked, no network/mod
 | `settings.py` | `settings.json` load/save (user prefs) |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
 | `audio/` | Device enumeration, `RecordingSession`, WAV I/O |
-| `transcribe/` | `pipeline`, WhisperX + Groq engines, params, fallback |
+| `transcribe/` | `pipeline`, WhisperX + Groq engines (file + in-memory `transcribe_array` entry points), `params`, `fallback`, `engine_pool` (long-lived engine cache for live transcription), `live` (semi-streaming chunk transcription) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
 | `analysis/` | Optional meeting analysis through selected OpenRouter models |
 | `output.py` | Write transcript/analysis files, optional WAV cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (155 tests) |
+| `tests/` | pytest suite (167 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)

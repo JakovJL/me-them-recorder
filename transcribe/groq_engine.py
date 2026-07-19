@@ -73,6 +73,45 @@ class GroqEngine:
         client = self._make_client(api_key)
 
         samples, sr = self._load_mono(audio_path)
+        return self._transcribe_samples(client, samples, sr, params, progress)
+
+    def transcribe_array(
+        self,
+        samples,
+        sample_rate: int,
+        params: TranscribeParams,
+        progress: Optional[Callable[[int, int], None]] = None,
+    ):
+        """Transcribe an in-memory mono float32 buffer.
+
+        Used by the live-transcription path so a ~60 s chunk bypasses the
+        file decode (``_load_mono``) and goes straight to VAD + upload. The
+        chunk's local timestamps start at 0; the caller is responsible for
+        offsetting segments onto the session timeline.
+        """
+        import numpy as np
+
+        api_key = os.environ.get("GROQ_API_KEY")
+        if not api_key:
+            raise GroqError(
+                "Groq API key не задан. Введите его в приложении и нажмите "
+                "«Сохранить ключи» или переключите движок на локальный."
+            )
+        client = self._make_client(api_key)
+        # The pipeline's preprocess step keeps live audio at 16 kHz float32,
+        # but accept any input and normalize defensively.
+        arr = np.asarray(samples, dtype=np.float32)
+        return self._transcribe_samples(client, arr, int(sample_rate), params, progress)
+
+    def _transcribe_samples(
+        self,
+        client,
+        samples,
+        sr: int,
+        params: TranscribeParams,
+        progress: Optional[Callable[[int, int], None]] = None,
+    ) -> list[Segment]:
+        """Shared VAD → chunk → upload → merge body for file and array input."""
         chunks = self._plan_chunks(samples, sr)
         total = len(chunks)
         log.info("groq: %d chunks (~%ds each)", total, GROQ_CHUNK_SECONDS)

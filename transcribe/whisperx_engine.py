@@ -149,6 +149,42 @@ class WhisperXEngine:
         audio = peak_normalize(
             np.asarray(whisperx.load_audio(str(audio_path)), dtype=np.float32),
         )
+        return self._transcribe_audio(audio, params, progress=progress)
+
+    def transcribe_array(
+        self,
+        samples: "np.ndarray",
+        params: TranscribeParams,
+        progress: Optional[Callable[[int, int], None]] = None,
+    ) -> list[Segment]:
+        """Transcribe an in-memory float32 numpy buffer.
+
+        ``samples`` must be mono float32 (any sample rate that WhisperX's
+        internal resampler accepts — typically 16 kHz). Use this for live
+        transcription, where the audio already lives in memory and a
+        round-trip through a WAV file would be pure overhead.
+
+        Peak normalization is applied here exactly as in ``transcribe`` so
+        the two entry points share the same inference path and results.
+        """
+        self._ensure_model(params)
+        import numpy as np
+        from audio.preprocess import peak_normalize
+
+        audio = peak_normalize(np.asarray(samples, dtype=np.float32))
+        return self._transcribe_audio(audio, params, progress=progress)
+
+    def _transcribe_audio(
+        self,
+        audio: "np.ndarray",
+        params: TranscribeParams,
+        progress: Optional[Callable[[int, int], None]] = None,
+    ) -> list[Segment]:
+        """Shared inference body for file- and array-based transcription.
+
+        Both public entry points converge here: the only difference is where
+        the raw audio came from. The model must already be loaded.
+        """
         # faster-whisper options live in WhisperX's transcribe() kwargs.
         result = self._model.transcribe(
             audio,

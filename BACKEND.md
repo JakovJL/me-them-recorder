@@ -47,6 +47,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `io.py`: `save_session(session, stem)` → `recordings/<stem>_me.wav` /
   `_them.wav` (Call) or a single wav (Room). Source recordings remain mono
   48 kHz PCM-16 WAV; conversion to 16 kHz happens only for inference.
+  `collect_chunk_samples(stream, start_index)` drains new capture chunks
+  into one int16 mono buffer for the live-transcription worker, under the
+  same `stream.lock` as the writer.
 - `preprocess.py`: resampling utilities.
 - Loopback uses **PyAudioWPatch** (WASAPI) — required for system-audio capture
   on Windows. `settings.json` key `loopback_auto` defaults to `true`; the
