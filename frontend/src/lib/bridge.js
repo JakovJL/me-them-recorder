@@ -10,14 +10,26 @@ import {
   liveTranscript,
 } from './store.js';
 
+import { t, msg, initLocale } from './i18n.js';
+
 const POLL_MS = 120;
+
+// Unwrap a backend message payload into a display string. The backend emits
+// {key, params} objects; strings pass through (dev API / legacy), arrays of
+// message payloads are translated individually and joined.
+function tr(payload) {
+  if (Array.isArray(payload)) {
+    return payload.map((item) => msg(item)).filter(Boolean).join('\n');
+  }
+  return msg(payload);
+}
 
 function installDevApi() {
   const eventQueue = [];
   const state = {
     version: 'dev',
-    mode: 'Звонок (микрофон + системный звук)',
-    engine: 'Локально (WhisperX)',
+    mode: 'call',
+    engine: 'local',
     model: 'medium',
     language: 'auto',
     delete_wav_after: false,
@@ -26,12 +38,13 @@ function installDevApi() {
     openrouter_allow_data_collection: false,
     live_transcription: false,
     live_chunk_seconds: 30.0,
-    mode_values: ['Звонок (микрофон + системный звук)', 'Комната (диаризация)'],
-    engine_values: ['Локально (WhisperX)', 'Groq API'],
+    mode_values: ['call', 'room'],
+    engine_values: ['local', 'groq'],
     model_values: ['small', 'medium', 'large-v3'],
     language_values: ['auto', 'ru', 'en'],
-    mic_values: ['Микрофон (по умолчанию)'],
-    loopback_values: ['Системный звук (по умолчанию)'],
+    ui_language: 'en',
+    mic_values: [{ name: 'Микрофон (по умолчанию)', automatic: false }],
+    loopback_values: [{ name: 'Системный звук (по умолчанию)', automatic: true }],
     mic: 'Микрофон (по умолчанию)',
     loopback: 'Системный звук (по умолчанию)',
     loopback_auto: true,
@@ -83,7 +96,7 @@ function installDevApi() {
         models: [
           {
             id: 'openrouter/free',
-            name: 'Автоматически — случайная бесплатная модель',
+            name: t('openrouter.randomModel'),
             context_length: null,
             is_free: true,
             prompt_price: 0,
@@ -149,7 +162,7 @@ function installDevApi() {
       list_meetings: async () => ({ ok: true, meetings: state.meeting_history }),
       load_meeting: async (stem) => {
         const meeting = state.meeting_history.find((item) => item.stem === stem);
-        if (!meeting) return { ok: false, error: 'Встреча не найдена' };
+        if (!meeting) return { ok: false, error: { key: 'error.meetingNotFound' } };
         eventQueue.push(
           {
             kind: 'done',
@@ -194,10 +207,21 @@ export function showToast(message, kind = 'info') {
 
 function applyEvent(ev) {
   switch (ev.kind) {
-    case 'status': status.set(ev.payload); break;
+    case 'status': status.set(typeof ev.payload === 'string' ? ev.payload : tr(ev.payload)); break;
     case 'level': level.set(ev.payload); break;
-    case 'channel_health': channelHealth.set(ev.payload); break;
-    case 'capture_warning': captureWarning.set(ev.payload); break;
+    case 'channel_health': {
+      const health = ev.payload;
+      if (health && typeof health === 'object') {
+        for (const ch of [health.me, health.them]) {
+          if (ch && ch.message && typeof ch.message === 'object' && ch.message.key) {
+            ch.message = msg(ch.message);
+          }
+        }
+      }
+      channelHealth.set(health);
+      break;
+    }
+    case 'capture_warning': captureWarning.set(tr(ev.payload) || ''); break;
     case 'devices': devices.set(ev.payload); break;
     case 'state':
       recState.set(ev.payload);
@@ -219,13 +243,15 @@ function applyEvent(ev) {
       break;
     case 'timer': recordingElapsed.set(ev.payload); break;
     case 'progress':
-      status.set(`Статус: транскрипция… ${ev.payload[0]}/${ev.payload[1]}`);
+      status.set(t('status.transcribingProgress', { done: ev.payload[0], total: ev.payload[1] }));
       break;
-    case 'warn': showToast(ev.payload, 'warn'); break;
-    case 'error':
-      transcriptionError.set(ev.payload);
-      showToast(ev.payload, 'error');
+    case 'warn': showToast(tr(ev.payload), 'warn'); break;
+    case 'error': {
+      const text = tr(ev.payload);
+      transcriptionError.set(ev.payload && typeof ev.payload === 'object' ? text : '');
+      showToast(text, 'error');
       break;
+    }
     case 'has_wav': hasWav.set(ev.payload); break;
     case 'has_transcript':
       hasTranscript.set(ev.payload);
@@ -258,10 +284,10 @@ function applyEvent(ev) {
       if (ev.payload === 'running') meetingTab.set('summary');
       break;
     case 'analysis_progress': analysisProgress.set(ev.payload); break;
-    case 'analysis_error':
-      analysisError.set(ev.payload || '');
-      if (ev.payload) showToast(ev.payload, 'error');
-      break;
+    case 'analysis_error': {
+      const text = ev.payload ? tr(ev.payload) : '';
+      analysisError.set(text); if (text) showToast(text, 'error'); break;
+    }
     case 'analysis_done':
       analysis.set(ev.payload || null);
       if (ev.payload) {
@@ -274,10 +300,10 @@ function applyEvent(ev) {
       if (ev.payload === 'running') meetingTab.set('questions');
       break;
     case 'question_progress': questionProgress.set(ev.payload); break;
-    case 'question_error':
-      questionError.set(ev.payload || '');
-      if (ev.payload) showToast(ev.payload, 'error');
-      break;
+    case 'question_error': {
+      const text = ev.payload ? tr(ev.payload) : '';
+      questionError.set(text); if (text) showToast(text, 'error'); break;
+    }
     case 'question_done':
       if (ev.payload) {
         questionHistory.update((items) => [...items, ev.payload].slice(-50));
@@ -309,11 +335,9 @@ function applyEvent(ev) {
       transcriptionError.set('');
       hasTranscript.set(ev.payload[1].length > 0);
       transcriptionState.set('ready');
-      status.set(`Статус: готово, сегментов: ${ev.payload[1].length}`);
-      meetingTab.set('transcript');
-      transcriptFocus.set(null);
-      currentMeeting.set({ stem: ev.payload[0] });
-      view.set('transcript');
+      status.set(t('status.savedSegments', { count: ev.payload[1].length }));
+      meetingTab.set('transcript'); transcriptFocus.set(null);
+      currentMeeting.set({ stem: ev.payload[0] }); view.set('transcript');
       break;
     }
     case 'partial':
@@ -351,6 +375,7 @@ export async function init() {
   const s = await api().get_initial_state();
   const initialTheme = s.theme === 'light' ? 'light' : 'dark';
   settings.set({ ...s, theme: initialTheme });
+  initLocale(s.ui_language);
   devices.set({
     mic_values: s.mic_values,
     loopback_values: s.loopback_values,
@@ -389,3 +414,7 @@ async function pollLoop() {
 }
 
 export const call = (method, ...args) => api()[method](...args);
+
+export function setUiLanguage(value) {
+  return call('set_ui_language', value);
+}
