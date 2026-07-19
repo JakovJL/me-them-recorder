@@ -5,6 +5,7 @@
     questionState, storage, view, settingsOpen,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
+  import { t } from '../lib/i18n.svelte.js';
 
   export let collapsed = false;
 
@@ -24,14 +25,14 @@
 
   function selectMic(value) {
     const loopback = $devices.loopback;
-    devices.update((d) => ({ ...d, mic: value }));
-    call('set_devices', value, loopback);
+    devices.update((d) => ({ ...d, mic: value.name }));
+    call('set_devices', value.name, loopback);
   }
 
   function selectLoopback(value) {
     const mic = $devices.mic;
-    devices.update((d) => ({ ...d, loopback: value, loopback_auto: value.startsWith('Авто —') }));
-    call('set_devices', mic, value);
+    devices.update((d) => ({ ...d, loopback: value.name, loopback_auto: value.automatic }));
+    call('set_devices', mic, value.name);
   }
 
   function changeSetting(method, key, value) {
@@ -41,9 +42,9 @@
   }
 
   function formatBytes(value) {
-    if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(2)} ГиБ`;
-    if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} МиБ`;
-    return `${Math.round(value / 1024)} КиБ`;
+    if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(2)} ${t('unit.gib')}`;
+    if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} ${t('unit.mib')}`;
+    return `${Math.round(value / 1024)} ${t('unit.kib')}`;
   }
 
   // Continuous hue interpolation for the storage gauge: indigo at empty,
@@ -77,15 +78,15 @@
   async function clearWavs() {
     const current = $storage;
     const confirmed = window.confirm(
-      `Удалить ${current.count} WAV-файл(а/ов) (${formatBytes(current.bytes)}) из папки?\n\n${current.path}\n\nГотовые TXT и JSON не будут удалены.`
+      t('sidebar.confirmClear', { count: current.count, bytes: formatBytes(current.bytes), path: current.path })
     );
     if (!confirmed) return;
     const result = await call('clear_recordings');
     if (result.storage) storage.set(result.storage);
     if (result.ok) {
-      showToast(`Удалено WAV: ${result.deleted}, освобождено ${formatBytes(result.freed_bytes)}`, 'ok');
+      showToast(t('sidebar.clearedWav', { deleted: result.deleted, freed: formatBytes(result.freed_bytes) }), 'ok');
     } else {
-      showToast(result.error || 'Не удалось очистить папку записей.', 'error');
+      showToast(t('sidebar.clearFailed'), 'error');
     }
   }
 
@@ -93,41 +94,41 @@
 </script>
 
 <aside class="sidebar" class:collapsed>
-  <nav class="primary-nav" aria-label="Основные разделы">
+  <nav class="primary-nav" aria-label={t('sidebar.nav')}>
     <button
       class="settings-toggle"
       on:click={openSettings}
       disabled={locked}
-      title={locked ? 'Недоступно во время записи или обработки' : 'Настройки'}
-      aria-label="Настройки"
+      title={locked ? t('sidebar.lockedHint') : t('sidebar.settings')}
+      aria-label={t('sidebar.settings')}
     >
       <Settings size={16} />
     </button>
     <button class:active={$view === 'recorder'} on:click={() => view.set('recorder')} disabled={locked}>
-      <Mic size={16} />Запись
+      <Mic size={16} />{t('sidebar.recording')}
     </button>
     <button class:active={$view === 'history'} on:click={() => view.set('history')} disabled={locked}>
-      <History size={16} />История встреч
+      <History size={16} />{t('sidebar.history')}
     </button>
   </nav>
 
   <section class="card">
-    <label for="mode">Режим</label>
+    <label for="mode">{t('sidebar.mode')}</label>
     <select id="mode" value={m.mode} disabled={locked} on:change={(e) => changeSetting('set_mode', 'mode', e.target.value)}>
-      {#each m.mode_values as v}<option>{v}</option>{/each}
+      {#each m.mode_values as v}<option value={v}>{t('mode.' + v)}</option>{/each}
     </select>
 
-    <label for="engine">Движок</label>
+    <label for="engine">{t('sidebar.engine')}</label>
     <select id="engine" value={m.engine} disabled={locked} on:change={(e) => changeSetting('set_engine', 'engine', e.target.value)}>
-      {#each m.engine_values as v}<option>{v}</option>{/each}
+      {#each m.engine_values as v}<option value={v}>{t('engine.' + v)}</option>{/each}
     </select>
 
-    <label for="model">Модель</label>
+    <label for="model">{t('sidebar.model')}</label>
     <select id="model" value={m.model} disabled={locked} on:change={(e) => changeSetting('set_model', 'model', e.target.value)}>
       {#each m.model_values as v}<option>{v}</option>{/each}
     </select>
 
-    <label for="language">Язык</label>
+    <label for="language">{t('sidebar.language')}</label>
     <select id="language" value={m.language} disabled={locked} on:change={(e) => changeSetting('set_language', 'language', e.target.value)}>
       {#each m.language_values as v}<option>{v}</option>{/each}
     </select>
@@ -135,44 +136,44 @@
 
   <section class="card">
     <div class="row-head">
-      <span>Устройства</span>
-      <button class="link" on:click={refreshDevices} disabled={locked}>Обновить</button>
+      <span>{t('sidebar.devices')}</span>
+      <button class="link" on:click={refreshDevices} disabled={locked}>{t('sidebar.refresh')}</button>
     </div>
-    <label for="mic">Микрофон</label>
-    <select id="mic" value={$devices.mic} disabled={locked} on:change={(e) => selectMic(e.target.value)}>
-      {#each $devices.mic_values as v}<option>{v}</option>{/each}
+    <label for="mic">{t('sidebar.mic')}</label>
+    <select id="mic" value={$devices.mic} disabled={locked} on:change={(e) => selectMic($devices.mic_values.find((d) => d.name === e.target.value))}>
+      {#each $devices.mic_values as d}<option value={d.name}>{d.automatic ? `${t('device.auto')} ${d.name}` : d.name}</option>{/each}
     </select>
-    <label for="loopback">Системный звук</label>
-    <select id="loopback" value={$devices.loopback} disabled={locked} on:change={(e) => selectLoopback(e.target.value)}>
-      {#each $devices.loopback_values as v}<option>{v}</option>{/each}
+    <label for="loopback">{t('sidebar.systemSound')}</label>
+    <select id="loopback" value={$devices.loopback} disabled={locked} on:change={(e) => selectLoopback($devices.loopback_values.find((d) => d.name === e.target.value))}>
+      {#each $devices.loopback_values as d}<option value={d.name}>{d.automatic ? `${t('device.auto')} ${d.name}` : d.name}</option>{/each}
     </select>
   </section>
 
   <section class="card storage" class:over={$storage.over_limit}>
     <div class="row-head">
-      <span>Исходные записи</span>
+      <span>{t('sidebar.sourceRecordings')}</span>
       <span class="storage-value">{formatBytes($storage.bytes)}</span>
     </div>
     <div
       class="storage-track"
       role="progressbar"
-      aria-label="Заполненность папки записей"
+      aria-label={t('sidebar.storageAria')}
       aria-valuemin="0"
       aria-valuemax={$storage.limit_bytes}
       aria-valuenow={$storage.bytes}
     >
       <span style={`width: ${Math.min(100, Math.max(0, $storage.ratio * 100))}%; background: ${gaugeColor};`}></span>
     </div>
-    <div class="storage-meta">{$storage.count} WAV · лимит предупреждения {formatBytes($storage.limit_bytes)}</div>
+    <div class="storage-meta">{t('sidebar.storageMeta', { count: $storage.count, limit: formatBytes($storage.limit_bytes) })}</div>
     {#if $storage.over_limit}
-      <p class="storage-warning" role="alert">Папка записей превышает 5 ГиБ. Очистите: {$storage.path}</p>
+      <p class="storage-warning" role="alert">{t('sidebar.storageWarning', { path: $storage.path })}</p>
     {/if}
-    <button class="cleanup" on:click={clearWavs} disabled={locked || $storage.count === 0}>Очистить WAV</button>
+    <button class="cleanup" on:click={clearWavs} disabled={locked || $storage.count === 0}>{t('sidebar.cleanupWav')}</button>
   </section>
 
   <section class="card">
-    <div class="row-head"><span>API-ключи</span></div>
-    <p class="hint">Управление ключами — в окне «Настройки» (кнопка слева в верхнем меню).</p>
+    <div class="row-head"><span>{t('sidebar.apiKeys')}</span></div>
+    <p class="hint">{t('sidebar.apiKeysHint')}</p>
   </section>
 </aside>
 
