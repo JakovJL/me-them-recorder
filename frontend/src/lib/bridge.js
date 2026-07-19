@@ -7,6 +7,7 @@ import {
   analysis, analysisState, analysisError, analysisProgress,
   questionState, questionError, questionProgress, questionHistory,
   meetingTab, transcriptFocus,
+  liveTranscript,
 } from './store.js';
 
 const POLL_MS = 120;
@@ -23,6 +24,8 @@ function installDevApi() {
     theme: 'dark',
     openrouter_model: 'openrouter/free',
     openrouter_allow_data_collection: false,
+    live_transcription: false,
+    live_chunk_seconds: 30.0,
     mode_values: ['Звонок (микрофон + системный звук)', 'Комната (диаризация)'],
     engine_values: ['Локально (WhisperX)', 'Groq API'],
     model_values: ['small', 'medium', 'large-v3'],
@@ -72,6 +75,8 @@ function installDevApi() {
       set_language: ok,
       set_theme: ok,
       set_delete_wav: ok,
+      set_live_transcription: async (value) => ({ ok: true, value }),
+      set_live_chunk_seconds: async (value) => ({ ok: true, value }),
       set_openrouter_model: async (model) => ({ ok: true, model }),
       list_openrouter_models: async () => ({
         ok: true,
@@ -209,6 +214,7 @@ function applyEvent(ev) {
         transcriptFocus.set(null);
         currentMeeting.set(null);
         view.set('recorder');
+        liveTranscript.set([]);
       }
       break;
     case 'timer': recordingElapsed.set(ev.payload); break;
@@ -310,6 +316,10 @@ function applyEvent(ev) {
       view.set('transcript');
       break;
     }
+    case 'partial':
+      // Live (in-recording) transcript for Call mode: (stem, [segments], "call").
+      liveTranscript.set(ev.payload[1]);
+      break;
     default: break;
   }
 }
