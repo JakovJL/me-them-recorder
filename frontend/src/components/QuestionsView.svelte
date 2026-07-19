@@ -5,11 +5,12 @@
   } from '../lib/store.js';
   import { askQuestion } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
+  import { t } from '../lib/i18n.svelte.js';
 
   const suggestions = [
-    'Какие решения были приняты?',
-    'Какие задачи и кому назначены?',
-    'Какие сроки обсуждались?',
+    t('questions.sugDecisions'),
+    t('questions.sugTasks'),
+    t('questions.sugDeadlines'),
   ];
 
   let questionText = '';
@@ -44,8 +45,8 @@
     {#if $questionHistory.length === 0 && !asking && !$questionError}
       <div class="welcome">
         <span class="welcome-icon"><MessageCircle size={28} /></span>
-        <h4>Что хотите уточнить?</h4>
-        <p>Спросите о решениях, сроках, задачах или любом обсуждавшемся вопросе.</p>
+        <h4>{t('questions.welcome')}</h4>
+        <p>{t('questions.welcomeDesc')}</p>
         <div class="suggestions">
           {#each suggestions as suggestion}
             <button on:click={() => useSuggestion(suggestion)}>{suggestion}</button>
@@ -60,20 +61,20 @@
         <div class="assistant-row">
           <div class="assistant-mark"><MessageCircle size={15} /></div>
           <div class="answer-card" class:not-found={item.answer.not_found}>
-            <div class="answer-label">Ответ по транскрипту</div>
+            <div class="answer-label">{t('questions.answerLabel')}</div>
             <div class="answer-text">{item.answer.answer}</div>
             {#if item.answer.evidence?.length}
               <div class="evidence">
-                <div class="evidence-title">Источники в транскрипте</div>
+                <div class="evidence-title">{t('questions.evidenceTitle')}</div>
                 {#each item.answer.evidence as source}
-                  <button class="source" on:click={() => goToTranscript(source)} title="Открыть фрагмент в транскрипте">
+                  <button class="source" on:click={() => goToTranscript(source)} title={t('common.openInTranscript')}>
                     <span class="source-time"><Clock3 size={12} />{itemTimestamp(source)}</span>
                     <span class="source-text">{#if source.speaker}<strong>{source.speaker}:</strong>{/if} «{source.excerpt}»</span>
                   </button>
                 {/each}
               </div>
             {/if}
-            <div class="model">{item.answer.model_name || item.answer.model || 'OpenRouter'}{#if item.answer.parts > 1} · частей: {item.answer.parts}{/if}</div>
+            <div class="model">{t('questions.model', { model: item.answer.model_name || item.answer.model || t('questions.notFound'), parts: item.answer.parts })}</div>
           </div>
         </div>
       </article>
@@ -83,17 +84,17 @@
       <div class="assistant-row loading-answer">
         <div class="assistant-mark"><MessageCircle size={15} /></div>
         <div class="answer-card">
-          <div class="answer-label">Ищем ответ в транскрипте</div>
+          <div class="answer-label">{t('questions.searching')}</div>
           <div class="typing"><span></span><span></span><span></span></div>
-          {#if $questionProgress[1]}<div class="question-progress">Обработано: {$questionProgress[0]}/{$questionProgress[1]}</div>{/if}
+          {#if $questionProgress[1]}<div class="question-progress">{t('questions.processed', { done: $questionProgress[0], total: $questionProgress[1] })}</div>{/if}
         </div>
       </div>
     {/if}
 
     {#if $questionError}
       <div class="question-error" role="alert">
-        <div><strong>Не удалось получить ответ</strong><span>{$questionError}</span></div>
-        {#if lastSubmitted}<button on:click={() => submitQuestion(lastSubmitted)} disabled={asking}><RotateCcw size={14} />Повторить</button>{/if}
+        <div><strong>{t('questions.failed')}</strong><span>{$questionError}</span></div>
+        {#if lastSubmitted}<button on:click={() => submitQuestion(lastSubmitted)} disabled={asking}><RotateCcw size={14} />{t('questions.retry')}</button>{/if}
       </div>
     {/if}
   </div>
@@ -106,12 +107,12 @@
         on:keydown={questionKeydown}
         maxlength="2000"
         rows="2"
-        placeholder="Спросите что-нибудь об этой встрече…"
+        placeholder={t('questions.placeholder')}
         disabled={asking || analyzing}
       ></textarea>
-      <button class="send" on:click={() => submitQuestion()} disabled={asking || analyzing || !questionText.trim()} aria-label="Отправить вопрос"><ArrowUp size={18} /></button>
+      <button class="send" on:click={() => submitQuestion()} disabled={asking || analyzing || !questionText.trim()} aria-label={t('questions.send')}><ArrowUp size={18} /></button>
     </div>
-    <div class="hint">Enter — отправить · Shift+Enter — новая строка</div>
+    <div class="hint">{t('questions.hint')}</div>
   </footer>
 </section>
 

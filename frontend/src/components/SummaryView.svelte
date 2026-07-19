@@ -144,7 +144,7 @@
             <ul>
               {#each $analysis.decisions || [] as item}
                 <li>
-                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title="Открыть в транскрипте">[{itemTimestamp(item)}]</button>{/if}
+                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
                   <span>{item.text}</span>
                 </li>
               {/each}
@@ -159,7 +159,7 @@
               {#each $analysis.tasks || [] as item}
                 <li>
                   <div>
-                    {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title="Открыть в транскрипте">[{itemTimestamp(item)}]</button>{/if}
+                    {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
                     <span>{item.text}</span>
                   </div>
                   {#if item.assignee || item.deadline}
@@ -179,7 +179,7 @@
             <ul>
               {#each $analysis.questions || [] as item}
                 <li>
-                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title="Открыть в транскрипте">[{itemTimestamp(item)}]</button>{/if}
+                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
                   <span>{item.text}</span>
                 </li>
               {/each}
@@ -194,7 +194,7 @@
               {#each $analysis.chapters || [] as chapter}
                 <li>
                   <div>
-                    {#if itemTimestamp(chapter)}<button class="timestamp" on:click={() => goToTranscript(chapter)} title="Открыть в транскрипте">[{itemTimestamp(chapter)}]</button>{/if}
+                    {#if itemTimestamp(chapter)}<button class="timestamp" on:click={() => goToTranscript(chapter)} title={t('common.openInTranscript')}>[{itemTimestamp(chapter)}]</button>{/if}
                     <strong>{chapter.title}</strong>
                   </div>
                   {#if chapter.summary}<p>{chapter.summary}</p>{/if}

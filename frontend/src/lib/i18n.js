@@ -320,6 +320,7 @@ const en = {
   'number.thousand': '{{value}}k',
   'common.yes': 'Yes',
   'common.no': 'No',
+  'common.openInTranscript': 'Open in transcript',
 };
 
 const ru = {
@@ -639,6 +640,7 @@ const ru = {
   'number.thousand': '{{value}} тыс.',
   'common.yes': 'Да',
   'common.no': 'Нет',
+  'common.openInTranscript': 'Открыть в транскрипте',
 };
 
 // The brief's dictionary defines plural pairs with flat suffixes
