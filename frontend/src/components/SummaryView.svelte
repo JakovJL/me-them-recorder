@@ -82,18 +82,12 @@
 </script>
 
 <section class="summary-view" aria-live="polite">
-  <header class="view-head">
-    <div>
-      <h3>Резюме встречи</h3>
-      <p>Краткое содержание, решения и задачи — одним текстом</p>
+  {#if $analysis}
+    <div class="actions">
+      <button class="subtle" on:click={analyze} disabled={analyzing || asking}><RefreshCw size={15} />Обновить</button>
+      <button class="primary" on:click={saveAnalysis} disabled={analyzing || asking}><Save size={15} />Сохранить</button>
     </div>
-    {#if $analysis}
-      <div class="actions">
-        <button class="subtle" on:click={analyze} disabled={analyzing || asking}><RefreshCw size={15} />Обновить</button>
-        <button class="primary" on:click={saveAnalysis} disabled={analyzing || asking}><Save size={15} />Сохранить</button>
-      </div>
-    {/if}
-  </header>
+  {/if}
 
   {#if analyzing}
     <div class="loading-state">
@@ -235,10 +229,8 @@
 
 <style>
   .summary-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
-  .view-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; flex: 0 0 auto; }
-  h3 { margin: 0; font-size: var(--font-size-heading); line-height: var(--line-height-tight); }
-  .view-head p { margin: 4px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
   .actions, .empty-actions { display: flex; gap: 7px; }
+  .actions { justify-self: end; }
   button { min-height: 32px; padding: 0 11px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--font-size-control); }
   button:disabled { opacity: 0.45; cursor: default; }
   .primary { background: var(--accent); color: #fff; }

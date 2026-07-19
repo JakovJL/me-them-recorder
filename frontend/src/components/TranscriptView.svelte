@@ -82,22 +82,16 @@
 </script>
 
 <section class="transcript-view">
-  <header class="view-head">
-    <div>
-      <h3>Транскрипт</h3>
-      <p>Исходный текст встречи с разбивкой по участникам и времени</p>
-    </div>
-    <div class="actions">
-      <button class="subtle" on:click={() => view.set('recorder')}><Plus size={15} />Новая запись</button>
-      <button class="primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />Копировать</button>
-      <button
-        class="subtle"
-        on:click={() => (remapOpen = true)}
-        disabled={$transcript.length === 0 || $transcriptMode !== 'room'}
-        title={$transcriptMode === 'room' ? '' : 'Доступно только в режиме «Комната»'}
-      ><UsersRound size={15} />Кто есть кто</button>
-    </div>
-  </header>
+  <div class="actions">
+    <button class="subtle" on:click={() => view.set('recorder')}><Plus size={15} />Новая запись</button>
+    <button class="primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />Копировать</button>
+    <button
+      class="subtle"
+      on:click={() => (remapOpen = true)}
+      disabled={$transcript.length === 0 || $transcriptMode !== 'room'}
+      title={$transcriptMode === 'room' ? '' : 'Доступно только в режиме «Комната»'}
+    ><UsersRound size={15} />Кто есть кто</button>
+  </div>
 
   {#if $captureWarning}<div class="capture-warning" role="alert">{$captureWarning}</div>{/if}
 
@@ -132,9 +126,6 @@
 
 <style>
   .transcript-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
-  .view-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
-  h3 { margin: 0; font-size: var(--font-size-heading); }
-  p { margin: 4px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
   .actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex-wrap: wrap; }
   button { min-height: 32px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-control); }
   button:disabled { opacity: 0.45; cursor: default; }
@@ -142,7 +133,7 @@
   .primary:hover:not(:disabled) { background: var(--accent-hover); }
   .subtle { background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); }
   .capture-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid #b94949; border-radius: 8px; background: rgba(185, 73, 73, 0.12); color: var(--danger-text); font-size: var(--font-size-control); }
-  .toolbar { margin: 16px 0 12px; display: flex; align-items: center; }
+  .toolbar { margin: 14px 0 12px; display: flex; align-items: center; }
   .search { width: min(440px, 100%); height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text-dim); }
   .search:focus-within { border-color: var(--accent); }
   .search input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-control); }
@@ -161,7 +152,6 @@
   .text { min-width: 0; overflow-wrap: anywhere; }
   .empty { margin: auto; color: var(--text-dim); font-size: var(--font-size-body); }
   @media (max-width: 980px) {
-    .view-head { flex-direction: column; }
     .actions { justify-content: flex-start; }
     .line { grid-template-columns: 72px max-content 1fr; }
   }

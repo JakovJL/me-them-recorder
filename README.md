@@ -364,7 +364,7 @@ before calling the alpha publicly distributable.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.36** — adds a standalone Windows `onedir`
+📦 Current release: **v0.1.0-alpha.37** — adds a standalone Windows `onedir`
    release pipeline, per-user writable storage with legacy-state migration,
    frozen-runtime smoke testing, and an Inno Setup installer definition. Also
    adds a saved-meeting history screen with search/reopen and a preflight
@@ -376,7 +376,9 @@ before calling the alpha publicly distributable.
    markers on the recorder meters, and a continuously hue-interpolated storage
    gauge with a pulsing over-limit border; the speaker-timeline scrubber and
    the analysis chapter rail were removed after feedback that they were
-   unreadable on real-world transcripts. Analysis and Q&A footers now show the
+   unreadable on real-world transcripts. The redundant per-view headers were
+   dropped — the tab labels and the welcome/empty states already say what the
+   view is. Analysis and Q&A footers now show the
    model's human-friendly name (e.g. "Cohere: North Mini Code (free)") instead
    of the raw provider/model id.
    The canonical number lives in `config.APP_VERSION`; keep this line in sync with it.

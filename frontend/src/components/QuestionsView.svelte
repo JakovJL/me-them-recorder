@@ -40,13 +40,6 @@
 </script>
 
 <section class="questions-view" aria-live="polite">
-  <header class="view-head">
-    <div>
-      <h3>Вопросы по встрече</h3>
-      <p>Ответы строятся только по транскрипту и содержат ссылки на исходные фрагменты</p>
-    </div>
-  </header>
-
   <div class="conversation">
     {#if $questionHistory.length === 0 && !asking && !$questionError}
       <div class="welcome">
@@ -124,10 +117,7 @@
 
 <style>
   .questions-view { flex: 1; min-width: 0; min-height: 0; padding: 18px 18px 12px; display: flex; flex-direction: column; }
-  .view-head { flex: 0 0 auto; }
-  h3 { margin: 0; font-size: var(--font-size-heading); line-height: var(--line-height-tight); }
-  .view-head p { margin: 4px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
-  .conversation { flex: 1; min-height: 0; margin: 14px -3px 0; padding: 0 10px 10px 3px; overflow-y: auto; user-select: text; }
+  .conversation { flex: 1; min-height: 0; margin: 0 -3px 0; padding: 0 10px 10px 3px; overflow-y: auto; user-select: text; }
   .welcome { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
   .welcome-icon { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 17px; background: rgba(99, 102, 241, 0.14); color: var(--accent-hover); }
   .welcome h4 { margin: 15px 0 6px; font-size: var(--font-size-heading); line-height: var(--line-height-tight); }
