@@ -338,6 +338,22 @@
     call('set_delete_wav', checked);
   }
 
+  let liveChunkInput = 30;
+  $: liveChunkInput = Number($settings.live_chunk_seconds) || 30;
+  $: isRoom = Boolean($settings.mode) && $settings.mode.includes('Комната');
+
+  function setLiveTranscription(event) {
+    const checked = event.currentTarget.checked;
+    settings.update((s) => ({ ...s, live_transcription: checked }));
+    call('set_live_transcription', checked);
+  }
+
+  function setLiveChunkSeconds() {
+    const value = Number(liveChunkInput);
+    settings.update((s) => ({ ...s, live_chunk_seconds: value }));
+    call('set_live_chunk_seconds', value);
+  }
+
   function close() { settingsOpen.set(false); }
   function handleKeydown(event) {
     if (event.key === 'Escape') close();
@@ -650,6 +666,48 @@
                   {$settings.delete_wav_after ? 'Включено' : 'Выключено'}
                 </label>
               </div>
+
+              <div class="preference-card horizontal">
+                <div>
+                  <strong>Живая транскрипция</strong>
+                  <span>Показывать черновик расшифровки во время звонка (только режим «Звонок»).</span>
+                </div>
+                <label class="checkbox compact">
+                  <input
+                    type="checkbox"
+                    checked={$settings.live_transcription}
+                    on:change={setLiveTranscription}
+                    disabled={isRoom}
+                  />
+                  {$settings.live_transcription ? 'Включено' : 'Выключено'}
+                </label>
+              </div>
+              {#if isRoom}
+                <div class="hint live-hint">Живая транскрипция доступна только в режиме «Звонок».</div>
+              {/if}
+
+              <div class="preference-card">
+                <div>
+                  <strong>Интервал частей живой транскрипции</strong>
+                  <span>Сколько секунд аудио накапливать перед следующей частичной расшифровкой (1–600).</span>
+                </div>
+                <div class="live-interval">
+                  <input
+                    type="range" min="5" max="120" step="5"
+                    bind:value={liveChunkInput}
+                    on:change={setLiveChunkSeconds}
+                    aria-label="Интервал живой транскрипции (ползунок)"
+                  />
+                  <input
+                    type="number" min="1" max="600" step="1"
+                    bind:value={liveChunkInput}
+                    on:change={setLiveChunkSeconds}
+                    class="live-interval-num"
+                    aria-label="Интервал живой транскрипции (число)"
+                  />
+                  <span class="live-interval-unit">сек</span>
+                </div>
+              </div>
             </section>
           {/if}
         </div>
@@ -789,6 +847,15 @@
   .checkbox { display: flex; gap: 7px; align-items: center; color: var(--text); font-size: var(--font-size-control); }
   .checkbox input { accent-color: var(--accent); }
   .checkbox.compact { flex: 0 0 auto; }
+  .live-hint { color: var(--warning-text); }
+  .live-interval { display: flex; align-items: center; gap: 10px; }
+  .live-interval input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .live-interval-num {
+    width: 72px; height: 36px; padding: 7px 9px; color: var(--text);
+    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: 8px; outline: none;
+  }
+  .live-interval-num:focus { border-color: var(--accent); }
+  .live-interval-unit { color: var(--text-dim); font-size: var(--font-size-control); }
   .actions { display: flex; gap: 8px; padding-top: 2px; }
   .save { display: flex; gap: 7px; align-items: center; justify-content: center; background: var(--accent); color: #fff; padding: 8px 12px; border-radius: 8px; }
   .save:hover { background: var(--accent-hover); }
