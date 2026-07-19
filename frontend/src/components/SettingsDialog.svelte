@@ -19,6 +19,7 @@
   const CUSTOM_MODEL = '__custom__';
 
   let activeSection = 'models';
+  let activeProvider = 'openrouter';
   let groq = '';
   let hf = '';
   let openrouter = '';
@@ -100,6 +101,7 @@
     showHf = false;
     showOpenrouter = false;
     activeSection = 'models';
+    activeProvider = 'openrouter';
     modelSearch = '';
     modelKind = 'all';
     modelSort = 'name';
@@ -404,6 +406,19 @@
 
         <div class="settings-content">
           {#if activeSection === 'models'}
+            <div class="provider-tabs" role="tablist" aria-label="Провайдеры ИИ-моделей">
+              <button
+                class="provider-tab"
+                class:active={activeProvider === 'openrouter'}
+                role="tab"
+                aria-selected={activeProvider === 'openrouter'}
+                on:click={() => activeProvider = 'openrouter'}
+              >Open Router</button>
+              <button class="provider-tab" role="tab" aria-selected="false" disabled title="Скоро">DeepSeek API <span class="soon">скоро</span></button>
+              <button class="provider-tab" role="tab" aria-selected="false" disabled title="Скоро">OpenAI <span class="soon">скоро</span></button>
+              <button class="provider-tab" role="tab" aria-selected="false" disabled title="Скоро">Custom API <span class="soon">скоро</span></button>
+            </div>
+            {#if activeProvider === 'openrouter'}
             <section>
               <div class="section-head">
                 <div>
@@ -562,6 +577,7 @@
                 </button>
               </div>
             </section>
+            {/if}
           {:else if activeSection === 'keys'}
             <section>
               <div class="section-head">
@@ -759,6 +775,21 @@
   .settings-nav small { margin-top: 1px; color: var(--text-dim); font-size: var(--font-size-micro); }
 
   .settings-content { min-width: 0; overflow-y: auto; padding: 20px 22px 24px; }
+  .provider-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+  .provider-tab {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 12px; border-radius: 9px;
+    color: var(--text-dim); background: var(--bg-elev-2);
+    border: 1px solid var(--border); font-size: var(--font-size-control);
+  }
+  .provider-tab:hover:not(:disabled) { color: var(--text); }
+  .provider-tab.active { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .provider-tab:disabled { opacity: 0.55; cursor: default; }
+  .provider-tab .soon {
+    font-size: var(--font-size-micro); padding: 1px 5px; border-radius: 999px;
+    background: var(--surface-chip); color: var(--text-dim);
+  }
+  .provider-tab.active .soon { background: rgba(255,255,255,0.18); color: #fff; }
   section { display: flex; flex-direction: column; gap: 13px; max-width: 540px; }
   .section-head { display: flex; justify-content: space-between; align-items: flex-start; }
   .section-head h3 { margin: 0; font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
