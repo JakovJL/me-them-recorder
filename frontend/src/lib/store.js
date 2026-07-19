@@ -2,30 +2,31 @@ import { writable, derived } from 'svelte/store';
 
 export const settings = writable({
   version: '0.1.0-alpha.48',
-  mode: 'Звонок (микрофон + системный звук)',
-  engine: 'Локально (WhisperX)',
+  mode: 'call',
+  engine: 'local',
   model: 'medium',
   language: 'auto',
   delete_wav_after: false,
   theme: 'dark',
   live_transcription: false,
   live_chunk_seconds: 30.0,
-  mode_values: [],
-  engine_values: [],
+  mode_values: ['call', 'room'],
+  engine_values: ['local', 'groq'],
   model_values: [],
   language_values: ['auto', 'ru', 'en'],
-  mic_values: ['—'],
-  loopback_values: ['—'],
-  mic: '—',
-  loopback: '—',
+  mic_values: [{ name: 'Микрофон (по умолчанию)', automatic: false }],
+  loopback_values: [{ name: 'Системный звук (по умолчанию)', automatic: true }],
+  mic: 'Микрофон (по умолчанию)',
+  loopback: 'Системный звук (по умолчанию)',
   loopback_auto: true,
   openrouter_model: 'openrouter/free',
   openrouter_allow_data_collection: false,
+  ui_language: 'en',
 });
-export const status = writable('Статус: готов');
+export const status = writable('');
 export const transcript = writable([]);
 export const liveTranscript = writable([]);
-export const devices = writable({ mic_values: ['—'], loopback_values: ['—'], mic: '—', loopback: '—' });
+export const devices = writable({ mic_values: [], loopback_values: [], mic: '', loopback: '', loopback_auto: true });
 export const theme = writable('dark');
 export const level = writable(0);
 export const channelHealth = writable({ mode: 'call', me: null, them: null });
@@ -69,7 +70,7 @@ export const settingsOpen = writable(false);
 export const liveActive = derived(
   [settings, recState],
   ([$settings, $recState]) => {
-    const isCall = Boolean($settings.mode) && !$settings.mode.includes('Комната');
+    const isCall = $settings.mode === 'call';
     return Boolean($settings.live_transcription) && $recState === 'recording' && isCall;
   }
 );
