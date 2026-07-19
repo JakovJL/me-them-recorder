@@ -1,13 +1,15 @@
 import { writable } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha.37',
+  version: '0.1.0-alpha.39',
   mode: 'Звонок (микрофон + системный звук)',
   engine: 'Локально (WhisperX)',
   model: 'medium',
   language: 'auto',
   delete_wav_after: false,
   theme: 'dark',
+  live_transcription: false,
+  live_chunk_seconds: 30.0,
   mode_values: [],
   engine_values: [],
   model_values: [],
@@ -22,6 +24,7 @@ export const settings = writable({
 });
 export const status = writable('Статус: готов');
 export const transcript = writable([]);
+export const liveTranscript = writable([]);
 export const devices = writable({ mic_values: ['—'], loopback_values: ['—'], mic: '—', loopback: '—' });
 export const theme = writable('dark');
 export const level = writable(0);
