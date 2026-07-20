@@ -320,7 +320,7 @@ git commit -m "..."
 
 **Tests:**
 ```bash
-pytest tests/ -v         # 177 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v         # 190 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 **Windows release:**

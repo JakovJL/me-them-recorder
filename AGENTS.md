@@ -125,7 +125,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 177 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v      # 190 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 ## Repository map
@@ -149,7 +149,7 @@ pytest tests/ -v      # 177 tests; Groq/HF/OpenRouter are mocked, no network/mod
 | `analysis/` | Optional meeting analysis through selected OpenRouter models |
 | `output.py` | Write transcript/analysis files, optional WAV cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (177 tests) |
+| `tests/` | pytest suite (190 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)

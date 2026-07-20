@@ -7,6 +7,7 @@ import pytest
 from gui.web_api import (
     DeviceChoice,
     WebApi,
+    _msg,
     _recordings_storage_state,
     _stream_health,
 )
@@ -1147,3 +1148,99 @@ def test_resolve_model_name_falls_back_to_id_for_unknown_model():
     api._openrouter_models_cache = [{"id": "other/model", "name": "Other"}]
 
     assert api._resolve_model_name("unknown/model") == "unknown/model"
+
+
+# --------------------------------------------------------------------------
+# UI localization: backend emits locale-agnostic {key, params} payloads and
+# get_initial_state() exposes key-based mode/engine/device metadata.
+# --------------------------------------------------------------------------
+from config import ENGINES, MODES
+
+
+def _api_with_initial_state(monkeypatch):
+    from settings import Settings
+
+    mic = SimpleNamespace(name="Microphone", hostapi="WASAPI")
+    speakers = SimpleNamespace(name="Speakers", hostapi="PyAudioWPatch")
+    automatic = SimpleNamespace(name="Headphones", hostapi="PyAudioWPatch")
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._events = queue.Queue()
+    api._input_choices = [DeviceChoice("Microphone", mic)]
+    api._loopback_choices = [
+        DeviceChoice("Авто — Headphones", automatic, automatic=True),
+        DeviceChoice("Speakers", speakers),
+    ]
+    api._last_wavs = {}
+    api._has_transcript = False
+    api._transcription_state = "idle"
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
+    api._capture_warning = []
+    api._meeting_history = lambda: []
+    return api
+
+
+def test_get_initial_state_exposes_keys_not_labels():
+    api = _api_with_initial_state(None)
+
+    state = api.get_initial_state()
+
+    assert state["mode"] in {m.key for m in MODES}
+    assert state["engine"] in {e.key for e in ENGINES}
+    assert set(state["mode_values"]) == {m.key for m in MODES}
+    assert set(state["engine_values"]) == {e.key for e in ENGINES}
+    assert state["ui_language"] in {"en", "ru"}
+
+
+def test_get_initial_state_device_lists_are_name_automatic_pairs():
+    api = _api_with_initial_state(None)
+
+    state = api.get_initial_state()
+
+    assert state["mic_values"] == [{"name": "Microphone", "automatic": False}]
+    assert state["loopback_values"] == [
+        {"name": "Авто — Headphones", "automatic": True},
+        {"name": "Speakers", "automatic": False},
+    ]
+
+
+def test_get_initial_state_includes_ui_language_for_both_values():
+    api = WebApi.__new__(WebApi)
+    api.settings = __import__("settings").Settings(ui_language="ru")
+    api._input_choices = []
+    api._loopback_choices = []
+    api._last_wavs = {}
+    api._has_transcript = False
+    api._transcription_state = "idle"
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
+    api._capture_warning = []
+    api._meeting_history = lambda: []
+
+    assert api.get_initial_state()["ui_language"] == "ru"
+
+
+def test_user_facing_error_emits_key_payload_not_russian():
+    import re
+
+    cyrillic = re.compile(r"[\u0400-\u04FF]")
+    api = _api_with_initial_state(None)
+    api._events = queue.Queue()
+
+    api._put("warn", _msg("warn.settingsLocked"))
+    api._put("error", _msg("error.unexpected", message="boom"))
+
+    for event in api.poll():
+        payload = event["payload"]
+        assert set(payload.keys()) == {"key", "params"}
+        assert not cyrillic.search(payload["key"])
+        assert payload["key"] == "warn.settingsLocked" or payload["key"] == "error.unexpected"
