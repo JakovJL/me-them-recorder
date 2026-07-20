@@ -7,6 +7,7 @@
     meetings, recState, transcriptionState, analysisState, questionState,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
+  import { t } from '../lib/i18n.svelte.js';
 
   let search = '';
   let refreshing = false;
@@ -23,7 +24,7 @@
 
   function formatDate(value) {
     const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return 'Дата неизвестна';
+    if (Number.isNaN(date.getTime())) return t('history.unknownDate');
     return new Intl.DateTimeFormat('ru-RU', {
       day: 'numeric', month: 'long', year: 'numeric',
       hour: '2-digit', minute: '2-digit',
@@ -45,9 +46,9 @@
     try {
       const result = await call('list_meetings');
       if (result.ok) meetings.set(result.meetings || []);
-      else showToast(result.error || 'Не удалось обновить историю.', 'error');
+      else showToast(t('history.refreshFailed', { error: result.error || '' }), 'error');
     } catch (error) {
-      showToast(`Не удалось обновить историю: ${error?.message || error}`, 'error');
+      showToast(t('history.refreshFailed', { error: error?.message || error }), 'error');
     } finally {
       refreshing = false;
     }
@@ -58,9 +59,9 @@
     opening = meeting.stem;
     try {
       const result = await call('load_meeting', meeting.stem);
-      if (!result.ok) showToast(result.error || 'Не удалось открыть встречу.', 'error');
+      if (!result.ok) showToast(t('history.openFailed', { error: result.error || '' }), 'error');
     } catch (error) {
-      showToast(`Не удалось открыть встречу: ${error?.message || error}`, 'error');
+      showToast(t('history.openFailed', { error: error?.message || error }), 'error');
     } finally {
       opening = '';
     }
@@ -72,31 +73,31 @@
 <section class="history-view">
   <header>
     <div>
-      <h2>История встреч</h2>
-      <p>Сохранённые транскрипты и резюме из папки результатов</p>
+      <h2>{t('history.title')}</h2>
+      <p>{t('history.subtitle')}</p>
     </div>
-    <button class="refresh" on:click={refreshMeetings} disabled={refreshing} aria-label="Обновить историю">
-      <RefreshCw size={16} class={refreshing ? 'spin' : ''} />Обновить
+    <button class="refresh" on:click={refreshMeetings} disabled={refreshing} aria-label={t('history.refresh')}>
+      <RefreshCw size={16} class={refreshing ? 'spin' : ''} />{t('history.refresh')}
     </button>
   </header>
 
   <div class="toolbar">
     <Search size={16} />
-    <input bind:value={search} placeholder="Поиск по названию или тексту" aria-label="Поиск в истории встреч" />
-    <span>{$meetings.length} сохранено</span>
+    <input bind:value={search} placeholder={t('history.searchPlaceholder')} aria-label={t('history.searchPlaceholder')} />
+    <span>{t('history.savedCount', { count: $meetings.length })}</span>
   </div>
 
   {#if !$meetings.length && !refreshing}
     <div class="empty card">
       <span><FileText size={28} /></span>
-      <h3>История пока пуста</h3>
-      <p>После сохранения транскрипта встреча появится здесь автоматически.</p>
+      <h3>{t('history.emptyTitle')}</h3>
+      <p>{t('history.emptyDesc')}</p>
     </div>
   {:else if !filtered.length}
     <div class="empty card">
       <span><Search size={26} /></span>
-      <h3>Ничего не найдено</h3>
-      <p>Попробуйте изменить поисковый запрос.</p>
+      <h3>{t('history.noResultsTitle')}</h3>
+      <p>{t('history.noResultsDesc')}</p>
     </div>
   {:else}
     <div class="meeting-list">
@@ -105,17 +106,17 @@
           class="meeting card"
           on:click={() => openMeeting(meeting)}
           disabled={locked || Boolean(opening)}
-          aria-label={`Открыть встречу от ${formatDate(meeting.saved_at)}`}
+          aria-label={t('history.openAria', { date: formatDate(meeting.saved_at) })}
         >
           <span class="file-icon"><FileText size={20} /></span>
           <span class="meeting-copy">
             <strong>{formatDate(meeting.saved_at)}</strong>
             <span class="meta">
               <span><Clock3 size={13} />{formatDuration(meeting.duration)}</span>
-              <span>{meeting.segment_count} сегм.</span>
-              {#if meeting.has_analysis}<span class="summary"><Sparkles size={12} />Резюме</span>{/if}
+              <span>{t('history.segments', { count: meeting.segment_count })}</span>
+              {#if meeting.has_analysis}<span class="summary"><Sparkles size={12} />{t('history.hasSummary')}</span>{/if}
             </span>
-            <span class="excerpt">{meeting.excerpt || 'Транскрипт без текстового фрагмента'}</span>
+            <span class="excerpt">{meeting.excerpt || t('history.noExcerpt')}</span>
           </span>
           <span class="open-state">
             {#if opening === meeting.stem}<RefreshCw size={17} class="spin" />{:else}<ChevronRight size={19} />{/if}
