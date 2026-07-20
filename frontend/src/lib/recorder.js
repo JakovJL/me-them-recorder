@@ -4,7 +4,7 @@ import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
   analysisState, questionState,
 } from './store.js';
-import { t } from './i18n.svelte.js';
+import { tNow as t, msgNow as msg } from './i18n.svelte.js';
 
 export async function start() {
   const st = get(recState);
@@ -39,7 +39,7 @@ export async function save() {
     if (isCurrentTranscript) transcriptSaveState.set(r.ok ? 'saved' : 'idle');
     const message = r.ok
       ? (isCurrentTranscript ? t('recorder.saved') : t('recorder.savedPrevious'))
-      : t('error.unexpected', { message: r.error });
+      : t('error.unexpected', { message: msg(r.error) });
     showToast(message, r.ok ? (isCurrentTranscript ? 'ok' : 'warn') : 'error');
     return r.ok;
   } catch (error) {
@@ -56,7 +56,10 @@ export async function analyze() {
 
 export async function saveAnalysis() {
   const r = await call('save_analysis');
-  showToast(r.ok ? t('recorder.summarySaved') : t('error.unexpected', { message: r.error }), r.ok ? 'ok' : 'error');
+  showToast(
+    r.ok ? t('recorder.summarySaved') : t('error.unexpected', { message: msg(r.error) }),
+    r.ok ? 'ok' : 'error',
+  );
 }
 
 export async function askQuestion(question) {

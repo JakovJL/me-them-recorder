@@ -4,7 +4,7 @@
     meetingTab, transcript, analysis, analysisState,
     questionHistory, questionState, currentMeeting,
   } from '../lib/store.js';
-  import { t } from '../lib/i18n.svelte.js';
+  import { t, locale } from '../lib/i18n.svelte.js';
   import TranscriptView from './TranscriptView.svelte';
   import SummaryView from './SummaryView.svelte';
   import QuestionsView from './QuestionsView.svelte';
@@ -12,28 +12,30 @@
   $: transcriptCount = $transcript.length;
   $: questionCount = $questionHistory.length;
 
-  function meetingDate(value) {
+  function meetingDate(value, activeLocale) {
     if (!value) return '';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '';
-    return new Intl.DateTimeFormat('ru-RU', {
+    return new Intl.DateTimeFormat(activeLocale === 'ru' ? 'ru-RU' : 'en-US', {
       day: 'numeric', month: 'long', year: 'numeric',
       hour: '2-digit', minute: '2-digit',
     }).format(date);
   }
 
-  $: subtitleDate = $currentMeeting?.saved_at ? `${meetingDate($currentMeeting.saved_at)} · ` : '';
+  $: subtitleDate = $currentMeeting?.saved_at
+    ? `${meetingDate($currentMeeting.saved_at, $locale)} · `
+    : '';
 </script>
 
 <section class="workspace">
   <header class="workspace-head">
     <div>
-      <h2>{t('workspace.title')}</h2>
-      <p>{t('workspace.subtitle', { date: subtitleDate, count: transcriptCount })}</p>
+      <h2>{$t('workspace.title')}</h2>
+      <p>{$t('workspace.subtitle', { date: subtitleDate, count: transcriptCount })}</p>
     </div>
   </header>
 
-  <div class="tabs" role="tablist" aria-label={t('workspace.title')}>
+  <div class="tabs" role="tablist" aria-label={$t('workspace.title')}>
     <button
       class:active={$meetingTab === 'transcript'}
       aria-selected={$meetingTab === 'transcript'}
@@ -41,7 +43,7 @@
       on:click={() => meetingTab.set('transcript')}
     >
       <FileText size={16} />
-      {t('workspace.transcript')}
+      {$t('workspace.transcript')}
     </button>
     <button
       class:active={$meetingTab === 'summary'}
@@ -50,11 +52,11 @@
       on:click={() => meetingTab.set('summary')}
     >
       <Sparkles size={16} />
-      {t('workspace.summary')}
+      {$t('workspace.summary')}
       {#if $analysisState === 'running'}
-        <span class="activity" title={t('workspace.summaryCreating')}></span>
+        <span class="activity" title={$t('workspace.summaryCreating')}></span>
       {:else if $analysis}
-        <span class="ready" title={t('workspace.summaryReady')}>✓</span>
+        <span class="ready" title={$t('workspace.summaryReady')}>✓</span>
       {/if}
     </button>
     <button
@@ -64,9 +66,9 @@
       on:click={() => meetingTab.set('questions')}
     >
       <MessageCircle size={16} />
-      {t('workspace.questions')}
+      {$t('workspace.questions')}
       {#if questionCount > 0}<span class="count">{questionCount}</span>{/if}
-      {#if $questionState === 'running'}<span class="activity" title={t('workspace.searchingAnswer')}></span>{/if}
+      {#if $questionState === 'running'}<span class="activity" title={$t('workspace.searchingAnswer')}></span>{/if}
     </button>
   </div>
 

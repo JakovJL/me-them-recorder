@@ -5,12 +5,12 @@
   } from '../lib/store.js';
   import { askQuestion } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
-  import { t } from '../lib/i18n.svelte.js';
+  import { t, msg } from '../lib/i18n.svelte.js';
 
-  const suggestions = [
-    t('questions.sugDecisions'),
-    t('questions.sugTasks'),
-    t('questions.sugDeadlines'),
+  const suggestionKeys = [
+    'questions.sugDecisions',
+    'questions.sugTasks',
+    'questions.sugDeadlines',
   ];
 
   let questionText = '';
@@ -38,6 +38,12 @@
     questionText = value;
     questionInput?.focus();
   }
+
+  function displayModel(answer, translate) {
+    const value = answer.model_name || answer.model;
+    if (value === 'openrouter/free') return translate('openrouter.randomModel');
+    return value || translate('questions.notFound');
+  }
 </script>
 
 <section class="questions-view" aria-live="polite">
@@ -45,11 +51,11 @@
     {#if $questionHistory.length === 0 && !asking && !$questionError}
       <div class="welcome">
         <span class="welcome-icon"><MessageCircle size={28} /></span>
-        <h4>{t('questions.welcome')}</h4>
-        <p>{t('questions.welcomeDesc')}</p>
+        <h4>{$t('questions.welcome')}</h4>
+        <p>{$t('questions.welcomeDesc')}</p>
         <div class="suggestions">
-          {#each suggestions as suggestion}
-            <button on:click={() => useSuggestion(suggestion)}>{suggestion}</button>
+          {#each suggestionKeys as suggestionKey}
+            <button on:click={() => useSuggestion($t(suggestionKey))}>{$t(suggestionKey)}</button>
           {/each}
         </div>
       </div>
@@ -61,20 +67,23 @@
         <div class="assistant-row">
           <div class="assistant-mark"><MessageCircle size={15} /></div>
           <div class="answer-card" class:not-found={item.answer.not_found}>
-            <div class="answer-label">{t('questions.answerLabel')}</div>
+            <div class="answer-label">{$t('questions.answerLabel')}</div>
             <div class="answer-text">{item.answer.answer}</div>
             {#if item.answer.evidence?.length}
               <div class="evidence">
-                <div class="evidence-title">{t('questions.evidenceTitle')}</div>
+                <div class="evidence-title">{$t('questions.evidenceTitle')}</div>
                 {#each item.answer.evidence as source}
-                  <button class="source" on:click={() => goToTranscript(source)} title={t('common.openInTranscript')}>
+                  <button class="source" on:click={() => goToTranscript(source)} title={$t('common.openInTranscript')}>
                     <span class="source-time"><Clock3 size={12} />{itemTimestamp(source)}</span>
                     <span class="source-text">{#if source.speaker}<strong>{source.speaker}:</strong>{/if} «{source.excerpt}»</span>
                   </button>
                 {/each}
               </div>
             {/if}
-            <div class="model">{t('questions.model', { model: item.answer.model_name || item.answer.model || t('questions.notFound'), parts: item.answer.parts })}</div>
+            <div class="model">{$t('questions.model', {
+              model: displayModel(item.answer, $t),
+              parts: item.answer.parts,
+            })}</div>
           </div>
         </div>
       </article>
@@ -84,17 +93,17 @@
       <div class="assistant-row loading-answer">
         <div class="assistant-mark"><MessageCircle size={15} /></div>
         <div class="answer-card">
-          <div class="answer-label">{t('questions.searching')}</div>
+          <div class="answer-label">{$t('questions.searching')}</div>
           <div class="typing"><span></span><span></span><span></span></div>
-          {#if $questionProgress[1]}<div class="question-progress">{t('questions.processed', { done: $questionProgress[0], total: $questionProgress[1] })}</div>{/if}
+          {#if $questionProgress[1]}<div class="question-progress">{$t('questions.processed', { done: $questionProgress[0], total: $questionProgress[1] })}</div>{/if}
         </div>
       </div>
     {/if}
 
     {#if $questionError}
       <div class="question-error" role="alert">
-        <div><strong>{t('questions.failed')}</strong><span>{$questionError}</span></div>
-        {#if lastSubmitted}<button on:click={() => submitQuestion(lastSubmitted)} disabled={asking}><RotateCcw size={14} />{t('questions.retry')}</button>{/if}
+        <div><strong>{$t('questions.failed')}</strong><span>{$msg($questionError)}</span></div>
+        {#if lastSubmitted}<button on:click={() => submitQuestion(lastSubmitted)} disabled={asking}><RotateCcw size={14} />{$t('questions.retry')}</button>{/if}
       </div>
     {/if}
   </div>
@@ -107,12 +116,12 @@
         on:keydown={questionKeydown}
         maxlength="2000"
         rows="2"
-        placeholder={t('questions.placeholder')}
+        placeholder={$t('questions.placeholder')}
         disabled={asking || analyzing}
       ></textarea>
-      <button class="send" on:click={() => submitQuestion()} disabled={asking || analyzing || !questionText.trim()} aria-label={t('questions.send')}><ArrowUp size={18} /></button>
+      <button class="send" on:click={() => submitQuestion()} disabled={asking || analyzing || !questionText.trim()} aria-label={$t('questions.send')}><ArrowUp size={18} /></button>
     </div>
-    <div class="hint">{t('questions.hint')}</div>
+    <div class="hint">{$t('questions.hint')}</div>
   </footer>
 </section>
 

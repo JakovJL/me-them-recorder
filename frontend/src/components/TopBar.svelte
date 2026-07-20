@@ -25,8 +25,8 @@
     <span class="version">v{$settings.version}</span>
   </div>
   <div class="btns">
-    <button class="tb" on:mousedown|stopPropagation on:click={minimize} title={t('topbar.minimize')} aria-label={t('topbar.minimize')}>–</button>
-    <button class="tb close" on:mousedown|stopPropagation on:click={close} title={t('topbar.close')} aria-label={t('topbar.close')}>✕</button>
+    <button class="tb" on:mousedown|stopPropagation on:click={minimize} title={$t('topbar.minimize')} aria-label={$t('topbar.minimize')}>–</button>
+    <button class="tb close" on:mousedown|stopPropagation on:click={close} title={$t('topbar.close')} aria-label={$t('topbar.close')}>✕</button>
   </div>
 </div>
 

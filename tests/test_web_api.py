@@ -373,6 +373,7 @@ def test_room_mode_starts_without_loopback(monkeypatch):
     api.session = None
     api._events = queue.Queue()
     api._capture_warning = ""
+    api._last_wavs = {"me": "old.wav"}
     api._input_choices = [DeviceChoice(mic.label, mic)]
     api._loopback_choices = [DeviceChoice("— (нет loopback)", None)]
     selected = {}
@@ -394,6 +395,11 @@ def test_room_mode_starts_without_loopback(monkeypatch):
 
     assert result["ok"] is True
     assert selected == {"mic": mic, "loopback": None}
+    assert api._last_wavs == {}
+    assert any(
+        event["kind"] == "has_wav" and event["payload"] is False
+        for event in api.poll()
+    )
 
 
 def test_channel_health_marks_missing_then_recovers():
@@ -435,6 +441,15 @@ def test_empty_loopback_produces_persistent_result_warning():
     warning = WebApi._warning_from_health(health, final=True)
 
     assert warning == [{"key": "warn.themNotRecorded", "params": {}}]
+
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._capture_warning = ""
+    api._set_capture_warning([])
+    assert api._capture_warning == ""
+    assert api.poll() == []
+    api._set_capture_warning(warning)
+    assert api.poll() == [{"kind": "capture_warning", "payload": warning}]
 
 
 def test_empty_channel_warning_does_not_block_automatic_transcription(monkeypatch, tmp_path):
@@ -1134,13 +1149,11 @@ def test_resolve_model_name_falls_back_to_id_when_cache_empty():
     assert api._resolve_model_name("provider/model:free") == "provider/model:free"
 
 
-def test_resolve_model_name_free_router_has_friendly_label():
+def test_resolve_model_name_free_router_stays_locale_agnostic():
     api = WebApi.__new__(WebApi)
     api._openrouter_models_cache = None
 
-    assert api._resolve_model_name("openrouter/free") == (
-        "Автоматически — случайная бесплатная модель"
-    )
+    assert api._resolve_model_name("openrouter/free") == "openrouter/free"
 
 
 def test_resolve_model_name_falls_back_to_id_for_unknown_model():

@@ -20,7 +20,7 @@
 {#if open}
   <div class="overlay">
     <div class="dialog card">
-      <h3>{t('remap.title')}</h3>
+      <h3>{$t('remap.title')}</h3>
       {#each Object.keys(mapping) as sp}
         <div class="row">
           <span>{sp}</span>
@@ -30,7 +30,7 @@
           </select>
         </div>
       {/each}
-      <button class="primary" on:click={apply}>{t('remap.apply')}</button>
+      <button class="primary" on:click={apply}>{$t('remap.apply')}</button>
     </div>
   </div>
 {/if}

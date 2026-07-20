@@ -11,7 +11,10 @@
 
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
-  $: showSettings = ($analysisError && (($analysisError.key || '') === 'error.noOpenrouterKey' || ($analysisError.key || '') === 'error.unexpected' && /privacy|настрой/i.test($analysisError.params?.message || '')));
+  $: showSettings = $analysisError && [
+    'error.noOpenrouterKey',
+    'error.openrouterPrivacyPolicy',
+  ].includes($analysisError.key || '');
   let estimate = null;
   let estimating = false;
   let estimateSignature = '';
@@ -37,13 +40,13 @@
 
   function compactNumber(value) {
     const number = Math.max(0, Number(value) || 0);
-    if (number >= 1000) return t('number.thousand', { value: (number / 1000).toFixed(number >= 10000 ? 0 : 1) });
+    if (number >= 1000) return $t('number.thousand', { value: (number / 1000).toFixed(number >= 10000 ? 0 : 1) });
     return `${Math.round(number)}`;
   }
 
   function timeValue(seconds) {
     const value = Math.max(0, Number(seconds) || 0);
-    return value < 60 ? t('summary.sec', { value: Math.round(value) }) : t('summary.min', { value: Math.ceil(value / 60) });
+    return value < 60 ? $t('summary.sec', { value: Math.round(value) }) : $t('summary.min', { value: Math.ceil(value / 60) });
   }
 
   function timeRange(value) {
@@ -57,18 +60,24 @@
   }
 
   function costRange(cost) {
-    if (cost.free) return t('summary.free');
-    if (!cost.known) return t('summary.costUnknown');
+    if (cost.free) return $t('summary.free');
+    if (!cost.known) return $t('summary.costUnknown');
     if (cost.high < 0.01) return '< $0.01';
     return `$${cost.low.toFixed(2)}–$${cost.high.toFixed(2)}`;
+  }
+
+  function displayModel(modelName, modelId, translate) {
+    const value = modelName || modelId;
+    if (value === 'openrouter/free') return translate('openrouter.randomModel');
+    return value || translate('common.no');
   }
 </script>
 
 <section class="summary-view" aria-live="polite">
   {#if $analysis}
     <div class="actions">
-      <button class="subtle" on:click={analyze} disabled={analyzing || asking}><RefreshCw size={15} />{t('summary.refresh')}</button>
-      <button class="primary" on:click={saveAnalysis} disabled={analyzing || asking}><Save size={15} />{t('summary.save')}</button>
+      <button class="subtle" on:click={analyze} disabled={analyzing || asking}><RefreshCw size={15} />{$t('summary.refresh')}</button>
+      <button class="primary" on:click={saveAnalysis} disabled={analyzing || asking}><Save size={15} />{$t('summary.save')}</button>
     </div>
   {/if}
 
@@ -77,9 +86,9 @@
       <div class="loading-copy">
         <span class="spark"><Sparkles size={21} /></span>
         <div>
-          <strong>{t('summary.creating')}</strong>
-          <span>{t('summary.creatingDesc')}</span>
-          {#if estimate}<small>{t('summary.usual')} {timeRange(estimate.seconds)} · {nt('summary.request', estimate.requests)}</small>{/if}
+          <strong>{$t('summary.creating')}</strong>
+          <span>{$t('summary.creatingDesc')}</span>
+          {#if estimate}<small>{$t('summary.usual')} {timeRange(estimate.seconds)} · {$nt('summary.request', estimate.requests)}</small>{/if}
         </div>
         {#if $analysisProgress[1]}<b>{$analysisProgress[0]}/{$analysisProgress[1]}</b>{/if}
       </div>
@@ -94,117 +103,120 @@
   {:else if $analysisError}
     <div class="empty-state error-state">
       <div class="empty-icon">!</div>
-      <h4>{t('summary.failed')}</h4>
-      <p>{msg($analysisError)}</p>
+      <h4>{$t('summary.failed')}</h4>
+      <p>{$msg($analysisError)}</p>
       <div class="empty-actions">
-        <button class="primary" on:click={analyze} disabled={asking}><RefreshCw size={15} />{t('summary.retry')}</button>
-        {#if showSettings}<button class="subtle" on:click={() => settingsOpen.set(true)}><Settings2 size={15} />{t('summary.settings')}</button>{/if}
+        <button class="primary" on:click={analyze} disabled={asking}><RefreshCw size={15} />{$t('summary.retry')}</button>
+        {#if showSettings}<button class="subtle" on:click={() => settingsOpen.set(true)}><Settings2 size={15} />{$t('summary.settings')}</button>{/if}
       </div>
     </div>
   {:else if !$analysis}
     <div class="empty-state">
       <span class="empty-spark"><Sparkles size={28} /></span>
-      <h4>{t('summary.emptyTitle')}</h4>
-      <p>{t('summary.emptyDesc')}</p>
+      <h4>{$t('summary.emptyTitle')}</h4>
+      <p>{$t('summary.emptyDesc')}</p>
       <div class="estimate-card" aria-busy={estimating}>
         {#if estimating && !estimate}
-          <span class="estimate-loading"><RefreshCw class="spin" size={15} />{t('summary.estimating')}</span>
+          <span class="estimate-loading"><RefreshCw class="spin" size={15} />{$t('summary.estimating')}</span>
         {:else if estimate}
           <div>
-            <span><Layers3 size={15} />{t('summary.volume')}</span>
-            <strong>{nt('summary.part', estimate.parts)} · {nt('summary.request', estimate.requests)}</strong>
+            <span><Layers3 size={15} />{$t('summary.volume')}</span>
+            <strong>{$nt('summary.part', estimate.parts)} · {$nt('summary.request', estimate.requests)}</strong>
           </div>
           <div>
-            <span><Clock3 size={15} />{t('summary.usual')}</span>
+            <span><Clock3 size={15} />{$t('summary.usual')}</span>
             <strong>{timeRange(estimate.seconds)}</strong>
           </div>
           <div>
-            <span><Coins size={15} />{t('summary.cost')}</span>
+            <span><Coins size={15} />{$t('summary.cost')}</span>
             <strong>{costRange(estimate.cost_usd)}</strong>
           </div>
-          <small>{t('summary.tokensApprox', { tokens: tokenRange() })}</small>
+          <small>{$t('summary.tokensApprox', { tokens: tokenRange() })}</small>
         {:else}
-          <span class="estimate-loading">{t('summary.estimateUnavailable')}</span>
+          <span class="estimate-loading">{$t('summary.estimateUnavailable')}</span>
         {/if}
       </div>
-      <button class="primary create" on:click={analyze} disabled={asking}><Sparkles size={16} />{t('summary.createSummary')}</button>
-      <small>{t('summary.sentToCloud')}</small>
+      <button class="primary create" on:click={analyze} disabled={asking}><Sparkles size={16} />{$t('summary.createSummary')}</button>
+      <small>{$t('summary.sentToCloud')}</small>
     </div>
   {:else}
     <div class="summary-content">
       <article class="summary-document">
         <section class="summary-section">
-          <h4>{t('summary.summary')}</h4>
-          <p>{$analysis.summary || t('summary.summaryMissing')}</p>
+          <h4>{$t('summary.summary')}</h4>
+          <p>{$analysis.summary || $t('summary.summaryMissing')}</p>
         </section>
 
         <section class="summary-section">
-          <h4>{t('summary.decisions')}</h4>
+          <h4>{$t('summary.decisions')}</h4>
           {#if ($analysis.decisions || []).length}
             <ul>
               {#each $analysis.decisions || [] as item}
                 <li>
-                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
+                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={$t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
                   <span>{item.text}</span>
                 </li>
               {/each}
             </ul>
-          {:else}<p class="nothing">{t('summary.none')}</p>{/if}
+          {:else}<p class="nothing">{$t('summary.none')}</p>{/if}
         </section>
 
         <section class="summary-section">
-          <h4>{t('summary.tasks')}</h4>
+          <h4>{$t('summary.tasks')}</h4>
           {#if ($analysis.tasks || []).length}
             <ul>
               {#each $analysis.tasks || [] as item}
                 <li>
                   <div>
-                    {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
+                    {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={$t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
                     <span>{item.text}</span>
                   </div>
                   {#if item.assignee || item.deadline}
                     <span class="item-meta">
-                      {#if item.assignee}{t('summary.assignee', { name: item.assignee })}{/if}{#if item.assignee && item.deadline} · {/if}{#if item.deadline}{t('summary.deadline', { date: item.deadline })}{/if}
+                      {#if item.assignee}{$t('summary.assignee', { name: item.assignee })}{/if}{#if item.assignee && item.deadline} · {/if}{#if item.deadline}{$t('summary.deadline', { date: item.deadline })}{/if}
                     </span>
                   {/if}
                 </li>
               {/each}
             </ul>
-          {:else}<p class="nothing">{t('summary.none')}</p>{/if}
+          {:else}<p class="nothing">{$t('summary.none')}</p>{/if}
         </section>
 
         <section class="summary-section">
-          <h4>{t('summary.questions')}</h4>
+          <h4>{$t('summary.questions')}</h4>
           {#if ($analysis.questions || []).length}
             <ul>
               {#each $analysis.questions || [] as item}
                 <li>
-                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
+                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={$t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
                   <span>{item.text}</span>
                 </li>
               {/each}
             </ul>
-          {:else}<p class="nothing">{t('summary.none')}</p>{/if}
+          {:else}<p class="nothing">{$t('summary.none')}</p>{/if}
         </section>
 
         <section class="summary-section">
-          <h4>{t('summary.chapters')}</h4>
+          <h4>{$t('summary.chapters')}</h4>
           {#if ($analysis.chapters || []).length}
             <ol class="chapters">
               {#each $analysis.chapters || [] as chapter}
                 <li>
                   <div>
-                    {#if itemTimestamp(chapter)}<button class="timestamp" on:click={() => goToTranscript(chapter)} title={t('common.openInTranscript')}>[{itemTimestamp(chapter)}]</button>{/if}
+                    {#if itemTimestamp(chapter)}<button class="timestamp" on:click={() => goToTranscript(chapter)} title={$t('common.openInTranscript')}>[{itemTimestamp(chapter)}]</button>{/if}
                     <strong>{chapter.title}</strong>
                   </div>
                   {#if chapter.summary}<p>{chapter.summary}</p>{/if}
                 </li>
               {/each}
             </ol>
-          {:else}<p class="nothing">{t('summary.chaptersNone')}</p>{/if}
+          {:else}<p class="nothing">{$t('summary.chaptersNone')}</p>{/if}
         </section>
 
-        <footer class="model">{t('summary.model', { model: $analysis.model_name || $analysis.model || t('common.no'), parts: $analysis.parts })}</footer>
+        <footer class="model">{$t('summary.model', {
+          model: displayModel($analysis.model_name, $analysis.model, $t),
+          parts: $analysis.parts,
+        })}</footer>
       </article>
     </div>
   {/if}

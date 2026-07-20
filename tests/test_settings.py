@@ -99,13 +99,13 @@ def test_fresh_install_defaults_ui_language_to_en(tmp_path):
     assert settings.validate() == []
 
 
-def test_existing_install_without_key_defaults_ui_language_to_ru(tmp_path):
+def test_existing_install_without_key_defaults_ui_language_to_en(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"language": "ru"}), encoding="utf-8")
 
     settings = load(path)
 
-    assert settings.ui_language == "ru"
+    assert settings.ui_language == "en"
     assert settings.validate() == []
 
 

@@ -10,19 +10,9 @@ import {
   liveTranscript,
 } from './store.js';
 
-import { t, msg, initLocale } from './i18n.svelte.js';
+import { tNow, initLocale } from './i18n.svelte.js';
 
 const POLL_MS = 120;
-
-// Unwrap a backend message payload into a display string. The backend emits
-// {key, params} objects; strings pass through (dev API / legacy), arrays of
-// message payloads are translated individually and joined.
-function tr(payload) {
-  if (Array.isArray(payload)) {
-    return payload.map((item) => msg(item)).filter(Boolean).join('\n');
-  }
-  return msg(payload);
-}
 
 function installDevApi() {
   const eventQueue = [];
@@ -43,10 +33,10 @@ function installDevApi() {
     model_values: ['small', 'medium', 'large-v3'],
     language_values: ['auto', 'ru', 'en'],
     ui_language: 'en',
-    mic_values: [{ name: 'Микрофон (по умолчанию)', automatic: false }],
-    loopback_values: [{ name: 'Системный звук (по умолчанию)', automatic: true }],
-    mic: 'Микрофон (по умолчанию)',
-    loopback: 'Системный звук (по умолчанию)',
+    mic_values: [{ name: 'Default microphone', automatic: false }],
+    loopback_values: [{ name: 'Default system audio', automatic: true }],
+    mic: 'Default microphone',
+    loopback: 'Default system audio',
     loopback_auto: true,
     has_wav: false,
     has_transcript: false,
@@ -86,6 +76,10 @@ function installDevApi() {
       set_engine: ok,
       set_model: ok,
       set_language: ok,
+      set_ui_language: async (value) => {
+        state.ui_language = value;
+        return { ok: true, value };
+      },
       set_theme: ok,
       set_delete_wav: ok,
       set_live_transcription: async (value) => ({ ok: true, value }),
@@ -96,7 +90,7 @@ function installDevApi() {
         models: [
           {
             id: 'openrouter/free',
-            name: t('openrouter.randomModel'),
+            name: tNow('openrouter.randomModel'),
             context_length: null,
             is_free: true,
             prompt_price: 0,
@@ -207,21 +201,12 @@ export function showToast(message, kind = 'info') {
 
 function applyEvent(ev) {
   switch (ev.kind) {
-    case 'status': status.set(typeof ev.payload === 'string' ? ev.payload : tr(ev.payload)); break;
+    case 'status': status.set(ev.payload || ''); break;
     case 'level': level.set(ev.payload); break;
-    case 'channel_health': {
-      const health = ev.payload;
-      if (health && typeof health === 'object') {
-        for (const ch of [health.me, health.them]) {
-          if (ch && ch.message && typeof ch.message === 'object' && ch.message.key) {
-            ch.message = msg(ch.message);
-          }
-        }
-      }
-      channelHealth.set(health);
+    case 'channel_health': channelHealth.set(ev.payload); break;
+    case 'capture_warning':
+      captureWarning.set(Array.isArray(ev.payload) && ev.payload.length === 0 ? '' : (ev.payload || ''));
       break;
-    }
-    case 'capture_warning': captureWarning.set(tr(ev.payload) || ''); break;
     case 'devices': devices.set(ev.payload); break;
     case 'state':
       recState.set(ev.payload);
@@ -243,13 +228,15 @@ function applyEvent(ev) {
       break;
     case 'timer': recordingElapsed.set(ev.payload); break;
     case 'progress':
-      status.set(t('status.transcribingProgress', { done: ev.payload[0], total: ev.payload[1] }));
+      status.set({
+        key: 'status.transcribingProgress',
+        params: { done: ev.payload[0], total: ev.payload[1] },
+      });
       break;
-    case 'warn': showToast(tr(ev.payload), 'warn'); break;
+    case 'warn': showToast(ev.payload, 'warn'); break;
     case 'error': {
-      const text = tr(ev.payload);
-      transcriptionError.set(ev.payload && typeof ev.payload === 'object' ? text : '');
-      showToast(text, 'error');
+      transcriptionError.set(ev.payload || '');
+      showToast(ev.payload, 'error');
       break;
     }
     case 'has_wav': hasWav.set(ev.payload); break;
@@ -285,8 +272,9 @@ function applyEvent(ev) {
       break;
     case 'analysis_progress': analysisProgress.set(ev.payload); break;
     case 'analysis_error': {
-      const text = ev.payload ? tr(ev.payload) : '';
-      analysisError.set(text); if (text) showToast(text, 'error'); break;
+      analysisError.set(ev.payload || '');
+      if (ev.payload) showToast(ev.payload, 'error');
+      break;
     }
     case 'analysis_done':
       analysis.set(ev.payload || null);
@@ -301,8 +289,9 @@ function applyEvent(ev) {
       break;
     case 'question_progress': questionProgress.set(ev.payload); break;
     case 'question_error': {
-      const text = ev.payload ? tr(ev.payload) : '';
-      questionError.set(text); if (text) showToast(text, 'error'); break;
+      questionError.set(ev.payload || '');
+      if (ev.payload) showToast(ev.payload, 'error');
+      break;
     }
     case 'question_done':
       if (ev.payload) {
@@ -335,7 +324,7 @@ function applyEvent(ev) {
       transcriptionError.set('');
       hasTranscript.set(ev.payload[1].length > 0);
       transcriptionState.set('ready');
-      status.set(t('status.savedSegments', { count: ev.payload[1].length }));
+      status.set({ key: 'status.savedSegments', params: { count: ev.payload[1].length } });
       meetingTab.set('transcript'); transcriptFocus.set(null);
       currentMeeting.set({ stem: ev.payload[0] }); view.set('transcript');
       break;
@@ -383,7 +372,11 @@ export async function init() {
     loopback: s.loopback,
     loopback_auto: s.loopback_auto,
   });
-  captureWarning.set(s.capture_warning || '');
+  captureWarning.set(
+    Array.isArray(s.capture_warning) && s.capture_warning.length === 0
+      ? ''
+      : (s.capture_warning || ''),
+  );
   hasWav.set(Boolean(s.has_wav));
   hasTranscript.set(Boolean(s.has_transcript));
   transcriptionState.set(s.transcription_state || 'idle');

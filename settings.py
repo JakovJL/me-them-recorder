@@ -160,11 +160,10 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     elif merged["live_chunk_seconds"] > 600.0:
         merged["live_chunk_seconds"] = 600.0
 
-    if file_existed and "ui_language" not in raw:
-        # Existing install (implicitly Russian today): keep Russian.
-        merged["ui_language"] = "ru"
-    elif not file_existed:
-        merged.setdefault("ui_language", "en")
+    if "ui_language" not in raw:
+        # An absent preference, including one migrated from an older release,
+        # must never make Russian the implicit interface default.
+        merged["ui_language"] = "en"
 
     settings = Settings(**merged)
     for problem in settings.validate():

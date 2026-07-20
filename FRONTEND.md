@@ -6,8 +6,8 @@ that calls `gui.host.run()`.
 
 > ⚠️ **UI strings are localized (English/Russian).** All user-facing labels,
 > status messages, and dialogs are stored as i18n message keys in
-> `frontend/src/lib/i18n.js` (the single source of truth) and rendered by the
-> reactive helpers in `frontend/src/lib/i18n.svelte.js` (`t()` / `nt()` / `msg()`).
+> `frontend/src/lib/i18n.js` (the single source of truth) and rendered through
+> the reactive stores in `frontend/src/lib/i18n.svelte.js` (`$t` / `$nt` / `$msg`).
 > When adding UI text, add the key in **both** `en` and `ru` dictionaries; never
 > hardcode a translated string in a component. The backend emits only locale-
 > agnostic `{key, params}` message payloads and never translates. Code
@@ -98,8 +98,10 @@ Two directions, both thread-safe:
 The `level` event carries mic RMS (0–1) from the latest callback metadata; it
 remains for compatibility and drives the record-button ring. `channel_health`
 adds log-scaled `me` / `them` levels plus `ok` / `silent` / `missing` states.
-`capture_warning` is a persistent banner, and `devices` refreshes the selectors
-when Auto resolves a new Windows output.
+`capture_warning` is a persistent banner. Its payload is either the empty string
+or a non-empty list of locale-agnostic messages, one per failed channel; empty
+lists are normalized away and `$msg` joins real messages for display. `devices`
+refreshes the selectors when Auto resolves a new Windows output.
 
 ### Initial state & payload shapes
 
@@ -109,14 +111,16 @@ selectable options are **key lists** (`mode_values`, `engine_values`). Device
 lists are arrays of objects `{name, automatic}` (`mic_values` / `loopback_values`),
 with the currently chosen device name in `mic` / `loopback` and an Auto flag in
 `loopback_auto`. The active interface locale is in `ui_language`
-(`"en"` / `"ru"`). `set_mode` / `set_engine` take a **key**; `set_ui_language`
+(`"en"` / `"ru"`); both the initial client state and document language default
+to English until the backend supplies an explicitly saved choice. `set_mode` / `set_engine` take a **key**; `set_ui_language`
 takes a locale key and persists it.
 
 User-facing events (`status`, `warn`, `error`, `capture_warning`) and method-error
 returns (`{"ok": False, "error": ...}`) carry **locale-agnostic message payloads**
-of the shape `{"key": "<i18n key>", "params": {...}}`. The frontend unwraps these
-via `msg()` (see `frontend/src/lib/i18n.svelte.js`) and renders the active
-locale's string; raw string payloads (dev API / legacy) pass through untouched.
+of the shape `{"key": "<i18n key>", "params": {...}}`. Persistent state retains
+the raw payload and components unwrap it through `$msg` only while rendering, so
+already-visible statuses, warnings, and errors immediately follow a locale
+switch. Raw string payloads (dev API / legacy) pass through untouched.
 `channel_health` events contain the same `{key, params}` message on each channel's
 `message` field. The backend never performs translation — every human-readable
 string lives in the frontend dictionary.
@@ -138,19 +142,24 @@ string lives in the frontend dictionary.
    `.many`), and `translateMsg(locale, payload, fallbackKey)` which unwraps a
    `{key, params}` backend payload. `{{param}}` and `{{#if n > 1}}…{{/if}}`
    interpolations are resolved here.
-- `src/lib/i18n.svelte.js` — reactive locale wrapper over `i18n.js`. Holds the
-   active `locale` Svelte 5 `$state` and exposes `t(key, params)`,
-   `nt(key, count, params)`, `msg(payload, fallbackKey)`, plus `getLanguage` /
-   `setLanguage` / `applyLocale` / `initLocale`. The locale is initialized from
-   `get_initial_state().ui_language` and updated by the Settings language selector
-   (which calls `api.set_ui_language`).
+- `src/lib/i18n.svelte.js` — reactive locale wrapper over `i18n.js`. Exposes the
+   active `locale` writable store and the `t`, `nt`, and `msg` derived translator
+   stores, consumed in Svelte templates as `$t`, `$nt`, and `$msg`. Plain
+   imperative modules use `tNow` / `msgNow` for short-lived text. The locale is
+   initialized from `get_initial_state().ui_language` and updated by the Settings
+   language selector (which calls `api.set_ui_language`); the Vite development
+   bridge mirrors that setter so local browser testing exercises the same flow.
 - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
   `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
   `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
   `analysisProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
-   `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`, …).
+   `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`, …),
+   plus `resetRecordingUi()`. The explicit **New recording** action calls this
+   reset to clear the previous timer, levels, warning, transcript, analysis/Q&A,
+   save flags, and current-meeting identity before returning to the recorder.
+   Persisted history and source files are not deleted.
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
   `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
   `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
@@ -172,8 +181,8 @@ string lives in the frontend dictionary.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
   pulse rings), timer, separate mic/system meters with a slow-decaying peak
   marker per channel (broadcast-style peak hold), persistent capture warning,
-  explicit WAV-saving and transcription progress/error-and-retry states, and
-  "Новая запись". When live transcription is active (`liveActive`), the
+  explicit WAV-saving and transcription progress/error-and-retry states. When
+  live transcription is active (`liveActive`), the
   centered record UI morphs into a compact horizontal status bar at the top
   (small pulsing dot + timer + two mini meters) with a smooth transition, and
   the `LivePanel` drawer (in normal flex flow, `flex: 1`) fills the remaining
@@ -194,8 +203,9 @@ string lives in the frontend dictionary.
   transcript, summary, and question views; tab badges expose analysis progress,
   summary readiness, and question count.
 - `src/components/TranscriptView.svelte` — focused me/them transcript with
-  search, copy, speaker remapping, persistent incomplete-capture warning, and
-  temporary source highlighting after a timestamp jump. Speaker labels are
+  search, copy, speaker remapping, a **New recording** action that clears the
+  workspace draft, persistent incomplete-capture warning, and temporary source
+  highlighting after a timestamp jump. Speaker labels are
   color-coded (indigo for `me`, amber for `them`). Segments whose timestamp
   matches an analysis decision or task carry a colored left border and faint
   tint (indigo for decisions, emerald for tasks) so the transcript visibly
@@ -279,14 +289,16 @@ ME_THEM_DEV=1 python app.py                    # dev: loads Vite dev server
 python app.py                                  # prod: loads dist/index.html
 powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
                                                # branded desktop shortcut
-powershell -ExecutionPolicy Bypass -File tools/build_release.ps1
-                                               # tests + onedir + smoke + Setup
+.\BuildRelease.cmd                              # canonical full Windows release
 ```
 
 The release builder includes `frontend/dist` and `logo.ico` in the frozen
 resource tree, generates EXE version metadata from `config.APP_VERSION`, and
 runs the completed executable in `--release-smoke-test` mode before Inno Setup
-is allowed to package it.
+is allowed to package it. The final Setup is then installed under an isolated
+smoke AppId, checked from its installed path, and uninstalled. The canonical
+wrapper accepts no skip flags; partial `tools/build_release.ps1` invocations are
+development diagnostics only.
 
 ## Notes / constraints
 

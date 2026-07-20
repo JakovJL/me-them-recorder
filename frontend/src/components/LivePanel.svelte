@@ -51,8 +51,8 @@
     <div class="live-head">
       <span class="live-dot"></span>
       <span class="live-label">LIVE</span>
-      <span class="live-sub">{t('live.title')}</span>
-      <button class="live-copy" on:click={copyLive} title={t('live.copy')} aria-label={t('live.copy')}>
+      <span class="live-sub">{$t('live.title')}</span>
+      <button class="live-copy" on:click={copyLive} title={$t('live.copy')} aria-label={$t('live.copy')}>
         <Copy size={14} />
       </button>
     </div>
@@ -63,7 +63,7 @@
           <span class="text">{seg.text}</span>
         </div>
       {:else}
-        <div class="live-empty">{t('live.empty')}</div>
+        <div class="live-empty">{$t('live.empty')}</div>
       {/each}
     </div>
   </div>

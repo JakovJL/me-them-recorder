@@ -150,6 +150,14 @@ def _msg(key: str, **params) -> dict:
     return {"key": key, "params": params}
 
 
+def _exception_msg(exc: Exception) -> dict:
+    """Map known provider failures to stable keys, preserving unknown detail."""
+    message = str(exc) or type(exc).__name__
+    if "Free model training" in message or "data policy" in message.lower():
+        return _msg("error.openrouterPrivacyPolicy")
+    return _msg("error.unexpected", message=message)
+
+
 def _model_values(engine_key: str) -> list[str]:
     return list(GROQ_MODELS if engine_key == "groq" else WHISPER_MODELS)
 
@@ -276,7 +284,7 @@ class WebApi:
         self._loopback_choices: list[DeviceChoice] = []
         self._gen = 0
         self._gen_lock = threading.Lock()
-        self._capture_warning: str = ""
+        self._capture_warning: str | list[dict] = ""
         # --- live (semi-streaming) transcription -------------------------
         # Drained/accumulated during an active Call-mode recording when
         # settings.live_transcription is on. The worker thread owns the
@@ -426,10 +434,7 @@ class WebApi:
         if self._reject_locked_configuration():
             return
         if value not in {m.key for m in MODES}:
-            self._put(
-                "error",
-                _msg("error.unexpected", message=f"Неизвестный режим: {value!r}"),
-            )
+            self._put("error", _msg("error.unknownMode", value=repr(value)))
             return
         self.settings.mode = value
         self._persist_settings()
@@ -438,10 +443,7 @@ class WebApi:
         if self._reject_locked_configuration():
             return
         if value not in {e.key for e in ENGINES}:
-            self._put(
-                "error",
-                _msg("error.unexpected", message=f"Неизвестный движок: {value!r}"),
-            )
+            self._put("error", _msg("error.unknownEngine", value=repr(value)))
             return
         key = value
         self.settings.engine = key
@@ -489,10 +491,7 @@ class WebApi:
         if not valid_openrouter_model_id(model):
             return {
                 "ok": False,
-                "error": _msg(
-                    "error.unexpected",
-                    message="Некорректный идентификатор OpenRouter-модели.",
-                ),
+                "error": _msg("error.invalidOpenrouterModel"),
             }
         self.settings.openrouter_model = model
         self._persist_settings()
@@ -502,7 +501,7 @@ class WebApi:
         """Return current compatible models plus the random free router."""
         random_model = {
             "id": DEFAULT_OPENROUTER_MODEL,
-            "name": "Автоматически — случайная бесплатная модель",
+            "name": DEFAULT_OPENROUTER_MODEL,
             "context_length": None,
             "expiration_date": None,
             "is_free": True,
@@ -563,7 +562,7 @@ class WebApi:
         if not model_id:
             return ""
         if model_id == DEFAULT_OPENROUTER_MODEL:
-            return "Автоматически — случайная бесплатная модель"
+            return DEFAULT_OPENROUTER_MODEL
         cached = getattr(self, "_openrouter_models_cache", None)
         if not cached:
             return model_id
@@ -650,7 +649,7 @@ class WebApi:
         except devmod.DeviceError:
             loopbacks = []
         self._input_choices = [DeviceChoice(label=d.label, info=d) for d in inputs] or [
-            DeviceChoice("— (нет устройств)", None)
+            DeviceChoice("—", None)
         ]
         if loopbacks:
             current = loopbacks[0]
@@ -659,7 +658,7 @@ class WebApi:
                 *[DeviceChoice(label=d.label, info=d) for d in loopbacks],
             ]
         else:
-            self._loopback_choices = [DeviceChoice("— (нет loopback)", None)]
+            self._loopback_choices = [DeviceChoice("—", None)]
 
     def _device_state(self) -> dict:
         return {
@@ -758,7 +757,7 @@ class WebApi:
         from credentials import current_tokens, verify_groq, verify_hf, verify_openrouter
         # Mirror save_credentials: an empty field means "the stored key is kept",
         # so resolve it before verifying — otherwise the UI would always report a
-        # saved key as "не указано" right after opening Settings.
+        # saved key as "not provided" right after opening Settings.
         existing = current_tokens()
         g = groq.strip() if groq and groq.strip() else (existing.get("GROQ_API_KEY") or "")
         h = hf.strip() if hf and hf.strip() else (existing.get("HF_TOKEN") or "")
@@ -782,7 +781,7 @@ class WebApi:
         if name not in TOKEN_NAMES:
             return {
                 "ok": False,
-                "error": _msg("error.unexpected", message=f"Неизвестный токен: {name}"),
+                "error": _msg("error.unknownToken", name=name),
             }
         try:
             delete_token(name)
@@ -833,12 +832,16 @@ class WebApi:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
         self._last_segments = []
         self._last_segments_raw = []
+        self._last_wavs = {}
+        self._last_stem = ""
+        self._last_mode = mode_key
         self._has_transcript = False
         self._transcription_state = "idle"
         self._clear_analysis()
         self._clear_questions()
         self._put("state", "recording")
         self._put("timer", 0.0)
+        self._put("has_wav", False)
         self._put("has_transcript", False)
         self._put("transcription_state", "idle")
         self._put("status", _msg("status.recording"))
@@ -909,11 +912,15 @@ class WebApi:
             warnings.append(_msg("warn.themNotRecorded"))
         return warnings
 
-    def _set_capture_warning(self, warning: str) -> None:
-        if warning == self._capture_warning:
+    def _set_capture_warning(self, warning: str | list[dict]) -> None:
+        # Empty warning lists become truthy after crossing into JavaScript.
+        # Keep one absence sentinel so the frontend never mounts a blank red
+        # banner when both capture channels are healthy.
+        normalized = warning or ""
+        if normalized == self._capture_warning:
             return
-        self._capture_warning = warning
-        self._put("capture_warning", warning)
+        self._capture_warning = normalized
+        self._put("capture_warning", normalized)
 
     @staticmethod
     def _log_channel_health(health: dict) -> None:
@@ -954,7 +961,7 @@ class WebApi:
             if getattr(self, "_saving_recording", False):
                 return {"ok": True, "saving": True}
             if self.session is None:
-                return {"ok": False, "error": _msg("error.unexpected", message="Нет активной записи.")}
+                return {"ok": False, "error": _msg("error.noActiveRecording")}
             session = self.session
             stem = getattr(self, "_recording_stem", "") or time.strftime(
                 "meeting_%Y-%m-%d_%H-%M-%S", time.localtime()
@@ -1012,12 +1019,14 @@ class WebApi:
         elif paths and not getattr(self, "_closing", False):
             self._start_transcription(paths, stem, mode_key=mode_key)
         if not paths:
+            error = (
+                _msg("error.saveFailed", message=save_error)
+                if save_error
+                else _msg("error.wavNotSaved")
+            )
             return {
                 "ok": False,
-                "error": _msg(
-                    "error.saveFailed",
-                    message=save_error or "WAV-файлы не были сохранены.",
-                ),
+                "error": error,
                 "paths": paths,
             }
         return {"ok": True, "paths": paths}
@@ -1255,7 +1264,7 @@ class WebApi:
         if not started:
             return {
                 "ok": False,
-                "error": _msg("error.unexpected", message="Не удалось запустить транскрипцию."),
+                "error": _msg("error.transcriptionStartFailed"),
             }
         return {"ok": True}
 
@@ -1537,7 +1546,9 @@ class WebApi:
         self._put("analysis_state", "running")
         return True
 
-    def _finish_analysis(self, state: str, error: str = "", emit=None) -> None:
+    def _finish_analysis(
+        self, state: str, error: str | dict = "", emit=None
+    ) -> None:
         with self._transcribe_state_lock:
             self._analyzing = False
             self._analysis_state = state
@@ -1591,11 +1602,8 @@ class WebApi:
                 self._finish_analysis("ready")
             except Exception as exc:  # noqa: BLE001
                 log.exception("meeting analysis failed")
-                message = str(exc) or type(exc).__name__
                 self._put("status", _msg("status.analysisError"))
-                self._finish_analysis(
-                    "error", _msg("error.unexpected", message=message)
-                )
+                self._finish_analysis("error", _exception_msg(exc))
 
         self._put("status", _msg("status.analyzing"))
         threading.Thread(target=worker, name="analysis", daemon=True).start()
@@ -1664,7 +1672,7 @@ class WebApi:
         self._put("question_state", "running")
         return True
 
-    def _finish_question(self, state: str, error: str = "") -> None:
+    def _finish_question(self, state: str, error: str | dict = "") -> None:
         with self._transcribe_state_lock:
             self._asking_question = False
             self._question_state = state
@@ -1724,11 +1732,8 @@ class WebApi:
                 self._finish_question("ready")
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcript question failed")
-                message = str(exc) or type(exc).__name__
                 self._put("status", _msg("status.questionError"))
-                self._finish_question(
-                    "error", _msg("error.unexpected", message=message)
-                )
+                self._finish_question("error", _exception_msg(exc))
 
         self._put("status", _msg("status.searchingAnswer"))
         threading.Thread(target=worker, name="question", daemon=True).start()

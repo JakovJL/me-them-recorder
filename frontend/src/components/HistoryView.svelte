@@ -7,7 +7,7 @@
     meetings, recState, transcriptionState, analysisState, questionState,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
-  import { t } from '../lib/i18n.svelte.js';
+  import { t, msg, locale } from '../lib/i18n.svelte.js';
 
   let search = '';
   let refreshing = false;
@@ -22,10 +22,10 @@
     || meeting.stem.toLocaleLowerCase().includes(query)
     || (meeting.excerpt || '').toLocaleLowerCase().includes(query));
 
-  function formatDate(value) {
+  function formatDate(value, activeLocale) {
     const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return t('history.unknownDate');
-    return new Intl.DateTimeFormat('ru-RU', {
+    if (Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat(activeLocale === 'ru' ? 'ru-RU' : 'en-US', {
       day: 'numeric', month: 'long', year: 'numeric',
       hour: '2-digit', minute: '2-digit',
     }).format(date);
@@ -46,9 +46,9 @@
     try {
       const result = await call('list_meetings');
       if (result.ok) meetings.set(result.meetings || []);
-      else showToast(t('history.refreshFailed', { error: result.error || '' }), 'error');
+      else showToast($t('history.refreshFailed', { error: $msg(result.error) }), 'error');
     } catch (error) {
-      showToast(t('history.refreshFailed', { error: error?.message || error }), 'error');
+      showToast($t('history.refreshFailed', { error: error?.message || error }), 'error');
     } finally {
       refreshing = false;
     }
@@ -59,9 +59,9 @@
     opening = meeting.stem;
     try {
       const result = await call('load_meeting', meeting.stem);
-      if (!result.ok) showToast(t('history.openFailed', { error: result.error || '' }), 'error');
+      if (!result.ok) showToast($t('history.openFailed', { error: $msg(result.error) }), 'error');
     } catch (error) {
-      showToast(t('history.openFailed', { error: error?.message || error }), 'error');
+      showToast($t('history.openFailed', { error: error?.message || error }), 'error');
     } finally {
       opening = '';
     }
@@ -73,31 +73,31 @@
 <section class="history-view">
   <header>
     <div>
-      <h2>{t('history.title')}</h2>
-      <p>{t('history.subtitle')}</p>
+      <h2>{$t('history.title')}</h2>
+      <p>{$t('history.subtitle')}</p>
     </div>
-    <button class="refresh" on:click={refreshMeetings} disabled={refreshing} aria-label={t('history.refresh')}>
-      <RefreshCw size={16} class={refreshing ? 'spin' : ''} />{t('history.refresh')}
+    <button class="refresh" on:click={refreshMeetings} disabled={refreshing} aria-label={$t('history.refresh')}>
+      <RefreshCw size={16} class={refreshing ? 'spin' : ''} />{$t('history.refresh')}
     </button>
   </header>
 
   <div class="toolbar">
     <Search size={16} />
-    <input bind:value={search} placeholder={t('history.searchPlaceholder')} aria-label={t('history.searchPlaceholder')} />
-    <span>{t('history.savedCount', { count: $meetings.length })}</span>
+    <input bind:value={search} placeholder={$t('history.searchPlaceholder')} aria-label={$t('history.searchPlaceholder')} />
+    <span>{$t('history.savedCount', { count: $meetings.length })}</span>
   </div>
 
   {#if !$meetings.length && !refreshing}
     <div class="empty card">
       <span><FileText size={28} /></span>
-      <h3>{t('history.emptyTitle')}</h3>
-      <p>{t('history.emptyDesc')}</p>
+      <h3>{$t('history.emptyTitle')}</h3>
+      <p>{$t('history.emptyDesc')}</p>
     </div>
   {:else if !filtered.length}
     <div class="empty card">
       <span><Search size={26} /></span>
-      <h3>{t('history.noResultsTitle')}</h3>
-      <p>{t('history.noResultsDesc')}</p>
+      <h3>{$t('history.noResultsTitle')}</h3>
+      <p>{$t('history.noResultsDesc')}</p>
     </div>
   {:else}
     <div class="meeting-list">
@@ -106,17 +106,19 @@
           class="meeting card"
           on:click={() => openMeeting(meeting)}
           disabled={locked || Boolean(opening)}
-          aria-label={t('history.openAria', { date: formatDate(meeting.saved_at) })}
+          aria-label={$t('history.openAria', {
+            date: formatDate(meeting.saved_at, $locale) || $t('history.unknownDate'),
+          })}
         >
           <span class="file-icon"><FileText size={20} /></span>
           <span class="meeting-copy">
-            <strong>{formatDate(meeting.saved_at)}</strong>
+            <strong>{formatDate(meeting.saved_at, $locale) || $t('history.unknownDate')}</strong>
             <span class="meta">
               <span><Clock3 size={13} />{formatDuration(meeting.duration)}</span>
-              <span>{t('history.segments', { count: meeting.segment_count })}</span>
-              {#if meeting.has_analysis}<span class="summary"><Sparkles size={12} />{t('history.hasSummary')}</span>{/if}
+              <span>{$t('history.segments', { count: meeting.segment_count })}</span>
+              {#if meeting.has_analysis}<span class="summary"><Sparkles size={12} />{$t('history.hasSummary')}</span>{/if}
             </span>
-            <span class="excerpt">{meeting.excerpt || t('history.noExcerpt')}</span>
+            <span class="excerpt">{meeting.excerpt || $t('history.noExcerpt')}</span>
           </span>
           <span class="open-state">
             {#if opening === meeting.stem}<RefreshCw size={17} class="spin" />{:else}<ChevronRight size={19} />{/if}

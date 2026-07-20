@@ -2,13 +2,14 @@
   import { Copy, Plus, Search, UsersRound } from 'lucide-svelte';
   import { onDestroy, tick } from 'svelte';
   import {
-    transcript, analysis, captureWarning, view, transcriptMode, transcriptFocus,
+    transcript, analysis, captureWarning, transcriptMode, transcriptFocus,
+    resetRecordingUi,
   } from '../lib/store.js';
   import { _hhmmss } from '../lib/format.js';
   import { itemTimestamp } from '../lib/meeting.js';
   import { call, showToast } from '../lib/bridge.js';
   import RemapDialog from './RemapDialog.svelte';
-  import { t } from '../lib/i18n.svelte.js';
+  import { t, msg } from '../lib/i18n.svelte.js';
 
   let remapOpen = false;
   let search = '';
@@ -73,34 +74,38 @@
     try {
       const result = await call('copy_transcript', text);
       showToast(
-        result?.ok ? t('transcript.copied') : t('transcript.copyFailed', { error: result?.error || 'неизвестно' }),
+        result?.ok
+          ? $t('transcript.copied')
+          : $t('transcript.copyFailed', {
+            error: $msg(result?.error, 'recorder.unknownError'),
+          }),
         result?.ok ? 'info' : 'error',
       );
     } catch (error) {
-      showToast(t('transcript.copyError', { error }), 'error');
+      showToast($t('transcript.copyError', { error }), 'error');
     }
   }
 </script>
 
 <section class="transcript-view">
   <div class="actions">
-    <button class="subtle" on:click={() => view.set('recorder')}><Plus size={15} />{t('transcript.newRecording')}</button>
-    <button class="primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{t('transcript.copy')}</button>
+    <button class="subtle" on:click={resetRecordingUi}><Plus size={15} />{$t('transcript.newRecording')}</button>
+    <button class="primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{$t('transcript.copy')}</button>
     <button
       class="subtle"
       on:click={() => (remapOpen = true)}
       disabled={$transcript.length === 0 || $transcriptMode !== 'room'}
-      title={$transcriptMode === 'room' ? '' : t('transcript.onlyRoom')}
-    ><UsersRound size={15} />{t('transcript.whoIsWho')}</button>
+      title={$transcriptMode === 'room' ? '' : $t('transcript.onlyRoom')}
+    ><UsersRound size={15} />{$t('transcript.whoIsWho')}</button>
   </div>
 
-  {#if $captureWarning}<div class="capture-warning" role="alert">{$captureWarning}</div>{/if}
+  {#if $captureWarning}<div class="capture-warning" role="alert">{$msg($captureWarning)}</div>{/if}
 
   <div class="toolbar">
     <label class="search">
       <Search size={15} />
-      <input bind:value={search} placeholder={t('transcript.searchPlaceholder')} aria-label={t('transcript.searchAria')} />
-      {#if query}<span>{t('transcript.ofCount', { found: filtered.length, total: $transcript.length })}</span>{/if}
+      <input bind:value={search} placeholder={$t('transcript.searchPlaceholder')} aria-label={$t('transcript.searchAria')} />
+      {#if query}<span>{$t('transcript.ofCount', { found: filtered.length, total: $transcript.length })}</span>{/if}
     </label>
   </div>
 
@@ -118,7 +123,7 @@
         <span class="text">{segment.text}</span>
       </article>
     {:else}
-      <div class="empty">{query ? t('transcript.emptySearch') : t('transcript.empty')}</div>
+      <div class="empty">{query ? $t('transcript.emptySearch') : $t('transcript.empty')}</div>
     {/each}
   </div>
 </section>

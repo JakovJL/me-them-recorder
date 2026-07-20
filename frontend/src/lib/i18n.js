@@ -61,6 +61,22 @@ const en = {
   'error.saveFailed': 'Failed to save WAV: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': 'Copy failed: {{message}}',
+  'error.unknownMode': 'Unknown mode: {{value}}',
+  'error.unknownEngine': 'Unknown engine: {{value}}',
+  'error.invalidOpenrouterModel': 'Invalid OpenRouter model ID.',
+  'error.unknownToken': 'Unknown token: {{name}}',
+  'error.noActiveRecording': 'No active recording.',
+  'error.wavNotSaved': 'WAV files were not saved.',
+  'error.transcriptionStartFailed': 'Could not start transcription.',
+  'error.openrouterPrivacyPolicy': 'OpenRouter could not find an endpoint under the current data policy. Enable provider data processing in the app and Free model training in OpenRouter Privacy Settings.',
+  'credentials.notProvided': 'Not provided',
+  'credentials.optionalNotProvided': 'Not provided (optional)',
+  'credentials.libraryMissing': '{{name}} library is not installed',
+  'credentials.invalid': 'Invalid {{provider}} credential (401)',
+  'credentials.rateLimit': '{{provider}} rate limit exceeded (429)',
+  'credentials.connection': 'Cannot connect to {{provider}}',
+  'credentials.connected': '{{provider}} connected',
+  'credentials.valid': '{{provider}} credential is valid',
   'mode.call': 'Call (mic + system audio)',
   'mode.room': 'Room (diarization)',
   'engine.local': 'Local (WhisperX)',
@@ -387,6 +403,22 @@ const ru = {
   'error.saveFailed': 'Не удалось сохранить WAV: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': 'Ошибка копирования: {{message}}',
+  'error.unknownMode': 'Неизвестный режим: {{value}}',
+  'error.unknownEngine': 'Неизвестный движок: {{value}}',
+  'error.invalidOpenrouterModel': 'Некорректный идентификатор модели OpenRouter.',
+  'error.unknownToken': 'Неизвестный токен: {{name}}',
+  'error.noActiveRecording': 'Нет активной записи.',
+  'error.wavNotSaved': 'WAV-файлы не были сохранены.',
+  'error.transcriptionStartFailed': 'Не удалось запустить транскрипцию.',
+  'error.openrouterPrivacyPolicy': 'OpenRouter не нашёл подходящий endpoint при текущей политике данных. Разрешите обработку данных в приложении и Free model training в настройках приватности OpenRouter.',
+  'credentials.notProvided': 'Не указано',
+  'credentials.optionalNotProvided': 'Не указано (необязательно)',
+  'credentials.libraryMissing': 'Библиотека {{name}} не установлена',
+  'credentials.invalid': 'Некорректные данные доступа {{provider}} (401)',
+  'credentials.rateLimit': 'Превышен лимит запросов {{provider}} (429)',
+  'credentials.connection': 'Нет соединения с {{provider}}',
+  'credentials.connected': '{{provider}} подключён',
+  'credentials.valid': 'Данные доступа {{provider}} действительны',
   'mode.call': 'Звонок (микрофон + системный звук)',
   'mode.room': 'Комната (диаризация)',
   'engine.local': 'Локально (WhisperX)',
@@ -729,6 +761,13 @@ export function translatePlural(locale, key, count, params) {
 
 // Unwrap a backend message payload {key, params} into a display string.
 export function translateMsg(locale, payload, fallbackKey) {
+  if (Array.isArray(payload)) {
+    const rendered = payload
+      .map((item) => translateMsg(locale, item))
+      .filter(Boolean)
+      .join(' · ');
+    return rendered || (fallbackKey ? translate(locale, fallbackKey) : '');
+  }
   if (payload && typeof payload === 'object' && payload.key) {
     return translate(locale, payload.key, payload.params || {});
   }

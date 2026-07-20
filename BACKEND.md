@@ -22,8 +22,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    privacy policy, language, microphone/loopback identity and Auto mode,
    delete-WAV behavior, theme, the interface language (`ui_language`), and the
    optional output override.
-- `ui_language` is `"en"` for fresh installs and `"ru"` for existing
-   `settings.json` files that predate the key (set during `load()` merge). The
+- `ui_language` is `"en"` whenever `settings.json` has no explicit language
+   preference, including files migrated from a release that predates the key.
+   An explicit `"ru"` choice is retained. The
    WebApi exposes it in `get_initial_state()["ui_language"]` and persists changes
    through the `set_ui_language(value)` method (allowed value `"en"`/`"ru"`),
    which writes `settings.json` immediately like the other preference setters.
@@ -31,11 +32,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    helper (in `gui/web_api.py`) builds `{"key": key, "params": params}` payloads,
    and every user-facing `status` / `warn` / `error` / `capture_warning` event and
    method-error return emits such a key payload instead of a translated string.
+   Credential verification results and recognized OpenRouter privacy-policy
+   failures use this contract too; provider/model identifiers stay locale-neutral.
    `get_initial_state()` returns `mode` / `engine` / `ui_language` as keys and
    `mode_values` / `engine_values` as key lists; device lists are
    `[{name, automatic}]`. Translation is owned entirely by the frontend
-   (`frontend/src/lib/i18n.js`), which `msg()`/`t()` unwrap using the active
-   `ui_language` locale.
+   (`frontend/src/lib/i18n.js`); Svelte components unwrap payloads through the
+   reactive `$msg` / `$t` translator stores using the active `ui_language`
+   locale. Payloads are kept raw in persistent frontend state until rendering.
 - Every accepted `WebApi` preference change immediately performs the existing
   atomic temp-file replacement under a serialization lock. Settings therefore
   survive restarts even when the app does not reach its normal close callback;

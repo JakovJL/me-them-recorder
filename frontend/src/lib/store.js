@@ -1,7 +1,7 @@
-import { writable, derived } from 'svelte/store';
+import { writable, derived, get } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha.49',
+  version: '0.1.0-alpha.54',
   mode: 'call',
   engine: 'local',
   model: 'medium',
@@ -14,10 +14,10 @@ export const settings = writable({
   engine_values: ['local', 'groq'],
   model_values: [],
   language_values: ['auto', 'ru', 'en'],
-  mic_values: [{ name: 'Микрофон (по умолчанию)', automatic: false }],
-  loopback_values: [{ name: 'Системный звук (по умолчанию)', automatic: true }],
-  mic: 'Микрофон (по умолчанию)',
-  loopback: 'Системный звук (по умолчанию)',
+  mic_values: [{ name: '—', automatic: false }],
+  loopback_values: [{ name: '—', automatic: true }],
+  mic: '—',
+  loopback: '—',
   loopback_auto: true,
   openrouter_model: 'openrouter/free',
   openrouter_allow_data_collection: false,
@@ -62,6 +62,49 @@ export const currentMeeting = writable(null);
 export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);
+
+// Start a visually clean recording draft without touching persisted history
+// or settings. The backend performs the matching authoritative reset only
+// after a new capture stream starts successfully, so a failed Start attempt
+// cannot discard the previous retryable WAV.
+export function resetRecordingUi() {
+  if (
+    ['recording', 'paused', 'saving'].includes(get(recState))
+    || get(transcriptionState) === 'running'
+    || get(analysisState) === 'running'
+    || get(questionState) === 'running'
+  ) {
+    return false;
+  }
+
+  const mode = get(settings).mode === 'room' ? 'room' : 'call';
+  status.set('');
+  transcript.set([]);
+  liveTranscript.set([]);
+  level.set(0);
+  channelHealth.set({ mode, me: null, them: null });
+  captureWarning.set('');
+  hasWav.set(false);
+  hasTranscript.set(false);
+  transcriptSaveState.set('idle');
+  transcriptionState.set('idle');
+  transcriptionError.set('');
+  analysis.set(null);
+  analysisState.set('idle');
+  analysisError.set('');
+  analysisProgress.set([0, 0]);
+  questionState.set('idle');
+  questionError.set('');
+  questionProgress.set([0, 0]);
+  questionHistory.set([]);
+  meetingTab.set('transcript');
+  transcriptFocus.set(null);
+  transcriptMode.set(null);
+  recordingElapsed.set(0);
+  currentMeeting.set(null);
+  view.set('recorder');
+  return true;
+}
 
 // True only while the live transcript drawer should be shown: live transcription
 // enabled, actively recording, and a Call-mode capture (mic + system audio).

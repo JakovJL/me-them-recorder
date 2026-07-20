@@ -62,6 +62,11 @@ machine. Windows 10 22H2 (build 19045) or later, 64-bit, is required; the local
 engine needs a supported NVIDIA driver, while Groq transcription remains
 available without a local GPU.
 
+The destination page is always shown. It defaults to
+`%LOCALAPPDATA%\Programs\MeThemRecorder`; an upgrade preselects the previous
+location but still lets the user review or change it before installation. The
+Ready page repeats the selected destination.
+
 The release contains the local ML runtime but not downloaded Whisper/pyannote
 models. Models are stored in the user profile and downloaded on first use, so
 application upgrades do not replace them. The current on-disk runtime bundle is
@@ -193,7 +198,9 @@ Python; the frontend talks to it through a small bridge (`gui/web_api.py`).
 
 The timer is driven by the recording session, so paused time is not counted.
 Configuration controls are locked during recording, transcription, analysis,
-and transcript Q&A.
+and transcript Q&A. **New recording** opens a clean draft: the timer, meters,
+warning, transcript, summary/questions, and old WAV/result availability are
+reset in the UI, while files already saved to history remain untouched.
 
 ### Audio safeguards
 
@@ -201,13 +208,17 @@ Call mode shows separate live meters for the microphone and system sound. A
 channel with no callback data is marked after 3 seconds; 15 seconds below
 -50 dBFS is shown as a weak-signal warning. Recording and automatic
 transcription continue, but an empty channel leaves a persistent warning on the
-transcript so an incomplete result cannot look successful.
+transcript so an incomplete result cannot look successful. Multiple failed
+channels are shown in the same translated banner; when no channel has failed,
+no warning container is rendered.
 
 `settings.json` stores the selected recording mode, transcription engine and
 Whisper/Groq model, OpenRouter model, language, microphone and loopback,
 `loopback_auto`, delete-WAV preference, privacy consent, theme, and interface
-language (`ui_language`: `en` for fresh installs, `ru` for existing files that
-predate the key). Every
+language (`ui_language`: `en` whenever no explicit preference exists, including
+migrated files that predate the key). Changing it updates every mounted view immediately, including
+an already-visible status, warning, or error; backend and credential-provider
+results remain locale-agnostic message keys until the frontend renders them. Every
 accepted change is written immediately with an atomic file replacement and is
 restored through the real desktop bridge on the next launch; normal window close
 saves the same state once more. The browser-only development API is compiled out
@@ -271,6 +282,7 @@ new output format. Invalid transcript JSON files are skipped and logged.
 app.py              entry point → gui.host.run()
 storage.py          frozen writable paths + safe legacy-state migration
 Install.cmd         source dependency/frontend/shortcut bootstrap
+BuildRelease.cmd    canonical full clean release command (no skip flags)
 launch.bat          console launcher for diagnostics
 requirements-build.txt  pinned PyInstaller release tooling
 packaging/          PyInstaller onedir spec + Inno Setup installer definition
@@ -322,21 +334,23 @@ git commit -m "..."
 
 **Tests:**
 ```bash
-pytest tests/ -v         # 190 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v         # 193 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 **Windows release:**
 ```powershell
-.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-powershell -ExecutionPolicy Bypass -File tools/build_release.ps1
+.\BuildRelease.cmd
 ```
 
-The release command rebuilds the frontend, runs the test suite, generates
-Windows version metadata from `config.APP_VERSION`, creates a PyInstaller
-`onedir` bundle, runs a frozen-runtime smoke test, compiles the Inno Setup
-installer, and writes SHA-256 checksums plus `release-manifest.json` under
-`release/`. Inno Setup 6 or 7 must be installed; `-SkipInstaller` produces only
-the verified bundle, and `-PortableZip` additionally emits a diagnostic ZIP.
+The canonical command accepts no options: it installs/validates release tooling,
+performs a clean frontend build and complete test suite, generates Windows
+version metadata from `config.APP_VERSION`, creates a PyInstaller `onedir`
+bundle, runs the frozen-runtime smoke test, compiles the Inno Setup installer,
+then installs that exact Setup under an isolated smoke AppId, launches the
+installed EXE check, and uninstalls it. Only after every gate passes does it
+write SHA-256 checksums plus `release-manifest.json` under `release/`. Inno
+Setup 6 or 7 must be installed. Developers may call `tools/build_release.ps1`
+directly with skip flags for diagnostics, but that is not an official release.
 
 ## Distribution
 
@@ -344,10 +358,11 @@ The supported package is PyInstaller `onedir` wrapped by Inno Setup. A one-file
 executable is intentionally not used: the Torch/CUDA runtime is several GiB,
 and extracting it to a temporary directory on every launch would make startup
 slower and duplicate disk usage. Models and all writable user data remain
-outside the installed application directory. Release validation currently
-covers the complete frozen import/runtime surface; clean-machine install,
-local-model inference, upgrade, and uninstall checks remain release-gate work
-before calling the alpha publicly distributable.
+outside the installed application directory. Release validation covers the
+complete frozen import/runtime surface plus an isolated install, installed-EXE
+smoke test, and uninstall of the final Setup. Clean-machine certification,
+local-model inference, and upgrade testing remain release-gate work before
+calling the alpha publicly distributable.
 
 ## Limitations
 
@@ -373,12 +388,21 @@ before calling the alpha publicly distributable.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.49** — adds a full English/Russian UI
-   localization: a new `ui_language` setting (en by default for fresh installs, ru
-   for existing installs), an interface-language selector in Settings, and a
-   frontend-owned translation layer (`frontend/src/lib/i18n.js` + reactive
-   `i18n.svelte.js`) that renders locale-agnostic message keys emitted by the
-   backend. Also retains a standalone Windows `onedir` release pipeline, per-user
+📦 Current release: **v0.1.0-alpha.54** — defaults the interface to English
+whenever a saved language preference is absent, including after legacy-state
+migration; an explicitly chosen Russian interface remains unchanged, and the
+locale-neutral startup state no longer flashes Russian device placeholders.
+It also adds the canonical
+   `BuildRelease.cmd` full-release entry point, makes the install destination
+   page and Ready-page path explicit on every interactive Setup run, localizes
+   the Setup-specific shortcut/launch actions, and gates
+   release output on an isolated install/run/uninstall smoke test of the final
+   installer. It also fixes capture-health banners so empty warning lists render
+   nothing and real per-channel warnings render their translated text. **New
+   recording** now resets the previous timer, channel
+   state, workspace data, and WAV/result flags before showing the recorder. Also
+   retains reactive English/Russian switching and a standalone
+   Windows `onedir` release pipeline, per-user
    writable storage with legacy-state migration,
    frozen-runtime smoke testing, and an Inno Setup installer definition. Also
    adds a saved-meeting history screen with search/reopen and a preflight
