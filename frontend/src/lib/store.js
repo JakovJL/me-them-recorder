@@ -27,7 +27,6 @@ export const status = writable('');
 export const transcript = writable([]);
 export const liveTranscript = writable([]);
 export const devices = writable({ mic_values: [], loopback_values: [], mic: '', loopback: '', loopback_auto: true });
-export const theme = writable('dark');
 export const level = writable(0);
 export const channelHealth = writable({ mode: 'call', me: null, them: null });
 export const captureWarning = writable('');

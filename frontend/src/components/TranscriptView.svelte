@@ -6,6 +6,7 @@
     resetRecordingUi,
   } from '../lib/store.js';
   import { _hhmmss } from '../lib/format.js';
+  import { buildTranscriptText } from '../lib/clipboard.js';
   import { itemTimestamp } from '../lib/meeting.js';
   import { call, showToast } from '../lib/bridge.js';
   import RemapDialog from './RemapDialog.svelte';
@@ -68,9 +69,7 @@
 
   async function copyTranscript() {
     if ($transcript.length === 0) return;
-    const text = $transcript
-      .map((segment) => `[${_hhmmss(segment.start)}] ${segment.speaker}: ${segment.text}`)
-      .join('\n');
+    const text = buildTranscriptText($transcript, { withTimestamp: true });
     try {
       const result = await call('copy_transcript', text);
       showToast(
@@ -134,11 +133,10 @@
   .transcript-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
   .actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex-wrap: wrap; }
   button { min-height: 32px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-control); }
-  button:disabled { opacity: 0.45; cursor: default; }
   .primary { background: var(--accent); color: #fff; }
   .primary:hover:not(:disabled) { background: var(--accent-hover); }
   .subtle { background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); }
-  .capture-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid #b94949; border-radius: 8px; background: rgba(185, 73, 73, 0.12); color: var(--danger-text); font-size: var(--font-size-control); }
+  .capture-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--danger-border); border-radius: 8px; background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-control); }
   .toolbar { margin: 14px 0 12px; display: flex; align-items: center; }
   .search { width: min(440px, 100%); height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text-dim); }
   .search:focus-within { border-color: var(--accent); }

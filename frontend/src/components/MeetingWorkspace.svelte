@@ -5,6 +5,7 @@
     questionHistory, questionState, currentMeeting,
   } from '../lib/store.js';
   import { t, locale } from '../lib/i18n.svelte.js';
+  import { formatDateTime } from '../lib/format.js';
   import TranscriptView from './TranscriptView.svelte';
   import SummaryView from './SummaryView.svelte';
   import QuestionsView from './QuestionsView.svelte';
@@ -12,18 +13,8 @@
   $: transcriptCount = $transcript.length;
   $: questionCount = $questionHistory.length;
 
-  function meetingDate(value, activeLocale) {
-    if (!value) return '';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    return new Intl.DateTimeFormat(activeLocale === 'ru' ? 'ru-RU' : 'en-US', {
-      day: 'numeric', month: 'long', year: 'numeric',
-      hour: '2-digit', minute: '2-digit',
-    }).format(date);
-  }
-
   $: subtitleDate = $currentMeeting?.saved_at
-    ? `${meetingDate($currentMeeting.saved_at, $locale)} · `
+    ? `${formatDateTime($currentMeeting.saved_at, $locale)} · `
     : '';
 </script>
 

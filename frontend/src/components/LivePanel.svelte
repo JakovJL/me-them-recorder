@@ -1,6 +1,7 @@
 <script>
   import { liveTranscript, liveActive } from '../lib/store.js';
   import { t } from '../lib/i18n.svelte.js';
+  import { buildTranscriptText, copyText } from '../lib/clipboard.js';
   import { afterUpdate } from 'svelte';
   import { Copy } from 'lucide-svelte';
 
@@ -30,18 +31,15 @@
   });
 
   async function copyLive() {
-    const text = $liveTranscript.map((s) => `${s.speaker}: ${s.text}`).join('\n');
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch (e) {
-      // Clipboard API may be blocked; fall back to a temporary selection.
-      if (listEl) {
-        const range = document.createRange();
-        range.selectNodeContents(listEl);
-        const sel = window.getSelection();
-        sel.removeAllRanges();
-        sel.addRange(range);
-      }
+    const text = buildTranscriptText($liveTranscript, { withTimestamp: false });
+    const ok = await copyText(text);
+    if (!ok && listEl) {
+      // Clipboard blocked; fall back to a temporary selection the user can copy.
+      const range = document.createRange();
+      range.selectNodeContents(listEl);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
     }
   }
 </script>

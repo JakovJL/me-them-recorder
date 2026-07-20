@@ -6,6 +6,7 @@
   import { askQuestion } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
   import { t, msg } from '../lib/i18n.svelte.js';
+  import { displayModel } from '../lib/format.js';
 
   const suggestionKeys = [
     'questions.sugDecisions',
@@ -37,12 +38,6 @@
   function useSuggestion(value) {
     questionText = value;
     questionInput?.focus();
-  }
-
-  function displayModel(answer, translate) {
-    const value = answer.model_name || answer.model;
-    if (value === 'openrouter/free') return translate('openrouter.randomModel');
-    return value || translate('questions.notFound');
   }
 </script>
 
@@ -81,7 +76,7 @@
               </div>
             {/if}
             <div class="model">{$t('questions.model', {
-              model: displayModel(item.answer, $t),
+              model: displayModel(item.answer.model_name, item.answer.model, $t, 'questions.notFound'),
               parts: item.answer.parts,
             })}</div>
           </div>
@@ -157,7 +152,7 @@
   .typing span:nth-child(2) { animation-delay: 0.15s; }
   .typing span:nth-child(3) { animation-delay: 0.3s; }
   .question-progress { color: var(--text-dim); font-size: var(--font-size-caption); }
-  .question-error { margin: 10px 0; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #b94949; border-radius: 9px; background: rgba(185, 73, 73, 0.1); color: var(--danger-text); font-size: var(--font-size-control); }
+  .question-error { margin: 10px 0; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--danger-border); border-radius: 9px; background: color-mix(in srgb, var(--danger-border) 10%, transparent); color: var(--danger-text); font-size: var(--font-size-control); }
   .question-error div { display: flex; flex-direction: column; gap: 2px; }
   .question-error button { padding: 7px 9px; display: inline-flex; align-items: center; gap: 5px; background: var(--bg-elev-2); color: var(--text); white-space: nowrap; }
   .composer-wrap { flex: 0 0 auto; padding-top: 11px; border-top: 1px solid var(--border); }

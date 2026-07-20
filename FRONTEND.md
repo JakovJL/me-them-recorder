@@ -165,7 +165,13 @@ string lives in the frontend dictionary.
   `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
   feedback and reports `saved` only after the bridge confirms both output
   files. The authoritative elapsed time comes from backend `timer` events.
-- `src/lib/format.js` — small formatting helpers (`_hhmmss`).
+- `src/lib/format.js` — shared formatting helpers: `_hhmmss`, `formatDateTime`
+  (localized date/time), `formatDuration`, `displayModel` (human-friendly model
+  name with `fallbackKey`), `formatBytes` (localized units, takes a `translate`
+  fn), and `mask` (credential masking).
+- `src/lib/clipboard.js` — `buildTranscriptText(segments, { withTimestamp })`
+  (single source for `speaker: text` / `[HH:MM:SS] speaker: text` assembly) and
+  `copyText(text)` (clipboard write with a hidden-textarea fallback).
 - `src/lib/meeting.js` — shared timestamp normalization and navigation from a
   summary item or Q&A evidence back to the highlighted transcript segment.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity

@@ -8,6 +8,7 @@
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
+  import { formatDateTime, formatDuration } from '../lib/format.js';
 
   let search = '';
   let refreshing = false;
@@ -21,25 +22,6 @@
   $: filtered = $meetings.filter((meeting) => !query
     || meeting.stem.toLocaleLowerCase().includes(query)
     || (meeting.excerpt || '').toLocaleLowerCase().includes(query));
-
-  function formatDate(value, activeLocale) {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    return new Intl.DateTimeFormat(activeLocale === 'ru' ? 'ru-RU' : 'en-US', {
-      day: 'numeric', month: 'long', year: 'numeric',
-      hour: '2-digit', minute: '2-digit',
-    }).format(date);
-  }
-
-  function formatDuration(value) {
-    const seconds = Math.max(0, Math.round(Number(value) || 0));
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    const rest = seconds % 60;
-    return hours
-      ? `${hours}:${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
-      : `${minutes}:${String(rest).padStart(2, '0')}`;
-  }
 
   async function refreshMeetings() {
     refreshing = true;
@@ -107,12 +89,12 @@
           on:click={() => openMeeting(meeting)}
           disabled={locked || Boolean(opening)}
           aria-label={$t('history.openAria', {
-            date: formatDate(meeting.saved_at, $locale) || $t('history.unknownDate'),
+            date: formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate'),
           })}
         >
           <span class="file-icon"><FileText size={20} /></span>
           <span class="meeting-copy">
-            <strong>{formatDate(meeting.saved_at, $locale) || $t('history.unknownDate')}</strong>
+            <strong>{formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate')}</strong>
             <span class="meta">
               <span><Clock3 size={13} />{formatDuration(meeting.duration)}</span>
               <span>{$t('history.segments', { count: meeting.segment_count })}</span>
@@ -135,7 +117,6 @@
   h2 { margin: 0; font-size: var(--font-size-page-title); }
   header p { margin: 4px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
   .refresh { min-height: 34px; padding: 0 11px; display: flex; align-items: center; gap: 7px; border: 1px solid var(--border); background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
-  button:disabled { opacity: 0.5; cursor: default; }
   .toolbar { height: 42px; margin: 18px 0 12px; padding: 0 12px; display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elev); color: var(--text-dim); }
   .toolbar input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); }
   .toolbar > span { font-size: var(--font-size-caption); white-space: nowrap; }
@@ -154,6 +135,4 @@
   .empty > span { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 15px; background: rgba(99, 102, 241, 0.13); color: var(--accent-hover); }
   .empty h3 { margin: 15px 0 6px; font-size: var(--font-size-heading); }
   .empty p { margin: 0; color: var(--text-dim); font-size: var(--font-size-body); }
-  :global(.spin) { animation: spin 1s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
 </style>

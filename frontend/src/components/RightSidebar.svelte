@@ -116,7 +116,6 @@
   .section-title > span { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 7px; background: rgba(99, 102, 241, 0.12); color: var(--accent-hover); font-size: var(--font-size-caption); }
   .section-title strong { font-weight: var(--font-weight-bold); }
   button { color: var(--text); }
-  button:disabled { opacity: 0.42; cursor: default; }
   .record-main { width: 100%; min-height: 64px; padding: 10px; display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid rgba(99, 102, 241, 0.38); background: linear-gradient(135deg, rgba(99, 102, 241, 0.23), rgba(99, 102, 241, 0.1)); }
   .record-main:hover:not(:disabled) { border-color: var(--accent-hover); transform: translateY(-1px); }
   .record-main.active:disabled { opacity: 1; border-color: rgba(231, 76, 60, 0.35); background: rgba(192, 57, 43, 0.1); }
@@ -142,8 +141,6 @@
   .folder { width: 100%; min-height: 36px; padding: 0 9px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--bg-elev-2); color: var(--text-dim); font-size: var(--font-size-control); text-align: left; }
   .folder:hover { border-color: var(--accent); color: var(--text); }
   .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(99, 102, 241, 0.25); border-radius: 9px; background: rgba(99, 102, 241, 0.08); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
-  :global(.spin) { animation: spin 1s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes pulse { 50% { opacity: 0.5; } }
   @media (max-height: 700px) {
     .right { gap: 8px; padding-top: 12px; }

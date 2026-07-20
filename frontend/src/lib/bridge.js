@@ -1,5 +1,5 @@
 import {
-  settings, status, transcript, theme, level, channelHealth, captureWarning,
+  settings, status, transcript, level, channelHealth, captureWarning,
   recState, hasWav, hasTranscript, transcriptSaveState, transcriptionState,
   transcriptionError, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
@@ -314,7 +314,6 @@ function applyEvent(ev) {
       break;
     case 'theme':
       document.documentElement.setAttribute('data-theme', ev.payload);
-      theme.set(ev.payload);
       break;
     case 'settings': settings.update((s) => ({ ...s, ...ev.payload })); break;
     case 'done': {
@@ -392,7 +391,6 @@ export async function init() {
   });
   meetings.set(s.meeting_history || []);
   document.documentElement.setAttribute('data-theme', initialTheme);
-  theme.set(initialTheme);
   pollLoop();
 }
 

@@ -6,6 +6,7 @@
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { t } from '../lib/i18n.svelte.js';
+  import { formatBytes } from '../lib/format.js';
 
   export let collapsed = false;
 
@@ -41,12 +42,6 @@
     call(method, value);
   }
 
-  function formatBytes(value) {
-    if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(2)} ${$t('unit.gib')}`;
-    if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} ${$t('unit.mib')}`;
-    return `${Math.round(value / 1024)} ${$t('unit.kib')}`;
-  }
-
   // Continuous hue interpolation for the storage gauge: indigo at empty,
   // amber near the limit, red over the limit. Replaces the former binary
   // "flip to red at 5 GiB" for a smoother perception of approach.
@@ -78,13 +73,13 @@
   async function clearWavs() {
     const current = $storage;
     const confirmed = window.confirm(
-      $t('sidebar.confirmClear', { count: current.count, bytes: formatBytes(current.bytes), path: current.path })
+      $t('sidebar.confirmClear', { count: current.count, bytes: formatBytes(current.bytes, $t), path: current.path })
     );
     if (!confirmed) return;
     const result = await call('clear_recordings');
     if (result.storage) storage.set(result.storage);
     if (result.ok) {
-      showToast($t('sidebar.clearedWav', { deleted: result.deleted, freed: formatBytes(result.freed_bytes) }), 'ok');
+      showToast($t('sidebar.clearedWav', { deleted: result.deleted, freed: formatBytes(result.freed_bytes, $t) }), 'ok');
     } else {
       showToast($t('sidebar.clearFailed'), 'error');
     }
@@ -152,7 +147,7 @@
   <section class="card storage" class:over={$storage.over_limit}>
     <div class="row-head">
       <span>{$t('sidebar.sourceRecordings')}</span>
-      <span class="storage-value">{formatBytes($storage.bytes)}</span>
+      <span class="storage-value">{formatBytes($storage.bytes, $t)}</span>
     </div>
     <div
       class="storage-track"
@@ -164,7 +159,7 @@
     >
       <span style={`width: ${Math.min(100, Math.max(0, $storage.ratio * 100))}%; background: ${gaugeColor};`}></span>
     </div>
-    <div class="storage-meta">{$t('sidebar.storageMeta', { count: $storage.count, limit: formatBytes($storage.limit_bytes) })}</div>
+    <div class="storage-meta">{$t('sidebar.storageMeta', { count: $storage.count, limit: formatBytes($storage.limit_bytes, $t) })}</div>
     {#if $storage.over_limit}
       <p class="storage-warning" role="alert">{$t('sidebar.storageWarning', { path: $storage.path })}</p>
     {/if}
@@ -198,7 +193,6 @@
   .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
   label { font-size: var(--font-size-control); color: var(--text-dim); }
   select { background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
-  select:disabled, button:disabled { opacity: 0.5; cursor: default; }
   .link { background: none; color: var(--accent); padding: 0; }
   .row-head { display: flex; justify-content: space-between; align-items: center; font-weight: var(--font-weight-semibold); }
   .hint { font-size: var(--font-size-control); color: var(--text-dim); margin: 0; }

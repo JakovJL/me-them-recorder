@@ -25,8 +25,8 @@
         <div class="row">
           <span>{sp}</span>
           <select bind:value={mapping[sp]}>
-            <option value="me">me</option>
-            <option value="them">them</option>
+            <option value="me">{$t('remap.me')}</option>
+            <option value="them">{$t('remap.them')}</option>
           </select>
         </div>
       {/each}

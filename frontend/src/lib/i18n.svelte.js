@@ -1,5 +1,5 @@
 import { derived, get, writable } from 'svelte/store';
-import { translate, translatePlural, translateMsg, UI_LANGUAGES, messages } from './i18n.js';
+import { translate, translatePlural, translateMsg, UI_LANGUAGES } from './i18n.js';
 
 export const locale = writable('en');
 
@@ -45,8 +45,4 @@ export function initLocale(v) {
   applyLocale(v ?? 'en');
 }
 
-export function initI18n(v) {
-  initLocale(v);
-}
-
-export { UI_LANGUAGES, messages };
+export { UI_LANGUAGES };

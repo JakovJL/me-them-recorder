@@ -2,6 +2,7 @@
   import { settingsOpen, settings } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage } from '../lib/bridge.js';
   import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
+  import { mask } from '../lib/format.js';
   import {
     Cpu,
     Check,
@@ -126,12 +127,6 @@
     await loadOpenrouterModels(false);
   }
   $: if ($settingsOpen) load();
-
-  function mask(v) {
-    if (!v) return '';
-    if (v.length <= 8) return `${v.slice(0, 2)}••••`;
-    return `${v.slice(0, 4)}••••${v.slice(-4)}`;
-  }
 
   function setStatus(payload) {
     groqStatus = (groq || groqReal) && payload?.groq ? payload.groq : null;
@@ -941,7 +936,7 @@
   .status { display: flex; align-items: center; gap: 6px; min-height: 16px; font-size: var(--font-size-control); }
   .status.ok { color: var(--success-text); }
   .status.bad { color: var(--danger-text); }
-  .spin { display: inline-flex; animation: spin 1s linear infinite; }
+  .spin { display: inline-flex; }
 
   @media (max-width: 680px) {
     .modal { height: 92vh; }
@@ -955,6 +950,4 @@
     .kind-filter button { flex: 1; }
     .preference-card.horizontal { align-items: flex-start; flex-direction: column; }
   }
-
-  @keyframes spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
 </style>

@@ -8,6 +8,7 @@
   import { analyze, saveAnalysis } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
   import { t, nt, msg } from '../lib/i18n.svelte.js';
+  import { displayModel } from '../lib/format.js';
 
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
@@ -64,12 +65,6 @@
     if (!cost.known) return $t('summary.costUnknown');
     if (cost.high < 0.01) return '< $0.01';
     return `$${cost.low.toFixed(2)}–$${cost.high.toFixed(2)}`;
-  }
-
-  function displayModel(modelName, modelId, translate) {
-    const value = modelName || modelId;
-    if (value === 'openrouter/free') return translate('openrouter.randomModel');
-    return value || translate('common.no');
   }
 </script>
 
@@ -227,7 +222,6 @@
   .actions, .empty-actions { display: flex; gap: 7px; }
   .actions { justify-self: end; }
   button { min-height: 32px; padding: 0 11px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--font-size-control); }
-  button:disabled { opacity: 0.45; cursor: default; }
   .primary { background: var(--accent); color: #fff; }
   .primary:hover:not(:disabled) { background: var(--accent-hover); }
   .subtle { border: 1px solid var(--border); background: var(--bg-elev-2); color: var(--text); }
@@ -243,7 +237,7 @@
   .estimate-card strong { font-size: var(--font-size-control); line-height: var(--line-height-tight); }
   .estimate-card > small { grid-column: 1 / -1; margin: 0; line-height: 1.4; }
   .estimate-loading { grid-column: 1 / -1; align-self: center; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--text-dim); font-size: var(--font-size-control); }
-  .error-state .empty-icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: rgba(185, 73, 73, 0.14); color: var(--danger-text); font-size: var(--font-size-page-title); font-weight: var(--font-weight-bold); }
+  .error-state .empty-icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--danger-border) 14%, transparent); color: var(--danger-text); font-size: var(--font-size-page-title); font-weight: var(--font-weight-bold); }
   .error-state .empty-actions { margin-top: 17px; }
   .loading-state { margin-top: 18px; overflow: hidden; }
   .loading-copy { display: flex; align-items: center; gap: 12px; }
@@ -279,6 +273,4 @@
   .nothing { color: var(--text-dim); font-size: var(--font-size-control); }
   .model { padding: 12px 2px 2px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: var(--font-size-micro); }
   @keyframes shimmer { to { background-position-x: -220%; } }
-  :global(.spin) { animation: spin 1s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
 </style>
