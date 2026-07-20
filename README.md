@@ -205,7 +205,9 @@ transcript so an incomplete result cannot look successful.
 
 `settings.json` stores the selected recording mode, transcription engine and
 Whisper/Groq model, OpenRouter model, language, microphone and loopback,
-`loopback_auto`, delete-WAV preference, privacy consent, and theme. Every
+`loopback_auto`, delete-WAV preference, privacy consent, theme, and interface
+language (`ui_language`: `en` for fresh installs, `ru` for existing files that
+predate the key). Every
 accepted change is written immediately with an atomic file replacement and is
 restored through the real desktop bridge on the next launch; normal window close
 saves the same state once more. The browser-only development API is compiled out
@@ -371,8 +373,13 @@ before calling the alpha publicly distributable.
 
 ✅ Stages 0–5 complete: recording, transcription (WhisperX/Groq), diarization,
    output, version pinning.
-📦 Current release: **v0.1.0-alpha.48** — adds a standalone Windows `onedir`
-   release pipeline, per-user writable storage with legacy-state migration,
+📦 Current release: **v0.1.0-alpha.49** — adds a full English/Russian UI
+   localization: a new `ui_language` setting (en by default for fresh installs, ru
+   for existing installs), an interface-language selector in Settings, and a
+   frontend-owned translation layer (`frontend/src/lib/i18n.js` + reactive
+   `i18n.svelte.js`) that renders locale-agnostic message keys emitted by the
+   backend. Also retains a standalone Windows `onedir` release pipeline, per-user
+   writable storage with legacy-state migration,
    frozen-runtime smoke testing, and an Inno Setup installer definition. Also
    adds a saved-meeting history screen with search/reopen and a preflight
    analysis estimate (parts/requests, token range, usual time, model cost),

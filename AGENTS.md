@@ -10,12 +10,14 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.48** (Stages 0–5 complete; standalone Windows
+- Current release: **v0.1.0-alpha.49** (Stages 0–5 complete; standalone Windows
   packaging is available, plus saved-meeting history, a preflight analysis
   estimate, a visual pass — inline decision/task highlights, peak-hold meters,
   continuous storage gauge — human-friendly model names in analysis/Q&A output,
-  and a live in-recording transcript drawer (Call mode, toggle + cadence in
-  Settings). The canonical number lives in `config.APP_VERSION`
+  a live in-recording transcript drawer (Call mode, toggle + cadence in
+  Settings), and a full English/Russian UI localization (interface-language
+  setting, locale-agnostic backend message keys, frontend-owned translation). The
+  canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
 

@@ -176,6 +176,22 @@ one way (calls go `api.<method>()`, events come back via `poll()`). Startup wait
 for `pywebviewready` before reading persisted state. The plain-browser fake API
 is Vite-dev-only and is compiled out of the desktop production bundle.
 
+### Localization (i18n)
+
+The backend is locale-agnostic: it never translates. Every user-facing event
+(`status` / `warn` / `error` / `capture_warning`) and method-error return carries
+a locale-agnostic `{key, params}` message payload built by `_msg()`. The
+frontend owns all translation: `frontend/src/lib/i18n.js` is the single source of
+truth (the `en` / `ru` dictionaries plus `translate` / `translatePlural` /
+`translateMsg` helpers), and `frontend/src/lib/i18n.svelte.js` exposes the
+reactive `t()` / `nt()` / `msg()` helpers bound to the active locale. The active
+locale is `ui_language` (from `settings.json`; `"en"` for fresh installs, `"ru"`
+for existing installs that predate the key) and is surfaced in
+`get_initial_state()["ui_language"]`, switched at runtime via the Settings
+language selector through `WebApi.set_ui_language`. `mode` / `engine` are
+exchanged as keys and device lists as `[{name, automatic}]` so the frontend
+renders them through the same dictionary.
+
 ## Runtime layout and Windows delivery
 
 Source runs use the repository root for resources and writable data. Frozen

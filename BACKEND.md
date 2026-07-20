@@ -18,9 +18,24 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 ## Settings (`settings.py`)
 - `Settings` is the stable schema for `settings.json`: recording mode,
-  transcription engine and Whisper/Groq models, selected OpenRouter model and
-  privacy policy, language, microphone/loopback identity and Auto mode,
-  delete-WAV behavior, theme, and the optional output override.
+   transcription engine and Whisper/Groq models, selected OpenRouter model and
+   privacy policy, language, microphone/loopback identity and Auto mode,
+   delete-WAV behavior, theme, the interface language (`ui_language`), and the
+   optional output override.
+- `ui_language` is `"en"` for fresh installs and `"ru"` for existing
+   `settings.json` files that predate the key (set during `load()` merge). The
+   WebApi exposes it in `get_initial_state()["ui_language"]` and persists changes
+   through the `set_ui_language(value)` method (allowed value `"en"`/`"ru"`),
+   which writes `settings.json` immediately like the other preference setters.
+- **i18n contract:** the backend is locale-agnostic. The `_msg(key, **params)`
+   helper (in `gui/web_api.py`) builds `{"key": key, "params": params}` payloads,
+   and every user-facing `status` / `warn` / `error` / `capture_warning` event and
+   method-error return emits such a key payload instead of a translated string.
+   `get_initial_state()` returns `mode` / `engine` / `ui_language` as keys and
+   `mode_values` / `engine_values` as key lists; device lists are
+   `[{name, automatic}]`. Translation is owned entirely by the frontend
+   (`frontend/src/lib/i18n.js`), which `msg()`/`t()` unwrap using the active
+   `ui_language` locale.
 - Every accepted `WebApi` preference change immediately performs the existing
   atomic temp-file replacement under a serialization lock. Settings therefore
   survive restarts even when the app does not reach its normal close callback;

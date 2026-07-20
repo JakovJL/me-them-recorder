@@ -4,8 +4,14 @@ Scope: `frontend/` (Vite + Svelte 5) and `gui/` (pywebview host + bridge).
 The old CustomTkinter `app.py` GUI was replaced; `app.py` is now a thin entry
 that calls `gui.host.run()`.
 
-> ⚠️ **UI strings are Russian.** Keep user-facing labels, status messages, and
-> dialogs in Russian when editing. Code identifiers and comments are English.
+> ⚠️ **UI strings are localized (English/Russian).** All user-facing labels,
+> status messages, and dialogs are stored as i18n message keys in
+> `frontend/src/lib/i18n.js` (the single source of truth) and rendered by the
+> reactive helpers in `frontend/src/lib/i18n.svelte.js` (`t()` / `nt()` / `msg()`).
+> When adding UI text, add the key in **both** `en` and `ru` dictionaries; never
+> hardcode a translated string in a component. The backend emits only locale-
+> agnostic `{key, params}` message payloads and never translates. Code
+> identifiers and comments are English.
 
 ## Architecture
 
@@ -72,7 +78,7 @@ Two directions, both thread-safe:
   `list_meetings`, `load_meeting`,
           `clear_recordings`, `open_folder`, `open_openrouter_privacy`, `copy_transcript`,
           `remap_speakers`, `minimize_window`, `close_window`, `prepare_close`,
-   `set_live_transcription`, `set_live_chunk_seconds`.
+   `set_live_transcription`, `set_live_chunk_seconds`, `set_ui_language`.
 - **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
   timer, which drains the queue and returns a list of
   `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,
@@ -95,16 +101,49 @@ adds log-scaled `me` / `them` levels plus `ok` / `silent` / `missing` states.
 `capture_warning` is a persistent banner, and `devices` refreshes the selectors
 when Auto resolves a new Windows output.
 
+### Initial state & payload shapes
+
+`get_initial_state()` returns the full UI state. Mode and engine are returned as
+**keys** (`mode` = `"call"`/`"room"`, `engine` = `"local"`/`"groq"`), and the
+selectable options are **key lists** (`mode_values`, `engine_values`). Device
+lists are arrays of objects `{name, automatic}` (`mic_values` / `loopback_values`),
+with the currently chosen device name in `mic` / `loopback` and an Auto flag in
+`loopback_auto`. The active interface locale is in `ui_language`
+(`"en"` / `"ru"`). `set_mode` / `set_engine` take a **key**; `set_ui_language`
+takes a locale key and persists it.
+
+User-facing events (`status`, `warn`, `error`, `capture_warning`) and method-error
+returns (`{"ok": False, "error": ...}`) carry **locale-agnostic message payloads**
+of the shape `{"key": "<i18n key>", "params": {...}}`. The frontend unwraps these
+via `msg()` (see `frontend/src/lib/i18n.svelte.js`) and renders the active
+locale's string; raw string payloads (dev API / legacy) pass through untouched.
+`channel_health` events contain the same `{key, params}` message on each channel's
+`message` field. The backend never performs translation — every human-readable
+string lives in the frontend dictionary.
+
 ## `frontend/` structure
 
 - `src/App.svelte` — layout: `TopBar` + `Sidebar` + `content` (`Recorder` /
   `HistoryView` / `MeetingWorkspace`, toggled by the `view` store) + `RightSidebar` +
   `SettingsDialog`.
 - `src/lib/bridge.js` — wraps `window.pywebview.api`, poll loop, and toast
-  helper. Startup waits for the real `pywebviewready` event before reading
-  initial settings. The fake browser API exists only behind Vite's compile-time
-  `DEV` flag after a short grace period, so it is removed from production
-  bundles and cannot replace restored preferences with development defaults.
+   helper. Startup waits for the real `pywebviewready` event before reading
+   initial settings. The fake browser API exists only behind Vite's compile-time
+   `DEV` flag after a short grace period, so it is removed from production
+   bundles and cannot replace restored preferences with development defaults.
+- `src/lib/i18n.js` — **single source of truth** for all UI text. Exports the
+   `en` / `ru` dictionaries (`messages`), the `UI_LANGUAGES` list, and the pure
+   helpers `translate(locale, key, params)`, `translatePlural(locale, key, count,
+   params)` (en: 1 → `.one` else `.other`; ru: 1 / 2-4 / 5+ → `.one`/`.few`/
+   `.many`), and `translateMsg(locale, payload, fallbackKey)` which unwraps a
+   `{key, params}` backend payload. `{{param}}` and `{{#if n > 1}}…{{/if}}`
+   interpolations are resolved here.
+- `src/lib/i18n.svelte.js` — reactive locale wrapper over `i18n.js`. Holds the
+   active `locale` Svelte 5 `$state` and exposes `t(key, params)`,
+   `nt(key, count, params)`, `msg(payload, fallbackKey)`, plus `getLanguage` /
+   `setLanguage` / `applyLocale` / `initLocale`. The locale is initialized from
+   `get_initial_state().ui_language` and updated by the Settings language selector
+   (which calls `api.set_ui_language`).
 - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
   `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
@@ -173,8 +212,12 @@ when Auto resolves a new Windows output.
   `model_name` over the raw id), retry state, and clickable evidence excerpts.
   Its send action uses an unambiguous upward arrow.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
-  verification status (Groq + HF + OpenRouter), organized into three focused
-   navigation sections: AI models, API keys, and application preferences.
+   verification status (Groq + HF + OpenRouter), organized into three focused
+    navigation sections: AI models, API keys, and application preferences. The
+   application section also holds the **interface-language selector**
+   (`ui_language`: English / Русский) — bound to `$settings.ui_language`, it
+   calls `bridge.setUiLanguage(lang.key)`, which invokes `api.set_ui_language`
+   and applies the locale reactively through `i18n.svelte.js`.
    Within the AI-models section five ordinary provider buttons (Open Router,
    OpenAI, DeepSeek API, Ollama, Custom API) are stacked vertically, one per
    row, each a self-contained accordion item that starts collapsed. Clicking a

@@ -1,7 +1,7 @@
 import { writable, derived } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha.48',
+  version: '0.1.0-alpha.49',
   mode: 'call',
   engine: 'local',
   model: 'medium',
