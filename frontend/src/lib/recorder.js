@@ -4,6 +4,7 @@ import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
   analysisState, questionState,
 } from './store.js';
+import { t } from './i18n.svelte.js';
 
 export async function start() {
   const st = get(recState);
@@ -37,13 +38,13 @@ export async function save() {
     const isCurrentTranscript = get(transcript) === transcriptAtStart;
     if (isCurrentTranscript) transcriptSaveState.set(r.ok ? 'saved' : 'idle');
     const message = r.ok
-      ? (isCurrentTranscript ? 'Сохранено' : 'Сохранена предыдущая версия транскрипта')
-      : `Ошибка: ${r.error}`;
+      ? (isCurrentTranscript ? t('recorder.saved') : t('recorder.savedPrevious'))
+      : t('error.unexpected', { message: r.error });
     showToast(message, r.ok ? (isCurrentTranscript ? 'ok' : 'warn') : 'error');
     return r.ok;
   } catch (error) {
     if (get(transcript) === transcriptAtStart) transcriptSaveState.set('idle');
-    showToast(`Ошибка: ${error?.message || error}`, 'error');
+    showToast(t('error.unexpected', { message: error?.message || error }), 'error');
     return false;
   }
 }
@@ -55,7 +56,7 @@ export async function analyze() {
 
 export async function saveAnalysis() {
   const r = await call('save_analysis');
-  showToast(r.ok ? 'Резюме сохранено' : `Ошибка: ${r.error}`, r.ok ? 'ok' : 'error');
+  showToast(r.ok ? t('recorder.summarySaved') : t('error.unexpected', { message: r.error }), r.ok ? 'ok' : 'error');
 }
 
 export async function askQuestion(question) {
