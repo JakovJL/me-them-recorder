@@ -1,5 +1,6 @@
 <script>
   import { liveTranscript, liveActive } from '../lib/store.js';
+  import { t } from '../lib/i18n.svelte.js';
   import { afterUpdate } from 'svelte';
   import { Copy } from 'lucide-svelte';
 
@@ -50,8 +51,8 @@
     <div class="live-head">
       <span class="live-dot"></span>
       <span class="live-label">LIVE</span>
-      <span class="live-sub">Живая транскрипция</span>
-      <button class="live-copy" on:click={copyLive} title="Копировать текст" aria-label="Копировать текст">
+      <span class="live-sub">{t('live.title')}</span>
+      <button class="live-copy" on:click={copyLive} title={t('live.copy')} aria-label={t('live.copy')}>
         <Copy size={14} />
       </button>
     </div>
@@ -62,7 +63,7 @@
           <span class="text">{seg.text}</span>
         </div>
       {:else}
-        <div class="live-empty">Ожидаем первые фрагменты речи…</div>
+        <div class="live-empty">{t('live.empty')}</div>
       {/each}
     </div>
   </div>
