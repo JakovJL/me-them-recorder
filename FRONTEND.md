@@ -4,8 +4,14 @@ Scope: `frontend/` (Vite + Svelte 5) and `gui/` (pywebview host + bridge).
 The old CustomTkinter `app.py` GUI was replaced; `app.py` is now a thin entry
 that calls `gui.host.run()`.
 
-> ⚠️ **UI strings are Russian.** Keep user-facing labels, status messages, and
-> dialogs in Russian when editing. Code identifiers and comments are English.
+> ⚠️ **UI strings are localized (English/Russian).** All user-facing labels,
+> status messages, and dialogs are stored as i18n message keys in
+> `frontend/src/lib/i18n.js` (the single source of truth) and rendered through
+> the reactive stores in `frontend/src/lib/i18n.svelte.js` (`$t` / `$nt` / `$msg`).
+> When adding UI text, add the key in **both** `en` and `ru` dictionaries; never
+> hardcode a translated string in a component. The backend emits only locale-
+> agnostic `{key, params}` message payloads and never translates. Code
+> identifiers and comments are English.
 
 ## Architecture
 
@@ -72,7 +78,7 @@ Two directions, both thread-safe:
   `list_meetings`, `load_meeting`,
           `clear_recordings`, `open_folder`, `open_openrouter_privacy`, `copy_transcript`,
           `remap_speakers`, `minimize_window`, `close_window`, `prepare_close`,
-   `set_live_transcription`, `set_live_chunk_seconds`.
+   `set_live_transcription`, `set_live_chunk_seconds`, `set_ui_language`.
 - **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
   timer, which drains the queue and returns a list of
   `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,
@@ -84,16 +90,43 @@ Two directions, both thread-safe:
    `meeting_loaded`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`).
    `partial` carries the live (in-recording) transcript during Call-mode
-   live transcription: `(stem, [segments], "call")` — same shape as
-   `done`, written to the `liveTranscript` store so the `LivePanel` drawer
-   can show it without touching the final `transcript` store.
+   live transcription: `(stem, [segments], "call")` — the same three base
+   items as `done`, written to the `liveTranscript` store so the `LivePanel` drawer
+   can show it without touching the final `transcript` store. `done` accepts an
+   optional fourth metadata item `{draft, finalizing}`; legacy three-item
+   payloads are final. The initial bridge state includes
+   `transcript_is_draft`.
   No `evaluate_js` from background threads → no threading hazards.
 
 The `level` event carries mic RMS (0–1) from the latest callback metadata; it
 remains for compatibility and drives the record-button ring. `channel_health`
 adds log-scaled `me` / `them` levels plus `ok` / `silent` / `missing` states.
-`capture_warning` is a persistent banner, and `devices` refreshes the selectors
-when Auto resolves a new Windows output.
+`capture_warning` is a persistent banner. Its payload is either the empty string
+or a non-empty list of locale-agnostic messages, one per failed channel; empty
+lists are normalized away and `$msg` joins real messages for display. `devices`
+refreshes the selectors when Auto resolves a new Windows output.
+
+### Initial state & payload shapes
+
+`get_initial_state()` returns the full UI state. Mode and engine are returned as
+**keys** (`mode` = `"call"`/`"room"`, `engine` = `"local"`/`"groq"`), and the
+selectable options are **key lists** (`mode_values`, `engine_values`). Device
+lists are arrays of objects `{name, automatic}` (`mic_values` / `loopback_values`),
+with the currently chosen device name in `mic` / `loopback` and an Auto flag in
+`loopback_auto`. The active interface locale is in `ui_language`
+(`"en"` / `"ru"`); both the initial client state and document language default
+to English until the backend supplies an explicitly saved choice. `set_mode` / `set_engine` take a **key**; `set_ui_language`
+takes a locale key and persists it.
+
+User-facing events (`status`, `warn`, `error`, `capture_warning`) and method-error
+returns (`{"ok": False, "error": ...}`) carry **locale-agnostic message payloads**
+of the shape `{"key": "<i18n key>", "params": {...}}`. Persistent state retains
+the raw payload and components unwrap it through `$msg` only while rendering, so
+already-visible statuses, warnings, and errors immediately follow a locale
+switch. Raw string payloads (dev API / legacy) pass through untouched.
+`channel_health` events contain the same `{key, params}` message on each channel's
+`message` field. The backend never performs translation — every human-readable
+string lives in the frontend dictionary.
 
 ## `frontend/` structure
 
@@ -101,23 +134,48 @@ when Auto resolves a new Windows output.
   `HistoryView` / `MeetingWorkspace`, toggled by the `view` store) + `RightSidebar` +
   `SettingsDialog`.
 - `src/lib/bridge.js` — wraps `window.pywebview.api`, poll loop, and toast
-  helper. Startup waits for the real `pywebviewready` event before reading
-  initial settings. The fake browser API exists only behind Vite's compile-time
-  `DEV` flag after a short grace period, so it is removed from production
-  bundles and cannot replace restored preferences with development defaults.
+   helper. Startup waits for the real `pywebviewready` event before reading
+   initial settings. The fake browser API exists only behind Vite's compile-time
+   `DEV` flag after a short grace period, so it is removed from production
+   bundles and cannot replace restored preferences with development defaults.
+- `src/lib/i18n.js` — **single source of truth** for all UI text. Exports the
+   `en` / `ru` dictionaries (`messages`), the `UI_LANGUAGES` list, and the pure
+   helpers `translate(locale, key, params)`, `translatePlural(locale, key, count,
+   params)` (en: 1 → `.one` else `.other`; ru: 1 / 2-4 / 5+ → `.one`/`.few`/
+   `.many`), and `translateMsg(locale, payload, fallbackKey)` which unwraps a
+   `{key, params}` backend payload. `{{param}}` and `{{#if n > 1}}…{{/if}}`
+   interpolations are resolved here.
+- `src/lib/i18n.svelte.js` — reactive locale wrapper over `i18n.js`. Exposes the
+   active `locale` writable store and the `t`, `nt`, and `msg` derived translator
+   stores, consumed in Svelte templates as `$t`, `$nt`, and `$msg`. Plain
+   imperative modules use `tNow` / `msgNow` for short-lived text. The locale is
+   initialized from `get_initial_state().ui_language` and updated by the Settings
+   language selector (which calls `api.set_ui_language`); the Vite development
+   bridge mirrors that setter so local browser testing exercises the same flow.
 - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
   `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
+  `transcriptDraft`,
   `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
   `analysisProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
-   `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`, …).
+   `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`, …),
+   plus `resetRecordingUi()`. The explicit **New recording** action calls this
+   reset to clear the previous timer, levels, warning, transcript, analysis/Q&A,
+   save flags, and current-meeting identity before returning to the recorder.
+   Persisted history and source files are not deleted.
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
   `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
   `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
   feedback and reports `saved` only after the bridge confirms both output
   files. The authoritative elapsed time comes from backend `timer` events.
-- `src/lib/format.js` — small formatting helpers (`_hhmmss`).
+- `src/lib/format.js` — shared formatting helpers: `_hhmmss`, `formatDateTime`
+  (localized date/time), `formatDuration`, `displayModel` (human-friendly model
+  name with `fallbackKey`), `formatBytes` (localized units, takes a `translate`
+  fn), and `mask` (credential masking).
+- `src/lib/clipboard.js` — `buildTranscriptText(segments, { withTimestamp })`
+  (single source for `speaker: text` / `[HH:MM:SS] speaker: text` assembly) and
+  `copyText(text)` (clipboard write with a hidden-textarea fallback).
 - `src/lib/meeting.js` — shared timestamp normalization and navigation from a
   summary item or Q&A evidence back to the highlighted transcript segment.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
@@ -133,8 +191,8 @@ when Auto resolves a new Windows output.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
   pulse rings), timer, separate mic/system meters with a slow-decaying peak
   marker per channel (broadcast-style peak hold), persistent capture warning,
-  explicit WAV-saving and transcription progress/error-and-retry states, and
-  "Новая запись". When live transcription is active (`liveActive`), the
+  explicit WAV-saving and transcription progress/error-and-retry states. When
+  live transcription is active (`liveActive`), the
   centered record UI morphs into a compact horizontal status bar at the top
   (small pulsing dot + timer + two mini meters) with a smooth transition, and
   the `LivePanel` drawer (in normal flex flow, `flex: 1`) fills the remaining
@@ -149,14 +207,17 @@ when Auto resolves a new Windows output.
   or global status badge; contextual state stays inside the relevant action.
   Stop controls lock immediately in the `saving` state. A completed transcript
   can be saved while analysis or Q&A continues in the background, and the Save
-  icon changes to a check only after successful output. Analysis actions live
-  inside the Summary tab, where their context is clear.
+  icon changes to a check only after successful output. Draft transcripts keep
+  the retry action available but disable saving. Analysis actions live inside
+  the Summary tab, where their context is clear.
 - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
   transcript, summary, and question views; tab badges expose analysis progress,
   summary readiness, and question count.
 - `src/components/TranscriptView.svelte` — focused me/them transcript with
-  search, copy, speaker remapping, persistent incomplete-capture warning, and
-  temporary source highlighting after a timestamp jump. Speaker labels are
+  search, copy, speaker remapping, a **New recording** action that clears the
+  workspace draft, persistent incomplete-capture warning, live-draft banners
+  for finalizing and final-pass failure, and temporary source
+  highlighting after a timestamp jump. Speaker labels are
   color-coded (indigo for `me`, amber for `them`). Segments whose timestamp
   matches an analysis decision or task carry a colored left border and faint
   tint (indigo for decisions, emerald for tasks) so the transcript visibly
@@ -173,8 +234,12 @@ when Auto resolves a new Windows output.
   `model_name` over the raw id), retry state, and clickable evidence excerpts.
   Its send action uses an unambiguous upward arrow.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
-  verification status (Groq + HF + OpenRouter), organized into three focused
-   navigation sections: AI models, API keys, and application preferences.
+   verification status (Groq + HF + OpenRouter), organized into three focused
+    navigation sections: AI models, API keys, and application preferences. The
+   application section also holds the **interface-language selector**
+   (`ui_language`: English / Русский) — bound to `$settings.ui_language`, it
+   calls `bridge.setUiLanguage(lang.key)`, which invokes `api.set_ui_language`
+   and applies the locale reactively through `i18n.svelte.js`.
    Within the AI-models section five ordinary provider buttons (Open Router,
    OpenAI, DeepSeek API, Ollama, Custom API) are stacked vertically, one per
    row, each a self-contained accordion item that starts collapsed. Clicking a
@@ -188,7 +253,13 @@ when Auto resolves a new Windows output.
   filter buttons, name/reliability/context/price sorting, selected-model and
   compatibility notices, per-million-token prices, random/manual choices, and
   explicit provider-data consent. API keys use provider cards that explain each
-  key's purpose; theme and delete-WAV behavior live in the application section.
+  key's purpose; theme, delete-WAV behavior, and live-transcription controls live
+  in the application section. The interval control explains that shorter chunks
+  reduce recognition quality by giving the model less context, recommends 30–60
+  seconds, and shows a warning whenever the configured interval is below 30 seconds.
+  It also explains the separate post-Stop WAV pass; when Groq live mode is
+  selected, it warns that live chunks and final tracks use separate uploads and
+  additional API requests.
   Model, policy, theme, and cleanup choices persist across app restarts as soon
   as they are changed.
 - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
@@ -236,14 +307,16 @@ ME_THEM_DEV=1 python app.py                    # dev: loads Vite dev server
 python app.py                                  # prod: loads dist/index.html
 powershell -ExecutionPolicy Bypass -File tools/create_shortcut.ps1
                                                # branded desktop shortcut
-powershell -ExecutionPolicy Bypass -File tools/build_release.ps1
-                                               # tests + onedir + smoke + Setup
+.\BuildRelease.cmd                              # canonical full Windows release
 ```
 
 The release builder includes `frontend/dist` and `logo.ico` in the frozen
 resource tree, generates EXE version metadata from `config.APP_VERSION`, and
 runs the completed executable in `--release-smoke-test` mode before Inno Setup
-is allowed to package it.
+is allowed to package it. The final Setup is then installed under an isolated
+smoke AppId, checked from its installed path, and uninstalled. The canonical
+wrapper accepts no skip flags; partial `tools/build_release.ps1` invocations are
+development diagnostics only.
 
 ## Notes / constraints
 
@@ -253,8 +326,11 @@ is allowed to package it.
   triggers the expanding pulse rings. Room mode hides the system meter.
 - Recording, WAV saving, transcription, analysis, and Q&A are explicit,
   separate UI states.
-  Only one processing job can run; conflicting action buttons and all
-  configuration controls are disabled during active work.
+  Only one processing job can run; conflicting action buttons and configuration
+  controls are disabled during active work. Save/cleanup/analysis/Q&A controls
+  are also disabled while the visible transcript
+  is a live draft. The draft remains searchable and copyable while finalizing
+  or after an error, and retrying does not clear it.
   Persisting an already completed transcript is independent: its Save action
   remains available during analysis and Q&A, whose workers use transcript
   snapshots, but stays disabled during recording and transcription.

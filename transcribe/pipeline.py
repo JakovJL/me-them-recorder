@@ -23,6 +23,7 @@ def transcribe_call(
     params: TranscribeParams,
     progress: Optional[Callable[[int, int], None]] = None,
     engine_model: Optional[str] = None,
+    engine: Optional[object] = None,
 ) -> list[Segment]:
     """Call mode: transcribe mic + loopback, tag by channel.
 
@@ -37,7 +38,7 @@ def transcribe_call(
     intra-phase progress. The phase counter is strictly monotonic.
     """
     phase = 0
-    engine = _create_engine(engine_key, engine_model)
+    engine = engine if engine is not None else _create_engine(engine_key, engine_model)
 
     def run_phase(path: Path, label: str) -> list[Segment]:
         nonlocal phase

@@ -14,6 +14,11 @@ from config import ENV_FILE
 TOKEN_NAMES = ("GROQ_API_KEY", "HF_TOKEN", "OPENROUTER_API_KEY")
 
 
+def _msg(key: str, **params) -> dict:
+    """Return a locale-agnostic frontend message payload."""
+    return {"key": key, "params": params}
+
+
 def load_tokens(path: Path | None = None) -> None:
     """Load tokens from ``.env`` while preserving explicitly set env vars.
 
@@ -105,7 +110,7 @@ def delete_token(name: str) -> None:
 def verify_groq(api_key: str) -> dict:
     """Lightweight Groq key check via models.list() (no audio upload)."""
     if not api_key or not api_key.strip():
-        return {"ok": False, "message": "не указано"}
+        return {"ok": False, "message": _msg("credentials.notProvided")}
     try:
         from groq import (
             APIConnectionError,
@@ -115,29 +120,44 @@ def verify_groq(api_key: str) -> dict:
             RateLimitError,
         )
     except ImportError:
-        return {"ok": False, "message": "Библиотека groq не установлена"}
+        return {
+            "ok": False,
+            "message": _msg("credentials.libraryMissing", name="groq"),
+        }
     try:
         # max_retries=0 so the timeout=10 is the real ceiling: with the SDK
         # default (2 retries + backoff) a hanging endpoint can take ~30s.
         client = Groq(api_key=api_key.strip(), timeout=10, max_retries=0)
         client.models.list()
     except AuthenticationError:
-        return {"ok": False, "message": "Невалидный ключ (401)"}
+        return {
+            "ok": False,
+            "message": _msg("credentials.invalid", provider="Groq"),
+        }
     except RateLimitError:
-        return {"ok": False, "message": "Превышен лимит запросов Groq (429)"}
+        return {
+            "ok": False,
+            "message": _msg("credentials.rateLimit", provider="Groq"),
+        }
     except APIConnectionError:
-        return {"ok": False, "message": "Нет соединения с Groq"}
+        return {
+            "ok": False,
+            "message": _msg("credentials.connection", provider="Groq"),
+        }
     except APIStatusError as exc:  # 4xx/5xx not covered above
         return {"ok": False, "message": f"Groq: HTTP {exc.status_code}"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": f"Groq: {type(exc).__name__}"}
-    return {"ok": True, "message": "Groq подключён"}
+    return {
+        "ok": True,
+        "message": _msg("credentials.connected", provider="Groq"),
+    }
 
 
 def verify_hf(token: str) -> dict:
     """Lightweight HF token check via the whoami-v2 API (stdlib urllib)."""
     if not token or not token.strip():
-        return {"ok": True, "message": "не указано (необязательно)"}
+        return {"ok": True, "message": _msg("credentials.optionalNotProvided")}
     import urllib.error
     import urllib.request
 
@@ -151,19 +171,28 @@ def verify_hf(token: str) -> dict:
             pass
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
-            return {"ok": False, "message": "Невалидный HF-токен (401)"}
+            return {
+                "ok": False,
+                "message": _msg("credentials.invalid", provider="HF"),
+            }
         return {"ok": False, "message": f"HF: HTTP {exc.code}"}
     except urllib.error.URLError:
-        return {"ok": False, "message": "Нет соединения с HF"}
+        return {
+            "ok": False,
+            "message": _msg("credentials.connection", provider="HF"),
+        }
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": f"HF: {type(exc).__name__}"}
-    return {"ok": True, "message": "HF-токен валиден"}
+    return {
+        "ok": True,
+        "message": _msg("credentials.valid", provider="HF"),
+    }
 
 
 def verify_openrouter(api_key: str) -> dict:
     """Check an OpenRouter key without sending transcript content."""
     if not api_key or not api_key.strip():
-        return {"ok": True, "message": "не указано (необязательно)"}
+        return {"ok": True, "message": _msg("credentials.optionalNotProvided")}
     import urllib.error
     import urllib.request
 
@@ -176,12 +205,24 @@ def verify_openrouter(api_key: str) -> dict:
             pass
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
-            return {"ok": False, "message": "Невалидный ключ OpenRouter (401)"}
+            return {
+                "ok": False,
+                "message": _msg("credentials.invalid", provider="OpenRouter"),
+            }
         if exc.code == 429:
-            return {"ok": False, "message": "Превышен лимит OpenRouter (429)"}
+            return {
+                "ok": False,
+                "message": _msg("credentials.rateLimit", provider="OpenRouter"),
+            }
         return {"ok": False, "message": f"OpenRouter: HTTP {exc.code}"}
     except urllib.error.URLError:
-        return {"ok": False, "message": "Нет соединения с OpenRouter"}
+        return {
+            "ok": False,
+            "message": _msg("credentials.connection", provider="OpenRouter"),
+        }
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": f"OpenRouter: {type(exc).__name__}"}
-    return {"ok": True, "message": "OpenRouter подключён"}
+    return {
+        "ok": True,
+        "message": _msg("credentials.connected", provider="OpenRouter"),
+    }

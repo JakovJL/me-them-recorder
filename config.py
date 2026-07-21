@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.48"
+APP_VERSION = "0.1.0-alpha.56"
 
 # --- Paths -----------------------------------------------------------------
 # Bundled resources are immutable, while recordings/settings/models must
@@ -131,6 +131,9 @@ def valid_openrouter_model_id(value: object) -> bool:
 # detect; "ru"/"en" force the language (plan item 5 — never hardcode "ru").
 SUPPORTED_LANGUAGES = ("auto", "ru", "en")
 
+# Interface (UI) languages offered in Settings. Distinct from the
+# transcription `language` codes in SUPPORTED_LANGUAGES.
+UI_LANGUAGES = ("en", "ru")
 
 @dataclass(frozen=True)
 class ChoiceMeta:

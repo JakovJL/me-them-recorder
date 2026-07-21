@@ -1,38 +1,39 @@
-import { writable, derived } from 'svelte/store';
+import { writable, derived, get } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha.48',
-  mode: 'Звонок (микрофон + системный звук)',
-  engine: 'Локально (WhisperX)',
+  version: '0.1.0-alpha.56',
+  mode: 'call',
+  engine: 'local',
   model: 'medium',
   language: 'auto',
   delete_wav_after: false,
   theme: 'dark',
   live_transcription: false,
   live_chunk_seconds: 30.0,
-  mode_values: [],
-  engine_values: [],
+  mode_values: ['call', 'room'],
+  engine_values: ['local', 'groq'],
   model_values: [],
   language_values: ['auto', 'ru', 'en'],
-  mic_values: ['—'],
-  loopback_values: ['—'],
+  mic_values: [{ name: '—', automatic: false }],
+  loopback_values: [{ name: '—', automatic: true }],
   mic: '—',
   loopback: '—',
   loopback_auto: true,
   openrouter_model: 'openrouter/free',
   openrouter_allow_data_collection: false,
+  ui_language: 'en',
 });
-export const status = writable('Статус: готов');
+export const status = writable('');
 export const transcript = writable([]);
 export const liveTranscript = writable([]);
-export const devices = writable({ mic_values: ['—'], loopback_values: ['—'], mic: '—', loopback: '—' });
-export const theme = writable('dark');
+export const devices = writable({ mic_values: [], loopback_values: [], mic: '', loopback: '', loopback_auto: true });
 export const level = writable(0);
 export const channelHealth = writable({ mode: 'call', me: null, them: null });
 export const captureWarning = writable('');
 export const recState = writable('idle');
 export const hasWav = writable(false);
 export const hasTranscript = writable(false);
+export const transcriptDraft = writable(false);
 export const transcriptSaveState = writable('idle');
 export const transcriptionState = writable('idle');
 export const transcriptionError = writable('');
@@ -62,6 +63,50 @@ export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);
 
+// Start a visually clean recording draft without touching persisted history
+// or settings. The backend performs the matching authoritative reset only
+// after a new capture stream starts successfully, so a failed Start attempt
+// cannot discard the previous retryable WAV.
+export function resetRecordingUi() {
+  if (
+    ['recording', 'paused', 'saving'].includes(get(recState))
+    || get(transcriptionState) === 'running'
+    || get(analysisState) === 'running'
+    || get(questionState) === 'running'
+  ) {
+    return false;
+  }
+
+  const mode = get(settings).mode === 'room' ? 'room' : 'call';
+  status.set('');
+  transcript.set([]);
+  liveTranscript.set([]);
+  level.set(0);
+  channelHealth.set({ mode, me: null, them: null });
+  captureWarning.set('');
+  hasWav.set(false);
+  hasTranscript.set(false);
+  transcriptDraft.set(false);
+  transcriptSaveState.set('idle');
+  transcriptionState.set('idle');
+  transcriptionError.set('');
+  analysis.set(null);
+  analysisState.set('idle');
+  analysisError.set('');
+  analysisProgress.set([0, 0]);
+  questionState.set('idle');
+  questionError.set('');
+  questionProgress.set([0, 0]);
+  questionHistory.set([]);
+  meetingTab.set('transcript');
+  transcriptFocus.set(null);
+  transcriptMode.set(null);
+  recordingElapsed.set(0);
+  currentMeeting.set(null);
+  view.set('recorder');
+  return true;
+}
+
 // True only while the live transcript drawer should be shown: live transcription
 // enabled, actively recording, and a Call-mode capture (mic + system audio).
 // Single source of truth shared by Recorder (compact controls) and LivePanel
@@ -69,7 +114,7 @@ export const settingsOpen = writable(false);
 export const liveActive = derived(
   [settings, recState],
   ([$settings, $recState]) => {
-    const isCall = Boolean($settings.mode) && !$settings.mode.includes('Комната');
+    const isCall = $settings.mode === 'call';
     return Boolean($settings.live_transcription) && $recState === 'recording' && isCall;
   }
 );

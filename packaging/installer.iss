@@ -14,16 +14,20 @@
 #define AppName "Me/Them Recorder"
 #define AppExeName "MeThemRecorder.exe"
 #define AppPublisher "Me/Them Recorder"
+#define AppId "{A59AB44E-EF9C-49BA-A3B7-1F66B2E84DA2}"
+#define SmokeAppId "{A59AB44E-EF9C-49BA-A3B7-1F66B2E84DA2}-ReleaseSmoke"
 
 [Setup]
-AppId={{A59AB44E-EF9C-49BA-A3B7-1F66B2E84DA2}
+AppId={code:GetAppId}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\MeThemRecorder
 DefaultGroupName={#AppName}
+DisableDirPage=no
 DisableProgramGroupPage=yes
+AlwaysShowDirOnReadyPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -38,6 +42,7 @@ WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
 UsePreviousAppDir=yes
+UsePreviousLanguage=no
 VersionInfoVersion={#AppNumericVersion}
 VersionInfoProductName={#AppName}
 VersionInfoProductVersion={#AppNumericVersion}
@@ -46,15 +51,37 @@ VersionInfoProductVersion={#AppNumericVersion}
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
+[CustomMessages]
+english.CreateDesktopIcon=Create a desktop shortcut
+english.AdditionalShortcuts=Additional shortcuts:
+english.LaunchApp=Launch {#AppName}
+russian.CreateDesktopIcon=Создать ярлык на рабочем столе
+russian.AdditionalShortcuts=Дополнительные ярлыки:
+russian.LaunchApp=Запустить {#AppName}
+
 [Tasks]
-Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные ярлыки:"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalShortcuts}"; Flags: unchecked
 
 [Files]
 Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Check: not IsReleaseSmoke
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon; Check: not IsReleaseSmoke
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "Запустить {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent; Check: not IsReleaseSmoke
+
+[Code]
+function IsReleaseSmoke(): Boolean;
+begin
+  Result := CompareText(ExpandConstant('{param:RELEASESMOKE|0}'), '1') = 0;
+end;
+
+function GetAppId(Param: String): String;
+begin
+  if IsReleaseSmoke then
+    Result := '{#SmokeAppId}'
+  else
+    Result := '{#AppId}';
+end;

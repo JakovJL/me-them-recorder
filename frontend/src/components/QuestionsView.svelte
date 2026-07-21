@@ -2,14 +2,17 @@
   import { ArrowUp, Clock3, MessageCircle, RotateCcw } from 'lucide-svelte';
   import {
     questionState, questionError, questionProgress, questionHistory, analysisState,
+    transcriptDraft,
   } from '../lib/store.js';
   import { askQuestion } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
+  import { t, msg } from '../lib/i18n.svelte.js';
+  import { displayModel } from '../lib/format.js';
 
-  const suggestions = [
-    'Какие решения были приняты?',
-    'Какие задачи и кому назначены?',
-    'Какие сроки обсуждались?',
+  const suggestionKeys = [
+    'questions.sugDecisions',
+    'questions.sugTasks',
+    'questions.sugDeadlines',
   ];
 
   let questionText = '';
@@ -21,7 +24,7 @@
 
   async function submitQuestion(value = questionText) {
     const clean = value.trim();
-    if (!clean || asking || analyzing) return;
+    if (!clean || asking || analyzing || $transcriptDraft) return;
     lastSubmitted = clean;
     if (await askQuestion(clean)) questionText = '';
   }
@@ -44,11 +47,11 @@
     {#if $questionHistory.length === 0 && !asking && !$questionError}
       <div class="welcome">
         <span class="welcome-icon"><MessageCircle size={28} /></span>
-        <h4>Что хотите уточнить?</h4>
-        <p>Спросите о решениях, сроках, задачах или любом обсуждавшемся вопросе.</p>
+        <h4>{$t('questions.welcome')}</h4>
+        <p>{$t($transcriptDraft ? 'questions.draftDesc' : 'questions.welcomeDesc')}</p>
         <div class="suggestions">
-          {#each suggestions as suggestion}
-            <button on:click={() => useSuggestion(suggestion)}>{suggestion}</button>
+          {#each suggestionKeys as suggestionKey}
+            <button on:click={() => useSuggestion($t(suggestionKey))} disabled={$transcriptDraft}>{$t(suggestionKey)}</button>
           {/each}
         </div>
       </div>
@@ -60,20 +63,23 @@
         <div class="assistant-row">
           <div class="assistant-mark"><MessageCircle size={15} /></div>
           <div class="answer-card" class:not-found={item.answer.not_found}>
-            <div class="answer-label">Ответ по транскрипту</div>
+            <div class="answer-label">{$t('questions.answerLabel')}</div>
             <div class="answer-text">{item.answer.answer}</div>
             {#if item.answer.evidence?.length}
               <div class="evidence">
-                <div class="evidence-title">Источники в транскрипте</div>
+                <div class="evidence-title">{$t('questions.evidenceTitle')}</div>
                 {#each item.answer.evidence as source}
-                  <button class="source" on:click={() => goToTranscript(source)} title="Открыть фрагмент в транскрипте">
+                  <button class="source" on:click={() => goToTranscript(source)} title={$t('common.openInTranscript')}>
                     <span class="source-time"><Clock3 size={12} />{itemTimestamp(source)}</span>
                     <span class="source-text">{#if source.speaker}<strong>{source.speaker}:</strong>{/if} «{source.excerpt}»</span>
                   </button>
                 {/each}
               </div>
             {/if}
-            <div class="model">{item.answer.model_name || item.answer.model || 'OpenRouter'}{#if item.answer.parts > 1} · частей: {item.answer.parts}{/if}</div>
+            <div class="model">{$t('questions.model', {
+              model: displayModel(item.answer.model_name, item.answer.model, $t, 'questions.notFound'),
+              parts: item.answer.parts,
+            })}</div>
           </div>
         </div>
       </article>
@@ -83,17 +89,17 @@
       <div class="assistant-row loading-answer">
         <div class="assistant-mark"><MessageCircle size={15} /></div>
         <div class="answer-card">
-          <div class="answer-label">Ищем ответ в транскрипте</div>
+          <div class="answer-label">{$t('questions.searching')}</div>
           <div class="typing"><span></span><span></span><span></span></div>
-          {#if $questionProgress[1]}<div class="question-progress">Обработано: {$questionProgress[0]}/{$questionProgress[1]}</div>{/if}
+          {#if $questionProgress[1]}<div class="question-progress">{$t('questions.processed', { done: $questionProgress[0], total: $questionProgress[1] })}</div>{/if}
         </div>
       </div>
     {/if}
 
     {#if $questionError}
       <div class="question-error" role="alert">
-        <div><strong>Не удалось получить ответ</strong><span>{$questionError}</span></div>
-        {#if lastSubmitted}<button on:click={() => submitQuestion(lastSubmitted)} disabled={asking}><RotateCcw size={14} />Повторить</button>{/if}
+        <div><strong>{$t('questions.failed')}</strong><span>{$msg($questionError)}</span></div>
+        {#if lastSubmitted}<button on:click={() => submitQuestion(lastSubmitted)} disabled={asking}><RotateCcw size={14} />{$t('questions.retry')}</button>{/if}
       </div>
     {/if}
   </div>
@@ -106,12 +112,12 @@
         on:keydown={questionKeydown}
         maxlength="2000"
         rows="2"
-        placeholder="Спросите что-нибудь об этой встрече…"
-        disabled={asking || analyzing}
+        placeholder={$t('questions.placeholder')}
+        disabled={asking || analyzing || $transcriptDraft}
       ></textarea>
-      <button class="send" on:click={() => submitQuestion()} disabled={asking || analyzing || !questionText.trim()} aria-label="Отправить вопрос"><ArrowUp size={18} /></button>
+      <button class="send" on:click={() => submitQuestion()} disabled={asking || analyzing || $transcriptDraft || !questionText.trim()} aria-label={$t('questions.send')}><ArrowUp size={18} /></button>
     </div>
-    <div class="hint">Enter — отправить · Shift+Enter — новая строка</div>
+    <div class="hint">{$t($transcriptDraft ? 'questions.draftHint' : 'questions.hint')}</div>
   </footer>
 </section>
 
@@ -147,7 +153,7 @@
   .typing span:nth-child(2) { animation-delay: 0.15s; }
   .typing span:nth-child(3) { animation-delay: 0.3s; }
   .question-progress { color: var(--text-dim); font-size: var(--font-size-caption); }
-  .question-error { margin: 10px 0; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #b94949; border-radius: 9px; background: rgba(185, 73, 73, 0.1); color: var(--danger-text); font-size: var(--font-size-control); }
+  .question-error { margin: 10px 0; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--danger-border); border-radius: 9px; background: color-mix(in srgb, var(--danger-border) 10%, transparent); color: var(--danger-text); font-size: var(--font-size-control); }
   .question-error div { display: flex; flex-direction: column; gap: 2px; }
   .question-error button { padding: 7px 9px; display: inline-flex; align-items: center; gap: 5px; background: var(--bg-elev-2); color: var(--text); white-space: nowrap; }
   .composer-wrap { flex: 0 0 auto; padding-top: 11px; border-top: 1px solid var(--border); }

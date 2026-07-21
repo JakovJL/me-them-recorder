@@ -2,12 +2,16 @@
   import { Copy, Plus, Search, UsersRound } from 'lucide-svelte';
   import { onDestroy, tick } from 'svelte';
   import {
-    transcript, analysis, captureWarning, view, transcriptMode, transcriptFocus,
+    transcript, analysis, captureWarning, transcriptMode, transcriptFocus,
+    transcriptDraft, transcriptionState,
+    resetRecordingUi,
   } from '../lib/store.js';
   import { _hhmmss } from '../lib/format.js';
+  import { buildTranscriptText } from '../lib/clipboard.js';
   import { itemTimestamp } from '../lib/meeting.js';
   import { call, showToast } from '../lib/bridge.js';
   import RemapDialog from './RemapDialog.svelte';
+  import { t, msg } from '../lib/i18n.svelte.js';
 
   let remapOpen = false;
   let search = '';
@@ -66,40 +70,48 @@
 
   async function copyTranscript() {
     if ($transcript.length === 0) return;
-    const text = $transcript
-      .map((segment) => `[${_hhmmss(segment.start)}] ${segment.speaker}: ${segment.text}`)
-      .join('\n');
+    const text = buildTranscriptText($transcript, { withTimestamp: true });
     try {
       const result = await call('copy_transcript', text);
       showToast(
-        result?.ok ? 'Транскрипт скопирован в буфер' : `Не удалось скопировать: ${result?.error || 'неизвестно'}`,
+        result?.ok
+          ? $t('transcript.copied')
+          : $t('transcript.copyFailed', {
+            error: $msg(result?.error, 'recorder.unknownError'),
+          }),
         result?.ok ? 'info' : 'error',
       );
     } catch (error) {
-      showToast(`Ошибка копирования: ${error}`, 'error');
+      showToast($t('transcript.copyError', { error }), 'error');
     }
   }
 </script>
 
 <section class="transcript-view">
   <div class="actions">
-    <button class="subtle" on:click={() => view.set('recorder')}><Plus size={15} />Новая запись</button>
-    <button class="primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />Копировать</button>
+    <button class="subtle" on:click={resetRecordingUi}><Plus size={15} />{$t('transcript.newRecording')}</button>
+    <button class="primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{$t('transcript.copy')}</button>
     <button
       class="subtle"
       on:click={() => (remapOpen = true)}
       disabled={$transcript.length === 0 || $transcriptMode !== 'room'}
-      title={$transcriptMode === 'room' ? '' : 'Доступно только в режиме «Комната»'}
-    ><UsersRound size={15} />Кто есть кто</button>
+      title={$transcriptMode === 'room' ? '' : $t('transcript.onlyRoom')}
+    ><UsersRound size={15} />{$t('transcript.whoIsWho')}</button>
   </div>
 
-  {#if $captureWarning}<div class="capture-warning" role="alert">{$captureWarning}</div>{/if}
+  {#if $captureWarning}<div class="capture-warning" role="alert">{$msg($captureWarning)}</div>{/if}
+  {#if $transcriptDraft}
+    <div class="draft-notice" class:error={$transcriptionState === 'error'} role="status">
+      <strong>{$t($transcriptionState === 'running' ? 'transcript.draftFinalizingTitle' : 'transcript.draftFailedTitle')}</strong>
+      <span>{$t($transcriptionState === 'running' ? 'transcript.draftFinalizingDesc' : 'transcript.draftFailedDesc')}</span>
+    </div>
+  {/if}
 
   <div class="toolbar">
     <label class="search">
       <Search size={15} />
-      <input bind:value={search} placeholder="Поиск по транскрипту" aria-label="Поиск по транскрипту" />
-      {#if query}<span>{filtered.length} из {$transcript.length}</span>{/if}
+      <input bind:value={search} placeholder={$t('transcript.searchPlaceholder')} aria-label={$t('transcript.searchAria')} />
+      {#if query}<span>{$t('transcript.ofCount', { found: filtered.length, total: $transcript.length })}</span>{/if}
     </label>
   </div>
 
@@ -117,7 +129,7 @@
         <span class="text">{segment.text}</span>
       </article>
     {:else}
-      <div class="empty">{query ? 'По вашему запросу ничего не найдено.' : 'Текст не распознан.'}</div>
+      <div class="empty">{query ? $t('transcript.emptySearch') : $t('transcript.empty')}</div>
     {/each}
   </div>
 </section>
@@ -128,11 +140,14 @@
   .transcript-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
   .actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex-wrap: wrap; }
   button { min-height: 32px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-control); }
-  button:disabled { opacity: 0.45; cursor: default; }
   .primary { background: var(--accent); color: #fff; }
   .primary:hover:not(:disabled) { background: var(--accent-hover); }
   .subtle { background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); }
-  .capture-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid #b94949; border-radius: 8px; background: rgba(185, 73, 73, 0.12); color: var(--danger-text); font-size: var(--font-size-control); }
+  .capture-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--danger-border); border-radius: 8px; background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-control); }
+  .draft-notice { margin-top: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: var(--font-size-control); }
+  .draft-notice span { color: var(--text-dim); }
+  .draft-notice.error { border-color: var(--danger-border); background: color-mix(in srgb, var(--danger-border) 10%, transparent); }
+  .draft-notice.error strong { color: var(--danger-text); }
   .toolbar { margin: 14px 0 12px; display: flex; align-items: center; }
   .search { width: min(440px, 100%); height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text-dim); }
   .search:focus-within { border-color: var(--accent); }

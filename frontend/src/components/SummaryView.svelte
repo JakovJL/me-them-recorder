@@ -2,22 +2,25 @@
   import { Clock3, Coins, Layers3, RefreshCw, Save, Settings2, Sparkles } from 'lucide-svelte';
   import {
     analysis, analysisState, analysisError, analysisProgress,
-    questionState, settingsOpen, settings, transcript,
+    questionState, settingsOpen, settings, transcript, transcriptDraft,
   } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
   import { analyze, saveAnalysis } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
+  import { t, nt, msg } from '../lib/i18n.svelte.js';
+  import { displayModel } from '../lib/format.js';
 
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
-  $: showSettings = ($analysisError || '').toLocaleLowerCase().includes('openrouter')
-    || ($analysisError || '').toLocaleLowerCase().includes('privacy')
-    || ($analysisError || '').toLocaleLowerCase().includes('настрой');
+  $: showSettings = $analysisError && [
+    'error.noOpenrouterKey',
+    'error.openrouterPrivacyPolicy',
+  ].includes($analysisError.key || '');
   let estimate = null;
   let estimating = false;
   let estimateSignature = '';
   let estimateRequest = 0;
-  $: signature = `${$settings.openrouter_model}:${$transcript.length}:${$transcript.reduce((total, item) => total + (item.text || '').length, 0)}`;
+  $: signature = $transcriptDraft ? '' : `${$settings.openrouter_model}:${$transcript.length}:${$transcript.reduce((total, item) => total + (item.text || '').length, 0)}`;
   $: if (signature && signature !== estimateSignature) {
     estimateSignature = signature;
     refreshEstimate();
@@ -38,13 +41,13 @@
 
   function compactNumber(value) {
     const number = Math.max(0, Number(value) || 0);
-    if (number >= 1000) return `${(number / 1000).toFixed(number >= 10000 ? 0 : 1)} тыс.`;
+    if (number >= 1000) return $t('number.thousand', { value: (number / 1000).toFixed(number >= 10000 ? 0 : 1) });
     return `${Math.round(number)}`;
   }
 
   function timeValue(seconds) {
     const value = Math.max(0, Number(seconds) || 0);
-    return value < 60 ? `${Math.round(value)} сек` : `${Math.ceil(value / 60)} мин`;
+    return value < 60 ? $t('summary.sec', { value: Math.round(value) }) : $t('summary.min', { value: Math.ceil(value / 60) });
   }
 
   function timeRange(value) {
@@ -57,25 +60,9 @@
     return `${compactNumber(low)}–${compactNumber(high)}`;
   }
 
-  function partLabel(value) {
-    const last = value % 10;
-    const lastTwo = value % 100;
-    if (last === 1 && lastTwo !== 11) return `${value} часть`;
-    if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return `${value} части`;
-    return `${value} частей`;
-  }
-
-  function requestLabel(value) {
-    const last = value % 10;
-    const lastTwo = value % 100;
-    if (last === 1 && lastTwo !== 11) return `${value} запрос`;
-    if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return `${value} запроса`;
-    return `${value} запросов`;
-  }
-
   function costRange(cost) {
-    if (cost.free) return 'Бесплатно';
-    if (!cost.known) return 'Цена неизвестна';
+    if (cost.free) return $t('summary.free');
+    if (!cost.known) return $t('summary.costUnknown');
     if (cost.high < 0.01) return '< $0.01';
     return `$${cost.low.toFixed(2)}–$${cost.high.toFixed(2)}`;
   }
@@ -84,8 +71,8 @@
 <section class="summary-view" aria-live="polite">
   {#if $analysis}
     <div class="actions">
-      <button class="subtle" on:click={analyze} disabled={analyzing || asking}><RefreshCw size={15} />Обновить</button>
-      <button class="primary" on:click={saveAnalysis} disabled={analyzing || asking}><Save size={15} />Сохранить</button>
+      <button class="subtle" on:click={analyze} disabled={analyzing || asking || $transcriptDraft}><RefreshCw size={15} />{$t('summary.refresh')}</button>
+      <button class="primary" on:click={saveAnalysis} disabled={analyzing || asking}><Save size={15} />{$t('summary.save')}</button>
     </div>
   {/if}
 
@@ -94,9 +81,9 @@
       <div class="loading-copy">
         <span class="spark"><Sparkles size={21} /></span>
         <div>
-          <strong>Создаём резюме</strong>
-          <span>Анализируем только содержание текущего транскрипта</span>
-          {#if estimate}<small>Обычно {timeRange(estimate.seconds)} · {requestLabel(estimate.requests)}</small>{/if}
+          <strong>{$t('summary.creating')}</strong>
+          <span>{$t('summary.creatingDesc')}</span>
+          {#if estimate}<small>{$t('summary.usual')} {timeRange(estimate.seconds)} · {$nt('summary.request', estimate.requests)}</small>{/if}
         </div>
         {#if $analysisProgress[1]}<b>{$analysisProgress[0]}/{$analysisProgress[1]}</b>{/if}
       </div>
@@ -111,117 +98,120 @@
   {:else if $analysisError}
     <div class="empty-state error-state">
       <div class="empty-icon">!</div>
-      <h4>Не удалось создать резюме</h4>
-      <p>{$analysisError}</p>
+      <h4>{$t('summary.failed')}</h4>
+      <p>{$msg($analysisError)}</p>
       <div class="empty-actions">
-        <button class="primary" on:click={analyze} disabled={asking}><RefreshCw size={15} />Повторить</button>
-        {#if showSettings}<button class="subtle" on:click={() => settingsOpen.set(true)}><Settings2 size={15} />Настройки</button>{/if}
+        <button class="primary" on:click={analyze} disabled={asking}><RefreshCw size={15} />{$t('summary.retry')}</button>
+        {#if showSettings}<button class="subtle" on:click={() => settingsOpen.set(true)}><Settings2 size={15} />{$t('summary.settings')}</button>{/if}
       </div>
     </div>
   {:else if !$analysis}
     <div class="empty-state">
       <span class="empty-spark"><Sparkles size={28} /></span>
-      <h4>Соберите итоги встречи</h4>
-      <p>OpenRouter выделит краткое содержание, решения, задачи, ключевые вопросы и главы с таймкодами.</p>
-      <div class="estimate-card" aria-busy={estimating}>
+      <h4>{$t($transcriptDraft ? 'summary.draftTitle' : 'summary.emptyTitle')}</h4>
+      <p>{$t($transcriptDraft ? 'summary.draftDesc' : 'summary.emptyDesc')}</p>
+      {#if !$transcriptDraft}<div class="estimate-card" aria-busy={estimating}>
         {#if estimating && !estimate}
-          <span class="estimate-loading"><RefreshCw class="spin" size={15} />Считаем объём и стоимость…</span>
+          <span class="estimate-loading"><RefreshCw class="spin" size={15} />{$t('summary.estimating')}</span>
         {:else if estimate}
           <div>
-            <span><Layers3 size={15} />Объём</span>
-            <strong>{partLabel(estimate.parts)} · {requestLabel(estimate.requests)}</strong>
+            <span><Layers3 size={15} />{$t('summary.volume')}</span>
+            <strong>{$nt('summary.part', estimate.parts)} · {$nt('summary.request', estimate.requests)}</strong>
           </div>
           <div>
-            <span><Clock3 size={15} />Обычно</span>
+            <span><Clock3 size={15} />{$t('summary.usual')}</span>
             <strong>{timeRange(estimate.seconds)}</strong>
           </div>
           <div>
-            <span><Coins size={15} />Стоимость</span>
+            <span><Coins size={15} />{$t('summary.cost')}</span>
             <strong>{costRange(estimate.cost_usd)}</strong>
           </div>
-          <small>≈ {tokenRange()} токенов. Очередь модели и повторные запросы могут увеличить время и цену.</small>
+          <small>{$t('summary.tokensApprox', { tokens: tokenRange() })}</small>
         {:else}
-          <span class="estimate-loading">Оценка временно недоступна</span>
+          <span class="estimate-loading">{$t('summary.estimateUnavailable')}</span>
         {/if}
-      </div>
-      <button class="primary create" on:click={analyze} disabled={asking}><Sparkles size={16} />Создать резюме</button>
-      <small>Транскрипт будет отправлен выбранной облачной модели</small>
+      </div>{/if}
+      <button class="primary create" on:click={analyze} disabled={asking || $transcriptDraft}><Sparkles size={16} />{$t('summary.createSummary')}</button>
+      <small>{$t('summary.sentToCloud')}</small>
     </div>
   {:else}
     <div class="summary-content">
       <article class="summary-document">
         <section class="summary-section">
-          <h4>Краткое содержание</h4>
-          <p>{$analysis.summary || 'Краткое содержание не сформировано.'}</p>
+          <h4>{$t('summary.summary')}</h4>
+          <p>{$analysis.summary || $t('summary.summaryMissing')}</p>
         </section>
 
         <section class="summary-section">
-          <h4>Решения</h4>
+          <h4>{$t('summary.decisions')}</h4>
           {#if ($analysis.decisions || []).length}
             <ul>
               {#each $analysis.decisions || [] as item}
                 <li>
-                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title="Открыть в транскрипте">[{itemTimestamp(item)}]</button>{/if}
+                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={$t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
                   <span>{item.text}</span>
                 </li>
               {/each}
             </ul>
-          {:else}<p class="nothing">Не зафиксированы.</p>{/if}
+          {:else}<p class="nothing">{$t('summary.none')}</p>{/if}
         </section>
 
         <section class="summary-section">
-          <h4>Задачи и ответственные</h4>
+          <h4>{$t('summary.tasks')}</h4>
           {#if ($analysis.tasks || []).length}
             <ul>
               {#each $analysis.tasks || [] as item}
                 <li>
                   <div>
-                    {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title="Открыть в транскрипте">[{itemTimestamp(item)}]</button>{/if}
+                    {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={$t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
                     <span>{item.text}</span>
                   </div>
                   {#if item.assignee || item.deadline}
                     <span class="item-meta">
-                      {#if item.assignee}Ответственный: {item.assignee}{/if}{#if item.assignee && item.deadline} · {/if}{#if item.deadline}Срок: {item.deadline}{/if}
+                      {#if item.assignee}{$t('summary.assignee', { name: item.assignee })}{/if}{#if item.assignee && item.deadline} · {/if}{#if item.deadline}{$t('summary.deadline', { date: item.deadline })}{/if}
                     </span>
                   {/if}
                 </li>
               {/each}
             </ul>
-          {:else}<p class="nothing">Не зафиксированы.</p>{/if}
+          {:else}<p class="nothing">{$t('summary.none')}</p>{/if}
         </section>
 
         <section class="summary-section">
-          <h4>Ключевые вопросы</h4>
+          <h4>{$t('summary.questions')}</h4>
           {#if ($analysis.questions || []).length}
             <ul>
               {#each $analysis.questions || [] as item}
                 <li>
-                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title="Открыть в транскрипте">[{itemTimestamp(item)}]</button>{/if}
+                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={$t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
                   <span>{item.text}</span>
                 </li>
               {/each}
             </ul>
-          {:else}<p class="nothing">Не зафиксированы.</p>{/if}
+          {:else}<p class="nothing">{$t('summary.none')}</p>{/if}
         </section>
 
         <section class="summary-section">
-          <h4>Главы встречи</h4>
+          <h4>{$t('summary.chapters')}</h4>
           {#if ($analysis.chapters || []).length}
             <ol class="chapters">
               {#each $analysis.chapters || [] as chapter}
                 <li>
                   <div>
-                    {#if itemTimestamp(chapter)}<button class="timestamp" on:click={() => goToTranscript(chapter)} title="Открыть в транскрипте">[{itemTimestamp(chapter)}]</button>{/if}
+                    {#if itemTimestamp(chapter)}<button class="timestamp" on:click={() => goToTranscript(chapter)} title={$t('common.openInTranscript')}>[{itemTimestamp(chapter)}]</button>{/if}
                     <strong>{chapter.title}</strong>
                   </div>
                   {#if chapter.summary}<p>{chapter.summary}</p>{/if}
                 </li>
               {/each}
             </ol>
-          {:else}<p class="nothing">Не сформированы.</p>{/if}
+          {:else}<p class="nothing">{$t('summary.chaptersNone')}</p>{/if}
         </section>
 
-        <footer class="model">Модель: {$analysis.model_name || $analysis.model || 'не указана'}{#if $analysis.parts > 1} · частей: {$analysis.parts}{/if}</footer>
+        <footer class="model">{$t('summary.model', {
+          model: displayModel($analysis.model_name, $analysis.model, $t),
+          parts: $analysis.parts,
+        })}</footer>
       </article>
     </div>
   {/if}
@@ -232,7 +222,6 @@
   .actions, .empty-actions { display: flex; gap: 7px; }
   .actions { justify-self: end; }
   button { min-height: 32px; padding: 0 11px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--font-size-control); }
-  button:disabled { opacity: 0.45; cursor: default; }
   .primary { background: var(--accent); color: #fff; }
   .primary:hover:not(:disabled) { background: var(--accent-hover); }
   .subtle { border: 1px solid var(--border); background: var(--bg-elev-2); color: var(--text); }
@@ -248,7 +237,7 @@
   .estimate-card strong { font-size: var(--font-size-control); line-height: var(--line-height-tight); }
   .estimate-card > small { grid-column: 1 / -1; margin: 0; line-height: 1.4; }
   .estimate-loading { grid-column: 1 / -1; align-self: center; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--text-dim); font-size: var(--font-size-control); }
-  .error-state .empty-icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: rgba(185, 73, 73, 0.14); color: var(--danger-text); font-size: var(--font-size-page-title); font-weight: var(--font-weight-bold); }
+  .error-state .empty-icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--danger-border) 14%, transparent); color: var(--danger-text); font-size: var(--font-size-page-title); font-weight: var(--font-weight-bold); }
   .error-state .empty-actions { margin-top: 17px; }
   .loading-state { margin-top: 18px; overflow: hidden; }
   .loading-copy { display: flex; align-items: center; gap: 12px; }
@@ -284,6 +273,4 @@
   .nothing { color: var(--text-dim); font-size: var(--font-size-control); }
   .model { padding: 12px 2px 2px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: var(--font-size-micro); }
   @keyframes shimmer { to { background-position-x: -220%; } }
-  :global(.spin) { animation: spin 1s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
 </style>

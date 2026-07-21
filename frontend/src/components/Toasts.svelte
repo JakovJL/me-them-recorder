@@ -1,10 +1,18 @@
 <script>
   import { toasts } from '../lib/store.js';
+  import { msg } from '../lib/i18n.svelte.js';
+
+  function toastMessage(payload, translateMessage) {
+    if (Array.isArray(payload)) {
+      return payload.map((item) => translateMessage(item)).filter(Boolean).join('\n');
+    }
+    return translateMessage(payload);
+  }
 </script>
 
 <div class="toasts">
   {#each $toasts as t}
-    <div class="toast {t.kind}">{t.message}</div>
+    <div class="toast {t.kind}">{toastMessage(t.message, $msg)}</div>
   {/each}
 </div>
 

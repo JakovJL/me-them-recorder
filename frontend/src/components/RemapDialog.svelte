@@ -1,6 +1,7 @@
 <script>
   import { transcript } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
+  import { t } from '../lib/i18n.svelte.js';
 
   export let open = false;
   let mapping = {};
@@ -19,17 +20,17 @@
 {#if open}
   <div class="overlay">
     <div class="dialog card">
-      <h3>Кто есть кто</h3>
+      <h3>{$t('remap.title')}</h3>
       {#each Object.keys(mapping) as sp}
         <div class="row">
           <span>{sp}</span>
           <select bind:value={mapping[sp]}>
-            <option value="me">me</option>
-            <option value="them">them</option>
+            <option value="me">{$t('remap.me')}</option>
+            <option value="them">{$t('remap.them')}</option>
           </select>
         </div>
       {/each}
-      <button class="primary" on:click={apply}>Применить</button>
+      <button class="primary" on:click={apply}>{$t('remap.apply')}</button>
     </div>
   </div>
 {/if}

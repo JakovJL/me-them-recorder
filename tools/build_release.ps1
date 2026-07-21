@@ -22,6 +22,9 @@ $ReleaseDir = Join-Path $ProjectRoot "release"
 $DistDir = Join-Path $BuildDir "dist"
 $WorkDir = Join-Path $BuildDir "pyinstaller-work"
 $VersionInfo = Join-Path $BuildDir "windows-version-info.txt"
+$InstallerSmokeRoot = Join-Path $BuildDir "installer-smoke-app"
+$InstallerSmokeData = Join-Path $BuildDir "installer-smoke-data"
+$InstallerSmokeLog = Join-Path $BuildDir "installer-smoke.log"
 
 function Write-Step {
     param([int]$Number, [int]$Total, [string]$Text)
@@ -46,6 +49,34 @@ function Invoke-Checked {
     }
     finally {
         Pop-Location
+    }
+}
+
+function Invoke-GuiProcessChecked {
+    param(
+        [string]$Description,
+        [string]$FilePath,
+        [string[]]$Arguments,
+        [string]$WorkingDirectory = $ProjectRoot
+    )
+    Write-Host "  $Description"
+    $QuotedArguments = @($Arguments | ForEach-Object {
+        if ($_ -match '[\s"]') {
+            '"' + $_.Replace('"', '\"') + '"'
+        }
+        else {
+            $_
+        }
+    })
+    $Process = Start-Process `
+        -FilePath $FilePath `
+        -ArgumentList $QuotedArguments `
+        -WorkingDirectory $WorkingDirectory `
+        -WindowStyle Hidden `
+        -Wait `
+        -PassThru
+    if ($Process.ExitCode -ne 0) {
+        throw "$Description завершилось с кодом $($Process.ExitCode)"
     }
 }
 
@@ -90,6 +121,136 @@ function Find-InnoCompiler {
     return $null
 }
 
+function Invoke-FrozenSmoke {
+    param(
+        [string]$ExePath,
+        [string]$WorkingDirectory,
+        [string]$DataDirectory,
+        [string]$Description
+    )
+    $OldDataDir = $env:ME_THEM_DATA_DIR
+    $env:ME_THEM_DATA_DIR = $DataDirectory
+    try {
+        [void](New-Item -ItemType Directory -Force -Path $DataDirectory)
+        foreach ($Name in @(
+            "release-smoke-bootstrap.txt",
+            "release-smoke-progress.txt",
+            "release-smoke-error.txt"
+        )) {
+            Remove-Item -LiteralPath (Join-Path $DataDirectory $Name) `
+                -Force -ErrorAction SilentlyContinue
+        }
+        Write-Host "  $Description"
+        $SmokeProcess = Start-Process `
+            -FilePath $ExePath `
+            -ArgumentList "--release-smoke-test" `
+            -WorkingDirectory $WorkingDirectory `
+            -WindowStyle Hidden `
+            -PassThru
+        if (-not $SmokeProcess.WaitForExit(300000)) {
+            Stop-Process -Id $SmokeProcess.Id -Force -ErrorAction SilentlyContinue
+            foreach ($Name in @(
+                "release-smoke-bootstrap.txt",
+                "release-smoke-progress.txt"
+            )) {
+                $Diagnostic = Join-Path $DataDirectory $Name
+                if (Test-Path -LiteralPath $Diagnostic) {
+                    Get-Content -LiteralPath $Diagnostic | Write-Host
+                }
+            }
+            throw "$Description превысил лимит 300 секунд"
+        }
+        if ($SmokeProcess.ExitCode -ne 0) {
+            $SmokeError = Join-Path $DataDirectory "release-smoke-error.txt"
+            if (Test-Path -LiteralPath $SmokeError) {
+                Get-Content -LiteralPath $SmokeError | Write-Host
+            }
+            throw "$Description завершился с кодом $($SmokeProcess.ExitCode)"
+        }
+        $ProgressPath = Join-Path $DataDirectory "release-smoke-progress.txt"
+        if (
+            -not (Test-Path -LiteralPath $ProgressPath) -or
+            (Get-Content -LiteralPath $ProgressPath -Tail 1) -ne "COMPLETE"
+        ) {
+            throw "$Description не записал финальный маркер COMPLETE"
+        }
+    }
+    finally {
+        if ($null -eq $OldDataDir) {
+            Remove-Item Env:ME_THEM_DATA_DIR -ErrorAction SilentlyContinue
+        }
+        else {
+            $env:ME_THEM_DATA_DIR = $OldDataDir
+        }
+    }
+}
+
+function Invoke-InstallerSmoke {
+    param([string]$InstallerPath)
+
+    Remove-WorkspaceDirectory $InstallerSmokeRoot
+    Remove-WorkspaceDirectory $InstallerSmokeData
+    Remove-Item -LiteralPath $InstallerSmokeLog -Force -ErrorAction SilentlyContinue
+
+    $PrimaryError = $null
+    $Uninstaller = Join-Path $InstallerSmokeRoot "unins000.exe"
+    try {
+        Invoke-GuiProcessChecked "Тестово устанавливаем готовый Setup" $InstallerPath @(
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/RELEASESMOKE=1",
+            "/DIR=$InstallerSmokeRoot",
+            "/LOG=$InstallerSmokeLog"
+        )
+        $InstalledExe = Join-Path $InstallerSmokeRoot "MeThemRecorder.exe"
+        if (-not (Test-Path -LiteralPath $InstalledExe)) {
+            throw "Setup не создал ожидаемый файл: $InstalledExe"
+        }
+        if (-not (Test-Path -LiteralPath $Uninstaller)) {
+            throw "Setup не создал ожидаемый деинсталлятор: $Uninstaller"
+        }
+        Invoke-FrozenSmoke `
+            $InstalledExe `
+            $InstallerSmokeRoot `
+            $InstallerSmokeData `
+            "Проверяем приложение, установленное из Setup"
+    }
+    catch {
+        $PrimaryError = $_
+    }
+    finally {
+        if (Test-Path -LiteralPath $Uninstaller) {
+            try {
+                Invoke-GuiProcessChecked "Тестово удаляем установленное приложение" $Uninstaller @(
+                    "/VERYSILENT",
+                    "/SUPPRESSMSGBOXES",
+                    "/NORESTART"
+                )
+            }
+            catch {
+                if ($null -eq $PrimaryError) {
+                    $PrimaryError = $_
+                }
+                else {
+                    Write-Warning "Дополнительно не удалось запустить smoke-деинсталлятор: $_"
+                }
+            }
+        }
+    }
+
+    $InstalledExe = Join-Path $InstallerSmokeRoot "MeThemRecorder.exe"
+    if (Test-Path -LiteralPath $InstalledExe) {
+        if ($null -eq $PrimaryError) {
+            $PrimaryError = "Деинсталлятор не удалил приложение: $InstalledExe"
+        }
+    }
+    Remove-WorkspaceDirectory $InstallerSmokeRoot
+    if ($null -ne $PrimaryError) {
+        throw $PrimaryError
+    }
+}
+
 if (-not (Test-Path -LiteralPath $Python)) {
     throw "Не найдено окружение .venv. Сначала запустите Install.cmd."
 }
@@ -97,6 +258,8 @@ foreach ($RequiredPath in @(
     $SpecPath,
     $InstallerScript,
     $BuildRequirements,
+    (Join-Path $ProjectRoot "BuildRelease.cmd"),
+    (Join-Path $ProjectRoot "tools\freeze_patches.py"),
     (Join-Path $FrontendDir "package-lock.json")
 )) {
     if (-not (Test-Path -LiteralPath $RequiredPath)) {
@@ -104,8 +267,13 @@ foreach ($RequiredPath in @(
     }
 }
 
-$TotalSteps = 7
+$TotalSteps = 8
 Write-Step 1 $TotalSteps "Проверка release-инструментов"
+$RunningApp = @(Get-Process -Name "MeThemRecorder" -ErrorAction SilentlyContinue)
+if ($RunningApp.Count -gt 0) {
+    $ProcessIds = ($RunningApp.Id -join ", ")
+    throw "Закройте Me/Them Recorder перед сборкой (PID: $ProcessIds)."
+}
 if ($InstallBuildDependencies) {
     Invoke-Checked "Устанавливаем release-зависимости" $Python @(
         "-m", "pip", "install", "-r", $BuildRequirements
@@ -118,6 +286,30 @@ $Npm = Get-Command "npm.cmd" -ErrorAction SilentlyContinue
 if (-not $SkipFrontend -and -not $Npm) {
     throw "Не найден npm.cmd. Для release-сборки frontend нужен Node.js LTS."
 }
+$Node = Get-Command "node.exe" -ErrorAction SilentlyContinue
+if (-not $SkipTests -and -not $Node) {
+    throw "Не найден node.exe. Для frontend-тестов нужен Node.js LTS."
+}
+$InnoCompiler = $null
+if (-not $SkipInstaller) {
+    $InnoCompiler = Find-InnoCompiler
+    if (-not $InnoCompiler) {
+        throw "ISCC.exe не найден. Установите Inno Setup 6/7 или используйте -SkipInstaller."
+    }
+    Write-Host "  Inno Setup: $InnoCompiler"
+}
+
+$FreezePatchScript = Join-Path $ProjectRoot "tools\freeze_patches.py"
+$FreezeState = @(& $Python $FreezePatchScript check 2>&1)
+$FreezeCheckExit = $LASTEXITCODE
+if (
+    $FreezeCheckExit -ne 1 -or
+    @($FreezeState | Where-Object { $_ -like "PATCHED:*" }).Count -gt 0
+) {
+    $FreezeState | Write-Host
+    throw "Release-окружение содержит незавершённые freeze-патчи. Выполните revert перед сборкой."
+}
+Write-Host "  Freeze-патчи: исходное окружение чистое"
 
 $Version = [string](& $Python -c "from config import APP_VERSION; print(APP_VERSION)")
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($Version)) {
@@ -164,6 +356,19 @@ if ($SkipTests) {
 }
 else {
     Invoke-Checked "Запускаем pytest" $Python @("-m", "pytest", "tests", "-q")
+    $FrontendTests = @(Get-ChildItem `
+        -LiteralPath (Join-Path $FrontendDir "tests") `
+        -Filter "*.test.mjs" `
+        -File | ForEach-Object { $_.FullName }
+    )
+    if ($FrontendTests.Count -eq 0) {
+        throw "Не найдены frontend-тесты в frontend/tests"
+    }
+    Invoke-Checked `
+        "Запускаем frontend-тесты" `
+        $Node.Source `
+        (@("--test") + $FrontendTests) `
+        $FrontendDir
 }
 
 Write-Step 5 $TotalSteps "PyInstaller onedir"
@@ -177,7 +382,6 @@ $env:PYINSTALLER_CONFIG_DIR = Join-Path $BuildDir "pyinstaller-cache"
 # module-level vars()[..] -> globals()[..]) in the installed source and clears
 # __pycache__ so PyInstaller recompiles the patched bytecode into the PYZ
 # archive. Patches are always reverted afterward from the .freeze-bak backups.
-$FreezePatchScript = Join-Path $ProjectRoot "tools\freeze_patches.py"
 & $Python $FreezePatchScript apply
 if ($LASTEXITCODE -ne 0) {
     throw "freeze-patch apply завершился с кодом $LASTEXITCODE"
@@ -224,57 +428,16 @@ if (-not (Test-Path -LiteralPath $BundleExe)) {
 }
 
 Write-Step 6 $TotalSteps "Smoke-тест готового EXE"
-$OldDataDir = $env:ME_THEM_DATA_DIR
-$env:ME_THEM_DATA_DIR = Join-Path $BuildDir "smoke-data"
-try {
-    New-Item -ItemType Directory -Force -Path $env:ME_THEM_DATA_DIR | Out-Null
-    Remove-Item -LiteralPath (Join-Path $env:ME_THEM_DATA_DIR "release-smoke-bootstrap.txt") -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath (Join-Path $env:ME_THEM_DATA_DIR "release-smoke-progress.txt") -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath (Join-Path $env:ME_THEM_DATA_DIR "release-smoke-error.txt") -Force -ErrorAction SilentlyContinue
-    Write-Host "  Проверяем ресурсы и ML/audio runtime"
-    $SmokeProcess = Start-Process `
-        -FilePath $BundleExe `
-        -ArgumentList "--release-smoke-test" `
-        -WorkingDirectory $BundleDir `
-        -WindowStyle Hidden `
-        -PassThru
-    if (-not $SmokeProcess.WaitForExit(300000)) {
-        Stop-Process -Id $SmokeProcess.Id -Force -ErrorAction SilentlyContinue
-        $SmokeProgress = Join-Path $env:ME_THEM_DATA_DIR "release-smoke-progress.txt"
-        $SmokeBootstrap = Join-Path $env:ME_THEM_DATA_DIR "release-smoke-bootstrap.txt"
-        if (Test-Path -LiteralPath $SmokeBootstrap) {
-            Get-Content -LiteralPath $SmokeBootstrap | Write-Host
-        }
-        if (Test-Path -LiteralPath $SmokeProgress) {
-            Get-Content -LiteralPath $SmokeProgress | Write-Host
-        }
-        throw "Frozen runtime smoke-тест превысил лимит 300 секунд"
-    }
-    $SmokeExitCode = $SmokeProcess.ExitCode
-    if ($SmokeExitCode -ne 0) {
-        $SmokeError = Join-Path $env:ME_THEM_DATA_DIR "release-smoke-error.txt"
-        if (Test-Path -LiteralPath $SmokeError) {
-            Get-Content -LiteralPath $SmokeError | Write-Host
-        }
-        throw "Frozen runtime smoke-тест завершился с кодом $SmokeExitCode"
-    }
-}
-finally {
-    if ($null -eq $OldDataDir) {
-        Remove-Item Env:ME_THEM_DATA_DIR -ErrorAction SilentlyContinue
-    }
-    else {
-        $env:ME_THEM_DATA_DIR = $OldDataDir
-    }
-}
+Invoke-FrozenSmoke `
+    $BundleExe `
+    $BundleDir `
+    (Join-Path $BuildDir "smoke-data") `
+    "Проверяем ресурсы и ML/audio runtime"
 
-Write-Step 7 $TotalSteps "Установщик и контрольные суммы"
+Write-Step 7 $TotalSteps "Установщик"
 $Artifacts = @()
+$InstallerSmokeStatus = "skipped"
 if (-not $SkipInstaller) {
-    $InnoCompiler = Find-InnoCompiler
-    if (-not $InnoCompiler) {
-        throw "ISCC.exe не найден. Установите Inno Setup 6/7 или используйте -SkipInstaller."
-    }
     Invoke-Checked "Собираем Inno Setup installer" $InnoCompiler @(
         "/Qp",
         "/DAppVersion=$Version",
@@ -289,6 +452,9 @@ if (-not $SkipInstaller) {
     }
     $Artifacts += $Installer
 }
+else {
+    Write-Host "  Установщик пропущен параметром -SkipInstaller" -ForegroundColor Yellow
+}
 
 if ($PortableZip) {
     $Portable = Join-Path $ReleaseDir "MeThemRecorder-$Version-Portable.zip"
@@ -302,6 +468,12 @@ if ($PortableZip) {
     $Artifacts += $Portable
 }
 
+Write-Step 8 $TotalSteps "Проверка установщика и контрольные суммы"
+if (-not $SkipInstaller) {
+    Invoke-InstallerSmoke $Installer
+    $InstallerSmokeStatus = "passed"
+}
+
 if ($Artifacts.Count -gt 0) {
     $ChecksumPath = Join-Path $ReleaseDir "SHA256SUMS.txt"
     $Lines = foreach ($Artifact in $Artifacts) {
@@ -312,10 +484,34 @@ if ($Artifacts.Count -gt 0) {
     $Artifacts += $ChecksumPath
 }
 
+$IsCanonicalProfile = -not (
+    $SkipTests -or $SkipFrontend -or $SkipInstaller -or $PortableZip -or $NoClean
+)
 $Manifest = [ordered]@{
     version = $Version
     built_at_utc = [DateTime]::UtcNow.ToString("o")
     bundle = $BundleDir
+    release_profile = [ordered]@{
+        name = if ($IsCanonicalProfile) { "canonical" } else { "diagnostic" }
+        command = if ($IsCanonicalProfile) {
+            "BuildRelease.cmd"
+        }
+        else {
+            "tools/build_release.ps1"
+        }
+        clean = -not [bool]$NoClean
+        frontend = -not [bool]$SkipFrontend
+        tests = -not [bool]$SkipTests
+        installer = -not [bool]$SkipInstaller
+    }
+    installer_policy = [ordered]@{
+        scope = "current-user"
+        default_directory = "%LOCALAPPDATA%\Programs\MeThemRecorder"
+        directory_page = "always"
+        reuse_previous_directory = $true
+        ready_page_shows_directory = $true
+        smoke_test = $InstallerSmokeStatus
+    }
     artifacts = @($Artifacts | ForEach-Object { [IO.Path]::GetFileName($_) })
 }
 $ManifestPath = Join-Path $ReleaseDir "release-manifest.json"

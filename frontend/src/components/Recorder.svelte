@@ -1,10 +1,11 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { level, channelHealth, captureWarning, recState, view, status, recordingElapsed, transcriptionState, transcriptionError, hasWav, liveActive } from '../lib/store.js';
+  import { level, channelHealth, captureWarning, recState, status, recordingElapsed, transcriptionState, transcriptionError, hasWav, liveActive } from '../lib/store.js';
   import { start, transcribe } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
   import { Loader2, Mic, Pause } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
+  import { t, msg } from '../lib/i18n.svelte.js';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -15,11 +16,11 @@
   $: transcribing = $transcriptionState === 'running';
   $: showStatus = saving || transcribing;
 
-  function stateLabel(channel) {
+  function stateLabel(channel, translate, translateMessage) {
     if (!channel) return '';
-    if (channel.state === 'missing') return 'Нет данных';
-    if (channel.state === 'silent') return 'Слабый сигнал';
-    return channel.message;
+    if (channel.state === 'missing') return translate('recorder.noData');
+    if (channel.state === 'silent') return translate('recorder.weakSignal');
+    return translateMessage(channel.message);
   }
 
   // --- Peak hold ----------------------------------------------------------
@@ -86,7 +87,7 @@
       />
     </svg>
 
-    <button class="record" class:recording class:paused disabled={recording || paused || saving || transcribing} on:click={start} aria-label="Запись">
+     <button class="record" class:recording class:paused disabled={recording || paused || saving || transcribing} on:click={start} aria-label={$t('recorder.ariaRecord')}>
       {#if recording}<Mic size={40} color="#fff" />
       {:else if paused}<Pause size={40} color="#fff" />
       {:else if saving}<Loader2 class="spin" size={38} color="#fff" />
@@ -101,8 +102,8 @@
     {#if $channelHealth.me}
       <div class="channel {$channelHealth.me.state}">
         <div class="channel-head">
-          <span>Микрофон</span>
-          <span>{stateLabel($channelHealth.me)}</span>
+          <span>{$t('recorder.mic')}</span>
+          <span>{stateLabel($channelHealth.me, $t, $msg)}</span>
         </div>
         <div class="meter">
           <span style={`width: ${$channelHealth.me.level * 100}%`}></span>
@@ -113,8 +114,8 @@
     {#if $channelHealth.mode === 'call' && $channelHealth.them}
       <div class="channel {$channelHealth.them.state}">
         <div class="channel-head">
-          <span>Системный звук</span>
-          <span>{stateLabel($channelHealth.them)}</span>
+          <span>{$t('recorder.systemSound')}</span>
+          <span>{stateLabel($channelHealth.them, $t, $msg)}</span>
         </div>
         <div class="meter">
           <span style={`width: ${$channelHealth.them.level * 100}%`}></span>
@@ -126,25 +127,22 @@
   </div>
 
   {#if $captureWarning}
-    <div class="capture-warning" role="alert">{$captureWarning}</div>
+    <div class="capture-warning" role="alert">{$msg($captureWarning)}</div>
   {/if}
 
-  <div class="hint">{recording ? 'Идёт запись…' : paused ? 'Пауза' : saving ? 'Сохраняем WAV…' : transcribing ? 'Обрабатываем запись…' : 'Нажмите, чтобы записать'}</div>
+   <div class="hint">{$t(recording ? 'recorder.recording' : paused ? 'recorder.paused' : saving ? 'recorder.saving' : transcribing ? 'recorder.processing' : 'recorder.pressToRecord')}</div>
   {#if showStatus}
     <div class="status-line">
       <span class="status-dot"></span>
-      <span class="status-text">{$status}</span>
+      <span class="status-text">{$msg($status)}</span>
     </div>
   {/if}
   {#if $transcriptionState === 'error'}
     <div class="transcription-error" role="alert">
-      <strong>Транскрипция не завершена</strong>
-      <span>{$transcriptionError || 'Произошла неизвестная ошибка.'}</span>
-      <button on:click={transcribe} disabled={!$hasWav}>Повторить</button>
+      <strong>{$t('recorder.transcriptionFailed')}</strong>
+      <span>{$msg($transcriptionError, 'recorder.unknownError')}</span>
+      <button on:click={transcribe} disabled={!$hasWav}>{$t('recorder.retry')}</button>
     </div>
-  {/if}
-  {#if $view === 'transcript'}
-    <button class="again" on:click={() => view.set('recorder')}>● Новая запись</button>
   {/if}
   <LivePanel />
 </section>
@@ -244,7 +242,6 @@
   }
   .record.paused { background: #d98000; box-shadow: 0 0 0 10px rgba(217,128,0,0.15); }
   .record .dot { width: 26px; height: 26px; border-radius: 50%; background: #fff; }
-  .record :global(.spin) { animation: rotate 1s linear infinite; }
   @keyframes breathe {
     0%, 100% { transform: scale(1); }
     50% { transform: scale(1.04); }
@@ -253,7 +250,6 @@
     0% { transform: scale(1); opacity: 0.6; }
     100% { transform: scale(1.9); opacity: 0; }
   }
-  @keyframes rotate { to { transform: rotate(360deg); } }
   .timer { font-size: var(--font-size-display); font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; transition: font-size 0.28s ease; }
   .channels { width: min(420px, 90%); display: flex; flex-direction: column; gap: 9px; transition: width 0.28s ease; }
   .channel { display: flex; flex-direction: column; gap: 5px; }
@@ -272,17 +268,15 @@
   .channel.missing .meter > span:not(.peak) { background: #d84a4a; }
   .channel.silent .channel-head span:last-child { color: var(--warning-text); }
   .channel.missing .channel-head span:last-child { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
-  .capture-warning { width: min(520px, 90%); padding: 10px 12px; border: 1px solid #b94949; border-radius: 8px; background: rgba(185,73,73,0.12); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
+  .capture-warning { width: min(520px, 90%); padding: 10px 12px; border: 1px solid var(--danger-border); border-radius: 8px; background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
   .hint { color: var(--text-dim); }
   .status-line { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: var(--font-size-body); min-height: 18px; }
   .status-dot { width: 12px; height: 12px; border-radius: 50%; background: #8a8f98; animation: dotpulse 1.1s ease-in-out infinite; }
   .status-text { font-variant-numeric: tabular-nums; }
-  .transcription-error { width: min(520px, 90%); display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 11px 13px; border: 1px solid #b94949; border-radius: 8px; background: rgba(185,73,73,0.12); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
+  .transcription-error { width: min(520px, 90%); display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 11px 13px; border: 1px solid var(--danger-border); border-radius: 8px; background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
   .transcription-error button { padding: 7px 12px; border-radius: 7px; background: var(--bg-elev-2); color: var(--text); }
   @keyframes dotpulse {
     0%, 100% { transform: scale(1); opacity: 0.5; }
     50% { transform: scale(1.5); opacity: 1; }
   }
-  .again { margin-top: 8px; background: var(--bg-elev-2); color: var(--text); padding: 8px 14px; border-radius: 8px; }
-  button:disabled { opacity: 0.5; cursor: default; }
 </style>

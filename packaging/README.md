@@ -18,7 +18,8 @@ Companion build tooling lives in `tools/`:
 
 | File | Role |
 |---|---|
-| `tools/build_release.ps1` | End-to-end release pipeline (7 steps: tools check → clean → frontend → tests → PyInstaller → smoke → installer + checksums). |
+| `BuildRelease.cmd` | Canonical release entry point. Accepts no options and always runs the complete clean pipeline. |
+| `tools/build_release.ps1` | Release implementation (8 steps: tools check → clean → frontend → tests → PyInstaller → bundle smoke → installer → installed-Setup smoke + checksums). Direct use with skip flags is development-only. |
 | `tools/freeze_patches.py` | Applies/reverts source patches that work around PyInstaller+Python 3.12 module-level bytecode bugs (see "Freeze patches"). |
 | `tools/write_version_info.py` | Generates `build/windows-version-info.txt` from `config.APP_VERSION` for the EXE metadata. |
 
@@ -28,37 +29,53 @@ One command, from the project root, after the dev environment (`Install.cmd`)
 is in place and Inno Setup 6/7 is installed:
 
 ```powershell
-.\tools\build_release.ps1
+.\BuildRelease.cmd
 ```
 
-Flags: `-SkipFrontend`, `-SkipTests`, `-SkipInstaller`, `-PortableZip`,
-`-NoClean`, `-InstallBuildDependencies`. Use `-SkipFrontend` when only the
-Python bundle changed and the frontend `dist/` is current — it saves a minute.
+`BuildRelease.cmd` accepts no flags. It installs/checks the pinned build tools,
+cleans old output, runs every test and both smoke-test layers, and is the only
+command that produces an official release. For development diagnostics only,
+`tools/build_release.ps1` retains `-SkipFrontend`, `-SkipTests`,
+`-SkipInstaller`, `-PortableZip`, `-NoClean`, and
+`-InstallBuildDependencies`; a manifest records which gates were enabled so a
+partial build cannot be mistaken for the canonical profile.
 
 Artifacts land in `release/`:
 `MeThemRecorder-<version>-Setup.exe`, `SHA256SUMS.txt`, `release-manifest.json`.
 All three are git-ignored (huge); the source of truth for the version is
 `config.APP_VERSION`.
 
-## Pre-flight checklist (do this every time, not just when something breaks)
+## Automated pre-flight
 
-1. **Kill lingering processes.** The frozen app can leave `MeThemRecorder.exe`
-   (or its torch/pythonnet helper threads) alive after a manual smoke run, and
-   they lock `base_library.zip` so the next `--clean` cannot delete it:
-   ```powershell
-   Get-Process MeThemRecorder -ErrorAction SilentlyContinue | Stop-Process -Force
-   ```
-2. **Remove stale build dirs** if you aborted mid-build:
-   ```powershell
-   Remove-Item build/dist, build/pyinstaller-work -Recurse -Force -EA SilentlyContinue
-   ```
-3. **Confirm venv sources are unpatched** (the build patches and reverts; a
-   leftover patch means the next build double-patches or fails):
-   ```bash
-   python tools/freeze_patches.py check   # exit 1 (UNPATCHED) is the healthy state
-   ```
-4. Confirm `config.APP_VERSION` is bumped per the SemVer rules in `AGENTS.md`
-   and that `README.md`/`AGENTS.md` "Current release" strings match it.
+The canonical command performs these checks before the expensive freeze:
+
+1. fails with the relevant PID if `MeThemRecorder.exe` is still running rather
+   than force-closing a recording;
+2. verifies Python, PyInstaller, npm, Inno Setup, and required release files;
+3. rejects a venv that still contains applied `freeze_patches.py` changes;
+4. reads the canonical `config.APP_VERSION`, then cleans `build/` and `release/`.
+
+If an interrupted diagnostic build needs manual inspection,
+`python tools/freeze_patches.py check` returns exit 1 with every target marked
+`UNPATCHED` in the healthy state.
+
+## Fixed installer policy
+
+`packaging/installer.iss` makes release behavior explicit instead of relying on
+Inno Setup defaults:
+
+- per-user install with no UAC, defaulting to
+  `%LOCALAPPDATA%\Programs\MeThemRecorder`;
+- destination selection is shown on every interactive install and upgrade;
+- the previous destination is preselected but never hidden;
+- the Ready page always repeats the destination;
+- custom shortcut and launch actions follow the selected Setup language;
+- the normal AppId remains stable across releases.
+
+For post-build validation, the final Setup accepts the internal
+`/RELEASESMOKE=1` switch. That selects a separate smoke AppId and suppresses
+shortcuts, allowing the pipeline to install, run, and uninstall the exact
+artifact without changing an existing user installation.
 
 ## Freeze patches — the part that bites
 
@@ -111,6 +128,13 @@ the end means the whole ML stack is importable. Its 300-second cap exists
 because a real failure crashes in seconds — a timeout usually means the
 diagnostic `sys.settrace` leaked back in or a process is wedged, not that the
 app is merely slow.
+
+After Inno Setup finishes, the release pipeline silently installs that exact
+Setup into `build/installer-smoke-app`, repeats the frozen smoke test from the
+installed path with isolated user data, and runs the generated uninstaller.
+The smoke AppId is distinct from the product AppId, and the pipeline verifies
+that the installed executable is gone before checksums and the release manifest
+are written.
 
 ## Traps that cost real time
 

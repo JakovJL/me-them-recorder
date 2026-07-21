@@ -10,12 +10,19 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.48** (Stages 0–5 complete; standalone Windows
+- Current release: **v0.1.0-alpha.56** (standalone Windows
   packaging is available, plus saved-meeting history, a preflight analysis
   estimate, a visual pass — inline decision/task highlights, peak-hold meters,
   continuous storage gauge — human-friendly model names in analysis/Q&A output,
-  and a live in-recording transcript drawer (Call mode, toggle + cadence in
-  Settings). The canonical number lives in `config.APP_VERSION`
+  a live in-recording transcript drawer (Call mode, toggle + cadence in
+  Settings), and a full English/Russian UI localization (English by default
+  whenever there is no explicit saved choice; reactive runtime
+  switching, locale-agnostic backend/credential message keys, frontend-owned
+  translation), normalized capture-warning banners, a complete New-recording
+  UI reset, and a deterministic one-command release installer whose destination
+  page is always shown, whose custom actions follow the Setup language, and
+  whose Setup is smoke-installed and uninstalled. The
+  canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
 
@@ -125,7 +132,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 177 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v      # 198 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
 ```
 
 ## Repository map
@@ -133,6 +140,7 @@ pytest tests/ -v      # 177 tests; Groq/HF/OpenRouter are mocked, no network/mod
 | Path | Responsibility |
 |---|---|
 | `Install.cmd` | One-click Windows installer entry point |
+| `BuildRelease.cmd` | Canonical full clean release command; no skip flags |
 | `launch.bat` | Console launcher for diagnostics after installation |
 | `app.py` | Thin entry → `gui.host.run()` (starts the pywebview window) |
 | `storage.py` | Frozen-release writable paths and legacy state migration |
@@ -149,7 +157,7 @@ pytest tests/ -v      # 177 tests; Groq/HF/OpenRouter are mocked, no network/mod
 | `analysis/` | Optional meeting analysis through selected OpenRouter models |
 | `output.py` | Write transcript/analysis files, optional WAV cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (177 tests) |
+| `tests/` | pytest suite (198 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)
@@ -164,11 +172,12 @@ and update the affected one(s) in the same commit as the code:
 
 ## Conventions (follow these)
 
-- **Code is English; UI strings and many in-code comments are Russian.** When
-  editing the GUI, keep user-facing labels Russian. New code uses English
+- **Code is English; UI text is localized in English and Russian.** Put every
+  user-facing app string in both dictionaries in `frontend/src/lib/i18n.js`;
+  do not hardcode either translation in a component. New code uses English
   identifiers and English comments.
 - **Commit messages are English** with a conventional prefix:
-  `Stage N: …`, `fix: …`, `docs: …`, `feat: …`.
+  `feat: …`, `fix: …`, `docs: …`, `refactor: …`, `test: …`.
 - **Review gate:** run `tools/review.sh` on the staged diff before committing.
 - **Never commit** `.venv/`, `models/`, `recordings/`, `output/`, `logs/`, or
   `.env` — they are git-ignored and very large.

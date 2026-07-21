@@ -5,8 +5,11 @@ Read it first — it links to `ARCHITECTURE.md`, `FRONTEND.md`, and `BACKEND.md`
 and covers the stack, quickstart, tests, conventions, and the repo map.
 
 Quick notes:
-- Code is English; GUI strings and many comments are Russian — keep UI labels Russian.
-- Commit messages are English with prefixes (`Stage N:`, `fix:`, `docs:`).
+- Code is English; user-facing UI strings are localized in English and Russian
+  via `frontend/src/lib/i18n.js` (English by default). Add every UI string to
+  both `en` and `ru`; never hardcode a translation in a component.
+- Commit messages are English with conventional prefixes (`feat:`, `fix:`,
+  `docs:`, `refactor:`, `test:`).
 - Run `tools/review.sh` on staged changes before committing.
 - **Read all four docs** (`ARCHITECTURE.md`, `FRONTEND.md`, `BACKEND.md`,
   `README.md`) before any non-trivial task, and **update the affected ones in

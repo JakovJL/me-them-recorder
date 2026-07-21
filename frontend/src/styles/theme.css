@@ -9,6 +9,9 @@
   --them-color: #e0a458;
   --decision-color: #818cf8;
   --task-color: #67c48a;
+  /* Shared danger accent for warning/error boxes. Theme-independent so the
+     tinted alert boxes render identically to the former hardcoded #b94949. */
+  --danger-border: #b94949;
   --radius: 12px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-size-micro: 10px;
@@ -93,6 +96,11 @@ button {
   border: none;
   border-radius: var(--radius);
 }
+
+button:disabled, select:disabled { opacity: 0.45; cursor: default; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin 1s linear infinite; }
 
 .card {
   background: var(--bg-elev);

@@ -91,6 +91,44 @@ def test_openrouter_model_id_accepts_free_and_paid_models():
     assert Settings(theme="sepia").validate()
 
 
+def test_fresh_install_defaults_ui_language_to_en(tmp_path):
+    path = tmp_path / "settings.json"
+    assert not path.exists()
+    settings = load(path)
+    assert settings.ui_language == "en"
+    assert settings.validate() == []
+
+
+def test_existing_install_without_key_defaults_ui_language_to_en(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"language": "ru"}), encoding="utf-8")
+
+    settings = load(path)
+
+    assert settings.ui_language == "en"
+    assert settings.validate() == []
+
+
+def test_explicit_ui_language_is_honored(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ui_language": "en"}), encoding="utf-8")
+
+    assert load(path).ui_language == "en"
+
+    path.write_text(json.dumps({"ui_language": "ru"}), encoding="utf-8")
+    assert load(path).ui_language == "ru"
+
+
+def test_invalid_ui_language_is_flagged(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ui_language": "fr"}), encoding="utf-8")
+
+    settings = load(path)
+
+    assert settings.ui_language == "fr"
+    assert any("язык интерфейса" in p for p in settings.validate())
+
+
 def test_room_mode_uses_display_label():
     from config import MODES
     assert _label_for(MODES, "room") == "Комната (диаризация)"

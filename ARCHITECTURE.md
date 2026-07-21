@@ -81,6 +81,16 @@ Downstream code is engine-agnostic because everything normalizes to `Segment`.
 Both are created via `transcribe/pipeline._create_engine` and share the
 `engine.transcribe(path, params, progress=...)` interface.
 
+Call-mode live transcription is intentionally a two-result flow. During capture,
+the cached engine transcribes configurable short windows and emits a fast draft.
+Stop performs one last drain, saves the uninterrupted `_me.wav` and `_them.wav`,
+then always runs `transcribe_call` over those full tracks. That final pass reuses
+the warmed live engine (avoiding a second WhisperX model in VRAM), and its result
+atomically replaces the draft. If it fails, the draft remains available for
+viewing, searching, and copying while the WAV tracks remain retryable; saving,
+WAV cleanup, analysis, and Q&A stay locked. Closing during Stop persists the WAVs
+without starting a new background final pass.
+
 Groq VAD calculates adaptive thresholds in 60-second analysis windows using a
 robust RMS percentile, so a clipped click cannot hide quiet speech across a
 long meeting. Detected spans are kept on their real timeline and grouped into
@@ -102,6 +112,9 @@ The callback and health monitor share that stream's lock, so live snapshots do
 not race with chunk appends.
 No callbacks for 3 seconds is `missing`; 15 seconds below -50 dBFS is `silent`.
 These states warn the user but never stop recording or automatic transcription.
+The persistent warning is a list of message-key payloads (one per affected
+channel); an empty list is normalized to the absence sentinel before it crosses
+the bridge, preventing a blank warning banner.
 
 ## Threading model (important)
 
@@ -118,8 +131,12 @@ meeting analysis, or a transcript question. While one is running, conflicting
 recording/processing requests and configuration mutations are rejected. Each worker releases its
 state into `ready` or `error`; a failed transcription keeps its WAV inputs for
 retry. A monotonic generation token (`self._gen`) additionally prevents stale
-transcription events from leaking into the UI. Starting a new recording,
-transcription, or speaker remap invalidates previous analysis and Q&A history.
+transcription events from leaking into the UI. The explicit New-recording UI
+action clears the previous timer, channel health, warning, transcript, analysis,
+Q&A, and current-meeting flags without deleting files. Once capture starts
+successfully, the backend also clears its previous retryable-WAV handle before
+publishing the new session state. Starting a new recording, transcription, or
+speaker remap invalidates previous analysis and Q&A history.
 
 Stopping has a separate admission gate. The first Stop call changes the public
 recording state to `saving` before WAV I/O starts; repeated Stop calls are
@@ -176,6 +193,26 @@ one way (calls go `api.<method>()`, events come back via `poll()`). Startup wait
 for `pywebviewready` before reading persisted state. The plain-browser fake API
 is Vite-dev-only and is compiled out of the desktop production bundle.
 
+### Localization (i18n)
+
+The backend is locale-agnostic: it never translates. Every user-facing event
+(`status` / `warn` / `error` / `capture_warning`) and method-error return carries
+a locale-agnostic `{key, params}` message payload built by `_msg()`. The
+frontend owns all translation: `frontend/src/lib/i18n.js` is the single source of
+truth (the `en` / `ru` dictionaries plus `translate` / `translatePlural` /
+`translateMsg` helpers), and `frontend/src/lib/i18n.svelte.js` exposes derived
+translator stores consumed as `$t` / `$nt` / `$msg`. Persistent event payloads
+remain untranslated in frontend state and are resolved only during component
+rendering, so an active status, warning, or error follows runtime locale changes.
+The active locale is `ui_language` (from `settings.json`; `"en"` whenever no explicit
+preference exists, including a migrated pre-key file) and is surfaced in
+`get_initial_state()["ui_language"]`, switched at runtime via the Settings
+language selector through `WebApi.set_ui_language`. `mode` / `engine` are
+exchanged as keys and device lists as `[{name, automatic}]` so the frontend
+renders them through the same dictionary. Credential verification results and
+known provider errors follow the same key-payload contract; provider/model IDs
+remain locale-neutral and acquire friendly labels only in the frontend.
+
 ## Runtime layout and Windows delivery
 
 Source runs use the repository root for resources and writable data. Frozen
@@ -188,13 +225,20 @@ tests. Startup migration copies only missing legacy settings, credentials, and
 saved-meeting files; it never overwrites current data or synchronously copies
 multi-gigabyte WAV/model directories.
 
-`tools/build_release.ps1` is the release orchestrator: frontend build → pytest →
-Windows version metadata from the canonical `APP_VERSION` → PyInstaller
-`onedir` → frozen ML/audio/resource smoke test → Inno Setup → SHA-256 manifest.
+`BuildRelease.cmd` is the canonical no-options release entry point; it invokes
+`tools/build_release.ps1` with the complete clean profile: frontend build →
+pytest → Windows version metadata from the canonical `APP_VERSION` →
+PyInstaller `onedir` → frozen ML/audio/resource smoke test → Inno Setup →
+isolated install/installed-runtime/uninstall smoke test → SHA-256 manifest.
+The smoke installation uses a separate AppId and data root, so it cannot replace
+the developer's normal installation or user data. Diagnostic skip flags remain
+available only when calling the PowerShell implementation directly and are
+recorded in the manifest.
 The one-folder package is deliberate because the Torch/CUDA runtime is several
 GiB and a one-file executable would extract that payload on every launch.
 Inno installs per-user under `%LOCALAPPDATA%/Programs/MeThemRecorder`, registers
-Start-menu/uninstall integration, and leaves the separate data root intact.
+Start-menu/uninstall integration, always shows the destination selection and
+Ready-page path, and leaves the separate data root intact.
 
 ## Known limitations
 
@@ -204,4 +248,8 @@ Start-menu/uninstall integration, and leaves the separate data root intact.
 - **Groq overlap:** a 2 s overlap is used when a continuous speech span crosses
   a 600 s boundary; seam duplicates are removed heuristically by
   `_dedupe_overlap` (not perfect).
-- **No streaming/realtime:** recording and transcription are sequential.
+- **Live transcription is Call-mode only:** it transcribes the mic + loopback
+  channels in independent windows during the recording; Room mode stays
+  sequential because per-chunk diarization would drift. The live text is a draft;
+  the final transcript always comes from a separate pass over the saved continuous
+  WAV tracks. Full realtime streaming is not implemented.

@@ -1,6 +1,7 @@
+import { get } from 'svelte/store';
 import {
-  settings, status, transcript, theme, level, channelHealth, captureWarning,
-  recState, hasWav, hasTranscript, transcriptSaveState, transcriptionState,
+  settings, status, transcript, level, channelHealth, captureWarning,
+  recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
   transcriptionError, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
   meetings, currentMeeting,
@@ -10,14 +11,16 @@ import {
   liveTranscript,
 } from './store.js';
 
+import { tNow, initLocale } from './i18n.svelte.js';
+
 const POLL_MS = 120;
 
 function installDevApi() {
   const eventQueue = [];
   const state = {
     version: 'dev',
-    mode: 'Звонок (микрофон + системный звук)',
-    engine: 'Локально (WhisperX)',
+    mode: 'call',
+    engine: 'local',
     model: 'medium',
     language: 'auto',
     delete_wav_after: false,
@@ -26,17 +29,19 @@ function installDevApi() {
     openrouter_allow_data_collection: false,
     live_transcription: false,
     live_chunk_seconds: 30.0,
-    mode_values: ['Звонок (микрофон + системный звук)', 'Комната (диаризация)'],
-    engine_values: ['Локально (WhisperX)', 'Groq API'],
+    mode_values: ['call', 'room'],
+    engine_values: ['local', 'groq'],
     model_values: ['small', 'medium', 'large-v3'],
     language_values: ['auto', 'ru', 'en'],
-    mic_values: ['Микрофон (по умолчанию)'],
-    loopback_values: ['Системный звук (по умолчанию)'],
-    mic: 'Микрофон (по умолчанию)',
-    loopback: 'Системный звук (по умолчанию)',
+    ui_language: 'en',
+    mic_values: [{ name: 'Default microphone', automatic: false }],
+    loopback_values: [{ name: 'Default system audio', automatic: true }],
+    mic: 'Default microphone',
+    loopback: 'Default system audio',
     loopback_auto: true,
     has_wav: false,
     has_transcript: false,
+    transcript_is_draft: false,
     transcription_state: 'idle',
     analysis_state: 'idle',
     analysis_error: '',
@@ -73,6 +78,10 @@ function installDevApi() {
       set_engine: ok,
       set_model: ok,
       set_language: ok,
+      set_ui_language: async (value) => {
+        state.ui_language = value;
+        return { ok: true, value };
+      },
       set_theme: ok,
       set_delete_wav: ok,
       set_live_transcription: async (value) => ({ ok: true, value }),
@@ -83,7 +92,7 @@ function installDevApi() {
         models: [
           {
             id: 'openrouter/free',
-            name: 'Автоматически — случайная бесплатная модель',
+            name: tNow('openrouter.randomModel'),
             context_length: null,
             is_free: true,
             prompt_price: 0,
@@ -149,7 +158,7 @@ function installDevApi() {
       list_meetings: async () => ({ ok: true, meetings: state.meeting_history }),
       load_meeting: async (stem) => {
         const meeting = state.meeting_history.find((item) => item.stem === stem);
-        if (!meeting) return { ok: false, error: 'Встреча не найдена' };
+        if (!meeting) return { ok: false, error: { key: 'error.meetingNotFound' } };
         eventQueue.push(
           {
             kind: 'done',
@@ -194,10 +203,12 @@ export function showToast(message, kind = 'info') {
 
 function applyEvent(ev) {
   switch (ev.kind) {
-    case 'status': status.set(ev.payload); break;
+    case 'status': status.set(ev.payload || ''); break;
     case 'level': level.set(ev.payload); break;
     case 'channel_health': channelHealth.set(ev.payload); break;
-    case 'capture_warning': captureWarning.set(ev.payload); break;
+    case 'capture_warning':
+      captureWarning.set(Array.isArray(ev.payload) && ev.payload.length === 0 ? '' : (ev.payload || ''));
+      break;
     case 'devices': devices.set(ev.payload); break;
     case 'state':
       recState.set(ev.payload);
@@ -215,17 +226,22 @@ function applyEvent(ev) {
         currentMeeting.set(null);
         view.set('recorder');
         liveTranscript.set([]);
+        transcriptDraft.set(false);
       }
       break;
     case 'timer': recordingElapsed.set(ev.payload); break;
     case 'progress':
-      status.set(`Статус: транскрипция… ${ev.payload[0]}/${ev.payload[1]}`);
+      status.set({
+        key: 'status.transcribingProgress',
+        params: { done: ev.payload[0], total: ev.payload[1] },
+      });
       break;
     case 'warn': showToast(ev.payload, 'warn'); break;
-    case 'error':
-      transcriptionError.set(ev.payload);
+    case 'error': {
+      transcriptionError.set(ev.payload || '');
       showToast(ev.payload, 'error');
       break;
+    }
     case 'has_wav': hasWav.set(ev.payload); break;
     case 'has_transcript':
       hasTranscript.set(ev.payload);
@@ -233,14 +249,18 @@ function applyEvent(ev) {
         transcriptSaveState.set('idle');
         transcript.set([]);
         transcriptMode.set(null);
+        transcriptDraft.set(false);
       }
       break;
     case 'transcription_state':
       transcriptionState.set(ev.payload);
       if (ev.payload === 'running') {
         transcriptSaveState.set('idle');
-        transcript.set([]);
-        transcriptMode.set(null);
+        if (!get(transcriptDraft)) {
+          transcript.set([]);
+          transcriptMode.set(null);
+          view.set('recorder');
+        }
         transcriptionError.set('');
         analysis.set(null);
         analysisState.set('idle');
@@ -250,7 +270,6 @@ function applyEvent(ev) {
         questionError.set('');
         meetingTab.set('transcript');
         transcriptFocus.set(null);
-        view.set('recorder');
       }
       break;
     case 'analysis_state':
@@ -258,10 +277,11 @@ function applyEvent(ev) {
       if (ev.payload === 'running') meetingTab.set('summary');
       break;
     case 'analysis_progress': analysisProgress.set(ev.payload); break;
-    case 'analysis_error':
+    case 'analysis_error': {
       analysisError.set(ev.payload || '');
       if (ev.payload) showToast(ev.payload, 'error');
       break;
+    }
     case 'analysis_done':
       analysis.set(ev.payload || null);
       if (ev.payload) {
@@ -274,10 +294,11 @@ function applyEvent(ev) {
       if (ev.payload === 'running') meetingTab.set('questions');
       break;
     case 'question_progress': questionProgress.set(ev.payload); break;
-    case 'question_error':
+    case 'question_error': {
       questionError.set(ev.payload || '');
       if (ev.payload) showToast(ev.payload, 'error');
       break;
+    }
     case 'question_done':
       if (ev.payload) {
         questionHistory.update((items) => [...items, ev.payload].slice(-50));
@@ -299,21 +320,24 @@ function applyEvent(ev) {
       break;
     case 'theme':
       document.documentElement.setAttribute('data-theme', ev.payload);
-      theme.set(ev.payload);
       break;
     case 'settings': settings.update((s) => ({ ...s, ...ev.payload })); break;
     case 'done': {
+      const meta = ev.payload[3] || {};
+      const draft = Boolean(meta.draft);
+      const finalizing = draft && Boolean(meta.finalizing);
       transcriptSaveState.set('idle');
       transcript.set(ev.payload[1]);
       transcriptMode.set(ev.payload[2]);
+      transcriptDraft.set(draft);
       transcriptionError.set('');
       hasTranscript.set(ev.payload[1].length > 0);
-      transcriptionState.set('ready');
-      status.set(`Статус: готово, сегментов: ${ev.payload[1].length}`);
-      meetingTab.set('transcript');
-      transcriptFocus.set(null);
-      currentMeeting.set({ stem: ev.payload[0] });
-      view.set('transcript');
+      transcriptionState.set(finalizing ? 'running' : 'ready');
+      status.set(finalizing
+        ? { key: 'status.finalizingTranscript', params: {} }
+        : { key: 'status.savedSegments', params: { count: ev.payload[1].length } });
+      meetingTab.set('transcript'); transcriptFocus.set(null);
+      currentMeeting.set({ stem: ev.payload[0] }); view.set('transcript');
       break;
     }
     case 'partial':
@@ -351,6 +375,7 @@ export async function init() {
   const s = await api().get_initial_state();
   const initialTheme = s.theme === 'light' ? 'light' : 'dark';
   settings.set({ ...s, theme: initialTheme });
+  initLocale(s.ui_language);
   devices.set({
     mic_values: s.mic_values,
     loopback_values: s.loopback_values,
@@ -358,9 +383,14 @@ export async function init() {
     loopback: s.loopback,
     loopback_auto: s.loopback_auto,
   });
-  captureWarning.set(s.capture_warning || '');
+  captureWarning.set(
+    Array.isArray(s.capture_warning) && s.capture_warning.length === 0
+      ? ''
+      : (s.capture_warning || ''),
+  );
   hasWav.set(Boolean(s.has_wav));
   hasTranscript.set(Boolean(s.has_transcript));
+  transcriptDraft.set(Boolean(s.transcript_is_draft));
   transcriptionState.set(s.transcription_state || 'idle');
   analysis.set(s.analysis || null);
   analysisState.set(s.analysis_state || 'idle');
@@ -374,7 +404,6 @@ export async function init() {
   });
   meetings.set(s.meeting_history || []);
   document.documentElement.setAttribute('data-theme', initialTheme);
-  theme.set(initialTheme);
   pollLoop();
 }
 
@@ -389,3 +418,7 @@ async function pollLoop() {
 }
 
 export const call = (method, ...args) => api()[method](...args);
+
+export function setUiLanguage(value) {
+  return call('set_ui_language', value);
+}

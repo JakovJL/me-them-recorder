@@ -37,3 +37,11 @@ def test_call_reuses_one_engine_for_both_channels(monkeypatch):
     assert engine.calls == [Path("me.wav"), Path("them.wav")]
     assert [segment.speaker for segment in result] == ["me", "them"]
     assert progress_events == [(1, 1002), (1001, 2002)]
+
+    injected = FakeEngine()
+    pipeline.transcribe_call(
+        Path("me-2.wav"), Path("them-2.wav"), "local", default_params("en"),
+        engine_model="medium", engine=injected,
+    )
+    assert created == [("local", "medium")]
+    assert injected.calls == [Path("me-2.wav"), Path("them-2.wav")]

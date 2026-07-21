@@ -53,6 +53,8 @@ class Settings:
     openrouter_allow_data_collection: bool = False
     # Language: one of config.SUPPORTED_LANGUAGES.
     language: str = "auto"
+    # Interface (UI) language: "en" | "ru" (see config.UI_LANGUAGES).
+    ui_language: str = "en"
     # sounddevice/pyaudio device indices/keys selected by the user. None
     # means "use the OS default" / "auto-pick".
     input_device: Any = None       # mic input (int index or name)
@@ -99,6 +101,8 @@ class Settings:
             problems.append("OpenRouter data collection должна быть true или false")
         if self.theme not in {"dark", "light"}:
             problems.append(f"Неизвестная тема: {self.theme!r}")
+        if self.ui_language not in {"en", "ru"}:
+            problems.append("Неизвестный язык интерфейса: %r" % (self.ui_language,))
         return problems
 
     # ---- (de)serialization ------------------------------------------------
@@ -110,10 +114,11 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     """Load settings from disk, falling back to defaults on any error.
 
     Missing keys are filled from defaults, so a partial or old settings.json
-    still loads. Corrupt JSON is treated as "no file" — we never raise from
+    still loads. Corrupt JSON is treated as "no file" — we     never raise from
     here; a GUI should be able to call this unconditionally on startup.
     """
-    if not path.exists():
+    file_existed = path.exists()
+    if not file_existed:
         log.info("settings: file missing, using defaults -> %s", path)
         return Settings()
 
@@ -154,6 +159,12 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["live_chunk_seconds"] = 1.0
     elif merged["live_chunk_seconds"] > 600.0:
         merged["live_chunk_seconds"] = 600.0
+
+    if "ui_language" not in raw:
+        # An absent preference, including one migrated from an older release,
+        # must never make Russian the implicit interface default.
+        merged["ui_language"] = "en"
+
     settings = Settings(**merged)
     for problem in settings.validate():
         log.warning("settings: %s", problem)

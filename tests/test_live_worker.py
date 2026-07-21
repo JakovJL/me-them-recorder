@@ -3,7 +3,7 @@
 Engines, ``collect_chunk_samples``, and ``transcribe_live_chunk`` are mocked
 so the suite stays network/model-free. The focus is the bridge contract the
 Stage 2 worker relies on: draining cadence, segment accumulation, partial
-events, and harvest-on-stop semantics.
+events, and draft-to-final post-stop semantics.
 """
 from __future__ import annotations
 
@@ -48,12 +48,21 @@ def _make_api(monkeypatch) -> "web_api.WebApi":
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
     api._transcribing = False
+    api._transcription_state = "idle"
     api._analyzing = False
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
     api._asking_question = False
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
     api._saving_recording = False
     api._closing = False
     api._last_segments = []
     api._last_segments_raw = []
+    api._last_transcript_is_draft = False
+    api._has_transcript = False
     api._last_stem = ""
     api._last_mode = "call"
     api._last_wavs = {}
@@ -64,6 +73,8 @@ def _make_api(monkeypatch) -> "web_api.WebApi":
     api._recording_stem = ""
     api._recording_stop_lock = threading.Lock()
     api._settings_save_lock = threading.Lock()
+    api._gen = 0
+    api._gen_lock = threading.Lock()
     api._live_running = False
     api._live_attempted = False
     api._live_thread = None
@@ -189,25 +200,41 @@ def test_live_drain_once_skips_when_no_new_audio(monkeypatch):
     assert api.poll() == []
 
 
-def test_harvest_live_transcript_joins_and_emits_done(monkeypatch):
+def test_start_transcription_publishes_live_draft_before_final_worker(monkeypatch):
     api = _make_api(monkeypatch)
-    session = _RecordingSession()
-    api._live_attempted = True
-    api._live_segments = [
+    draft = [
         Segment(1.0, 2.0, "b", speaker="them"),
         Segment(0.0, 1.0, "a", speaker="me"),
     ]
+    draft.sort(key=lambda segment: segment.start)
 
-    api._harvest_live_transcript(session, "meeting_x", "call")
+    class DeferredThread:
+        def __init__(self, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+    monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
+
+    started = api._start_transcription(
+        {"me": "me.wav", "them": "them.wav"},
+        "meeting_x",
+        mode_key="call",
+        draft_segments=draft,
+        reuse_cached_engine=True,
+    )
     events = api.poll()
 
-    # Segments sorted by start; published as the transcript.
+    assert started is True
     assert [s.start for s in api._last_segments] == [0.0, 1.0]
+    assert api._last_transcript_is_draft is True
     assert api._has_transcript is True
-    assert api._transcription_state == "ready"
+    assert api._transcription_state == "running"
     done = [e for e in events if e["kind"] == "done"]
     assert done and done[0]["payload"][0] == "meeting_x"
-    assert any(e["kind"] == "transcription_state" for e in events)
+    assert done[0]["payload"][3] == {"draft": True, "finalizing": True}
 
 
 def test_run_live_loops_and_stops_on_request(monkeypatch):
@@ -253,7 +280,7 @@ def test_run_live_exits_when_session_gone(monkeypatch):
 # -- stop_recording integration -------------------------------------------
 
 
-def test_stop_recording_harvests_live_and_skips_full_pipeline(monkeypatch):
+def test_stop_recording_publishes_live_draft_and_runs_full_pipeline(monkeypatch):
     api = _make_api(monkeypatch)
     session = _RecordingSession()
     monkeypatch.setattr(
@@ -265,7 +292,7 @@ def test_stop_recording_harvests_live_and_skips_full_pipeline(monkeypatch):
     started = []
     monkeypatch.setattr(
         api, "_start_transcription",
-        lambda *a, **k: started.append(a) or True,
+        lambda *a, **k: started.append((a, k)) or True,
     )
 
     api.session = session
@@ -276,11 +303,16 @@ def test_stop_recording_harvests_live_and_skips_full_pipeline(monkeypatch):
     result = api.stop_recording()
 
     assert result["ok"] is True
-    # Full post-stop pipeline must NOT run when live was attempted.
-    assert started == []
-    events = api.poll()
-    assert any(e["kind"] == "done" for e in events)
-    assert api._last_segments == [Segment(0.0, 1.0, "zhivoy", speaker="me")]
+    assert len(started) == 1
+    args, kwargs = started[0]
+    assert args[:2] == (
+        {"me": "me.wav", "them": "them.wav"},
+        "meeting_live",
+    )
+    assert kwargs["draft_segments"] == [
+        Segment(0.0, 1.0, "zhivoy", speaker="me")
+    ]
+    assert kwargs["reuse_cached_engine"] is True
 
 
 def test_stop_recording_runs_full_pipeline_without_live(monkeypatch):
@@ -306,3 +338,165 @@ def test_stop_recording_runs_full_pipeline_without_live(monkeypatch):
 
     assert result["ok"] is True
     assert len(started) == 1  # full pipeline ran
+
+
+def test_final_success_replaces_draft_and_reuses_warmed_engine(monkeypatch):
+    api = _make_api(monkeypatch)
+    draft = [Segment(0.0, 1.0, "draft", speaker="me")]
+    final = [Segment(0.0, 2.0, "final", speaker="me")]
+    warmed_engine = object()
+    seen = {}
+
+    class ImmediateThread:
+        def __init__(self, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
+    monkeypatch.setattr(
+        "transcribe.fallback.probe_cloud",
+        lambda engine: SimpleNamespace(ok=True, reason=""),
+    )
+    monkeypatch.setattr(
+        "transcribe.engine_pool.get_engine",
+        lambda engine, model=None: warmed_engine,
+    )
+
+    def transcribe_call(*args, **kwargs):
+        seen["engine"] = kwargs["engine"]
+        return final
+
+    monkeypatch.setattr("transcribe.pipeline.transcribe_call", transcribe_call)
+
+    assert api._start_transcription(
+        {"me": "me.wav", "them": "them.wav"},
+        "meeting",
+        mode_key="call",
+        draft_segments=draft,
+        reuse_cached_engine=True,
+    ) is True
+
+    events = api.poll()
+    done = [event for event in events if event["kind"] == "done"]
+    assert [event["payload"][3]["draft"] for event in done] == [True, False]
+    assert seen["engine"] is warmed_engine
+    assert api._last_segments == final
+    assert api._last_transcript_is_draft is False
+    assert api._transcription_state == "ready"
+
+
+def test_final_failure_keeps_live_draft(monkeypatch):
+    api = _make_api(monkeypatch)
+    draft = [Segment(0.0, 1.0, "draft", speaker="me")]
+
+    class ImmediateThread:
+        def __init__(self, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
+    monkeypatch.setattr(
+        "transcribe.fallback.probe_cloud",
+        lambda engine: SimpleNamespace(ok=True, reason=""),
+    )
+    monkeypatch.setattr(
+        "transcribe.engine_pool.get_engine",
+        lambda engine, model=None: object(),
+    )
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("provider failed")
+
+    monkeypatch.setattr("transcribe.pipeline.transcribe_call", fail)
+
+    api._start_transcription(
+        {"me": "me.wav", "them": "them.wav"},
+        "meeting",
+        mode_key="call",
+        draft_segments=draft,
+        reuse_cached_engine=True,
+    )
+
+    assert api._last_segments == draft
+    assert api._last_transcript_is_draft is True
+    assert api._has_transcript is True
+    assert api._transcription_state == "error"
+
+
+def test_retry_keeps_draft_visible_until_new_result(monkeypatch, tmp_path):
+    api = _make_api(monkeypatch)
+    me = tmp_path / "meeting_me.wav"
+    them = tmp_path / "meeting_them.wav"
+    me.write_bytes(b"wav")
+    them.write_bytes(b"wav")
+    draft = [Segment(0.0, 1.0, "draft", speaker="me")]
+    api._last_wavs = {"me": str(me), "them": str(them)}
+    api._last_stem = "meeting"
+    api._last_segments = draft
+    api._last_transcript_is_draft = True
+
+    class DeferredThread:
+        def __init__(self, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+    monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
+
+    assert api.transcribe_last() == {"ok": True}
+    assert api._last_segments == draft
+    assert api._last_transcript_is_draft is True
+    assert api._transcription_state == "running"
+    assert any(
+        event["kind"] == "done" and event["payload"][3]["finalizing"] is True
+        for event in api.poll()
+    )
+
+
+def test_draft_blocks_save_analysis_questions_and_wav_deletion(monkeypatch):
+    api = _make_api(monkeypatch)
+    api._last_segments = [Segment(0.0, 1.0, "draft", speaker="me")]
+    api._last_transcript_is_draft = True
+
+    results = [
+        api.save_outputs(False),
+        api.analyze_transcript(),
+        api.get_analysis_estimate(),
+        api.ask_transcript("question"),
+        api.clear_recordings(),
+    ]
+
+    assert all(result["ok"] is False for result in results)
+    assert all(result["error"]["key"] == "error.draftNotFinal" for result in results)
+
+
+def test_close_during_stop_saves_wav_without_final_worker(monkeypatch):
+    api = _make_api(monkeypatch)
+    session = _RecordingSession()
+    monkeypatch.setattr(
+        "audio.io.save_session",
+        lambda streams, stem, out_dir=None: {
+            "me": "me.wav", "them": "them.wav",
+        },
+    )
+    started = []
+    monkeypatch.setattr(
+        api, "_start_transcription", lambda *args, **kwargs: started.append(args),
+    )
+    api.session = session
+    api._closing = True
+    api._recording_stem = "meeting_close"
+
+    result = api.stop_recording()
+
+    assert result["ok"] is True
+    assert started == []
+    assert api._last_wavs == {"me": "me.wav", "them": "them.wav"}
