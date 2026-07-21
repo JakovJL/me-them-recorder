@@ -81,8 +81,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   logs include device, block count, peak RMS, duration, and state.
 - `gui.web_api` reports the total size/count of direct `recordings/*.wav`
   files against a 5 GiB warning threshold. `clear_recordings()` is blocked
-  while recording/saving/transcribing/analyzing/answering and deletes source
-  WAVs only; transcript TXT/JSON files are never part of this cleanup. The
+  while recording/saving/transcribing/analyzing/answering or while the current
+  transcript is a live draft, and deletes source WAVs only; transcript TXT/JSON
+  files are never part of this cleanup. The
   recording stop gate publishes `saving` before disk I/O and treats repeated
   Stop calls as the same operation, preventing duplicate WAV pairs and duplicate
   automatic transcription.
@@ -93,7 +94,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `pipeline.py`: `transcribe_call` / `transcribe_room` orchestrate mode →
   engine. `transcribe_call` tags by channel; `transcribe_room` + pyannote
   (local: one pass via `WhisperXEngine.align_and_diarize`; groq: transcribe
-  then `merge.merge` with pyannote turns). `_create_engine` is the factory.
+  then `merge.merge` with pyannote turns). `_create_engine` is the factory;
+  `transcribe_call` also accepts an already warmed engine for live-to-final
+  handoff without loading another local model into VRAM.
 - `whisperx_engine.py`: `WhisperXEngine` — local GPU inference, `int8_float16`
   compute type with VRAM-aware fallback.
 - `groq_engine.py`: `GroqEngine` — **robust VAD-based chunking**: adaptive
@@ -112,13 +115,23 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Call recording when `settings.live_transcription` is on: every
   `live_chunk_seconds` it drains new audio via `audio.io.collect_chunk_samples`,
   transcribes it through the hot engine from `engine_pool`, and emits `partial`
-  events; on stop the accumulated `Segment`s become the final transcript
-  (the post-stop pipeline is skipped). Room mode is excluded — its per-chunk
-  diarization would drift.
+  events. On Stop the worker performs a final drain, the bridge publishes the
+  accumulated segments as a visible draft, saves the continuous WAV tracks,
+  and always runs the normal `transcribe_call` pipeline over those files. The
+  warmed pool engine is injected into that final pass. A successful result
+  atomically replaces the draft; a failure retains it while the WAV files stay
+  available for retry. Room mode is excluded — its per-chunk diarization would
+  drift. Groq may still split long final WAVs into VAD windows of at most 600
+  seconds, but it never treats the short live chunks as the final result.
 - `gui.web_api` admits only one transcription worker at a time. Its public
   state is `idle` / `running` / `ready` / `error`; failures release the lock,
-  retain the source WAV for retry, and emit a persistent error state. Recording
-  start and configuration changes are blocked while transcription is running.
+  retain the source WAV for retry, and emit a persistent error state. A live
+  draft is view/search/copy only: output saving (including delete-after-save),
+  global WAV cleanup, analysis, and Q&A are rejected until a final pass
+  succeeds. Retrying preserves the draft on screen. Recording start and
+  configuration changes are blocked while transcription is running. Closing
+  during Stop saves the WAV tracks but deliberately skips the background final
+  pass so they can be retried after the next launch.
 
 ## Meeting analysis (`analysis/`)
 - `openrouter.py` implements the explicit, optional cloud step for a completed

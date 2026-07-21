@@ -5,7 +5,7 @@
   } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte.js';
   import {
-    recState, hasWav, hasTranscript, transcriptSaveState, transcriptionState,
+    recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
     analysisState, questionState,
   } from '../lib/store.js';
   import {
@@ -74,7 +74,7 @@
     <button
       class="action-row"
       on:click={save}
-      disabled={!$hasTranscript || active || transcribing || savingTranscript}
+      disabled={!$hasTranscript || $transcriptDraft || active || transcribing || savingTranscript}
       aria-busy={savingTranscript}
     >
       <span class="action-icon" class:success={transcriptSaved}>
@@ -82,7 +82,7 @@
       </span>
       <span class="button-copy">
         <strong>{$t(savingTranscript ? 'rightbar.savingTranscript' : transcriptSaved ? 'rightbar.transcriptSaved' : 'rightbar.saveTranscript')}</strong>
-        <small>{$t(transcriptSaved ? 'rightbar.resaveHint' : 'rightbar.saveFormatHint')}</small>
+        <small>{$t($transcriptDraft ? 'rightbar.draftSaveBlocked' : transcriptSaved ? 'rightbar.resaveHint' : 'rightbar.saveFormatHint')}</small>
       </span>
     </button>
     <button class="folder" on:click={openFolder}>

@@ -81,6 +81,16 @@ Downstream code is engine-agnostic because everything normalizes to `Segment`.
 Both are created via `transcribe/pipeline._create_engine` and share the
 `engine.transcribe(path, params, progress=...)` interface.
 
+Call-mode live transcription is intentionally a two-result flow. During capture,
+the cached engine transcribes configurable short windows and emits a fast draft.
+Stop performs one last drain, saves the uninterrupted `_me.wav` and `_them.wav`,
+then always runs `transcribe_call` over those full tracks. That final pass reuses
+the warmed live engine (avoiding a second WhisperX model in VRAM), and its result
+atomically replaces the draft. If it fails, the draft remains available for
+viewing, searching, and copying while the WAV tracks remain retryable; saving,
+WAV cleanup, analysis, and Q&A stay locked. Closing during Stop persists the WAVs
+without starting a new background final pass.
+
 Groq VAD calculates adaptive thresholds in 60-second analysis windows using a
 robust RMS percentile, so a clipped click cannot hide quiet speech across a
 long meeting. Detected spans are kept on their real timeline and grouped into
@@ -238,4 +248,8 @@ Ready-page path, and leaves the separate data root intact.
 - **Groq overlap:** a 2 s overlap is used when a continuous speech span crosses
   a 600 s boundary; seam duplicates are removed heuristically by
   `_dedupe_overlap` (not perfect).
-- **No streaming/realtime:** recording and transcription are sequential.
+- **Live transcription is Call-mode only:** it transcribes the mic + loopback
+  channels in independent windows during the recording; Room mode stays
+  sequential because per-chunk diarization would drift. The live text is a draft;
+  the final transcript always comes from a separate pass over the saved continuous
+  WAV tracks. Full realtime streaming is not implemented.

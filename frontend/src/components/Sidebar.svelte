@@ -2,7 +2,7 @@
   import { History, Mic, Settings } from 'lucide-svelte';
   import {
     settings, devices, recState, transcriptionState, analysisState,
-    questionState, storage, view, settingsOpen,
+    questionState, storage, view, settingsOpen, transcriptDraft,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { t } from '../lib/i18n.svelte.js';
@@ -163,7 +163,7 @@
     {#if $storage.over_limit}
       <p class="storage-warning" role="alert">{$t('sidebar.storageWarning', { path: $storage.path })}</p>
     {/if}
-    <button class="cleanup" on:click={clearWavs} disabled={locked || $storage.count === 0}>{$t('sidebar.cleanupWav')}</button>
+    <button class="cleanup" on:click={clearWavs} disabled={locked || $transcriptDraft || $storage.count === 0}>{$t('sidebar.cleanupWav')}</button>
   </section>
 
   <section class="card">

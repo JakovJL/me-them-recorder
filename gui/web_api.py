@@ -278,6 +278,7 @@ class WebApi:
         self._last_wavs: dict[str, str] = {}
         self._last_segments: list = []
         self._last_segments_raw: list = []
+        self._last_transcript_is_draft = False
         self._last_stem: str = ""
         self._last_mode: str = "call"
         self._input_choices: list[DeviceChoice] = []
@@ -342,6 +343,9 @@ class WebApi:
             **self._device_state(),
             "has_wav": bool(self._last_wavs),
             "has_transcript": self._has_transcript,
+            "transcript_is_draft": getattr(
+                self, "_last_transcript_is_draft", False
+            ),
             "transcription_state": self._transcription_state,
             "openrouter_model": self.settings.openrouter_model,
             "openrouter_allow_data_collection": (
@@ -832,6 +836,7 @@ class WebApi:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
         self._last_segments = []
         self._last_segments_raw = []
+        self._last_transcript_is_draft = False
         self._last_wavs = {}
         self._last_stem = ""
         self._last_mode = mode_key
@@ -974,6 +979,11 @@ class WebApi:
             live_attempted = bool(getattr(self, "_live_attempted", False))
             if live_attempted:
                 self._stop_live_worker()
+                with self._live_segments_lock:
+                    live_draft = list(self._live_segments)
+            else:
+                live_draft = []
+            live_draft.sort(key=lambda segment: segment.start)
 
         paths: dict[str, str] = {}
         save_error = ""
@@ -996,13 +1006,6 @@ class WebApi:
             self._last_wavs = dict(paths)
             self._last_stem = stem
             self._last_mode = mode_key
-            # If live transcription was attempted and the WAV saved, finalize
-            # its in-memory buffer into the transcript before teardown.
-            if live_attempted and paths:
-                self._harvest_live_transcript(session, stem, mode_key)
-            elif live_attempted:
-                # WAV save failed: stop the worker, publish nothing.
-                self._stop_live_worker()
             with stop_lock:
                 if self.session is session:
                     self.session = None
@@ -1014,10 +1017,18 @@ class WebApi:
             )
             self._put("has_wav", bool(paths))
             self._put("storage", _recordings_storage_state())
-        if live_attempted and paths:
-            self._live_attempted = False
-        elif paths and not getattr(self, "_closing", False):
-            self._start_transcription(paths, stem, mode_key=mode_key)
+        self._live_attempted = False
+        if paths and not getattr(self, "_closing", False):
+            if live_attempted:
+                self._start_transcription(
+                    paths,
+                    stem,
+                    mode_key=mode_key,
+                    draft_segments=live_draft,
+                    reuse_cached_engine=True,
+                )
+            else:
+                self._start_transcription(paths, stem, mode_key=mode_key)
         if not paths:
             error = (
                 _msg("error.saveFailed", message=save_error)
@@ -1104,15 +1115,13 @@ class WebApi:
                         session, engine, engine_key, params, stem, me_start, them_start
                     )
                 except Exception:  # noqa: BLE001
-                    # A mid-run failure (engine/inference error) must not
-                    # silently drop the transcript: fall back to the normal
-                    # post-stop pipeline so the saved WAV still gets transcribed.
+                    # Keep any completed draft chunks. Stop will still run the
+                    # normal full-WAV pass even though live inference ended.
                     log.exception("live: chunk transcription failed")
                     self._put(
                         "warn",
                         _msg("warn.liveError"),
                     )
-                    self._live_attempted = False
                     self._live_running = False
                     return
                 deadline = time.monotonic() + cadence
@@ -1126,7 +1135,6 @@ class WebApi:
                     )
                 except Exception:  # noqa: BLE001
                     log.exception("live: final drain failed")
-                    self._live_attempted = False
         finally:
             # The worker thread is exiting: drop our handles so a
             # later stop_recording cannot join a stale thread.
@@ -1226,30 +1234,6 @@ class WebApi:
         self._live_thread = None
         self._live_stop_event = None
 
-    def _harvest_live_transcript(self, session, stem: str, mode_key: str) -> None:
-        """Stop the live worker, then publish its buffer as the transcript."""
-        self._stop_live_worker()
-        with self._live_segments_lock:
-            segments = list(self._live_segments)
-        segments.sort(key=lambda s: s.start)
-        self._last_segments = segments
-        self._last_segments_raw = []
-        self._last_mode = mode_key
-        self._last_stem = stem
-        self._has_transcript = bool(segments)
-        self._put(
-            "done",
-            (
-                stem,
-                [
-                    {"start": s.start, "speaker": s.speaker, "text": s.text}
-                    for s in segments
-                ],
-                "call",
-            ),
-        )
-        self._finish_transcription("ready", bool(segments))
-
     # ---------------------------------------------------------- transcription
     def transcribe_last(self) -> dict:
         if getattr(self, "session", None) is not None:
@@ -1257,9 +1241,16 @@ class WebApi:
         existing = {k: v for k, v in self._last_wavs.items() if Path(v).exists()}
         if not existing:
             return {"ok": False, "error": _msg("error.noDataToSave")}
+        draft_segments = (
+            list(self._last_segments)
+            if getattr(self, "_last_transcript_is_draft", False)
+            else None
+        )
         started = self._start_transcription(
             existing, self._last_stem or Path(next(iter(existing.values()))).stem,
             mode_key=self._last_mode,
+            draft_segments=draft_segments,
+            reuse_cached_engine=draft_segments is not None,
         )
         if not started:
             return {
@@ -1268,7 +1259,7 @@ class WebApi:
             }
         return {"ok": True}
 
-    def _begin_transcription(self) -> bool:
+    def _begin_transcription(self, preserve_transcript: bool = False) -> bool:
         with self._transcribe_state_lock:
             if (
                 getattr(self, "_transcribing", False)
@@ -1278,7 +1269,7 @@ class WebApi:
                 return False
             self._transcribing = True
             self._transcription_state = "running"
-            self._has_transcript = False
+            self._has_transcript = preserve_transcript
             self._analysis_state = "idle"
             self._analysis_error = ""
             self._last_analysis = None
@@ -1286,7 +1277,7 @@ class WebApi:
             self._question_error = ""
             self._question_history = []
         self._put("transcription_state", "running")
-        self._put("has_transcript", False)
+        self._put("has_transcript", preserve_transcript)
         self._put("analysis_state", "idle")
         self._put("analysis_error", "")
         self._put("analysis_done", None)
@@ -1304,7 +1295,14 @@ class WebApi:
         send("transcription_state", state)
         send("has_transcript", has_transcript)
 
-    def _start_transcription(self, wavs, stem, mode_key=None) -> bool:
+    def _start_transcription(
+        self,
+        wavs,
+        stem,
+        mode_key=None,
+        draft_segments=None,
+        reuse_cached_engine: bool = False,
+    ) -> bool:
         from credentials import activate_tokens
         engine_key = self.settings.engine
         language = self.settings.language
@@ -1319,19 +1317,10 @@ class WebApi:
             mono = wavs.get("me") or next(iter(wavs.values()))
             args = (mono, engine_key)
 
-        if not self._begin_transcription():
+        has_draft = bool(draft_segments)
+        if not self._begin_transcription(preserve_transcript=has_draft):
             self._put("error", _msg("error.transcriptionRunning"))
             return False
-        try:
-            activate_tokens(self._groq_key, self._hf_key, self._openrouter_key)
-        except Exception as exc:  # noqa: BLE001
-            log.exception("credential activation failed")
-            self._put("error", _msg("error.keysFailed", message=str(exc)))
-            self._put("status", _msg("status.transcriptionError"))
-            self._finish_transcription("error", False)
-            return False
-
-        self._put("status", _msg("status.transcriptionStarted"))
         with self._gen_lock:
             with self._events.mutex:
                 # Drop stale streaming events (partial/progress/done) from a previous
@@ -1344,8 +1333,11 @@ class WebApi:
                 ]
                 self._events.queue.clear()
                 self._events.queue.extend(kept)
-            self._last_segments = []
+            self._last_segments = list(draft_segments or [])
             self._last_segments_raw = []
+            self._last_transcript_is_draft = has_draft
+            self._last_stem = stem
+            self._last_mode = mode_key
             self._gen += 1
             gen = self._gen
 
@@ -1354,6 +1346,34 @@ class WebApi:
                 if gen != self._gen:
                     return
                 self._events.put((kind, payload))
+
+        if has_draft:
+            put("done", (
+                stem,
+                [
+                    {"start": s.start, "speaker": s.speaker, "text": s.text}
+                    for s in self._last_segments
+                ],
+                mode_key,
+                {"draft": True, "finalizing": True},
+            ))
+
+        try:
+            activate_tokens(self._groq_key, self._hf_key, self._openrouter_key)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("credential activation failed")
+            put("error", _msg("error.keysFailed", message=str(exc)))
+            put("status", _msg("status.transcriptionError"))
+            self._finish_transcription("error", has_draft, put)
+            return False
+
+        put(
+            "status",
+            _msg(
+                "status.finalizingTranscript"
+                if has_draft else "status.transcriptionStarted"
+            ),
+        )
 
         def worker():
             try:
@@ -1365,7 +1385,7 @@ class WebApi:
                     _msg("error.unexpected", message=probe.reason),
                 )
                     put("status", _msg("status.transcriptionError"))
-                    self._finish_transcription("error", False, put)
+                    self._finish_transcription("error", has_draft, put)
                     return
                 from transcribe.params import default_params
                 from transcribe import pipeline
@@ -1378,7 +1398,17 @@ class WebApi:
                         put("progress", (done, total))
 
                 if mode_key == "call":
-                    segments = pipeline.transcribe_call(*args, params=params, progress=progress, engine_model=engine_model)
+                    cached_engine = None
+                    if reuse_cached_engine:
+                        from transcribe.engine_pool import get_engine
+                        cached_engine = get_engine(engine_key, engine_model)
+                    segments = pipeline.transcribe_call(
+                        *args,
+                        params=params,
+                        progress=progress,
+                        engine_model=engine_model,
+                        engine=cached_engine,
+                    )
                 else:
                     segments = pipeline.transcribe_room(*args, params=params, progress=progress, engine_model=engine_model)
                 if mode_key == "room":
@@ -1391,15 +1421,19 @@ class WebApi:
                     self._last_mode = "call"
                 self._last_segments = segments
                 self._last_stem = stem
+                self._last_transcript_is_draft = False
                 put("done", (stem, [
                     {"start": s.start, "speaker": s.speaker, "text": s.text} for s in segments
-                ], mode_key))
+                ], mode_key, {"draft": False, "finalizing": False}))
                 self._finish_transcription("ready", bool(segments), put)
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcription failed")
                 put("error", _msg("error.unexpected", message=f"{type(exc).__name__}: {exc}"))
                 put("status", _msg("status.transcriptionError"))
-                self._finish_transcription("error", False, put)
+                keep_draft = bool(
+                    self._last_transcript_is_draft and self._last_segments
+                )
+                self._finish_transcription("error", keep_draft, put)
 
         threading.Thread(target=worker, name="transcribe", daemon=True).start()
         return True
@@ -1411,6 +1445,8 @@ class WebApi:
             return {"ok": False, "error": _msg("error.stopRecordingFirst")}
         if getattr(self, "_transcribing", False):
             return {"ok": False, "error": _msg("error.waitTranscription")}
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": _msg("error.draftNotFinal")}
         if not self._last_segments:
             return {"ok": False, "error": _msg("error.noDataToSave")}
         # Analysis and Q&A use deep-copied transcript snapshots, so persisting
@@ -1452,6 +1488,7 @@ class WebApi:
         segments = loaded["segments"]
         self._last_segments = segments
         self._last_segments_raw = []
+        self._last_transcript_is_draft = False
         self._last_stem = str(loaded["stem"])
         self._last_mode = "saved"
         self._has_transcript = bool(segments)
@@ -1562,6 +1599,8 @@ class WebApi:
             return {"ok": False, "error": _msg("error.stopRecordingFirst")}
         if not self._last_segments:
             return {"ok": False, "error": _msg("error.noTranscript")}
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": _msg("error.draftNotFinal")}
         if not self._openrouter_key:
             return {"ok": False, "error": _msg("error.noOpenrouterKey")}
         if not self._begin_analysis():
@@ -1613,6 +1652,8 @@ class WebApi:
         """Return a deliberately broad preflight estimate for current analysis."""
         if not self._last_segments:
             return {"ok": False, "error": _msg("error.noTranscript")}
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": _msg("error.draftNotFinal")}
         model_id = self.settings.openrouter_model
         prompt_price = None
         completion_price = None
@@ -1685,6 +1726,8 @@ class WebApi:
             return {"ok": False, "error": _msg("error.stopRecordingFirst")}
         if not self._last_segments:
             return {"ok": False, "error": _msg("error.noTranscriptForQuestion")}
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": _msg("error.draftNotFinal")}
         if not self._openrouter_key:
             return {"ok": False, "error": _msg("error.noOpenrouterKey")}
         clean_question = str(question or "").strip()
@@ -1741,6 +1784,8 @@ class WebApi:
 
     def clear_recordings(self) -> dict:
         """Delete source WAV files only; completed transcript files are untouched."""
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": _msg("error.draftNotFinal")}
         if self._configuration_locked():
             return {
                 "ok": False,
@@ -1827,6 +1872,7 @@ class WebApi:
         fresh = copy.deepcopy(self._last_segments_raw)
         apply_mapping(fresh, mapping)
         self._last_segments = fresh
+        self._last_transcript_is_draft = False
         self._clear_analysis()
         self._clear_questions()
         self._put("done", (self._last_stem, [

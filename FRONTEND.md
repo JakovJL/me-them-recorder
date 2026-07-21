@@ -90,9 +90,12 @@ Two directions, both thread-safe:
    `meeting_loaded`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`).
    `partial` carries the live (in-recording) transcript during Call-mode
-   live transcription: `(stem, [segments], "call")` — same shape as
-   `done`, written to the `liveTranscript` store so the `LivePanel` drawer
-   can show it without touching the final `transcript` store.
+   live transcription: `(stem, [segments], "call")` — the same three base
+   items as `done`, written to the `liveTranscript` store so the `LivePanel` drawer
+   can show it without touching the final `transcript` store. `done` accepts an
+   optional fourth metadata item `{draft, finalizing}`; legacy three-item
+   payloads are final. The initial bridge state includes
+   `transcript_is_draft`.
   No `evaluate_js` from background threads → no threading hazards.
 
 The `level` event carries mic RMS (0–1) from the latest callback metadata; it
@@ -152,6 +155,7 @@ string lives in the frontend dictionary.
 - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
   `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
+  `transcriptDraft`,
   `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
   `analysisProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
@@ -203,14 +207,16 @@ string lives in the frontend dictionary.
   or global status badge; contextual state stays inside the relevant action.
   Stop controls lock immediately in the `saving` state. A completed transcript
   can be saved while analysis or Q&A continues in the background, and the Save
-  icon changes to a check only after successful output. Analysis actions live
-  inside the Summary tab, where their context is clear.
+  icon changes to a check only after successful output. Draft transcripts keep
+  the retry action available but disable saving. Analysis actions live inside
+  the Summary tab, where their context is clear.
 - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
   transcript, summary, and question views; tab badges expose analysis progress,
   summary readiness, and question count.
 - `src/components/TranscriptView.svelte` — focused me/them transcript with
   search, copy, speaker remapping, a **New recording** action that clears the
-  workspace draft, persistent incomplete-capture warning, and temporary source
+  workspace draft, persistent incomplete-capture warning, live-draft banners
+  for finalizing and final-pass failure, and temporary source
   highlighting after a timestamp jump. Speaker labels are
   color-coded (indigo for `me`, amber for `them`). Segments whose timestamp
   matches an analysis decision or task carry a colored left border and faint
@@ -247,7 +253,13 @@ string lives in the frontend dictionary.
   filter buttons, name/reliability/context/price sorting, selected-model and
   compatibility notices, per-million-token prices, random/manual choices, and
   explicit provider-data consent. API keys use provider cards that explain each
-  key's purpose; theme and delete-WAV behavior live in the application section.
+  key's purpose; theme, delete-WAV behavior, and live-transcription controls live
+  in the application section. The interval control explains that shorter chunks
+  reduce recognition quality by giving the model less context, recommends 30–60
+  seconds, and shows a warning whenever the configured interval is below 30 seconds.
+  It also explains the separate post-Stop WAV pass; when Groq live mode is
+  selected, it warns that live chunks and final tracks use separate uploads and
+  additional API requests.
   Model, policy, theme, and cleanup choices persist across app restarts as soon
   as they are changed.
 - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
@@ -314,8 +326,11 @@ development diagnostics only.
   triggers the expanding pulse rings. Room mode hides the system meter.
 - Recording, WAV saving, transcription, analysis, and Q&A are explicit,
   separate UI states.
-  Only one processing job can run; conflicting action buttons and all
-  configuration controls are disabled during active work.
+  Only one processing job can run; conflicting action buttons and configuration
+  controls are disabled during active work. Save/cleanup/analysis/Q&A controls
+  are also disabled while the visible transcript
+  is a live draft. The draft remains searchable and copyable while finalizing
+  or after an error, and retrying does not clear it.
   Persisting an already completed transcript is independent: its Save action
   remains available during analysis and Q&A, whose workers use transcript
   snapshots, but stays disabled during recording and transcription.

@@ -737,6 +737,13 @@
               {#if isRoom}
                 <div class="hint live-hint">{$t('settings.liveOnlyCall')}</div>
               {/if}
+              <div class="hint live-hint">{$t('settings.liveFinalPass')}</div>
+              {#if $settings.live_transcription && $settings.engine === 'groq'}
+                <div class="notice warning live-quality-warning" role="note">
+                  <strong>{$t('settings.liveGroqRequestsTitle')}</strong>
+                  <span>{$t('settings.liveGroqRequestsDesc')}</span>
+                </div>
+              {/if}
 
               <div class="preference-card">
                 <div>
@@ -759,6 +766,12 @@
                   />
                   <span class="live-interval-unit">{$t('summary.sec', { value: '' })}</span>
                 </div>
+                {#if Number(liveChunkInput) < 30}
+                  <div class="notice warning live-quality-warning" role="note">
+                    <strong>{$t('settings.liveIntervalQualityTitle')}</strong>
+                    <span>{$t('settings.liveIntervalQualityWarning')}</span>
+                  </div>
+                {/if}
               </div>
             </section>
           {/if}
@@ -928,6 +941,7 @@
   }
   .live-interval-num:focus { border-color: var(--accent); }
   .live-interval-unit { color: var(--text-dim); font-size: var(--font-size-control); }
+  .live-quality-warning { margin-top: -2px; }
   .actions { display: flex; gap: 8px; padding-top: 2px; }
   .save { display: flex; gap: 7px; align-items: center; justify-content: center; background: var(--accent); color: #fff; padding: 8px 12px; border-radius: 8px; }
   .save:hover { background: var(--accent-hover); }

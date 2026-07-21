@@ -2,6 +2,7 @@
   import { ArrowUp, Clock3, MessageCircle, RotateCcw } from 'lucide-svelte';
   import {
     questionState, questionError, questionProgress, questionHistory, analysisState,
+    transcriptDraft,
   } from '../lib/store.js';
   import { askQuestion } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
@@ -23,7 +24,7 @@
 
   async function submitQuestion(value = questionText) {
     const clean = value.trim();
-    if (!clean || asking || analyzing) return;
+    if (!clean || asking || analyzing || $transcriptDraft) return;
     lastSubmitted = clean;
     if (await askQuestion(clean)) questionText = '';
   }
@@ -47,10 +48,10 @@
       <div class="welcome">
         <span class="welcome-icon"><MessageCircle size={28} /></span>
         <h4>{$t('questions.welcome')}</h4>
-        <p>{$t('questions.welcomeDesc')}</p>
+        <p>{$t($transcriptDraft ? 'questions.draftDesc' : 'questions.welcomeDesc')}</p>
         <div class="suggestions">
           {#each suggestionKeys as suggestionKey}
-            <button on:click={() => useSuggestion($t(suggestionKey))}>{$t(suggestionKey)}</button>
+            <button on:click={() => useSuggestion($t(suggestionKey))} disabled={$transcriptDraft}>{$t(suggestionKey)}</button>
           {/each}
         </div>
       </div>
@@ -112,11 +113,11 @@
         maxlength="2000"
         rows="2"
         placeholder={$t('questions.placeholder')}
-        disabled={asking || analyzing}
+        disabled={asking || analyzing || $transcriptDraft}
       ></textarea>
-      <button class="send" on:click={() => submitQuestion()} disabled={asking || analyzing || !questionText.trim()} aria-label={$t('questions.send')}><ArrowUp size={18} /></button>
+      <button class="send" on:click={() => submitQuestion()} disabled={asking || analyzing || $transcriptDraft || !questionText.trim()} aria-label={$t('questions.send')}><ArrowUp size={18} /></button>
     </div>
-    <div class="hint">{$t('questions.hint')}</div>
+    <div class="hint">{$t($transcriptDraft ? 'questions.draftHint' : 'questions.hint')}</div>
   </footer>
 </section>
 

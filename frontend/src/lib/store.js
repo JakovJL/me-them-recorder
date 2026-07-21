@@ -1,7 +1,7 @@
 import { writable, derived, get } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha.54',
+  version: '0.1.0-alpha.56',
   mode: 'call',
   engine: 'local',
   model: 'medium',
@@ -33,6 +33,7 @@ export const captureWarning = writable('');
 export const recState = writable('idle');
 export const hasWav = writable(false);
 export const hasTranscript = writable(false);
+export const transcriptDraft = writable(false);
 export const transcriptSaveState = writable('idle');
 export const transcriptionState = writable('idle');
 export const transcriptionError = writable('');
@@ -85,6 +86,7 @@ export function resetRecordingUi() {
   captureWarning.set('');
   hasWav.set(false);
   hasTranscript.set(false);
+  transcriptDraft.set(false);
   transcriptSaveState.set('idle');
   transcriptionState.set('idle');
   transcriptionError.set('');

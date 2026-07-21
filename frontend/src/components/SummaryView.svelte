@@ -2,7 +2,7 @@
   import { Clock3, Coins, Layers3, RefreshCw, Save, Settings2, Sparkles } from 'lucide-svelte';
   import {
     analysis, analysisState, analysisError, analysisProgress,
-    questionState, settingsOpen, settings, transcript,
+    questionState, settingsOpen, settings, transcript, transcriptDraft,
   } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
   import { analyze, saveAnalysis } from '../lib/recorder.js';
@@ -20,7 +20,7 @@
   let estimating = false;
   let estimateSignature = '';
   let estimateRequest = 0;
-  $: signature = `${$settings.openrouter_model}:${$transcript.length}:${$transcript.reduce((total, item) => total + (item.text || '').length, 0)}`;
+  $: signature = $transcriptDraft ? '' : `${$settings.openrouter_model}:${$transcript.length}:${$transcript.reduce((total, item) => total + (item.text || '').length, 0)}`;
   $: if (signature && signature !== estimateSignature) {
     estimateSignature = signature;
     refreshEstimate();
@@ -71,7 +71,7 @@
 <section class="summary-view" aria-live="polite">
   {#if $analysis}
     <div class="actions">
-      <button class="subtle" on:click={analyze} disabled={analyzing || asking}><RefreshCw size={15} />{$t('summary.refresh')}</button>
+      <button class="subtle" on:click={analyze} disabled={analyzing || asking || $transcriptDraft}><RefreshCw size={15} />{$t('summary.refresh')}</button>
       <button class="primary" on:click={saveAnalysis} disabled={analyzing || asking}><Save size={15} />{$t('summary.save')}</button>
     </div>
   {/if}
@@ -108,9 +108,9 @@
   {:else if !$analysis}
     <div class="empty-state">
       <span class="empty-spark"><Sparkles size={28} /></span>
-      <h4>{$t('summary.emptyTitle')}</h4>
-      <p>{$t('summary.emptyDesc')}</p>
-      <div class="estimate-card" aria-busy={estimating}>
+      <h4>{$t($transcriptDraft ? 'summary.draftTitle' : 'summary.emptyTitle')}</h4>
+      <p>{$t($transcriptDraft ? 'summary.draftDesc' : 'summary.emptyDesc')}</p>
+      {#if !$transcriptDraft}<div class="estimate-card" aria-busy={estimating}>
         {#if estimating && !estimate}
           <span class="estimate-loading"><RefreshCw class="spin" size={15} />{$t('summary.estimating')}</span>
         {:else if estimate}
@@ -130,8 +130,8 @@
         {:else}
           <span class="estimate-loading">{$t('summary.estimateUnavailable')}</span>
         {/if}
-      </div>
-      <button class="primary create" on:click={analyze} disabled={asking}><Sparkles size={16} />{$t('summary.createSummary')}</button>
+      </div>{/if}
+      <button class="primary create" on:click={analyze} disabled={asking || $transcriptDraft}><Sparkles size={16} />{$t('summary.createSummary')}</button>
       <small>{$t('summary.sentToCloud')}</small>
     </div>
   {:else}

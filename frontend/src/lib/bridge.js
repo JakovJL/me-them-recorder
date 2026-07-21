@@ -1,6 +1,7 @@
+import { get } from 'svelte/store';
 import {
   settings, status, transcript, level, channelHealth, captureWarning,
-  recState, hasWav, hasTranscript, transcriptSaveState, transcriptionState,
+  recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
   transcriptionError, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
   meetings, currentMeeting,
@@ -40,6 +41,7 @@ function installDevApi() {
     loopback_auto: true,
     has_wav: false,
     has_transcript: false,
+    transcript_is_draft: false,
     transcription_state: 'idle',
     analysis_state: 'idle',
     analysis_error: '',
@@ -224,6 +226,7 @@ function applyEvent(ev) {
         currentMeeting.set(null);
         view.set('recorder');
         liveTranscript.set([]);
+        transcriptDraft.set(false);
       }
       break;
     case 'timer': recordingElapsed.set(ev.payload); break;
@@ -246,14 +249,18 @@ function applyEvent(ev) {
         transcriptSaveState.set('idle');
         transcript.set([]);
         transcriptMode.set(null);
+        transcriptDraft.set(false);
       }
       break;
     case 'transcription_state':
       transcriptionState.set(ev.payload);
       if (ev.payload === 'running') {
         transcriptSaveState.set('idle');
-        transcript.set([]);
-        transcriptMode.set(null);
+        if (!get(transcriptDraft)) {
+          transcript.set([]);
+          transcriptMode.set(null);
+          view.set('recorder');
+        }
         transcriptionError.set('');
         analysis.set(null);
         analysisState.set('idle');
@@ -263,7 +270,6 @@ function applyEvent(ev) {
         questionError.set('');
         meetingTab.set('transcript');
         transcriptFocus.set(null);
-        view.set('recorder');
       }
       break;
     case 'analysis_state':
@@ -317,13 +323,19 @@ function applyEvent(ev) {
       break;
     case 'settings': settings.update((s) => ({ ...s, ...ev.payload })); break;
     case 'done': {
+      const meta = ev.payload[3] || {};
+      const draft = Boolean(meta.draft);
+      const finalizing = draft && Boolean(meta.finalizing);
       transcriptSaveState.set('idle');
       transcript.set(ev.payload[1]);
       transcriptMode.set(ev.payload[2]);
+      transcriptDraft.set(draft);
       transcriptionError.set('');
       hasTranscript.set(ev.payload[1].length > 0);
-      transcriptionState.set('ready');
-      status.set({ key: 'status.savedSegments', params: { count: ev.payload[1].length } });
+      transcriptionState.set(finalizing ? 'running' : 'ready');
+      status.set(finalizing
+        ? { key: 'status.finalizingTranscript', params: {} }
+        : { key: 'status.savedSegments', params: { count: ev.payload[1].length } });
       meetingTab.set('transcript'); transcriptFocus.set(null);
       currentMeeting.set({ stem: ev.payload[0] }); view.set('transcript');
       break;
@@ -378,6 +390,7 @@ export async function init() {
   );
   hasWav.set(Boolean(s.has_wav));
   hasTranscript.set(Boolean(s.has_transcript));
+  transcriptDraft.set(Boolean(s.transcript_is_draft));
   transcriptionState.set(s.transcription_state || 'idle');
   analysis.set(s.analysis || null);
   analysisState.set(s.analysis_state || 'idle');
