@@ -577,6 +577,135 @@ def test_repeated_stop_during_save_does_not_duplicate_recording(monkeypatch, tmp
     assert api._saving_recording is False
 
 
+def test_stop_freezes_capture_before_waiting_for_live_worker(monkeypatch, tmp_path):
+    import audio.io as audio_io
+    import gui.web_api as web_api
+    from settings import Settings
+
+    order = []
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="call")
+    api._events = queue.Queue()
+    api._recording_stop_lock = threading.Lock()
+    api._saving_recording = False
+    api._capture_warning = ""
+    api._last_wavs = {}
+    api._last_stem = ""
+    api._last_mode = "call"
+    api._closing = True
+    api._live_attempted = True
+    api._live_segments = []
+    api._live_segments_lock = threading.Lock()
+
+    session = SimpleNamespace(loopback=object(), stopped=False)
+
+    def stop_session():
+        queued = list(api._events.queue)
+        assert queued[:2] == [
+            ("state", "saving"),
+            ("status", {"key": "status.savingWav", "params": {}}),
+        ]
+        session.stopped = True
+        order.append("capture")
+
+    session.stop = stop_session
+    session.elapsed = lambda: 17.5
+    session.streams = lambda: ["me", "them"]
+    api.session = session
+
+    def stop_live_worker():
+        assert session.stopped is True
+        order.append("live")
+
+    api._stop_live_worker = stop_live_worker
+    health = {
+        "mode": "call",
+        "me": {"state": "ok", "peak_dbfs": -20.0},
+        "them": {"state": "ok", "peak_dbfs": -20.0},
+    }
+    api._channel_health = lambda current: health
+    api._log_channel_health = lambda payload: None
+
+    def save_session(streams, stem):
+        assert session.stopped is True
+        order.append("save")
+        return {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
+
+    monkeypatch.setattr(audio_io, "save_session", save_session)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {})
+
+    result = api.stop_recording()
+    events = api.poll()
+
+    assert result["ok"] is True
+    assert order == ["capture", "live", "save"]
+    assert [event["payload"] for event in events if event["kind"] == "state"] == [
+        "saving",
+        "idle",
+    ]
+    assert [event["payload"] for event in events if event["kind"] == "timer"] == [
+        17.5
+    ]
+
+
+def test_stop_from_recording_reaches_idle(monkeypatch, tmp_path):
+    import audio.io as audio_io
+    import gui.web_api as web_api
+    from audio.capture import SessionState
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="call")
+    api._events = queue.Queue()
+    api._recording_stop_lock = threading.Lock()
+    api._saving_recording = False
+    api._capture_warning = ""
+    api._last_wavs = {}
+    api._last_stem = ""
+    api._last_mode = "call"
+    api._closing = True
+    api._live_attempted = False
+
+    session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        loopback=object(),
+        stopped=False,
+    )
+    session.stop = lambda: setattr(session, "stopped", True)
+    session.elapsed = lambda: 12.0
+    session.streams = lambda: ["me", "them"]
+    api.session = session
+
+    health = {
+        "mode": "call",
+        "me": {"state": "ok", "peak_dbfs": -20.0},
+        "them": {"state": "ok", "peak_dbfs": -20.0},
+    }
+    api._channel_health = lambda current: health
+    api._log_channel_health = lambda payload: None
+    monkeypatch.setattr(
+        audio_io,
+        "save_session",
+        lambda streams, stem: {
+            "me": tmp_path / "me.wav",
+            "them": tmp_path / "them.wav",
+        },
+    )
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {})
+
+    result = api.stop_recording()
+    events = api.poll()
+
+    assert result["ok"] is True
+    assert session.stopped is True
+    assert api.session is None
+    assert api._saving_recording is False
+    assert [event["payload"] for event in events if event["kind"] == "state"] == [
+        "saving",
+        "idle",
+    ]
+
+
 def test_recordings_storage_counts_only_wav_files(monkeypatch, tmp_path):
     import gui.web_api as web_api
 
@@ -1521,3 +1650,131 @@ def test_user_facing_error_emits_key_payload_not_russian():
         assert set(payload.keys()) == {"key", "params"}
         assert not cyrillic.search(payload["key"])
         assert payload["key"] == "warn.settingsLocked" or payload["key"] == "error.unexpected"
+
+
+def _api_for_updates(monkeypatch):
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(automatic_update_checks=False)
+    api._events = queue.Queue()
+    api._settings_save_lock = threading.Lock()
+    api._update_state_lock = threading.Lock()
+    api._update_job_lock = threading.Lock()
+    api._update_job_running = False
+    api._update_thread = None
+    api._update_cancel = threading.Event()
+    api._update_info = None
+    api._update_path = None
+    api._update_state = {
+        "state": "idle",
+        "current_version": "0.1.0-alpha.61",
+        "available_version": "",
+        "notes": "",
+        "published_at": "",
+        "release_url": "",
+        "size": 0,
+        "downloaded_bytes": 0,
+        "total_bytes": 0,
+        "error": None,
+        "installing": False,
+    }
+    api.session = None
+    api._saving_recording = False
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    monkeypatch.setattr("gui.web_api.save", lambda _settings: None)
+    return api
+
+
+def test_manual_update_check_emits_available_state(monkeypatch):
+    import updater as updater_module
+
+    api = _api_for_updates(monkeypatch)
+    info = updater_module.ReleaseInfo(
+        version="0.1.0-alpha.61",
+        parsed_version=updater_module.parse_version("0.1.0-alpha.61"),
+        notes="New release",
+        published_at="2026-07-22T10:00:00Z",
+        html_url="https://github.com/example/release",
+        download_url="https://github.com/example/setup.exe",
+        checksum_url="",
+        size=4,
+        sha256="0" * 64,
+    )
+    monkeypatch.setattr(updater_module, "updates_supported", lambda: True)
+    monkeypatch.setattr(updater_module, "fetch_latest_release", lambda _version: info)
+    monkeypatch.setattr(updater_module, "verify_download", lambda *_args: False)
+
+    assert api.check_for_updates() == {"ok": True}
+    api._update_thread.join(timeout=2)
+
+    state = api._update_snapshot()
+    assert state["state"] == "available"
+    assert state["available_version"] == "0.1.0-alpha.61"
+    assert api.settings.last_update_check_at > 0
+    assert any(event["kind"] == "update" for event in api.poll())
+
+
+def test_automatic_update_setting_is_persisted_and_emitted(monkeypatch):
+    api = _api_for_updates(monkeypatch)
+
+    result = api.set_automatic_update_checks(True)
+
+    assert result == {"ok": True, "enabled": True}
+    assert api.settings.automatic_update_checks is True
+    assert api.poll()[-1] == {
+        "kind": "settings",
+        "payload": {"automatic_update_checks": True},
+    }
+
+
+def test_update_install_is_blocked_during_processing(monkeypatch, tmp_path):
+    import updater as updater_module
+
+    api = _api_for_updates(monkeypatch)
+    payload = b"safe"
+    path = tmp_path / "setup.exe"
+    path.write_bytes(payload)
+    api._update_info = updater_module.ReleaseInfo(
+        version="0.1.0-alpha.61",
+        parsed_version=updater_module.parse_version("0.1.0-alpha.61"),
+        notes="",
+        published_at="",
+        html_url="https://github.com/example/release",
+        download_url="https://github.com/example/setup.exe",
+        checksum_url="",
+        size=len(payload),
+        sha256=__import__("hashlib").sha256(payload).hexdigest(),
+    )
+    api._update_path = path
+    api._transcribing = True
+
+    result = api.install_update()
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.updateBusy"
+
+
+def test_pause_recording_emits_paused_state():
+    import audio.capture as capture_mod
+    from audio.capture import SessionState
+
+    class FakeSession:
+        def __init__(self):
+            self.state = SessionState.RECORDING
+        def pause(self):
+            self.state = SessionState.PAUSED
+        def resume(self):
+            self.state = SessionState.RECORDING
+
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._saving_recording = False
+    api.session = FakeSession()
+
+    api.pause_recording()
+
+    states = [e["payload"] for e in api.poll() if e["kind"] == "state"]
+    assert states == ["paused"], f"expected single 'paused' state, got {states}"

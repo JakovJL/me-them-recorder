@@ -1084,7 +1084,8 @@ class WebApi:
         elif self.session.state == SessionState.PAUSED:
             self.session.resume()
             self._put("state", "recording")
-        self._put("status", _msg("status.recording"))
+            self._put("status", _msg("status.recording"))
+        # IDLE / STOPPED: emit nothing.
 
     def stop_recording(self) -> dict:
         stop_lock = getattr(self, "_recording_stop_lock", None)
