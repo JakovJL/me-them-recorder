@@ -36,14 +36,20 @@ explicitly ask for a cloud summary.
   (cloud, very fast).
 - **Live semi-streaming transcription** in Call mode (tunable window size),
   followed after Stop by a separate high-quality pass over the continuous WAV
-  tracks. The live draft stays visible until the final text replaces it.
-- **Meeting analysis & Q&A** via free or paid OpenRouter models (opt-in).
+  tracks. Stop immediately freezes capture, the timer, and controls before the
+  final live drain; the draft stays visible until the final text replaces it.
+- **Meeting analysis & Q&A** via OpenRouter or any compatible Custom API
+  (opt-in), with adaptive recovery from truncated or incompatible model
+  responses.
 - **Meeting history** — searchable list of saved transcripts with one-click
   restore.
 - **Live audio health meters** and a persistent warning if a channel is silent
   or missing, so an incomplete recording never looks successful.
 - **Output** — `.txt` and `.json` transcripts, plus optional `.summary.md` and
   `.analysis.json`.
+- **Safe update notifications** — installed builds check the public release
+  channel at most once per day; downloading and installation always require
+  your confirmation and the Setup is SHA-256 verified before launch.
 
 ## Get started (Windows)
 
@@ -60,23 +66,38 @@ and diarization models download to your user profile on first use.
 > The alpha installer is not code-signed yet, so Windows SmartScreen may show an
 > unknown-publisher warning.
 
+### Updates
+
+Installed builds can check automatically once per day or manually from
+**Settings → Application → Application updates**. When a release is available,
+the version badge opens its release notes and download controls. The app
+supports resuming an interrupted download, verifies its size and SHA-256, then
+offers **Install and restart**. Installation is unavailable while a recording or
+processing job is active. Source/dev runs do not contact the update service.
+
 ## How to use it
 
 1. Pick a **mode** (Call / Room) and **engine** (Local / Groq).
 2. Choose your **microphone**. In Call mode, system sound defaults to **Auto**
    (follows the current Windows output).
-3. Press **● Start**, talk, then **■ Stop** — the recording saves and
-   transcribes automatically. With live transcription enabled, its draft stays
-   visible while the app creates the final version from the saved WAV tracks.
+3. Press **● Start**, talk, then **■ Stop** — capture and the timer stop
+   immediately while the recording saves and transcribes automatically. With
+   live transcription enabled, its draft stays visible while the app creates
+   the final version from the saved WAV tracks.
 4. **Save transcript** to write `.txt` + `.json`.
-5. *(Optional)* Add an OpenRouter key in Settings, then **Create meeting
-   summary** and **Ask a question** about the transcript.
+5. *(Optional)* Configure OpenRouter or an OpenAI-compatible Custom API in
+   **Settings → AI models**, then **Create meeting summary** and **Ask a
+   question** about the transcript.
 6. Open **Meeting history** to search and reopen past meetings.
 
 Cloud keys (Groq / Hugging Face / OpenRouter) are entered in **Settings → API
-keys** and stored in a private, git-ignored `.env`. Hugging Face is only needed
-for Room-mode diarization; Groq only for the Groq engine; OpenRouter only for
-summaries and Q&A.
+keys** and stored in a private, git-ignored `.env`. A Custom API key is entered
+in its AI-model panel and stored as `CUSTOM_API_KEY` in the same private file;
+it is optional for local servers. Hugging Face is only needed for Room-mode
+diarization; Groq only for the Groq engine; OpenRouter and Custom API are only
+used for summaries and Q&A. A Custom base URL must point at the API root (for
+example `http://localhost:1234/v1`); the app calls `/models` and
+`/chat/completions` below it.
 
 With Groq live transcription, live chunks and the final WAV tracks are uploaded
 separately. This improves the final result but uses additional Groq API requests.
@@ -104,8 +125,9 @@ without changing the transcript files.
 
 ## Limitations
 
-- **Meeting analysis and Q&A are cloud-only** (opt-in, via OpenRouter). A fully
-  local LLM backend is not implemented yet.
+- **Meeting analysis and Q&A need a Chat Completions server.** OpenRouter is
+  cloud-only, while Custom API can point to a local OpenAI-compatible server.
+  Only `GET /models` and `POST /chat/completions` are supported in this release.
 - **Live transcription** is Call-mode only; realtime streaming for Room mode is
   not implemented. Shorter live chunks update sooner but have less speech
   context and therefore usually produce a lower-quality draft; 30–60 seconds is
@@ -130,12 +152,16 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 198 tests; Groq/HF/OpenRouter are mocked (no network/model downloads)
+pytest tests/ -v     # 258 tests; external APIs mocked + local Custom API smoke
+node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs
+                     # 2 frontend test files: i18n + immediate Stop state
 tools/review.sh      # review the staged diff before committing
 ```
 
 ```powershell
 .\BuildRelease.cmd   # canonical clean Windows release (PyInstaller onedir + Inno Setup)
+# after a canonical build:
+.\tools\publish_release.ps1 -NotesFile .\release-notes.md
 ```
 
 **Repository layout:**
@@ -148,10 +174,11 @@ config.py           paths, sample rates, constants, APP_VERSION
 settings.py         per-user settings.json
 credentials.py      API tokens in private .env
 storage.py          frozen writable paths + legacy-state migration
+updater.py          GitHub release selection, resumable download, SHA-256 verification
 audio/              device enumeration, capture, WAV I/O
 transcribe/         WhisperX + Groq engines, pipeline, live transcription
 diarize/            pyannote diarization, merge, me/them assignment
-analysis/           optional OpenRouter meeting analysis + Q&A
+analysis/           shared analysis core + OpenRouter/Custom API transports
 output.py           transcript + analysis file writing, WAV cleanup
 logger.py           rotating logs (logs/app.log)
 tests/              pytest suite
@@ -166,6 +193,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.56** (the single source of truth is
+Current release: **v0.1.0-alpha.62** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

@@ -68,7 +68,8 @@ Two directions, both thread-safe:
 - **JS → Python (user actions):** Svelte calls `await api.<method>(...)`.
   Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`,
   `set_openrouter_model`, `list_openrouter_models`,
-  `set_openrouter_data_collection`, `set_language`,
+  `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
+  `set_analysis_provider`, `set_language`,
   `set_theme`, `set_delete_wav`,
   `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
@@ -76,19 +77,25 @@ Two directions, both thread-safe:
   `transcribe_last`, `save_outputs`, `analyze_transcript`,
   `get_analysis_estimate`, `save_analysis`, `ask_transcript`,
   `list_meetings`, `load_meeting`,
-          `clear_recordings`, `open_folder`, `open_openrouter_privacy`, `copy_transcript`,
+  `clear_recordings`, `open_folder`, `open_openrouter_privacy`, `copy_transcript`,
           `remap_speakers`, `minimize_window`, `close_window`, `prepare_close`,
-   `set_live_transcription`, `set_live_chunk_seconds`, `set_ui_language`.
+   `set_live_transcription`, `set_live_chunk_seconds`, `set_ui_language`,
+   `check_for_updates`, `download_update`, `cancel_update_download`,
+   `install_update`, `set_automatic_update_checks`.
 - **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
   timer, which drains the queue and returns a list of
   `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,
   `channel_health`, `capture_warning`, `devices`, `state`, `progress`, `warn`,
   `error`, `has_wav`, `has_transcript`, `transcription_state`, `storage`,
-   `theme`, `settings`, `done`, `partial`, `analysis_state`, `analysis_progress`,
+  `theme`, `settings`, `done`, `partial`, `analysis_state`, `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
-   `question_error`, `question_done`, `question_reset`, `meeting_history`, and
-   `meeting_loaded`. The frontend
+  `question_error`, `question_done`, `question_reset`, `meeting_history`,
+  `meeting_loaded`, and `update`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`).
+   `update` is a single structured state with `idle` / `checking` /
+   `up_to_date` / `available` / `downloading` / `ready` / `error` /
+   `unsupported`, release metadata, byte progress, localized error payload,
+   and the installer-verification flag.
    `partial` carries the live (in-recording) transcript during Call-mode
    live transcription: `(stem, [segments], "call")` — the same three base
    items as `done`, written to the `liveTranscript` store so the `LivePanel` drawer
@@ -115,8 +122,11 @@ lists are arrays of objects `{name, automatic}` (`mic_values` / `loopback_values
 with the currently chosen device name in `mic` / `loopback` and an Auto flag in
 `loopback_auto`. The active interface locale is in `ui_language`
 (`"en"` / `"ru"`); both the initial client state and document language default
-to English until the backend supplies an explicitly saved choice. `set_mode` / `set_engine` take a **key**; `set_ui_language`
-takes a locale key and persists it.
+to English until the backend supplies an explicitly saved choice. Analysis state
+includes `analysis_provider`, `openrouter_model`, `custom_api_base_url`, and
+`custom_api_model`; `get_credentials()` separately returns the masked-field
+sources including optional `CUSTOM_API_KEY`. `set_mode` / `set_engine` take a
+**key**; `set_ui_language` takes a locale key and persists it.
 
 User-facing events (`status`, `warn`, `error`, `capture_warning`) and method-error
 returns (`{"ok": False, "error": ...}`) carry **locale-agnostic message payloads**
@@ -168,7 +178,10 @@ string lives in the frontend dictionary.
   `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
   `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
   feedback and reports `saved` only after the bridge confirms both output
-  files. The authoritative elapsed time comes from backend `timer` events.
+  files. Stop mirrors `saving` immediately before awaiting the bridge, rolling
+  back only if the backend rejects the request, so serialized bridge work cannot
+  leave active recording controls on screen. The authoritative elapsed time
+  comes from backend `timer` events and freezes when capture closes.
 - `src/lib/format.js` — shared formatting helpers: `_hhmmss`, `formatDateTime`
   (localized date/time), `formatDuration`, `displayModel` (human-friendly model
   name with `fallbackKey`), `formatBytes` (localized units, takes a `translate`
@@ -179,8 +192,8 @@ string lives in the frontend dictionary.
 - `src/lib/meeting.js` — shared timestamp normalization and navigation from a
   summary item or Q&A evidence back to the highlighted transcript segment.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
-  (logo, title, and compact version), native window drag, minimize, and close
-  buttons.
+  (logo, title, and compact version), persistent available-update badge, native
+  window drag, minimize, and close buttons.
 - `src/components/Sidebar.svelte` — primary nav (icon-only Settings toggle on
   the left, then `Запись` / `История встреч`), mode/engine/device selectors, an
   explicit `Авто` system-output option, and a WAV-storage meter with confirmed
@@ -201,11 +214,13 @@ string lives in the frontend dictionary.
   transcript JSON files with date, duration, segment count, excerpt, and summary
   badge. Opening an item restores its transcript and optional saved analysis;
   malformed files are omitted without breaking the list.
-- `src/components/RightSidebar.svelte` — compact workflow-oriented control
-  panel with three numbered cards: recording (start/pause/stop), transcript
-  processing, and saved results. It intentionally has no redundant panel title
-  or global status badge; contextual state stays inside the relevant action.
-  Stop controls lock immediately in the `saving` state. A completed transcript
+- `src/components/RightSidebar.svelte` — compact workflow-oriented panel with
+  two cards: transcript processing (transcribe / re-transcribe) and saved
+  results (save transcript / open folder). Recording transport (start/stop/
+  pause) lives ONLY in `Recorder.svelte`; this panel has no record controls and
+  its action buttons stay disabled while a recording or processing job is active.
+  Stop controls lock immediately in the `saving` state while the frozen timer
+  remains visible. A completed transcript
   can be saved while analysis or Q&A continues in the background, and the Save
   icon changes to a check only after successful output. Draft transcripts keep
   the retry action available but disable saving. Analysis actions live inside
@@ -234,8 +249,11 @@ string lives in the frontend dictionary.
   `model_name` over the raw id), retry state, and clickable evidence excerpts.
   Its send action uses an unambiguous upward arrow.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
-   verification status (Groq + HF + OpenRouter), organized into three focused
-    navigation sections: AI models, API keys, and application preferences. The
+   verification status (Groq + HF + OpenRouter, plus optional Custom API key),
+   organized into three focused
+    navigation sections: AI models, API keys, and application preferences. Each
+    navigation icon uses a fixed, non-shrinking 32 px badge with consistent
+    stroke weight, so long localized descriptions cannot compress the SVG. The
    application section also holds the **interface-language selector**
    (`ui_language`: English / Русский) — bound to `$settings.ui_language`, it
    calls `bridge.setUiLanguage(lang.key)`, which invokes `api.set_ui_language`
@@ -246,22 +264,32 @@ string lives in the frontend dictionary.
    button unfolds its settings panel DIRECTLY BENEATH that button (not at the
    bottom of the list), and collapses any other open one; clicking the open
    button again collapses it. This keeps the panel next to its trigger even
-   with many providers. Only Open Router has a real panel; the other four
-   unfold a "coming soon" note that prefigures future multi-provider support.
+   with many providers. Open Router and Custom API have active panels; OpenAI,
+   DeepSeek API, and Ollama retain the "coming soon" note.
    The OpenRouter model catalogue lives inside the Open Router item. The model
    section contains the searchable current catalogue, visible free/paid
   filter buttons, name/reliability/context/price sorting, selected-model and
   compatibility notices, per-million-token prices, random/manual choices, and
-  explicit provider-data consent. API keys use provider cards that explain each
+  explicit provider-data consent. The Custom API panel accepts an HTTP(S) API
+  root, an optional key, loads `{data: [{id}]}` from `/models`, and activates a
+  selected model only after that list succeeds. A saved model remains shown
+  during a later outage. Active-provider badges and actions switch summary and
+  Q&A together without deleting the other provider's configuration. API keys
+  use provider cards that explain each
   key's purpose; theme, delete-WAV behavior, and live-transcription controls live
   in the application section. The interval control explains that shorter chunks
   reduce recognition quality by giving the model less context, recommends 30–60
   seconds, and shows a warning whenever the configured interval is below 30 seconds.
   It also explains the separate post-Stop WAV pass; when Groq live mode is
   selected, it warns that live chunks and final tracks use separate uploads and
-  additional API requests.
+  additional API requests. Application preferences also contain the automatic
+  update toggle, manual check action, and the current update result.
   Model, policy, theme, and cleanup choices persist across app restarts as soon
   as they are changed.
+- `src/components/UpdateDialog.svelte` — localized, plain-text release notes,
+  version/date/size metadata, SHA-256 and unsigned-SmartScreen notices,
+  resumable download progress/cancel, and the explicit install-and-restart
+  action. It never renders release notes as HTML.
 - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
   Recorder during a Call-mode recording when live transcription is enabled;
   shows the accumulating me/them transcript (indigo/amber speaker colors) from
@@ -337,7 +365,8 @@ development diagnostics only.
 - Settings opens with **empty** key fields by design — the stored key is kept
   (shown as a masked hint) and only revealed into the field on eye-click. Both
   "Save" and "Verify" resolve an empty field to the stored token.
-- Mode, engines/models, language, devices, OpenRouter policy, theme, and WAV
+- Mode, engines/models, analysis provider, Custom URL/model, language, devices,
+  OpenRouter policy, theme, and WAV
   cleanup preferences are saved atomically after each accepted change and are
   restored from the Python bridge after `pywebviewready` on the next launch.
   Closing the window performs the same save once more as a final checkpoint. If
@@ -346,6 +375,14 @@ development diagnostics only.
 - OpenRouter provider data collection is disabled by default. Enabling it
   requires a confirmation that free providers may retain the transcript or use
   it for training; account-level `Free model training` must also allow routing.
+  Privacy-policy, invalid-result, and truncated-result failures cross the bridge
+  as stable message keys, so both locales explain the next action without
+  exposing backend/provider wording. The privacy message lists both required
+  consent steps and confirms there is no automatic paid-model fallback.
+- Custom API has no OpenRouter privacy or paid-model warning. Its price is shown
+  as unknown while request, token, and time estimates remain available. Summary
+  and Q&A labels are provider-neutral, and connection/auth/catalogue errors use
+  the same localized message-key flow in English and Russian.
 - `openrouter/free` remains the no-cost default. Selecting a known paid model
   or entering a manual ID without the `:free` suffix shows a cost warning and
   requires explicit confirmation before it is saved. The catalogue includes all
@@ -354,8 +391,10 @@ development diagnostics only.
 - Folder cleanup requires confirmation, deletes only `recordings/*.wav`, and
   is disabled during recording/transcription/analysis/Q&A. Key deletion remains immediate;
   other notices are toasts or persistent state panels.
-- Runtime network is used only for selected cloud actions: Groq transcription,
-  Groq/HF/OpenRouter verification, loading the current OpenRouter model
+- Runtime network is used only for selected cloud actions and update checks:
+  installed builds check the public GitHub Releases catalogue at most daily
+  when enabled (or manually), while source/dev builds do not. Other calls are
+  Groq transcription, Groq/HF/OpenRouter verification, loading the current OpenRouter or Custom model
   catalogue when settings open (or when a restored concrete model first needs
   capability resolution), explicit meeting analysis, and transcript questions.
   The logo SVG is bundled by Vite.

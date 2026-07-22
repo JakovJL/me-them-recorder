@@ -10,8 +10,10 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.56** (standalone Windows
-  packaging is available, plus saved-meeting history, a preflight analysis
+- Current release: **v0.1.0-alpha.62** (standalone Windows
+  packaging and user-approved GitHub Releases updates are available, plus
+  an immediate Stop transition that freezes capture and the timer before the
+  final live drain, saved-meeting history, a preflight analysis
   estimate, a visual pass — inline decision/task highlights, peak-hold meters,
   continuous storage gauge — human-friendly model names in analysis/Q&A output,
   a live in-recording transcript drawer (Call mode, toggle + cadence in
@@ -21,7 +23,10 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   translation), normalized capture-warning banners, a complete New-recording
   UI reset, and a deterministic one-command release installer whose destination
   page is always shown, whose custom actions follow the Setup language, and
-  whose Setup is smoke-installed and uninstalled. The
+  whose Setup is smoke-installed and uninstalled, plus adaptive analysis
+  recovery that does not repeat truncated responses or silently switch models,
+  consistently sized Settings navigation icons, and an OpenAI-compatible
+  Custom API provider for summary and Q&A. The
   canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -132,7 +137,8 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 198 tests; Groq/HF/OpenRouter are mocked, no network/model downloads
+pytest tests/ -v      # 258 tests; external APIs are mocked; Custom has a local mock-server smoke
+node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs
 ```
 
 ## Repository map
@@ -144,6 +150,7 @@ pytest tests/ -v      # 198 tests; Groq/HF/OpenRouter are mocked, no network/mod
 | `launch.bat` | Console launcher for diagnostics after installation |
 | `app.py` | Thin entry → `gui.host.run()` (starts the pywebview window) |
 | `storage.py` | Frozen-release writable paths and legacy state migration |
+| `updater.py` | Public GitHub Releases check, SemVer/channel selection, resumable Setup download, and SHA-256 verification |
 | `packaging/` | PyInstaller onedir spec + Inno Setup definition; `packaging/README.md` is the release build runbook (read before changing the pipeline) |
 | `requirements-build.txt` | Pinned release-only build tooling |
 | `gui/` | `host.py` (pywebview window) + `web_api.py` (js_api bridge), no tkinter |
@@ -154,10 +161,10 @@ pytest tests/ -v      # 198 tests; Groq/HF/OpenRouter are mocked, no network/mod
 | `audio/` | Device enumeration, `RecordingSession`, WAV I/O |
 | `transcribe/` | `pipeline`, WhisperX + Groq engines (file + in-memory `transcribe_array` entry points), `params`, `fallback`, `engine_pool` (long-lived engine cache for live transcription), `live` (semi-streaming chunk transcription) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
-| `analysis/` | Optional meeting analysis through selected OpenRouter models |
+| `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional WAV cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (198 tests) |
+| `tests/` | pytest suite (258 tests); `frontend/tests/` has 2 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)
@@ -185,6 +192,3 @@ and update the affected one(s) in the same commit as the code:
   rewritten once during the alpha; that is done).
 - Match the existing style: 4-space indentation, `from __future__ import
   annotations`, dataclasses for data. No external linters are configured yet.
-
-
-

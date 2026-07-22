@@ -323,6 +323,32 @@ def test_text_part_content_is_tolerated():
     assert model == "model:free"
 
 
+def test_provider_parsed_object_without_content_is_tolerated():
+    response = {
+        "model": "model:free",
+        "choices": [{"message": {"parsed": _analysis()}}],
+    }
+
+    result, model = openrouter._content_from_response(response)
+
+    assert result["summary"] == "Кратко"
+    assert model == "model:free"
+
+
+def test_json_content_part_is_tolerated():
+    response = {
+        "model": "model:free",
+        "choices": [{
+            "message": {"content": [{"type": "json", "json": _analysis()}]}
+        }],
+    }
+
+    result, model = openrouter._content_from_response(response)
+
+    assert result["summary"] == "Кратко"
+    assert model == "model:free"
+
+
 def test_invalid_analysis_result_is_retried_automatically(monkeypatch):
     responses = iter([
         {"model": "bad:free", "choices": [{
@@ -346,6 +372,58 @@ def test_invalid_analysis_result_is_retried_automatically(monkeypatch):
 
     assert result["summary"] == "После повтора"
     assert len(calls) == 3
+    assert "response_format" in calls[0]
+    assert "response_format" not in calls[1]
+    assert calls[1] != calls[2]
+
+
+def test_truncated_result_retries_once_with_larger_output_budget(monkeypatch):
+    responses = iter([
+        {"model": "short:free", "choices": [{
+            "message": {"content": '{"summary":"Обрезано'},
+            "finish_reason": "length",
+        }]},
+        _response(summary="Полный ответ", model="short:free"),
+    ])
+    calls = []
+
+    def fake_request(payload, key):
+        calls.append(payload)
+        return next(responses)
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    monkeypatch.setattr(openrouter.time, "sleep", lambda _delay: None)
+
+    result = analyze_transcript([Segment(0, 1, "Текст", speaker="me")], "key")
+
+    assert result["summary"] == "Полный ответ"
+    assert len(calls) == 2
+    assert calls[0]["model"] == calls[1]["model"] == "openrouter/free"
+    assert calls[0]["max_tokens"] == 2_500
+    assert calls[1]["max_tokens"] == 5_000
+
+
+def test_repeated_truncation_stops_after_adaptive_retry(monkeypatch):
+    calls = []
+
+    def fake_request(payload, key):
+        calls.append(payload)
+        return {
+            "model": "short:free",
+            "choices": [{
+                "message": {"content": '{"summary":"Обрезано'},
+                "finish_reason": "length",
+            }],
+        }
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    monkeypatch.setattr(openrouter.time, "sleep", lambda _delay: None)
+
+    with pytest.raises(openrouter.AnalysisTruncatedError):
+        analyze_transcript([Segment(0, 1, "Текст", speaker="me")], "key")
+
+    assert len(calls) == 2
+    assert calls[0] != calls[1]
 
 
 def test_empty_question_result_is_retried_automatically(monkeypatch):
@@ -496,10 +574,16 @@ def test_data_policy_404_has_actionable_privacy_message(monkeypatch):
         io.BytesIO(body),
     )
 
+    calls = []
+
     def fail(request, timeout=120):
+        calls.append(json.loads(request.data))
         raise error
 
     monkeypatch.setattr(urllib.request, "urlopen", fail)
 
-    with pytest.raises(AnalysisError, match="Free model training"):
-        openrouter._request_json({"model": "openrouter/free"}, "key")
+    with pytest.raises(openrouter.AnalysisPrivacyError, match="Free model training"):
+        openrouter._request_json({"model": "chosen/model:free"}, "key")
+
+    assert len(calls) == 1
+    assert calls[0]["model"] == "chosen/model:free"

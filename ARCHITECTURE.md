@@ -31,7 +31,8 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
                                     │ explicit, optional
                                     ▼
                  ┌──────────── Meeting analysis ───────────┐
-                 │ analysis/openrouter (selected model)    │
+                 │ analysis/core + selected provider       │
+                 │ OpenRouter | Custom OpenAI-compatible   │
                  │ summary / decisions / tasks / questions │
                  │ / timestamped chapters                  │
                  └────► <stem>.summary.md + .analysis.json ┘
@@ -119,7 +120,7 @@ the bridge, preventing a blank warning banner.
 ## Threading model (important)
 
 `gui/host.py` starts the `pywebview` event loop; `app.py` is a thin entry that
-calls `gui.host.run()`. Transcription, optional OpenRouter analysis, and
+calls `gui.host.run()`. Transcription, optional provider analysis, and
 transcript Q&A run in separate **daemon worker threads**. Workers never touch
 the DOM; they post events (`status` / `progress` / `error` / `done`,
 `analysis_*`, and `question_*`) onto `self._events`,
@@ -145,19 +146,24 @@ from being written and transcribed multiple times when the bridge receives
 several clicks during a slow save.
 
 Analysis and Q&A are local-first by default: no transcript leaves the machine
-until the user explicitly starts an optional action. `analysis/openrouter.py`
-formats speaker turns with timestamps, splits long input at segment boundaries, asks
-for a strict JSON schema when the selected model supports it, otherwise embeds
-the same schema in the prompt and validates the returned JSON, then consolidates
-multi-part results. The random
-`openrouter/free` router remains the default; the user may explicitly pin a
-free or paid model. Q&A uses
+until the user explicitly starts an optional action. `analysis/core.py` formats
+speaker turns with timestamps, splits long input at segment boundaries, owns the
+prompts and schemas, validates results, and consolidates multi-part output.
+`analysis/openrouter.py` and `analysis/custom_api.py` select the transport.
+Both first request strict `json_schema`; an explicit incompatibility or invalid
+result gets one non-identical plain-JSON compatibility attempt. OpenRouter keeps
+its catalogue, pricing, privacy policy, and `provider` routing fields; Custom API
+uses only OpenAI-compatible `/models` and `/chat/completions` payloads. The
+random `openrouter/free` router remains the OpenRouter default; the user may
+instead select one model returned by a Custom API. Q&A uses
 the transcript as its only factual source, returns timestamped evidence, keeps
 up to 50 UI entries, and sends only the last six exchanges as follow-up context.
 
 Before analysis, the bridge applies the real 24,000-character chunk plan and
-combines it with current catalogue prices to return deliberately broad request,
-token, usual-time, and cost ranges. Estimation does not send the transcript.
+combines it with current OpenRouter catalogue prices to return deliberately
+broad request, token, usual-time, and cost ranges. Custom API preserves request,
+token, and time estimates but reports price as unknown. Estimation does not send
+the transcript.
 Provider queues, tokenizers, and automatic retries can exceed the displayed
 range, so it is never presented as a billing guarantee.
 
@@ -171,9 +177,14 @@ OpenRouter requests use `data_collection=deny` by default. Because some free
 endpoints may train on or retain prompts, they remain unavailable until the
 user explicitly enables data collection in the app and permits free-model
 training in the OpenRouter account privacy settings. The app never relaxes this
-policy silently. Temporary transport failures and received-but-invalid model
-results use separate bounded retry loops (three attempts each); permanent key,
-privacy-policy, and other client errors fail immediately.
+policy silently, never switches to a paid model automatically, and maps a
+matching provider rejection to a dedicated localized explanation. Temporary
+transport failures retain their bounded retry loop. Received-but-invalid model
+results use at most three distinct attempts: truncated output gets one larger
+output budget, incompatible strict structured output falls back to schema-guided
+plain JSON, and a final retry is explicitly compact. A second truncated response
+fails immediately instead of repeating the same request. Permanent key,
+privacy-policy, and other client errors also fail immediately.
 
 The settings bridge fetches OpenRouter's current model catalogue and exposes
 all current models that accept text and return text-only results. Free and paid
@@ -182,6 +193,11 @@ preserved for UI sorting, and paid entries include the current input/output
 price per million tokens. The `openrouter/free` random router remains the
 default, and manual model IDs remain available if catalogue loading fails or a
 model is not listed. Selecting a paid model requires explicit UI confirmation.
+For Custom API, activation requires one successful `GET <base>/models` response
+with at least one `{id}`; the optional key is sent as `Authorization: Bearer`.
+Both HTTP and HTTPS are accepted so localhost works. Switching providers retains
+both configurations, and a previously saved Custom model remains visible while
+its server is temporarily offline.
 
 The backend recording timer comes from `RecordingSession.elapsed()` rather than
 a browser wall clock. Pause intervals therefore do not advance it. WAV storage

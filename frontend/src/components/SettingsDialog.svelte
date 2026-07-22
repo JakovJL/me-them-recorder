@@ -4,7 +4,6 @@
   import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask } from '../lib/format.js';
   import {
-    Cpu,
     Check,
     Eye,
     EyeOff,
@@ -12,7 +11,8 @@
     Loader,
     RefreshCw,
     Save,
-    Settings2,
+    SlidersHorizontal,
+    Sparkles,
     Trash2,
     X,
   } from 'lucide-svelte';
@@ -27,6 +27,9 @@
   // Starts collapsed so the AI-models section shows only the button column.
   function toggleProvider(key) {
     activeProvider = activeProvider === key ? null : key;
+    if (activeProvider === 'custom' && customApiBaseUrl && !customModels.length) {
+      loadCustomModels(false);
+    }
   }
   // Ordered provider list. Each renders as a self-contained accordion item so
   // its settings panel unfolds directly beneath the button (scales to many).
@@ -50,6 +53,16 @@
   let groqStatus = null;
   let hfStatus = null;
   let openrouterStatus = null;
+  let customApiBaseUrl = '';
+  let customApiKey = '';
+  let customApiKeyReal = '';
+  let customApiModel = '';
+  let customModels = [];
+  let customModelsLoaded = false;
+  let customModelsLoading = false;
+  let customSaving = false;
+  let customError = '';
+  let showCustomApiKey = false;
   let openrouterModel = RANDOM_MODEL;
   let openrouterModelChoice = RANDOM_MODEL;
   let openrouterModels = [{
@@ -111,18 +124,26 @@
     groqReal = (c && c.GROQ_API_KEY) || '';
     hfReal = (c && c.HF_TOKEN) || '';
     openrouterReal = (c && c.OPENROUTER_API_KEY) || '';
+    customApiKeyReal = (c && c.CUSTOM_API_KEY) || '';
     groq = '';
     hf = '';
     openrouter = '';
+    customApiKey = '';
     showGroq = false;
     showHf = false;
     showOpenrouter = false;
+    showCustomApiKey = false;
     activeSection = 'models';
     activeProvider = null;
     modelSearch = '';
     modelKind = 'all';
     modelSort = 'name';
     openrouterModel = $settings.openrouter_model || RANDOM_MODEL;
+    customApiBaseUrl = $settings.custom_api_base_url || '';
+    customApiModel = $settings.custom_api_model || '';
+    customModels = [];
+    customModelsLoaded = false;
+    customError = '';
     syncOpenrouterModelChoice();
     await loadOpenrouterModels(false);
   }
@@ -171,7 +192,8 @@
     if (r.ok) {
       if (name === 'GROQ_API_KEY') { groq = ''; groqReal = ''; groqStatus = null; }
       else if (name === 'HF_TOKEN') { hf = ''; hfReal = ''; hfStatus = null; }
-      else { openrouter = ''; openrouterReal = ''; openrouterStatus = null; }
+      else if (name === 'OPENROUTER_API_KEY') { openrouter = ''; openrouterReal = ''; openrouterStatus = null; }
+      else { customApiKey = ''; customApiKeyReal = ''; customModels = []; customModelsLoaded = false; }
       showToast($t('settings.keyDeleted'), 'info');
     } else {
       showToast(r.error || $t('settings.saveError', { error: '' }), 'error');
@@ -189,6 +211,73 @@
   function revealOpenrouter() {
     showOpenrouter = !showOpenrouter;
     if (showOpenrouter && !openrouter && openrouterReal) openrouter = openrouterReal;
+  }
+  function revealCustomApiKey() {
+    showCustomApiKey = !showCustomApiKey;
+    if (showCustomApiKey && !customApiKey && customApiKeyReal) customApiKey = customApiKeyReal;
+  }
+
+  async function loadCustomModels(forceRefresh) {
+    if (customModelsLoading) return;
+    customModelsLoading = true;
+    customError = '';
+    const r = await call(
+      'list_custom_models',
+      customApiBaseUrl,
+      customApiKey,
+      forceRefresh,
+    );
+    customModelsLoading = false;
+    if (!r?.ok) {
+      customModelsLoaded = false;
+      customError = r?.error ? $msg(r.error) : $t('settings.customApiModelsError');
+      return;
+    }
+    customApiBaseUrl = r.base_url;
+    customModels = Array.isArray(r.models) ? r.models : [];
+    customModelsLoaded = true;
+    if (!customModels.some((model) => model.id === customApiModel)) {
+      customApiModel = customModels[0]?.id || '';
+    }
+  }
+
+  async function saveCustomApi() {
+    if (customSaving || !customModelsLoaded) return;
+    customSaving = true;
+    customError = '';
+    const r = await call(
+      'save_custom_api',
+      customApiBaseUrl,
+      customApiModel,
+      customApiKey,
+    );
+    customSaving = false;
+    if (!r?.ok) {
+      customError = r?.error ? $msg(r.error) : $t('settings.customApiSaveError');
+      return;
+    }
+    if (customApiKey) customApiKeyReal = customApiKey;
+    customApiKey = '';
+    showCustomApiKey = false;
+    customApiBaseUrl = r.base_url;
+    customApiModel = r.model;
+    settings.update((s) => ({
+      ...s,
+      analysis_provider: 'custom',
+      custom_api_base_url: r.base_url,
+      custom_api_model: r.model,
+    }));
+    showToast($t('settings.customApiSaved'), 'ok');
+  }
+
+  async function useOpenrouter() {
+    const r = await call('set_analysis_provider', 'openrouter');
+    if (!r?.ok) {
+      showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    settings.update((s) => ({ ...s, analysis_provider: 'openrouter' }));
+    showToast($t('settings.openrouterSelected'), 'ok');
   }
 
   function syncOpenrouterModelChoice() {
@@ -393,24 +482,24 @@
             on:click={() => activeSection = 'models'}
             aria-current={activeSection === 'models' ? 'page' : undefined}
           >
-            <Cpu size={18} />
-            <span><strong>{$t('settings.aiModels')}</strong><small>{$t('settings.modelForSummary')}</small></span>
+            <span class="nav-icon" aria-hidden="true"><Sparkles size={18} strokeWidth={2} /></span>
+            <span class="nav-copy"><strong>{$t('settings.aiModels')}</strong><small>{$t('settings.modelForSummary')}</small></span>
           </button>
           <button
             class:active={activeSection === 'keys'}
             on:click={() => activeSection = 'keys'}
             aria-current={activeSection === 'keys' ? 'page' : undefined}
           >
-            <KeyRound size={18} />
-            <span><strong>{$t('settings.apiKeys')}</strong><small>{$t('settings.apiKeysIntro')}</small></span>
+            <span class="nav-icon" aria-hidden="true"><KeyRound size={18} strokeWidth={2} /></span>
+            <span class="nav-copy"><strong>{$t('settings.apiKeys')}</strong><small>{$t('settings.apiKeysIntro')}</small></span>
           </button>
           <button
             class:active={activeSection === 'app'}
             on:click={() => activeSection = 'app'}
             aria-current={activeSection === 'app' ? 'page' : undefined}
           >
-            <Settings2 size={18} />
-            <span><strong>{$t('settings.application')}</strong><small>{$t('settings.themeDesc')}</small></span>
+            <span class="nav-icon" aria-hidden="true"><SlidersHorizontal size={18} strokeWidth={2} /></span>
+            <span class="nav-copy"><strong>{$t('settings.application')}</strong><small>{$t('settings.themeDesc')}</small></span>
           </button>
         </nav>
 
@@ -425,7 +514,12 @@
                     aria-expanded={activeProvider === p.key}
                     aria-controls={'provider-panel-' + p.key}
                     on:click={() => toggleProvider(p.key)}
-                  >{p.label}</button>
+                  >
+                    <span>{p.label}</span>
+                    {#if $settings.analysis_provider === p.key}
+                      <span class="active-provider">{$t('settings.activeProvider')}</span>
+                    {/if}
+                  </button>
                   {#if activeProvider === p.key}
                     <div class="provider-panel" id={'provider-panel-' + p.key}>
                       {#if p.key === 'openrouter'}
@@ -589,6 +683,110 @@
                 </label>
                 <button class="privacy-link" on:click={() => call('open_openrouter_privacy')}>
                   {$t('settings.privacyLink')}
+                </button>
+              </div>
+              <div class="actions">
+                <button
+                  class="save"
+                  disabled={$settings.analysis_provider === 'openrouter'}
+                  on:click={useOpenrouter}
+                >
+                  <Check size={16} />
+                  {$settings.analysis_provider === 'openrouter'
+                    ? $t('settings.providerActive')
+                    : $t('settings.useProvider')}
+                </button>
+              </div>
+            </section>
+                      {:else if p.key === 'custom'}
+            <section>
+              <div class="section-head">
+                <div>
+                  <h3>Custom API</h3>
+                  <p>{$t('settings.customApiDesc')}</p>
+                </div>
+              </div>
+
+              <div class="notice">
+                <strong>{$t('settings.customApiPrivacyTitle')}</strong>
+                <span>{$t('settings.customApiPrivacyDesc')}</span>
+              </div>
+
+              <label class="field-label" for="custom-api-url">{$t('settings.customApiBaseUrl')}</label>
+              <input
+                id="custom-api-url"
+                class="model-input"
+                bind:value={customApiBaseUrl}
+                on:input={() => { customModelsLoaded = false; customError = ''; }}
+                placeholder="http://127.0.0.1:11434/v1"
+              />
+              <span class="hint">{$t('settings.customApiBaseUrlHint')}</span>
+
+              <label class="field-label" for="custom-api-key">{$t('settings.customApiKey')}</label>
+              <div class="row">
+                <input
+                  id="custom-api-key"
+                  type={showCustomApiKey ? 'text' : 'password'}
+                  bind:value={customApiKey}
+                  on:input={() => { customModelsLoaded = false; customError = ''; }}
+                  placeholder={customApiKeyReal ? mask(customApiKeyReal) : $t('settings.customApiKeyOptional')}
+                />
+                <button class="icon" on:click={revealCustomApiKey} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                  {#if showCustomApiKey}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
+                </button>
+                <button
+                  class="icon danger"
+                  on:click={() => del('CUSTOM_API_KEY')}
+                  disabled={!customApiKeyReal}
+                  aria-label={$t('settings.keyDeleted')}
+                  title={$t('settings.keyDeleted')}
+                ><Trash2 size={16} /></button>
+              </div>
+
+              <div class="actions custom-model-actions">
+                <button
+                  class="check"
+                  on:click={() => loadCustomModels(true)}
+                  disabled={customModelsLoading || !customApiBaseUrl.trim()}
+                >
+                  <RefreshCw class={customModelsLoading ? 'spin' : ''} size={16} />
+                  {customModelsLoading ? $t('settings.loadingModels') : $t('settings.loadModels')}
+                </button>
+              </div>
+
+              <label class="field-label" for="custom-api-model">{$t('settings.selectModel')}</label>
+              <div class="model-row">
+                <select
+                  id="custom-api-model"
+                  bind:value={customApiModel}
+                  disabled={!customModelsLoaded || customModelsLoading}
+                >
+                  {#if !customModelsLoaded && customApiModel}
+                    <option value={customApiModel}>{customApiModel}</option>
+                  {:else if !customModelsLoaded}
+                    <option value="">{$t('settings.loadModelsFirst')}</option>
+                  {/if}
+                  {#each customModels as model (model.id)}
+                    <option value={model.id}>{model.name === model.id ? model.id : `${model.name} — ${model.id}`}</option>
+                  {/each}
+                </select>
+              </div>
+
+              {#if customError}<div class="hint model-error">{customError}</div>{/if}
+
+              <div class="notice">
+                <strong>{$t('settings.customApiCompatibilityTitle')}</strong>
+                <span>{$t('settings.customApiCompatibilityDesc')}</span>
+              </div>
+
+              <div class="actions">
+                <button
+                  class="save"
+                  on:click={saveCustomApi}
+                  disabled={customSaving || !customModelsLoaded || !customApiModel}
+                >
+                  {#if customSaving}<Loader class="spin" size={16} />{:else}<Save size={16} />{/if}
+                  {customSaving ? $t('settings.saving') : $t('settings.saveAndUse')}
                 </button>
               </div>
             </section>
@@ -808,18 +1006,26 @@
   .icon.danger:hover { color: #c0392b; }
   .icon.close { align-self: flex-start; }
 
-  .settings-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); flex: 1; min-height: 0; }
+  .settings-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); flex: 1; min-height: 0; }
   .settings-nav {
     display: flex; flex-direction: column; gap: 6px; padding: 12px;
     background: var(--bg-elev-2); border-right: 1px solid var(--border);
   }
   .settings-nav button {
-    display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px;
+    display: flex; align-items: center; gap: 11px; width: 100%; padding: 10px;
     color: var(--text-dim); background: transparent; text-align: left; border-radius: 9px;
   }
   .settings-nav button:hover { background: var(--surface-chip); color: var(--text); }
   .settings-nav button.active { color: var(--text); background: var(--bg-elev); box-shadow: inset 3px 0 0 var(--accent); }
-  .settings-nav button > span { display: flex; flex-direction: column; min-width: 0; }
+  .settings-nav .nav-icon {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 32px; height: 32px; flex: 0 0 32px; border-radius: 9px;
+    color: var(--text-dim); background: var(--surface-chip);
+  }
+  .settings-nav button:hover .nav-icon { color: var(--text); }
+  .settings-nav button.active .nav-icon { color: var(--accent-hover); background: rgba(99, 102, 241, 0.16); }
+  .settings-nav .nav-icon :global(svg) { width: 18px; height: 18px; flex: none; }
+  .settings-nav .nav-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
   .settings-nav strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
   .settings-nav small { margin-top: 1px; color: var(--text-dim); font-size: var(--font-size-micro); }
 
@@ -827,7 +1033,7 @@
   .provider-list { display: flex; flex-direction: column; gap: 8px; }
   .provider-item { display: flex; flex-direction: column; }
   .provider-btn {
-    display: flex; align-items: center; justify-content: flex-start;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
     width: 100%; padding: 10px 14px; border-radius: 8px; text-align: left;
     color: var(--text-dim); background: var(--bg-elev-2);
     border: 1px solid var(--border); font-size: var(--font-size-control);
@@ -836,6 +1042,12 @@
   }
   .provider-btn:hover { color: var(--text); border-color: var(--accent); }
   .provider-btn.open { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .active-provider {
+    flex: 0 0 auto; padding: 3px 7px; border-radius: 999px;
+    color: var(--success-text); background: var(--surface-chip);
+    font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold);
+  }
+  .provider-btn.open .active-provider { color: #fff; background: rgba(255, 255, 255, 0.18); }
   .provider-panel {
     margin: 8px 0 4px; padding-left: 14px; border-left: 2px solid var(--border);
   }
@@ -943,6 +1155,8 @@
   .live-interval-unit { color: var(--text-dim); font-size: var(--font-size-control); }
   .live-quality-warning { margin-top: -2px; }
   .actions { display: flex; gap: 8px; padding-top: 2px; }
+  .custom-model-actions { padding-top: 0; }
+  .custom-model-actions .check { gap: 7px; }
   .save { display: flex; gap: 7px; align-items: center; justify-content: center; background: var(--accent); color: #fff; padding: 8px 12px; border-radius: 8px; }
   .save:hover { background: var(--accent-hover); }
   .check { display: flex; align-items: center; color: var(--text); font-size: var(--font-size-control); background: var(--bg-elev-2); padding: 8px 12px; border-radius: 8px; }
@@ -958,6 +1172,7 @@
     .settings-nav { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--border); }
     .settings-nav button { justify-content: center; padding: 8px; }
     .settings-nav button.active { box-shadow: inset 0 -3px 0 var(--accent); }
+    .settings-nav .nav-icon { width: 30px; height: 30px; flex-basis: 30px; }
     .settings-nav small { display: none; }
     .settings-content { padding: 16px; }
     .model-toolbar { align-items: stretch; flex-direction: column; }

@@ -11,7 +11,12 @@ from pathlib import Path
 from config import ENV_FILE
 
 
-TOKEN_NAMES = ("GROQ_API_KEY", "HF_TOKEN", "OPENROUTER_API_KEY")
+TOKEN_NAMES = (
+    "GROQ_API_KEY",
+    "HF_TOKEN",
+    "OPENROUTER_API_KEY",
+    "CUSTOM_API_KEY",
+)
 
 
 def _msg(key: str, **params) -> dict:
@@ -38,13 +43,17 @@ def current_tokens() -> dict[str, str]:
 
 
 def activate_tokens(
-    groq_api_key: str, hf_token: str, openrouter_api_key: str = ""
+    groq_api_key: str,
+    hf_token: str,
+    openrouter_api_key: str = "",
+    custom_api_key: str = "",
 ) -> None:
     """Apply entry values atomically without writing them to disk."""
     values = {
         "GROQ_API_KEY": groq_api_key.strip(),
         "HF_TOKEN": hf_token.strip(),
         "OPENROUTER_API_KEY": openrouter_api_key.strip(),
+        "CUSTOM_API_KEY": custom_api_key.strip(),
     }
     previous = {name: os.environ.get(name) for name in values}
     try:
@@ -68,6 +77,7 @@ def save_tokens(
     path: Path | None = None,
     *,
     openrouter_api_key: str = "",
+    custom_api_key: str = "",
 ) -> None:
     """Persist tokens to the git-ignored ``.env`` and activate them now.
 
@@ -89,10 +99,11 @@ def save_tokens(
         "GROQ_API_KEY": groq_api_key.strip(),
         "HF_TOKEN": hf_token.strip(),
         "OPENROUTER_API_KEY": openrouter_api_key.strip(),
+        "CUSTOM_API_KEY": custom_api_key.strip(),
     }
     for name, value in values.items():
         set_key(str(path), name, value, quote_mode="always")
-    activate_tokens(groq_api_key, hf_token, openrouter_api_key)
+    activate_tokens(groq_api_key, hf_token, openrouter_api_key, custom_api_key)
 
 
 def delete_token(name: str) -> None:

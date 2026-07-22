@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from config import (
+    ANALYSIS_PROVIDERS,
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
     GROQ_MODELS,
@@ -48,6 +49,12 @@ class Settings:
     groq_model: str = "whisper-large-v3-turbo"
     # OpenRouter random free router or an explicitly selected model.
     openrouter_model: str = DEFAULT_OPENROUTER_MODEL
+    # Provider used for explicit summary and transcript Q&A actions.
+    analysis_provider: str = "openrouter"
+    # OpenAI-compatible API root (for example http://localhost:11434/v1).
+    custom_api_base_url: str = ""
+    # Model selected from the Custom API GET /models catalogue.
+    custom_api_model: str = ""
     # Explicit privacy opt-in. False restricts requests to providers that do
     # not collect data; some free models require True to have any endpoint.
     openrouter_allow_data_collection: bool = False
@@ -97,6 +104,21 @@ class Settings:
             problems.append(f"Неизвестная Groq-модель: {self.groq_model!r}")
         if not valid_openrouter_model_id(self.openrouter_model):
             problems.append("Некорректный идентификатор OpenRouter-модели")
+        if self.analysis_provider not in ANALYSIS_PROVIDERS:
+            problems.append(f"Неизвестный провайдер анализа: {self.analysis_provider!r}")
+        if not isinstance(self.custom_api_base_url, str):
+            problems.append("Custom API base URL должен быть строкой")
+        if not isinstance(self.custom_api_model, str):
+            problems.append("Custom API model должен быть строкой")
+        if self.analysis_provider == "custom":
+            try:
+                from analysis.custom_api import normalize_base_url
+
+                normalize_base_url(self.custom_api_base_url)
+            except Exception:
+                problems.append("Некорректный Custom API base URL")
+            if not self.custom_api_model.strip():
+                problems.append("Не выбрана модель Custom API")
         if not isinstance(self.openrouter_allow_data_collection, bool):
             problems.append("OpenRouter data collection должна быть true или false")
         if self.theme not in {"dark", "light"}:
@@ -147,6 +169,27 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["groq_model"] = merged["groq_model"].removeprefix("groq/")
     if not isinstance(merged.get("openrouter_allow_data_collection"), bool):
         merged["openrouter_allow_data_collection"] = False
+    if merged.get("analysis_provider") not in ANALYSIS_PROVIDERS:
+        merged["analysis_provider"] = "openrouter"
+    if not isinstance(merged.get("custom_api_base_url"), str):
+        merged["custom_api_base_url"] = ""
+    else:
+        merged["custom_api_base_url"] = merged["custom_api_base_url"].strip().rstrip("/")
+    if not isinstance(merged.get("custom_api_model"), str):
+        merged["custom_api_model"] = ""
+    else:
+        merged["custom_api_model"] = merged["custom_api_model"].strip()
+    if merged["analysis_provider"] == "custom":
+        try:
+            from analysis.custom_api import normalize_base_url
+
+            merged["custom_api_base_url"] = normalize_base_url(
+                merged["custom_api_base_url"]
+            )
+        except Exception:
+            merged["analysis_provider"] = "openrouter"
+        if not merged["custom_api_model"]:
+            merged["analysis_provider"] = "openrouter"
     if merged.get("theme") not in {"dark", "light"}:
         merged["theme"] = "dark"
     if not isinstance(merged.get("live_transcription"), bool):

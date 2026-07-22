@@ -29,6 +29,9 @@ def test_save_round_trips_all_user_preferences(tmp_path):
         groq_model="whisper-large-v3",
         openrouter_model="example/model:free",
         openrouter_allow_data_collection=True,
+        analysis_provider="custom",
+        custom_api_base_url="http://localhost:1234/v1",
+        custom_api_model="local-model",
         language="ru",
         input_device={"name": "Microphone", "hostapi": "WASAPI"},
         loopback_device={"name": "Speakers", "hostapi": "PyAudioWPatch"},
@@ -75,6 +78,9 @@ def test_old_settings_get_free_openrouter_default(tmp_path):
 
     assert settings.openrouter_model == "openrouter/free"
     assert settings.openrouter_allow_data_collection is False
+    assert settings.analysis_provider == "openrouter"
+    assert settings.custom_api_base_url == ""
+    assert settings.custom_api_model == ""
     assert settings.theme == "dark"
     assert settings.validate() == []
 
@@ -89,6 +95,41 @@ def test_openrouter_model_id_accepts_free_and_paid_models():
     assert Settings(openrouter_model="provider/nested/model").validate()
     assert Settings(theme="light").validate() == []
     assert Settings(theme="sepia").validate()
+
+
+def test_valid_custom_api_settings_are_loaded(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "analysis_provider": "custom",
+        "custom_api_base_url": "http://localhost:1234/v1/",
+        "custom_api_model": "local-model",
+    }), encoding="utf-8")
+
+    settings = load(path)
+
+    assert settings.analysis_provider == "custom"
+    assert settings.custom_api_base_url == "http://localhost:1234/v1"
+    assert settings.custom_api_model == "local-model"
+    assert settings.validate() == []
+
+
+@pytest.mark.parametrize("value", ["unknown", "", None])
+def test_invalid_or_incomplete_custom_provider_migrates_to_openrouter(tmp_path, value):
+    path = tmp_path / "settings.json"
+    payload = {
+        "analysis_provider": "custom",
+        "custom_api_base_url": "http://localhost:1234/v1",
+        "custom_api_model": "local-model",
+    }
+    if value == "unknown":
+        payload["analysis_provider"] = value
+    elif value == "":
+        payload["custom_api_base_url"] = value
+    else:
+        payload["custom_api_model"] = value
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert load(path).analysis_provider == "openrouter"
 
 
 def test_fresh_install_defaults_ui_language_to_en(tmp_path):

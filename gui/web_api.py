@@ -23,6 +23,7 @@ import webview
 from credentials import current_tokens, delete_token, TOKEN_NAMES
 
 from config import (
+    ANALYSIS_PROVIDERS,
     APP_VERSION,
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
@@ -152,6 +153,9 @@ def _msg(key: str, **params) -> dict:
 
 def _exception_msg(exc: Exception) -> dict:
     """Map known provider failures to stable keys, preserving unknown detail."""
+    message_key = getattr(exc, "message_key", None)
+    if isinstance(message_key, str) and message_key:
+        return _msg(message_key)
     message = str(exc) or type(exc).__name__
     if "Free model training" in message or "data policy" in message.lower():
         return _msg("error.openrouterPrivacyPolicy")
@@ -262,6 +266,10 @@ class WebApi:
         # otherwise block the UI for up to 15 s on every model/transcript change.
         self._openrouter_models_cache_at: float = 0.0
         self._openrouter_models_cache_ttl = 300.0  # seconds
+        self._custom_models_cache: Optional[list[dict]] = None
+        self._custom_models_cache_at: float = 0.0
+        self._custom_models_cache_identity: tuple[str, str] | None = None
+        self._custom_models_cache_ttl = 300.0
         self._settings_save_lock = threading.Lock()
         self._transcribe_state_lock = threading.Lock()
         self._transcribing = False
@@ -303,6 +311,7 @@ class WebApi:
         self._groq_key: str = tok.get("GROQ_API_KEY", "") or ""
         self._hf_key: str = tok.get("HF_TOKEN", "") or ""
         self._openrouter_key: str = tok.get("OPENROUTER_API_KEY", "") or ""
+        self._custom_api_key: str = tok.get("CUSTOM_API_KEY", "") or ""
         self._populate_devices()
         self._restore_last_recording()
 
@@ -348,6 +357,9 @@ class WebApi:
             ),
             "transcription_state": self._transcription_state,
             "openrouter_model": self.settings.openrouter_model,
+            "analysis_provider": self.settings.analysis_provider,
+            "custom_api_base_url": self.settings.custom_api_base_url,
+            "custom_api_model": self.settings.custom_api_model,
             "openrouter_allow_data_collection": (
                 self.settings.openrouter_allow_data_collection
             ),
@@ -501,6 +513,107 @@ class WebApi:
         self._persist_settings()
         return {"ok": True, "model": model}
 
+    def set_analysis_provider(self, value: str) -> dict:
+        """Select the provider used by both summary generation and Q&A."""
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        provider = str(value or "").strip().lower()
+        if provider not in ANALYSIS_PROVIDERS:
+            return {
+                "ok": False,
+                "error": _msg("error.unknownAnalysisProvider", value=provider),
+            }
+        if provider == "custom" and (
+            not self.settings.custom_api_base_url
+            or not self.settings.custom_api_model
+        ):
+            return {"ok": False, "error": _msg("error.customApiNotConfigured")}
+        self.settings.analysis_provider = provider
+        self._persist_settings()
+        self._put("settings", {"analysis_provider": provider})
+        return {"ok": True, "provider": provider}
+
+    def list_custom_models(
+        self,
+        base_url: str,
+        api_key: str = "",
+        force_refresh: bool = False,
+    ) -> dict:
+        """Fetch and cache one OpenAI-compatible ``GET /models`` catalogue."""
+        try:
+            from analysis.custom_api import list_models, normalize_base_url
+
+            normalized_url = normalize_base_url(base_url)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": _exception_msg(exc), "models": []}
+        key = str(api_key or "").strip() or self._custom_api_key
+        identity = (normalized_url, key)
+        cached = getattr(self, "_custom_models_cache", None)
+        cached_at = getattr(self, "_custom_models_cache_at", 0.0)
+        cache_ttl = getattr(self, "_custom_models_cache_ttl", 300.0)
+        if (
+            cached is not None
+            and getattr(self, "_custom_models_cache_identity", None) == identity
+            and not force_refresh
+            and time.monotonic() - cached_at < cache_ttl
+        ):
+            return {"ok": True, "base_url": normalized_url, "models": cached}
+        try:
+            models = list_models(normalized_url, key)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Custom API model list failed: %s", exc)
+            return {"ok": False, "error": _exception_msg(exc), "models": []}
+        self._custom_models_cache = models
+        self._custom_models_cache_at = time.monotonic()
+        self._custom_models_cache_identity = identity
+        return {"ok": True, "base_url": normalized_url, "models": models}
+
+    def save_custom_api(self, base_url: str, model: str, api_key: str = "") -> dict:
+        """Validate, persist, and activate the Custom API provider."""
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        existing = current_tokens()
+        key = str(api_key or "").strip() or (existing.get("CUSTOM_API_KEY") or "")
+        catalogue = self.list_custom_models(base_url, key)
+        if not catalogue.get("ok"):
+            return catalogue
+        selected = str(model or "").strip()
+        known_ids = {
+            str(item.get("id") or "")
+            for item in catalogue.get("models", [])
+            if isinstance(item, dict)
+        }
+        if not selected or selected not in known_ids:
+            return {"ok": False, "error": _msg("error.customApiModelUnavailable")}
+        try:
+            from credentials import save_tokens
+
+            save_tokens(
+                existing.get("GROQ_API_KEY") or "",
+                existing.get("HF_TOKEN") or "",
+                openrouter_api_key=existing.get("OPENROUTER_API_KEY") or "",
+                custom_api_key=key,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+        self._custom_api_key = key
+        self.settings.custom_api_base_url = str(catalogue["base_url"])
+        self.settings.custom_api_model = selected
+        self.settings.analysis_provider = "custom"
+        self._persist_settings()
+        self._put("settings", {
+            "analysis_provider": "custom",
+            "custom_api_base_url": self.settings.custom_api_base_url,
+            "custom_api_model": selected,
+        })
+        return {
+            "ok": True,
+            "provider": "custom",
+            "base_url": self.settings.custom_api_base_url,
+            "model": selected,
+            "credential_saved": bool(key),
+        }
+
     def list_openrouter_models(self, force_refresh: bool = False) -> dict:
         """Return current compatible models plus the random free router."""
         random_model = {
@@ -570,6 +683,16 @@ class WebApi:
         cached = getattr(self, "_openrouter_models_cache", None)
         if not cached:
             return model_id
+        for model in cached:
+            if model.get("id") == model_id:
+                name = model.get("name")
+                return str(name) if isinstance(name, str) and name.strip() else model_id
+        return model_id
+
+    def _resolve_analysis_model_name(self, provider: str, model_id: str) -> str:
+        if provider == "openrouter":
+            return self._resolve_model_name(model_id)
+        cached = getattr(self, "_custom_models_cache", None) or []
         for model in cached:
             if model.get("id") == model_id:
                 name = model.get("name")
@@ -743,8 +866,9 @@ class WebApi:
             if openrouter and openrouter.strip()
             else (existing.get("OPENROUTER_API_KEY") or "")
         )
+        c = existing.get("CUSTOM_API_KEY") or ""
         try:
-            save_tokens(g, h, openrouter_api_key=o)
+            save_tokens(g, h, openrouter_api_key=o, custom_api_key=c)
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
         self._groq_key = g
@@ -797,6 +921,10 @@ class WebApi:
             self._hf_key = ""
         elif name == "OPENROUTER_API_KEY":
             self._openrouter_key = ""
+        elif name == "CUSTOM_API_KEY":
+            self._custom_api_key = ""
+            self._custom_models_cache = None
+            self._custom_models_cache_identity = None
         return {"ok": True}
 
     # ---------------------------------------------------------- recording
@@ -1494,13 +1622,14 @@ class WebApi:
         self._has_transcript = bool(segments)
         self._transcription_state = "ready" if segments else "idle"
         self._last_analysis = loaded["analysis"]
-        # Older saved analyses do not carry model_name; fill it from the
-        # catalogue cache (no network) so the workspace header stays friendly.
-        if isinstance(self._last_analysis, dict) and self._last_analysis.get("model") \
-                and not self._last_analysis.get("model_name"):
-            self._last_analysis["model_name"] = self._resolve_model_name(
-                str(self._last_analysis["model"])
-            )
+        # Analyses saved before provider selection were necessarily OpenRouter.
+        if isinstance(self._last_analysis, dict):
+            self._last_analysis.setdefault("provider", "openrouter")
+            if self._last_analysis.get("model") and not self._last_analysis.get("model_name"):
+                self._last_analysis["model_name"] = self._resolve_analysis_model_name(
+                    str(self._last_analysis["provider"]),
+                    str(self._last_analysis["model"]),
+                )
         self._analysis_state = "ready" if self._last_analysis else "idle"
         self._analysis_error = ""
         self._question_state = "idle"
@@ -1601,38 +1730,60 @@ class WebApi:
             return {"ok": False, "error": _msg("error.noTranscript")}
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": _msg("error.draftNotFinal")}
-        if not self._openrouter_key:
+        provider = self.settings.analysis_provider
+        if provider == "openrouter" and not self._openrouter_key:
             return {"ok": False, "error": _msg("error.noOpenrouterKey")}
+        if provider == "custom" and (
+            not self.settings.custom_api_base_url
+            or not self.settings.custom_api_model
+        ):
+            return {"ok": False, "error": _msg("error.customApiNotConfigured")}
         if not self._begin_analysis():
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
 
         segments = copy.deepcopy(self._last_segments)
-        key = self._openrouter_key
-        model = self.settings.openrouter_model
+        key = self._openrouter_key if provider == "openrouter" else self._custom_api_key
+        model = (
+            self.settings.openrouter_model
+            if provider == "openrouter"
+            else self.settings.custom_api_model
+        )
+        custom_base_url = self.settings.custom_api_base_url
 
         def worker():
             try:
-                from analysis import analyze_transcript as run_analysis
-
                 def progress(done, total):
                     self._put("analysis_progress", (done, total))
+                if provider == "custom":
+                    from analysis.custom_api import analyze_transcript as run_analysis
 
-                result = run_analysis(
-                    segments,
-                    key,
-                    model=model,
-                    progress=progress,
-                    allow_data_collection=(
-                        self.settings.openrouter_allow_data_collection
-                    ),
-                    structured_output=(
-                        self._openrouter_supports_structured_output(model)
-                    ),
-                )
+                    result = run_analysis(
+                        segments,
+                        key,
+                        base_url=custom_base_url,
+                        model=model,
+                        progress=progress,
+                    )
+                else:
+                    from analysis import analyze_transcript as run_analysis
+
+                    result = run_analysis(
+                        segments,
+                        key,
+                        model=model,
+                        progress=progress,
+                        allow_data_collection=(
+                            self.settings.openrouter_allow_data_collection
+                        ),
+                        structured_output=(
+                            self._openrouter_supports_structured_output(model)
+                        ),
+                    )
                 # Decorate with a human-friendly model name so the UI can show
                 # "Cohere: North Mini Code (free)" instead of the raw id. The
                 # catalogue is consulted without any network call (see helper).
-                result["model_name"] = self._resolve_model_name(
+                result["model_name"] = self._resolve_analysis_model_name(
+                    provider,
                     str(result.get("model") or model)
                 )
                 self._last_analysis = result
@@ -1654,11 +1805,21 @@ class WebApi:
             return {"ok": False, "error": _msg("error.noTranscript")}
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": _msg("error.draftNotFinal")}
-        model_id = self.settings.openrouter_model
+        provider = self.settings.analysis_provider
+        model_id = (
+            self.settings.openrouter_model
+            if provider == "openrouter"
+            else self.settings.custom_api_model
+        )
         prompt_price = None
         completion_price = None
         catalogue = {"ok": True, "models": []}
-        if model_id == DEFAULT_OPENROUTER_MODEL:
+        if provider == "custom":
+            catalogue = {
+                "ok": bool(getattr(self, "_custom_models_cache", None)),
+                "models": getattr(self, "_custom_models_cache", None) or [],
+            }
+        elif model_id == DEFAULT_OPENROUTER_MODEL:
             prompt_price = 0.0
             completion_price = 0.0
         else:
@@ -1676,6 +1837,7 @@ class WebApi:
             completion_price=completion_price,
         )
         estimate["model"] = model_id
+        estimate["provider"] = provider
         estimate["catalogue_available"] = bool(catalogue.get("ok"))
         return {"ok": True, "estimate": estimate}
 
@@ -1728,8 +1890,14 @@ class WebApi:
             return {"ok": False, "error": _msg("error.noTranscriptForQuestion")}
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": _msg("error.draftNotFinal")}
-        if not self._openrouter_key:
+        provider = self.settings.analysis_provider
+        if provider == "openrouter" and not self._openrouter_key:
             return {"ok": False, "error": _msg("error.noOpenrouterKey")}
+        if provider == "custom" and (
+            not self.settings.custom_api_base_url
+            or not self.settings.custom_api_model
+        ):
+            return {"ok": False, "error": _msg("error.customApiNotConfigured")}
         clean_question = str(question or "").strip()
         if not clean_question:
             return {"ok": False, "error": _msg("error.emptyQuestion")}
@@ -1740,31 +1908,49 @@ class WebApi:
 
         segments = copy.deepcopy(self._last_segments)
         history = copy.deepcopy(self._question_history[-6:])
-        key = self._openrouter_key
-        model = self.settings.openrouter_model
+        key = self._openrouter_key if provider == "openrouter" else self._custom_api_key
+        model = (
+            self.settings.openrouter_model
+            if provider == "openrouter"
+            else self.settings.custom_api_model
+        )
+        custom_base_url = self.settings.custom_api_base_url
 
         def worker():
             try:
-                from analysis import answer_question
-
                 def progress(done, total):
                     self._put("question_progress", (done, total))
+                if provider == "custom":
+                    from analysis.custom_api import answer_question
 
-                answer = answer_question(
-                    segments,
-                    key,
-                    clean_question,
-                    model=model,
-                    history=history,
-                    progress=progress,
-                    allow_data_collection=(
-                        self.settings.openrouter_allow_data_collection
-                    ),
-                    structured_output=(
-                        self._openrouter_supports_structured_output(model)
-                    ),
-                )
-                answer["model_name"] = self._resolve_model_name(
+                    answer = answer_question(
+                        segments,
+                        key,
+                        clean_question,
+                        base_url=custom_base_url,
+                        model=model,
+                        history=history,
+                        progress=progress,
+                    )
+                else:
+                    from analysis import answer_question
+
+                    answer = answer_question(
+                        segments,
+                        key,
+                        clean_question,
+                        model=model,
+                        history=history,
+                        progress=progress,
+                        allow_data_collection=(
+                            self.settings.openrouter_allow_data_collection
+                        ),
+                        structured_output=(
+                            self._openrouter_supports_structured_output(model)
+                        ),
+                    )
+                answer["model_name"] = self._resolve_analysis_model_name(
+                    provider,
                     str(answer.get("model") or model)
                 )
                 entry = {"question": clean_question, "answer": answer}

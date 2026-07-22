@@ -1,7 +1,7 @@
 import { writable, derived, get } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha.56',
+  version: '0.1.0-alpha.59',
   mode: 'call',
   engine: 'local',
   model: 'medium',
@@ -21,6 +21,9 @@ export const settings = writable({
   loopback_auto: true,
   openrouter_model: 'openrouter/free',
   openrouter_allow_data_collection: false,
+  analysis_provider: 'openrouter',
+  custom_api_base_url: '',
+  custom_api_model: '',
   ui_language: 'en',
 });
 export const status = writable('');
@@ -118,6 +121,5 @@ export const liveActive = derived(
     return Boolean($settings.live_transcription) && $recState === 'recording' && isCall;
   }
 );
-
 
 

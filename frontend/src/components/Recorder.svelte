@@ -1,9 +1,9 @@
 <script>
   import { onDestroy } from 'svelte';
   import { level, channelHealth, captureWarning, recState, status, recordingElapsed, transcriptionState, transcriptionError, hasWav, liveActive } from '../lib/store.js';
-  import { start, transcribe } from '../lib/recorder.js';
+  import { start, stop, pause, transcribe } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
-  import { Loader2, Mic, Pause } from 'lucide-svelte';
+  import { Loader2, Pause, Square, Play } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
 
@@ -87,16 +87,35 @@
       />
     </svg>
 
-     <button class="record" class:recording class:paused disabled={recording || paused || saving || transcribing} on:click={start} aria-label={$t('recorder.ariaRecord')}>
-      {#if recording}<Mic size={40} color="#fff" />
-      {:else if paused}<Pause size={40} color="#fff" />
-      {:else if saving}<Loader2 class="spin" size={38} color="#fff" />
-      {:else}<span class="dot"></span>{/if}
-    </button>
-  </div>
+     <button
+       class="record"
+       class:recording
+       disabled={saving || transcribing}
+       on:click={recording || paused ? stop : start}
+       aria-label={$t(recording || paused ? 'rightbar.stop' : 'recorder.ariaRecord')}
+     >
+       {#if recording || paused}<Square size={40} color="#fff" />
+       {:else if saving}<Loader2 class="spin" size={38} color="#fff" />
+       {:else}<span class="dot"></span>{/if}
+     </button>
+   </div>
 
-  <div class="timer">{_hhmmss($recordingElapsed)}</div>
-  </div>
+   <div class="timer">{_hhmmss($recordingElapsed)}</div>
+
+   {#if recording || paused}
+     <div class="transport">
+       <button
+         class="transport-pause"
+         class:resume={paused}
+         on:click={pause}
+         aria-label={$t(paused ? 'rightbar.resume' : 'rightbar.pause')}
+       >
+         {#if paused}<Play size={16} color="#fff" />{:else}<Pause size={16} color="#fff" />{/if}
+         {$t(paused ? 'rightbar.resume' : 'rightbar.pause')}
+       </button>
+     </div>
+   {/if}
+   </div>
 
   <div class="channels">
     {#if $channelHealth.me}
@@ -279,4 +298,14 @@
     0%, 100% { transform: scale(1); opacity: 0.5; }
     50% { transform: scale(1.5); opacity: 1; }
   }
+  .transport { display: flex; gap: 10px; margin-top: 2px; }
+  .transport-pause {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 9px 16px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--bg-elev-2);
+    color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold);
+  }
+  .transport-pause:hover { border-color: var(--accent); }
+  .transport-pause.resume { color: var(--warning-text); border-color: rgba(224, 164, 88, 0.35); }
+  .recorder.live .transport { margin-left: 6px; }
 </style>

@@ -27,6 +27,9 @@ function installDevApi() {
     theme: 'dark',
     openrouter_model: 'openrouter/free',
     openrouter_allow_data_collection: false,
+    analysis_provider: 'openrouter',
+    custom_api_base_url: '',
+    custom_api_model: '',
     live_transcription: false,
     live_chunk_seconds: 30.0,
     mode_values: ['call', 'room'],
@@ -111,6 +114,25 @@ function installDevApi() {
         ],
       }),
       set_openrouter_data_collection: async (enabled) => ({ ok: true, enabled }),
+      set_analysis_provider: async (provider) => {
+        state.analysis_provider = provider;
+        return { ok: true, provider };
+      },
+      list_custom_models: async (baseUrl) => ({
+        ok: Boolean(baseUrl),
+        base_url: (baseUrl || '').replace(/\/$/, ''),
+        models: baseUrl ? [
+          { id: 'llama-3.2', name: 'Llama 3.2' },
+          { id: 'qwen2.5:7b', name: 'Qwen 2.5 7B' },
+        ] : [],
+        error: baseUrl ? undefined : { key: 'error.customApiInvalidUrl', params: {} },
+      }),
+      save_custom_api: async (baseUrl, model) => {
+        state.analysis_provider = 'custom';
+        state.custom_api_base_url = (baseUrl || '').replace(/\/$/, '');
+        state.custom_api_model = model;
+        return { ok: true, provider: 'custom', base_url: state.custom_api_base_url, model };
+      },
       list_devices: async () => ({
         mic_values: state.mic_values,
         loopback_values: state.loopback_values,
@@ -120,7 +142,7 @@ function installDevApi() {
       }),
       set_devices: ok,
       get_credentials: async () => ({
-        GROQ_API_KEY: '', HF_TOKEN: '', OPENROUTER_API_KEY: '',
+        GROQ_API_KEY: '', HF_TOKEN: '', OPENROUTER_API_KEY: '', CUSTOM_API_KEY: '',
       }),
       save_credentials: async () => ({
         ok: true,
@@ -145,14 +167,17 @@ function installDevApi() {
       get_analysis_estimate: async () => ({
         ok: true,
         estimate: {
-          model: state.openrouter_model,
+          model: state.analysis_provider === 'custom' ? state.custom_api_model : state.openrouter_model,
+          provider: state.analysis_provider,
           parts: 2,
           requests: 3,
           transcript_chars: 32000,
           input_tokens: { low: 9800, high: 19400 },
           output_tokens: { low: 1050, high: 4500 },
           seconds: { low: 24, high: 135 },
-          cost_usd: { known: true, free: true, low: 0, high: 0 },
+          cost_usd: state.analysis_provider === 'custom'
+            ? { known: false, free: false, low: null, high: null }
+            : { known: true, free: true, low: 0, high: 0 },
         },
       }),
       list_meetings: async () => ({ ok: true, meetings: state.meeting_history }),

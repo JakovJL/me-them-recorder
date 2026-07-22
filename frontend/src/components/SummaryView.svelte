@@ -15,12 +15,16 @@
   $: showSettings = $analysisError && [
     'error.noOpenrouterKey',
     'error.openrouterPrivacyPolicy',
+    'error.customApiNotConfigured',
+    'error.customApiInvalidUrl',
+    'error.customApiAuth',
+    'error.customApiConnection',
   ].includes($analysisError.key || '');
   let estimate = null;
   let estimating = false;
   let estimateSignature = '';
   let estimateRequest = 0;
-  $: signature = $transcriptDraft ? '' : `${$settings.openrouter_model}:${$transcript.length}:${$transcript.reduce((total, item) => total + (item.text || '').length, 0)}`;
+  $: signature = $transcriptDraft ? '' : `${$settings.analysis_provider}:${$settings.openrouter_model}:${$settings.custom_api_model}:${$transcript.length}:${$transcript.reduce((total, item) => total + (item.text || '').length, 0)}`;
   $: if (signature && signature !== estimateSignature) {
     estimateSignature = signature;
     refreshEstimate();

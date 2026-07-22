@@ -18,8 +18,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 ## Settings (`settings.py`)
 - `Settings` is the stable schema for `settings.json`: recording mode,
-   transcription engine and Whisper/Groq models, selected OpenRouter model and
-   privacy policy, language, microphone/loopback identity and Auto mode,
+   transcription engine and Whisper/Groq models, `analysis_provider`, selected
+   OpenRouter model/privacy policy, Custom API base URL/model, language,
+   microphone/loopback identity and Auto mode,
    delete-WAV behavior, theme, the interface language (`ui_language`), and the
    optional output override.
 - `ui_language` is `"en"` whenever `settings.json` has no explicit language
@@ -134,25 +135,27 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   pass so they can be retried after the next launch.
 
 ## Meeting analysis (`analysis/`)
-- `openrouter.py` implements the explicit, optional cloud step for a completed
-  transcript. It extracts a concise summary, decisions, tasks/assignees,
-  important questions, and chapters with source timestamps.
-- The same module provides `answer_question`: grounded Q&A whose stable result
-  is `{answer, not_found, evidence, model, requested_model, parts}`. Evidence
+- `core.py` owns the provider-neutral prompts, 24,000-character chunking,
+  strict schemas, response normalization/validation, adaptive result recovery,
+  consolidation, estimates, and grounded evidence checks. `openrouter.py` and
+  `custom_api.py` adapt that core to their transports. Both expose analysis and
+  Q&A for a completed transcript.
+- Grounded Q&A has the stable result
+  `{answer, not_found, evidence, model, requested_model, parts, provider}`. Evidence
   contains a short transcript excerpt plus its speaker and timestamp; when the
   source does not support an answer, `not_found` is true and evidence is empty.
 - The stable result shape is
-  `{summary, decisions, tasks, questions, chapters, model, requested_model, parts}`.
+  `{summary, decisions, tasks, questions, chapters, model, requested_model, parts, provider}`.
   The bridge additionally attaches a human-friendly `model_name` (resolved from
-  the cached OpenRouter catalogue, never via a network call) so the UI can show
+  the active provider's cached catalogue, never via a network call) so the UI can show
   "Cohere: North Mini Code (free)" instead of the raw `model` id. The same
   decoration is applied to `answer_question` results and back-filled onto saved
   analyses loaded by `load_meeting` when they predate the field.
-  OpenRouter is asked for a strict JSON Schema; malformed or incomplete
-  transport responses become `AnalysisError` instead of leaking into the UI.
-  Models that do not advertise structured output receive the same schema in the
-  system prompt and their plain JSON response goes through the same validation
-  and bounded result retries.
+  Analyses saved before `provider` existed are interpreted as OpenRouter.
+  A strict JSON Schema is requested first; explicit incompatibility or an
+  invalid result transitions once to schema-guided plain JSON rather than
+  repeating the same request. Malformed or incomplete transport responses
+  become localized analysis errors instead of leaking into the UI.
 - Long transcripts are split at `Segment` boundaries (24,000 characters per
   part), processed independently, then consolidated in a final request for
   both summaries and Q&A. Progress counts part requests and consolidation.
@@ -168,6 +171,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   is `deny` by default and changes to `allow` only when the user explicitly enables the
   `openrouter_allow_data_collection` setting. Invalid/non-boolean stored values
   are migrated back to the safe `false` default.
+- `analysis_provider` is `openrouter` for old/partial settings. A valid Custom
+  profile stores `custom_api_base_url` and `custom_api_model`; switching back to
+  OpenRouter preserves them. The URL accepts HTTP/HTTPS (including localhost),
+  is normalized without a trailing slash, and must be the API root. The adapter
+  appends `/models` and `/chat/completions` and never sends OpenRouter-specific
+  `provider` fields. Initial activation requires a successful, non-empty
+  `{data: [{id}]}` catalogue. The saved model remains available to the UI after
+  a temporary catalogue failure.
 - `list_models()` reads the public OpenRouter model catalogue and filters it to
   current models that accept text and return text-only results. It marks
   zero-priced and paid models plus structured-output capability, converts token
@@ -179,16 +190,25 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   temporarily unavailable, the validated compatible JSON mode is used. Refresh
   and manual model ID input remain available.
 - Free providers that train on prompts can still be blocked by stricter
-  account-wide OpenRouter privacy settings. A matching 404 is translated into
-  an actionable message directing the user to both consent controls.
+  account-wide OpenRouter privacy settings. Matching 404 variants are translated
+  into an actionable message directing the user to both consent controls and
+  explicitly confirming that the app never selects a paid model automatically.
 - OpenRouter transport retries are bounded to three attempts for rate limits,
   server failures, connection errors, and invalid response JSON. A response
   that arrives but contains malformed, empty, or unsupported structured model
-  output is also retried up to three times; authentication, policy, and other
-  permanent client errors are not retried. String and text-part message content
-  are both normalized before schema validation.
+  output uses up to three adaptive, non-identical attempts: one larger output
+  budget after truncation, schema-guided plain JSON after incompatible strict
+  output, then a compact JSON-only request. Repeated truncation stops after the
+  larger-budget attempt. Authentication, policy, and other permanent client
+  errors are not retried. String, text-part, provider `parsed`, and JSON-part
+  message content are normalized before schema validation.
 - `OPENROUTER_API_KEY` lives in the git-ignored `.env`, alongside Groq/HF. Its
   verification uses `GET /api/v1/key` and never uploads a transcript.
+- `CUSTOM_API_KEY` is stored there too but is optional; when non-empty it is
+  sent as `Authorization: Bearer`, while an empty value supports unauthenticated
+  local servers. Custom transport maps URL, auth, catalogue, empty-catalogue,
+  404, rate-limit, connection, and invalid-response failures to localized keys.
+  Its preflight estimate keeps request/token/time ranges and marks price unknown.
 - Analysis has its own `idle` / `running` / `ready` / `error` state but shares
   the processing admission lock with transcription and Q&A. Questions have the
   same state lifecycle and keep at most 50 runtime history entries; the last

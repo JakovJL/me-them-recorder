@@ -7,6 +7,7 @@ import pytest
 from gui.web_api import (
     DeviceChoice,
     WebApi,
+    _exception_msg,
     _msg,
     _recordings_storage_state,
     _stream_health,
@@ -30,6 +31,19 @@ def test_poll_drains_queue():
         {"kind": "timer", "payload": 12.5},
     ]
     assert api.poll() == []
+
+
+def test_openrouter_errors_use_stable_localized_message_keys():
+    from analysis.openrouter import AnalysisPrivacyError, AnalysisTruncatedError
+
+    assert _exception_msg(AnalysisPrivacyError("provider detail")) == {
+        "key": "error.openrouterPrivacyPolicy",
+        "params": {},
+    }
+    assert _exception_msg(AnalysisTruncatedError("provider detail")) == {
+        "key": "error.analysisResponseTruncated",
+        "params": {},
+    }
 
 
 def test_generation_token_drops_stale_puts():
@@ -190,7 +204,12 @@ def test_setting_save_failure_does_not_break_ui_update(monkeypatch):
 def test_get_credentials_returns_token_keys(monkeypatch):
     api = WebApi.__new__(WebApi)
     creds = api.get_credentials()
-    assert {"GROQ_API_KEY", "HF_TOKEN", "OPENROUTER_API_KEY"} <= set(creds)
+    assert {
+        "GROQ_API_KEY",
+        "HF_TOKEN",
+        "OPENROUTER_API_KEY",
+        "CUSTOM_API_KEY",
+    } <= set(creds)
 
 
 def test_delete_credential_unknown_name(monkeypatch):
@@ -210,6 +229,7 @@ def test_delete_credential_clears_value(monkeypatch, tmp_path):
     monkeypatch.setenv("GROQ_API_KEY", "groqval")
     monkeypatch.setenv("HF_TOKEN", "hfval")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("CUSTOM_API_KEY", raising=False)
 
     api = WebApi.__new__(WebApi)
     res = api.delete_credential("GROQ_API_KEY")
@@ -245,12 +265,13 @@ def test_save_credentials_keeps_existing_when_empty(monkeypatch, tmp_path):
     monkeypatch.setenv("GROQ_API_KEY", "groqval")
     monkeypatch.setenv("HF_TOKEN", "hfval")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("CUSTOM_API_KEY", raising=False)
     saved = {}
     monkeypatch.setattr(
         credmod,
         "save_tokens",
-        lambda g, h, path=None, openrouter_api_key="": saved.update(
-            g=g, h=h, o=openrouter_api_key
+        lambda g, h, path=None, openrouter_api_key="", custom_api_key="": saved.update(
+            g=g, h=h, o=openrouter_api_key, c=custom_api_key
         ),
     )
     monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "Groq подключён"})
@@ -259,7 +280,9 @@ def test_save_credentials_keeps_existing_when_empty(monkeypatch, tmp_path):
     api = WebApi.__new__(WebApi)
     res = api.save_credentials("", "")
     assert res["ok"] is True
-    assert saved == {"g": "groqval", "h": "hfval", "o": ""}, "empty fields must keep existing tokens"
+    assert saved == {
+        "g": "groqval", "h": "hfval", "o": "", "c": ""
+    }, "empty fields must keep existing tokens"
 
 
 def test_verify_credentials_no_disk_write(monkeypatch):
@@ -272,7 +295,7 @@ def test_verify_credentials_no_disk_write(monkeypatch):
     monkeypatch.setattr(
         credmod,
         "save_tokens",
-        lambda g, h, path=None, openrouter_api_key="": saved.update(g=g, h=h),
+        lambda g, h, path=None, openrouter_api_key="", custom_api_key="": saved.update(g=g, h=h),
     )
     api = WebApi.__new__(WebApi)
     res = api.verify_credentials("gsk_x", "hf_y")
@@ -304,7 +327,7 @@ def test_save_credentials_surfaces_save_failure(monkeypatch, tmp_path):
     monkeypatch.setattr(config_mod, "ENV_FILE", tmp_path / ".env")
     monkeypatch.setattr(credmod, "ENV_FILE", tmp_path / ".env")
 
-    def _boom(g, h, path=None, openrouter_api_key=""):
+    def _boom(g, h, path=None, openrouter_api_key="", custom_api_key=""):
         raise OSError("disk full")
     monkeypatch.setattr(credmod, "save_tokens", _boom)
     api = WebApi.__new__(WebApi)
@@ -806,6 +829,246 @@ def test_set_openrouter_model_accepts_free_and_paid_models(monkeypatch):
     assert api.settings.openrouter_allow_data_collection is True
 
 
+def _custom_api_bridge(monkeypatch):
+    from settings import Settings
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._custom_api_key = ""
+    api._custom_models_cache = None
+    api._custom_models_cache_at = 0.0
+    api._custom_models_cache_identity = None
+    api._custom_models_cache_ttl = 300.0
+    return api
+
+
+def test_custom_model_catalogue_is_cached_and_force_refreshes(monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        "analysis.custom_api.list_models",
+        lambda base_url, key: calls.append((base_url, key)) or [
+            {"id": "local-model", "name": "Local Model"}
+        ],
+    )
+
+    first = api.list_custom_models("http://localhost:1234/v1/", "secret")
+    cached = api.list_custom_models("http://localhost:1234/v1", "secret")
+    refreshed = api.list_custom_models(
+        "http://localhost:1234/v1", "secret", force_refresh=True
+    )
+
+    assert first["ok"] is True and cached == first and refreshed == first
+    assert calls == [
+        ("http://localhost:1234/v1", "secret"),
+        ("http://localhost:1234/v1", "secret"),
+    ]
+
+
+def test_custom_model_catalogue_uses_saved_key_when_field_is_blank(monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+    api._custom_api_key = "saved-secret"
+    seen = {}
+    monkeypatch.setattr(
+        "analysis.custom_api.list_models",
+        lambda base_url, key: seen.update(key=key) or [
+            {"id": "local-model", "name": "Local Model"}
+        ],
+    )
+
+    result = api.list_custom_models("http://localhost:1234/v1", "")
+
+    assert result["ok"] is True
+    assert seen["key"] == "saved-secret"
+
+
+def test_save_custom_api_persists_key_and_switches_provider(monkeypatch):
+    import credentials as credmod
+
+    api = _custom_api_bridge(monkeypatch)
+    saved = {}
+    monkeypatch.setattr(
+        "gui.web_api.current_tokens",
+        lambda: {
+            "GROQ_API_KEY": "groq",
+            "HF_TOKEN": "hf",
+            "OPENROUTER_API_KEY": "openrouter",
+            "CUSTOM_API_KEY": "",
+        },
+    )
+    monkeypatch.setattr(
+        "analysis.custom_api.list_models",
+        lambda base_url, key: [{"id": "local-model", "name": "Local Model"}],
+    )
+    monkeypatch.setattr(
+        credmod,
+        "save_tokens",
+        lambda g, h, path=None, openrouter_api_key="", custom_api_key="": saved.update(
+            g=g, h=h, o=openrouter_api_key, c=custom_api_key
+        ),
+    )
+
+    result = api.save_custom_api(
+        "http://localhost:1234/v1/", "local-model", "local-secret"
+    )
+
+    assert result["ok"] is True
+    assert api.settings.analysis_provider == "custom"
+    assert api.settings.custom_api_base_url == "http://localhost:1234/v1"
+    assert api.settings.custom_api_model == "local-model"
+    assert saved == {"g": "groq", "h": "hf", "o": "openrouter", "c": "local-secret"}
+
+    switched = api.set_analysis_provider("openrouter")
+    assert switched == {"ok": True, "provider": "openrouter"}
+    assert api.settings.custom_api_model == "local-model"
+    assert api._custom_api_key == "local-secret"
+
+
+def test_custom_provider_cannot_activate_before_configuration(monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+
+    result = api.set_analysis_provider("custom")
+
+    assert result == {
+        "ok": False,
+        "error": {"key": "error.customApiNotConfigured", "params": {}},
+    }
+
+
+def test_analyze_transcript_routes_to_custom_provider_without_key(monkeypatch):
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+
+    seen = {}
+    expected = {
+        "summary": "Ready",
+        "decisions": [],
+        "tasks": [],
+        "questions": [],
+        "chapters": [],
+        "model": "local-model",
+        "provider": "custom",
+    }
+
+    def fake_analysis(segments, key, *, base_url, model, progress):
+        seen.update(key=key, base_url=base_url, model=model)
+        progress(1, 1)
+        return expected
+
+    class ImmediateThread:
+        def __init__(self, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr("analysis.custom_api.analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(
+        analysis_provider="custom",
+        custom_api_base_url="http://localhost:1234/v1",
+        custom_api_model="local-model",
+    )
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._last_segments = [Segment(0, 1, "Text", speaker="me")]
+    api._last_stem = "meeting"
+    api._custom_api_key = ""
+    api._custom_models_cache = [{"id": "local-model", "name": "Local Model"}]
+
+    result = api.analyze_transcript()
+
+    assert result == {"ok": True}
+    assert seen == {
+        "key": "",
+        "base_url": "http://localhost:1234/v1",
+        "model": "local-model",
+    }
+    assert api._last_analysis["provider"] == "custom"
+    assert api._last_analysis["model_name"] == "Local Model"
+
+
+def test_ask_transcript_routes_to_custom_provider(monkeypatch):
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+
+    seen = {}
+
+    def fake_answer(
+        segments, key, question, *, base_url, model, history, progress
+    ):
+        seen.update(
+            key=key,
+            question=question,
+            base_url=base_url,
+            model=model,
+            history=history,
+        )
+        return {
+            "answer": "Friday",
+            "not_found": False,
+            "evidence": [],
+            "model": model,
+            "provider": "custom",
+        }
+
+    class ImmediateThread:
+        def __init__(self, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr("analysis.custom_api.answer_question", fake_answer)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(
+        analysis_provider="custom",
+        custom_api_base_url="http://localhost:1234/v1",
+        custom_api_model="local-model",
+    )
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
+    api._last_segments = [Segment(0, 1, "We ship on Friday", speaker="them")]
+    api._custom_api_key = "optional-secret"
+    api._custom_models_cache = [{"id": "local-model", "name": "Local Model"}]
+
+    result = api.ask_transcript("When do we ship?")
+
+    assert result == {"ok": True}
+    assert seen == {
+        "key": "optional-secret",
+        "question": "When do we ship?",
+        "base_url": "http://localhost:1234/v1",
+        "model": "local-model",
+        "history": [],
+    }
+    assert api._question_history[0]["answer"]["provider"] == "custom"
+
+
 def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
     import analysis as analysis_module
     import gui.web_api as web_api
@@ -1115,6 +1378,7 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
     assert result == {"ok": True, "meeting": meeting}
     assert api._last_segments == segments
     assert api._last_analysis == analysis
+    assert api._last_analysis["provider"] == "openrouter"
     assert api._analysis_state == "ready"
     assert api._last_mode == "call"
     done_event = next(event for event in events if event["kind"] == "done")
