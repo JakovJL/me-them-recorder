@@ -250,4 +250,17 @@ check('stage-panel keys exist in both locales and resultMeta interpolates', () =
   );
 });
 
+check('rightbar keys retired by the stage panel are removed from both locales', () => {
+  for (const lang of ['en', 'ru']) {
+    for (const key of [
+      'rightbar.startRecording', 'rightbar.useButtons', 'rightbar.creatingWav',
+      'rightbar.processing', 'rightbar.micAndSystem', 'rightbar.processingTitle',
+      'rightbar.results', 'rightbar.useLastWav', 'rightbar.saveFormatHint',
+      'rightbar.transcribeHint',
+    ]) {
+      assert.equal(translate(lang, key), key, `${key} must be removed from ${lang}`);
+    }
+  }
+});
+
 console.log(`\nAll ${passed} checks passed.`);
