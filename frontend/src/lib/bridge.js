@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import {
   settings, status, transcript, level, channelHealth, captureWarning,
   recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
-  transcriptionError, transcriptMode,
+  transcriptionError, transcriptionProgress, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
   meetings, currentMeeting,
   analysis, analysisState, analysisError, analysisProgress,
@@ -238,7 +238,7 @@ export function showToast(message, kind = 'info') {
   }, 4000);
 }
 
-function applyEvent(ev) {
+export function applyEvent(ev) {
   switch (ev.kind) {
     case 'status': status.set(ev.payload || ''); break;
     case 'level': level.set(ev.payload); break;
@@ -268,6 +268,7 @@ function applyEvent(ev) {
       break;
     case 'timer': recordingElapsed.set(ev.payload); break;
     case 'progress':
+      transcriptionProgress.set(ev.payload);
       status.set({
         key: 'status.transcribingProgress',
         params: { done: ev.payload[0], total: ev.payload[1] },
@@ -292,6 +293,7 @@ function applyEvent(ev) {
     case 'transcription_state':
       transcriptionState.set(ev.payload);
       if (ev.payload === 'running') {
+        transcriptionProgress.set([0, 0]);
         transcriptSaveState.set('idle');
         if (!get(transcriptDraft)) {
           transcript.set([]);
@@ -308,6 +310,7 @@ function applyEvent(ev) {
         meetingTab.set('transcript');
         transcriptFocus.set(null);
       }
+      if (ev.payload === 'idle') transcriptionProgress.set([0, 0]);
       break;
     case 'analysis_state':
       analysisState.set(ev.payload);

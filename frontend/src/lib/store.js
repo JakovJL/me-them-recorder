@@ -41,6 +41,7 @@ export const transcriptDraft = writable(false);
 export const transcriptSaveState = writable('idle');
 export const transcriptionState = writable('idle');
 export const transcriptionError = writable('');
+export const transcriptionProgress = writable([0, 0]);
 export const analysis = writable(null);
 export const analysisState = writable('idle');
 export const analysisError = writable('');
