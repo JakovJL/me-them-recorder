@@ -197,10 +197,10 @@ string lives in the frontend dictionary.
   (logo, title, and compact version), persistent available-update badge, native
   window drag, minimize, and close buttons.
 - `src/components/Sidebar.svelte` — primary nav (icon-only Settings toggle on
-  the left, then `Запись` / `История встреч`), mode/engine/device selectors, an
-  explicit `Авто` system-output option, and a WAV-storage meter with confirmed
-  source-WAV cleanup. It starts directly with controls instead of repeating app
-  branding. The gauge fill interpolates hue indigo → amber → red as usage
+  the left, then `Запись` / `История встреч`), mode/engine/model/language and
+  mic/loopback selectors (all themed `Dropdown` listboxes), an explicit `Авто`
+  system-output option, and a WAV-storage meter with confirmed source-WAV
+  cleanup. It starts directly with controls instead of repeating app branding. The gauge fill interpolates hue indigo → amber → red as usage
   approaches and crosses the 5 GiB warning, and the card border gently pulses
   once over the limit.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
@@ -208,9 +208,12 @@ string lives in the frontend dictionary.
   marker per channel (broadcast-style peak hold), persistent capture warning,
   and a one-word stage hint under the button (detailed saving/transcription
   progress and transcription error + Retry live in the right stage panel).
+  The record button's idle breathing animation runs only before a session
+  starts; once recording, the expanding rings are the single motion anchor and
+  the button (and the paused state) stay still.
   When live transcription is active (`liveActive`), the
   centered record UI morphs into a compact horizontal status bar at the top
-  (small pulsing dot + timer + two mini meters) with a smooth transition, and
+  (small static dot + timer + two mini meters) with a smooth transition, and
   the `LivePanel` drawer (in normal flex flow, `flex: 1`) fills the remaining
   space below it.
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
@@ -231,7 +234,9 @@ string lives in the frontend dictionary.
   icon turns into a check only after a successful write; draft transcripts keep
   Save disabled with the draft-blocked hint. The WAV-ready action is a flat row
   inside the stage card, avoiding a redundant nested card frame while retaining
-  hover and keyboard-focus feedback.
+  hover and keyboard-focus feedback. The live-recording indicator dot is static
+  (color alone signals capture; paused turns amber) so the recording screen keeps
+  a single motion anchor — the expanding rings around the center button.
 - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
   transcript, summary, and question views; tab badges expose analysis progress,
   summary readiness, and question count.
@@ -307,9 +312,16 @@ string lives in the frontend dictionary.
   re-enabled) and follows the latest line until the user scrolls up to read;
   scrolling back to the bottom resumes following. A header "Копировать" button
   copies the full accumulating transcript. Hidden on stop. Mounted by
-  `Recorder.svelte`.
+  `Recorder.svelte`. The header LIVE dot is static: the open drawer, the LIVE
+  label, and the streaming text already convey liveness without a pulsing
+  indicator.
 
 - `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode).
+- `src/components/Dropdown.svelte` — reusable themed listbox that replaces the
+  native `<select>` for the sidebar mode/engine/model/language and mic/loopback
+  pickers. Click to open, check-mark on the chosen item, rotating chevron,
+  keyboard navigation (arrows/Enter/Escape), click-outside dismissal, and a
+  reduced-motion-safe pop animation. Emits `change` with the selected value.
 - `src/components/Toasts.svelte` — transient notifications.
 - `src/styles/theme.css` — CSS variables for light/dark themes, indigo accent,
   and the shared semantic typography scale.

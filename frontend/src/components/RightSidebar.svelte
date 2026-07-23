@@ -3,7 +3,7 @@
     AlertTriangle, CheckCircle2, FileAudio, FolderOpen, Loader2, Mic, Save,
   } from 'lucide-svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
-  import { _hhmmss, formatDuration } from '../lib/format.js';
+  import { formatDuration } from '../lib/format.js';
   import {
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
@@ -51,7 +51,7 @@
           <span class="action-icon live"><span class="dot" class:paused></span></span>
           <span class="button-copy">
             <strong>{$t(paused ? 'rightbar.recordingPaused' : 'rightbar.recordingOn')}</strong>
-            <small class="timer">{_hhmmss($recordingElapsed)} · {$t('mode.' + ($channelHealth?.mode || 'call'))}</small>
+            <small>{$t('mode.' + ($channelHealth?.mode || 'call'))}</small>
           </span>
         {:else if saving}
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
@@ -87,7 +87,10 @@
             </span>
           </button>
           <button class="action-row secondary" on:click={transcribe} disabled={!$hasWav}>
-            <span class="button-copy"><strong>{$t('rightbar.transcribeAgain')}</strong></span>
+            <span class="button-copy">
+              <strong>{$t('rightbar.transcribeAgain')}</strong>
+              <small>{$t('rightbar.transcribeAgainHint')}</small>
+            </span>
           </button>
           <button class="folder" on:click={openFolder}>
             <FolderOpen size={16} /><span>{$t('rightbar.openFolder')}</span>
@@ -142,15 +145,13 @@
   .action-icon.danger { background: color-mix(in srgb, var(--danger-border) 22%, transparent); color: var(--danger-text); }
   .action-icon.success { background: rgba(76, 175, 120, 0.12); color: var(--success-text); }
   .action-icon.live { background: rgba(192, 57, 43, 0.16); }
-  .action-icon.live .dot { width: 12px; height: 12px; border-radius: 50%; background: #e74c3c; animation: dotpulse 1.1s ease-in-out infinite; }
-  .action-icon.live .dot.paused { background: #d98000; animation: none; }
-  @keyframes dotpulse { 0%, 100% { transform: scale(1); opacity: 0.5; } 50% { transform: scale(1.4); opacity: 1; } }
+  .action-icon.live .dot { width: 12px; height: 12px; border-radius: 50%; background: #e74c3c; }
+  .action-icon.live .dot.paused { background: #d98000; }
 
   .button-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
   .button-copy.grow { gap: 5px; }
   .button-copy strong { font-size: var(--font-size-body); line-height: var(--line-height-tight); font-weight: var(--font-weight-semibold); color: var(--text); }
   .button-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
-  .timer { font-variant-numeric: tabular-nums; }
 
   .meter { height: 6px; overflow: hidden; border-radius: 999px; background: rgba(200, 205, 212, 0.16); }
   .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-hover); transition: width 0.12s linear; }

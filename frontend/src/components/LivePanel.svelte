@@ -83,7 +83,7 @@
     animation: slideUp 0.22s ease-out; z-index: 5;
   }
   .live-head { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--border); }
-  .live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger-text); animation: livepulse 1.1s ease-in-out infinite; }
+  .live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger-text); }
   .live-label { font-size: var(--font-size-control); font-weight: var(--font-weight-bold); letter-spacing: 0.08em; color: var(--danger-text); }
   .live-sub { color: var(--text-dim); font-size: var(--font-size-caption); }
   .live-copy {
@@ -112,6 +112,5 @@
   .them .speaker { color: var(--them-color); }
   .unknown .speaker { color: var(--text-dim); }
   .live-empty { color: var(--text-dim); font-size: var(--font-size-caption); }
-  @keyframes livepulse { 0%,100% { opacity: 0.4; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1); } }
   @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
 </style>

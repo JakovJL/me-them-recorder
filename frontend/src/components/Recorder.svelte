@@ -14,6 +14,7 @@
   // The explicit bridge state keeps progress/error/ready UI independent from
   // localized status-message wording.
   $: transcribing = $transcriptionState === 'running';
+  $: idle = !recording && !paused && !saving && !transcribing;
 
   function stateLabel(channel, translate, translateMessage) {
     if (!channel) return '';
@@ -89,6 +90,7 @@
      <button
        class="record"
        class:recording
+       class:idle
        disabled={!recording && !paused && (saving || transcribing)}
        on:click={recording || paused ? stop : start}
        aria-label={$t(recording || paused ? 'rightbar.stop' : 'recorder.ariaRecord')}
@@ -148,7 +150,6 @@
     <div class="capture-warning" role="alert">{$msg($captureWarning)}</div>
   {/if}
 
-   <div class="hint">{$t(recording ? 'recorder.recording' : paused ? 'recorder.paused' : saving ? 'recorder.saving' : transcribing ? 'recorder.processing' : 'recorder.pressToRecord')}</div>
   <LivePanel />
 </section>
 
@@ -242,10 +243,10 @@
     background: #c0392b; color: #fff;
     display: flex; align-items: center; justify-content: center;
     box-shadow: 0 0 0 10px rgba(192,57,43,0.15);
-    animation: breathe 2.4s ease-in-out infinite;
     transition: width 0.28s ease, height 0.28s ease;
   }
   .record.paused { background: #d98000; box-shadow: 0 0 0 10px rgba(217,128,0,0.15); }
+  .record.idle { animation: breathe 2.4s ease-in-out infinite; }
   .record .dot { width: 26px; height: 26px; border-radius: 50%; background: #fff; }
   @keyframes breathe {
     0%, 100% { transform: scale(1); }
@@ -274,7 +275,6 @@
   .channel.silent .channel-head span:last-child { color: var(--warning-text); }
   .channel.missing .channel-head span:last-child { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
   .capture-warning { width: min(520px, 90%); padding: 10px 12px; border: 1px solid var(--danger-border); border-radius: 8px; background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
-  .hint { color: var(--text-dim); }
   .transport { display: flex; gap: 10px; margin-top: 2px; }
   .transport-pause {
     display: inline-flex; align-items: center; gap: 7px;

@@ -1,5 +1,6 @@
 <script>
   import { History, Mic, Settings } from 'lucide-svelte';
+  import Dropdown from './Dropdown.svelte';
   import {
     settings, devices, recState, transcriptionState, analysisState,
     questionState, storage, view, settingsOpen, transcriptDraft,
@@ -38,6 +39,9 @@
 
   function changeSetting(method, key, value) {
     if (locked) return;
+    if (key === 'mode' && value === 'room' && $settings.live_transcription) {
+      showToast($t('sidebar.liveRoomWarning'), 'warn');
+    }
     settings.update((current) => ({ ...current, [key]: value }));
     call(method, value);
   }
@@ -109,24 +113,44 @@
 
   <section class="card">
     <label for="mode">{$t('sidebar.mode')}</label>
-    <select id="mode" value={m.mode} disabled={locked} on:change={(e) => changeSetting('set_mode', 'mode', e.target.value)}>
-      {#each m.mode_values as v}<option value={v}>{$t('mode.' + v)}</option>{/each}
-    </select>
+    <Dropdown
+      id="mode"
+      value={m.mode}
+      options={m.mode_values.map((v) => ({ value: v, label: $t('mode.' + v) }))}
+      disabled={locked}
+      ariaLabel={$t('sidebar.mode')}
+      on:change={(e) => changeSetting('set_mode', 'mode', e.detail)}
+    />
 
     <label for="engine">{$t('sidebar.engine')}</label>
-    <select id="engine" value={m.engine} disabled={locked} on:change={(e) => changeSetting('set_engine', 'engine', e.target.value)}>
-      {#each m.engine_values as v}<option value={v}>{$t('engine.' + v)}</option>{/each}
-    </select>
+    <Dropdown
+      id="engine"
+      value={m.engine}
+      options={m.engine_values.map((v) => ({ value: v, label: $t('engine.' + v) }))}
+      disabled={locked}
+      ariaLabel={$t('sidebar.engine')}
+      on:change={(e) => changeSetting('set_engine', 'engine', e.detail)}
+    />
 
     <label for="model">{$t('sidebar.model')}</label>
-    <select id="model" value={m.model} disabled={locked} on:change={(e) => changeSetting('set_model', 'model', e.target.value)}>
-      {#each m.model_values as v}<option>{v}</option>{/each}
-    </select>
+    <Dropdown
+      id="model"
+      value={m.model}
+      options={m.model_values}
+      disabled={locked}
+      ariaLabel={$t('sidebar.model')}
+      on:change={(e) => changeSetting('set_model', 'model', e.detail)}
+    />
 
     <label for="language">{$t('sidebar.language')}</label>
-    <select id="language" value={m.language} disabled={locked} on:change={(e) => changeSetting('set_language', 'language', e.target.value)}>
-      {#each m.language_values as v}<option>{v}</option>{/each}
-    </select>
+    <Dropdown
+      id="language"
+      value={m.language}
+      options={m.language_values}
+      disabled={locked}
+      ariaLabel={$t('sidebar.language')}
+      on:change={(e) => changeSetting('set_language', 'language', e.detail)}
+    />
   </section>
 
   <section class="card">
@@ -135,13 +159,23 @@
       <button class="link" on:click={refreshDevices} disabled={locked}>{$t('sidebar.refresh')}</button>
     </div>
     <label for="mic">{$t('sidebar.mic')}</label>
-    <select id="mic" value={$devices.mic} disabled={locked} on:change={(e) => selectMic($devices.mic_values.find((d) => d.name === e.target.value))}>
-      {#each $devices.mic_values as d}<option value={d.name}>{d.automatic ? `${$t('device.auto')} ${d.name}` : d.name}</option>{/each}
-    </select>
+    <Dropdown
+      id="mic"
+      value={$devices.mic}
+      options={$devices.mic_values.map((d) => ({ value: d.name, label: d.automatic ? `${$t('device.auto')} ${d.name}` : d.name }))}
+      disabled={locked}
+      ariaLabel={$t('sidebar.mic')}
+      on:change={(e) => selectMic($devices.mic_values.find((d) => d.name === e.detail))}
+    />
     <label for="loopback">{$t('sidebar.systemSound')}</label>
-    <select id="loopback" value={$devices.loopback} disabled={locked} on:change={(e) => selectLoopback($devices.loopback_values.find((d) => d.name === e.target.value))}>
-      {#each $devices.loopback_values as d}<option value={d.name}>{d.automatic ? `${$t('device.auto')} ${d.name}` : d.name}</option>{/each}
-    </select>
+    <Dropdown
+      id="loopback"
+      value={$devices.loopback}
+      options={$devices.loopback_values.map((d) => ({ value: d.name, label: d.automatic ? `${$t('device.auto')} ${d.name}` : d.name }))}
+      disabled={locked}
+      ariaLabel={$t('sidebar.systemSound')}
+      on:change={(e) => selectLoopback($devices.loopback_values.find((d) => d.name === e.detail))}
+    />
   </section>
 
   <section class="card storage" class:over={$storage.over_limit}>
@@ -166,10 +200,6 @@
     <button class="cleanup" on:click={clearWavs} disabled={locked || $transcriptDraft || $storage.count === 0}>{$t('sidebar.cleanupWav')}</button>
   </section>
 
-  <section class="card">
-    <div class="row-head"><span>{$t('sidebar.apiKeys')}</span></div>
-    <p class="hint">{$t('sidebar.apiKeysHint')}</p>
-  </section>
 </aside>
 
 <style>
@@ -192,10 +222,8 @@
   .primary-nav .settings-toggle { width: 34px; }
   .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
   label { font-size: var(--font-size-control); color: var(--text-dim); }
-  select { background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
   .link { background: none; color: var(--accent); padding: 0; }
   .row-head { display: flex; justify-content: space-between; align-items: center; font-weight: var(--font-weight-semibold); }
-  .hint { font-size: var(--font-size-control); color: var(--text-dim); margin: 0; }
   .storage { border: 1px solid var(--border); transition: border-color 0.3s ease, background 0.3s ease; }
   .storage.over { border-color: #c94b4b; background: rgba(201,75,75,0.08); animation: storagePulse 1.6s ease-in-out infinite; }
   .storage-value { color: var(--text-dim); font-size: var(--font-size-control); font-variant-numeric: tabular-nums; }
