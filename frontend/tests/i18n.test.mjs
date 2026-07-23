@@ -234,4 +234,20 @@ check('new recording clears stale UI artifacts', () => {
   assert.equal(get(view), 'recorder');
 });
 
+check('stage-panel keys exist in both locales and resultMeta interpolates', () => {
+  for (const lang of ['en', 'ru']) {
+    for (const key of [
+      'rightbar.idleTitle', 'rightbar.idleHint', 'rightbar.wavReady',
+      'rightbar.resultMeta', 'rightbar.transcribeProgress',
+    ]) {
+      assert.notEqual(translate(lang, key), key, `${key} must be defined for ${lang}`);
+    }
+  }
+  assert.match(
+    translate('en', 'rightbar.resultMeta', { count: 3, mode: 'Call', duration: '1:02' }),
+    /3/,
+    'resultMeta must interpolate count',
+  );
+});
+
 console.log(`\nAll ${passed} checks passed.`);
