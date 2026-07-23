@@ -93,7 +93,7 @@
             <FolderOpen size={16} /><span>{$t('rightbar.openFolder')}</span>
           </button>
         {:else if wavReady}
-          <button class="action-row primary" on:click={transcribe}>
+          <button class="action-row primary wav-ready" on:click={transcribe}>
             <span class="action-icon"><FileAudio size={18} /></span>
             <span class="button-copy">
               <strong>{$t('rightbar.transcribe')}</strong>
@@ -164,6 +164,9 @@
   }
   .action-row.primary { border-color: var(--border); background: var(--bg-elev-2); }
   .action-row.primary:hover:not(:disabled) { border-color: var(--accent); }
+  .action-row.wav-ready { border-color: transparent; background: transparent; }
+  .action-row.wav-ready:hover:not(:disabled) { border-color: transparent; background: var(--surface-subtle); }
+  .action-row.wav-ready:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .action-row.secondary { min-height: 38px; color: var(--text-dim); }
   .action-row.secondary:hover:not(:disabled) { color: var(--text); background: var(--surface-subtle); }
   .action-row:disabled { opacity: 0.5; cursor: not-allowed; }

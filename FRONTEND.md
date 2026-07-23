@@ -229,7 +229,9 @@ string lives in the frontend dictionary.
   A completed transcript can be saved while analysis or Q&A runs in the
   background (the background-job strip stays pinned at the bottom), and the Save
   icon turns into a check only after a successful write; draft transcripts keep
-  Save disabled with the draft-blocked hint.
+  Save disabled with the draft-blocked hint. The WAV-ready action is a flat row
+  inside the stage card, avoiding a redundant nested card frame while retaining
+  hover and keyboard-focus feedback.
 - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
   transcript, summary, and question views; tab badges expose analysis progress,
   summary readiness, and question count.
