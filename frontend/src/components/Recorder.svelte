@@ -1,7 +1,7 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { level, channelHealth, captureWarning, recState, status, recordingElapsed, transcriptionState, transcriptionError, hasWav, liveActive } from '../lib/store.js';
-  import { start, stop, pause, transcribe } from '../lib/recorder.js';
+  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive } from '../lib/store.js';
+  import { start, stop, pause } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
   import { Loader2, Pause, Square, Play } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
@@ -14,7 +14,6 @@
   // The explicit bridge state keeps progress/error/ready UI independent from
   // localized status-message wording.
   $: transcribing = $transcriptionState === 'running';
-  $: showStatus = saving || transcribing;
 
   function stateLabel(channel, translate, translateMessage) {
     if (!channel) return '';
@@ -150,19 +149,6 @@
   {/if}
 
    <div class="hint">{$t(recording ? 'recorder.recording' : paused ? 'recorder.paused' : saving ? 'recorder.saving' : transcribing ? 'recorder.processing' : 'recorder.pressToRecord')}</div>
-  {#if showStatus}
-    <div class="status-line">
-      <span class="status-dot"></span>
-      <span class="status-text">{$msg($status)}</span>
-    </div>
-  {/if}
-  {#if $transcriptionState === 'error'}
-    <div class="transcription-error" role="alert">
-      <strong>{$t('recorder.transcriptionFailed')}</strong>
-      <span>{$msg($transcriptionError, 'recorder.unknownError')}</span>
-      <button on:click={transcribe} disabled={!$hasWav}>{$t('recorder.retry')}</button>
-    </div>
-  {/if}
   <LivePanel />
 </section>
 
@@ -289,15 +275,6 @@
   .channel.missing .channel-head span:last-child { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
   .capture-warning { width: min(520px, 90%); padding: 10px 12px; border: 1px solid var(--danger-border); border-radius: 8px; background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
   .hint { color: var(--text-dim); }
-  .status-line { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: var(--font-size-body); min-height: 18px; }
-  .status-dot { width: 12px; height: 12px; border-radius: 50%; background: #8a8f98; animation: dotpulse 1.1s ease-in-out infinite; }
-  .status-text { font-variant-numeric: tabular-nums; }
-  .transcription-error { width: min(520px, 90%); display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 11px 13px; border: 1px solid var(--danger-border); border-radius: 8px; background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
-  .transcription-error button { padding: 7px 12px; border-radius: 7px; background: var(--bg-elev-2); color: var(--text); }
-  @keyframes dotpulse {
-    0%, 100% { transform: scale(1); opacity: 0.5; }
-    50% { transform: scale(1.5); opacity: 1; }
-  }
   .transport { display: flex; gap: 10px; margin-top: 2px; }
   .transport-pause {
     display: inline-flex; align-items: center; gap: 7px;
