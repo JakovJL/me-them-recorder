@@ -1,68 +1,114 @@
 <script>
   import {
-    CheckCircle2, FileAudio, FolderOpen, Loader2, Save,
+    AlertTriangle, CheckCircle2, FileAudio, FolderOpen, Loader2, Mic, Save,
   } from 'lucide-svelte';
-  import { t } from '../lib/i18n.svelte.js';
+  import { t, msg } from '../lib/i18n.svelte.js';
+  import { _hhmmss, formatDuration } from '../lib/format.js';
   import {
-    recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
-    analysisState, questionState,
+    recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
+    transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
+    channelHealth, recordingElapsed, analysisState, questionState,
   } from '../lib/store.js';
-  import {
-    transcribe, save, openFolder,
-  } from '../lib/recorder.js';
+  import { transcribe, save, openFolder } from '../lib/recorder.js';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
   $: saving = $recState === 'saving';
-  $: controllable = recording || paused;
-  $: active = controllable || saving;
   $: transcribing = $transcriptionState === 'running';
+  $: transcribeError = $transcriptionState === 'error';
+  $: ready = $hasTranscript && !transcribing && !transcribeError;
+  $: wavReady = $hasWav && !$hasTranscript && !transcribing && !transcribeError;
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
   $: savingTranscript = $transcriptSaveState === 'saving';
   $: transcriptSaved = $transcriptSaveState === 'saved';
-  $: processing = transcribing || analyzing || asking;
+
+  $: stage = recording ? 'recording'
+    : paused ? 'paused'
+    : saving ? 'saving'
+    : transcribing ? 'transcribing'
+    : transcribeError ? 'error'
+    : ready ? 'ready'
+    : wavReady ? 'wav'
+    : 'empty';
+
+  $: resultMode = $transcriptMode || $channelHealth?.mode || 'call';
+  $: resultMeta = $t('rightbar.resultMeta', {
+    count: $transcript.length,
+    mode: $t('mode.' + resultMode),
+    duration: formatDuration($recordingElapsed),
+  });
+  $: progressPct = $transcriptionProgress[1]
+    ? Math.min(100, Math.round(($transcriptionProgress[0] / $transcriptionProgress[1]) * 100))
+    : 0;
 </script>
 
 <aside class="right">
-  <section class="control-card">
-    <div class="section-title"><span>2</span><strong>{$t('rightbar.processingTitle')}</strong></div>
-    <button
-      class="action-row"
-      on:click={transcribe}
-      disabled={!$hasWav || active || processing}
-    >
-      <span class="action-icon">
-        {#if transcribing}<Loader2 class="spin" size={18} />{:else}<FileAudio size={18} />{/if}
-      </span>
-      <span class="button-copy">
-        <strong>{$t(transcribing ? 'rightbar.transcribing' : $hasTranscript ? 'rightbar.transcribeAgain' : 'rightbar.transcribe')}</strong>
-        <small>{$t(transcribing ? 'rightbar.transcribeHint' : 'rightbar.useLastWav')}</small>
-      </span>
-      {#if $hasWav && !transcribing}<span class="available">WAV</span>{/if}
-    </button>
-  </section>
-
-  <section class="control-card results-card">
-    <div class="section-title"><span>3</span><strong>{$t('rightbar.results')}</strong></div>
-    <button
-      class="action-row"
-      on:click={save}
-      disabled={!$hasTranscript || $transcriptDraft || active || transcribing || savingTranscript}
-      aria-busy={savingTranscript}
-    >
-      <span class="action-icon" class:success={transcriptSaved}>
-        {#if savingTranscript}<Loader2 class="spin" size={18} />{:else if transcriptSaved}<CheckCircle2 size={18} />{:else}<Save size={18} />{/if}
-      </span>
-      <span class="button-copy">
-        <strong>{$t(savingTranscript ? 'rightbar.savingTranscript' : transcriptSaved ? 'rightbar.transcriptSaved' : 'rightbar.saveTranscript')}</strong>
-        <small>{$t($transcriptDraft ? 'rightbar.draftSaveBlocked' : transcriptSaved ? 'rightbar.resaveHint' : 'rightbar.saveFormatHint')}</small>
-      </span>
-    </button>
-    <button class="folder" on:click={openFolder}>
-      <FolderOpen size={16} />
-      <span>{$t('rightbar.openFolder')}</span>
-    </button>
+  <section class="stage-card" aria-live="polite">
+    {#key stage}
+      <div class="stage-body">
+        {#if recording || paused}
+          <span class="action-icon live"><span class="dot" class:paused></span></span>
+          <span class="button-copy">
+            <strong>{$t(paused ? 'rightbar.recordingPaused' : 'rightbar.recordingOn')}</strong>
+            <small class="timer">{_hhmmss($recordingElapsed)} · {$t('mode.' + ($channelHealth?.mode || 'call'))}</small>
+          </span>
+        {:else if saving}
+          <span class="action-icon"><Loader2 class="spin" size={18} /></span>
+          <span class="button-copy"><strong>{$t('rightbar.saving')}</strong></span>
+        {:else if transcribing}
+          <span class="action-icon"><Loader2 class="spin" size={18} /></span>
+          <span class="button-copy grow">
+            <strong>{$t('rightbar.transcribing')}</strong>
+            <div class="meter"><span style="width: {progressPct}%"></span></div>
+            <small>{$t('rightbar.transcribeProgress', { done: $transcriptionProgress[0], total: $transcriptionProgress[1] })}</small>
+          </span>
+        {:else if transcribeError}
+          <span class="action-icon danger"><AlertTriangle size={18} /></span>
+          <span class="button-copy grow">
+            <strong>{$t('status.transcriptionError')}</strong>
+            <small>{$msg($transcriptionError, 'recorder.unknownError')}</small>
+            <button class="retry" on:click={transcribe}>{$t('recorder.retry')}</button>
+          </span>
+        {:else if ready}
+          <div class="result-meta">{resultMeta}</div>
+          <button
+            class="action-row primary"
+            on:click={save}
+            disabled={$transcriptDraft || savingTranscript}
+            aria-busy={savingTranscript}
+          >
+            <span class="action-icon" class:success={transcriptSaved}>
+              {#if savingTranscript}<Loader2 class="spin" size={18} />{:else if transcriptSaved}<CheckCircle2 size={18} />{:else}<Save size={18} />{/if}
+            </span>
+            <span class="button-copy">
+              <strong>{$t(savingTranscript ? 'rightbar.savingTranscript' : transcriptSaved ? 'rightbar.transcriptSaved' : 'rightbar.saveTranscript')}</strong>
+              <small>{$t($transcriptDraft ? 'rightbar.draftSaveBlocked' : transcriptSaved ? 'rightbar.resaveHint' : 'rightbar.saveFormatHintAlt')}</small>
+            </span>
+          </button>
+          <button class="action-row secondary" on:click={transcribe} disabled={!$hasWav}>
+            <span class="button-copy"><strong>{$t('rightbar.transcribeAgain')}</strong></span>
+          </button>
+          <button class="folder" on:click={openFolder}>
+            <FolderOpen size={16} /><span>{$t('rightbar.openFolder')}</span>
+          </button>
+        {:else if wavReady}
+          <button class="action-row primary" on:click={transcribe}>
+            <span class="action-icon"><FileAudio size={18} /></span>
+            <span class="button-copy">
+              <strong>{$t('rightbar.transcribe')}</strong>
+              <small>{$t('rightbar.wavReady')}</small>
+            </span>
+          </button>
+        {:else}
+          <span class="action-icon idle"><Mic size={18} /></span>
+          <span class="button-copy">
+            <strong>{$t('rightbar.idleTitle')}</strong>
+            <small>{$t('rightbar.idleHint')} · {$t('mode.' + ($channelHealth?.mode || 'call'))}</small>
+          </span>
+        {/if}
+      </div>
+    {/key}
   </section>
 
   {#if analyzing || asking}
@@ -75,36 +121,59 @@
 
 <style>
   .right {
-    width: 258px;
-    flex: 0 0 258px;
-    padding: 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 11px;
-    overflow-y: auto;
+    width: 258px; flex: 0 0 258px; padding: 14px;
+    display: flex; flex-direction: column; gap: 11px; overflow-y: auto;
     border-left: 1px solid var(--border);
     background: linear-gradient(180deg, var(--bg-elev), var(--panel-gradient-end));
   }
-  .control-card { padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-bg); box-shadow: var(--shadow-soft); }
-  .section-title { margin-bottom: 10px; display: flex; align-items: center; gap: 7px; color: var(--text-dim); font-size: var(--font-size-caption); text-transform: uppercase; letter-spacing: 0.04em; }
-  .section-title > span { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 7px; background: rgba(99, 102, 241, 0.12); color: var(--accent-hover); font-size: var(--font-size-caption); }
-  .section-title strong { font-weight: var(--font-weight-bold); }
-  button { color: var(--text); }
-  .action-icon { width: 36px; height: 36px; flex: 0 0 36px; display: grid; place-items: center; border-radius: 10px; background: rgba(99, 102, 241, 0.17); color: var(--accent-hover); }
-  .button-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
-  .button-copy strong { font-size: var(--font-size-body); line-height: var(--line-height-tight); font-weight: var(--font-weight-semibold); }
-  .button-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
-  .action-row { width: 100%; min-height: 58px; padding: 8px; display: flex; align-items: center; gap: 9px; text-align: left; border: 1px solid transparent; background: transparent; }
-  .action-row:hover:not(:disabled) { border-color: var(--border); background: var(--surface-subtle); }
-  .action-icon { width: 33px; height: 33px; flex-basis: 33px; border-radius: 9px; }
-  .action-icon.success { background: rgba(76, 175, 120, 0.12); color: var(--success-text); }
-  .available { padding: 3px 5px; border-radius: 5px; background: rgba(76, 175, 120, 0.11); color: var(--success-text); font-size: var(--font-size-micro); font-weight: var(--font-weight-bold); }
-  .folder { width: 100%; min-height: 36px; padding: 0 9px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--bg-elev-2); color: var(--text-dim); font-size: var(--font-size-control); text-align: left; }
-  .folder:hover { border-color: var(--accent); color: var(--text); }
-  .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(99, 102, 241, 0.25); border-radius: 9px; background: rgba(99, 102, 241, 0.08); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
-  @media (max-height: 700px) {
-    .right { gap: 8px; padding-top: 12px; }
-    .control-card { padding: 9px; }
-    .section-title { margin-bottom: 7px; }
+  .stage-card {
+    padding: 12px; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--card-bg); box-shadow: var(--shadow-soft);
   }
+  .stage-body { display: flex; align-items: center; gap: 9px; animation: stageIn 0.16s ease; }
+  .stage-body:has(.result-meta) { flex-direction: column; align-items: stretch; gap: 8px; }
+  @keyframes stageIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  .action-icon {
+    width: 33px; height: 33px; flex: 0 0 33px; display: grid; place-items: center;
+    border-radius: 9px; background: rgba(99, 102, 241, 0.17); color: var(--accent-hover);
+  }
+  .action-icon.idle { background: rgba(200, 205, 212, 0.12); color: var(--text-dim); }
+  .action-icon.danger { background: color-mix(in srgb, var(--danger-border) 22%, transparent); color: var(--danger-text); }
+  .action-icon.success { background: rgba(76, 175, 120, 0.12); color: var(--success-text); }
+  .action-icon.live { background: rgba(192, 57, 43, 0.16); }
+  .action-icon.live .dot { width: 12px; height: 12px; border-radius: 50%; background: #e74c3c; animation: dotpulse 1.1s ease-in-out infinite; }
+  .action-icon.live .dot.paused { background: #d98000; animation: none; }
+  @keyframes dotpulse { 0%, 100% { transform: scale(1); opacity: 0.5; } 50% { transform: scale(1.4); opacity: 1; } }
+
+  .button-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+  .button-copy.grow { gap: 5px; }
+  .button-copy strong { font-size: var(--font-size-body); line-height: var(--line-height-tight); font-weight: var(--font-weight-semibold); color: var(--text); }
+  .button-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .timer { font-variant-numeric: tabular-nums; }
+
+  .meter { height: 6px; overflow: hidden; border-radius: 999px; background: rgba(200, 205, 212, 0.16); }
+  .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-hover); transition: width 0.12s linear; }
+
+  .result-meta { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .result-meta::first-line { color: var(--text); font-weight: var(--font-weight-semibold); }
+
+  .action-row {
+    width: 100%; min-height: 48px; padding: 8px; display: flex; align-items: center; gap: 9px;
+    text-align: left; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text);
+  }
+  .action-row.primary { border-color: var(--border); background: var(--bg-elev-2); }
+  .action-row.primary:hover:not(:disabled) { border-color: var(--accent); }
+  .action-row.secondary { min-height: 38px; color: var(--text-dim); }
+  .action-row.secondary:hover:not(:disabled) { color: var(--text); background: var(--surface-subtle); }
+  .action-row:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .retry { align-self: flex-start; margin-top: 2px; padding: 6px 12px; border-radius: 8px; background: var(--bg-elev-2); border: 1px solid var(--danger-border); color: var(--danger-text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
+  .retry:hover { background: color-mix(in srgb, var(--danger-border) 18%, transparent); }
+
+  .folder { width: 100%; min-height: 36px; padding: 0 9px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text-dim); font-size: var(--font-size-control); text-align: left; }
+  .folder:hover { border-color: var(--accent); color: var(--text); }
+
+  .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(99, 102, 241, 0.25); border-radius: 9px; background: rgba(99, 102, 241, 0.08); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  @media (max-height: 700px) { .right { gap: 8px; padding-top: 12px; } .stage-card { padding: 9px; } }
 </style>
