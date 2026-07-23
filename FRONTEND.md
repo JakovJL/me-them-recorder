@@ -90,8 +90,10 @@ Two directions, both thread-safe:
   `theme`, `settings`, `done`, `partial`, `analysis_state`, `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
   `question_error`, `question_done`, `question_reset`, `meeting_history`,
-  `meeting_loaded`, and `update`. The frontend
-   applies them to Svelte stores (`frontend/src/lib/store.js`).
+  `meeting_loaded`, and `update`. The frontend applies them to Svelte stores
+  (`frontend/src/lib/store.js`). The dispatcher is exported as `applyEvent` for
+  Node tests; `progress` updates both the localized `status` and the dedicated
+  `transcriptionProgress` store.
    `update` is a single structured state with `idle` / `checking` /
    `up_to_date` / `available` / `downloading` / `ready` / `error` /
    `unsupported`, release metadata, byte progress, localized error payload,
@@ -167,7 +169,7 @@ string lives in the frontend dictionary.
   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
   `transcriptDraft`,
   `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
-  `analysisProgress`, `storage`, `meetings`, `currentMeeting`,
+  `analysisProgress`, `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
    `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`, …),
    plus `resetRecordingUi()`. The explicit **New recording** action calls this
@@ -204,8 +206,9 @@ string lives in the frontend dictionary.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
   pulse rings), timer, separate mic/system meters with a slow-decaying peak
   marker per channel (broadcast-style peak hold), persistent capture warning,
-  explicit WAV-saving and transcription progress/error-and-retry states. When
-  live transcription is active (`liveActive`), the
+  and a one-word stage hint under the button (detailed saving/transcription
+  progress and transcription error + Retry live in the right stage panel).
+  When live transcription is active (`liveActive`), the
   centered record UI morphs into a compact horizontal status bar at the top
   (small pulsing dot + timer + two mini meters) with a smooth transition, and
   the `LivePanel` drawer (in normal flex flow, `flex: 1`) fills the remaining
@@ -214,17 +217,19 @@ string lives in the frontend dictionary.
   transcript JSON files with date, duration, segment count, excerpt, and summary
   badge. Opening an item restores its transcript and optional saved analysis;
   malformed files are omitted without breaking the list.
-- `src/components/RightSidebar.svelte` — compact workflow-oriented panel with
-  two cards: transcript processing (transcribe / re-transcribe) and saved
-  results (save transcript / open folder). Recording transport (start/stop/
-  pause) lives ONLY in `Recorder.svelte`; this panel has no record controls and
-  its action buttons stay disabled while a recording or processing job is active.
-  Stop controls lock immediately in the `saving` state while the frozen timer
-  remains visible. A completed transcript
-  can be saved while analysis or Q&A continues in the background, and the Save
-  icon changes to a check only after successful output. Draft transcripts keep
-  the retry action available but disable saving. Analysis actions live inside
-  the Summary tab, where their context is clear.
+- `src/components/RightSidebar.svelte` — a single context **stage panel**: one
+  card whose body cross-fades between the session stage (idle prompt → live
+  recording status → saving → transcribing progress bar → transcription error +
+  Retry → result passport with Save / Transcribe-again / Open-folder → WAV-ready
+  primary transcribe). It owns the detailed processing status (progress + error)
+  that the center used to show, so processing is narrated in exactly one place.
+  No numbered section headers, no WAV badge, no always-visible button list; the
+  numbered `2`/`3` headers and the static PROCESSING/RESULTS cards are gone.
+  Recording transport (start/stop/pause) still lives ONLY in `Recorder.svelte`.
+  A completed transcript can be saved while analysis or Q&A runs in the
+  background (the background-job strip stays pinned at the bottom), and the Save
+  icon turns into a check only after a successful write; draft transcripts keep
+  Save disabled with the draft-blocked hint.
 - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
   transcript, summary, and question views; tab badges expose analysis progress,
   summary readiness, and question count.

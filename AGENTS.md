@@ -10,12 +10,13 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.65** (standalone Windows
+- Current release: **v0.1.0-alpha.66** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
   estimate, a visual pass — inline decision/task highlights, peak-hold meters,
-  continuous storage gauge — human-friendly model names in analysis/Q&A output,
+  continuous storage gauge — a context stage panel that centralizes
+  transcription progress and retry, human-friendly model names in analysis/Q&A output,
   a live in-recording transcript drawer (Call mode, toggle + cadence in
   Settings), and a full English/Russian UI localization (English by default
   whenever there is no explicit saved choice; reactive runtime
@@ -138,7 +139,7 @@ verified version table remain in `README.md`.
 
 ```bash
 pytest tests/ -v      # 260 tests; external APIs are mocked; Custom has a local mock-server smoke
-node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs
+node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs
 ```
 
 ## Repository map
@@ -164,7 +165,7 @@ node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional WAV cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (260 tests); `frontend/tests/` has 2 Node test files |
+| `tests/` | pytest suite (260 tests); `frontend/tests/` has 4 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)
