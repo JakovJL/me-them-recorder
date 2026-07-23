@@ -1,6 +1,6 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive } from '../lib/store.js';
+  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle } from '../lib/store.js';
   import { start, stop, pause } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
   import { Loader2, Pause, Square, Play } from 'lucide-svelte';
@@ -150,6 +150,16 @@
     <div class="capture-warning" role="alert">{$msg($captureWarning)}</div>
   {/if}
 
+  {#if idle}
+    <input
+      class="meeting-title"
+      bind:value={$meetingTitle}
+      placeholder={$t('recorder.titlePlaceholder')}
+      aria-label={$t('recorder.titlePlaceholder')}
+      maxlength="120"
+    />
+  {/if}
+
   <LivePanel />
 </section>
 
@@ -275,6 +285,9 @@
   .channel.silent .channel-head span:last-child { color: var(--warning-text); }
   .channel.missing .channel-head span:last-child { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
   .capture-warning { width: min(520px, 90%); padding: 10px 12px; border: 1px solid var(--danger-border); border-radius: 8px; background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
+  .meeting-title { width: min(320px, 80%); padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); text-align: center; outline: none; }
+  .meeting-title:focus { border-color: var(--accent); }
+  .meeting-title::placeholder { color: var(--text-dim); }
   .transport { display: flex; gap: 10px; margin-top: 2px; }
   .transport-pause {
     display: inline-flex; align-items: center; gap: 7px;

@@ -439,6 +439,12 @@
     call('set_delete_wav', checked);
   }
 
+  function setAutoSaveTranscript(e) {
+    const checked = e.target.checked;
+    settings.update((s) => ({ ...s, auto_save_transcript: checked }));
+    call('set_auto_save_transcript', checked);
+  }
+
   async function setAutomaticUpdateChecks(event) {
     const enabled = event.currentTarget.checked;
     settings.update((s) => ({ ...s, automatic_update_checks: enabled }));
@@ -960,6 +966,17 @@
                 <label class="checkbox compact">
                   <input type="checkbox" checked={$settings.delete_wav_after} on:change={setDeleteWav} />
                   {$settings.delete_wav_after ? $t('common.yes') : $t('common.no')}
+                </label>
+              </div>
+
+              <div class="preference-card horizontal">
+                <div>
+                  <strong>{$t('settings.autoSaveTranscript')}</strong>
+                  <span>{$t('settings.autoSaveTranscriptDesc')}</span>
+                </div>
+                <label class="checkbox compact">
+                  <input type="checkbox" checked={$settings.auto_save_transcript} on:change={setAutoSaveTranscript} />
+                  {$settings.auto_save_transcript ? $t('common.yes') : $t('common.no')}
                 </label>
               </div>
 

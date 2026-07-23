@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { call, showToast } from './bridge.js';
 import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
-  analysisState, questionState,
+  analysisState, questionState, meetingTitle,
 } from './store.js';
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
 
@@ -47,8 +47,9 @@ export async function save() {
   const transcriptAtStart = get(transcript);
   transcriptSaveState.set('saving');
   const deleteWav = get(settings).delete_wav_after;
+  const title = get(meetingTitle) || '';
   try {
-    const r = await call('save_outputs', deleteWav);
+    const r = await call('save_outputs', deleteWav, title);
     const isCurrentTranscript = get(transcript) === transcriptAtStart;
     if (isCurrentTranscript) transcriptSaveState.set(r.ok ? 'saved' : 'idle');
     const message = r.ok

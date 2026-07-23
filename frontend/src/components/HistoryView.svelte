@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import {
-    ChevronRight, Clock3, FileText, RefreshCw, Search, Sparkles,
+    ChevronRight, Clock3, FileText, Pencil, RefreshCw, Search, Sparkles, Trash2,
   } from 'lucide-svelte';
   import {
     meetings, recState, transcriptionState, analysisState, questionState,
@@ -49,6 +49,41 @@
     }
   }
 
+  async function deleteMeeting(meeting, event) {
+    event.stopPropagation();
+    if (locked) return;
+    const label = meeting.title || formatDateTime(meeting.saved_at, $locale) || meeting.stem;
+    if (!window.confirm($t('history.confirmDelete', { name: label }))) return;
+    try {
+      const result = await call('delete_meeting', meeting.stem);
+      if (result.ok) {
+        meetings.update((list) => list.filter((m) => m.stem !== meeting.stem));
+        showToast($t('history.deleted'), 'ok');
+      } else {
+        showToast($t('history.deleteFailed', { error: $msg(result.error) }), 'error');
+      }
+    } catch (error) {
+      showToast($t('history.deleteFailed', { error: error?.message || error }), 'error');
+    }
+  }
+
+  async function renameMeeting(meeting, event) {
+    event.stopPropagation();
+    if (locked) return;
+    const title = window.prompt($t('history.renamePrompt'), meeting.title || '');
+    if (title === null) return;
+    try {
+      const result = await call('rename_meeting', meeting.stem, title);
+      if (result.ok) {
+        meetings.update((list) => list.map((m) => m.stem === meeting.stem ? { ...m, title: result.title } : m));
+      } else {
+        showToast($t('history.deleteFailed', { error: $msg(result.error) }), 'error');
+      }
+    } catch (error) {
+      showToast($t('history.deleteFailed', { error: error?.message || error }), 'error');
+    }
+  }
+
   onMount(refreshMeetings);
 </script>
 
@@ -84,17 +119,20 @@
   {:else}
     <div class="meeting-list">
       {#each filtered as meeting (meeting.stem)}
-        <button
+        <div
           class="meeting card"
+          role="button"
+          tabindex="0"
           on:click={() => openMeeting(meeting)}
-          disabled={locked || Boolean(opening)}
+          on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMeeting(meeting); } }}
+          aria-disabled={locked || Boolean(opening)}
           aria-label={$t('history.openAria', {
             date: formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate'),
           })}
         >
           <span class="file-icon"><FileText size={20} /></span>
           <span class="meeting-copy">
-            <strong>{formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate')}</strong>
+            <strong>{meeting.title || formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate')}</strong>
             <span class="meta">
               <span><Clock3 size={13} />{formatDuration(meeting.duration)}</span>
               <span>{$t('history.segments', { count: meeting.segment_count })}</span>
@@ -105,7 +143,21 @@
           <span class="open-state">
             {#if opening === meeting.stem}<RefreshCw size={17} class="spin" />{:else}<ChevronRight size={19} />{/if}
           </span>
-        </button>
+          <button
+            class="rename-btn"
+            on:click={(e) => renameMeeting(meeting, e)}
+            disabled={locked}
+            aria-label={$t('history.rename')}
+            title={$t('history.rename')}
+          ><Pencil size={14} /></button>
+          <button
+            class="delete-btn"
+            on:click={(e) => deleteMeeting(meeting, e)}
+            disabled={locked}
+            aria-label={$t('history.delete')}
+            title={$t('history.delete')}
+          ><Trash2 size={15} /></button>
+        </div>
       {/each}
     </div>
   {/if}
@@ -131,6 +183,10 @@
   .meta .summary { color: var(--accent-hover); }
   .excerpt { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-control); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
   .open-state { color: var(--text-dim); }
+  .rename-btn, .delete-btn { width: 32px; height: 32px; flex: 0 0 32px; display: grid; place-items: center; border-radius: 8px; background: transparent; color: var(--text-dim); opacity: 0; transition: opacity 0.15s, color 0.15s, background 0.15s; }
+  .meeting:hover .rename-btn, .meeting:hover .delete-btn { opacity: 1; }
+  .rename-btn:hover:not(:disabled) { color: var(--accent-hover); background: rgba(99, 102, 241, 0.1); }
+  .delete-btn:hover:not(:disabled) { color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 14%, transparent); }
   .empty { width: min(480px, 92%); margin: auto; padding: 30px; display: flex; flex-direction: column; align-items: center; text-align: center; box-shadow: var(--shadow-soft); }
   .empty > span { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 15px; background: rgba(99, 102, 241, 0.13); color: var(--accent-hover); }
   .empty h3 { margin: 15px 0 6px; font-size: var(--font-size-heading); }

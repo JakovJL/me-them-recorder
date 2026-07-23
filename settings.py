@@ -73,6 +73,9 @@ class Settings:
     # Whether to delete intermediate WAV files after a successful
     # transcription (plan item 18, Granola-style).
     delete_wav_after: bool = False
+    # Automatically save the transcript (TXT + JSON) after transcription
+    # completes without requiring a manual Save click.
+    auto_save_transcript: bool = False
     # UI color theme: "dark" | "light".
     theme: str = "dark"
     # Output directory override; None = config.OUTPUT_DIR.

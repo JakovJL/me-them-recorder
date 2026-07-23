@@ -7,6 +7,7 @@ export const settings = writable({
   model: 'medium',
   language: 'auto',
   delete_wav_after: false,
+  auto_save_transcript: false,
   theme: 'dark',
   live_transcription: false,
   live_chunk_seconds: 30.0,
@@ -64,6 +65,7 @@ export const storage = writable({
 });
 export const meetings = writable([]);
 export const currentMeeting = writable(null);
+export const meetingTitle = writable('');
 export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);

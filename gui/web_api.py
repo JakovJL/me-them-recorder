@@ -374,6 +374,7 @@ class WebApi:
             ),
             "language": self.settings.language,
             "delete_wav_after": self.settings.delete_wav_after,
+            "auto_save_transcript": self.settings.auto_save_transcript,
             "theme": self.settings.theme,
             "live_transcription": self.settings.live_transcription,
             "live_chunk_seconds": self.settings.live_chunk_seconds,
@@ -992,6 +993,13 @@ class WebApi:
             return
         self.settings.delete_wav_after = bool(value)
         self._persist_settings()
+
+    def set_auto_save_transcript(self, value: bool) -> None:
+        if self._reject_locked_configuration():
+            return
+        self.settings.auto_save_transcript = bool(value)
+        self._persist_settings()
+        self._put("settings", {"auto_save_transcript": self.settings.auto_save_transcript})
 
     def set_live_transcription(self, value: bool) -> None:
         if self._reject_locked_configuration():
@@ -1828,6 +1836,8 @@ class WebApi:
                     {"start": s.start, "speaker": s.speaker, "text": s.text} for s in segments
                 ], mode_key, {"draft": False, "finalizing": False}))
                 self._finish_transcription("ready", bool(segments), put)
+                if segments and self.settings.auto_save_transcript:
+                    self._auto_save_transcript(put)
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcription failed")
                 put("error", _msg("error.unexpected", message=f"{type(exc).__name__}: {exc}"))
@@ -1841,7 +1851,7 @@ class WebApi:
         return True
 
     # ---------------------------------------------------------- output
-    def save_outputs(self, delete_wav: bool) -> dict:
+    def save_outputs(self, delete_wav: bool, title: str = "") -> dict:
         from output import write_both
         if getattr(self, "session", None) is not None:
             return {"ok": False, "error": _msg("error.stopRecordingFirst")}
@@ -1861,6 +1871,12 @@ class WebApi:
             )
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+        if title and title.strip():
+            try:
+                from output import save_meeting_title
+                save_meeting_title(self._last_stem or "meeting", title.strip())
+            except (OSError, ValueError):
+                pass
         self._put("status", _msg("status.savedFile", name=paths["txt"].name))
         if delete_wav:
             self._last_wavs = {
@@ -1871,6 +1887,27 @@ class WebApi:
             self._put("storage", _recordings_storage_state())
         self._emit_meeting_history()
         return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
+
+    def _auto_save_transcript(self, put) -> None:
+        from output import write_both
+        try:
+            delete_wav = self.settings.delete_wav_after
+            paths = write_both(
+                self._last_segments, stem=self._last_stem or "meeting",
+                wav_paths={k: Path(v) for k, v in self._last_wavs.items()},
+                delete_wav=delete_wav,
+            )
+            put("status", _msg("status.savedFile", name=paths["txt"].name))
+            if delete_wav:
+                self._last_wavs = {
+                    key: value for key, value in self._last_wavs.items()
+                    if Path(value).exists()
+                }
+                put("has_wav", bool(self._last_wavs))
+                put("storage", _recordings_storage_state())
+            self._emit_meeting_history()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("auto-save transcript failed: %s", exc)
 
     def list_meetings(self) -> dict:
         """Return saved transcripts that can be reopened in the workspace."""
@@ -1950,6 +1987,45 @@ class WebApi:
         self._put("meeting_loaded", meeting)
         self._put("status", _msg("status.openedMeeting", stem=self._last_stem))
         return {"ok": True, "meeting": meeting}
+
+    def delete_meeting(self, stem: str) -> dict:
+        """Delete all saved output files for a meeting."""
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        try:
+            from output import delete_saved_meeting
+
+            deleted = delete_saved_meeting(stem)
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+        if self._last_stem == stem:
+            self._last_segments = []
+            self._last_segments_raw = []
+            self._has_transcript = False
+            self._last_analysis = None
+            self._analysis_state = "idle"
+            self._analysis_error = ""
+            self._question_state = "idle"
+            self._question_error = ""
+            self._question_history = []
+            self._put("done", (stem, [], "saved"))
+            self._put("has_transcript", False)
+            self._put("analysis_done", None)
+            self._put("analysis_state", "idle")
+            self._put("question_reset", None)
+        self._emit_meeting_history()
+        return {"ok": True, "deleted": deleted}
+
+    def rename_meeting(self, stem: str, title: str) -> dict:
+        """Set or clear a user-friendly title for a saved meeting."""
+        try:
+            from output import save_meeting_title
+
+            save_meeting_title(stem, title)
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+        self._emit_meeting_history()
+        return {"ok": True, "title": title.strip()}
 
     # ---------------------------------------------------------- analysis
     def _clear_analysis(self) -> None:

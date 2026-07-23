@@ -135,11 +135,58 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
                 "duration": round(max(0.0, duration), 3),
                 "excerpt": excerpt[:180],
                 "has_analysis": loaded["analysis"] is not None,
+                "title": load_meeting_title(path.stem, out_dir=out_dir),
             })
         except (OSError, ValueError) as exc:
             log.warning("skipping invalid saved meeting %s: %s", path, exc)
     meetings.sort(key=lambda item: str(item["saved_at"]), reverse=True)
     return meetings
+
+
+def delete_saved_meeting(stem: str, out_dir: Path = OUTPUT_DIR) -> list[str]:
+    """Delete all output files for a saved meeting. Returns deleted paths."""
+    safe_stem = _safe_stem(stem)
+    deleted: list[str] = []
+    for suffix in (".json", ".txt", ".analysis.json", ".summary.md", ".meta.json"):
+        path = out_dir / f"{safe_stem}{suffix}"
+        if path.is_file():
+            path.unlink()
+            deleted.append(str(path))
+            log.info("output: deleted %s", path)
+    if not deleted:
+        raise ValueError("Сохранённая встреча не найдена.")
+    return deleted
+
+
+def save_meeting_title(stem: str, title: str, out_dir: Path = OUTPUT_DIR) -> Path:
+    """Persist a user-friendly title for a saved meeting."""
+    safe_stem = _safe_stem(stem)
+    meta_path = out_dir / f"{safe_stem}.meta.json"
+    payload: dict[str, object] = {}
+    if meta_path.is_file():
+        try:
+            payload = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            payload = {}
+    if title.strip():
+        payload["title"] = title.strip()
+    else:
+        payload.pop("title", None)
+    meta_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return meta_path
+
+
+def load_meeting_title(stem: str, out_dir: Path = OUTPUT_DIR) -> str:
+    """Return the user-friendly title for a meeting, or empty string."""
+    safe_stem = _safe_stem(stem)
+    meta_path = out_dir / f"{safe_stem}.meta.json"
+    if not meta_path.is_file():
+        return ""
+    try:
+        payload = json.loads(meta_path.read_text(encoding="utf-8"))
+        return str(payload.get("title", "")).strip()
+    except (OSError, json.JSONDecodeError):
+        return ""
 
 
 def _hhmmss(seconds: float) -> str:

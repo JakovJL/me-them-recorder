@@ -1,7 +1,8 @@
 <script>
   import { onMount } from 'svelte';
-  import { view } from './lib/store.js';
+  import { view, recState, settingsOpen } from './lib/store.js';
   import { init } from './lib/bridge.js';
+  import { start, stop } from './lib/recorder.js';
   import TopBar from './components/TopBar.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Recorder from './components/Recorder.svelte';
@@ -12,7 +13,19 @@
   import UpdateDialog from './components/UpdateDialog.svelte';
 
   onMount(() => init());
+
+  function onKeydown(event) {
+    if (event.code !== 'Space' || event.repeat) return;
+    const tag = event.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target.isContentEditable) return;
+    if ($settingsOpen) return;
+    event.preventDefault();
+    if ($recState === 'recording' || $recState === 'paused') stop();
+    else start();
+  }
 </script>
+
+<svelte:window on:keydown={onKeydown} />
 
 <div class="app">
   <TopBar />
