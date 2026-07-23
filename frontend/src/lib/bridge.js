@@ -9,6 +9,7 @@ import {
   questionState, questionError, questionProgress, questionHistory,
   meetingTab, transcriptFocus,
   liveTranscript,
+  updateStatus,
 } from './store.js';
 
 import { tNow, initLocale } from './i18n.svelte.js';
@@ -32,6 +33,7 @@ function installDevApi() {
     custom_api_model: '',
     live_transcription: false,
     live_chunk_seconds: 30.0,
+    automatic_update_checks: true,
     mode_values: ['call', 'room'],
     engine_values: ['local', 'groq'],
     model_values: ['small', 'medium', 'large-v3'],
@@ -71,6 +73,11 @@ function installDevApi() {
         has_analysis: false,
       },
     ],
+    update: {
+      state: 'unsupported', current_version: 'dev', available_version: '',
+      notes: '', published_at: '', release_url: '', size: 0,
+      downloaded_bytes: 0, total_bytes: 0, error: null, installing: false,
+    },
   };
   const ok = async () => ({ ok: true });
   window.pywebview = {
@@ -89,6 +96,11 @@ function installDevApi() {
       set_delete_wav: ok,
       set_live_transcription: async (value) => ({ ok: true, value }),
       set_live_chunk_seconds: async (value) => ({ ok: true, value }),
+      set_automatic_update_checks: async (enabled) => ({ ok: true, enabled }),
+      check_for_updates: async () => ({ ok: false, error: { key: 'error.updateUnsupported' } }),
+      download_update: ok,
+      cancel_update_download: ok,
+      install_update: ok,
       set_openrouter_model: async (model) => ({ ok: true, model }),
       list_openrouter_models: async () => ({
         ok: true,
@@ -347,6 +359,17 @@ function applyEvent(ev) {
       document.documentElement.setAttribute('data-theme', ev.payload);
       break;
     case 'settings': settings.update((s) => ({ ...s, ...ev.payload })); break;
+    case 'update': {
+      const previous = get(updateStatus);
+      updateStatus.set(ev.payload);
+      if (
+        ['available', 'ready'].includes(ev.payload?.state)
+        && !['available', 'ready'].includes(previous?.state)
+      ) {
+        showToast(tNow('update.availableToast', { version: ev.payload.available_version }), 'info');
+      }
+      break;
+    }
     case 'done': {
       const meta = ev.payload[3] || {};
       const draft = Boolean(meta.draft);
@@ -428,6 +451,11 @@ export async function init() {
     over_limit: false, count: 0, path: '',
   });
   meetings.set(s.meeting_history || []);
+  updateStatus.set(s.update || {
+    state: 'idle', current_version: s.version, available_version: '',
+    notes: '', published_at: '', release_url: '', size: 0,
+    downloaded_bytes: 0, total_bytes: 0, error: null, installing: false,
+  });
   document.documentElement.setAttribute('data-theme', initialTheme);
   pollLoop();
 }

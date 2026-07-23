@@ -1,5 +1,5 @@
 <script>
-  import { settingsOpen, settings } from '../lib/store.js';
+  import { settingsOpen, settings, updateDialogOpen, updateStatus } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage } from '../lib/bridge.js';
   import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask } from '../lib/format.js';
@@ -437,6 +437,26 @@
     const checked = e.target.checked;
     settings.update((s) => ({ ...s, delete_wav_after: checked }));
     call('set_delete_wav', checked);
+  }
+
+  async function setAutomaticUpdateChecks(event) {
+    const enabled = event.currentTarget.checked;
+    settings.update((s) => ({ ...s, automatic_update_checks: enabled }));
+    const result = await call('set_automatic_update_checks', enabled);
+    if (!result.ok) {
+      settings.update((s) => ({ ...s, automatic_update_checks: !enabled }));
+      showToast($msg(result.error), 'error');
+    }
+  }
+
+  async function checkForUpdates() {
+    const result = await call('check_for_updates');
+    if (!result.ok) showToast($msg(result.error), 'error');
+  }
+
+  function openAvailableUpdate() {
+    settingsOpen.set(false);
+    updateDialogOpen.set(true);
   }
 
   let liveChunkInput = 30;
@@ -895,6 +915,32 @@
                 </div>
               </div>
 
+              <div class="preference-card update-card">
+                <div>
+                  <strong>{$t('settings.updates')}</strong>
+                  <span>{$t('settings.updatesDesc')}</span>
+                  {#if $updateStatus.state === 'up_to_date'}
+                    <small class="update-result ok">{$t('update.upToDate')}</small>
+                  {:else if $updateStatus.state === 'error'}
+                    <small class="update-result bad">{$msg($updateStatus.error)}</small>
+                  {:else if ['available', 'downloading', 'ready'].includes($updateStatus.state)}
+                    <button class="update-link" on:click={openAvailableUpdate}>{$t('update.available', { version: $updateStatus.available_version })}</button>
+                  {:else if $updateStatus.state === 'unsupported'}
+                    <small class="update-result">{$t('update.installedOnly')}</small>
+                  {/if}
+                </div>
+                <div class="update-actions">
+                  <label class="checkbox compact">
+                    <input type="checkbox" checked={$settings.automatic_update_checks} on:change={setAutomaticUpdateChecks} />
+                    {$t('settings.updateAutomatically')}
+                  </label>
+                  <button class="check" on:click={checkForUpdates} disabled={['checking', 'downloading'].includes($updateStatus.state) || $updateStatus.state === 'unsupported'}>
+                    {#if $updateStatus.state === 'checking'}<span class="spin"><Loader size={14} /></span>{:else}<RefreshCw size={14} />{/if}
+                    {$updateStatus.state === 'checking' ? $t('update.checking') : $t('update.checkNow')}
+                  </button>
+                </div>
+              </div>
+
               <div class="preference-card">
                 <div>
                   <strong>{$t('settings.theme')}</strong>
@@ -1136,6 +1182,13 @@
 
   .preference-card { display: flex; flex-direction: column; gap: 12px; }
   .preference-card.horizontal { flex-direction: row; align-items: center; justify-content: space-between; gap: 20px; }
+  .update-card { flex-direction: row; align-items: center; justify-content: space-between; gap: 18px; }
+  .update-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+  .update-link { align-self: flex-start; margin-top: 5px; padding: 0; color: var(--accent-hover); background: transparent; font-size: var(--font-size-control); }
+  .update-link:hover { text-decoration: underline; }
+  .update-result { display: block; margin-top: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .update-result.ok { color: var(--success-text); }
+  .update-result.bad { color: var(--danger-text); }
   .seg { display: flex; gap: 5px; padding: 3px; border-radius: 9px; background: var(--bg-elev-2); }
   .seg button { flex: 1; padding: 7px 12px; color: var(--text-dim); background: transparent; border-radius: 7px; }
   .seg button.active { color: #fff; background: var(--accent); }
@@ -1178,5 +1231,7 @@
     .model-toolbar { align-items: stretch; flex-direction: column; }
     .kind-filter button { flex: 1; }
     .preference-card.horizontal { align-items: flex-start; flex-direction: column; }
+    .update-card { align-items: flex-start; flex-direction: column; }
+    .update-actions { align-items: flex-start; }
   }
 </style>

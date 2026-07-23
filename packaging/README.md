@@ -22,6 +22,7 @@ Companion build tooling lives in `tools/`:
 | `tools/build_release.ps1` | Release implementation (8 steps: tools check → clean → frontend → tests → PyInstaller → bundle smoke → installer → installed-Setup smoke + checksums). Direct use with skip flags is development-only. |
 | `tools/freeze_patches.py` | Applies/reverts source patches that work around PyInstaller+Python 3.12 module-level bytecode bugs (see "Freeze patches"). |
 | `tools/write_version_info.py` | Generates `build/windows-version-info.txt` from `config.APP_VERSION` for the EXE metadata. |
+| `tools/publish_release.ps1` | Publishes an already canonical, smoke-tested Setup plus checksum to the public binary-only GitHub Releases repository. |
 
 ## How to build
 
@@ -44,6 +45,22 @@ Artifacts land in `release/`:
 `MeThemRecorder-<version>-Setup.exe`, `SHA256SUMS.txt`, `release-manifest.json`.
 All three are git-ignored (huge); the source of truth for the version is
 `config.APP_VERSION`.
+
+## Publish for application updates
+
+The public `JakovJL/me-them-recorder-releases` repository contains binaries and
+release notes only; the source repository remains private. After the canonical
+build succeeds, prepare a non-empty Markdown notes file and run:
+
+```powershell
+.\tools\publish_release.ps1 -NotesFile .\release-notes.md
+```
+
+The script re-checks the canonical profile, version, installed-Setup smoke
+result, Setup filename, and SHA-256 before contacting GitHub. It creates a draft,
+uploads the Setup and `SHA256SUMS.txt`, and publishes only after both assets are
+present. Alpha versions become prereleases. Publishing warns at 1.8 GiB and
+fails before GitHub's per-asset 2 GiB ceiling. A duplicate tag is rejected.
 
 ## Automated pre-flight
 
@@ -71,6 +88,8 @@ Inno Setup defaults:
 - the Ready page always repeats the destination;
 - custom shortcut and launch actions follow the selected Setup language;
 - the normal AppId remains stable across releases.
+- `/UPDATEFROMAPP=1` skips the interactive wizard, reuses the existing install
+  directory, and relaunches the app after a verified in-app update.
 
 For post-build validation, the final Setup accepts the internal
 `/RELEASESMOKE=1` switch. That selects a separate smoke AppId and suppresses

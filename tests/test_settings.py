@@ -211,3 +211,27 @@ def test_auto_and_fixed_loopback_choices_preserve_user_intent(monkeypatch):
         "name": "Speakers",
         "hostapi": "PyAudioWPatch",
     }
+
+
+def test_update_settings_default_to_daily_checks(tmp_path):
+    settings = load(tmp_path / "missing.json")
+
+    assert settings.automatic_update_checks is True
+    assert settings.last_update_check_at == 0.0
+    assert settings.validate() == []
+
+
+def test_invalid_update_settings_migrate_to_safe_defaults(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({
+            "automatic_update_checks": "yes",
+            "last_update_check_at": float("nan"),
+        }),
+        encoding="utf-8",
+    )
+
+    settings = load(path)
+
+    assert settings.automatic_update_checks is True
+    assert settings.last_update_check_at == 0.0

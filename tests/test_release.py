@@ -51,6 +51,35 @@ def test_installer_smoke_uses_an_isolated_app_id():
     assert "if IsReleaseSmoke then" in script
 
 
+def test_installer_has_explicit_in_app_update_restart_mode():
+    script = (PROJECT_ROOT / "packaging" / "installer.iss").read_text(
+        encoding="utf-8"
+    )
+
+    assert "{param:UPDATEFROMAPP|0}" in script
+    assert "function IsAppUpdate(): Boolean;" in script
+    assert "Check: IsAppUpdate and not IsReleaseSmoke" in script
+    assert "Check: not IsReleaseSmoke and not IsAppUpdate" in script
+
+
+def test_publish_script_requires_canonical_smoked_release_and_size_gate():
+    script = (PROJECT_ROOT / "tools" / "publish_release.ps1").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'release_profile.name -ne "canonical"' in script
+    assert 'installer_policy.smoke_test -ne "passed"' in script
+    assert "$MaxAssetBytes = 2GB" in script
+    assert "$WarnAssetBytes" in script
+    assert '"--draft"' in script
+    assert '"--draft=false"' in script
+    assert '"SHA256SUMS.txt"' in script
+    assert "$Manifest.artifacts -notcontains $InstallerName" in script
+    assert "function Test-GhReleaseExists" in script
+    assert '$ErrorActionPreference = "Continue"' in script
+    assert "if (Test-GhReleaseExists $Tag $Repository)" in script
+
+
 def test_official_release_command_cannot_skip_release_gates():
     wrapper = (PROJECT_ROOT / "BuildRelease.cmd").read_text(encoding="utf-8")
     pipeline = (PROJECT_ROOT / "tools" / "build_release.ps1").read_text(

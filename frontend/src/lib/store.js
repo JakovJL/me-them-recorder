@@ -1,7 +1,7 @@
 import { writable, derived, get } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha.59',
+  version: '0.1.0-alpha.61',
   mode: 'call',
   engine: 'local',
   model: 'medium',
@@ -10,6 +10,7 @@ export const settings = writable({
   theme: 'dark',
   live_transcription: false,
   live_chunk_seconds: 30.0,
+  automatic_update_checks: true,
   mode_values: ['call', 'room'],
   engine_values: ['local', 'groq'],
   model_values: [],
@@ -65,6 +66,20 @@ export const currentMeeting = writable(null);
 export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);
+export const updateDialogOpen = writable(false);
+export const updateStatus = writable({
+  state: 'idle',
+  current_version: '0.1.0-alpha.61',
+  available_version: '',
+  notes: '',
+  published_at: '',
+  release_url: '',
+  size: 0,
+  downloaded_bytes: 0,
+  total_bytes: 0,
+  error: null,
+  installing: false,
+});
 
 // Start a visually clean recording draft without touching persisted history
 // or settings. The backend performs the matching authoritative reset only
@@ -121,5 +136,3 @@ export const liveActive = derived(
     return Boolean($settings.live_transcription) && $recState === 'recording' && isCall;
   }
 );
-
-

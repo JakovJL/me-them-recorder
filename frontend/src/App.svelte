@@ -9,6 +9,7 @@
   import HistoryView from './components/HistoryView.svelte';
   import RightSidebar from './components/RightSidebar.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
+  import UpdateDialog from './components/UpdateDialog.svelte';
 
   onMount(() => init());
 </script>
@@ -29,6 +30,7 @@
     {#if $view !== 'history'}<RightSidebar />{/if}
   </div>
   <SettingsDialog />
+  <UpdateDialog />
 </div>
 
 <style>

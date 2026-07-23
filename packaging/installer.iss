@@ -70,12 +70,18 @@ Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Check: not IsReleas
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon; Check: not IsReleaseSmoke
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent; Check: not IsReleaseSmoke
+Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent; Check: not IsReleaseSmoke and not IsAppUpdate
+Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: IsAppUpdate and not IsReleaseSmoke
 
 [Code]
 function IsReleaseSmoke(): Boolean;
 begin
   Result := CompareText(ExpandConstant('{param:RELEASESMOKE|0}'), '1') = 0;
+end;
+
+function IsAppUpdate(): Boolean;
+begin
+  Result := CompareText(ExpandConstant('{param:UPDATEFROMAPP|0}'), '1') = 0;
 end;
 
 function GetAppId(Param: String): String;

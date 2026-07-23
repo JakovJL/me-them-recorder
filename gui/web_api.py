@@ -12,6 +12,7 @@ from ctypes import wintypes
 import logging
 import math
 import queue
+import subprocess
 import threading
 import time
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Optional
 
 import webview
+import updater
 
 from credentials import current_tokens, delete_token, TOKEN_NAMES
 
@@ -70,6 +72,7 @@ _TRANSCRIPTION_CONTROL_EVENTS = frozenset(
         "question_reset",
         "meeting_history",
         "meeting_loaded",
+        "update",
     }
 )
 
@@ -294,6 +297,27 @@ class WebApi:
         self._gen = 0
         self._gen_lock = threading.Lock()
         self._capture_warning: str | list[dict] = ""
+        # --- application updates ----------------------------------------
+        self._update_state_lock = threading.Lock()
+        self._update_job_lock = threading.Lock()
+        self._update_job_running = False
+        self._update_thread: Optional[threading.Thread] = None
+        self._update_cancel = threading.Event()
+        self._update_info: Optional[updater.ReleaseInfo] = None
+        self._update_path: Optional[Path] = None
+        self._update_state: dict = {
+            "state": "idle" if updater.updates_supported() else "unsupported",
+            "current_version": APP_VERSION,
+            "available_version": "",
+            "notes": "",
+            "published_at": "",
+            "release_url": "",
+            "size": 0,
+            "downloaded_bytes": 0,
+            "total_bytes": 0,
+            "error": None,
+            "installing": False,
+        }
         # --- live (semi-streaming) transcription -------------------------
         # Drained/accumulated during an active Call-mode recording when
         # settings.live_transcription is on. The worker thread owns the
@@ -314,6 +338,15 @@ class WebApi:
         self._custom_api_key: str = tok.get("CUSTOM_API_KEY", "") or ""
         self._populate_devices()
         self._restore_last_recording()
+        if updater.updates_supported():
+            updater.cleanup_old_downloads()
+            if (
+                self.settings.automatic_update_checks
+                and updater.automatic_check_due(
+                    self.settings.last_update_check_at, time.time()
+                )
+            ):
+                self._start_update_check(manual=False)
 
     # ---------------------------------------------------------- events
     def poll(self) -> list[dict]:
@@ -344,6 +377,7 @@ class WebApi:
             "theme": self.settings.theme,
             "live_transcription": self.settings.live_transcription,
             "live_chunk_seconds": self.settings.live_chunk_seconds,
+            "automatic_update_checks": self.settings.automatic_update_checks,
             "mode_values": [m.key for m in MODES],
             "engine_values": [e.key for e in ENGINES],
             "model_values": _model_values(self.settings.engine),
@@ -372,7 +406,234 @@ class WebApi:
             "capture_warning": self._capture_warning,
             "storage": _recordings_storage_state(),
             "meeting_history": self._meeting_history(),
+            "update": self._update_snapshot(),
         }
+
+    # ---------------------------------------------------------- updates
+    def _update_snapshot(self) -> dict:
+        if not hasattr(self, "_update_state_lock"):
+            return {
+                "state": "unsupported",
+                "current_version": APP_VERSION,
+                "available_version": "",
+                "notes": "",
+                "published_at": "",
+                "release_url": "",
+                "size": 0,
+                "downloaded_bytes": 0,
+                "total_bytes": 0,
+                "error": None,
+                "installing": False,
+            }
+        with self._update_state_lock:
+            return copy.deepcopy(self._update_state)
+
+    def _set_update_state(self, state: str, *, emit: bool = True, **changes) -> None:
+        with self._update_state_lock:
+            self._update_state.update(changes)
+            self._update_state["state"] = state
+            payload = copy.deepcopy(self._update_state)
+        if emit:
+            self._put("update", payload)
+
+    def _update_error(self, exc: Exception) -> dict:
+        key = getattr(exc, "message_key", "error.updateUnexpected")
+        detail = getattr(exc, "detail", "") or str(exc)
+        return _msg(key, message=detail)
+
+    def _claim_update_job(self) -> bool:
+        with self._update_job_lock:
+            if self._update_job_running:
+                return False
+            self._update_job_running = True
+            return True
+
+    def _release_update_job(self) -> None:
+        with self._update_job_lock:
+            self._update_job_running = False
+
+    def _start_update_check(self, *, manual: bool) -> bool:
+        if not updater.updates_supported() or not self._claim_update_job():
+            return False
+        self._set_update_state(
+            "checking",
+            error=None,
+            installing=False,
+            downloaded_bytes=0,
+        )
+
+        def worker() -> None:
+            try:
+                release = updater.fetch_latest_release(APP_VERSION)
+                self.settings.last_update_check_at = time.time()
+                self._persist_settings()
+                self._update_info = release
+                self._update_path = None
+                if release is None:
+                    self._set_update_state(
+                        "up_to_date",
+                        available_version="",
+                        notes="",
+                        published_at="",
+                        release_url="",
+                        size=0,
+                        downloaded_bytes=0,
+                        total_bytes=0,
+                        error=None,
+                    )
+                    return
+                payload = release.public_payload()
+                candidate = updater.UPDATES_DIR / release.filename
+                if updater.verify_download(candidate, release):
+                    self._update_path = candidate
+                    self._set_update_state(
+                        "ready",
+                        **payload,
+                        downloaded_bytes=release.size,
+                        error=None,
+                    )
+                else:
+                    self._set_update_state(
+                        "available", **payload, downloaded_bytes=0, error=None
+                    )
+            except Exception as exc:  # noqa: BLE001
+                if manual:
+                    self._set_update_state("error", error=self._update_error(exc))
+                else:
+                    log.info("automatic update check failed: %s", exc)
+                    # Return the UI to idle without surfacing an automatic
+                    # network failure as an error/toast.
+                    self._set_update_state("idle", error=None)
+            finally:
+                self._release_update_job()
+
+        self._update_thread = threading.Thread(
+            target=worker, name="update-check", daemon=True
+        )
+        self._update_thread.start()
+        return True
+
+    def check_for_updates(self) -> dict:
+        if not updater.updates_supported():
+            return {"ok": False, "error": _msg("error.updateUnsupported")}
+        if not self._start_update_check(manual=True):
+            return {"ok": False, "error": _msg("error.updateAlreadyRunning")}
+        return {"ok": True}
+
+    def set_automatic_update_checks(self, enabled: bool) -> dict:
+        if not isinstance(enabled, bool):
+            return {"ok": False, "error": _msg("error.updateInvalidSetting")}
+        self.settings.automatic_update_checks = enabled
+        self._persist_settings()
+        self._put("settings", {"automatic_update_checks": enabled})
+        return {"ok": True, "enabled": enabled}
+
+    def download_update(self) -> dict:
+        release = self._update_info
+        if release is None:
+            return {"ok": False, "error": _msg("error.updateNotAvailable")}
+        if not self._claim_update_job():
+            return {"ok": False, "error": _msg("error.updateAlreadyRunning")}
+        self._update_cancel = threading.Event()
+        payload = release.public_payload()
+        self._set_update_state(
+            "downloading", **payload, downloaded_bytes=0, error=None
+        )
+
+        def worker() -> None:
+            last_emit = 0.0
+
+            def progress(done: int, total: int) -> None:
+                nonlocal last_emit
+                now = time.monotonic()
+                if done != total and now - last_emit < 0.25:
+                    return
+                last_emit = now
+                self._set_update_state(
+                    "downloading",
+                    downloaded_bytes=done,
+                    total_bytes=total,
+                    error=None,
+                )
+
+            try:
+                path = updater.download_release(
+                    release, self._update_cancel, progress=progress
+                )
+                self._update_path = path
+                self._set_update_state(
+                    "ready",
+                    **payload,
+                    downloaded_bytes=release.size,
+                    error=None,
+                )
+            except updater.DownloadCancelled:
+                self._set_update_state(
+                    "available", **payload, downloaded_bytes=0, error=None
+                )
+            except Exception as exc:  # noqa: BLE001
+                log.warning("update download failed: %s", exc)
+                self._set_update_state(
+                    "error", **payload, error=self._update_error(exc)
+                )
+            finally:
+                self._release_update_job()
+
+        self._update_thread = threading.Thread(
+            target=worker, name="update-download", daemon=True
+        )
+        self._update_thread.start()
+        return {"ok": True}
+
+    def cancel_update_download(self) -> dict:
+        if self._update_snapshot()["state"] != "downloading":
+            return {"ok": False, "error": _msg("error.updateNotDownloading")}
+        self._update_cancel.set()
+        return {"ok": True}
+
+    def install_update(self) -> dict:
+        release = self._update_info
+        path = self._update_path
+        if release is None or path is None:
+            return {"ok": False, "error": _msg("error.updateNotDownloaded")}
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.updateBusy")}
+        if not self._claim_update_job():
+            return {"ok": False, "error": _msg("error.updateAlreadyRunning")}
+        self._set_update_state("ready", installing=True, error=None)
+
+        def worker() -> None:
+            try:
+                if not updater.verify_download(path, release):
+                    raise updater.UpdateError("error.updateChecksumMismatch")
+                subprocess.Popen(
+                    [
+                        str(path),
+                        "/SILENT",
+                        "/NORESTART",
+                        "/UPDATEFROMAPP=1",
+                    ],
+                    cwd=str(path.parent),
+                )
+            except Exception as exc:  # noqa: BLE001
+                log.exception("could not launch update installer")
+                self._set_update_state(
+                    "error", installing=False, error=self._update_error(exc)
+                )
+                self._release_update_job()
+                return
+            self._release_update_job()
+            self.prepare_close()
+            try:
+                webview.windows[0].destroy()
+            except Exception:  # noqa: BLE001
+                log.exception("window destroy after update launch failed")
+
+        self._update_thread = threading.Thread(
+            target=worker, name="update-install", daemon=True
+        )
+        self._update_thread.start()
+        return {"ok": True}
 
     @staticmethod
     def _meeting_history() -> list[dict]:
@@ -1102,24 +1363,34 @@ class WebApi:
             )
             mode_key = "call" if session.loopback is not None else "room"
             self._saving_recording = True
-            # Stop the live worker first so it finishes its final drain while
-            # the capture streams are still open; otherwise session.stop()
-            # could tear them down under a mid-drain read.
             live_attempted = bool(getattr(self, "_live_attempted", False))
-            if live_attempted:
-                self._stop_live_worker()
-                with self._live_segments_lock:
-                    live_draft = list(self._live_segments)
-            else:
-                live_draft = []
-            live_draft.sort(key=lambda segment: segment.start)
+            # Publish the transition before any potentially slow device close,
+            # live inference, or WAV I/O. The frontend mirrors this state
+            # optimistically so a serialized pywebview call also responds at
+            # click time.
+            self._put("state", "saving")
+            self._put("status", _msg("status.savingWav"))
 
         paths: dict[str, str] = {}
         save_error = ""
+        live_draft = []
+        live_worker_stopped = not live_attempted
         try:
-            self._put("state", "saving")
-            self._put("status", _msg("status.savingWav"))
+            # Freeze the authoritative timeline and reject new callback blocks
+            # before waiting for the live worker. Captured chunks remain valid
+            # after the device streams close, so its final drain can safely
+            # consume the stable snapshot without extending the recording.
             session.stop()
+            try:
+                self._put("timer", session.elapsed())
+            except Exception:  # noqa: BLE001
+                log.debug("could not publish final recording timer", exc_info=True)
+            if live_attempted:
+                self._stop_live_worker()
+                live_worker_stopped = True
+                with self._live_segments_lock:
+                    live_draft = list(self._live_segments)
+                live_draft.sort(key=lambda segment: segment.start)
             health = self._channel_health(session)
             self._put("channel_health", health)
             self._log_channel_health(health)
@@ -1132,6 +1403,8 @@ class WebApi:
             save_error = str(exc)
             self._put("error", _msg("error.saveFailed", message=save_error))
         finally:
+            if not live_worker_stopped:
+                self._stop_live_worker()
             self._last_wavs = dict(paths)
             self._last_stem = stem
             self._last_mode = mode_key

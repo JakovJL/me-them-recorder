@@ -83,6 +83,11 @@ class Settings:
     # Window length / cadence (seconds) for the live worker. Each pass
     # drains the audio captured since the previous pass.
     live_chunk_seconds: float = LIVE_CHUNK_SECONDS
+    # Installed builds check the public binary-only release repository at
+    # most once per day. Manual checks remain available when this is disabled.
+    automatic_update_checks: bool = True
+    # Unix timestamp of the last successful release-catalogue check.
+    last_update_check_at: float = 0.0
 
     # ---- validation -------------------------------------------------------
     def validate(self) -> list[str]:
@@ -92,6 +97,14 @@ class Settings:
             problems.append("live_transcription должно быть true или false")
         if not isinstance(self.live_chunk_seconds, (int, float)) or self.live_chunk_seconds <= 0:
             problems.append("live_chunk_seconds должно быть положительным числом")
+        if not isinstance(self.automatic_update_checks, bool):
+            problems.append("automatic_update_checks должно быть true или false")
+        if (
+            not isinstance(self.last_update_check_at, (int, float))
+            or not math.isfinite(self.last_update_check_at)
+            or self.last_update_check_at < 0
+        ):
+            problems.append("last_update_check_at должно быть неотрицательным числом")
         if self.mode not in {m.key for m in MODES}:
             problems.append(f"Неизвестный режим: {self.mode!r}")
         if self.engine not in {e.key for e in ENGINES}:
@@ -202,6 +215,14 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["live_chunk_seconds"] = 1.0
     elif merged["live_chunk_seconds"] > 600.0:
         merged["live_chunk_seconds"] = 600.0
+    if not isinstance(merged.get("automatic_update_checks"), bool):
+        merged["automatic_update_checks"] = True
+    if (
+        not isinstance(merged.get("last_update_check_at"), (int, float))
+        or not math.isfinite(merged["last_update_check_at"])
+        or merged["last_update_check_at"] < 0
+    ):
+        merged["last_update_check_at"] = 0.0
 
     if "ui_language" not in raw:
         # An absent preference, including one migrated from an older release,

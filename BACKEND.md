@@ -1,7 +1,7 @@
 # BACKEND.md — processing layer
 
 Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
-`settings.py`, `credentials.py`, `storage.py`, `logger.py`.
+`settings.py`, `credentials.py`, `storage.py`, `updater.py`, `logger.py`.
 
 ## Runtime storage (`config.py`, `storage.py`)
 - Source runs retain the project-local `recordings/`, `output/`, `logs/`,
@@ -52,6 +52,28 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - Frozen settings and the private `.env` credential file live under the user
   data root rather than the installation directory. Source behavior stays
   project-local for compatibility.
+- `automatic_update_checks` defaults to `true`; `last_update_check_at` records
+  the last successful catalogue request so installed builds check at most once
+  per 24 hours. Disabling automatic checks never disables the manual action.
+
+## Application updates (`updater.py`)
+- Installed/frozen builds query up to 100 published releases from the public
+  `JakovJL/me-them-recorder-releases` repository without embedding a token.
+  Alpha builds accept newer alpha or stable versions; stable builds ignore
+  prereleases. Source and Vite-development runs report `unsupported` and make
+  no automatic update request.
+- The exact `MeThemRecorder-<version>-Setup.exe` asset must have HTTPS URLs, a
+  positive size, and a SHA-256 digest. `SHA256SUMS.txt` is the compatibility
+  fallback when the GitHub asset digest is absent.
+- Downloads use a `.part` file under the user data `updates/` directory,
+  resume with HTTP Range, report progress, retain partial data after network
+  interruption, and atomically publish the `.exe` only after size and hash
+  verification. User cancellation deletes the partial file; later startups
+  remove installers that are no newer than the running version.
+- `WebApi` owns one update job at a time. Installation re-verifies the file and
+  is rejected while recording, saving, transcription, analysis, or Q&A is
+  active. The verified Setup runs with `/UPDATEFROMAPP=1`; user data and model
+  caches remain outside the install directory.
 
 ## Audio (`audio/`)
 - `devices.py`: enumerates input + loopback devices (`list_input_devices`,
@@ -85,9 +107,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   while recording/saving/transcribing/analyzing/answering or while the current
   transcript is a live draft, and deletes source WAVs only; transcript TXT/JSON
   files are never part of this cleanup. The
-  recording stop gate publishes `saving` before disk I/O and treats repeated
-  Stop calls as the same operation, preventing duplicate WAV pairs and duplicate
-  automatic transcription.
+  recording stop gate publishes `saving`, freezes the session timer, and closes
+  capture before waiting for the final live drain or starting disk I/O. Captured
+  chunks remain readable after device close. Repeated Stop calls are treated as
+  the same operation, preventing continued capture, duplicate WAV pairs, and
+  duplicate automatic transcription.
 - The validated `theme` value is `dark` or `light`; old files and invalid
   values safely fall back to `dark`.
 
@@ -116,8 +140,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Call recording when `settings.live_transcription` is on: every
   `live_chunk_seconds` it drains new audio via `audio.io.collect_chunk_samples`,
   transcribes it through the hot engine from `engine_pool`, and emits `partial`
-  events. On Stop the worker performs a final drain, the bridge publishes the
-  accumulated segments as a visible draft, saves the continuous WAV tracks,
+  events. On Stop the bridge first freezes/closes capture; the worker then
+  performs a final drain from the stable chunk snapshot, the bridge publishes
+  the accumulated segments as a visible draft, saves the continuous WAV tracks,
   and always runs the normal `transcribe_call` pipeline over those files. The
   warmed pool engine is injected into that final pass. A successful result
   atomically replaces the draft; a failure retains it while the WAV files stay

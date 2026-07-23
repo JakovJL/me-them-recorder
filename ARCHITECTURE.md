@@ -84,7 +84,9 @@ Both are created via `transcribe/pipeline._create_engine` and share the
 
 Call-mode live transcription is intentionally a two-result flow. During capture,
 the cached engine transcribes configurable short windows and emits a fast draft.
-Stop performs one last drain, saves the uninterrupted `_me.wav` and `_them.wav`,
+Stop first freezes the session timeline and closes capture, then performs one
+last drain from the stable in-memory chunks and saves the uninterrupted
+`_me.wav` and `_them.wav`,
 then always runs `transcribe_call` over those full tracks. That final pass reuses
 the warmed live engine (avoiding a second WhisperX model in VRAM), and its result
 atomically replaces the draft. If it fails, the draft remains available for
@@ -139,11 +141,13 @@ successfully, the backend also clears its previous retryable-WAV handle before
 publishing the new session state. Starting a new recording, transcription, or
 speaker remap invalidates previous analysis and Q&A history.
 
-Stopping has a separate admission gate. The first Stop call changes the public
-recording state to `saving` before WAV I/O starts; repeated Stop calls are
-idempotent until persistence finishes. This prevents one long in-memory session
-from being written and transcribed multiple times when the bridge receives
-several clicks during a slow save.
+Stopping has a separate admission gate. The frontend immediately mirrors the
+first Stop intent as `saving`, and the backend publishes the same state before
+it freezes `RecordingSession`, closes capture devices, waits for the final live
+drain, or starts WAV I/O. The authoritative timer is frozen at that transition.
+Repeated Stop calls are idempotent until persistence finishes. This prevents
+continued capture during a slow live drain and prevents one long in-memory
+session from being written and transcribed multiple times.
 
 Analysis and Q&A are local-first by default: no transcript leaves the machine
 until the user explicitly starts an optional action. `analysis/core.py` formats
@@ -255,6 +259,17 @@ GiB and a one-file executable would extract that payload on every launch.
 Inno installs per-user under `%LOCALAPPDATA%/Programs/MeThemRecorder`, registers
 Start-menu/uninstall integration, always shows the destination selection and
 Ready-page path, and leaves the separate data root intact.
+
+Installed releases also have an explicit, user-approved update path. A daemon
+check queries the public binary-only GitHub Releases repository at most once per
+24 hours (or on demand), selects a newer compatible SemVer release, and exposes
+one locale-neutral `update` state through the bridge. The full Setup downloads
+to `%LOCALAPPDATA%/MeThemRecorder/updates` with resumable HTTP Range requests.
+The updater validates the advertised size and GitHub SHA-256 digest (falling
+back to the published `SHA256SUMS.txt`) before Inno Setup can run. Installation
+is blocked during recording or processing; `/UPDATEFROMAPP=1` performs a silent
+in-place upgrade and relaunches the application. Source/dev runs never check the
+network, and the separate writable data root survives the upgrade unchanged.
 
 ## Known limitations
 
