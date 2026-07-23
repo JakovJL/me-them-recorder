@@ -90,7 +90,7 @@
      <button
        class="record"
        class:recording
-       disabled={saving || transcribing}
+       disabled={!recording && !paused && (saving || transcribing)}
        on:click={recording || paused ? stop : start}
        aria-label={$t(recording || paused ? 'rightbar.stop' : 'recorder.ariaRecord')}
      >

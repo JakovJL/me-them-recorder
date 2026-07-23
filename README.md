@@ -152,7 +152,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 258 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 260 tests; external APIs mocked + local Custom API smoke
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs
                      # 2 frontend test files: i18n + immediate Stop state
 tools/review.sh      # review the staged diff before committing
@@ -193,6 +193,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.63** (the single source of truth is
+Current release: **v0.1.0-alpha.64** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

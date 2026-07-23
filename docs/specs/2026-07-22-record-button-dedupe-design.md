@@ -76,7 +76,9 @@ No new keys. Reuse existing:
 ## Implementation boundary
 
 - Files touched: `frontend/src/components/Recorder.svelte`, `frontend/src/components/RightSidebar.svelte`, `docs/FRONTEND.md`, `docs/AGENTS.md` (and `README.md` if it references the right-panel controls).
-- Source `frontend/src` is not present in the working tree at spec time (only `dist/` + `node_modules`); the implementer must locate/restore the Svelte sources before editing, or edit via the project's build workflow (`Install.cmd` / `npm run dev`). This is a known repo-state note, not part of the feature.
+- `frontend/src` IS present and tracked in git (verified: `frontend/src/components/Recorder.svelte`, `RightSidebar.svelte` exist on disk). No recovery step needed.
+- **Code reality (verified in source):** The centered button already calls `start()` and becomes `disabled` while recording (`disabled={recording || paused || saving || transcribing}`), showing a Mic icon. Stop and Pause live ONLY in `RightSidebar.svelte` (first card, lines 29-52). `stop()` and `pause()` already exist in `lib/recorder.js` and call `stop_recording` / `pause_recording`. Therefore the work is: (a) move the Stop + Pause buttons into `Recorder.svelte`, (b) remove the entire first `record-card` from `RightSidebar.svelte`, (c) keep bridge API unchanged.
+- i18n: reuse existing keys `recorder.recording`, `recorder.paused`, `recorder.pressToRecord`, `rightbar.pause`, `rightbar.resume`, `rightbar.stop`. No new keys required.
 
 ## Testing & verification
 

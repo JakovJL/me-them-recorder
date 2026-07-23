@@ -17,8 +17,22 @@ export async function start() {
 }
 
 export async function stop() {
-  const r = await call('stop_recording');
-  if (!r.ok) showToast(r.error, 'error');
+  const previousState = get(recState);
+  if (!['recording', 'paused'].includes(previousState)) return;
+  // pywebview may serialize a long-running bridge call. Reflect the accepted
+  // Stop intent immediately; the backend publishes the same authoritative
+  // state before it closes devices and saves the WAV files.
+  recState.set('saving');
+  try {
+    const r = await call('stop_recording');
+    if (!r.ok) {
+      recState.set(previousState);
+      showToast(r.error, 'error');
+    }
+  } catch (error) {
+    recState.set(previousState);
+    showToast(t('error.unexpected', { message: error?.message || error }), 'error');
+  }
 }
 
 export function pause() { call('pause_recording'); }
