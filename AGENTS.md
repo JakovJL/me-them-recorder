@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.67** (standalone Windows
+- Current release: **v0.1.0-alpha.69** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -111,6 +111,12 @@ review gate (`tools/review.sh`) flags diffs with code-but-no-doc changes; do
 not silence it without updating the docs.
 
 **Pure-docs commits** (only `.md` touched) are fine and need no version bump.
+
+**Frontend build (mandatory after any `frontend/` change):** after editing
+components, stores, styles, or `lib/` modules, always run
+`cd frontend && npm run build` and confirm zero errors before considering the
+task done. The app loads `frontend/dist/`; stale output means the user sees old
+code.
 
 
 ## Stack
