@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.70** (standalone Windows
+- Current release: **v0.1.0-alpha.71** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -27,7 +27,8 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   whose Setup is smoke-installed and uninstalled, plus adaptive analysis
   recovery that does not repeat truncated responses or silently switch models,
   consistently sized Settings navigation icons, and an OpenAI-compatible
-  Custom API provider for summary and Q&A. The
+  Custom API provider for summary and Q&A, and a local
+  model download/management UI (Settings → Local models). The
   canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -144,8 +145,8 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 260 tests; external APIs are mocked; Custom has a local mock-server smoke
-node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs
+pytest tests/ -v      # 291 tests; external APIs are mocked; Custom has a local mock-server smoke
+node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs
 ```
 
 ## Repository map
@@ -158,6 +159,7 @@ node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs fronte
 | `app.py` | Thin entry → `gui.host.run()` (starts the pywebview window) |
 | `storage.py` | Frozen-release writable paths and legacy state migration |
 | `updater.py` | Public GitHub Releases check, SemVer/channel selection, resumable Setup download, and SHA-256 verification |
+| `model_manager.py` | Local model catalog, disk scan, download/delete (Whisper + pyannote) |
 | `packaging/` | PyInstaller onedir spec + Inno Setup definition; `packaging/README.md` is the release build runbook (read before changing the pipeline) |
 | `requirements-build.txt` | Pinned release-only build tooling |
 | `gui/` | `host.py` (pywebview window) + `web_api.py` (js_api bridge), no tkinter |
@@ -171,7 +173,7 @@ node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs fronte
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional WAV cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (260 tests); `frontend/tests/` has 4 Node test files |
+| `tests/` | pytest suite (291 tests); `frontend/tests/` has 5 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)

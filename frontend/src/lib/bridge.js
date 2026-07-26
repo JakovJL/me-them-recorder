@@ -10,6 +10,7 @@ import {
   meetingTab, transcriptFocus,
   liveTranscript,
   updateStatus,
+  modelsState, modelDownload,
 } from './store.js';
 
 import { tNow, initLocale } from './i18n.svelte.js';
@@ -78,6 +79,7 @@ function installDevApi() {
       notes: '', published_at: '', release_url: '', size: 0,
       downloaded_bytes: 0, total_bytes: 0, error: null, installing: false,
     },
+    models_state: { models: [], total_bytes: 0, cache_path: '', active_whisper: 'medium', has_hf_token: false, download: null },
   };
   const ok = async () => ({ ok: true });
   window.pywebview = {
@@ -101,6 +103,24 @@ function installDevApi() {
       download_update: ok,
       cancel_update_download: ok,
       install_update: ok,
+      get_models_state: async () => ({
+        models: [], total_bytes: 0, cache_path: '', active_whisper: 'medium',
+        has_hf_token: false, download: null,
+      }),
+      download_model: async (id) => {
+        eventQueue.push({
+          kind: 'model_download',
+          payload: {
+            model_id: id, done_bytes: 0, total_bytes: 1, speed_bps: 0,
+            eta_seconds: 0, state: 'running', error: null,
+          },
+        });
+        return { ok: true };
+      },
+      cancel_model_download: ok,
+      delete_model: async () => ({ ok: true, freed_bytes: 0 }),
+      clear_all_models: async () => ({ ok: true, freed_bytes: 0 }),
+      activate_model: async (id) => ({ ok: true, model: String(id).replace('whisper-', '') }),
       set_openrouter_model: async (model) => ({ ok: true, model }),
       list_openrouter_models: async () => ({
         ok: true,
@@ -395,6 +415,21 @@ export function applyEvent(ev) {
       // Live (in-recording) transcript for Call mode: (stem, [segments], "call").
       liveTranscript.set(ev.payload[1]);
       break;
+    case 'models_state': {
+      const previousDownload = get(modelDownload);
+      modelsState.set(ev.payload);
+      modelDownload.set(ev.payload?.download ?? null);
+      if (previousDownload?.state === 'running' && !ev.payload?.download) {
+        const done = (ev.payload?.models || []).find(
+          (m) => m.id === previousDownload.model_id && m.downloaded,
+        );
+        if (done) showToast(tNow('settings.localModelsDownloaded', { name: done.name }), 'ok');
+      }
+      break;
+    }
+    case 'model_download':
+      modelDownload.set(ev.payload);
+      break;
     default: break;
   }
 }
@@ -459,6 +494,10 @@ export async function init() {
     notes: '', published_at: '', release_url: '', size: 0,
     downloaded_bytes: 0, total_bytes: 0, error: null, installing: false,
   });
+  if (s.models_state) {
+    modelsState.set(s.models_state);
+    modelDownload.set(s.models_state.download ?? null);
+  }
   document.documentElement.setAttribute('data-theme', initialTheme);
   pollLoop();
 }

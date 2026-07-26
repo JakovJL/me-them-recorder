@@ -1,7 +1,8 @@
 # BACKEND.md — processing layer
 
 Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
-`settings.py`, `credentials.py`, `storage.py`, `updater.py`, `logger.py`.
+`settings.py`, `credentials.py`, `storage.py`, `updater.py`,
+`model_manager.py`, `logger.py`.
 
 ## Runtime storage (`config.py`, `storage.py`)
 - Source runs retain the project-local `recordings/`, `output/`, `logs/`,
@@ -74,6 +75,38 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   is rejected while recording, saving, transcription, analysis, or Q&A is
   active. The verified Setup runs with `/UPDATEFROMAPP=1`; user data and model
   caches remain outside the install directory.
+
+## Local model management (`model_manager.py`)
+- `MODEL_CATALOG` is a frozen tuple of `ModelInfo` dataclasses (three Whisper
+  sizes — small/medium/large-v3 — and pyannote 3.1). Each entry carries the HF
+  repo id, approximate size, speed/accuracy meter values, and a localized
+  description key.
+- `scan_models(cache)` walks the HF cache layout to determine which models are
+  present on disk: Whisper models live under
+  `models--Systran--faster-whisper-<size>/snapshots/*/`, pyannote models under
+  `hub/models--pyannote--*`. Returns `{models: [...], total_bytes, cache_path}`
+  with per-model `downloaded` and `disk_bytes` fields.
+- `download_model(model_id, token, cache, progress, cancel)` fetches a model
+  via `huggingface_hub.snapshot_download`. Whisper downloads use
+  `WHISPER_ALLOW_PATTERNS` (config.json, preprocessor_config.json, model.bin,
+  tokenizer.json, vocabulary.*) matching the faster-whisper 1.1.0 file set.
+  Progress is reported through a custom `tqdm_class` that calls the `progress`
+  callback with `(done_bytes, total_bytes)`; cancellation is cooperative via a
+  `threading.Event` checked between file transfers.
+- `ModelError(reason, detail)` is the single exception type. The `reason`
+  taxonomy: `not_found`, `active`, `no_token`, `gated`, `network`, `disk_full`,
+  `cancelled`, `failed`. The bridge maps each reason to a locale-agnostic
+  message key via `_MODEL_ERROR_KEYS`.
+- `delete_model(model_id, active_whisper, cache)` removes a model directory and
+  evicts cached engines (`engine_pool.clear_engine_cache()` for Whisper,
+  `pyannote_diar._CACHE = None` for pyannote). `clear_all_models` removes every
+  downloaded model except the active Whisper size.
+- Blocking rules enforced by the bridge: delete and clear are refused while
+  recording/saving/transcribing/analyzing/answering or while a download is in
+  progress; only one download runs at a time; the active Whisper size cannot be
+  deleted. The transcription worker calls `_ensure_local_model(size)` before
+  starting a local pass — if the model is missing it triggers (or waits for)
+  the download and reports failure if the download does not complete.
 
 ## Audio (`audio/`)
 - `devices.py`: enumerates input + loopback devices (`list_input_devices`,

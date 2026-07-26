@@ -128,6 +128,7 @@ class WhisperXEngine:
             language=params.language_for("local"),
             asr_options=asr_options,
             vad_options={"vad_onset": 0.5, "vad_offset": 0.363},
+            local_files_only=True,
         )
 
     def transcribe(

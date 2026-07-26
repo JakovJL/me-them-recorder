@@ -24,6 +24,10 @@ faster-whisper==1.1.0          # whisperx requires >=1.0.3, resolves to 1.1.0
 whisperx==3.3.1
 transformers==4.48.3           # 5.x requires torch>=2.4 (incompatible with CT2 4.4/cuDNN 8)
 
+# --- Model management (direct imports in model_manager.py) ---
+huggingface_hub==0.36.2          # snapshot_download for model pre-fetch
+tqdm==4.68.4                     # progress hook for downloads
+
 # --- Diarization (only for "Room" mode) ---
 pyannote.audio==3.3.2          # also brings pyannote.core/database/metrics/pipeline
 pyannote.core==5.0.0

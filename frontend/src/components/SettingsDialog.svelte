@@ -1,12 +1,13 @@
 <script>
-  import { settingsOpen, settings, updateDialogOpen, updateStatus } from '../lib/store.js';
+  import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage } from '../lib/bridge.js';
   import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
-  import { mask } from '../lib/format.js';
+  import { mask, formatBytes } from '../lib/format.js';
   import {
     Check,
     Eye,
     EyeOff,
+    HardDriveDownload,
     KeyRound,
     Loader,
     RefreshCw,
@@ -118,6 +119,67 @@
     : openrouterModelChoice === CUSTOM_MODEL
       && openrouterModel !== RANDOM_MODEL
       && !openrouterModel.endsWith(':free');
+
+  $: whisperModels = ($modelsState.models || []).filter((m) => m.kind === 'whisper');
+  $: pyannoteModels = ($modelsState.models || []).filter((m) => m.kind === 'pyannote');
+  $: activeDownload = $modelDownload && $modelDownload.state === 'running' ? $modelDownload : null;
+  $: downloadError = $modelsState.download && $modelsState.download.state === 'error' ? $modelsState.download : null;
+  $: modelsLocked = $recState !== 'idle' || ['running'].includes($transcriptionState)
+    || ['running'].includes($analysisState) || ['running'].includes($questionState) || !!activeDownload;
+
+  function meterDots(value) {
+    return [1, 2, 3].map((step) => step <= value);
+  }
+
+  function downloadSpeedText(dl) {
+    return `${formatBytes(Math.round(dl.speed_bps), $t)}${$t('unit.perSecond')}`;
+  }
+
+  async function downloadLocalModel(modelId) {
+    const r = await call('download_model', modelId);
+    if (!r.ok) showToast($msg(r.error), 'error');
+  }
+
+  async function cancelLocalModelDownload() {
+    await call('cancel_model_download');
+  }
+
+  async function activateLocalModel(m) {
+    const r = await call('activate_model', m.id);
+    if (r.ok) {
+      settings.update((s) => ({ ...s, model: r.model }));
+    } else {
+      showToast($msg(r.error), 'error');
+    }
+  }
+
+  async function deleteLocalModel(m) {
+    const confirmed = window.confirm(
+      $t('settings.localModelsConfirmDelete', { name: m.name, bytes: formatBytes(m.disk_bytes, $t) }),
+    );
+    if (!confirmed) return;
+    const r = await call('delete_model', m.id);
+    if (r.ok) {
+      showToast($t('settings.localModelsDeleted', { bytes: formatBytes(r.freed_bytes, $t) }), 'ok');
+    } else {
+      showToast($msg(r.error), 'error');
+    }
+  }
+
+  async function clearAllLocalModels() {
+    const confirmed = window.confirm($t('settings.localModelsConfirmClear'));
+    if (!confirmed) return;
+    const r = await call('clear_all_models');
+    if (r.ok) {
+      showToast($t('settings.localModelsDeleted', { bytes: formatBytes(r.freed_bytes, $t) }), 'ok');
+    } else {
+      showToast($msg(r.error), 'error');
+    }
+  }
+
+  function goToKeys() {
+    activeSection = 'keys';
+  }
 
   async function load() {
     const c = await call('get_credentials');
@@ -512,6 +574,14 @@
             <span class="nav-copy"><strong>{$t('settings.aiModels')}</strong><small>{$t('settings.modelForSummary')}</small></span>
           </button>
           <button
+            class:active={activeSection === 'localmodels'}
+            on:click={() => activeSection = 'localmodels'}
+            aria-current={activeSection === 'localmodels' ? 'page' : undefined}
+          >
+            <span class="nav-icon" aria-hidden="true"><HardDriveDownload size={18} strokeWidth={2} /></span>
+            <span class="nav-copy"><strong>{$t('settings.localModels')}</strong><small>{$t('settings.localModelsSub')}</small></span>
+          </button>
+          <button
             class:active={activeSection === 'keys'}
             on:click={() => activeSection = 'keys'}
             aria-current={activeSection === 'keys' ? 'page' : undefined}
@@ -900,6 +970,123 @@
                 <button class="check" on:click={checkOnly} disabled={saving}>{$t('settings.verifyOnly')}</button>
               </div>
             </section>
+            {:else if activeSection === 'localmodels'}
+            <section>
+              <div class="section-head">
+                <div>
+                  <h3>{$t('settings.localModels')}</h3>
+                  <p>{$t('settings.localModelsDesc')}</p>
+                </div>
+                <span class="models-total">{$t('settings.localModelsTotal', { bytes: formatBytes($modelsState.total_bytes, $t) })}</span>
+              </div>
+              <p class="hint">{$modelsState.cache_path}</p>
+
+              <div class="model-group">
+                <span class="model-group-label">{$t('settings.localModelsWhisperGroup')}<em>{$t('settings.localModelsWhisperHint')}</em></span>
+                {#each whisperModels as m (m.id)}
+                  {@const isActive = m.size_id === $modelsState.active_whisper}
+                  {@const dl = activeDownload && activeDownload.model_id === m.id ? activeDownload : null}
+                  {@const failed = downloadError && downloadError.model_id === m.id ? downloadError : null}
+                  <div class="model-card" class:active={isActive}>
+                    <div class="model-line">
+                      <span class="model-name">{m.name}</span>
+                      <span class="model-size">
+                        {formatBytes(m.downloaded ? m.disk_bytes : m.approx_bytes, $t)}
+                        <small>{m.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')}</small>
+                      </span>
+                    </div>
+                    <p class="model-desc">{$t(m.desc_key)}</p>
+                    <div class="model-meters">
+                      <span>{$t('settings.localModelsMeterSpeed')}<span class="dots">{#each meterDots(m.speed) as filled}<i class:filled></i>{/each}</span></span>
+                      <span>{$t('settings.localModelsMeterAccuracy')}<span class="dots">{#each meterDots(m.accuracy) as filled}<i class:filled></i>{/each}</span></span>
+                    </div>
+                    {#if dl}
+                      <div class="model-progress">
+                        <div class="meter"><span style="width: {dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0}%"></span></div>
+                        <div class="model-progress-meta">
+                          <span>{$t('settings.localModelsProgress', { percent: dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0, done: formatBytes(dl.done_bytes, $t), total: formatBytes(dl.total_bytes, $t), speed: downloadSpeedText(dl) })}</span>
+                          <button class="linkish" on:click={cancelLocalModelDownload}>{$t('settings.localModelsCancel')}</button>
+                        </div>
+                      </div>
+                    {:else if failed}
+                      <div class="notice warning">
+                        <strong>{$msg(failed.error, 'error.modelDownloadFailed')}</strong>
+                        <span><button class="linkish" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsRetry')}</button></span>
+                      </div>
+                    {:else}
+                      <div class="model-actions">
+                        {#if isActive}
+                          <span class="model-badge">{$t('settings.localModelsActive')}</span>
+                        {:else if m.downloaded}
+                          <button class="check" on:click={() => activateLocalModel(m)} disabled={modelsLocked}>{$t('settings.localModelsActivate')}</button>
+                        {:else}
+                          <button class="save" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsDownload')}</button>
+                        {/if}
+                        {#if m.downloaded}
+                          <button
+                            class="danger"
+                            on:click={() => deleteLocalModel(m)}
+                            disabled={isActive || modelsLocked}
+                            title={isActive ? $t('settings.localModelsDeleteActiveTip') : undefined}
+                          ><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
+                        {/if}
+                      </div>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+
+              <div class="model-group">
+                <span class="model-group-label">{$t('settings.localModelsPyannoteGroup')}<em>{$t('settings.localModelsPyannoteHint')}</em></span>
+                {#each pyannoteModels as m (m.id)}
+                  {@const dl = activeDownload && activeDownload.model_id === m.id ? activeDownload : null}
+                  {@const failed = downloadError && downloadError.model_id === m.id ? downloadError : null}
+                  {@const gated = !m.downloaded && !$modelsState.has_hf_token}
+                  <div class="model-card">
+                    <div class="model-line">
+                      <span class="model-name">{m.name}</span>
+                      <span class="model-size">
+                        {formatBytes(m.downloaded ? m.disk_bytes : m.approx_bytes, $t)}
+                        <small>{m.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')}</small>
+                      </span>
+                    </div>
+                    <p class="model-desc">{$t(m.desc_key)}</p>
+                    {#if gated}
+                      <div class="notice warning">
+                        <strong>{$t('settings.localModelsHfGate')}</strong>
+                        <span><button class="linkish" on:click={goToKeys}>{$t('settings.localModelsHfGateAction')}</button></span>
+                      </div>
+                    {:else if dl}
+                      <div class="model-progress">
+                        <div class="meter"><span style="width: {dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0}%"></span></div>
+                        <div class="model-progress-meta">
+                          <span>{$t('settings.localModelsProgress', { percent: dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0, done: formatBytes(dl.done_bytes, $t), total: formatBytes(dl.total_bytes, $t), speed: downloadSpeedText(dl) })}</span>
+                          <button class="linkish" on:click={cancelLocalModelDownload}>{$t('settings.localModelsCancel')}</button>
+                        </div>
+                      </div>
+                    {:else if failed}
+                      <div class="notice warning">
+                        <strong>{$msg(failed.error, 'error.modelDownloadFailed')}</strong>
+                        <span><button class="linkish" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsRetry')}</button></span>
+                      </div>
+                    {:else}
+                      <div class="model-actions">
+                        {#if m.downloaded}
+                          <button class="danger" on:click={() => deleteLocalModel(m)} disabled={modelsLocked}><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
+                        {:else}
+                          <button class="save" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsDownload')}</button>
+                        {/if}
+                      </div>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+
+              <p class="hint">{$t('settings.localModelsAutoNote')}</p>
+              <div class="actions">
+                <button class="danger" on:click={clearAllLocalModels} disabled={modelsLocked}>{$t('settings.localModelsClearAll')}</button>
+              </div>
+            </section>
           {:else}
             <section>
               <div class="section-head">
@@ -1251,4 +1438,54 @@
     .update-card { align-items: flex-start; flex-direction: column; }
     .update-actions { align-items: flex-start; }
   }
+
+  .models-total {
+    flex: none; font-size: var(--font-size-caption); color: var(--text-dim);
+    background: var(--surface-chip); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-variant-numeric: tabular-nums;
+  }
+  .model-group { display: flex; flex-direction: column; gap: 8px; }
+  .model-group-label {
+    display: flex; align-items: baseline; gap: 8px;
+    font-size: var(--font-size-micro); font-weight: var(--font-weight-bold);
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim);
+  }
+  .model-group-label em { font-style: normal; font-weight: var(--font-weight-medium); letter-spacing: 0; text-transform: none; color: var(--text-dim); opacity: 0.75; }
+  .model-card {
+    display: flex; flex-direction: column; gap: 6px;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: var(--surface-subtle); padding: 11px 13px;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+  .model-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .model-card.active { border-color: var(--accent); background: rgba(99, 102, 241, 0.07); box-shadow: inset 3px 0 0 var(--accent); }
+  .model-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .model-name { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
+  .model-size { font-size: var(--font-size-control); color: var(--text-dim); font-variant-numeric: tabular-nums; text-align: right; }
+  .model-size small { display: block; font-size: var(--font-size-micro); opacity: 0.7; }
+  .model-desc { margin: 0; font-size: var(--font-size-caption); color: var(--text-dim); line-height: var(--line-height-body); }
+  .model-meters { display: flex; gap: 16px; font-size: var(--font-size-micro); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+  .model-meters span { display: inline-flex; align-items: center; gap: 6px; }
+  .dots { display: inline-flex; gap: 3px; }
+  .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
+  .dots i.filled { background: var(--accent); }
+  .model-actions { display: flex; align-items: center; gap: 8px; }
+  .model-badge {
+    font-size: var(--font-size-micro); font-weight: var(--font-weight-bold); letter-spacing: 0.05em;
+    color: var(--accent-hover); background: rgba(99, 102, 241, 0.14);
+    border: 1px solid rgba(99, 102, 241, 0.4); border-radius: 20px; padding: 2px 9px;
+  }
+  .model-progress { display: flex; flex-direction: column; gap: 5px; }
+  .meter { height: 6px; overflow: hidden; border-radius: 999px; background: rgba(200, 205, 212, 0.16); }
+  .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-hover); transition: width 0.2s linear; }
+  .model-progress-meta { display: flex; justify-content: space-between; font-size: var(--font-size-caption); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+  button.linkish { background: none; border: 0; padding: 0; color: var(--accent-hover); font-size: var(--font-size-caption); cursor: pointer; text-decoration: underline dotted; }
+  button.linkish:hover { color: var(--accent); }
+  button.danger {
+    display: inline-flex; align-items: center; gap: 6px;
+    color: var(--text-dim); background: transparent; border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 12px; font-size: var(--font-size-control); cursor: pointer;
+  }
+  button.danger:hover:not(:disabled) { color: var(--error-text, #f0a5a5); border-color: rgba(240, 120, 120, 0.45); background: rgba(240, 90, 90, 0.07); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
 </style>

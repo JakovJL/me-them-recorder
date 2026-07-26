@@ -21,6 +21,7 @@ from typing import Optional
 
 import webview
 import updater
+import model_manager
 
 from credentials import current_tokens, delete_token, TOKEN_NAMES
 
@@ -30,6 +31,7 @@ from config import (
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
     GROQ_MODELS,
+    MODELS_CACHE,
     MODES,
     RECORDINGS_DIR,
     RECORDINGS_STORAGE_LIMIT_BYTES,
@@ -152,6 +154,27 @@ def _msg(key: str, **params) -> dict:
     every human-readable string.
     """
     return {"key": key, "params": params}
+
+
+_MODEL_ERROR_KEYS = {
+    "not_found": "error.modelNotFound",
+    "active": "error.modelDeleteActive",
+    "no_token": "error.modelNoToken",
+    "gated": "error.modelGated",
+    "network": "error.modelNetwork",
+    "disk_full": "error.modelDiskFull",
+    "cancelled": "error.modelDownloadCancelled",
+    "failed": "error.modelDownloadFailed",
+}
+
+
+def _models_error_msg(exc: "model_manager.ModelError") -> dict:
+    key = _MODEL_ERROR_KEYS.get(exc.reason, "error.modelDownloadFailed")
+    if key in ("error.modelDownloadFailed",):
+        return _msg(key, message=exc.detail or str(exc))
+    if key == "error.modelNotFound":
+        return _msg(key, value=exc.detail or "")
+    return _msg(key)
 
 
 def _exception_msg(exc: Exception) -> dict:
@@ -318,6 +341,12 @@ class WebApi:
             "error": None,
             "installing": False,
         }
+        # --- local model management ------------------------------------
+        self._models_lock = threading.Lock()
+        self._download_thread: Optional[threading.Thread] = None
+        self._download_cancel = threading.Event()
+        self._download_state: Optional[dict] = None
+        self._download_gen = 0
         # --- live (semi-streaming) transcription -------------------------
         # Drained/accumulated during an active Call-mode recording when
         # settings.live_transcription is on. The worker thread owns the
@@ -408,6 +437,7 @@ class WebApi:
             "storage": _recordings_storage_state(),
             "meeting_history": self._meeting_history(),
             "update": self._update_snapshot(),
+            "models_state": self._models_snapshot(),
         }
 
     # ---------------------------------------------------------- updates
@@ -428,6 +458,200 @@ class WebApi:
             }
         with self._update_state_lock:
             return copy.deepcopy(self._update_state)
+
+    # --------------------------------------------------- local models
+    def _models_snapshot(self) -> dict:
+        try:
+            snapshot = model_manager.scan_models(MODELS_CACHE)
+        except OSError as exc:
+            log.warning("models scan failed: %s", exc)
+            snapshot = {"models": [], "total_bytes": 0, "cache_path": str(MODELS_CACHE)}
+        snapshot["active_whisper"] = self.settings.whisper_model
+        snapshot["has_hf_token"] = bool(getattr(self, "_hf_key", ""))
+        lock = getattr(self, "_models_lock", None)
+        if lock is not None:
+            with lock:
+                state = self._download_state
+                snapshot["download"] = dict(state) if state else None
+        else:
+            snapshot["download"] = None
+        return snapshot
+
+    def get_models_state(self) -> dict:
+        return self._models_snapshot()
+
+    def download_model(self, model_id: str) -> dict:
+        info = model_manager.find_model(model_id)
+        if info is None:
+            return {"ok": False, "error": _msg("error.modelNotFound", value=repr(model_id))}
+        if info.kind == "pyannote" and not self._hf_key:
+            return {"ok": False, "error": _msg("error.modelNoToken")}
+        with self._models_lock:
+            if self._download_thread is not None and self._download_thread.is_alive():
+                return {"ok": False, "error": _msg("error.modelDownloadRunning")}
+            self._download_cancel = threading.Event()
+            cancel = self._download_cancel
+            self._download_gen += 1
+            gen = self._download_gen
+            self._download_state = {
+                "model_id": model_id,
+                "done_bytes": 0,
+                "total_bytes": info.approx_bytes,
+                "speed_bps": 0.0,
+                "eta_seconds": 0.0,
+                "state": "running",
+                "error": None,
+            }
+            self._download_thread = threading.Thread(
+                target=self._run_download,
+                args=(model_id, cancel, gen),
+                name="model-download",
+                daemon=True,
+            )
+            self._download_thread.start()
+        self._put("models_state", self._models_snapshot())
+        return {"ok": True}
+
+    def _run_download(self, model_id: str, cancel: threading.Event, gen: int) -> None:
+        started = time.monotonic()
+        last_emit = [0.0]
+
+        def progress(done: int, total: int) -> None:
+            now = time.monotonic()
+            if now - last_emit[0] < 0.25 and not (total and done >= total):
+                return
+            last_emit[0] = now
+            elapsed = max(now - started, 0.001)
+            speed = done / elapsed
+            eta = (total - done) / speed if speed > 0 and total else 0.0
+            with self._models_lock:
+                if (
+                    not self._download_state
+                    or self._download_state["model_id"] != model_id
+                    or gen != self._download_gen
+                ):
+                    return
+                self._download_state.update(
+                    {
+                        "done_bytes": done,
+                        "total_bytes": total or done,
+                        "speed_bps": speed,
+                        "eta_seconds": eta,
+                    }
+                )
+                payload = dict(self._download_state)
+            self._put("model_download", payload)
+
+        error_payload: Optional[dict] = None
+        cancelled = False
+        try:
+            model_manager.download_model(
+                model_id,
+                token=self._hf_key,
+                cache=MODELS_CACHE,
+                progress=progress,
+                cancel=cancel,
+            )
+        except model_manager.ModelError as exc:
+            if exc.reason == "cancelled":
+                cancelled = True
+            else:
+                error_payload = _models_error_msg(exc)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("model download failed")
+            error_payload = _msg(
+                "error.modelDownloadFailed", message=f"{type(exc).__name__}: {exc}"
+            )
+        with self._models_lock:
+            stale = gen != self._download_gen
+            if not stale and self._download_state and self._download_state["model_id"] == model_id:
+                if error_payload is not None:
+                    self._download_state["state"] = "error"
+                    self._download_state["error"] = error_payload
+                else:
+                    self._download_state = None
+        if not stale:
+            self._put("models_state", self._models_snapshot())
+        if cancelled:
+            log.info("model download cancelled: %s", model_id)
+
+    def cancel_model_download(self) -> dict:
+        self._download_cancel.set()
+        with self._models_lock:
+            if self._download_state and self._download_state["state"] == "error":
+                self._download_state = None
+        self._put("models_state", self._models_snapshot())
+        return {"ok": True}
+
+    def delete_model(self, model_id: str) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.modelsBusy")}
+        with self._models_lock:
+            if self._download_thread is not None and self._download_thread.is_alive():
+                return {"ok": False, "error": _msg("error.modelsBusy")}
+        try:
+            freed = model_manager.delete_model(
+                model_id, active_whisper=self.settings.whisper_model, cache=MODELS_CACHE
+            )
+        except model_manager.ModelError as exc:
+            return {"ok": False, "error": _models_error_msg(exc)}
+        self._put("models_state", self._models_snapshot())
+        return {"ok": True, "freed_bytes": freed}
+
+    def clear_all_models(self) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.modelsBusy")}
+        with self._models_lock:
+            if self._download_thread is not None and self._download_thread.is_alive():
+                return {"ok": False, "error": _msg("error.modelsBusy")}
+        try:
+            freed = model_manager.clear_all_models(
+                active_whisper=self.settings.whisper_model, cache=MODELS_CACHE
+            )
+        except model_manager.ModelError as exc:
+            return {"ok": False, "error": _models_error_msg(exc)}
+        self._put("models_state", self._models_snapshot())
+        return {"ok": True, "freed_bytes": freed}
+
+    def activate_model(self, model_id: str) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.modelsBusy")}
+        info = model_manager.find_model(model_id)
+        if info is None or info.kind != "whisper":
+            return {"ok": False, "error": _msg("error.modelNotFound", value=repr(model_id))}
+        self.set_model(info.size_id)
+        return {"ok": True, "model": info.size_id}
+
+    def _ensure_local_model(self, size: str) -> Optional[dict]:
+        if model_manager.is_whisper_downloaded(size, MODELS_CACHE):
+            return None
+        with self._models_lock:
+            thread = self._download_thread
+            state = self._download_state
+            running_this = (
+                thread is not None
+                and thread.is_alive()
+                and state is not None
+                and state["model_id"] == f"whisper-{size}"
+                and state["state"] == "running"
+            )
+        if running_this:
+            thread.join()
+        else:
+            result = self.download_model(f"whisper-{size}")
+            if not result.get("ok"):
+                return result.get("error") or _msg("error.modelDownloadFailed", message="start")
+            with self._models_lock:
+                thread = self._download_thread
+            if thread is not None:
+                thread.join()
+        if model_manager.is_whisper_downloaded(size, MODELS_CACHE):
+            return None
+        with self._models_lock:
+            state = dict(self._download_state) if self._download_state else None
+        if state and state.get("error"):
+            return state["error"]
+        return _msg("error.modelDownloadCancelled")
 
     def _set_update_state(self, state: str, *, emit: bool = True, **changes) -> None:
         with self._update_state_lock:
@@ -761,6 +985,7 @@ class WebApi:
         else:
             self.settings.whisper_model = value
         self._persist_settings()
+        self._put("models_state", self._models_snapshot())
 
     def set_openrouter_model(self, value: str) -> dict:
         if self._configuration_locked():
@@ -1797,6 +2022,13 @@ class WebApi:
                     put("status", _msg("status.transcriptionError"))
                     self._finish_transcription("error", has_draft, put)
                     return
+                if engine_key == "local":
+                    model_error = self._ensure_local_model(self.settings.whisper_model)
+                    if model_error is not None:
+                        put("error", model_error)
+                        put("status", _msg("status.transcriptionError"))
+                        self._finish_transcription("error", has_draft, put)
+                        return
                 from transcribe.params import default_params
                 from transcribe import pipeline
                 params = default_params(language)

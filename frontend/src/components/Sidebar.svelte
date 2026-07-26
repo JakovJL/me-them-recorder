@@ -1,9 +1,10 @@
 <script>
   import { History, Mic, Settings } from 'lucide-svelte';
   import Dropdown from './Dropdown.svelte';
+  import { get } from 'svelte/store';
   import {
     settings, devices, recState, transcriptionState, analysisState,
-    questionState, storage, view, settingsOpen, transcriptDraft,
+    questionState, storage, view, settingsOpen, transcriptDraft, modelsState,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { t } from '../lib/i18n.svelte.js';
@@ -44,6 +45,10 @@
     }
     settings.update((current) => ({ ...current, [key]: value }));
     call(method, value);
+    if (method === 'set_model' && $settings.engine === 'local') {
+      const entry = get(modelsState).models.find((m) => m.id === `whisper-${value}`);
+      if (entry && !entry.downloaded) call('download_model', entry.id);
+    }
   }
 
   // Continuous hue interpolation for the storage gauge: indigo at empty,

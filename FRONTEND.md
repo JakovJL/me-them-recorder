@@ -81,7 +81,9 @@ Two directions, both thread-safe:
           `remap_speakers`, `minimize_window`, `close_window`, `prepare_close`,
    `set_live_transcription`, `set_live_chunk_seconds`, `set_ui_language`,
    `check_for_updates`, `download_update`, `cancel_update_download`,
-   `install_update`, `set_automatic_update_checks`.
+   `install_update`, `set_automatic_update_checks`,
+   `get_models_state`, `download_model`, `cancel_model_download`,
+   `delete_model`, `clear_all_models`, `activate_model`.
 - **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
   timer, which drains the queue and returns a list of
   `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,
@@ -90,14 +92,21 @@ Two directions, both thread-safe:
   `theme`, `settings`, `done`, `partial`, `analysis_state`, `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
   `question_error`, `question_done`, `question_reset`, `meeting_history`,
-  `meeting_loaded`, and `update`. The frontend applies them to Svelte stores
-  (`frontend/src/lib/store.js`). The dispatcher is exported as `applyEvent` for
+   `meeting_loaded`, `update`, `models_state`, and `model_download`. The frontend
+   applies them to Svelte stores (`frontend/src/lib/store.js`). The dispatcher
+   is exported as `applyEvent` for
   Node tests; `progress` updates both the localized `status` and the dedicated
   `transcriptionProgress` store.
    `update` is a single structured state with `idle` / `checking` /
    `up_to_date` / `available` / `downloading` / `ready` / `error` /
    `unsupported`, release metadata, byte progress, localized error payload,
    and the installer-verification flag.
+   `models_state` carries the full local-model snapshot (catalog with
+   downloaded/disk_bytes per entry, `total_bytes`, `cache_path`,
+   `active_whisper`, `has_hf_token`, and the current `download` object or
+   `null`); it is also part of `get_initial_state()`. `model_download` is a
+   progress tick `{model_id, done_bytes, total_bytes, speed_bps, eta_seconds,
+   state, error}` emitted at most 4×/second during an active download.
    `partial` carries the live (in-recording) transcript during Call-mode
    live transcription: `(stem, [segments], "call")` — the same three base
    items as `done`, written to the `liveTranscript` store so the `LivePanel` drawer
@@ -171,7 +180,8 @@ string lives in the frontend dictionary.
   `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
   `analysisProgress`, `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
-   `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`, …),
+   `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`,
+   `modelsState`, `modelDownload`, …),
    plus `resetRecordingUi()`. The explicit **New recording** action calls this
    reset to clear the previous timer, levels, warning, transcript, analysis/Q&A,
    save flags, and current-meeting identity before returning to the recorder.
@@ -200,9 +210,11 @@ string lives in the frontend dictionary.
   the left, then `Запись` / `История встреч`), mode/engine/model/language and
   mic/loopback selectors (all themed `Dropdown` listboxes), an explicit `Авто`
   system-output option, and a WAV-storage meter with confirmed source-WAV
-  cleanup. It starts directly with controls instead of repeating app branding. The gauge fill interpolates hue indigo → amber → red as usage
-  approaches and crosses the 5 GiB warning, and the card border gently pulses
-  once over the limit.
+  cleanup. Selecting a local Whisper size that is not yet downloaded triggers
+  an automatic background download via `download_model`. It starts directly
+  with controls instead of repeating app branding. The gauge fill interpolates
+  hue indigo → amber → red as usage approaches and crosses the 5 GiB warning,
+  and the card border gently pulses once over the limit.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
   pulse rings), timer, separate mic/system meters with a slow-decaying peak
   marker per channel (broadcast-style peak hold), persistent capture warning,
@@ -222,10 +234,13 @@ string lives in the frontend dictionary.
   malformed files are omitted without breaking the list.
 - `src/components/RightSidebar.svelte` — a single context **stage panel**: one
   card whose body cross-fades between the session stage (idle prompt → live
-  recording status → saving → transcribing progress bar → transcription error +
-  Retry → result passport with Save / Transcribe-again / Open-folder → WAV-ready
-  primary transcribe). It owns the detailed processing status (progress + error)
-  that the center used to show, so processing is narrated in exactly one place.
+  recording status → saving → model download progress → model download error →
+  transcribing progress bar → transcription error + Retry → result passport
+  with Save / Transcribe-again / Open-folder → WAV-ready primary transcribe).
+  Stage priority: recording > paused > saving > modelDownload >
+  modelDownloadError > transcribing > error > ready > wav > empty. It owns the
+  detailed processing status (progress + error) that the center used to show,
+  so processing is narrated in exactly one place.
   No numbered section headers, no WAV badge, no always-visible button list; the
   numbered `2`/`3` headers and the static PROCESSING/RESULTS cards are gone.
   Recording transport (start/stop/pause) still lives ONLY in `Recorder.svelte`.
@@ -262,8 +277,14 @@ string lives in the frontend dictionary.
   Its send action uses an unambiguous upward arrow.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
    verification status (Groq + HF + OpenRouter, plus optional Custom API key),
-   organized into three focused
-    navigation sections: AI models, API keys, and application preferences. Each
+   organized into four focused
+    navigation sections: AI models, Local models, API keys, and application
+    preferences. The **Local models** section shows Whisper and pyannote model
+    cards with speed/accuracy dot meters and per-model disk usage; each card
+    transitions through not-downloaded → downloading (progress + cancel) →
+    downloaded (activate / delete) → active states, with an HF-gated notice
+    linking to the API-keys section when no token is present. Delete uses
+    `window.confirm`; clear-all preserves the active Whisper size. Each
     navigation icon uses a fixed, non-shrinking 32 px badge with consistent
     stroke weight, so long localized descriptions cannot compress the SVG. The
    application section also holds the **interface-language selector**

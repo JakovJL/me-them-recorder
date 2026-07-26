@@ -3,11 +3,12 @@
     AlertTriangle, CheckCircle2, FileAudio, FolderOpen, Loader2, Mic, Save,
   } from 'lucide-svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
-  import { formatDuration } from '../lib/format.js';
+  import { formatDuration, formatBytes } from '../lib/format.js';
+  import { call, showToast } from '../lib/bridge.js';
   import {
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
-    channelHealth, recordingElapsed, analysisState, questionState,
+    channelHealth, recordingElapsed, analysisState, questionState, modelsState, modelDownload,
   } from '../lib/store.js';
   import { transcribe, save, openFolder } from '../lib/recorder.js';
 
@@ -23,9 +24,19 @@
   $: savingTranscript = $transcriptSaveState === 'saving';
   $: transcriptSaved = $transcriptSaveState === 'saved';
 
+  $: modelDl = $modelDownload;
+  $: downloadingModel = !!modelDl && modelDl.state === 'running';
+  $: modelDlError = !!modelDl && modelDl.state === 'error';
+  $: modelDlPct = modelDl && modelDl.total_bytes
+    ? Math.min(100, Math.round((modelDl.done_bytes / modelDl.total_bytes) * 100))
+    : 0;
+  $: modelDlName = ($modelsState.models || []).find((m) => m.id === (modelDl ? modelDl.model_id : ''))?.name || '';
+
   $: stage = recording ? 'recording'
     : paused ? 'paused'
     : saving ? 'saving'
+    : downloadingModel ? 'modelDownload'
+    : modelDlError ? 'modelDownloadError'
     : transcribing ? 'transcribing'
     : transcribeError ? 'error'
     : ready ? 'ready'
@@ -41,6 +52,15 @@
   $: progressPct = $transcriptionProgress[1]
     ? Math.min(100, Math.round(($transcriptionProgress[0] / $transcriptionProgress[1]) * 100))
     : 0;
+
+  async function cancelModelDownload() {
+    await call('cancel_model_download');
+  }
+
+  async function retryModelDownload(modelId) {
+    const r = await call('download_model', modelId);
+    if (!r.ok) showToast($msg(r.error), 'error');
+  }
 </script>
 
 <aside class="right">
@@ -56,6 +76,21 @@
         {:else if saving}
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
           <span class="button-copy"><strong>{$t('rightbar.saving')}</strong></span>
+        {:else if downloadingModel}
+          <span class="action-icon"><Loader2 class="spin" size={18} /></span>
+          <span class="button-copy grow">
+            <strong>{$t('rightbar.modelDownloading', { name: modelDlName })}</strong>
+            <div class="meter"><span style="width: {modelDlPct}%"></span></div>
+            <small>{$t('rightbar.modelDownloadProgress', { percent: modelDlPct, done: formatBytes(modelDl.done_bytes, $t), total: formatBytes(modelDl.total_bytes, $t), speed: `${formatBytes(Math.round(modelDl.speed_bps), $t)}${$t('unit.perSecond')}` })}</small>
+            <button class="retry" on:click={cancelModelDownload}>{$t('settings.localModelsCancel')}</button>
+          </span>
+        {:else if modelDlError}
+          <span class="action-icon danger"><AlertTriangle size={18} /></span>
+          <span class="button-copy grow">
+            <strong>{$t('rightbar.modelDownloadError', { name: modelDlName })}</strong>
+            <small>{$msg(modelDl.error, 'error.modelDownloadFailed')}</small>
+            <button class="retry" on:click={() => retryModelDownload(modelDl.model_id)}>{$t('recorder.retry')}</button>
+          </span>
         {:else if transcribing}
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
           <span class="button-copy grow">

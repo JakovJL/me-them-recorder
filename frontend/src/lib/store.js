@@ -83,6 +83,15 @@ export const updateStatus = writable({
   error: null,
   installing: false,
 });
+export const modelsState = writable({
+  models: [],
+  total_bytes: 0,
+  cache_path: '',
+  active_whisper: '',
+  has_hf_token: false,
+  download: null,
+});
+export const modelDownload = writable(null);
 
 // Start a visually clean recording draft without touching persisted history
 // or settings. The backend performs the matching authoritative reset only

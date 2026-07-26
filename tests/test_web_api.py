@@ -1778,3 +1778,227 @@ def test_pause_recording_emits_paused_state():
 
     states = [e["payload"] for e in api.poll() if e["kind"] == "state"]
     assert states == ["paused"], f"expected single 'paused' state, got {states}"
+
+
+def _models_api(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    monkeypatch.setattr(web_api, "MODELS_CACHE", tmp_path)
+    api = WebApi.__new__(WebApi)
+    from settings import Settings
+
+    api.settings = Settings()
+    api._events = queue.Queue()
+    api._models_lock = threading.Lock()
+    api._download_state = None
+    api._download_thread = None
+    api._download_cancel = threading.Event()
+    api._download_gen = 0
+    api._hf_key = ""
+    api.session = None
+    api._saving_recording = False
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    return api
+
+
+def _whisper_dir(tmp_path, size, payload=b"x" * 10):
+    snap = tmp_path / f"models--Systran--faster-whisper-{size}" / "snapshots" / "rev1"
+    snap.mkdir(parents=True)
+    (snap / "model.bin").write_bytes(payload)
+
+
+def test_get_models_state_reports_catalog_and_active(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    _whisper_dir(tmp_path, "medium")
+
+    state = api.get_models_state()
+
+    by_id = {m["id"]: m for m in state["models"]}
+    assert by_id["whisper-medium"]["downloaded"] is True
+    assert by_id["whisper-small"]["downloaded"] is False
+    assert state["active_whisper"] == "medium"
+    assert state["has_hf_token"] is False
+    assert state["download"] is None
+
+
+def test_download_model_runs_worker_and_emits_events(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    api = _models_api(monkeypatch, tmp_path)
+    calls = []
+
+    def fake_download(model_id, token="", cache=None, progress=None, cancel=None):
+        calls.append((model_id, str(cache)))
+        progress(50, 100)
+        progress(100, 100)
+
+    monkeypatch.setattr(web_api.model_manager, "download_model", fake_download)
+
+    assert api.download_model("whisper-small") == {"ok": True}
+    api._download_thread.join(timeout=5)
+
+    events = api.poll()
+    kinds = [e["kind"] for e in events]
+    assert calls == [("whisper-small", str(tmp_path))]
+    assert kinds.count("models_state") >= 2
+    assert "model_download" in kinds
+    final = [e for e in events if e["kind"] == "models_state"][-1]["payload"]
+    assert final["download"] is None
+
+
+def test_download_model_rejects_second_concurrent_download(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    api = _models_api(monkeypatch, tmp_path)
+    release = threading.Event()
+
+    def blocking_download(model_id, token="", cache=None, progress=None, cancel=None):
+        release.wait(timeout=5)
+
+    monkeypatch.setattr(web_api.model_manager, "download_model", blocking_download)
+
+    assert api.download_model("whisper-small")["ok"] is True
+    result = api.download_model("whisper-medium")
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.modelDownloadRunning"
+    release.set()
+    api._download_thread.join(timeout=5)
+
+
+def test_download_pyannote_without_token_fails_fast(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    result = api.download_model("pyannote-3.1")
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.modelNoToken"
+
+
+def test_download_error_keeps_error_state_until_cancel(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    api = _models_api(monkeypatch, tmp_path)
+
+    def failing_download(model_id, token="", cache=None, progress=None, cancel=None):
+        raise web_api.model_manager.ModelError("network", "offline")
+
+    monkeypatch.setattr(web_api.model_manager, "download_model", failing_download)
+
+    api.download_model("whisper-small")
+    api._download_thread.join(timeout=5)
+    state = api.get_models_state()
+    assert state["download"]["state"] == "error"
+    assert state["download"]["error"]["key"] == "error.modelNetwork"
+
+    api.cancel_model_download()
+    assert api.get_models_state()["download"] is None
+
+
+def test_delete_model_removes_dir_and_emits_state(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    _whisper_dir(tmp_path, "small", b"x" * 10)
+    monkeypatch.setattr("transcribe.engine_pool.clear_engine_cache", lambda: None)
+
+    result = api.delete_model("whisper-small")
+
+    assert result["ok"] is True
+    assert result["freed_bytes"] == 10
+    assert any(e["kind"] == "models_state" for e in api.poll())
+
+
+def test_delete_active_model_is_refused(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    _whisper_dir(tmp_path, "medium")
+
+    result = api.delete_model("whisper-medium")
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.modelDeleteActive"
+
+
+def test_delete_is_blocked_while_busy(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    api._transcribing = True
+    _whisper_dir(tmp_path, "small")
+
+    result = api.delete_model("whisper-small")
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.modelsBusy"
+
+
+def test_clear_all_models_keeps_active(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    _whisper_dir(tmp_path, "small", b"a" * 10)
+    _whisper_dir(tmp_path, "medium", b"b" * 20)
+    monkeypatch.setattr("transcribe.engine_pool.clear_engine_cache", lambda: None)
+
+    result = api.clear_all_models()
+
+    assert result["ok"] is True
+    assert result["freed_bytes"] == 10
+    assert (tmp_path / "models--Systran--faster-whisper-medium").exists()
+
+
+def test_activate_model_switches_whisper_size(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+
+    result = api.activate_model("whisper-large-v3")
+
+    assert result == {"ok": True, "model": "large-v3"}
+    assert api.settings.whisper_model == "large-v3"
+
+
+def test_activate_model_is_blocked_while_busy(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    api._transcribing = True
+
+    result = api.activate_model("whisper-large-v3")
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.modelsBusy"
+    assert api.settings.whisper_model == "medium"
+
+
+def test_set_model_emits_models_state_with_active_whisper(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api.settings.engine = "local"
+
+    api.set_model("large-v3")
+
+    states = [e["payload"] for e in api.poll() if e["kind"] == "models_state"]
+    assert states, "set_model must push a models_state event"
+    assert states[-1]["active_whisper"] == "large-v3"
+
+
+def test_activate_model_emits_models_state_so_cards_refresh(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+
+    api.activate_model("whisper-large-v3")
+
+    states = [e["payload"] for e in api.poll() if e["kind"] == "models_state"]
+    assert states and states[-1]["active_whisper"] == "large-v3"
+
+
+def test_ensure_local_model_returns_none_when_downloaded(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    _whisper_dir(tmp_path, "medium")
+    assert api._ensure_local_model("medium") is None
+
+
+def test_ensure_local_model_reports_download_failure(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    api = _models_api(monkeypatch, tmp_path)
+
+    def failing_download(model_id, token="", cache=None, progress=None, cancel=None):
+        raise web_api.model_manager.ModelError("network", "offline")
+
+    monkeypatch.setattr(web_api.model_manager, "download_model", failing_download)
+
+    error = api._ensure_local_model("large-v3")
+    assert error is not None
+    assert error["key"] == "error.modelNetwork"

@@ -74,7 +74,10 @@ def load_pipeline(use_token: Optional[str] = None) -> _CachedPipeline:
     device = _resolve_device()
     log.info("pyannote: loading %s on %s", PYANNOTE_MODEL, device)
     try:
-        pipeline = Pipeline.from_pretrained(PYANNOTE_MODEL, use_auth_token=token)
+        from model_manager import offline_hf
+
+        with offline_hf():
+            pipeline = Pipeline.from_pretrained(PYANNOTE_MODEL, use_auth_token=token)
         try:
             import torch  # type: ignore
             if device == "cuda":

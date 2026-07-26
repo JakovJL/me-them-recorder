@@ -47,6 +47,9 @@ explicitly ask for a cloud summary.
   or missing, so an incomplete recording never looks successful.
 - **Output** — `.txt` and `.json` transcripts, plus optional `.summary.md` and
   `.analysis.json`.
+- **Local model management** — download, activate, and delete Whisper and
+  pyannote models from Settings → Local models, with progress, cancel, and
+  automatic download when a missing size is selected.
 - **Safe update notifications** — installed builds check the public release
   channel at most once per day; downloading and installation always require
   your confirmation and the Setup is SHA-256 verified before launch.
@@ -152,9 +155,9 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 260 tests; external APIs mocked + local Custom API smoke
-node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs
-                     # 4 frontend test files: i18n, Stop state, progress, control dedupe
+pytest tests/ -v     # 291 tests; external APIs mocked + local Custom API smoke
+node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs
+                     # 5 frontend test files: i18n, Stop state, progress, control dedupe, local models
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -175,6 +178,7 @@ settings.py         per-user settings.json
 credentials.py      API tokens in private .env
 storage.py          frozen writable paths + legacy-state migration
 updater.py          GitHub release selection, resumable download, SHA-256 verification
+model_manager.py    local model catalog, disk scan, download/delete
 audio/              device enumeration, capture, WAV I/O
 transcribe/         WhisperX + Groq engines, pipeline, live transcription
 diarize/            pyannote diarization, merge, me/them assignment
@@ -193,6 +197,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.70** (the single source of truth is
+Current release: **v0.1.0-alpha.71** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.
