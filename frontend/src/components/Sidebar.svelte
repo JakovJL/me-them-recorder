@@ -5,6 +5,7 @@
     settings, devices, recState, transcriptionState, analysisState,
     questionState, storage, view, settingsOpen, transcriptDraft, modelsState,
     modelDownload,
+    showLocalSetup,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { t } from '../lib/i18n.svelte.js';
@@ -40,13 +41,21 @@
     call('set_devices', mic, value.name);
   }
 
-  function changeSetting(method, key, value) {
+  async function changeSetting(method, key, value) {
     if (locked) return;
+    const result = await call(method, value);
+    if (result?.needs_local_setup) {
+      showLocalSetup(result.local_setup, 'selection');
+      return;
+    }
+    if (result?.ok === false) {
+      showToast(result.error, 'error');
+      return;
+    }
     if (key === 'mode' && value === 'room' && $settings.live_transcription) {
       showToast($t('sidebar.liveRoomWarning'), 'warn');
     }
     settings.update((current) => ({ ...current, [key]: value }));
-    call(method, value);
   }
 
   async function changeModel(value) {

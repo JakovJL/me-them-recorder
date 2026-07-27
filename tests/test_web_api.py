@@ -48,6 +48,20 @@ def test_openrouter_errors_use_stable_localized_message_keys():
     }
 
 
+def test_contact_buttons_and_legacy_aliases_copy_only_configured_values(monkeypatch):
+    from config import CONTACT_EMAIL, CONTACT_TELEGRAM
+
+    copied = []
+    monkeypatch.setattr("gui.web_api._set_clipboard", copied.append)
+    api = WebApi.__new__(WebApi)
+
+    assert api.copy_telegram_contact() == {"ok": True}
+    assert api.open_telegram_contact() == {"ok": True}
+    assert api.copy_email_contact() == {"ok": True}
+    assert api.open_email_contact() == {"ok": True}
+    assert copied == [CONTACT_TELEGRAM, CONTACT_TELEGRAM, CONTACT_EMAIL, CONTACT_EMAIL]
+
+
 def test_generation_token_drops_stale_puts():
     api = WebApi.__new__(WebApi)
     api._events = queue.Queue()
@@ -137,6 +151,102 @@ def test_set_engine_updates_model_values(monkeypatch):
     events = {ev["kind"]: ev["payload"] for ev in api.poll()}
     assert events["settings"]["model_values"] == list(WHISPER_MODELS)
     assert events["settings"]["model"] in WHISPER_MODELS
+
+
+def test_local_setup_plan_lists_runtime_and_active_whisper(monkeypatch):
+    api = _api_with_settings(monkeypatch)
+    api._hf_key = ""
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "test",
+            "installed": False,
+            "download_bytes": 100,
+            "disk_bytes": 300,
+        },
+    )
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: False)
+
+    plan = api.get_local_setup_plan("local", "call")
+
+    assert plan["ready"] is False
+    assert [item["id"] for item in plan["components"]] == [
+        "runtime", "whisper-medium"
+    ]
+    assert plan["download_bytes"] > 100
+
+    api.settings.engine = "groq"
+    api.settings.local_runtime_prompt_seen = False
+    initial = api._initial_local_setup_plan()
+    assert initial["engine"] == "local"
+    assert initial["prompt_on_start"] is True
+
+
+def test_defer_local_setup_explicitly_switches_to_call_groq(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._groq_key = ""
+
+    result = api.defer_local_setup()
+
+    assert result == {
+        "ok": True,
+        "engine": "groq",
+        "mode": "call",
+        "needs_groq_key": True,
+    }
+    assert api.settings.engine == "groq"
+    assert api.settings.mode == "call"
+    assert api.settings.local_runtime_prompt_seen is True
+
+
+def test_local_setup_rolls_back_selection_when_settings_cannot_be_saved(monkeypatch):
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._local_setup_lock = threading.Lock()
+    api._local_setup_state = {"state": "running"}
+    api._local_setup_thread = threading.current_thread()
+    monkeypatch.setattr(
+        api,
+        "get_local_setup_plan",
+        lambda *_args: {"components": [], "download_bytes": 0},
+    )
+    monkeypatch.setattr(api, "_persist_settings", lambda: False)
+    monkeypatch.setattr(api, "_emit_local_setup", lambda *_args: None)
+
+    api._run_local_setup("groq", "room", threading.Event())
+
+    assert api.settings.local_runtime_prompt_seen is False
+    assert api.settings.engine == "local"
+    assert api.settings.mode == "call"
+    assert api._local_setup_state["state"] == "error"
+    assert api._local_setup_thread is None
+
+
+def test_set_engine_requests_setup_before_selecting_missing_local(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "groq"
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "test",
+            "installed": False,
+            "download_bytes": 100,
+            "disk_bytes": 300,
+        },
+    )
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: False)
+
+    result = api.set_engine("local")
+
+    assert result["ok"] is False
+    assert result["needs_local_setup"] is True
+    assert api.settings.engine == "groq"
 
 
 def test_all_user_setting_changes_are_persisted_immediately(monkeypatch):

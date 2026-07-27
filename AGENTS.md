@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.73** (standalone Windows
+- Current release: **v0.1.0-alpha.75** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -28,7 +28,13 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   recovery that does not repeat truncated responses or silently switch models,
   consistently sized Settings navigation icons, and an OpenAI-compatible
   Custom API provider for summary and Q&A, and a local
-  model download/management UI (Settings → Local models), and a reliable
+  model download/management UI (Settings → Local models), a small base
+  installer with a separately versioned, SHA-256-verified on-demand
+  Torch/CUDA/WhisperX/pyannote Local Runtime, a first-run component-and-size
+  consent dialog with explicit Download or Later→Call+Groq behavior and repeat
+  prompting whenever Local/Room lacks components, a direct Telegram/email
+  support card in Settings → Application (both Telegram and email are copied
+  without browser redirects), and a reliable
   local-engine recording flow: a model selected in the sidebar is
   prewarmed into VRAM in the background; `start_recording` refuses to
   start when the active model isn't downloaded and points the user at
@@ -158,7 +164,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 326 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 342 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs
 ```
 
@@ -167,12 +173,16 @@ node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs fronte
 | Path | Responsibility |
 |---|---|
 | `Install.cmd` | One-click Windows installer entry point |
-| `BuildRelease.cmd` | Canonical full clean release command; no skip flags |
+| `BuildRelease.cmd` | Canonical lightweight app/Setup release; reuses the published Local Runtime |
+| `BuildRuntime.cmd` | Rare full Local Runtime build for a new runtime version |
 | `launch.bat` | Console launcher for diagnostics after installation |
 | `app.py` | Thin entry → `gui.host.run()` (starts the pywebview window) |
 | `storage.py` | Frozen-release writable paths and legacy state migration |
 | `updater.py` | Public GitHub Releases check, SemVer/channel selection, resumable Setup download, and SHA-256 verification |
 | `model_manager.py` | Local model catalog, disk scan, download/delete (Whisper + pyannote) |
+| `runtime_manager.py` | Optional Local Runtime release resolution, resumable download, safe atomic install, and manifest validation |
+| `local_runtime_client.py` | Persistent JSON-lines client/proxy for frozen local inference |
+| `local_runtime_worker.py` | Separately packaged Torch/WhisperX/pyannote worker entry point |
 | `packaging/` | PyInstaller onedir spec + Inno Setup definition; `packaging/README.md` is the release build runbook (read before changing the pipeline) |
 | `requirements-build.txt` | Pinned release-only build tooling |
 | `gui/` | `host.py` (pywebview window) + `web_api.py` (js_api bridge), no tkinter |
@@ -186,7 +196,7 @@ node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs fronte
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (326 tests); `frontend/tests/` has 5 Node test files |
+| `tests/` | pytest suite (342 tests); `frontend/tests/` has 5 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)

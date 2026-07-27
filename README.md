@@ -60,9 +60,19 @@ explicitly ask for a cloud summary.
   with visible progress and is prewarmed into VRAM in the background; the first
   recording is hot, not a 3-4 minute cold load. **Clear all** really removes
   every local model and the next Start points back to this screen.
+- **Small base installer, optional local runtime** — the Windows Setup contains
+  the UI, recording, Groq, and analysis features without bundling Torch/CUDA.
+  On first launch, the app lists every missing component, the combined download
+  and installed sizes, and offers **Download and enable Local** or
+  **Later — use Groq**. Choosing Later explicitly switches to Call + Groq and
+  opens API-key settings when needed. Selecting Local or Room later shows the
+  same consent dialog again; downloads are resumable, SHA-256 verified, safely
+  extracted, and retained across normal app updates.
 - **Safe update notifications** — installed builds check the public release
   channel at most once per day; downloading and installation always require
   your confirmation and the Setup is SHA-256 verified before launch.
+- **Direct support contacts** — Settings → Application includes consistent
+  copy buttons for Telegram and email, with no browser redirects.
 
 ## Get started (Windows)
 
@@ -70,12 +80,16 @@ explicitly ask for a cloud summary.
 2. It installs for the current user, adds a Start-menu entry, and offers a
    desktop shortcut. No Python, Node.js, or CUDA Toolkit needed on the target
    machine.
-3. Launch **Me/Them Recorder** from the Start menu.
+3. Launch **Me/Them Recorder** from the Start menu. The first launch offers the
+   optional Local Runtime plus the selected Whisper model (about 3.3 GiB combined
+   with the default Medium model). Choose **Later** for the smaller Groq-only
+   setup; Groq requires internet and an API key and receives the recorded audio.
 
 Requirements: Windows 10 22H2 (64-bit) or later. The local engine needs a
 supported NVIDIA GPU/driver; Groq transcription works without a local GPU.
-Whisper and diarization models are downloaded explicitly from **Settings →
-Local models** into your user profile. No separate `ffmpeg` installation is
+The Local Runtime, Whisper, and diarization models are downloaded explicitly
+into your user profile. Room mode needs the runtime and pyannote even when Groq
+does the transcription. No separate CUDA Toolkit or `ffmpeg` installation is
 required.
 
 > The alpha installer is not code-signed yet, so Windows SmartScreen may show an
@@ -92,10 +106,12 @@ processing job is active. Source/dev runs do not contact the update service.
 
 ## How to use it
 
-1. Pick a **mode** (Call / Room) and **engine** (Local / Groq).
-2. For a missing Whisper model, confirm the name/size-aware download prompt in
-   the sidebar (or on the first Start). Room mode also needs the pyannote bundle,
-   managed in **Settings → Local models**.
+1. Pick a **mode** (Call / Room) and **engine** (Local / Groq). If local
+   components are missing, confirm the component-and-size-aware setup dialog.
+   **Later** keeps the current selection on repeat prompts; on first launch it
+   explicitly selects Call + Groq.
+2. Additional Whisper sizes and the pyannote bundle remain manageable in
+   **Settings → Local models**.
 3. Choose your **microphone**. In Call mode, system sound defaults to **Auto**
    (follows the current Windows output).
 4. Optionally choose **Settings → Application → Recording format**: Opus for
@@ -127,6 +143,9 @@ The selected source format is stored in `settings.json` as
 settings files receive the default automatically. The existing
 `delete_wav_after` key is intentionally retained for compatibility and now
 deletes source audio in any of the three formats after a successful save.
+`local_runtime_prompt_seen` remembers only that the first-run Local/Groq choice
+was made; deleting the runtime does not silently change it, and selecting Local
+or Room prompts again when components are missing.
 
 <!-- screenshot: settings dialog -->
 <!-- ![Settings](docs/images/settings.png) -->
@@ -163,6 +182,13 @@ without changing the transcript files.
   meetings; it is compensated but not perfectly.
 - **Bluetooth HFP** headsets expose no loopback — the app warns when selected.
 
+## Support and feedback
+
+Contact **Naliahach Yakau**:
+
+- Telegram: [@Jkstons](https://t.me/Jkstons)
+- Email: [mr.nalegach@gmail.com](mailto:mr.nalegach@gmail.com)
+
 ---
 
 ## For developers
@@ -178,15 +204,18 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 326 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 342 tests; external APIs mocked + local Custom API smoke
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs
                      # 5 frontend test files: i18n, Stop state, progress, control dedupe, local models
 tools/review.sh      # review the staged diff before committing
 ```
 
 ```powershell
-.\BuildRelease.cmd   # canonical clean Windows release (PyInstaller onedir + Inno Setup)
-# after a canonical build:
+.\BuildRelease.cmd   # lightweight app Setup + smoke tests; reuses published runtime
+# only for a new LOCAL_RUNTIME_VERSION:
+.\BuildRuntime.cmd
+.\tools\publish_runtime.ps1   # once per LOCAL_RUNTIME_VERSION
+# after a canonical app build:
 .\tools\publish_release.ps1 -NotesFile .\release-notes.md
 ```
 
@@ -194,6 +223,8 @@ tools/review.sh      # review the staged diff before committing
 
 ```
 app.py              entry point → gui.host.run()
+BuildRelease.cmd    lightweight app/Setup release
+BuildRuntime.cmd    rare full Local Runtime release
 gui/                pywebview host (host.py) + web bridge (web_api.py)
 frontend/           Vite + Svelte 5 web UI (recorder + transcript/summary/Q&A workspace)
 config.py           paths, sample rates, constants, APP_VERSION
@@ -202,6 +233,9 @@ credentials.py      API tokens in private .env
 storage.py          frozen writable paths + legacy-state migration
 updater.py          GitHub release selection, resumable download, SHA-256 verification
 model_manager.py    local model catalog, disk scan, download/delete
+runtime_manager.py  optional Local Runtime release/download/atomic installation
+local_runtime_client.py JSON-lines proxy to the persistent local inference worker
+local_runtime_worker.py separately frozen Torch/WhisperX/pyannote process
 audio/              device enumeration, capture, WAV/FLAC/Ogg Opus I/O
 transcribe/         WhisperX + Groq engines, pipeline, live transcription
 diarize/            pyannote diarization, merge, me/them assignment
@@ -220,6 +254,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.73** (the single source of truth is
+Current release: **v0.1.0-alpha.75** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

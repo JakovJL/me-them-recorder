@@ -52,11 +52,13 @@ TopBar                                          (title + window controls: drag/m
 │          │      ├─ Summary tab    │          │
 │          │      └─ Questions tab  │          │
 └──────────┴────────────────────────┴──────────┘
-SettingsDialog (modal overlay, opened from Sidebar)
+SettingsDialog / UpdateDialog / LocalSetupDialog (modal overlays)
+Toasts (global feedback layer above dialogs)
 ```
 
 `App.svelte` mounts `TopBar` + a flex `layout` (`Sidebar` + `content` +
-`RightSidebar`) + `SettingsDialog`. The `view` store toggles `content` between
+`RightSidebar`) + the three dialogs + the global `Toasts` layer. The `view`
+store toggles `content` between
 `Recorder`, `HistoryView`, and `MeetingWorkspace`; the right workflow sidebar
 is hidden on the history screen. The separate `meetingTab` store switches
 between transcript, summary, and Q&A without mixing their content.
@@ -77,13 +79,17 @@ Two directions, both thread-safe:
   `transcribe_last`, `save_outputs`, `analyze_transcript`,
   `get_analysis_estimate`, `save_analysis`, `ask_transcript`,
   `list_meetings`, `load_meeting`,
-  `clear_recordings`, `open_folder`, `open_openrouter_privacy`, `copy_transcript`,
+  `clear_recordings`, `open_folder`, `open_openrouter_privacy`,
+  `copy_telegram_contact`, `copy_email_contact`, the backward-compatible
+  `open_telegram_contact` / `open_email_contact` aliases, `copy_transcript`,
           `remap_speakers`, `minimize_window`, `close_window`, `prepare_close`,
    `set_live_transcription`, `set_live_chunk_seconds`, `set_ui_language`,
    `check_for_updates`, `download_update`, `cancel_update_download`,
    `install_update`, `set_automatic_update_checks`,
    `get_models_state`, `download_model`, `cancel_model_download`,
-   `delete_model`, `clear_all_models`, `activate_model`.
+   `delete_model`, `clear_all_models`, `activate_model`,
+   `get_local_setup_plan`, `download_local_setup`, `cancel_local_setup`, and
+   `defer_local_setup`.
 - **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
   timer, which drains the queue and returns a list of
   `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,
@@ -92,7 +98,8 @@ Two directions, both thread-safe:
   `theme`, `settings`, `done`, `partial`, `analysis_state`, `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
   `question_error`, `question_done`, `question_reset`, `meeting_history`,
-   `meeting_loaded`, `update`, `models_state`, and `model_download`. The frontend
+   `meeting_loaded`, `update`, `models_state`, `model_download`, and
+   `local_setup`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`). The dispatcher
    is exported as `applyEvent` for
   Node tests; `progress` updates both the localized `status` and the dedicated
@@ -107,6 +114,15 @@ Two directions, both thread-safe:
    `null`); it is also part of `get_initial_state()`. `model_download` is a
    progress tick `{model_id, done_bytes, total_bytes, speed_bps, eta_seconds,
    state, error}` emitted at most 4×/second during an active download.
+   `local_setup` carries the requested engine/mode, missing component list,
+   combined download/disk sizes, credential flags, and its cancellable job
+   state (`idle` / `running` / `cancelled` / `error` / `complete`). The same
+   object is returned in initial state; `prompt_on_start` opens the consent
+   dialog exactly when an installed build has not recorded a first-run choice.
+   Initial state also exposes the fixed public `contact` display payload
+   (`name`, `telegram`, `email`). The allowlisted contact bridge methods copy
+   only the configured Telegram username and email address to the clipboard,
+   so the frontend cannot pass an arbitrary value.
    The legacy `has_wav` event/key means “retryable source audio exists” and
    remains unchanged for bridge compatibility; it covers WAV, FLAC, and Opus.
    `partial` carries the live (in-recording) transcript during Call-mode
@@ -137,9 +153,12 @@ with the currently chosen device name in `mic` / `loopback` and an Auto flag in
 (`"en"` / `"ru"`); both the initial client state and document language default
 to English until the backend supplies an explicitly saved choice. Analysis state
 includes `analysis_provider`, `openrouter_model`, `custom_api_base_url`, and
-`custom_api_model`; `get_credentials()` separately returns the masked-field
+`custom_api_model`; `local_setup` describes optional local requirements, and
+`get_credentials()` separately returns the masked-field
 sources including optional `CUSTOM_API_KEY`. `set_mode` / `set_engine` take a
-**key**; `set_ui_language` takes a locale key and persists it.
+**key**. In installed builds they may return
+`{ok: false, needs_local_setup: true, local_setup}` without changing the
+current selection. `set_ui_language` takes a locale key and persists it.
 
 User-facing events (`status`, `warn`, `error`, `capture_warning`) and method-error
 returns (`{"ok": False, "error": ...}`) carry **locale-agnostic message payloads**
@@ -155,7 +174,8 @@ string lives in the frontend dictionary.
 
 - `src/App.svelte` — layout: `TopBar` + `Sidebar` + `content` (`Recorder` /
   `HistoryView` / `MeetingWorkspace`, toggled by the `view` store) + `RightSidebar` +
-  `SettingsDialog`.
+  `SettingsDialog`, `UpdateDialog`, `LocalSetupDialog`, and the single global
+  `Toasts` feedback layer above modal dialogs.
 - `src/lib/bridge.js` — wraps `window.pywebview.api`, poll loop, and toast
    helper. Startup waits for the real `pywebviewready` event before reading
    initial settings. The fake browser API exists only behind Vite's compile-time
@@ -183,7 +203,7 @@ string lives in the frontend dictionary.
   `analysisProgress`, `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
    `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`,
-   `modelsState`, `modelDownload`, …),
+   `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`, …),
    plus `resetRecordingUi()`. The explicit **New recording** action calls this
    reset to clear the previous timer, levels, warning, transcript, analysis/Q&A,
    save flags, and current-meeting identity before returning to the recorder.
@@ -223,7 +243,10 @@ string lives in the frontend dictionary.
   directly, while cancel keeps the previous model. Start offers the same
   direct flow for an already-selected missing Whisper model. Only a missing
   Room/pyannote bundle opens Settings on Local models via
-  `desiredSettingsSection`. No silent auto-download path remains.
+  `desiredSettingsSection`. Installed builds await `set_mode` / `set_engine`;
+  when the bridge returns `needs_local_setup`, the selector keeps its previous
+  value and opens the combined Local Runtime consent dialog. Start uses the
+  same structured response. No silent auto-download path remains.
   It starts directly with controls instead of repeating app branding. The
   gauge fill interpolates hue indigo → amber → red as usage approaches and
   crosses the 5 GiB warning, and the card border gently pulses once over
@@ -346,13 +369,28 @@ string lives in the frontend dictionary.
   It also explains the separate post-Stop full-source pass; when Groq live mode is
   selected, it warns that live chunks and final tracks use separate uploads and
   additional API requests. Application preferences also contain the automatic
-  update toggle, manual check action, and the current update result.
+  update toggle, manual check action, and the current update result. A final
+  localized Support and feedback card identifies Naliahach Yakau and provides
+   consistent copy buttons for Telegram and email through the allowlisted
+   bridge methods. Copy success is confirmed by a localized toast; the legacy
+   `open_telegram_contact` / `open_email_contact` bridge aliases perform the
+   same safe copy operations.
   Model, policy, theme, and cleanup choices persist across app restarts as soon
   as they are changed.
 - `src/components/UpdateDialog.svelte` — localized, plain-text release notes,
   version/date/size metadata, SHA-256 and unsigned-SmartScreen notices,
   resumable download progress/cancel, and the explicit install-and-restart
   action. It never renders release notes as HTML.
+- `src/components/LocalSetupDialog.svelte` — mandatory first-run choice for an
+  installed build whose local components are absent, and a repeat prompt when
+  Local or Room is selected later. It lists the missing runtime/model/pyannote
+  components, combined download and installed sizes, local-privacy and Groq
+  upload disclosures, HF-token/Room notes, stage progress, cancellation, and
+  localized errors. **Later** on first run calls `defer_local_setup`, switches
+  to Call + Groq, and opens API-key settings when no Groq key exists; dismissing
+  a repeat prompt preserves the current working selection. If the completed
+  setup cannot persist its settings, the previous engine/mode is restored and
+  the dialog reports an error instead of claiming success.
 - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
   Recorder during a Call-mode recording when live transcription is enabled;
   shows the accumulating me/them transcript (indigo/amber speaker colors) from

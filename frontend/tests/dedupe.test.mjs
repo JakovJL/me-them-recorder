@@ -5,8 +5,16 @@ import { dirname, resolve } from 'node:path';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const components = resolve(__dir, '..', 'src', 'components');
+const app = readFileSync(resolve(__dir, '..', 'src', 'App.svelte'), 'utf8');
 const recorder = readFileSync(resolve(components, 'Recorder.svelte'), 'utf8');
 const rightbar = readFileSync(resolve(components, 'RightSidebar.svelte'), 'utf8');
+
+assert.match(app, /import Toasts from ['"]\.\/components\/Toasts\.svelte['"]/);
+assert.equal(
+  (app.match(/<Toasts\s*\/>/g) || []).length,
+  1,
+  'App must mount exactly one toast container so user feedback is visible',
+);
 
 // Spec 1+2: exactly one visible way to start/stop; Pause/Resume and Stop live only in center.
 assert.ok(

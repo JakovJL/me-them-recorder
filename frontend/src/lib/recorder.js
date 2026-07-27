@@ -4,6 +4,7 @@ import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
   analysisState, questionState, meetingTitle, settingsOpen, desiredSettingsSection,
   modelDownload,
+  showLocalSetup,
 } from './store.js';
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
 import { offerActiveWhisperDownload } from './local-models.js';
@@ -20,6 +21,10 @@ export async function start() {
   }
   const r = await call('start_recording');
   if (!r.ok) {
+    if (r.needs_local_setup) {
+      showLocalSetup(r.local_setup, 'selection');
+      return;
+    }
     if (r.error?.key === 'error.localModelNotDownloaded') {
       const offered = await offerActiveWhisperDownload();
       if (offered.handled) return;

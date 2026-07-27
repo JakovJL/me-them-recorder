@@ -88,6 +88,7 @@ def test_official_release_command_cannot_skip_release_gates():
 
     assert "does not accept options" in wrapper
     assert "-InstallBuildDependencies" in wrapper
+    assert "-SkipRuntime" in wrapper
     assert "-SkipTests" not in wrapper
     assert "-SkipFrontend" not in wrapper
     assert "-SkipInstaller" not in wrapper
@@ -96,3 +97,40 @@ def test_official_release_command_cannot_skip_release_gates():
     assert '"Запускаем frontend-тесты"' in pipeline
     assert '(@("--test") + $FrontendTests)' in pipeline
     assert 'smoke_test = $InstallerSmokeStatus' in pipeline
+    assert 'runtime = if ($SkipRuntime) { "published" } else { "built" }' in pipeline
+
+
+def test_base_bundle_excludes_local_ml_and_runtime_bundle_collects_it():
+    base = (PROJECT_ROOT / "packaging" / "MeThemRecorder.spec").read_text(
+        encoding="utf-8"
+    )
+    runtime = (PROJECT_ROOT / "packaging" / "LocalRuntime.spec").read_text(
+        encoding="utf-8"
+    )
+
+    for package in ("torch", "torchaudio", "whisperx", "pyannote"):
+        assert f'"{package}"' in base.split("excludes=[", 1)[1]
+    for package in ("whisperx", "ctranslate2", "pyannote.audio", "speechbrain"):
+        assert f'"{package}"' in runtime
+    assert 'name="MeThemLocalRuntime"' in runtime
+    assert "console=True" in runtime
+
+
+def test_release_pipeline_smokes_and_checksums_separate_runtime():
+    pipeline = (PROJECT_ROOT / "tools" / "build_release.ps1").read_text(
+        encoding="utf-8"
+    )
+    publisher = (PROJECT_ROOT / "tools" / "publish_runtime.ps1").read_text(
+        encoding="utf-8"
+    )
+    wrapper = (PROJECT_ROOT / "BuildRuntime.cmd").read_text(encoding="utf-8")
+
+    assert '"--smoke-test"' in pipeline
+    assert '"LOCAL_RUNTIME_SHA256SUMS.txt"' in pipeline
+    assert "tools\\build_runtime_pack.py" in pipeline
+    assert 'local_runtime = [ordered]@{' in pipeline
+    assert "RuntimeArtifact).Length -ge 2GB" in pipeline
+    assert 'release_profile.name -ne "canonical"' in publisher
+    assert 'local_runtime.smoke_test -ne "passed"' in publisher
+    assert "$MaxAssetBytes = 2GB" in publisher
+    assert "-SkipRuntime" not in wrapper

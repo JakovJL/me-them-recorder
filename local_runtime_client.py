@@ -1,0 +1,350 @@
+"""JSON-lines client for the optional local inference worker."""
+from __future__ import annotations
+
+import json
+import logging
+import queue
+import subprocess
+import tempfile
+import threading
+from dataclasses import asdict
+from pathlib import Path
+from typing import Callable, Optional
+
+import numpy as np
+
+from config import DEFAULT_COMPUTE_TYPE, DEFAULT_WHISPER_MODEL, MODELS_CACHE, RUNTIME_DIR
+from diarize.merge import SpeakerTurn
+from runtime_manager import RUNTIME_PROTOCOL_VERSION, validate_runtime, worker_path
+from transcribe.params import TranscribeParams
+from transcribe.types import Segment
+
+
+RUNTIME_WORKER_RESPONSE_TIMEOUT_SECONDS = 300.0
+log = logging.getLogger(__name__)
+
+
+class LocalRuntimeWorkerError(RuntimeError):
+    """The external inference worker is absent, incompatible, or failed."""
+
+
+def _params_payload(params: TranscribeParams) -> dict:
+    value = asdict(params)
+    value["temperatures"] = list(params.temperatures)
+    return value
+
+
+def _segments(value: object) -> list[Segment]:
+    if not isinstance(value, list):
+        raise LocalRuntimeWorkerError("invalid segment response")
+    result: list[Segment] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise LocalRuntimeWorkerError("invalid segment item")
+        result.append(Segment(**item))
+    return result
+
+
+class RuntimeWorkerClient:
+    """One persistent worker process shared by local engines and diarization."""
+
+    def __init__(self, runtime_dir: Path = RUNTIME_DIR) -> None:
+        self.runtime_dir = runtime_dir
+        self._process: subprocess.Popen[str] | None = None
+        self._lock = threading.RLock()
+        self._next_id = 0
+        self._stdout_queue: queue.Queue[str | None] = queue.Queue()
+        self._stdout_reader: threading.Thread | None = None
+        self._stderr_reader: threading.Thread | None = None
+
+    @staticmethod
+    def _read_stdout(
+        process: subprocess.Popen[str], output: queue.Queue[str | None]
+    ) -> None:
+        try:
+            assert process.stdout is not None
+            for line in process.stdout:
+                output.put(line)
+        finally:
+            output.put(None)
+
+    def _abort_process(self, process: subprocess.Popen[str]) -> None:
+        if self._process is process:
+            self._process = None
+        if process.poll() is None:
+            try:
+                process.kill()
+            except OSError:
+                pass
+
+    @staticmethod
+    def _read_stderr(process: subprocess.Popen[str]) -> None:
+        assert process.stderr is not None
+        for line in process.stderr:
+            message = line.rstrip()
+            if message:
+                log.warning("local runtime worker: %s", message)
+
+    def _start(self) -> subprocess.Popen[str]:
+        if self._process is not None and self._process.poll() is None:
+            return self._process
+        if not validate_runtime(self.runtime_dir):
+            raise LocalRuntimeWorkerError("local runtime is not installed")
+        executable = worker_path(self.runtime_dir)
+        startupinfo = None
+        creationflags = 0
+        if hasattr(subprocess, "STARTUPINFO"):
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        self._process = subprocess.Popen(
+            [str(executable)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+            startupinfo=startupinfo,
+            creationflags=creationflags,
+        )
+        self._stdout_queue = queue.Queue()
+        self._stdout_reader = threading.Thread(
+            target=self._read_stdout,
+            args=(self._process, self._stdout_queue),
+            name="local-runtime-output",
+            daemon=True,
+        )
+        self._stdout_reader.start()
+        self._stderr_reader = threading.Thread(
+            target=self._read_stderr,
+            args=(self._process,),
+            name="local-runtime-errors",
+            daemon=True,
+        )
+        self._stderr_reader.start()
+        response = self._request("ping", {})
+        if response.get("protocol_version") != RUNTIME_PROTOCOL_VERSION:
+            self.shutdown()
+            raise LocalRuntimeWorkerError("local runtime protocol mismatch")
+        return self._process
+
+    def _request(
+        self,
+        method: str,
+        params: dict,
+        progress: Optional[Callable[[int, int], None]] = None,
+    ) -> dict:
+        with self._lock:
+            process = self._process
+            if process is None or process.poll() is not None:
+                if method == "ping" and process is not None:
+                    raise LocalRuntimeWorkerError("local runtime worker stopped")
+                process = self._start()
+            assert process.stdin is not None
+            self._next_id += 1
+            request_id = self._next_id
+            try:
+                process.stdin.write(json.dumps({
+                    "id": request_id,
+                    "method": method,
+                    "params": params,
+                }, ensure_ascii=False) + "\n")
+                process.stdin.flush()
+            except (BrokenPipeError, OSError) as exc:
+                self._process = None
+                raise LocalRuntimeWorkerError("local runtime worker is unavailable") from exc
+            while True:
+                try:
+                    line = self._stdout_queue.get(
+                        timeout=RUNTIME_WORKER_RESPONSE_TIMEOUT_SECONDS
+                    )
+                except queue.Empty as exc:
+                    self._abort_process(process)
+                    raise LocalRuntimeWorkerError(
+                        "local runtime worker response timed out"
+                    ) from exc
+                if line is None:
+                    self._process = None
+                    raise LocalRuntimeWorkerError("local runtime worker exited")
+                try:
+                    message = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if message.get("id") != request_id:
+                    self._abort_process(process)
+                    raise LocalRuntimeWorkerError(
+                        "local runtime worker returned an unexpected response"
+                    )
+                if message.get("event") == "progress":
+                    if progress:
+                        progress(int(message.get("done") or 0), int(message.get("total") or 0))
+                    continue
+                if not message.get("ok"):
+                    raise LocalRuntimeWorkerError(str(message.get("error") or "local runtime failed"))
+                result = message.get("result")
+                return result if isinstance(result, dict) else {"value": result}
+
+    def ensure_model(self, model_size: str, compute_type: str, params: TranscribeParams) -> None:
+        self._request("ensure_model", {
+            "model_size": model_size,
+            "compute_type": compute_type,
+            "models_cache": str(MODELS_CACHE),
+            "transcribe_params": _params_payload(params),
+        })
+
+    def transcribe(
+        self,
+        audio_path: Path,
+        model_size: str,
+        compute_type: str,
+        params: TranscribeParams,
+        progress: Optional[Callable[[int, int], None]] = None,
+    ) -> list[Segment]:
+        result = self._request("transcribe", {
+            "audio_path": str(Path(audio_path).resolve()),
+            "model_size": model_size,
+            "compute_type": compute_type,
+            "models_cache": str(MODELS_CACHE),
+            "transcribe_params": _params_payload(params),
+        }, progress)
+        return _segments(result.get("segments"))
+
+    def transcribe_array(
+        self,
+        samples: np.ndarray,
+        model_size: str,
+        compute_type: str,
+        params: TranscribeParams,
+        progress: Optional[Callable[[int, int], None]] = None,
+    ) -> list[Segment]:
+        temp_path = ""
+        try:
+            with tempfile.NamedTemporaryFile(
+                prefix="me-them-live-", suffix=".npy", delete=False
+            ) as handle:
+                temp_path = handle.name
+                np.save(handle, np.asarray(samples, dtype=np.float32), allow_pickle=False)
+            result = self._request("transcribe_array", {
+                "samples_path": temp_path,
+                "model_size": model_size,
+                "compute_type": compute_type,
+                "models_cache": str(MODELS_CACHE),
+                "transcribe_params": _params_payload(params),
+            }, progress)
+            return _segments(result.get("segments"))
+        finally:
+            if temp_path:
+                Path(temp_path).unlink(missing_ok=True)
+
+    def align_and_diarize(
+        self,
+        audio_path: Path,
+        model_size: str,
+        compute_type: str,
+        params: TranscribeParams,
+        progress: Optional[Callable[[int, int], None]] = None,
+        max_speakers: int | None = None,
+    ) -> list[Segment]:
+        result = self._request("align_and_diarize", {
+            "audio_path": str(Path(audio_path).resolve()),
+            "model_size": model_size,
+            "compute_type": compute_type,
+            "models_cache": str(MODELS_CACHE),
+            "transcribe_params": _params_payload(params),
+            "max_speakers": max_speakers,
+        }, progress)
+        return _segments(result.get("segments"))
+
+    def diarize(
+        self,
+        audio_path: Path,
+        min_speakers: int | None = None,
+        max_speakers: int | None = None,
+    ) -> list[SpeakerTurn]:
+        result = self._request("diarize", {
+            "audio_path": str(Path(audio_path).resolve()),
+            "models_cache": str(MODELS_CACHE),
+            "min_speakers": min_speakers,
+            "max_speakers": max_speakers,
+        })
+        turns = result.get("turns")
+        if not isinstance(turns, list):
+            raise LocalRuntimeWorkerError("invalid diarization response")
+        return [SpeakerTurn(**turn) for turn in turns if isinstance(turn, dict)]
+
+    def shutdown(self) -> None:
+        with self._lock:
+            process, self._process = self._process, None
+            if process is None:
+                return
+            if process.poll() is None:
+                try:
+                    assert process.stdin is not None
+                    self._next_id += 1
+                    process.stdin.write(json.dumps({
+                        "id": self._next_id, "method": "shutdown", "params": {}
+                    }) + "\n")
+                    process.stdin.flush()
+                    process.wait(timeout=5)
+                except Exception:
+                    process.terminate()
+
+
+_CLIENT = RuntimeWorkerClient()
+
+
+def get_runtime_client() -> RuntimeWorkerClient:
+    return _CLIENT
+
+
+def shutdown_runtime_client() -> None:
+    _CLIENT.shutdown()
+
+
+class LocalRuntimeEngine:
+    """WhisperXEngine-compatible proxy used by the frozen main app."""
+
+    def __init__(
+        self,
+        model_size: str = DEFAULT_WHISPER_MODEL,
+        compute_type: str = DEFAULT_COMPUTE_TYPE,
+        models_cache: Path = MODELS_CACHE,
+    ) -> None:
+        self.model_size = model_size
+        self.compute_type = compute_type
+        self.models_cache = models_cache
+
+    def _ensure_model(self, params: TranscribeParams) -> None:
+        get_runtime_client().ensure_model(self.model_size, self.compute_type, params)
+
+    def transcribe(self, audio_path: Path, params: TranscribeParams, progress=None):
+        return get_runtime_client().transcribe(
+            audio_path, self.model_size, self.compute_type, params, progress
+        )
+
+    def transcribe_array(self, samples, params: TranscribeParams, progress=None):
+        return get_runtime_client().transcribe_array(
+            samples, self.model_size, self.compute_type, params, progress
+        )
+
+    def align_and_diarize(
+        self, audio_path: Path, params: TranscribeParams, progress=None,
+        max_speakers: int | None = None,
+    ):
+        return get_runtime_client().align_and_diarize(
+            audio_path,
+            self.model_size,
+            self.compute_type,
+            params,
+            progress,
+            max_speakers,
+        )
+
+
+def runtime_diarize(
+    audio_path: Path,
+    min_speakers: int | None = None,
+    max_speakers: int | None = None,
+) -> list[SpeakerTurn]:
+    return get_runtime_client().diarize(audio_path, min_speakers, max_speakers)

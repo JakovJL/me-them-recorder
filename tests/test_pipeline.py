@@ -47,7 +47,7 @@ def test_call_reuses_one_engine_for_both_channels(monkeypatch):
     assert injected.calls == [Path("me-2.wav"), Path("them-2.wav")]
 
 
-def test_room_uses_injected_prewarmed_local_engine():
+def test_room_uses_injected_or_created_local_engine(monkeypatch):
     class FakeEngine:
         def __init__(self):
             self.calls = []
@@ -69,3 +69,36 @@ def test_room_uses_injected_prewarmed_local_engine():
 
     assert engine.calls == [(Path("room.wav"), 3)]
     assert result[0].speaker == "SPEAKER_00"
+
+    created = FakeEngine()
+    monkeypatch.setattr(pipeline, "_create_engine", lambda *_: created)
+    pipeline.transcribe_room(
+        Path("room-created.wav"),
+        "local",
+        default_params("en"),
+        max_speakers=2,
+        engine_model="medium",
+    )
+    assert created.calls == [(Path("room-created.wav"), 2)]
+
+    import local_runtime_client
+    import runtime_manager
+
+    monkeypatch.setattr(runtime_manager, "use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        local_runtime_client,
+        "runtime_diarize",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            local_runtime_client.LocalRuntimeWorkerError("worker failed")
+        ),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "_run_engine",
+        lambda *_args, **_kwargs: [Segment(0.0, 1.0, "groq")],
+    )
+
+    fallback = pipeline.transcribe_room(
+        Path("room-groq.wav"), "groq", default_params("en")
+    )
+    assert [segment.text for segment in fallback] == ["groq"]

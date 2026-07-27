@@ -56,6 +56,7 @@ pywebview==5.2
 
 # --- Config ---
 python-dotenv==1.2.2
+zstandard==0.25.0              # fast multi-threaded Local Runtime packaging/extraction
 
 # --- Dev / test ---
 pytest==8.3.3

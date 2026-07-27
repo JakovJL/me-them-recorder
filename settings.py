@@ -95,6 +95,9 @@ class Settings:
     automatic_update_checks: bool = True
     # Unix timestamp of the last successful release-catalogue check.
     last_update_check_at: float = 0.0
+    # Whether the installed-build local setup choice has been shown.  Source
+    # runs do not use the separate runtime and ignore this flag.
+    local_runtime_prompt_seen: bool = False
 
     # ---- validation -------------------------------------------------------
     def validate(self) -> list[str]:
@@ -106,6 +109,8 @@ class Settings:
             problems.append("live_chunk_seconds должно быть положительным числом")
         if not isinstance(self.automatic_update_checks, bool):
             problems.append("automatic_update_checks должно быть true или false")
+        if not isinstance(self.local_runtime_prompt_seen, bool):
+            problems.append("local_runtime_prompt_seen должно быть true или false")
         if (
             not isinstance(self.last_update_check_at, (int, float))
             or not math.isfinite(self.last_update_check_at)
@@ -228,6 +233,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["live_chunk_seconds"] = 600.0
     if not isinstance(merged.get("automatic_update_checks"), bool):
         merged["automatic_update_checks"] = True
+    if not isinstance(merged.get("local_runtime_prompt_seen"), bool):
+        merged["local_runtime_prompt_seen"] = False
     if merged.get("recording_audio_format") not in RECORDING_AUDIO_FORMATS:
         merged["recording_audio_format"] = DEFAULT_RECORDING_AUDIO_FORMAT
     if (

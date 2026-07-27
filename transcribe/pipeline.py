@@ -112,13 +112,8 @@ def transcribe_room(
     if engine_key == "local":
         # Single pass: align_and_diarize transcribes + aligns + diarizes.
         # Skipping the separate _run_engine avoids transcribing twice.
-        from transcribe.whisperx_engine import WhisperXEngine
         shared_engine = engine
-        engine = engine or (
-            WhisperXEngine(model_size=engine_model)
-            if engine_model
-            else WhisperXEngine()
-        )
+        engine = engine or _create_engine("local", engine_model)
         if shared_engine is not None:
             from transcribe.engine_pool import engine_operation
             operation = engine_operation(engine)
@@ -135,10 +130,18 @@ def transcribe_room(
         engine_model=engine_model,
     )
     from diarize import pyannote_diar, merge as merge_mod
+    from local_runtime_client import LocalRuntimeWorkerError
     try:
-        turns = pyannote_diar.diarize(mono_wav, max_speakers=max_speakers)
+        from runtime_manager import use_external_runtime
+
+        if use_external_runtime():
+            from local_runtime_client import runtime_diarize
+
+            turns = runtime_diarize(mono_wav, max_speakers=max_speakers)
+        else:
+            turns = pyannote_diar.diarize(mono_wav, max_speakers=max_speakers)
         merge_mod.merge(segments, turns)
-    except pyannote_diar.DiarizationError as exc:
+    except (pyannote_diar.DiarizationError, LocalRuntimeWorkerError) as exc:
         log.warning("room: diarization skipped (%s)", exc)
     return segments
 
@@ -156,8 +159,16 @@ def _run_engine(
 
 def _create_engine(engine_key: str, engine_model: Optional[str] = None):
     if engine_key == "local":
-        from transcribe.whisperx_engine import WhisperXEngine
-        engine = WhisperXEngine(model_size=engine_model) if engine_model else WhisperXEngine()
+        from runtime_manager import use_external_runtime
+
+        if use_external_runtime():
+            from local_runtime_client import LocalRuntimeEngine
+
+            engine = LocalRuntimeEngine(model_size=engine_model) if engine_model else LocalRuntimeEngine()
+        else:
+            from transcribe.whisperx_engine import WhisperXEngine
+
+            engine = WhisperXEngine(model_size=engine_model) if engine_model else WhisperXEngine()
     elif engine_key == "groq":
         from transcribe.groq_engine import GroqEngine
         engine = GroqEngine(model=engine_model) if engine_model else GroqEngine()

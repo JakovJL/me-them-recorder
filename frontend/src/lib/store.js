@@ -1,7 +1,7 @@
 import { writable, derived, get } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha.61',
+  version: '0.1.0-alpha.75',
   mode: 'call',
   engine: 'local',
   model: 'medium',
@@ -28,6 +28,11 @@ export const settings = writable({
   custom_api_base_url: '',
   custom_api_model: '',
   ui_language: 'en',
+  contact: {
+    name: '',
+    telegram: '',
+    email: '',
+  },
 });
 export const status = writable('');
 export const transcript = writable([]);
@@ -97,6 +102,36 @@ export const modelsState = writable({
   download: null,
 });
 export const modelDownload = writable(null);
+export const localSetup = writable({
+  supported: false,
+  ready: true,
+  prompt_on_start: false,
+  engine: 'local',
+  mode: 'call',
+  components: [],
+  download_bytes: 0,
+  disk_bytes: 0,
+  has_groq_key: false,
+  has_hf_token: false,
+  job: { state: 'idle', stage: '', component: '', done_bytes: 0, total_bytes: 0, error: null },
+});
+export const localSetupDialog = writable({
+  open: false,
+  context: 'initial',
+  targetEngine: 'local',
+  targetMode: 'call',
+});
+
+export function showLocalSetup(plan, context = 'selection') {
+  if (!plan) return;
+  localSetup.set(plan);
+  localSetupDialog.set({
+    open: true,
+    context,
+    targetEngine: plan.engine || 'local',
+    targetMode: plan.mode || 'call',
+  });
+}
 
 // Start a visually clean recording draft without touching persisted history
 // or settings. The backend performs the matching authoritative reset only

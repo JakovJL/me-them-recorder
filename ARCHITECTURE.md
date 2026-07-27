@@ -76,17 +76,27 @@ Downstream code is engine-agnostic because everything normalizes to `Segment`.
 
 | Engine | Key | Notes |
 |---|---|---|
-| WhisperX (local) | `local` | GPU, offline; `align_and_diarize` does transcription + alignment + diarization in one pass |
+| WhisperX (local) | `local` | GPU, offline; source runs use it in-process, while installed builds call the persistent optional Local Runtime worker; `align_and_diarize` does transcription + alignment + diarization in one pass |
 | Groq API | `groq` | Cloud; audio leaves the machine; VAD-based chunking in `groq_engine.py` |
 
 Both are created via `transcribe/pipeline._create_engine` and share the
-`engine.transcribe(path, params, progress=...)` interface.
+`engine.transcribe(path, params, progress=...)` interface. In an installed
+build, `LocalRuntimeEngine` preserves that interface over a versioned JSON-lines
+protocol to `MeThemLocalRuntime.exe`; live arrays travel through short-lived
+`.npy` files, while source-audio paths and progress events travel directly.
+The persistent worker keeps the selected WhisperX engine hot. Its client uses
+a bounded five-minute no-response wait and terminates protocol-desynchronized
+workers before a later request can reuse them. Groq + Room sends only the local
+diarization pass through the same worker.
 
-Before capture, the bridge verifies that the selected local Whisper model is
-complete and that Room mode has the complete managed pyannote bundle. A missing
-dependency refuses Start and opens Settings → Local models; recording never
-silently downloads gigabytes. Managed downloads use an atomic completion
-manifest, and every runtime consumer is pointed at the same app-owned cache.
+Before capture, the bridge verifies the optional runtime, selected local
+Whisper model, and (for Room) managed pyannote bundle. A missing installed-build
+dependency returns a structured setup plan with the exact component list and
+combined sizes; the frontend opens the same consent dialog on first launch,
+Local/Room selection, or Start. **Later** on first launch explicitly persists
+Call + Groq and discloses its network/API-key/audio-upload requirements. Nothing
+silently downloads gigabytes. Runtime and model downloads use atomic,
+size-validated manifests, and every consumer uses the same app-owned cache.
 App-produced Ogg Opus, FLAC, and PCM WAV files are decoded in-process with
 `soundfile`, not through WhisperX's external-`ffmpeg` helper, so the installed
 executable has no system `ffmpeg.exe` prerequisite. The persisted
@@ -257,26 +267,33 @@ remain locale-neutral and acquire friendly labels only in the frontend.
 ## Runtime layout and Windows delivery
 
 Source runs use the repository root for resources and writable data. Frozen
-releases split those concerns: PyInstaller's immutable `_internal` tree contains
-the compiled frontend, icon, Python runtime, audio stack, and local ML/CUDA
-runtime, while `%LOCALAPPDATA%/MeThemRecorder` contains settings, credentials,
-logs, source recordings, saved meetings, and downloaded model caches. The
+releases split those concerns: the small PyInstaller application `_internal`
+tree contains the compiled frontend, icon, Python runtime, audio stack, Groq,
+and analysis features. Torch/CUDA/WhisperX/pyannote live in the independently
+versioned `MeThemRecorder-LocalRuntime-<runtime>.tar.zst`, installed only after
+consent under `%LOCALAPPDATA%/MeThemRecorder/runtime/<runtime>`. Settings,
+credentials, logs, source recordings, saved meetings, and downloaded model
+caches live beside it under `%LOCALAPPDATA%/MeThemRecorder`. The
 `ME_THEM_DATA_DIR` override exists for portable diagnostics and frozen smoke
 tests. Startup migration copies only missing legacy settings, credentials, and
 saved-meeting files; it never overwrites current data or synchronously copies
 multi-gigabyte source-audio/model directories.
 
-`BuildRelease.cmd` is the canonical no-options release entry point; it invokes
-`tools/build_release.ps1` with the complete clean profile: frontend build →
-pytest → Windows version metadata from the canonical `APP_VERSION` →
-PyInstaller `onedir` → frozen ML/audio/resource + real WAV/FLAC/Opus codec smoke → Inno Setup →
-isolated install/installed-runtime/uninstall smoke test → SHA-256 manifest.
+`BuildRelease.cmd` is the canonical no-options app-release entry point. It runs
+frontend build → pytest → Windows version metadata → lightweight PyInstaller
+bundle → base smoke → Inno Setup → isolated install/smoke/uninstall → SHA-256,
+while reusing the published immutable Local Runtime. `BuildRuntime.cmd` owns the
+rare full Local Runtime PyInstaller → local-ML smoke → deterministic archive +
+checksum path and runs only when `LOCAL_RUNTIME_VERSION` changes.
 The smoke installation uses a separate AppId and data root, so it cannot replace
 the developer's normal installation or user data. Diagnostic skip flags remain
 available only when calling the PowerShell implementation directly and are
 recorded in the manifest.
-The one-folder package is deliberate because the Torch/CUDA runtime is several
-GiB and a one-file executable would extract that payload on every launch.
+The base installer deliberately excludes the several-GiB Torch/CUDA stack, so
+ordinary app updates stay small and users choosing Groq never download it. The
+runtime asset is published once per `LOCAL_RUNTIME_VERSION` under a stable
+release tag and survives app upgrades; a protocol/runtime change requires a new
+version rather than overwriting the immutable asset.
 Inno installs per-user under `%LOCALAPPDATA%/Programs/MeThemRecorder`, registers
 Start-menu/uninstall integration, always shows the destination selection and
 Ready-page path, and leaves the separate data root intact.

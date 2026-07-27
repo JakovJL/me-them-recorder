@@ -48,15 +48,10 @@ def release_smoke_test() -> int:
         "webview",
         "webview.platforms.edgechromium",
         "webview.platforms.winforms",
-        "torch",
-        "torchaudio",
-        "ctranslate2",
-        "whisperx",
-        "pyannote.audio",
-        "speechbrain",
         "pyaudiowpatch",
         "sounddevice",
         "soundfile",
+        "zstandard",
     )
     try:
         for name in modules:

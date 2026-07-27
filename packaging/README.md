@@ -10,7 +10,8 @@ shippable `.exe`* and the traps that the frozen build keeps stepping into.
 
 | File | Role |
 |---|---|
-| `MeThemRecorder.spec` | PyInstaller onedir spec. Lists which ML packages are `collect_all`'d, embeds the frontend `dist/`, icon, and Windows version info. |
+| `MeThemRecorder.spec` | Small PyInstaller onedir spec. Embeds the frontend/audio/cloud stack and explicitly excludes Torch/CUDA/local ML. |
+| `LocalRuntime.spec` | Separate console-worker onedir spec collecting Torch, CUDA, WhisperX, and pyannote. The parent launches it hidden with piped JSON lines. |
 | `installer.iss` | Inno Setup definition. `MinVersion` gates which Windows versions can run the installer (see "Traps"). |
 | `runtime_bootstrap.py` | PyInstaller runtime hook (earliest code in the frozen process). Writes a bootstrap checkpoint during the smoke test only; must stay cheap. |
 
@@ -18,11 +19,14 @@ Companion build tooling lives in `tools/`:
 
 | File | Role |
 |---|---|
-| `BuildRelease.cmd` | Canonical release entry point. Accepts no options and always runs the complete clean pipeline. |
-| `tools/build_release.ps1` | Release implementation (8 steps: tools check → clean → frontend → tests → PyInstaller → bundle smoke → installer → installed-Setup smoke + checksums). Direct use with skip flags is development-only. |
+| `BuildRelease.cmd` | Canonical lightweight app-release entry point. Reuses the published immutable Local Runtime. |
+| `BuildRuntime.cmd` | Rare full runtime entry point for a new `LOCAL_RUNTIME_VERSION`. |
+| `tools/build_release.ps1` | Shared 9-step implementation. App releases skip the runtime build; runtime releases execute both PyInstaller/smoke paths. |
+| `tools/build_runtime_pack.py` | Deterministically creates the version-rooted, multithreaded-Zstandard `.tar.zst` runtime asset and its per-file size manifest. |
 | `tools/freeze_patches.py` | Applies/reverts source patches that work around PyInstaller+Python 3.12 module-level bytecode bugs (see "Freeze patches"). |
 | `tools/write_version_info.py` | Generates `build/windows-version-info.txt` from `config.APP_VERSION` for the EXE metadata. |
 | `tools/publish_release.ps1` | Publishes an already canonical, smoke-tested Setup plus checksum to the public binary-only GitHub Releases repository. |
+| `tools/publish_runtime.ps1` | Publishes the immutable Local Runtime asset and checksum once per runtime version/tag. |
 
 ## How to build
 
@@ -34,17 +38,22 @@ is in place and Inno Setup 6/7 is installed:
 ```
 
 `BuildRelease.cmd` accepts no flags. It installs/checks the pinned build tools,
-cleans old output, runs every test and both smoke-test layers, and is the only
-command that produces an official release. For development diagnostics only,
+cleans old output, runs every test, builds/smokes the lightweight app and exact
+Setup, and reuses the published immutable Local Runtime instead of rebuilding
+about 1.9 GB for every app update. For development diagnostics only,
 `tools/build_release.ps1` retains `-SkipFrontend`, `-SkipTests`,
-`-SkipInstaller`, `-PortableZip`, `-NoClean`, and
+`-SkipInstaller`, `-SkipRuntime`, `-PortableZip`, `-NoClean`, and
 `-InstallBuildDependencies`; a manifest records which gates were enabled so a
 partial build cannot be mistaken for the canonical profile.
 
-Artifacts land in `release/`:
-`MeThemRecorder-<version>-Setup.exe`, `SHA256SUMS.txt`, `release-manifest.json`.
-All three are git-ignored (huge); the source of truth for the version is
-`config.APP_VERSION`.
+Normal app-release artifacts are the small
+`MeThemRecorder-<version>-Setup.exe`, `SHA256SUMS.txt`, and
+`release-manifest.json`. `BuildRuntime.cmd` additionally produces the
+`MeThemRecorder-LocalRuntime-<runtime>.tar.zst` and
+`LOCAL_RUNTIME_SHA256SUMS.txt` assets. They are
+git-ignored; `config.APP_VERSION` owns the app version, while
+`LOCAL_RUNTIME_VERSION` / `LOCAL_RUNTIME_RELEASE_TAG` identify the independent
+runtime compatibility line.
 
 ## Publish for application updates
 
@@ -62,13 +71,29 @@ uploads the Setup and `SHA256SUMS.txt`, and publishes only after both assets are
 present. Alpha versions become prereleases. Publishing warns at 1.8 GiB and
 fails before GitHub's per-asset 2 GiB ceiling. A duplicate tag is rejected.
 
+## Publish the Local Runtime
+
+Build and publish the runtime asset only when its configured stable tag does not exist:
+
+```powershell
+.\BuildRuntime.cmd
+.\tools\publish_runtime.ps1
+```
+
+The publisher requires a canonical manifest and passed runtime smoke, verifies
+the separate checksum and GitHub's 2 GiB per-asset ceiling, and rejects an
+existing tag. Never overwrite a published runtime asset: if the worker protocol
+or packaged local stack changes incompatibly, increment
+`LOCAL_RUNTIME_VERSION`, the release tag, and protocol as appropriate. Ordinary
+app releases publish only the small Setup and reuse the installed/runtime asset.
+
 ## Automated pre-flight
 
 The canonical command performs these checks before the expensive freeze:
 
 1. fails with the relevant PID if `MeThemRecorder.exe` is still running rather
    than force-closing a recording;
-2. verifies Python, PyInstaller, npm, Inno Setup, and required release files;
+2. verifies Python, PyInstaller, npm, Inno Setup, and the packaging specs;
 3. rejects a venv that still contains applied `freeze_patches.py` changes;
 4. reads the canonical `config.APP_VERSION`, then cleans `build/` and `release/`.
 
@@ -136,16 +161,18 @@ archive:
 
 ```python
 from PyInstaller.loader.pyimod01_archive import ZlibArchiveReader
-ar = ZlibArchiveReader("build/pyinstaller-work/MeThemRecorder/PYZ-00.pyz")
+ar = ZlibArchiveReader("build/pyinstaller-work/runtime/LocalRuntime/PYZ-00.pyz")
 code = ar.extract("scipy.stats._distn_infrastructure")
 print("patched:", any(isinstance(c, str) and "NameError" in c for c in code.co_consts))
 ```
 
-The smoke test (`app.py --release-smoke-test`) imports every heavy module
-inside the frozen EXE, writes and decodes real 48 kHz WAV, FLAC, and Ogg Opus
-files through the same in-process `soundfile` path used after Stop, and writes
-`release-smoke-progress.txt`; `COMPLETE` at the end means the ML stack and all
-source codecs work without an external `ffmpeg.exe`. Its
+The base smoke test (`app.py --release-smoke-test`) imports the UI, cloud, and
+audio-capture stack without local ML, writes and decodes real 48 kHz WAV, FLAC,
+and Ogg Opus files through the same in-process `soundfile` path used after Stop,
+and writes `release-smoke-progress.txt`; `COMPLETE` at the end means the base
+stack and all source codecs work without an external `ffmpeg.exe`. The separate
+`MeThemLocalRuntime.exe --smoke-test` imports Torch, torchaudio, CTranslate2,
+WhisperX, pyannote, and speechbrain before the runtime archive is accepted. Its
 300-second cap exists
 because a real failure crashes in seconds — a timeout usually means the
 diagnostic `sys.settrace` leaked back in or a process is wedged, not that the
@@ -175,7 +202,7 @@ pipeline; this list exists so the next person recognises the symptom.
   outranks the patched `.py` (script deletes it — do not bypass), or the patch
   ran against a stale backup. Run `python tools/freeze_patches.py check` to see
   the real state.
-- **`scipy.signal.tests.*` / thousands of test modules flood the PyInstaller
+- **`scipy.signal.tests.*` / thousands of test modules flood the Local Runtime PyInstaller
   analysis.** Do not put `scipy`/`numpy` in the spec's `collect_all` loop —
   they are collected by PyInstaller's built-in hooks. Only add packages that
   genuinely need explicit collection (plugin loaders, model architectures,

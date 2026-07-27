@@ -22,12 +22,16 @@ from typing import Optional
 import webview
 import updater
 import model_manager
+import runtime_manager
 
 from credentials import current_tokens, delete_token, TOKEN_NAMES
 
 from config import (
     ANALYSIS_PROVIDERS,
     APP_VERSION,
+    CONTACT_EMAIL,
+    CONTACT_NAME,
+    CONTACT_TELEGRAM,
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
     GROQ_MODELS,
@@ -352,6 +356,17 @@ class WebApi:
         self._download_cancel = threading.Event()
         self._download_state: Optional[dict] = None
         self._download_gen = 0
+        self._local_setup_lock = threading.Lock()
+        self._local_setup_thread: Optional[threading.Thread] = None
+        self._local_setup_cancel = threading.Event()
+        self._local_setup_state: dict = {
+            "state": "idle",
+            "stage": "",
+            "component": "",
+            "done_bytes": 0,
+            "total_bytes": 0,
+            "error": None,
+        }
         # Background thread that warms the WhisperX engine for the active
         # local model ahead of the first transcription call. None when no
         # prewarm is running.
@@ -419,6 +434,11 @@ class WebApi:
             "live_transcription": self.settings.live_transcription,
             "live_chunk_seconds": self.settings.live_chunk_seconds,
             "automatic_update_checks": self.settings.automatic_update_checks,
+            "contact": {
+                "name": CONTACT_NAME,
+                "telegram": CONTACT_TELEGRAM,
+                "email": CONTACT_EMAIL,
+            },
             "mode_values": [m.key for m in MODES],
             "engine_values": [e.key for e in ENGINES],
             "model_values": _model_values(self.settings.engine),
@@ -449,6 +469,7 @@ class WebApi:
             "meeting_history": self._meeting_history(),
             "update": self._update_snapshot(),
             "models_state": self._models_snapshot(),
+            "local_setup": self._initial_local_setup_plan(),
         }
 
     # ---------------------------------------------------------- updates
@@ -479,6 +500,7 @@ class WebApi:
             snapshot = {"models": [], "total_bytes": 0, "cache_path": str(MODELS_CACHE)}
         snapshot["active_whisper"] = self.settings.whisper_model
         snapshot["has_hf_token"] = bool(getattr(self, "_hf_key", ""))
+        snapshot["runtime"] = runtime_manager.runtime_snapshot()
         lock = getattr(self, "_models_lock", None)
         if lock is not None:
             with lock:
@@ -491,7 +513,278 @@ class WebApi:
     def get_models_state(self) -> dict:
         return self._models_snapshot()
 
+    def get_local_setup_plan(
+        self,
+        engine: Optional[str] = None,
+        mode: Optional[str] = None,
+    ) -> dict:
+        """Describe only the missing downloads for a requested local flow."""
+        engine_key = engine or self.settings.engine
+        mode_key = mode or self.settings.mode
+        external = runtime_manager.use_external_runtime()
+        components: list[dict] = []
+        download_bytes = 0
+        disk_bytes = 0
+
+        if external and (engine_key == "local" or mode_key == "room"):
+            runtime = runtime_manager.runtime_snapshot()
+            if not runtime["installed"]:
+                component = {
+                    "id": "runtime",
+                    "name_key": "localSetup.componentRuntime",
+                    "download_bytes": runtime["download_bytes"],
+                    "disk_bytes": runtime["disk_bytes"],
+                }
+                components.append(component)
+                download_bytes += component["download_bytes"]
+                disk_bytes += component["disk_bytes"]
+
+        if external and engine_key == "local":
+            model_id = f"whisper-{self.settings.whisper_model}"
+            info = model_manager.find_model(model_id)
+            if (
+                info is not None
+                and not model_manager.is_whisper_downloaded(
+                    self.settings.whisper_model, MODELS_CACHE
+                )
+            ):
+                component = {
+                    "id": model_id,
+                    "name_key": "localSetup.componentWhisper",
+                    "name": info.name,
+                    "download_bytes": info.approx_bytes,
+                    "disk_bytes": info.approx_bytes,
+                }
+                components.append(component)
+                download_bytes += component["download_bytes"]
+                disk_bytes += component["disk_bytes"]
+
+        if (
+            external
+            and mode_key == "room"
+            and not model_manager.is_pyannote_downloaded(MODELS_CACHE)
+        ):
+            info = model_manager.find_model("pyannote-3.1")
+            if info is not None:
+                component = {
+                    "id": info.id,
+                    "name_key": "localSetup.componentPyannote",
+                    "name": info.name,
+                    "download_bytes": info.approx_bytes,
+                    "disk_bytes": info.approx_bytes,
+                    "needs_hf_token": not bool(getattr(self, "_hf_key", "")),
+                }
+                components.append(component)
+                download_bytes += component["download_bytes"]
+                disk_bytes += component["disk_bytes"]
+
+        ready = not components
+        with getattr(self, "_local_setup_lock", threading.Lock()):
+            setup_state = copy.deepcopy(getattr(self, "_local_setup_state", {"state": "idle"}))
+        return {
+            "supported": external,
+            "ready": ready,
+            "prompt_on_start": bool(
+                external
+                and not self.settings.local_runtime_prompt_seen
+                and not ready
+            ),
+            "engine": engine_key,
+            "mode": mode_key,
+            "components": components,
+            "download_bytes": download_bytes,
+            "disk_bytes": disk_bytes,
+            "has_groq_key": bool(getattr(self, "_groq_key", "")),
+            "has_hf_token": bool(getattr(self, "_hf_key", "")),
+            "job": setup_state,
+        }
+
+    def _initial_local_setup_plan(self) -> dict:
+        """Make the first installed-build choice explicitly Local or Groq."""
+        if (
+            runtime_manager.use_external_runtime()
+            and not self.settings.local_runtime_prompt_seen
+        ):
+            return self.get_local_setup_plan("local", self.settings.mode)
+        return self.get_local_setup_plan()
+
+    def _emit_local_setup(self, engine: str, mode: str) -> None:
+        self._put("local_setup", self.get_local_setup_plan(engine, mode))
+
+    def defer_local_setup(self) -> dict:
+        """Remember Later and explicitly choose the disclosed cloud flow."""
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        self.settings.local_runtime_prompt_seen = True
+        self.settings.mode = "call"
+        self.settings.engine = "groq"
+        if self.settings.groq_model not in GROQ_MODELS:
+            self.settings.groq_model = GROQ_MODELS[0]
+        self._persist_settings()
+        self._put("settings", {
+            "mode": "call",
+            "engine": "groq",
+            "model_values": list(GROQ_MODELS),
+            "model": self.settings.groq_model,
+        })
+        self._put("warn", _msg("warn.cloudEngine"))
+        return {
+            "ok": True,
+            "engine": "groq",
+            "mode": "call",
+            "needs_groq_key": not bool(self._groq_key),
+        }
+
+    def download_local_setup(self, engine: str = "local", mode: str = "call") -> dict:
+        if engine not in {item.key for item in ENGINES} or mode not in {
+            item.key for item in MODES
+        }:
+            return {"ok": False, "error": _msg("error.localSetupInvalidTarget")}
+        plan = self.get_local_setup_plan(engine, mode)
+        if any(item.get("needs_hf_token") for item in plan["components"]):
+            return {
+                "ok": False,
+                "needs_hf_token": True,
+                "error": _msg("error.modelNoToken"),
+            }
+        with self._models_lock:
+            if (
+                getattr(self, "_download_thread", None) is not None
+                and self._download_thread.is_alive()
+            ) or (
+                getattr(self, "_prewarm_thread", None) is not None
+                and self._prewarm_thread.is_alive()
+            ):
+                return {"ok": False, "error": _msg("error.modelsBusy")}
+        with self._local_setup_lock:
+            if self._local_setup_thread is not None and self._local_setup_thread.is_alive():
+                return {"ok": False, "error": _msg("error.localSetupRunning")}
+            if self._configuration_locked():
+                return {"ok": False, "error": _msg("error.waitCurrentOp")}
+            self._local_setup_cancel = threading.Event()
+            cancel = self._local_setup_cancel
+            self._local_setup_state = {
+                "state": "running",
+                "stage": "starting",
+                "component": "",
+                "done_bytes": 0,
+                "total_bytes": plan["download_bytes"],
+                "error": None,
+            }
+            thread = threading.Thread(
+                target=self._run_local_setup,
+                args=(engine, mode, cancel),
+                name="local-runtime-setup",
+                daemon=True,
+            )
+            self._local_setup_thread = thread
+        self._emit_local_setup(engine, mode)
+        thread.start()
+        return {"ok": True}
+
+    def _run_local_setup(
+        self, engine: str, mode: str, cancel: threading.Event
+    ) -> None:
+        def update(stage: str, component: str, done: int, total: int) -> None:
+            with self._local_setup_lock:
+                self._local_setup_state.update({
+                    "state": "running",
+                    "stage": stage,
+                    "component": component,
+                    "done_bytes": done,
+                    "total_bytes": total,
+                    "error": None,
+                })
+            self._emit_local_setup(engine, mode)
+
+        error: Optional[dict] = None
+        cancelled = False
+        try:
+            plan = self.get_local_setup_plan(engine, mode)
+            for component in plan["components"]:
+                if cancel.is_set():
+                    cancelled = True
+                    break
+                component_id = component["id"]
+                if component_id == "runtime":
+                    runtime_manager.install_runtime(
+                        cancel,
+                        lambda stage, done, total: update(
+                            f"runtime_{stage}", component_id, done, total
+                        ),
+                    )
+                else:
+                    model_manager.download_model(
+                        component_id,
+                        token=self._hf_key,
+                        cache=MODELS_CACHE,
+                        progress=lambda done, total, cid=component_id: update(
+                            "model_download", cid, done, total
+                        ),
+                        cancel=cancel,
+                    )
+        except runtime_manager.RuntimeCancelled:
+            cancelled = True
+        except model_manager.ModelError as exc:
+            cancelled = exc.reason == "cancelled"
+            if not cancelled:
+                error = _models_error_msg(exc)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("local setup failed")
+            key = getattr(exc, "message_key", "error.localRuntimeUnexpected")
+            detail = getattr(exc, "detail", "") or str(exc)
+            error = _msg(key, message=detail)
+
+        with self._local_setup_lock:
+            if error:
+                self._local_setup_state.update(state="error", error=error)
+            elif cancelled:
+                self._local_setup_state.update(state="cancelled", error=None)
+            else:
+                previous = (
+                    self.settings.local_runtime_prompt_seen,
+                    self.settings.engine,
+                    self.settings.mode,
+                )
+                self.settings.local_runtime_prompt_seen = True
+                self.settings.engine = engine
+                self.settings.mode = mode
+                if self._persist_settings():
+                    self._local_setup_state.update(
+                        state="complete", stage="complete", component="", error=None
+                    )
+                else:
+                    (
+                        self.settings.local_runtime_prompt_seen,
+                        self.settings.engine,
+                        self.settings.mode,
+                    ) = previous
+                    error = _msg(
+                        "error.localRuntimeUnexpected",
+                        message="settings could not be saved",
+                    )
+                    self._local_setup_state.update(state="error", error=error)
+            self._local_setup_thread = None
+        if not error and not cancelled:
+            model = self.settings.groq_model if engine == "groq" else self.settings.whisper_model
+            self._put("settings", {
+                "mode": mode,
+                "engine": engine,
+                "model_values": _model_values(engine),
+                "model": model,
+            })
+            self._put("models_state", self._models_snapshot())
+            if engine == "local":
+                self._prewarm_local_engine(self.settings.whisper_model)
+        self._emit_local_setup(engine, mode)
+
+    def cancel_local_setup(self) -> dict:
+        self._local_setup_cancel.set()
+        return {"ok": True}
+
     def download_model(self, model_id: str) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.modelsBusy")}
         info = model_manager.find_model(model_id)
         if info is None:
             return {"ok": False, "error": _msg("error.modelNotFound", value=repr(model_id))}
@@ -671,6 +964,12 @@ class WebApi:
         from transcribe.engine_pool import get_engine
         from transcribe.params import default_params
 
+        if (
+            runtime_manager.use_external_runtime()
+            and not runtime_manager.validate_runtime()
+        ):
+            return
+
         def _warm():
             next_size = None
             try:
@@ -745,6 +1044,12 @@ class WebApi:
         """
         engine_key = engine_key or self.settings.engine
         mode_key = mode_key or self.settings.mode
+        if (
+            runtime_manager.use_external_runtime()
+            and (engine_key == "local" or mode_key == "room")
+            and not runtime_manager.validate_runtime()
+        ):
+            return _msg("error.localRuntimeNotInstalled")
         if engine_key == "local":
             size = self.settings.whisper_model
             if not model_manager.is_whisper_downloaded(size, MODELS_CACHE):
@@ -1002,13 +1307,14 @@ class WebApi:
 
     # ---------------------------------------------------------- settings
     def _configuration_locked(self) -> bool:
+        local_setup_thread = getattr(self, "_local_setup_thread", None)
         return bool(getattr(self, "_saving_recording", False)) or getattr(
             self, "session", None
         ) is not None or bool(
             getattr(self, "_transcribing", False)
         ) or bool(getattr(self, "_analyzing", False)) or bool(
             getattr(self, "_asking_question", False)
-        )
+        ) or bool(local_setup_thread is not None and local_setup_thread.is_alive())
 
     def _reject_locked_configuration(self) -> bool:
         if not self._configuration_locked():
@@ -1038,22 +1344,29 @@ class WebApi:
             return False
         return True
 
-    def set_mode(self, value: str) -> None:
+    def set_mode(self, value: str) -> dict:
         if self._reject_locked_configuration():
-            return
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
         if value not in {m.key for m in MODES}:
             self._put("error", _msg("error.unknownMode", value=repr(value)))
-            return
+            return {"ok": False, "error": _msg("error.unknownMode", value=repr(value))}
+        plan = self.get_local_setup_plan(self.settings.engine, value)
+        if plan["supported"] and not plan["ready"]:
+            return {"ok": False, "needs_local_setup": True, "local_setup": plan}
         self.settings.mode = value
         self._persist_settings()
+        return {"ok": True, "mode": value}
 
-    def set_engine(self, value: str) -> None:
+    def set_engine(self, value: str) -> dict:
         if self._reject_locked_configuration():
-            return
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
         if value not in {e.key for e in ENGINES}:
             self._put("error", _msg("error.unknownEngine", value=repr(value)))
-            return
+            return {"ok": False, "error": _msg("error.unknownEngine", value=repr(value))}
         key = value
+        plan = self.get_local_setup_plan(key, self.settings.mode)
+        if plan["supported"] and not plan["ready"]:
+            return {"ok": False, "needs_local_setup": True, "local_setup": plan}
         self.settings.engine = key
         # Pick a valid model for the new engine; the old model label does not
         # exist in the other engine's list (e.g. "medium" is not a Groq model).
@@ -1076,6 +1389,7 @@ class WebApi:
         })
         if key == "groq":
             self._put("warn", _msg("warn.cloudEngine"))
+        return {"ok": True, "engine": key, "model": new_model}
 
     def set_ui_language(self, value: str) -> None:
         if value not in {"en", "ru"}:
@@ -1570,6 +1884,14 @@ class WebApi:
         # frontend turns a missing Whisper error into an explicit download
         # confirmation; a missing Room dependency opens Local models. We never
         # silently auto-download GB-scale models mid-flow.
+        setup_plan = self.get_local_setup_plan()
+        if setup_plan["supported"] and not setup_plan["ready"]:
+            return {
+                "ok": False,
+                "needs_local_setup": True,
+                "local_setup": setup_plan,
+                "error": _msg("error.localRuntimeNotInstalled"),
+            }
         model_error = self._check_required_models_ready()
         if model_error is not None:
             return {"ok": False, "error": model_error}
@@ -2796,6 +3118,31 @@ class WebApi:
         except Exception as exc:  # noqa: BLE001
             log.warning("open OpenRouter privacy settings failed: %s", exc)
 
+    def _copy_contact_value(self, value: str, label: str) -> dict:
+        try:
+            _set_clipboard(value)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("copy %s contact failed: %s", label, exc)
+            return {
+                "ok": False,
+                "error": _msg("error.copyFailed", message=str(exc)),
+            }
+        return {"ok": True}
+
+    def copy_telegram_contact(self) -> dict:
+        return self._copy_contact_value(CONTACT_TELEGRAM, "Telegram")
+
+    def open_telegram_contact(self) -> dict:
+        """Backward-compatible alias: Telegram contact now copies to clipboard."""
+        return self.copy_telegram_contact()
+
+    def copy_email_contact(self) -> dict:
+        return self._copy_contact_value(CONTACT_EMAIL, "email")
+
+    def open_email_contact(self) -> dict:
+        """Backward-compatible alias: email contact now copies to clipboard."""
+        return self.copy_email_contact()
+
     def copy_transcript(self, text: str) -> dict:
         try:
             _set_clipboard(text)
@@ -2844,6 +3191,13 @@ class WebApi:
         self._closing = True
         if self.session is not None and self.session.state.name in ("RECORDING", "PAUSED"):
             self.stop_recording()
+        self._local_setup_cancel.set()
+        try:
+            from local_runtime_client import shutdown_runtime_client
+
+            shutdown_runtime_client()
+        except Exception:  # noqa: BLE001
+            log.exception("local runtime shutdown failed")
         self.settings.input_device = _device_identity(self._choice_info("mic", self._current_device_label("mic")))
         if not self.settings.loopback_auto:
             self.settings.loopback_device = _device_identity(

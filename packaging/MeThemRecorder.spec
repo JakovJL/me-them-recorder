@@ -26,28 +26,10 @@ hiddenimports = [
     "webview.platforms.winforms",
 ]
 
-# These packages load plugins, model architectures, or native libraries at
-# runtime. Collect them explicitly so cloud and local engines behave the same
-# way in a frozen build as they do in the verified virtual environment.
-for package in (
-    "whisperx",
-    "faster_whisper",
-    "ctranslate2",
-    "pyannote.audio",
-    "pyannote.core",
-    "pyannote.database",
-    "pyannote.metrics",
-    "pyannote.pipeline",
-    "speechbrain",
-    "nltk",
-    "pyaudiowpatch",
-    # pyannote.audio -> pytorch_lightning -> lightning_fabric reads version.info
-    # and other data files at import time, so collect the whole lightning stack.
-    "pytorch_lightning",
-    "lightning",
-    "lightning_fabric",
-    "lightning_utilities",
-):
+# Audio capture remains in the small application bundle.  Torch, CUDA,
+# WhisperX and pyannote are packaged by LocalRuntime.spec and downloaded only
+# after explicit consent inside the app.
+for package in ("pyaudiowpatch",):
     package_datas, package_binaries, package_hidden = collect_all(package)
     datas += package_datas
     binaries += package_binaries
@@ -65,7 +47,26 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[str(PROJECT_ROOT / "packaging" / "runtime_bootstrap.py")],
-    excludes=[],
+    excludes=[
+        "av",
+        "ctranslate2",
+        "faster_whisper",
+        "lightning",
+        "lightning_fabric",
+        "matplotlib",
+        "nltk",
+        "onnxruntime",
+        "pandas",
+        "pyannote",
+        "pytorch_lightning",
+        "scipy",
+        "sklearn",
+        "speechbrain",
+        "torch",
+        "torchaudio",
+        "transformers",
+        "whisperx",
+    ],
     noarchive=False,
     optimize=0,
 )

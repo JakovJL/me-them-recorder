@@ -9,8 +9,8 @@ if not "%~1"=="" (
     exit /b 2
 )
 
-echo Building the complete Me/Them Recorder release...
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\build_release.ps1" -InstallBuildDependencies
+echo Building the Me/Them Recorder application release...
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\build_release.ps1" -InstallBuildDependencies -SkipRuntime
 set "BUILD_EXIT=%ERRORLEVEL%"
 
 if not "%BUILD_EXIT%"=="0" (

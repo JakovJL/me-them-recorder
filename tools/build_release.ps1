@@ -3,6 +3,7 @@ param(
     [switch]$SkipTests,
     [switch]$SkipFrontend,
     [switch]$SkipInstaller,
+    [switch]$SkipRuntime,
     [switch]$PortableZip,
     [switch]$NoClean
 )
@@ -15,6 +16,7 @@ $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 $FrontendDir = Join-Path $ProjectRoot "frontend"
 $SpecPath = Join-Path $ProjectRoot "packaging\MeThemRecorder.spec"
+$RuntimeSpecPath = Join-Path $ProjectRoot "packaging\LocalRuntime.spec"
 $InstallerScript = Join-Path $ProjectRoot "packaging\installer.iss"
 $BuildRequirements = Join-Path $ProjectRoot "requirements-build.txt"
 $BuildDir = Join-Path $ProjectRoot "build"
@@ -256,10 +258,12 @@ if (-not (Test-Path -LiteralPath $Python)) {
 }
 foreach ($RequiredPath in @(
     $SpecPath,
+    $RuntimeSpecPath,
     $InstallerScript,
     $BuildRequirements,
     (Join-Path $ProjectRoot "BuildRelease.cmd"),
     (Join-Path $ProjectRoot "tools\freeze_patches.py"),
+    (Join-Path $ProjectRoot "tools\build_runtime_pack.py"),
     (Join-Path $FrontendDir "package-lock.json")
 )) {
     if (-not (Test-Path -LiteralPath $RequiredPath)) {
@@ -267,7 +271,7 @@ foreach ($RequiredPath in @(
     }
 }
 
-$TotalSteps = 8
+$TotalSteps = 9
 Write-Step 1 $TotalSteps "Проверка release-инструментов"
 $RunningApp = @(Get-Process -Name "MeThemRecorder" -ErrorAction SilentlyContinue)
 if ($RunningApp.Count -gt 0) {
@@ -371,7 +375,13 @@ else {
         $FrontendDir
 }
 
-Write-Step 5 $TotalSteps "PyInstaller onedir"
+$BundleBuildLabel = if ($SkipRuntime) {
+    "PyInstaller: лёгкое приложение"
+}
+else {
+    "PyInstaller: лёгкое приложение и Local Runtime"
+}
+Write-Step 5 $TotalSteps $BundleBuildLabel
 $OldPyiConfig = $env:PYINSTALLER_CONFIG_DIR
 $env:PYINSTALLER_CONFIG_DIR = Join-Path $BuildDir "pyinstaller-cache"
 
@@ -404,7 +414,26 @@ try {
                 $SpecPath
             )
         }
-        Invoke-Checked "Собираем самостоятельное приложение" $Python $PyInstallerArguments
+        Invoke-Checked "Собираем лёгкое самостоятельное приложение" $Python $PyInstallerArguments
+
+        if (-not $SkipRuntime) {
+            $RuntimePyInstallerArguments = @(
+                "-m", "PyInstaller",
+                "--noconfirm",
+                "--distpath", $DistDir,
+                "--workpath", (Join-Path $WorkDir "runtime"),
+                $RuntimeSpecPath
+            )
+            if (-not $NoClean) {
+                $RuntimePyInstallerArguments = @(
+                    "-m", "PyInstaller", "--noconfirm", "--clean",
+                    "--distpath", $DistDir,
+                    "--workpath", (Join-Path $WorkDir "runtime"),
+                    $RuntimeSpecPath
+                )
+            }
+            Invoke-Checked "Собираем отдельный Local Runtime" $Python $RuntimePyInstallerArguments
+        }
     }
     finally {
         if ($null -eq $OldPyiConfig) {
@@ -426,15 +455,55 @@ $BundleExe = Join-Path $BundleDir "MeThemRecorder.exe"
 if (-not (Test-Path -LiteralPath $BundleExe)) {
     throw "PyInstaller не создал ожидаемый файл: $BundleExe"
 }
+$RuntimeBundleDir = Join-Path $DistDir "MeThemLocalRuntime"
+$RuntimeBundleExe = Join-Path $RuntimeBundleDir "MeThemLocalRuntime.exe"
+if (-not $SkipRuntime -and -not (Test-Path -LiteralPath $RuntimeBundleExe)) {
+    throw "PyInstaller не создал ожидаемый runtime-файл: $RuntimeBundleExe"
+}
 
 Write-Step 6 $TotalSteps "Smoke-тест готового EXE"
 Invoke-FrozenSmoke `
     $BundleExe `
     $BundleDir `
     (Join-Path $BuildDir "smoke-data") `
-    "Проверяем ресурсы и ML/audio runtime"
+    "Проверяем ресурсы, cloud и audio runtime лёгкого приложения"
 
-Write-Step 7 $TotalSteps "Установщик"
+Write-Step 7 $TotalSteps "Smoke-тест и упаковка Local Runtime"
+$RuntimeAssetName = [string](& $Python -c "from config import LOCAL_RUNTIME_ASSET; print(LOCAL_RUNTIME_ASSET)")
+$RuntimeAssetName = $RuntimeAssetName.Trim()
+$RuntimeSmokeStatus = "published"
+if ($SkipRuntime) {
+    Write-Host "  Используем опубликованный immutable asset: $RuntimeAssetName"
+}
+else {
+    Invoke-GuiProcessChecked `
+        "Проверяем отдельный Torch/CUDA/WhisperX runtime" `
+        $RuntimeBundleExe `
+        @("--smoke-test") `
+        $RuntimeBundleDir
+    Invoke-Checked "Создаём версионированный Local Runtime archive" $Python @(
+        (Join-Path $ProjectRoot "tools\build_runtime_pack.py"),
+        $RuntimeBundleDir,
+        $ReleaseDir
+    )
+    $RuntimeArtifact = Join-Path $ReleaseDir $RuntimeAssetName
+    if (-not (Test-Path -LiteralPath $RuntimeArtifact)) {
+        throw "Не создан Local Runtime archive: $RuntimeArtifact"
+    }
+    if ((Get-Item -LiteralPath $RuntimeArtifact).Length -ge 2GB) {
+        throw "Local Runtime archive превышает лимит GitHub Releases 2 ГиБ."
+    }
+    $RuntimeChecksumPath = Join-Path $ReleaseDir "LOCAL_RUNTIME_SHA256SUMS.txt"
+    $RuntimeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $RuntimeArtifact).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllLines(
+        $RuntimeChecksumPath,
+        @("$RuntimeHash  $RuntimeAssetName"),
+        [Text.UTF8Encoding]::new($false)
+    )
+    $RuntimeSmokeStatus = "passed"
+}
+
+Write-Step 8 $TotalSteps "Установщик"
 $Artifacts = @()
 $InstallerSmokeStatus = "skipped"
 if (-not $SkipInstaller) {
@@ -468,7 +537,7 @@ if ($PortableZip) {
     $Artifacts += $Portable
 }
 
-Write-Step 8 $TotalSteps "Проверка установщика и контрольные суммы"
+Write-Step 9 $TotalSteps "Проверка установщика и контрольные суммы"
 if (-not $SkipInstaller) {
     Invoke-InstallerSmoke $Installer
     $InstallerSmokeStatus = "passed"
@@ -503,6 +572,7 @@ $Manifest = [ordered]@{
         frontend = -not [bool]$SkipFrontend
         tests = -not [bool]$SkipTests
         installer = -not [bool]$SkipInstaller
+        runtime = if ($SkipRuntime) { "published" } else { "built" }
     }
     installer_policy = [ordered]@{
         scope = "current-user"
@@ -511,6 +581,12 @@ $Manifest = [ordered]@{
         reuse_previous_directory = $true
         ready_page_shows_directory = $true
         smoke_test = $InstallerSmokeStatus
+    }
+    local_runtime = [ordered]@{
+        version = [string](& $Python -c "from config import LOCAL_RUNTIME_VERSION; print(LOCAL_RUNTIME_VERSION)")
+        asset = $RuntimeAssetName
+        checksum = if ($SkipRuntime) { $null } else { "LOCAL_RUNTIME_SHA256SUMS.txt" }
+        smoke_test = $RuntimeSmokeStatus
     }
     artifacts = @($Artifacts | ForEach-Object { [IO.Path]::GetFileName($_) })
 }

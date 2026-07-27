@@ -16,11 +16,16 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.73"
+APP_VERSION = "0.1.0-alpha.75"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
 UPDATE_REPOSITORY = "JakovJL/me-them-recorder-releases"
+
+# Public support contacts shown in the application and documentation.
+CONTACT_NAME = "Naliahach Yakau"
+CONTACT_TELEGRAM = "@Jkstons"
+CONTACT_EMAIL = "mr.nalegach@gmail.com"
 
 # --- Paths -----------------------------------------------------------------
 # Bundled resources are immutable, while recordings/settings/models must
@@ -65,12 +70,28 @@ SETTINGS_FILE = DATA_DIR / "settings.json"
 ENV_FILE = DATA_DIR / ".env"
 MODELS_CACHE = DATA_DIR / "models"
 UPDATES_DIR = DATA_DIR / "updates"
+RUNTIME_DIR = DATA_DIR / "runtime"
+RUNTIME_DOWNLOADS_DIR = DATA_DIR / "runtime-downloads"
+
+# The optional local inference stack is shipped independently from the small
+# application installer.  Keeping this identifier stable lets users reuse the
+# same Torch/CUDA/WhisperX bundle across normal application updates.
+LOCAL_RUNTIME_VERSION = "cu121-v1"
+LOCAL_RUNTIME_RELEASE_TAG = "local-runtime-v1"
+LOCAL_RUNTIME_ASSET = f"MeThemRecorder-LocalRuntime-{LOCAL_RUNTIME_VERSION}.tar.zst"
+LOCAL_RUNTIME_ESTIMATED_DOWNLOAD_BYTES = 1_920_000_000
+LOCAL_RUNTIME_ESTIMATED_DISK_BYTES = 4_900_000_000
 
 # The recorder keeps source audio until the user saves with automatic source-
 # audio deletion enabled or explicitly clears the recordings folder from the UI.
 RECORDINGS_STORAGE_LIMIT_BYTES = 5 * 1024**3
 
-for _p in (RECORDINGS_DIR, OUTPUT_DIR, LOGS_DIR, MODELS_CACHE):
+for _p in (
+    RECORDINGS_DIR,
+    OUTPUT_DIR,
+    LOGS_DIR,
+    MODELS_CACHE,
+):
     _p.mkdir(parents=True, exist_ok=True)
 
 # --- Audio -----------------------------------------------------------------

@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { view, recState, settingsOpen } from './lib/store.js';
+  import { view, recState, settingsOpen, localSetupDialog } from './lib/store.js';
   import { init } from './lib/bridge.js';
   import { start, stop } from './lib/recorder.js';
   import TopBar from './components/TopBar.svelte';
@@ -11,6 +11,8 @@
   import RightSidebar from './components/RightSidebar.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
   import UpdateDialog from './components/UpdateDialog.svelte';
+  import LocalSetupDialog from './components/LocalSetupDialog.svelte';
+  import Toasts from './components/Toasts.svelte';
 
   onMount(() => init());
 
@@ -18,7 +20,7 @@
     if (event.code !== 'Space' || event.repeat) return;
     const tag = event.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target.isContentEditable) return;
-    if ($settingsOpen) return;
+    if ($settingsOpen || $localSetupDialog.open) return;
     event.preventDefault();
     if ($recState === 'recording' || $recState === 'paused') stop();
     else start();
@@ -44,6 +46,8 @@
   </div>
   <SettingsDialog />
   <UpdateDialog />
+  <LocalSetupDialog />
+  <Toasts />
 </div>
 
 <style>

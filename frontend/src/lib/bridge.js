@@ -11,6 +11,7 @@ import {
   liveTranscript,
   updateStatus,
   modelsState, modelDownload,
+  localSetup, localSetupDialog, showLocalSetup,
 } from './store.js';
 
 import { tNow, initLocale } from './i18n.svelte.js';
@@ -81,6 +82,13 @@ function installDevApi() {
       downloaded_bytes: 0, total_bytes: 0, error: null, installing: false,
     },
     models_state: { models: [], total_bytes: 0, cache_path: '', active_whisper: 'medium', has_hf_token: false, download: null },
+    local_setup: {
+      supported: false, ready: true, prompt_on_start: false, engine: 'local', mode: 'call',
+      components: [], download_bytes: 0, disk_bytes: 0, has_groq_key: false,
+      has_hf_token: false,
+      job: { state: 'idle', stage: '', component: '', done_bytes: 0, total_bytes: 0, error: null },
+    },
+    contact: { name: 'Naliahach Yakau', telegram: '@Jkstons', email: 'mr.nalegach@gmail.com' },
   };
   const ok = async () => ({ ok: true });
   window.pywebview = {
@@ -123,6 +131,10 @@ function installDevApi() {
         return { ok: true };
       },
       cancel_model_download: ok,
+      get_local_setup_plan: async () => state.local_setup,
+      download_local_setup: ok,
+      cancel_local_setup: ok,
+      defer_local_setup: async () => ({ ok: true, engine: 'groq', mode: 'call', needs_groq_key: true }),
       delete_model: async () => ({ ok: true, freed_bytes: 0 }),
       clear_all_models: async () => ({ ok: true, freed_bytes: 0 }),
       activate_model: async (id) => ({ ok: true, model: String(id).replace('whisper-', '') }),
@@ -244,6 +256,10 @@ function installDevApi() {
       remap_speakers: ok,
       open_folder: async () => {},
       open_openrouter_privacy: async () => {},
+      open_telegram_contact: ok,
+      copy_telegram_contact: ok,
+      open_email_contact: ok,
+      copy_email_contact: ok,
       minimize_window: async () => {},
       close_window: async () => {},
     },
@@ -435,6 +451,14 @@ export function applyEvent(ev) {
     case 'model_download':
       modelDownload.set(ev.payload);
       break;
+    case 'local_setup': {
+      localSetup.set(ev.payload);
+      if (ev.payload?.job?.state === 'complete') {
+        localSetupDialog.update((dialog) => ({ ...dialog, open: false }));
+        showToast(tNow('localSetup.complete'), 'ok');
+      }
+      break;
+    }
     default: break;
   }
 }
@@ -502,6 +526,10 @@ export async function init() {
   if (s.models_state) {
     modelsState.set(s.models_state);
     modelDownload.set(s.models_state.download ?? null);
+  }
+  if (s.local_setup) {
+    localSetup.set(s.local_setup);
+    if (s.local_setup.prompt_on_start) showLocalSetup(s.local_setup, 'initial');
   }
   document.documentElement.setAttribute('data-theme', initialTheme);
   pollLoop();

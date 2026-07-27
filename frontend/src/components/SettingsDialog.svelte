@@ -5,11 +5,14 @@
   import { mask, formatBytes } from '../lib/format.js';
   import {
     Check,
+    Copy,
     Eye,
     EyeOff,
     HardDriveDownload,
     KeyRound,
     Loader,
+    Mail,
+    MessageCircle,
     RefreshCw,
     Save,
     SlidersHorizontal,
@@ -149,6 +152,15 @@
   async function downloadLocalModel(modelId) {
     const r = await call('download_model', modelId);
     if (!r.ok) showToast($msg(r.error), 'error');
+  }
+
+  async function copyContact(method, successKey) {
+    const result = await call(method);
+    if (result?.ok === false) {
+      showToast(result.error, 'error');
+      return;
+    }
+    showToast($t(successKey), 'ok');
   }
 
   async function cancelLocalModelDownload() {
@@ -1268,6 +1280,33 @@
                   </div>
                 {/if}
               </div>
+
+              <div class="preference-card contact-card">
+                <div>
+                  <strong>{$t('settings.contactTitle')}</strong>
+                  <span>{$t('settings.contactDesc', { name: $settings.contact?.name || '' })}</span>
+                </div>
+                <div class="contact-actions">
+                  <button
+                    class="contact-link"
+                    on:click={() => copyContact('copy_telegram_contact', 'settings.contactTelegramCopied')}
+                    title={$t('settings.contactCopyTelegram')}
+                  >
+                    <MessageCircle size={18} />
+                    <span><strong>Telegram</strong><small>{$settings.contact?.telegram || ''}</small></span>
+                    <Copy class="copy-glyph" size={14} />
+                  </button>
+                  <button
+                    class="contact-link"
+                    on:click={() => copyContact('copy_email_contact', 'settings.contactEmailCopied')}
+                    title={$t('settings.contactCopyEmail')}
+                  >
+                    <Mail size={18} />
+                    <span><strong>Email</strong><small>{$settings.contact?.email || ''}</small></span>
+                    <Copy class="copy-glyph" size={14} />
+                  </button>
+                </div>
+              </div>
             </section>
           {/if}
         </div>
@@ -1450,6 +1489,18 @@
   .seg button.active { color: #fff; background: var(--accent); }
   .recording-format button { min-width: 0; }
   .format-detail { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .contact-card { margin-top: 2px; }
+  .contact-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .contact-link {
+    display: flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 10px;
+    color: var(--text); background: var(--bg-elev-2); border: 1px solid var(--border);
+    border-radius: 9px; text-align: left;
+  }
+  .contact-link:hover { color: var(--accent-hover); border-color: var(--accent); }
+  .contact-link > span { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
+  .contact-link :global(.copy-glyph) { flex: 0 0 auto; color: var(--text-dim); }
+  .contact-link strong { font-size: var(--font-size-control); }
+  .contact-link small { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-micro); text-overflow: ellipsis; white-space: nowrap; }
 
   .hint { font-size: var(--font-size-caption); color: var(--text-dim); }
   .checkbox { display: flex; gap: 7px; align-items: center; color: var(--text); font-size: var(--font-size-control); }
@@ -1489,6 +1540,7 @@
     .model-toolbar { align-items: stretch; flex-direction: column; }
     .kind-filter button { flex: 1; }
     .preference-card.horizontal { align-items: flex-start; flex-direction: column; }
+    .contact-actions { grid-template-columns: 1fr; }
   }
 
   .models-total {

@@ -29,6 +29,8 @@ output/
 
 # Models cache
 models/
+runtime/
+runtime-downloads/
 ~/.cache/
 
 # Secrets

@@ -2,16 +2,18 @@
 
 Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 `settings.py`, `credentials.py`, `storage.py`, `updater.py`,
-`model_manager.py`, `logger.py`.
+`model_manager.py`, `runtime_manager.py`, `local_runtime_client.py`,
+`local_runtime_worker.py`, `logger.py`.
 
 ## Runtime storage (`config.py`, `storage.py`)
 - Source runs retain the project-local `recordings/`, `output/`, `logs/`,
   `models/`, `settings.json`, and `.env` paths used by development and tests.
 - Frozen releases separate immutable resources from writable state. The
-  PyInstaller `_internal` tree provides frontend/icon resources, while all
+  small PyInstaller `_internal` tree provides frontend/icon/audio/cloud
+  resources, while all
   writable locations resolve under `%LOCALAPPDATA%/MeThemRecorder` (or the
   explicit `ME_THEM_DATA_DIR` diagnostic override), so upgrades and uninstall
-  do not replace user data or downloaded models.
+  do not replace user data, the optional Local Runtime, or downloaded models.
 - `migrate_legacy_state` performs a best-effort, non-overwriting import of
   settings, credentials, and `meeting_*` output files from an explicitly
   selected legacy root or compatible adjacent frozen/source layout. Large
@@ -23,7 +25,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    OpenRouter model/privacy policy, Custom API base URL/model, language,
    microphone/loopback identity and Auto mode,
    source-audio format/deletion behavior, theme, the interface language
-   (`ui_language`), and the optional output override.
+   (`ui_language`), the first-run `local_runtime_prompt_seen` choice, and the
+   optional output override.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
    `"wav"`. `set_recording_audio_format(value)` persists the choice for new
    recordings; old source files are neither converted nor hidden. The legacy
@@ -61,6 +64,41 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `automatic_update_checks` defaults to `true`; `last_update_check_at` records
   the last successful catalogue request so installed builds check at most once
   per 24 hours. Disabling automatic checks never disables the manual action.
+
+## Optional Local Runtime (`runtime_manager.py`, `local_runtime_*`)
+- Development runs keep local inference in-process. Frozen main-app processes
+  use `LocalRuntimeEngine`, a WhisperX-compatible proxy to the separately frozen
+  console worker `MeThemLocalRuntime.exe`; `ME_THEM_RUNTIME_WORKER=1` prevents
+  proxy recursion inside that worker.
+- `get_local_setup_plan(engine, mode)` reports only missing requirements:
+  runtime for Local or Room, the active Whisper model for Local, and pyannote
+  for Room. It includes combined download/on-disk estimates and credential
+  gates. `set_engine`, `set_mode`, and `start_recording` return
+  `needs_local_setup` without mutating the selected setting when that plan is
+  incomplete.
+- `download_local_setup` owns one cancellable background job. It resolves the
+  immutable `local-runtime-v1` GitHub release, resumes the exact runtime asset,
+  verifies size + SHA-256, rejects unsafe tar members, checks extraction space,
+  validates every manifest file size, and swaps the staged version directory
+  into place. Missing Whisper/pyannote components then use the existing managed
+  model downloader. The target engine/mode is persisted only after all required
+  components succeed.
+- `defer_local_setup` is the explicit first-run cloud choice: it persists Call
+  + Groq and reports whether the Groq key must be configured. It never presents
+  a silent fallback as Local. `prepare_close` cancels setup and terminates the
+  persistent worker.
+- The worker protocol is request-id JSON lines over stdin/stdout with a protocol
+  `ping`, progress messages, structured Segment/SpeakerTurn results, and
+  `shutdown`. A single worker caches WhisperX engines; local live-transcription
+  arrays are passed through temporary `.npy` files, and Groq + Room delegates
+  only pyannote diarization. A dedicated reader thread enforces a five-minute
+  no-response timeout and rejects mismatched response IDs by terminating the
+  worker, so a wedged or desynchronized process cannot block future requests
+  indefinitely. Worker stderr is drained into the main rotating log for frozen
+  crash diagnostics. Runtime/download directories are created only when setup
+  is actually used. A failed
+  settings write after setup rolls back the in-memory engine/mode selection and
+  reports an error instead of claiming completion.
 
 ## Application updates (`updater.py`)
 - Installed/frozen builds query up to 100 published releases from the public
@@ -119,14 +157,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   The local-engine contract (replaces `_ensure_local_model`, which has been
   removed):
 
-- `start_recording` **refuses** with `error.localModelNotDownloaded` when the
+- In source runs, `start_recording` **refuses** with
+  `error.localModelNotDownloaded` when the
   active local Whisper model is not on disk, or when Room mode lacks the
   managed pyannote bundle (for either transcription engine). The user is told
   via a localized message. For a missing active Whisper model, the frontend
   shows a name/size-aware confirmation and starts the explicit download after
   consent without opening Settings; cancel preserves the previous selection.
   A missing Room/pyannote bundle opens Local models because it may first need
-  Hugging Face credentials. No silent auto-download path remains.
+  Hugging Face credentials. Installed builds route the same missing-model case
+  through the combined Local Runtime setup dialog. No silent auto-download path
+  remains.
 - `set_model` / `activate_model` spawn a daemon `_prewarm_local_engine`
   thread that warms the WhisperX engine for `(local, size)` into VRAM ahead
   of the first transcription call; finishing a download also prewarms it when
@@ -196,7 +237,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (local: one pass via `WhisperXEngine.align_and_diarize`; groq: transcribe
   then `merge.merge` with pyannote turns). `_create_engine` is the factory;
   `transcribe_call` also accepts an already warmed engine for live-to-final
-  handoff without loading another local model into VRAM.
+  handoff without loading another local model into VRAM. In frozen main-app
+  processes `_create_engine("local")` returns `LocalRuntimeEngine`; Groq + Room
+  delegates pyannote to `runtime_diarize`. The worker itself uses the normal
+  in-process `WhisperXEngine` and `pyannote_diar` paths.
 - `whisperx_engine.py`: `WhisperXEngine` — local GPU inference, `int8_float16`
   compute type with VRAM-aware fallback. App-owned WAV/FLAC/Ogg Opus files are
   decoded in-process with `soundfile` and the shared preprocessor, so standalone builds
