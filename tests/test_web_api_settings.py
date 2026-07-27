@@ -65,7 +65,7 @@ def test_local_setup_plan_lists_runtime_and_active_whisper(monkeypatch):
 
     assert plan["ready"] is False
     assert [item["id"] for item in plan["components"]] == [
-        "runtime", "whisper-medium"
+        "runtime", "whisper-large-v3-turbo"
     ]
     assert plan["download_bytes"] > 100
 

@@ -35,7 +35,7 @@ def _make_whisper_cache(
     *,
     marker: bool = True,
 ) -> Path:
-    repo = cache / f"models--Systran--faster-whisper-{size}"
+    repo = model_manager.whisper_cache_dir(cache, size)
     snap = repo / "snapshots" / "rev1"
     snap.mkdir(parents=True, exist_ok=True)
     (snap / "model.bin").write_bytes(payload)
@@ -64,9 +64,9 @@ def _make_pyannote_cache(cache: Path) -> list[Path]:
 
 def test_catalog_covers_all_whisper_sizes_and_pyannote():
     ids = {m.id for m in model_manager.MODEL_CATALOG}
-    assert ids == {"whisper-small", "whisper-medium", "whisper-large-v3", "pyannote-3.1"}
+    assert ids == {"whisper-small", "whisper-medium", "whisper-large-v3-turbo", "whisper-large-v3", "pyannote-3.1"}
     whisper = [m for m in model_manager.MODEL_CATALOG if m.kind == "whisper"]
-    assert {m.size_id for m in whisper} == {"small", "medium", "large-v3"}
+    assert {m.size_id for m in whisper} == {"small", "medium", "large-v3-turbo", "large-v3"}
     for m in model_manager.MODEL_CATALOG:
         assert m.approx_bytes > 0
         assert m.name and m.desc_key and m.repo

@@ -46,7 +46,7 @@ class Settings:
     # Transcription engine: "local" | "groq" (see config.ENGINES)
     engine: str = "local"
     # Local Whisper model size.
-    whisper_model: str = "medium"
+    whisper_model: str = "large-v3-turbo"
     # Groq model id.
     groq_model: str = "whisper-large-v3-turbo"
     # OpenRouter random free router or an explicitly selected model.

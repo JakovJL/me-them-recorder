@@ -58,7 +58,7 @@ def make_whisper_cache(cache, size: str, payload: bytes = b"x" * 10, *, marker: 
     import model_manager
 
     cache = Path(cache)
-    repo = cache / f"models--Systran--faster-whisper-{size}"
+    repo = model_manager.whisper_cache_dir(cache, size)
     snap = repo / "snapshots" / "rev1"
     snap.mkdir(parents=True, exist_ok=True)
     (snap / "model.bin").write_bytes(payload)

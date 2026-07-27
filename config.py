@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.76"
+APP_VERSION = "0.1.0-alpha.77"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
@@ -124,8 +124,8 @@ LIVE_CHUNK_SECONDS = 30.0
 # Anti-hallucination thresholds are centralized in transcribe/params.py.
 # Default local model size; "medium" is a good speed/accuracy tradeoff on a
 # 4 GB GPU (RTX 3050 laptop) at int8_float16.
-DEFAULT_WHISPER_MODEL = "medium"
-WHISPER_MODELS = ("small", "medium", "large-v3")
+DEFAULT_WHISPER_MODEL = "large-v3-turbo"
+WHISPER_MODELS = ("small", "medium", "large-v3-turbo", "large-v3")
 
 # Default CTranslate2 compute type. int8_float16 fits comfortably in 4 GB
 # VRAM while keeping good accuracy. See transcribe/whisperx_engine.py for

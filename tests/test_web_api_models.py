@@ -42,7 +42,7 @@ def test_get_models_state_reports_catalog_and_active(monkeypatch, tmp_path):
     by_id = {m["id"]: m for m in state["models"]}
     assert by_id["whisper-medium"]["downloaded"] is True
     assert by_id["whisper-small"]["downloaded"] is False
-    assert state["active_whisper"] == "medium"
+    assert state["active_whisper"] == "large-v3-turbo"
     assert state["has_hf_token"] is False
     assert state["download"] is None
 
@@ -162,9 +162,9 @@ def test_delete_model_removes_dir_and_emits_state(monkeypatch, tmp_path):
 
 def test_delete_active_model_is_refused(monkeypatch, tmp_path):
     api = _models_api(monkeypatch, tmp_path)
-    make_whisper_cache(tmp_path, "medium", marker=False)
+    make_whisper_cache(tmp_path, "large-v3-turbo", marker=False)
 
-    result = api.delete_model("whisper-medium")
+    result = api.delete_model("whisper-large-v3-turbo")
 
     assert result["ok"] is False
     assert result["error"]["key"] == "error.modelDeleteActive"
@@ -227,7 +227,7 @@ def test_activate_model_is_blocked_while_busy(monkeypatch, tmp_path):
 
     assert result["ok"] is False
     assert result["error"]["key"] == "error.modelsBusy"
-    assert api.settings.whisper_model == "medium"
+    assert api.settings.whisper_model == "large-v3-turbo"
 
 
 def test_set_model_emits_models_state_with_active_whisper(monkeypatch, tmp_path):

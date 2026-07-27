@@ -71,7 +71,7 @@
 
   // Continuous hue interpolation for the storage gauge: indigo at empty,
   // amber near the limit, red over the limit. Replaces the former binary
-  // "flip to red at 5 GiB" for a smoother perception of approach.
+  // "flip to red at 5 GB" for a smoother perception of approach.
   const GAUGE_STOPS = [
     { at: 0.0, color: [99, 102, 241] },    // indigo (--accent)
     { at: 0.7, color: [224, 164, 88] },    // amber (--warning-text dark)

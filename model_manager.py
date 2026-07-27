@@ -78,6 +78,17 @@ MODEL_CATALOG: tuple[ModelInfo, ...] = (
         name="Whisper medium",
     ),
     ModelInfo(
+        id="whisper-large-v3-turbo",
+        kind="whisper",
+        repo="mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+        size_id="large-v3-turbo",
+        approx_bytes=int(1.6 * 1024**3),
+        speed=2,
+        accuracy=3,
+        desc_key="settings.localModelsDescWhisperTurbo",
+        name="Whisper large-v3-turbo",
+    ),
+    ModelInfo(
         id="whisper-large-v3",
         kind="whisper",
         repo="Systran/faster-whisper-large-v3",
@@ -110,7 +121,10 @@ def find_model(model_id: str) -> Optional[ModelInfo]:
 
 
 def whisper_cache_dir(cache: Path, size: str) -> Path:
-    return cache / f"models--Systran--faster-whisper-{size}"
+    for info in MODEL_CATALOG:
+        if info.kind == "whisper" and info.size_id == size:
+            return cache / f"models--{info.repo.replace('/', '--')}"
+    raise ModelError("not_found", size)
 
 
 def pyannote_dirs(cache: Path) -> list[Path]:

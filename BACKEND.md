@@ -120,13 +120,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   caches remain outside the install directory.
 
 ## Local model management (`model_manager.py`)
-- `MODEL_CATALOG` is a frozen tuple of `ModelInfo` dataclasses (three Whisper
-  sizes — small/medium/large-v3 — and pyannote 3.1). Each entry carries the HF
-  repo id, approximate size, speed/accuracy meter values, and a localized
-  description key.
+- `MODEL_CATALOG` is a frozen tuple of `ModelInfo` dataclasses (four Whisper
+  sizes — small/medium/large-v3-turbo/large-v3, with large-v3-turbo as the
+  default — and pyannote 3.1). Each entry carries the HF repo id, approximate
+  size, speed/accuracy meter values, and a localized description key. The
+  turbo checkpoint is hosted by `mobiuslabsgmbh` (Systran never published a
+  CTranslate2 turbo conversion), so the cache path is derived from each
+  entry's repo id rather than a hard-coded vendor prefix.
 - `scan_models(cache)` walks the HF cache layout to determine which models are
-  present on disk: Whisper models live under
-  `models--Systran--faster-whisper-<size>/snapshots/*/`, pyannote models under
+  present on disk: each Whisper model lives under
+  `models--<repo with "/" replaced by "--">/snapshots/*/` (e.g.
+  `models--Systran--faster-whisper-medium` or
+  `models--mobiuslabsgmbh--faster-whisper-large-v3-turbo`), pyannote models under
   `hub/models--pyannote--*`. Returns `{models: [...], total_bytes, cache_path}`
   with per-model `downloaded` and `disk_bytes` fields. Managed downloads count
   as ready only after an atomic `.me-them-complete.json` manifest exists and
