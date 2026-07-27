@@ -1,5 +1,5 @@
 <script>
-  import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState } from '../lib/store.js';
+  import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState, desiredSettingsSection } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage } from '../lib/bridge.js';
   import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask, formatBytes } from '../lib/format.js';
@@ -210,6 +210,12 @@
     await loadOpenrouterModels(false);
   }
   $: if ($settingsOpen) load();
+  // If a caller (e.g. the Recorder in response to error.localModelNotDownloaded)
+  // pre-selected a Settings section, navigate to it exactly once.
+  $: if ($settingsOpen && $desiredSettingsSection) {
+    activeSection = $desiredSettingsSection;
+    desiredSettingsSection.set(null);
+  }
 
   function setStatus(payload) {
     groqStatus = (groq || groqReal) && payload?.groq ? payload.groq : null;

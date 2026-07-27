@@ -210,11 +210,16 @@ string lives in the frontend dictionary.
   the left, then `Запись` / `История встреч`), mode/engine/model/language and
   mic/loopback selectors (all themed `Dropdown` listboxes), an explicit `Авто`
   system-output option, and a WAV-storage meter with confirmed source-WAV
-  cleanup. Selecting a local Whisper size that is not yet downloaded triggers
-  an automatic background download via `download_model`. It starts directly
-  with controls instead of repeating app branding. The gauge fill interpolates
-  hue indigo → amber → red as usage approaches and crosses the 5 GiB warning,
-  and the card border gently pulses once over the limit.
+  cleanup. Selecting a local Whisper size shows an inline "not downloaded"
+  badge under the selector when the file is missing from `MODELS_CACHE`;
+  `start_recording` then refuses with `error.localModelNotDownloaded`, the
+  `Recorder` shows the toast and opens Settings on the Local models section
+  (via the `desiredSettingsSection` store), and the user downloads
+  explicitly via `download_model`. No silent auto-download path remains.
+  It starts directly with controls instead of repeating app branding. The
+  gauge fill interpolates hue indigo → amber → red as usage approaches and
+  crosses the 5 GiB warning, and the card border gently pulses once over
+  the limit.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
   pulse rings), timer, separate mic/system meters with a slow-decaying peak
   marker per channel (broadcast-style peak hold), persistent capture warning,
@@ -235,12 +240,18 @@ string lives in the frontend dictionary.
 - `src/components/RightSidebar.svelte` — a single context **stage panel**: one
   card whose body cross-fades between the session stage (idle prompt → live
   recording status → saving → model download progress → model download error →
+  model prewarming ("Loading … into memory…" while the WhisperX engine
+  initialises in VRAM in the background, triggered by sidebar `set_model` /
+  Settings `activate_model` when the picked Whisper size is already on disk) →
   transcribing progress bar → transcription error + Retry → result passport
   with Save / Transcribe-again / Open-folder → WAV-ready primary transcribe).
   Stage priority: recording > paused > saving > modelDownload >
-  modelDownloadError > transcribing > error > ready > wav > empty. It owns the
-  detailed processing status (progress + error) that the center used to show,
-  so processing is narrated in exactly one place.
+  modelDownloadError > modelPrewarm > transcribing > error > ready > wav > empty.
+  `models_state.download.state` can be `"running" | "prewarming" | "error" | null`;
+  the matching i18n keys are `rightbar.modelDownloading` / `rightbar.modelPrewarming` /
+  `rightbar.modelDownloadError`. It owns the detailed processing status (progress
+  + error) that the center used to show, so processing is narrated in exactly
+  one place.
   No numbered section headers, no WAV badge, no always-visible button list; the
   numbered `2`/`3` headers and the static PROCESSING/RESULTS cards are gone.
   Recording transport (start/stop/pause) still lives ONLY in `Recorder.svelte`.

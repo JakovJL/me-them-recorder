@@ -69,6 +69,10 @@ export const meetingTitle = writable('');
 export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);
+// Section to navigate to when Settings opens (null = default 'models').
+// Set by Recorder's start_recording handler when the local model isn't
+// downloaded, so the user lands directly on Local models → Download.
+export const desiredSettingsSection = writable(null);
 export const updateDialogOpen = writable(false);
 export const updateStatus = writable({
   state: 'idle',

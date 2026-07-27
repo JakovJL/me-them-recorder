@@ -45,11 +45,13 @@
     }
     settings.update((current) => ({ ...current, [key]: value }));
     call(method, value);
-    if (method === 'set_model' && $settings.engine === 'local') {
-      const entry = get(modelsState).models.find((m) => m.id === `whisper-${value}`);
-      if (entry && !entry.downloaded) call('download_model', entry.id);
-    }
   }
+
+  $: activeWhisperMissing =
+    $settings.engine === 'local' &&
+    ($modelsState.models || []).some(
+      (m) => m.id === `whisper-${$settings.whisper_model}` && !m.downloaded,
+    );
 
   // Continuous hue interpolation for the storage gauge: indigo at empty,
   // amber near the limit, red over the limit. Replaces the former binary
@@ -146,6 +148,9 @@
       ariaLabel={$t('sidebar.model')}
       on:change={(e) => changeSetting('set_model', 'model', e.detail)}
     />
+    {#if activeWhisperMissing}
+      <p class="model-missing" role="alert">{$t('settings.localModelsNotDownloaded')}</p>
+    {/if}
 
     <label for="language">{$t('sidebar.language')}</label>
     <Dropdown
@@ -227,6 +232,7 @@
   .primary-nav .settings-toggle { width: 34px; }
   .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
   label { font-size: var(--font-size-control); color: var(--text-dim); }
+  .model-missing { margin: 0; color: var(--danger-text); font-size: var(--font-size-caption); }
   .link { background: none; color: var(--accent); padding: 0; }
   .row-head { display: flex; justify-content: space-between; align-items: center; font-weight: var(--font-weight-semibold); }
   .storage { border: 1px solid var(--border); transition: border-color 0.3s ease, background 0.3s ease; }

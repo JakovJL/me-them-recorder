@@ -1,5 +1,6 @@
-import queue
+﻿import queue
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -1983,22 +1984,225 @@ def test_activate_model_emits_models_state_so_cards_refresh(monkeypatch, tmp_pat
     assert states and states[-1]["active_whisper"] == "large-v3"
 
 
-def test_ensure_local_model_returns_none_when_downloaded(monkeypatch, tmp_path):
-    api = _models_api(monkeypatch, tmp_path)
-    _whisper_dir(tmp_path, "medium")
-    assert api._ensure_local_model("medium") is None
+def test_start_recording_refuses_when_local_model_not_downloaded(monkeypatch, tmp_path):
+    """start_recording MUST refuse with error.localModelNotDownloaded when
+    the active local engine's Whisper size isn't on disk. No silent
+    auto-download during the recording flow — the user is told to open
+    Settings -> Local models."""
+    import gui.web_api as web_api
+    from settings import Settings
+
+    monkeypatch.setattr(web_api, "MODELS_CACHE", tmp_path)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="call", engine="local", whisper_model="small")
+    api._events = queue.Queue()
+    api._saving_recording = False
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api.session = None
+    api._prewarm_thread = None
+
+    # Whisper NOT on disk — no _whisper_dir call.
+
+    result = api.start_recording()
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.localModelNotDownloaded"
+    assert result["error"]["params"]["name"] == "Whisper small"
+    # No "recording" state was published (the gate stopped before audio capture).
+    assert all(
+        e["kind"] != "state" or e["payload"] != "recording"
+        for e in api.poll()
+    )
 
 
-def test_ensure_local_model_reports_download_failure(monkeypatch, tmp_path):
+def test_transcription_worker_errors_when_local_model_missing(monkeypatch, tmp_path):
+    """Regression: after start_recording refuses, the only way to reach
+    the transcription worker with a missing model is a direct call (e.g.
+    user deletes the active model mid-recording). The worker MUST surface
+    an error event and MUST NOT silently trigger a download."""
+    import gui.web_api as web_api
+    from settings import Settings
+
+    monkeypatch.setattr(web_api, "MODELS_CACHE", tmp_path)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(engine="local", whisper_model="small", mode="call")
+    api._events = queue.Queue()
+    api._gen_lock = threading.Lock()
+    api._gen = 0
+    api._transcribe_state_lock = threading.Lock()
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._has_transcript = False
+    api._last_segments = []
+    api._last_segments_raw = []
+    api._last_transcript_is_draft = False
+    api._last_mode = "call"
+    api._last_stem = "stem"
+    api._channel_health = lambda s: {}
+    api._groq_key = ""
+    api._hf_key = ""
+    api._openrouter_key = ""
+    api._prewarm_thread = None
+    api._live_segments = []
+    api._live_segments_lock = threading.Lock()
+    api._models_lock = threading.Lock()
+    api._download_state = None
+    api._download_thread = None
+    api._download_cancel = threading.Event()
+    api._download_gen = 0
+    api._last_analysis = None
+    api._question_state = "idle"
+    api._question_history = []
+
+    monkeypatch.setattr("credentials.activate_tokens", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "transcribe.fallback.probe_cloud",
+        lambda key: SimpleNamespace(ok=True, reason=""),
+    )
+
+    download_calls = []
+
+    def boom_download(*args, **kwargs):
+        download_calls.append((args, kwargs))
+        raise AssertionError("silent auto-download triggered by transcription worker")
+
+    monkeypatch.setattr(web_api.model_manager, "download_model", boom_download)
+    monkeypatch.setattr(web_api, "save", lambda s: None)
+
+    wav = {"me": str(tmp_path / "me.wav"), "them": str(tmp_path / "them.wav")}
+    (tmp_path / "me.wav").write_bytes(b"")
+    (tmp_path / "them.wav").write_bytes(b"")
+
+    assert api._start_transcription(wav, stem="stem", mode_key="call") is True
+    # Drain the worker thread.
+    for _ in range(50):
+        done = all(
+            not t.is_alive()
+            for t in threading.enumerate()
+            if t.name == "transcribe"
+        )
+        if done:
+            break
+        time.sleep(0.1)
+
+    events = api.poll()
+    assert download_calls == [], (
+        f"silent auto-download triggered: {download_calls}"
+    )
+    has_error = any(e["kind"] == "error" for e in events)
+    assert has_error, (
+        "worker must emit an error event when the active local model is missing"
+    )
+
+
+def test_stop_live_worker_returns_quickly_when_worker_wedged():
+    """A wedged live worker (stuck inside whisperx.load_model) must not
+    pin the JS bridge for 60 s. _stop_live_worker gives ~2 s and lets the
+    daemon finish in the background so the post-stop transcription worker
+    reuses the same hot engine via WhisperXEngine._model_lock."""
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+
+    release = threading.Event()
+
+    class _WedgedThread:
+        def is_alive(self):
+            return not release.is_set()
+
+        def join(self, timeout=None):
+            release.wait(timeout=timeout)
+
+    api._live_thread = _WedgedThread()
+    api._live_stop_event = threading.Event()
+
+    start = time.monotonic()
+    api._stop_live_worker()
+    elapsed = time.monotonic() - start
+
+    assert elapsed < 5.0, (
+        f"_stop_live_worker blocked for {elapsed:.1f}s, expected ~2s + slack"
+    )
+    assert api._live_stop_event.is_set()
+    release.set()
+
+
+def test_set_model_prewarms_local_engine_in_background(monkeypatch, tmp_path):
     import gui.web_api as web_api
 
+    monkeypatch.setattr(web_api, "MODELS_CACHE", tmp_path)
     api = _models_api(monkeypatch, tmp_path)
+    api.settings.engine = "local"
+    api.settings.whisper_model = "medium"
+    api._prewarm_thread = None
+    monkeypatch.setattr(web_api, "save", lambda s: None)
 
-    def failing_download(model_id, token="", cache=None, progress=None, cancel=None):
-        raise web_api.model_manager.ModelError("network", "offline")
+    _whisper_dir(tmp_path, "small")
 
-    monkeypatch.setattr(web_api.model_manager, "download_model", failing_download)
+    calls = []
 
-    error = api._ensure_local_model("large-v3")
-    assert error is not None
-    assert error["key"] == "error.modelNetwork"
+    class _FakeEngine:
+        def _ensure_model(self, params):
+            calls.append(("ensure", params))
+
+    def fake_get_engine(engine_key, model):
+        calls.append(("get_engine", engine_key, model))
+        return _FakeEngine()
+
+    monkeypatch.setattr("transcribe.engine_pool.get_engine", fake_get_engine)
+
+    api.set_model("small")
+    assert api._prewarm_thread is not None
+    api._prewarm_thread.join(timeout=5)
+
+    assert ("get_engine", "local", "small") in calls
+    assert any(c[0] == "ensure" for c in calls)
+
+
+def test_prewarm_skipped_when_model_not_downloaded(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    monkeypatch.setattr(web_api, "MODELS_CACHE", tmp_path)
+    api = _models_api(monkeypatch, tmp_path)
+    api.settings.engine = "local"
+    api._prewarm_thread = None
+    monkeypatch.setattr(web_api, "save", lambda s: None)
+
+    # NOT on disk — no _whisper_dir call.
+
+    api.set_model("small")
+    assert api._prewarm_thread is None
+
+
+def test_prewarm_does_not_restart_while_already_running(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    monkeypatch.setattr(web_api, "MODELS_CACHE", tmp_path)
+    api = _models_api(monkeypatch, tmp_path)
+    api.settings.engine = "local"
+    api._prewarm_thread = None
+    monkeypatch.setattr(web_api, "save", lambda s: None)
+
+    _whisper_dir(tmp_path, "small")
+
+    release = threading.Event()
+    started = threading.Event()
+
+    class _FakeEngine:
+        def _ensure_model(self, params):
+            started.set()
+            release.wait(timeout=5)
+
+    def fake_get_engine(engine_key, model):
+        return _FakeEngine()
+
+    monkeypatch.setattr("transcribe.engine_pool.get_engine", fake_get_engine)
+
+    api.set_model("small")
+    assert started.wait(timeout=2)
+    first_thread = api._prewarm_thread
+    api.set_model("small")
+    assert api._prewarm_thread is first_thread
+    release.set()
+    first_thread.join(timeout=5)

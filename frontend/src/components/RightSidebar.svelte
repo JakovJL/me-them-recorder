@@ -26,6 +26,7 @@
 
   $: modelDl = $modelDownload;
   $: downloadingModel = !!modelDl && modelDl.state === 'running';
+  $: prewarmingModel = !!modelDl && modelDl.state === 'prewarming';
   $: modelDlError = !!modelDl && modelDl.state === 'error';
   $: modelDlPct = modelDl && modelDl.total_bytes
     ? Math.min(100, Math.round((modelDl.done_bytes / modelDl.total_bytes) * 100))
@@ -37,6 +38,7 @@
     : saving ? 'saving'
     : downloadingModel ? 'modelDownload'
     : modelDlError ? 'modelDownloadError'
+    : prewarmingModel ? 'modelPrewarm'
     : transcribing ? 'transcribing'
     : transcribeError ? 'error'
     : ready ? 'ready'
@@ -90,6 +92,11 @@
             <strong>{$t('rightbar.modelDownloadError', { name: modelDlName })}</strong>
             <small>{$msg(modelDl.error, 'error.modelDownloadFailed')}</small>
             <button class="retry" on:click={() => retryModelDownload(modelDl.model_id)}>{$t('recorder.retry')}</button>
+          </span>
+        {:else if prewarmingModel}
+          <span class="action-icon"><Loader2 class="spin" size={18} /></span>
+          <span class="button-copy grow">
+            <strong>{$t('rightbar.modelPrewarming', { name: modelDlName })}</strong>
           </span>
         {:else if transcribing}
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
@@ -90,6 +91,10 @@ class WhisperXEngine:
         self._device_choice: Optional[DeviceChoice] = None
         self._model = None
         self._align_model_cache: dict[str, object] = {}
+        # Serializes first-call model loading so concurrent first-callers
+        # (live worker + post-stop worker) share a single whisperx.load_model
+        # instead of racing into a double CUDA init that OOMs/segfaults.
+        self._model_lock = threading.Lock()
 
     @property
     def device_choice(self) -> DeviceChoice:
@@ -106,30 +111,34 @@ class WhisperXEngine:
     def _ensure_model(self, params: TranscribeParams) -> None:
         if self._model is not None:
             return
-        # Set caches before importing WhisperX: its import chain initializes
-        # Transformers and may otherwise touch the user-wide HF cache.
-        os.environ.setdefault("HF_HOME", str(self.models_cache))
-        os.environ.setdefault("TORCH_HOME", str(self.models_cache / "torch"))
-        import whisperx  # type: ignore
-        dc = self.device_choice
-        asr_options = {
-            "beam_size": params.beam_size,
-            "temperatures": list(params.temperatures),
-            "condition_on_previous_text": params.condition_on_previous_text,
-            "no_speech_threshold": params.no_speech_threshold,
-            "compression_ratio_threshold": params.compression_ratio_threshold,
-            "log_prob_threshold": params.log_prob_threshold,
-        }
-        self._model = whisperx.load_model(
-            self.model_size,
-            device=dc.device,
-            compute_type=dc.compute_type,
-            download_root=str(self.models_cache),
-            language=params.language_for("local"),
-            asr_options=asr_options,
-            vad_options={"vad_onset": 0.5, "vad_offset": 0.363},
-            local_files_only=True,
-        )
+        with self._model_lock:
+            if self._model is not None:
+                return
+            # Set caches before importing WhisperX: its import chain
+            # initializes Transformers and may otherwise touch the
+            # user-wide HF cache.
+            os.environ.setdefault("HF_HOME", str(self.models_cache))
+            os.environ.setdefault("TORCH_HOME", str(self.models_cache / "torch"))
+            import whisperx  # type: ignore
+            dc = self.device_choice
+            asr_options = {
+                "beam_size": params.beam_size,
+                "temperatures": list(params.temperatures),
+                "condition_on_previous_text": params.condition_on_previous_text,
+                "no_speech_threshold": params.no_speech_threshold,
+                "compression_ratio_threshold": params.compression_ratio_threshold,
+                "log_prob_threshold": params.log_prob_threshold,
+            }
+            self._model = whisperx.load_model(
+                self.model_size,
+                device=dc.device,
+                compute_type=dc.compute_type,
+                download_root=str(self.models_cache),
+                language=params.language_for("local"),
+                asr_options=asr_options,
+                vad_options={"vad_onset": 0.5, "vad_offset": 0.363},
+                local_files_only=True,
+            )
 
     def transcribe(
         self,

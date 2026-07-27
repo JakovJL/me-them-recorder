@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { call, showToast } from './bridge.js';
 import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
-  analysisState, questionState, meetingTitle,
+  analysisState, questionState, meetingTitle, settingsOpen, desiredSettingsSection,
 } from './store.js';
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
 
@@ -13,7 +13,16 @@ export async function start() {
   if (get(analysisState) === 'running') return;
   if (get(questionState) === 'running') return;
   const r = await call('start_recording');
-  if (!r.ok) { showToast(r.error, 'error'); return; }
+  if (!r.ok) {
+    if (r.error?.key === 'error.localModelNotDownloaded') {
+      // Land the user on Settings -> Local models where the Download button
+      // waits. No silent auto-download — the user explicitly downloads.
+      desiredSettingsSection.set('localmodels');
+      settingsOpen.set(true);
+    }
+    showToast(r.error, 'error');
+    return;
+  }
 }
 
 export async function stop() {

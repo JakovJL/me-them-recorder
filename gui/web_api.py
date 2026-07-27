@@ -347,6 +347,10 @@ class WebApi:
         self._download_cancel = threading.Event()
         self._download_state: Optional[dict] = None
         self._download_gen = 0
+        # Background thread that warms the WhisperX engine for the active
+        # local model ahead of the first transcription call. None when no
+        # prewarm is running.
+        self._prewarm_thread: Optional[threading.Thread] = None
         # --- live (semi-streaming) transcription -------------------------
         # Drained/accumulated during an active Call-mode recording when
         # settings.live_transcription is on. The worker thread owns the
@@ -622,36 +626,78 @@ class WebApi:
         self.set_model(info.size_id)
         return {"ok": True, "model": info.size_id}
 
-    def _ensure_local_model(self, size: str) -> Optional[dict]:
+    def _prewarm_local_engine(self, size: str) -> None:
+        """Spawn a daemon thread that loads the WhisperX engine for
+        ``(local, size)`` into VRAM ahead of the first transcription call,
+        so the first recording is hot instead of paying a 3-4 minute
+        ``whisperx.load_model`` inside the post-stop worker while the UI
+        shows nothing but a spinner. Skips when the model is not on disk
+        (the start_recording gate catches that case with a clear error).
+        Emits a ``models_state`` with a ``prewarming`` download entry so
+        the RightSidebar can show a "Loading model into memory..." stage.
+        """
+        if self.settings.engine != "local":
+            return
+        if not model_manager.is_whisper_downloaded(size, MODELS_CACHE):
+            return
+        if self._prewarm_thread is not None and self._prewarm_thread.is_alive():
+            return
+        from transcribe.engine_pool import get_engine
+        from transcribe.params import default_params
+
+        info = model_manager.find_model(f"whisper-{size}")
+        name = info.name if info is not None else size
+        with self._models_lock:
+            self._download_state = {
+                "model_id": f"whisper-{size}",
+                "state": "prewarming",
+                "done_bytes": 0,
+                "total_bytes": 0,
+                "speed_bps": 0.0,
+                "eta_seconds": 0.0,
+                "error": None,
+            }
+        self._put("models_state", self._models_snapshot())
+
+        def _warm():
+            try:
+                engine = get_engine("local", size)
+                engine._ensure_model(default_params(self.settings.language or "en"))
+            except Exception:  # noqa: BLE001
+                log.exception("model prewarm failed (%s)", size)
+            finally:
+                with self._models_lock:
+                    if (
+                        self._download_state
+                        and self._download_state.get("state") == "prewarming"
+                        and self._download_state.get("model_id") == f"whisper-{size}"
+                    ):
+                        self._download_state = None
+                self._put("models_state", self._models_snapshot())
+
+        self._prewarm_thread = threading.Thread(
+            target=_warm, name="model-prewarm", daemon=True,
+        )
+        self._prewarm_thread.start()
+
+    def _check_local_model_ready(self) -> Optional[dict]:
+        """Return None if the active local model is ready (on disk), else
+        a localized ``error.localModelNotDownloaded`` payload usable from
+        both ``start_recording`` and the transcription worker.
+
+        Replaces the old ``_ensure_local_model`` silent-auto-download
+        contract: the user must choose to download via Settings -> Local
+        models explicitly. A missing model is surfaced as a clear error,
+        never as a GB-scale background download hidden under "transcribing".
+        """
+        if self.settings.engine != "local":
+            return None
+        size = self.settings.whisper_model
         if model_manager.is_whisper_downloaded(size, MODELS_CACHE):
             return None
-        with self._models_lock:
-            thread = self._download_thread
-            state = self._download_state
-            running_this = (
-                thread is not None
-                and thread.is_alive()
-                and state is not None
-                and state["model_id"] == f"whisper-{size}"
-                and state["state"] == "running"
-            )
-        if running_this:
-            thread.join()
-        else:
-            result = self.download_model(f"whisper-{size}")
-            if not result.get("ok"):
-                return result.get("error") or _msg("error.modelDownloadFailed", message="start")
-            with self._models_lock:
-                thread = self._download_thread
-            if thread is not None:
-                thread.join()
-        if model_manager.is_whisper_downloaded(size, MODELS_CACHE):
-            return None
-        with self._models_lock:
-            state = dict(self._download_state) if self._download_state else None
-        if state and state.get("error"):
-            return state["error"]
-        return _msg("error.modelDownloadCancelled")
+        info = model_manager.find_model(f"whisper-{size}")
+        name = info.name if info is not None else size
+        return _msg("error.localModelNotDownloaded", name=name)
 
     def _set_update_state(self, state: str, *, emit: bool = True, **changes) -> None:
         with self._update_state_lock:
@@ -986,6 +1032,8 @@ class WebApi:
             self.settings.whisper_model = value
         self._persist_settings()
         self._put("models_state", self._models_snapshot())
+        if self.settings.engine == "local":
+            self._prewarm_local_engine(value)
 
     def set_openrouter_model(self, value: str) -> dict:
         if self._configuration_locked():
@@ -1433,6 +1481,14 @@ class WebApi:
             return {"ok": False, "error": _msg("error.waitAnalysis")}
         if getattr(self, "_asking_question", False):
             return {"ok": False, "error": _msg("error.waitQuestion")}
+        # Refuse to start recording when the active local engine's Whisper
+        # size isn't on disk. The user is told to open Settings -> Local
+        # models and download it explicitly. We never silently auto-download
+        # GB-scale models mid-flow (the silent path is gone from
+        # _ensure_local_model; this gate replaces it).
+        model_error = self._check_local_model_ready()
+        if model_error is not None:
+            return {"ok": False, "error": model_error}
         from audio.capture import CaptureError, RecordingSession
 
         mode_key = self.settings.mode
@@ -1853,18 +1909,29 @@ class WebApi:
         return me_next, them_next
 
     def _stop_live_worker(self) -> None:
-        """Signal the live worker to stop and wait for it to exit."""
+        """Signal the live worker to stop with a short (~2 s) grace.
+
+        The JS bridge that calls into ``stop_recording`` must not block for
+        the 3-4 minutes ``whisperx.load_model`` takes on a cold model. If the
+        live worker is still inside that load when Stop is pressed, we give
+        it 2 s and otherwise let it finish in the background. The post-stop
+        transcription worker reuses the same hot engine via
+        ``WhisperXEngine._model_lock`` (DCL), so the daemon finishing late
+        is harmless — it just releases the lock the post-stop path will
+        receive next.
+        """
         self._live_running = False
         event = self._live_stop_event
         if event is not None:
             event.set()
         thread = self._live_thread
         if thread is not None and thread.is_alive():
-            thread.join(timeout=60.0)
+            thread.join(timeout=2.0)
             if thread.is_alive():
-                # Engine may be wedged; leave the daemon thread rather
-                # than lose the handle, and surface it.
-                log.warning("live: worker did not stop within timeout")
+                # Live worker is still loading the model; leave the daemon
+                # rather than block the JS bridge. The transcription worker
+                # will wait on _model_lock and reuse the hot engine.
+                log.warning("live: worker still loading model; will finish in background")
                 return
         self._live_thread = None
         self._live_stop_event = None
@@ -2023,7 +2090,7 @@ class WebApi:
                     self._finish_transcription("error", has_draft, put)
                     return
                 if engine_key == "local":
-                    model_error = self._ensure_local_model(self.settings.whisper_model)
+                    model_error = self._check_local_model_ready()
                     if model_error is not None:
                         put("error", model_error)
                         put("status", _msg("status.transcriptionError"))

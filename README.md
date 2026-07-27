@@ -49,7 +49,10 @@ explicitly ask for a cloud summary.
   `.analysis.json`.
 - **Local model management** — download, activate, and delete Whisper and
   pyannote models from Settings → Local models, with progress, cancel, and
-  automatic download when a missing size is selected.
+  an explicit `start_recording` gate that refuses to record when the active
+  model is not on disk (no silent GB-scale auto-download during
+  transcription). A model picked in the sidebar is prewarmed into VRAM in
+  the background; the first recording is hot, not a 3-4 minute cold load.
 - **Safe update notifications** — installed builds check the public release
   channel at most once per day; downloading and installation always require
   your confirmation and the Setup is SHA-256 verified before launch.
@@ -155,7 +158,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 291 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 301 tests; external APIs mocked + local Custom API smoke
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs
                      # 5 frontend test files: i18n, Stop state, progress, control dedupe, local models
 tools/review.sh      # review the staged diff before committing
@@ -197,6 +200,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.71** (the single source of truth is
+Current release: **v0.1.0-alpha.72** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

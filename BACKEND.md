@@ -104,9 +104,26 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - Blocking rules enforced by the bridge: delete and clear are refused while
   recording/saving/transcribing/analyzing/answering or while a download is in
   progress; only one download runs at a time; the active Whisper size cannot be
-  deleted. The transcription worker calls `_ensure_local_model(size)` before
-  starting a local pass — if the model is missing it triggers (or waits for)
-  the download and reports failure if the download does not complete.
+deleted. The local-engine contract (replaces `_ensure_local_model`, which
+has been removed):
+
+- `start_recording` **refuses** with `error.localModelNotDownloaded` when the
+  active local model is not on disk. The user is told via a toast and Settings
+  opens on the Local models section. No silent auto-download path remains —
+  explicit `download_model` in Settings is the only way to add a model.
+- `set_model` / `activate_model` spawn a daemon `_prewarm_local_engine`
+  thread that warms the WhisperX engine for `(local, size)` into VRAM ahead
+  of the first transcription call. The RightSidebar narrates this as
+  `models_state.download.state == "prewarming"` (i18n key
+  `rightbar.modelPrewarming`).
+- `WhisperXEngine._ensure_model` uses a `Lock` + double-checked locking so
+  the live worker and the post-stop transcription worker serialize on the
+  load and call `whisperx.load_model` exactly once even if both arrive
+  while the model is still cold.
+- `_stop_live_worker` joins the worker with a ~2 s grace instead of 60 s,
+  so a wedged live worker still inside `whisperx.load_model` does not pin
+  the JS bridge. The post-stop worker reuses the hot engine (held by
+  `_model_lock`) when the live daemon eventually finishes.
 
 ## Audio (`audio/`)
 - `devices.py`: enumerates input + loopback devices (`list_input_devices`,
