@@ -359,8 +359,11 @@ string lives in the frontend dictionary.
   during a later outage. Active-provider badges and actions switch summary and
   Q&A together without deleting the other provider's configuration. API keys
   use provider cards that explain each
-  key's purpose; theme, source-audio format/deletion, and live-transcription
-  controls live in the application section. The recording-format selector
+   key's purpose. The application section is organized into five labeled
+   subsections — Interface (language, theme), Recording (source-audio format,
+   deletion, auto-save), Live transcription (toggle and chunk interval),
+   Updates, and Support — each headed by a small uppercase group label so the
+   flat preference list reads as distinct clusters. The recording-format selector
   offers recommended/default Opus, lossless FLAC, and compatibility WAV for new
   recordings; its explanatory line updates with the current choice, while old
   files remain untouched. The interval control explains that shorter chunks

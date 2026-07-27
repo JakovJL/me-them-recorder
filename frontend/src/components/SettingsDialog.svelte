@@ -635,7 +635,7 @@
             aria-current={activeSection === 'app' ? 'page' : undefined}
           >
             <span class="nav-icon" aria-hidden="true"><SlidersHorizontal size={18} strokeWidth={2} /></span>
-            <span class="nav-copy"><strong>{$t('settings.application')}</strong><small>{$t('settings.themeDesc')}</small></span>
+            <span class="nav-copy"><strong>{$t('settings.application')}</strong><small>{$t('settings.appSub')}</small></span>
           </button>
         </nav>
 
@@ -1132,179 +1132,190 @@
               <div class="section-head">
                 <div>
                   <h3>{$t('settings.application')}</h3>
-                  <p>{$t('settings.themeDesc')}</p>
+                  <p>{$t('settings.appSub')}</p>
                 </div>
               </div>
 
-              <div class="preference-card">
-                <div>
-                  <strong>{$t('settings.interfaceLanguage')}</strong>
-                  <span>{$t('settings.interfaceLanguageDesc')}</span>
+              <div class="pref-group">
+                <span class="pref-group-label">{$t('settings.sectionInterface')}</span>
+                <div class="preference-card">
+                  <div>
+                    <strong>{$t('settings.interfaceLanguage')}</strong>
+                    <span>{$t('settings.interfaceLanguageDesc')}</span>
+                  </div>
+                  <div class="seg" aria-label={$t('settings.interfaceLanguage')}>
+                    {#each UI_LANGUAGES as lang}
+                      <button class:active={$settings.ui_language === lang.key} on:click={() => setUiLanguage(lang.key)}>{lang.label}</button>
+                    {/each}
+                  </div>
                 </div>
-                <div class="seg" aria-label={$t('settings.interfaceLanguage')}>
-                  {#each UI_LANGUAGES as lang}
-                    <button class:active={$settings.ui_language === lang.key} on:click={() => setUiLanguage(lang.key)}>{lang.label}</button>
-                  {/each}
+                <div class="preference-card">
+                  <div>
+                    <strong>{$t('settings.theme')}</strong>
+                    <span>{$t('settings.themeDesc')}</span>
+                  </div>
+                  <div class="seg" aria-label={$t('settings.theme')}>
+                    <button class:active={$settings.theme === 'dark'} on:click={() => setTheme('dark')}>{$t('settings.dark')}</button>
+                    <button class:active={$settings.theme === 'light'} on:click={() => setTheme('light')}>{$t('settings.light')}</button>
+                  </div>
                 </div>
               </div>
 
-              <div class="preference-card update-card">
-                <div>
-                  <strong>{$t('settings.updates')}</strong>
-                  <span>{$t('settings.updatesDesc')}</span>
-                  {#if $updateStatus.state === 'up_to_date'}
-                    <small class="update-result ok">{$t('update.upToDate')}</small>
-                  {:else if $updateStatus.state === 'error'}
-                    <small class="update-result bad">{$msg($updateStatus.error)}</small>
-                  {:else if ['available', 'downloading', 'ready'].includes($updateStatus.state)}
-                    <button class="update-link" on:click={openAvailableUpdate}>{$t('update.available', { version: $updateStatus.available_version })}</button>
-                  {:else if $updateStatus.state === 'unsupported'}
-                    <small class="update-result">{$t('update.installedOnly')}</small>
-                  {/if}
+              <div class="pref-group">
+                <span class="pref-group-label">{$t('settings.sectionRecording')}</span>
+                <div class="preference-card">
+                  <div>
+                    <strong>{$t('settings.recordingFormat')}</strong>
+                    <span>{$t('settings.recordingFormatDesc')}</span>
+                  </div>
+                  <div class="seg recording-format" aria-label={$t('settings.recordingFormat')}>
+                    {#each recordingFormats as format}
+                      <button
+                        class:active={$settings.recording_audio_format === format.key}
+                        disabled={modelsLocked}
+                        on:click={() => setRecordingAudioFormat(format.key)}
+                      >{$t(format.labelKey)}</button>
+                    {/each}
+                  </div>
+                  <small class="format-detail">
+                    {$t(recordingFormatDetailKeys[$settings.recording_audio_format] || recordingFormatDetailKeys.opus)}
+                  </small>
                 </div>
-                <div class="update-actions">
+                <div class="preference-card horizontal">
+                  <div>
+                    <strong>{$t('settings.deleteWav')}</strong>
+                    <span>{$t('settings.deleteWavDesc')}</span>
+                  </div>
                   <label class="checkbox compact">
-                    <input type="checkbox" checked={$settings.automatic_update_checks} on:change={setAutomaticUpdateChecks} />
-                    {$t('settings.updateAutomatically')}
+                    <input type="checkbox" checked={$settings.delete_wav_after} on:change={setDeleteWav} />
+                    {$settings.delete_wav_after ? $t('common.yes') : $t('common.no')}
                   </label>
-                  <button class="check" on:click={checkForUpdates} disabled={['checking', 'downloading'].includes($updateStatus.state) || $updateStatus.state === 'unsupported'}>
-                    {#if $updateStatus.state === 'checking'}<span class="spin"><Loader size={14} /></span>{:else}<RefreshCw size={14} />{/if}
-                    {$updateStatus.state === 'checking' ? $t('update.checking') : $t('update.checkNow')}
-                  </button>
+                </div>
+                <div class="preference-card horizontal">
+                  <div>
+                    <strong>{$t('settings.autoSaveTranscript')}</strong>
+                    <span>{$t('settings.autoSaveTranscriptDesc')}</span>
+                  </div>
+                  <label class="checkbox compact">
+                    <input type="checkbox" checked={$settings.auto_save_transcript} on:change={setAutoSaveTranscript} />
+                    {$settings.auto_save_transcript ? $t('common.yes') : $t('common.no')}
+                  </label>
                 </div>
               </div>
 
-              <div class="preference-card">
-                <div>
-                  <strong>{$t('settings.theme')}</strong>
-                  <span>{$t('settings.themeDesc')}</span>
+              <div class="pref-group">
+                <span class="pref-group-label">{$t('settings.sectionLive')}</span>
+                <div class="preference-card horizontal">
+                  <div>
+                    <strong>{$t('settings.liveTranscription')}</strong>
+                    <span>{$t('settings.liveTranscriptionDesc')}</span>
+                  </div>
+                  <label class="checkbox compact">
+                    <input
+                      type="checkbox"
+                      checked={$settings.live_transcription}
+                      on:change={setLiveTranscription}
+                      disabled={isRoom}
+                    />
+                    {$settings.live_transcription ? $t('common.yes') : $t('common.no')}
+                  </label>
                 </div>
-                <div class="seg" aria-label={$t('settings.theme')}>
-                  <button class:active={$settings.theme === 'dark'} on:click={() => setTheme('dark')}>{$t('settings.dark')}</button>
-                  <button class:active={$settings.theme === 'light'} on:click={() => setTheme('light')}>{$t('settings.light')}</button>
-                </div>
-              </div>
-
-              <div class="preference-card">
-                <div>
-                  <strong>{$t('settings.recordingFormat')}</strong>
-                  <span>{$t('settings.recordingFormatDesc')}</span>
-                </div>
-                <div class="seg recording-format" aria-label={$t('settings.recordingFormat')}>
-                  {#each recordingFormats as format}
-                    <button
-                      class:active={$settings.recording_audio_format === format.key}
-                      disabled={modelsLocked}
-                      on:click={() => setRecordingAudioFormat(format.key)}
-                    >{$t(format.labelKey)}</button>
-                  {/each}
-                </div>
-                <small class="format-detail">
-                  {$t(recordingFormatDetailKeys[$settings.recording_audio_format] || recordingFormatDetailKeys.opus)}
-                </small>
-              </div>
-
-              <div class="preference-card horizontal">
-                <div>
-                  <strong>{$t('settings.deleteWav')}</strong>
-                  <span>{$t('settings.deleteWavDesc')}</span>
-                </div>
-                <label class="checkbox compact">
-                  <input type="checkbox" checked={$settings.delete_wav_after} on:change={setDeleteWav} />
-                  {$settings.delete_wav_after ? $t('common.yes') : $t('common.no')}
-                </label>
-              </div>
-
-              <div class="preference-card horizontal">
-                <div>
-                  <strong>{$t('settings.autoSaveTranscript')}</strong>
-                  <span>{$t('settings.autoSaveTranscriptDesc')}</span>
-                </div>
-                <label class="checkbox compact">
-                  <input type="checkbox" checked={$settings.auto_save_transcript} on:change={setAutoSaveTranscript} />
-                  {$settings.auto_save_transcript ? $t('common.yes') : $t('common.no')}
-                </label>
-              </div>
-
-              <div class="preference-card horizontal">
-                <div>
-                  <strong>{$t('settings.liveTranscription')}</strong>
-                  <span>{$t('settings.liveTranscriptionDesc')}</span>
-                </div>
-                <label class="checkbox compact">
-                  <input
-                    type="checkbox"
-                    checked={$settings.live_transcription}
-                    on:change={setLiveTranscription}
-                    disabled={isRoom}
-                  />
-                  {$settings.live_transcription ? $t('common.yes') : $t('common.no')}
-                </label>
-              </div>
-              {#if isRoom}
-                <div class="hint live-hint">{$t('settings.liveOnlyCall')}</div>
-              {/if}
-              <div class="hint live-hint">{$t('settings.liveFinalPass')}</div>
-              {#if $settings.live_transcription && $settings.engine === 'groq'}
-                <div class="notice warning live-quality-warning" role="note">
-                  <strong>{$t('settings.liveGroqRequestsTitle')}</strong>
-                  <span>{$t('settings.liveGroqRequestsDesc')}</span>
-                </div>
-              {/if}
-
-              <div class="preference-card">
-                <div>
-                  <strong>{$t('settings.liveInterval')}</strong>
-                  <span>{$t('settings.liveIntervalDesc')}</span>
-                </div>
-                <div class="live-interval">
-                  <input
-                    type="range" min="5" max="120" step="5"
-                    bind:value={liveChunkInput}
-                    on:change={setLiveChunkSeconds}
-                    aria-label={$t('settings.liveInterval')}
-                  />
-                  <input
-                    type="number" min="1" max="600" step="1"
-                    bind:value={liveChunkInput}
-                    on:change={setLiveChunkSeconds}
-                    class="live-interval-num"
-                    aria-label={$t('settings.liveInterval')}
-                  />
-                  <span class="live-interval-unit">{$t('summary.sec', { value: '' })}</span>
-                </div>
-                {#if Number(liveChunkInput) < 30}
+                {#if isRoom}
+                  <div class="hint live-hint">{$t('settings.liveOnlyCall')}</div>
+                {/if}
+                <div class="hint live-hint">{$t('settings.liveFinalPass')}</div>
+                {#if $settings.live_transcription && $settings.engine === 'groq'}
                   <div class="notice warning live-quality-warning" role="note">
-                    <strong>{$t('settings.liveIntervalQualityTitle')}</strong>
-                    <span>{$t('settings.liveIntervalQualityWarning')}</span>
+                    <strong>{$t('settings.liveGroqRequestsTitle')}</strong>
+                    <span>{$t('settings.liveGroqRequestsDesc')}</span>
                   </div>
                 {/if}
+                <div class="preference-card">
+                  <div>
+                    <strong>{$t('settings.liveInterval')}</strong>
+                    <span>{$t('settings.liveIntervalDesc')}</span>
+                  </div>
+                  <div class="live-interval">
+                    <input
+                      type="range" min="5" max="120" step="5"
+                      bind:value={liveChunkInput}
+                      on:change={setLiveChunkSeconds}
+                      aria-label={$t('settings.liveInterval')}
+                    />
+                    <input
+                      type="number" min="1" max="600" step="1"
+                      bind:value={liveChunkInput}
+                      on:change={setLiveChunkSeconds}
+                      class="live-interval-num"
+                      aria-label={$t('settings.liveInterval')}
+                    />
+                    <span class="live-interval-unit">{$t('summary.sec', { value: '' })}</span>
+                  </div>
+                  {#if Number(liveChunkInput) < 30}
+                    <div class="notice warning live-quality-warning" role="note">
+                      <strong>{$t('settings.liveIntervalQualityTitle')}</strong>
+                      <span>{$t('settings.liveIntervalQualityWarning')}</span>
+                    </div>
+                  {/if}
+                </div>
               </div>
 
-              <div class="preference-card contact-card">
-                <div>
-                  <strong>{$t('settings.contactTitle')}</strong>
-                  <span>{$t('settings.contactDesc', { name: $settings.contact?.name || '' })}</span>
+              <div class="pref-group">
+                <span class="pref-group-label">{$t('settings.sectionUpdates')}</span>
+                <div class="preference-card update-card">
+                  <div>
+                    <strong>{$t('settings.updates')}</strong>
+                    <span>{$t('settings.updatesDesc')}</span>
+                    {#if $updateStatus.state === 'up_to_date'}
+                      <small class="update-result ok">{$t('update.upToDate')}</small>
+                    {:else if $updateStatus.state === 'error'}
+                      <small class="update-result bad">{$msg($updateStatus.error)}</small>
+                    {:else if ['available', 'downloading', 'ready'].includes($updateStatus.state)}
+                      <button class="update-link" on:click={openAvailableUpdate}>{$t('update.available', { version: $updateStatus.available_version })}</button>
+                    {:else if $updateStatus.state === 'unsupported'}
+                      <small class="update-result">{$t('update.installedOnly')}</small>
+                    {/if}
+                  </div>
+                  <div class="update-actions">
+                    <label class="checkbox compact">
+                      <input type="checkbox" checked={$settings.automatic_update_checks} on:change={setAutomaticUpdateChecks} />
+                      {$t('settings.updateAutomatically')}
+                    </label>
+                    <button class="check" on:click={checkForUpdates} disabled={['checking', 'downloading'].includes($updateStatus.state) || $updateStatus.state === 'unsupported'}>
+                      {#if $updateStatus.state === 'checking'}<span class="spin"><Loader size={14} /></span>{:else}<RefreshCw size={14} />{/if}
+                      {$updateStatus.state === 'checking' ? $t('update.checking') : $t('update.checkNow')}
+                    </button>
+                  </div>
                 </div>
-                <div class="contact-actions">
-                  <button
-                    class="contact-link"
-                    on:click={() => copyContact('copy_telegram_contact', 'settings.contactTelegramCopied')}
-                    title={$t('settings.contactCopyTelegram')}
-                  >
-                    <MessageCircle size={18} />
-                    <span><strong>Telegram</strong><small>{$settings.contact?.telegram || ''}</small></span>
-                    <Copy class="copy-glyph" size={14} />
-                  </button>
-                  <button
-                    class="contact-link"
-                    on:click={() => copyContact('copy_email_contact', 'settings.contactEmailCopied')}
-                    title={$t('settings.contactCopyEmail')}
-                  >
-                    <Mail size={18} />
-                    <span><strong>Email</strong><small>{$settings.contact?.email || ''}</small></span>
-                    <Copy class="copy-glyph" size={14} />
-                  </button>
+              </div>
+
+              <div class="pref-group">
+                <span class="pref-group-label">{$t('settings.sectionSupport')}</span>
+                <div class="preference-card contact-card">
+                  <div>
+                    <strong>{$t('settings.contactTitle')}</strong>
+                    <span>{$t('settings.contactDesc', { name: $settings.contact?.name || '' })}</span>
+                  </div>
+                  <div class="contact-actions">
+                    <button
+                      class="contact-link"
+                      on:click={() => copyContact('copy_telegram_contact', 'settings.contactTelegramCopied')}
+                      title={$t('settings.contactCopyTelegram')}
+                    >
+                      <MessageCircle size={18} />
+                      <span><strong>Telegram</strong><small>{$settings.contact?.telegram || ''}</small></span>
+                      <Copy class="copy-glyph" size={14} />
+                    </button>
+                    <button
+                      class="contact-link"
+                      on:click={() => copyContact('copy_email_contact', 'settings.contactEmailCopied')}
+                      title={$t('settings.contactCopyEmail')}
+                    >
+                      <Mail size={18} />
+                      <span><strong>Email</strong><small>{$settings.contact?.email || ''}</small></span>
+                      <Copy class="copy-glyph" size={14} />
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>
@@ -1393,6 +1404,13 @@
     font-size: var(--font-size-body); line-height: 1.5;
   }
   section { display: flex; flex-direction: column; gap: 13px; max-width: 540px; }
+  .pref-group { display: flex; flex-direction: column; gap: 10px; }
+  .pref-group + .pref-group { margin-top: 8px; }
+  .pref-group-label {
+    color: var(--text-dim); font-size: var(--font-size-micro);
+    font-weight: var(--font-weight-semibold);
+    text-transform: uppercase; letter-spacing: 0.07em;
+  }
   .section-head { display: flex; justify-content: space-between; align-items: flex-start; }
   .section-head h3 { margin: 0; font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
   .section-head p { margin: 4px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
