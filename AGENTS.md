@@ -236,8 +236,24 @@ Exit codes from `tools/review.sh` (act on them honestly):
 | Code | Meaning |
 |---|---|
 | `0` | `cmdc` returned `LGTM` — safe to commit |
-| `1` | tool failure (`cmdc` not authed / network / server) — do NOT commit blindly; fix `cmdc status` first |
+| `1` | tool failure (`cmdc` not authed / network / server) — see the environment-failure rule below |
 | `2` | `cmdc` returned findings — read them and decide whether to fix before committing |
+
+**Environment / tool failures are not diff findings — do not loop on them.**
+Exit `1` has two very different causes, and conflating them is what wastes time
+(a `cmdc` hang or a not-found error retried on a 120 s timeout each adds up fast,
+with no information gained). Distinguish them with at most **one** quick probe
+(e.g. an interactive `cmdc status` or a trivial `cmdc -p`):
+
+- *Environment / tool problem* — `cmdc` not on `PATH` (exit 127; on Windows the
+  npm global bin is missing from a non-login `bash`, so run the gate from
+  PowerShell or a login shell), `cmdc` hanging outside an interactive tty, or
+  exit 3 "not auth" while an interactive `cmdc status` still reports
+  Authenticated. These say nothing about the staged diff. If the single probe
+  does not fix it, **stop, tell the user, and commit on their word** — do not
+  burn repeated timeouts retrying a wedged tool.
+- *Real auth / network problem* — an interactive `cmdc status` is also not
+  authenticated, or the network is genuinely down. Fix that first, as before.
 
 The gate also enforces the "Documentation currency" rule: if code files changed
 but no `.md` did, it warns which doc likely needs an update in the same commit.
