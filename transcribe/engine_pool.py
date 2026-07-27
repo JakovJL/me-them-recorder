@@ -20,6 +20,7 @@ no reason to tie their lifetime to one ``WebApi`` instance.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 from typing import Optional
@@ -27,10 +28,11 @@ from typing import Optional
 log = logging.getLogger(__name__)
 
 # Keyed by (engine_key, engine_model_or_empty). Engines are not thread-safe
-# to *construct* simultaneously (CTranslate2 / torch load), so a lock guards
-# the cache miss path. Once constructed, the pipeline's worker threads
-# serialize on their own (only one live transcription runs at a time).
+# to construct or invoke simultaneously. The cache lock guards construction;
+# an operation lock per engine serializes whole live/final calls without
+# blocking the pywebview bridge thread.
 _engine_cache: dict[tuple[str, str], object] = {}
+_operation_locks: dict[int, tuple[object, threading.RLock]] = {}
 _cache_lock = threading.Lock()
 
 
@@ -66,6 +68,26 @@ def get_engine(
         return engine
 
 
+@contextlib.contextmanager
+def engine_operation(engine: object):
+    """Serialize a complete logical operation on one cached engine.
+
+    A live Call window transcribes both channels under one lease, and the
+    post-stop full-source pass obtains the same lease. This prevents a Stop that
+    short-grace-leaves a slow live worker from issuing concurrent CTranslate2
+    inference or duplicate Groq requests on the shared engine.
+    """
+    key = id(engine)
+    with _cache_lock:
+        entry = _operation_locks.get(key)
+        if entry is None or entry[0] is not engine:
+            entry = (engine, threading.RLock())
+            _operation_locks[key] = entry
+        lock = entry[1]
+    with lock:
+        yield
+
+
 def clear_engine_cache() -> None:
     """Drop all cached engines.
 
@@ -75,3 +97,4 @@ def clear_engine_cache() -> None:
     """
     with _cache_lock:
         _engine_cache.clear()
+        _operation_locks.clear()

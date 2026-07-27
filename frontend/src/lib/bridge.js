@@ -25,6 +25,7 @@ function installDevApi() {
     engine: 'local',
     model: 'medium',
     language: 'auto',
+    recording_audio_format: 'opus',
     delete_wav_after: false,
     theme: 'dark',
     openrouter_model: 'openrouter/free',
@@ -95,6 +96,10 @@ function installDevApi() {
         return { ok: true, value };
       },
       set_theme: ok,
+      set_recording_audio_format: async (value) => {
+        state.recording_audio_format = value;
+        return { ok: true, value };
+      },
       set_delete_wav: ok,
       set_live_transcription: async (value) => ({ ok: true, value }),
       set_live_chunk_seconds: async (value) => ({ ok: true, value }),

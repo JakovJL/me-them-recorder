@@ -3,8 +3,10 @@ import { call, showToast } from './bridge.js';
 import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
   analysisState, questionState, meetingTitle, settingsOpen, desiredSettingsSection,
+  modelDownload,
 } from './store.js';
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
+import { offerActiveWhisperDownload } from './local-models.js';
 
 export async function start() {
   const st = get(recState);
@@ -12,11 +14,18 @@ export async function start() {
   if (get(transcriptionState) === 'running') return;
   if (get(analysisState) === 'running') return;
   if (get(questionState) === 'running') return;
+  if (['running', 'prewarming'].includes(get(modelDownload)?.state)) {
+    showToast(t('error.modelPreparing'), 'warn');
+    return;
+  }
   const r = await call('start_recording');
   if (!r.ok) {
     if (r.error?.key === 'error.localModelNotDownloaded') {
+      const offered = await offerActiveWhisperDownload();
+      if (offered.handled) return;
       // Land the user on Settings -> Local models where the Download button
-      // waits. No silent auto-download — the user explicitly downloads.
+      // waits. This is the Room/pyannote path; a missing active Whisper model
+      // is handled above with a direct, size-aware download confirmation.
       desiredSettingsSection.set('localmodels');
       settingsOpen.set(true);
     }
@@ -30,7 +39,7 @@ export async function stop() {
   if (!['recording', 'paused'].includes(previousState)) return;
   // pywebview may serialize a long-running bridge call. Reflect the accepted
   // Stop intent immediately; the backend publishes the same authoritative
-  // state before it closes devices and saves the WAV files.
+  // state before it closes devices and saves the source-audio files.
   recState.set('saving');
   try {
     const r = await call('stop_recording');

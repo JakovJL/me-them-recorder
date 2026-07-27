@@ -6,6 +6,7 @@ export const settings = writable({
   engine: 'local',
   model: 'medium',
   language: 'auto',
+  recording_audio_format: 'opus',
   delete_wav_after: false,
   auto_save_transcript: false,
   theme: 'dark',
@@ -100,7 +101,7 @@ export const modelDownload = writable(null);
 // Start a visually clean recording draft without touching persisted history
 // or settings. The backend performs the matching authoritative reset only
 // after a new capture stream starts successfully, so a failed Start attempt
-// cannot discard the previous retryable WAV.
+// cannot discard the previous retryable source audio.
 export function resetRecordingUi() {
   if (
     ['recording', 'paused', 'saving'].includes(get(recState))

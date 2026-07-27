@@ -1,30 +1,95 @@
-"""Persist captured chunks to WAV files.
+"""Persist and discover source audio for recorded sessions.
 
-Each CapturedStream becomes one mono WAV at its capture sample rate. We use
-soundfile (libsndfile) for writing — it handles int16 PCM cleanly and is a
-project dependency. The transcription stage reads these back and runs the
-preprocess stage (16 kHz mono normalize) before inference.
+Each CapturedStream becomes one WAV, FLAC, or Ogg Opus file. We use soundfile
+(libsndfile) for writing and reading, so installed builds do not need an
+external ffmpeg executable. The transcription stage preprocesses each format
+to 16 kHz mono before inference.
 """
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-from config import RECORDINGS_DIR
+from config import (
+    DEFAULT_RECORDING_AUDIO_FORMAT,
+    MODEL_SAMPLE_RATE,
+    RECORDINGS_DIR,
+)
 from audio.capture import CapturedStream
 
 log = logging.getLogger(__name__)
 
 
-def save_stream_wav(stream: CapturedStream, path: Path) -> Path:
-    """Concatenate the stream's chunks and write a single WAV.
+@dataclass(frozen=True)
+class AudioFormatSpec:
+    suffix: str
+    container: str
+    subtype: str
+
+
+AUDIO_FORMAT_SPECS = {
+    "opus": AudioFormatSpec(".opus", "OGG", "OPUS"),
+    "flac": AudioFormatSpec(".flac", "FLAC", "PCM_16"),
+    "wav": AudioFormatSpec(".wav", "WAV", "PCM_16"),
+}
+SOURCE_AUDIO_SUFFIXES = tuple(
+    spec.suffix for spec in AUDIO_FORMAT_SPECS.values()
+)
+OPUS_SAMPLE_RATES = (8000, 12000, 16000, 24000, 48000)
+
+
+def _opus_sample_rate(source_rate: int) -> int:
+    if source_rate in OPUS_SAMPLE_RATES:
+        return source_rate
+    return next(
+        (rate for rate in OPUS_SAMPLE_RATES if rate >= source_rate),
+        OPUS_SAMPLE_RATES[-1],
+    )
+
+
+def _resample_frames(
+    samples: np.ndarray,
+    source_rate: int,
+    target_rate: int,
+) -> np.ndarray:
+    if source_rate == target_rate or len(samples) == 0:
+        return samples
+    from audio.preprocess import resample_linear
+
+    array = np.asarray(samples)
+    if array.ndim == 1:
+        channels = [
+            resample_linear(array.astype(np.float32), source_rate, target_rate)
+        ]
+        result = channels[0]
+    else:
+        channels = [
+            resample_linear(array[:, index].astype(np.float32), source_rate, target_rate)
+            for index in range(array.shape[1])
+        ]
+        result = np.column_stack(channels)
+    return np.clip(np.rint(result), -32768, 32767).astype(np.int16)
+
+
+def save_stream_audio(
+    stream: CapturedStream,
+    path: Path,
+    audio_format: str = DEFAULT_RECORDING_AUDIO_FORMAT,
+) -> Path:
+    """Write one captured stream while restoring its compact timeline.
 
     Chunks are stored int16 and placed at their compact session timestamps.
     This restores real gaps (especially loopback silence before playback)
     while application-level pauses remain excluded by RecordingSession.
+    A temporary file is atomically replaced only after the encoder closes.
     """
+    try:
+        spec = AUDIO_FORMAT_SPECS[audio_format]
+    except KeyError as exc:
+        raise ValueError(f"unsupported recording audio format: {audio_format}") from exc
     try:
         import soundfile as sf  # type: ignore
     except OSError as exc:
@@ -34,34 +99,57 @@ def save_stream_wav(stream: CapturedStream, path: Path) -> Path:
         ) from exc
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    subtype = "PCM_16"
+    output_rate = (
+        _opus_sample_rate(stream.sample_rate)
+        if audio_format == "opus"
+        else stream.sample_rate
+    )
+    temp_path = path.with_name(path.name + ".part")
     cursor = 0
-    with sf.SoundFile(
-        str(path), mode="w", samplerate=stream.sample_rate,
-        channels=stream.channels, subtype=subtype,
-    ) as wav:
-        for chunk in sorted(stream.chunks, key=lambda item: item.t_start):
-            samples = chunk.samples
-            start = int(round(chunk.t_start * stream.sample_rate))
-            if start < 0:
-                samples = samples[min(len(samples), -start):]
-                start = 0
-            if start > cursor:
-                _write_silence(wav, start - cursor, stream.channels)
-                cursor = start
-            elif start < cursor:
-                samples = samples[min(len(samples), cursor - start):]
-            if len(samples):
-                wav.write(samples)
-                cursor += len(samples)
+    try:
+        with sf.SoundFile(
+            str(temp_path), mode="w", samplerate=output_rate,
+            channels=stream.channels, format=spec.container,
+            subtype=spec.subtype,
+        ) as audio_file:
+            for chunk in sorted(stream.chunks, key=lambda item: item.t_start):
+                samples = _resample_frames(
+                    chunk.samples, stream.sample_rate, output_rate,
+                )
+                start = int(round(chunk.t_start * output_rate))
+                if start < 0:
+                    samples = samples[min(len(samples), -start):]
+                    start = 0
+                if start > cursor:
+                    _write_silence(audio_file, start - cursor, stream.channels)
+                    cursor = start
+                elif start < cursor:
+                    samples = samples[min(len(samples), cursor - start):]
+                if len(samples):
+                    audio_file.write(samples)
+                    cursor += len(samples)
 
-        duration_frames = int(round(stream.duration * stream.sample_rate))
-        if duration_frames > cursor:
-            _write_silence(wav, duration_frames - cursor, stream.channels)
-            cursor = duration_frames
+            duration_frames = int(round(stream.duration * output_rate))
+            if duration_frames > cursor:
+                _write_silence(
+                    audio_file, duration_frames - cursor, stream.channels,
+                )
+                cursor = duration_frames
+        temp_path.replace(path)
+    except Exception:
+        temp_path.unlink(missing_ok=True)
+        raise
 
-    log.info("wav: wrote %s (%d frames, %d ch)", path, cursor, stream.channels)
+    log.info(
+        "audio: wrote %s (%s, %d frames, %d Hz, %d ch)",
+        path, audio_format, cursor, output_rate, stream.channels,
+    )
     return path
+
+
+def save_stream_wav(stream: CapturedStream, path: Path) -> Path:
+    """Backward-compatible WAV writer used by older callers and tests."""
+    return save_stream_audio(stream, path, "wav")
 
 
 def _write_silence(wav, frames: int, channels: int) -> None:
@@ -79,17 +167,69 @@ def save_session(
     streams: list[CapturedStream],
     stem: str,
     out_dir: Path = RECORDINGS_DIR,
+    audio_format: str = DEFAULT_RECORDING_AUDIO_FORMAT,
 ) -> dict[str, Path]:
-    """Write one WAV per stream, named ``{stem}_{label}.wav``.
+    """Write one source-audio file per stream in the selected format.
 
     Returns a mapping label -> path, e.g. {"me": ..., "them": ...}.
     """
+    try:
+        spec = AUDIO_FORMAT_SPECS[audio_format]
+    except KeyError as exc:
+        raise ValueError(f"unsupported recording audio format: {audio_format}") from exc
     paths: dict[str, Path] = {}
-    for s in streams:
-        p = out_dir / f"{stem}_{s.label}.wav"
-        save_stream_wav(s, p)
-        paths[s.label] = p
+    try:
+        for s in streams:
+            p = out_dir / f"{stem}_{s.label}{spec.suffix}"
+            save_stream_audio(s, p, audio_format)
+            paths[s.label] = p
+    except Exception:
+        for path in paths.values():
+            path.unlink(missing_ok=True)
+        raise
     return paths
+
+
+def source_audio_files(directory: Path) -> list[Path]:
+    """Return completed source-audio files, excluding temporary writes."""
+    return [
+        path for path in directory.iterdir()
+        if path.is_file() and path.suffix.lower() in SOURCE_AUDIO_SUFFIXES
+    ]
+
+
+def find_recording_audio(
+    directory: Path,
+    stem: str,
+    label: str,
+    preferred_suffix: str = "",
+) -> Path | None:
+    """Find one legacy or current source track for a meeting and speaker."""
+    suffixes = [preferred_suffix.lower()] if preferred_suffix else []
+    suffixes.extend(
+        suffix for suffix in SOURCE_AUDIO_SUFFIXES if suffix not in suffixes
+    )
+    for suffix in suffixes:
+        path = directory / f"{stem}_{label}{suffix}"
+        if path.is_file():
+            return path
+    return None
+
+
+def load_audio_mono(path: Path, *, normalize: bool = True) -> np.ndarray:
+    """Decode any supported source format to 16 kHz mono float32."""
+    import soundfile as sf  # type: ignore
+    from audio.preprocess import preprocess
+
+    samples, sample_rate = sf.read(
+        str(path), dtype="float32", always_2d=False,
+    )
+    return preprocess(
+        np.asarray(samples, dtype=np.float32),
+        int(sample_rate),
+        target_sr=MODEL_SAMPLE_RATE,
+        normalize=normalize,
+    ).samples
 
 
 def collect_chunk_samples(

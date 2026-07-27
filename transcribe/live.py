@@ -24,7 +24,7 @@ import numpy as np
 
 from audio.preprocess import preprocess
 from config import CAPTURE_SAMPLE_RATE
-from transcribe.engine_pool import get_engine
+from transcribe.engine_pool import engine_operation, get_engine
 from transcribe.params import TranscribeParams
 from transcribe.types import Segment
 
@@ -57,12 +57,13 @@ def transcribe_live_chunk(
     """
     resolved_engine = engine if engine is not None else get_engine(engine_key, engine_model)
 
-    me_segments = _transcribe_one_channel(
-        resolved_engine, engine_key, me_samples, params,
-    )
-    them_segments = _transcribe_one_channel(
-        resolved_engine, engine_key, them_samples, params,
-    )
+    with engine_operation(resolved_engine):
+        me_segments = _transcribe_one_channel(
+            resolved_engine, engine_key, me_samples, params,
+        )
+        them_segments = _transcribe_one_channel(
+            resolved_engine, engine_key, them_samples, params,
+        )
 
     for seg in me_segments:
         seg.start += t_offset

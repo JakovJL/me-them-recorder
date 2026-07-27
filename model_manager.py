@@ -5,10 +5,12 @@ import errno
 import fnmatch
 import json
 import logging
+import os
+import sys
 import threading
 import time
 from dataclasses import asdict, dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Callable, Optional
 
 import requests
@@ -24,6 +26,13 @@ WHISPER_ALLOW_PATTERNS = [
     "tokenizer.json",
     "vocabulary.*",
 ]
+
+WHISPER_REQUIRED_FILES = (
+    "config.json",
+    "model.bin",
+    "tokenizer.json",
+)
+COMPLETE_MARKER = ".me-them-complete.json"
 
 PYANNOTE_REPOS = (
     "pyannote/speaker-diarization-3.1",
@@ -109,13 +118,114 @@ def pyannote_dirs(cache: Path) -> list[Path]:
     return [hub / f"models--{repo.replace('/', '--')}" for repo in PYANNOTE_REPOS]
 
 
+def configure_model_cache_environment(cache: Path = MODELS_CACHE) -> None:
+    """Point every local-model consumer at the app-owned writable cache.
+
+    pyannote captures ``PYANNOTE_CACHE`` in default arguments while importing,
+    so callers must invoke this before importing pyannote/WhisperX. Assigning
+    (rather than setdefault) keeps the runtime and the model-management UI on
+    the same cache even when the parent process has unrelated HF variables.
+    """
+    os.environ["HF_HOME"] = str(cache)
+    os.environ["TORCH_HOME"] = str(cache / "torch")
+    os.environ["PYANNOTE_CACHE"] = str(cache / "hub")
+
+
+def _safe_commit(value: object) -> str:
+    commit = str(value or "").strip()
+    if (
+        not commit
+        or commit in {".", ".."}
+        or "/" in commit
+        or "\\" in commit
+        or ":" in commit
+    ):
+        raise ModelError("failed", "unsafe repository revision")
+    return commit
+
+
+def _safe_repo_file(value: object) -> str:
+    path = str(value or "")
+    parsed = PurePosixPath(path)
+    if (
+        not path
+        or "\\" in path
+        or ":" in path
+        or parsed.is_absolute()
+        or any(part in {"", ".", ".."} for part in parsed.parts)
+    ):
+        raise ModelError("failed", f"unsafe repository path: {path!r}")
+    return parsed.as_posix()
+
+
+def _snapshot_dir(repo_cache: Path) -> Optional[Path]:
+    ref = repo_cache / "refs" / "main"
+    try:
+        commit = _safe_commit(ref.read_text(encoding="utf-8"))
+    except (OSError, ModelError):
+        commit = ""
+    if commit:
+        snapshot = repo_cache / "snapshots" / commit
+        if snapshot.is_dir():
+            return snapshot
+    snapshots = repo_cache / "snapshots"
+    if not snapshots.is_dir():
+        return None
+    candidates = sorted(path for path in snapshots.iterdir() if path.is_dir())
+    return candidates[-1] if candidates else None
+
+
+def _completion_valid(repo_cache: Path) -> bool:
+    marker = repo_cache / COMPLETE_MARKER
+    try:
+        payload = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return False
+    if payload.get("version") != 1:
+        return False
+    try:
+        commit = _safe_commit(payload.get("commit"))
+    except ModelError:
+        return False
+    snapshot = repo_cache / "snapshots" / commit
+    files = payload.get("files")
+    if not snapshot.is_dir() or not isinstance(files, list) or not files:
+        return False
+    for item in files:
+        if not isinstance(item, dict):
+            return False
+        relative = item.get("path")
+        expected = item.get("size")
+        if not isinstance(relative, str) or not isinstance(expected, int):
+            return False
+        try:
+            relative = _safe_repo_file(relative)
+        except ModelError:
+            return False
+        path = snapshot / relative
+        try:
+            if not path.is_file() or path.stat().st_size != expected:
+                return False
+        except OSError:
+            return False
+    return True
+
+
 def is_whisper_downloaded(size: str, cache: Path = MODELS_CACHE) -> bool:
-    snapshots = whisper_cache_dir(cache, size) / "snapshots"
-    return any(snapshots.glob("*/model.bin"))
+    repo_cache = whisper_cache_dir(cache, size)
+    marker = repo_cache / COMPLETE_MARKER
+    if marker.exists() and not _completion_valid(repo_cache):
+        return False
+    snapshot = _snapshot_dir(repo_cache)
+    if snapshot is None:
+        return False
+    if not all((snapshot / name).is_file() for name in WHISPER_REQUIRED_FILES):
+        return False
+    return any(path.is_file() for path in snapshot.glob("vocabulary.*"))
 
 
 def is_pyannote_downloaded(cache: Path = MODELS_CACHE) -> bool:
-    return all(any(path.glob("snapshots/*")) for path in pyannote_dirs(cache))
+    return all(_completion_valid(path) for path in pyannote_dirs(cache))
 
 
 def dir_bytes(path: Path) -> int:
@@ -162,12 +272,18 @@ class ModelError(Exception):
         self.detail = detail
 
 
-def delete_model(model_id: str, active_whisper: str, cache: Path = MODELS_CACHE) -> int:
+def delete_model(
+    model_id: str,
+    active_whisper: str,
+    cache: Path = MODELS_CACHE,
+    *,
+    allow_active: bool = False,
+) -> int:
     info = find_model(model_id)
     if info is None:
         raise ModelError("not_found", model_id)
     if info.kind == "whisper":
-        if info.size_id == active_whisper:
+        if info.size_id == active_whisper and not allow_active:
             raise ModelError("active", model_id)
         target = whisper_cache_dir(cache, info.size_id)
         freed = dir_bytes(target)
@@ -188,13 +304,16 @@ def delete_model(model_id: str, active_whisper: str, cache: Path = MODELS_CACHE)
     return freed
 
 
-def clear_all_models(active_whisper: str, cache: Path = MODELS_CACHE) -> int:
+def clear_all_models(cache: Path = MODELS_CACHE) -> int:
     freed = 0
     for info in MODEL_CATALOG:
-        if info.kind == "whisper" and info.size_id == active_whisper:
-            continue
         try:
-            freed += delete_model(info.id, active_whisper=active_whisper, cache=cache)
+            freed += delete_model(
+                info.id,
+                active_whisper="",
+                cache=cache,
+                allow_active=True,
+            )
         except ModelError:
             pass
     return freed
@@ -206,27 +325,52 @@ PROGRESS_INTERVAL = 0.25
 
 
 @contextlib.contextmanager
-def offline_hf():
+def offline_hf(cache_dir: Optional[Path] = None):
+    """Force Hugging Face calls and imported pyannote aliases into one cache."""
     import huggingface_hub
 
     saved_sd = huggingface_hub.snapshot_download
     saved_dl = huggingface_hub.hf_hub_download
+    managed_cache = str(cache_dir) if cache_dir is not None else None
 
     def _offline_snapshot(*args, **kwargs):
         kwargs["local_files_only"] = True
+        if managed_cache is not None:
+            kwargs["cache_dir"] = managed_cache
         return saved_sd(*args, **kwargs)
 
     def _offline_download(*args, **kwargs):
         kwargs["local_files_only"] = True
+        if managed_cache is not None:
+            kwargs["cache_dir"] = managed_cache
         return saved_dl(*args, **kwargs)
 
-    huggingface_hub.snapshot_download = _offline_snapshot
-    huggingface_hub.hf_hub_download = _offline_download
+    patched: list[tuple[object, str, object]] = []
+
+    def patch(module: object, name: str, replacement: object) -> None:
+        original = getattr(module, name, None)
+        if original is None:
+            return
+        patched.append((module, name, original))
+        setattr(module, name, replacement)
+
+    patch(huggingface_hub, "snapshot_download", _offline_snapshot)
+    patch(huggingface_hub, "hf_hub_download", _offline_download)
+    # pyannote imports hf_hub_download directly at module scope. Patching only
+    # huggingface_hub leaves those aliases online, so patch every loaded owner.
+    for module_name in (
+        "pyannote.audio.core.pipeline",
+        "pyannote.audio.core.model",
+        "pyannote.audio.pipelines.speaker_verification",
+    ):
+        module = sys.modules.get(module_name)
+        if module is not None:
+            patch(module, "hf_hub_download", _offline_download)
     try:
         yield
     finally:
-        huggingface_hub.snapshot_download = saved_sd
-        huggingface_hub.hf_hub_download = saved_dl
+        for module, name, original in reversed(patched):
+            setattr(module, name, original)
 
 
 def _map_download_error(exc: Exception) -> ModelError:
@@ -273,7 +417,7 @@ def _fetch_commit(repo: str, token: str) -> str:
         timeout=30,
     )
     response.raise_for_status()
-    return response.json()["sha"]
+    return _safe_commit(response.json()["sha"])
 
 
 def _fetch_tree(repo: str, token: str, allow_patterns: Optional[list[str]]) -> list[tuple[str, int]]:
@@ -287,9 +431,7 @@ def _fetch_tree(repo: str, token: str, allow_patterns: Optional[list[str]]) -> l
         for entry in response.json():
             if entry.get("type") != "file":
                 continue
-            path = entry.get("path") or entry.get("rfilename")
-            if not path:
-                continue
+            path = _safe_repo_file(entry.get("path") or entry.get("rfilename"))
             if allow_patterns and not any(
                 fnmatch.fnmatch(path, pat) for pat in allow_patterns
             ):
@@ -311,9 +453,9 @@ def _download_file(
     token: str,
     progress: Optional[Callable[[int, int], None]],
     cancel: Optional[threading.Event],
-    base_done: int,
-    base_total: int,
-    started: float,
+    completed_before: int,
+    total_bytes: int,
+    expected_size: int,
     last_emit: list,
 ) -> int:
     _check_cancel(cancel)
@@ -323,7 +465,6 @@ def _download_file(
     size = 0
     with requests.get(url, headers=_auth_headers(token), stream=True, timeout=60) as response:
         response.raise_for_status()
-        total = int(response.headers.get("Content-Length") or 0)
         with open(tmp, "wb") as out:
             for chunk in response.iter_content(chunk_size=DOWNLOAD_CHUNK):
                 _check_cancel(cancel)
@@ -332,12 +473,18 @@ def _download_file(
                 out.write(chunk)
                 size += len(chunk)
                 now = time.monotonic()
-                if progress is not None and (total == 0 or now - last_emit[0] >= PROGRESS_INTERVAL):
+                if progress is not None and now - last_emit[0] >= PROGRESS_INTERVAL:
                     last_emit[0] = now
-                    progress(base_done + size, base_total + total)
+                    progress(completed_before + size, total_bytes)
+    if expected_size > 0 and size != expected_size:
+        tmp.unlink(missing_ok=True)
+        raise ModelError(
+            "network",
+            f"size mismatch for {repo}/{path}: expected {expected_size}, got {size}",
+        )
     tmp.replace(dest)
     if progress is not None:
-        progress(base_done + size, base_total + total)
+        progress(completed_before + size, total_bytes)
     return size
 
 
@@ -356,23 +503,47 @@ def _download_repo(
     if not files:
         raise ModelError("failed", f"empty file list for {repo}")
     repo_cache = _repo_cache_dir(cache, repo, kind)
+    marker = repo_cache / COMPLETE_MARKER
+    repo_cache.mkdir(parents=True, exist_ok=True)
+    # A deliberately invalid marker distinguishes an interrupted managed
+    # download from a pre-alpha legacy cache (which had no marker at all).
+    # The final atomic replace below is the only point that makes this
+    # repository eligible for runtime loading.
+    marker.write_text(
+        json.dumps({"version": 1, "complete": False}),
+        encoding="utf-8",
+    )
     snapshot_dir = repo_cache / "snapshots" / commit
     for old in list((repo_cache / "snapshots").glob("*")) if (repo_cache / "snapshots").exists() else []:
         if old != snapshot_dir and old.is_dir():
             shutil.rmtree(old, ignore_errors=True)
     snapshot_dir.mkdir(parents=True, exist_ok=True)
-    started = time.monotonic()
     last_emit = [0.0]
     repo_total = sum(size for _, size in files)
     done = 0
-    for path, _size in files:
-        done += _download_file(
+    downloaded_files: list[dict] = []
+    for path, expected_size in files:
+        completed_before = base_done + done
+        actual_size = _download_file(
             repo, path, snapshot_dir / path, token, progress, cancel,
-            base_done + done, base_total + repo_total, started, last_emit,
+            completed_before, base_total + repo_total, expected_size,
+            last_emit,
         )
+        done += actual_size
+        downloaded_files.append({"path": path, "size": actual_size})
     refs = repo_cache / "refs"
     refs.mkdir(parents=True, exist_ok=True)
     (refs / "main").write_text(commit, encoding="utf-8")
+    marker_tmp = marker.with_suffix(".tmp")
+    marker_tmp.write_text(
+        json.dumps(
+            {"version": 1, "commit": commit, "files": downloaded_files},
+            ensure_ascii=False,
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    marker_tmp.replace(marker)
     return done, repo_total
 
 

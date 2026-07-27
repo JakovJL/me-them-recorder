@@ -35,9 +35,12 @@ explicitly ask for a cloud summary.
 - **Two transcription engines** — *Local* (WhisperX, GPU, offline) or *Groq*
   (cloud, very fast).
 - **Live semi-streaming transcription** in Call mode (tunable window size),
-  followed after Stop by a separate high-quality pass over the continuous WAV
+  followed after Stop by a separate high-quality pass over the continuous source
   tracks. Stop immediately freezes capture, the timer, and controls before the
   final live drain; the draft stays visible until the final text replaces it.
+- **Selectable source-audio storage** — Settings → Application offers compact
+  Ogg Opus (recommended/default), lossless FLAC, or uncompressed WAV. Existing
+  recordings remain readable and are never converted automatically.
 - **Meeting analysis & Q&A** via OpenRouter or any compatible Custom API
   (opt-in), with adaptive recovery from truncated or incompatible model
   responses.
@@ -51,8 +54,12 @@ explicitly ask for a cloud summary.
   pyannote models from Settings → Local models, with progress, cancel, and
   an explicit `start_recording` gate that refuses to record when the active
   model is not on disk (no silent GB-scale auto-download during
-  transcription). A model picked in the sidebar is prewarmed into VRAM in
-  the background; the first recording is hot, not a 3-4 minute cold load.
+  transcription). Completed downloads are size-validated before use. A model
+  picked in the sidebar shows its approximate size and asks whether to download
+  it immediately—Cancel keeps the previous model. After consent it downloads
+  with visible progress and is prewarmed into VRAM in the background; the first
+  recording is hot, not a 3-4 minute cold load. **Clear all** really removes
+  every local model and the next Start points back to this screen.
 - **Safe update notifications** — installed builds check the public release
   channel at most once per day; downloading and installation always require
   your confirmation and the Setup is SHA-256 verified before launch.
@@ -66,8 +73,10 @@ explicitly ask for a cloud summary.
 3. Launch **Me/Them Recorder** from the Start menu.
 
 Requirements: Windows 10 22H2 (64-bit) or later. The local engine needs a
-supported NVIDIA GPU/driver; Groq transcription works without a local GPU. Whisper
-and diarization models download to your user profile on first use.
+supported NVIDIA GPU/driver; Groq transcription works without a local GPU.
+Whisper and diarization models are downloaded explicitly from **Settings →
+Local models** into your user profile. No separate `ffmpeg` installation is
+required.
 
 > The alpha installer is not code-signed yet, so Windows SmartScreen may show an
 > unknown-publisher warning.
@@ -84,29 +93,40 @@ processing job is active. Source/dev runs do not contact the update service.
 ## How to use it
 
 1. Pick a **mode** (Call / Room) and **engine** (Local / Groq).
-2. Choose your **microphone**. In Call mode, system sound defaults to **Auto**
+2. For a missing Whisper model, confirm the name/size-aware download prompt in
+   the sidebar (or on the first Start). Room mode also needs the pyannote bundle,
+   managed in **Settings → Local models**.
+3. Choose your **microphone**. In Call mode, system sound defaults to **Auto**
    (follows the current Windows output).
-3. Press **● Start**, talk, then **■ Stop** — capture and the timer stop
+4. Optionally choose **Settings → Application → Recording format**: Opus for
+   small files, FLAC for lossless compression, or WAV for compatibility.
+5. Press **● Start**, talk, then **■ Stop** — capture and the timer stop
    immediately while the recording saves and transcribes automatically. With
    live transcription enabled, its draft stays visible while the app creates
-   the final version from the saved WAV tracks.
-4. **Save transcript** to write `.txt` + `.json`.
-5. *(Optional)* Configure OpenRouter or an OpenAI-compatible Custom API in
+   the final version from the saved source tracks.
+6. **Save transcript** to write `.txt` + `.json`.
+7. *(Optional)* Configure OpenRouter or an OpenAI-compatible Custom API in
    **Settings → AI models**, then **Create meeting summary** and **Ask a
    question** about the transcript.
-6. Open **Meeting history** to search and reopen past meetings.
+8. Open **Meeting history** to search and reopen past meetings.
 
 Cloud keys (Groq / Hugging Face / OpenRouter) are entered in **Settings → API
 keys** and stored in a private, git-ignored `.env`. A Custom API key is entered
 in its AI-model panel and stored as `CUSTOM_API_KEY` in the same private file;
-it is optional for local servers. Hugging Face is only needed for Room-mode
-diarization; Groq only for the Groq engine; OpenRouter and Custom API are only
+it is optional for local servers. Hugging Face is only needed to download the
+gated Room-mode diarization bundle; later inference is offline. Groq is only
+needed for the Groq engine; OpenRouter and Custom API are only
 used for summaries and Q&A. A Custom base URL must point at the API root (for
 example `http://localhost:1234/v1`); the app calls `/models` and
 `/chat/completions` below it.
 
-With Groq live transcription, live chunks and the final WAV tracks are uploaded
+With Groq live transcription, live chunks and the final source tracks are uploaded
 separately. This improves the final result but uses additional Groq API requests.
+The selected source format is stored in `settings.json` as
+`recording_audio_format` (`opus`, `flac`, or `wav`; default `opus`). Older
+settings files receive the default automatically. The existing
+`delete_wav_after` key is intentionally retained for compatibility and now
+deletes source audio in any of the three formats after a successful save.
 
 <!-- screenshot: settings dialog -->
 <!-- ![Settings](docs/images/settings.png) -->
@@ -137,8 +157,8 @@ without changing the transcript files.
 - **Live transcription** is Call-mode only; realtime streaming for Room mode is
   not implemented. Shorter live chunks update sooner but have less speech
   context and therefore usually produce a lower-quality draft; 30–60 seconds is
-  recommended. Saving, WAV cleanup, analysis, and Q&A remain unavailable until
-  the final WAV transcription succeeds.
+  recommended. Saving, source-audio cleanup, analysis, and Q&A remain unavailable
+  until the final source-track transcription succeeds.
 - **Clock drift** between mic and loopback can reach ~50 ms per hour on long
   meetings; it is compensated but not perfectly.
 - **Bluetooth HFP** headsets expose no loopback — the app warns when selected.
@@ -158,7 +178,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 301 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 326 tests; external APIs mocked + local Custom API smoke
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs
                      # 5 frontend test files: i18n, Stop state, progress, control dedupe, local models
 tools/review.sh      # review the staged diff before committing
@@ -182,11 +202,11 @@ credentials.py      API tokens in private .env
 storage.py          frozen writable paths + legacy-state migration
 updater.py          GitHub release selection, resumable download, SHA-256 verification
 model_manager.py    local model catalog, disk scan, download/delete
-audio/              device enumeration, capture, WAV I/O
+audio/              device enumeration, capture, WAV/FLAC/Ogg Opus I/O
 transcribe/         WhisperX + Groq engines, pipeline, live transcription
 diarize/            pyannote diarization, merge, me/them assignment
 analysis/           shared analysis core + OpenRouter/Custom API transports
-output.py           transcript + analysis file writing, WAV cleanup
+output.py           transcript + analysis file writing, source-audio cleanup
 logger.py           rotating logs (logs/app.log)
 tests/              pytest suite
 tools/ | packaging/ installers, release builder, review gate, Inno Setup
@@ -200,6 +220,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.72** (the single source of truth is
+Current release: **v0.1.0-alpha.73** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

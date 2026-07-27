@@ -22,8 +22,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    transcription engine and Whisper/Groq models, `analysis_provider`, selected
    OpenRouter model/privacy policy, Custom API base URL/model, language,
    microphone/loopback identity and Auto mode,
-   delete-WAV behavior, theme, the interface language (`ui_language`), and the
-   optional output override.
+   source-audio format/deletion behavior, theme, the interface language
+   (`ui_language`), and the optional output override.
+- `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
+   `"wav"`. `set_recording_audio_format(value)` persists the choice for new
+   recordings; old source files are neither converted nor hidden. The legacy
+   `delete_wav_after` key and `has_wav` bridge event retain their names for
+   settings/API compatibility but apply to every supported source format.
 - `ui_language` is `"en"` whenever `settings.json` has no explicit language
    preference, including files migrated from a release that predates the key.
    An explicit `"ru"` choice is retained. The
@@ -85,45 +90,60 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   present on disk: Whisper models live under
   `models--Systran--faster-whisper-<size>/snapshots/*/`, pyannote models under
   `hub/models--pyannote--*`. Returns `{models: [...], total_bytes, cache_path}`
-  with per-model `downloaded` and `disk_bytes` fields.
+  with per-model `downloaded` and `disk_bytes` fields. Managed downloads count
+  as ready only after an atomic `.me-them-complete.json` manifest exists and
+  every recorded file size still matches; the stricter Whisper probe also
+  requires config, model, tokenizer, and vocabulary files. Pre-manifest alpha
+  Whisper caches remain readable for migration compatibility.
 - `download_model(model_id, token, cache, progress, cancel)` fetches a model
-  via `huggingface_hub.snapshot_download`. Whisper downloads use
+  with direct authenticated HTTPS requests to Hugging Face's revision, tree,
+  and resolve endpoints. Files stream through `.part` paths, their actual sizes
+  are checked against the repository tree, and the completion manifest is
+  atomically published last. Whisper downloads use
   `WHISPER_ALLOW_PATTERNS` (config.json, preprocessor_config.json, model.bin,
   tokenizer.json, vocabulary.*) matching the faster-whisper 1.1.0 file set.
-  Progress is reported through a custom `tqdm_class` that calls the `progress`
-  callback with `(done_bytes, total_bytes)`; cancellation is cooperative via a
-  `threading.Event` checked between file transfers.
+  The callback receives cumulative `(done_bytes, total_bytes)` values;
+  cancellation is checked between streamed chunks.
 - `ModelError(reason, detail)` is the single exception type. The `reason`
   taxonomy: `not_found`, `active`, `no_token`, `gated`, `network`, `disk_full`,
   `cancelled`, `failed`. The bridge maps each reason to a locale-agnostic
   message key via `_MODEL_ERROR_KEYS`.
 - `delete_model(model_id, active_whisper, cache)` removes a model directory and
   evicts cached engines (`engine_pool.clear_engine_cache()` for Whisper,
-  `pyannote_diar._CACHE = None` for pyannote). `clear_all_models` removes every
-  downloaded model except the active Whisper size.
+  `pyannote_diar._CACHE = None` for pyannote). Individual deletion still
+  refuses the active Whisper size; confirmed `clear_all_models` removes every
+  downloaded model, including the active one.
 - Blocking rules enforced by the bridge: delete and clear are refused while
   recording/saving/transcribing/analyzing/answering or while a download is in
-  progress; only one download runs at a time; the active Whisper size cannot be
-deleted. The local-engine contract (replaces `_ensure_local_model`, which
-has been removed):
+  progress or a model is prewarming; only one model operation starts at a time.
+  The local-engine contract (replaces `_ensure_local_model`, which has been
+  removed):
 
 - `start_recording` **refuses** with `error.localModelNotDownloaded` when the
-  active local model is not on disk. The user is told via a toast and Settings
-  opens on the Local models section. No silent auto-download path remains —
-  explicit `download_model` in Settings is the only way to add a model.
+  active local Whisper model is not on disk, or when Room mode lacks the
+  managed pyannote bundle (for either transcription engine). The user is told
+  via a localized message. For a missing active Whisper model, the frontend
+  shows a name/size-aware confirmation and starts the explicit download after
+  consent without opening Settings; cancel preserves the previous selection.
+  A missing Room/pyannote bundle opens Local models because it may first need
+  Hugging Face credentials. No silent auto-download path remains.
 - `set_model` / `activate_model` spawn a daemon `_prewarm_local_engine`
   thread that warms the WhisperX engine for `(local, size)` into VRAM ahead
-  of the first transcription call. The RightSidebar narrates this as
+  of the first transcription call; finishing a download also prewarms it when
+  it is already the active local size, and startup prewarms an already
+  downloaded active size. Both Call and Room final passes consume this pooled
+  engine even when live transcription is disabled. The RightSidebar narrates this as
   `models_state.download.state == "prewarming"` (i18n key
   `rightbar.modelPrewarming`).
 - `WhisperXEngine._ensure_model` uses a `Lock` + double-checked locking so
-  the live worker and the post-stop transcription worker serialize on the
-  load and call `whisperx.load_model` exactly once even if both arrive
-  while the model is still cold.
+  concurrent first callers invoke `whisperx.load_model` exactly once.
+  `engine_pool.engine_operation` separately serializes each complete live
+  window against the shared post-stop full-source pass, because both WhisperX and
+  Groq engine instances must not be invoked concurrently.
 - `_stop_live_worker` joins the worker with a ~2 s grace instead of 60 s,
-  so a wedged live worker still inside `whisperx.load_model` does not pin
-  the JS bridge. The post-stop worker reuses the hot engine (held by
-  `_model_lock`) when the live daemon eventually finishes.
+  so a wedged live request does not pin the JS bridge. A late live result is
+  retained in the draft buffer but cannot emit `partial` over the final UI;
+  the final worker waits for the shared engine-operation lease.
 
 ## Audio (`audio/`)
 - `devices.py`: enumerates input + loopback devices (`list_input_devices`,
@@ -136,9 +156,14 @@ has been removed):
   `Chunk` objects are slotted and do not duplicate device/sample-rate metadata
   already stored by `CapturedStream`; callback writes and live health reads use
   the same stream lock.
-- `io.py`: `save_session(session, stem)` → `recordings/<stem>_me.wav` /
-  `_them.wav` (Call) or a single wav (Room). Source recordings remain mono
-  48 kHz PCM-16 WAV; conversion to 16 kHz happens only for inference.
+- `io.py`: `save_session(session, stem, audio_format)` writes
+  `recordings/<stem>_me|them.(opus|flac|wav)` (Call) or one `me` track (Room).
+  Ogg Opus is compact/lossy, FLAC is lossless/compressed, and WAV is PCM-16.
+  Writes close through a `.part` file and publish with an atomic replace. Opus
+  capture rates outside 8/12/16/24/48 kHz (notably 44.1 kHz) are resampled to
+  the next supported rate while preserving the session timeline. All three
+  formats decode in-process through libsndfile and are converted to 16 kHz mono
+  only for inference.
   `collect_chunk_samples(stream, start_index)` drains new capture chunks
   into one int16 mono buffer for the live-transcription worker, under the
   same `stream.lock` as the writer.
@@ -150,17 +175,17 @@ has been removed):
   `loopback_device` identity.
 - The GUI health monitor marks a channel `missing` after 3 seconds without any
   callback block and `silent` after 15 seconds below -50 dBFS. These states are
-  warnings only: recording, WAV persistence, and transcription continue. Final
+  warnings only: recording, source persistence, and transcription continue. Final
   logs include device, block count, peak RMS, duration, and state.
-- `gui.web_api` reports the total size/count of direct `recordings/*.wav`
+- `gui.web_api` reports the total size/count of direct WAV/FLAC/Opus files
   files against a 5 GiB warning threshold. `clear_recordings()` is blocked
   while recording/saving/transcribing/analyzing/answering or while the current
-  transcript is a live draft, and deletes source WAVs only; transcript TXT/JSON
+  transcript is a live draft, and deletes source audio only; transcript TXT/JSON
   files are never part of this cleanup. The
   recording stop gate publishes `saving`, freezes the session timer, and closes
   capture before waiting for the final live drain or starting disk I/O. Captured
   chunks remain readable after device close. Repeated Stop calls are treated as
-  the same operation, preventing continued capture, duplicate WAV pairs, and
+  the same operation, preventing continued capture, duplicate source pairs, and
   duplicate automatic transcription.
 - The validated `theme` value is `dark` or `light`; old files and invalid
   values safely fall back to `dark`.
@@ -173,7 +198,12 @@ has been removed):
   `transcribe_call` also accepts an already warmed engine for live-to-final
   handoff without loading another local model into VRAM.
 - `whisperx_engine.py`: `WhisperXEngine` — local GPU inference, `int8_float16`
-  compute type with VRAM-aware fallback.
+  compute type with VRAM-aware fallback. App-owned WAV/FLAC/Ogg Opus files are
+  decoded in-process with `soundfile` and the shared preprocessor, so standalone builds
+  do not depend on an external `ffmpeg.exe`. Whisper, Torch, and pyannote are
+  pointed at the app-owned cache; pyannote receives an explicit `cache_dir`,
+  and its already-imported Hugging Face aliases are forced offline while the
+  managed pipeline loads.
 - `groq_engine.py`: `GroqEngine` — **robust VAD-based chunking**: adaptive
   60-second RMS windows use a 99.5th-percentile ceiling so isolated clicks do
   not mask quiet speech. Nearby speech spans are grouped into continuous
@@ -192,21 +222,21 @@ has been removed):
   transcribes it through the hot engine from `engine_pool`, and emits `partial`
   events. On Stop the bridge first freezes/closes capture; the worker then
   performs a final drain from the stable chunk snapshot, the bridge publishes
-  the accumulated segments as a visible draft, saves the continuous WAV tracks,
+  the accumulated segments as a visible draft, saves the continuous source tracks,
   and always runs the normal `transcribe_call` pipeline over those files. The
   warmed pool engine is injected into that final pass. A successful result
-  atomically replaces the draft; a failure retains it while the WAV files stay
+  atomically replaces the draft; a failure retains it while the source files stay
   available for retry. Room mode is excluded — its per-chunk diarization would
-  drift. Groq may still split long final WAVs into VAD windows of at most 600
+  drift. Groq may still split long final tracks into VAD windows of at most 600
   seconds, but it never treats the short live chunks as the final result.
 - `gui.web_api` admits only one transcription worker at a time. Its public
   state is `idle` / `running` / `ready` / `error`; failures release the lock,
-  retain the source WAV for retry, and emit a persistent error state. A live
+  retain the source audio for retry, and emit a persistent error state. A live
   draft is view/search/copy only: output saving (including delete-after-save),
-  global WAV cleanup, analysis, and Q&A are rejected until a final pass
+  global source-audio cleanup, analysis, and Q&A are rejected until a final pass
   succeeds. Retrying preserves the draft on screen. Recording start and
   configuration changes are blocked while transcription is running. Closing
-  during Stop saves the WAV tracks but deliberately skips the background final
+  during Stop saves the source tracks but deliberately skips the background final
   pass so they can be retried after the next launch.
 
 ## Meeting analysis (`analysis/`)
@@ -293,7 +323,9 @@ has been removed):
   clears stale analysis and Q&A history.
 
 ## Diarization (`diarize/`)
-- `pyannote_diar.py`: `diarize(wav, max_speakers)` → turns; `DiarizationError`
+- `pyannote_diar.py`: `diarize(audio, max_speakers)` decodes through soundfile,
+  passes an in-memory 16 kHz waveform to pyannote, and returns turns;
+  `DiarizationError`
   on failure (Room degrades to no-speaker-split).
 - `merge.py`: `merge(segments, turns)` — fuses pyannote turns into `Segment`s
   by timeline overlap.
@@ -305,7 +337,7 @@ has been removed):
 - `write_json` → `output/<stem>.json`: fixed schema
   `[{start, end, speaker, text, confidence}]`.
 - `write_both` writes both, then (optionally, only after both succeed) deletes
-  source WAVs (`delete_wav`). WAVs are never deleted on a write failure.
+  source audio (`delete_wav`, legacy name). Audio is never deleted on a write failure.
 - `gui.web_api.save_outputs` may persist a completed transcript while meeting
   analysis or Q&A runs because both cloud workers use deep-copied transcript
   snapshots; saving remains blocked during recording and transcription.
@@ -317,7 +349,7 @@ has been removed):
   `load_saved_meeting` validates the exact filename stem, reconstructs the
   stable `Segment` objects, and loads optional `.analysis.json`. The bridge
   blocks workspace replacement during active work, then restores transcript,
-  saved-analysis, source-WAV availability, and frontend state without changing
+  saved-analysis, source-audio availability, and frontend state without changing
   either on-disk schema.
 
 ## Logging (`logger.py`)

@@ -48,22 +48,26 @@ def _resolve_device() -> str:
 def load_pipeline(use_token: Optional[str] = None) -> _CachedPipeline:
     """Load (and cache) the pyannote pipeline.
 
-    Token resolution order: explicit arg -> HF_TOKEN env -> HuggingFace
-    cached login. Missing token raises DiarizationError with instructions.
+    Token resolution order: explicit arg -> HF_TOKEN env. Once the managed
+    model bundle is downloaded, runtime loading is fully offline and the token
+    is optional.
     """
     global _CACHE
     if _CACHE is not None:
         return _CACHE
 
-    token = use_token or os.environ.get("HF_TOKEN")
-    if not token:
-        raise DiarizationError(
-            "HF_TOKEN не задан. Создайте токен на "
-            "https://huggingface.co/settings/tokens и примите условия модели "
-            "https://huggingface.co/pyannote/speaker-diarization-3.1"
-        )
+    from model_manager import (
+        configure_model_cache_environment,
+        is_pyannote_downloaded,
+        offline_hf,
+    )
 
-    os.environ.setdefault("HF_HOME", str(MODELS_CACHE))
+    if not is_pyannote_downloaded(MODELS_CACHE):
+        raise DiarizationError(
+            "pyannote 3.1 не скачана. Откройте Settings -> Local models."
+        )
+    token = use_token or os.environ.get("HF_TOKEN") or None
+    configure_model_cache_environment(MODELS_CACHE)
     try:
         from pyannote.audio import Pipeline  # type: ignore
     except ImportError as exc:
@@ -74,10 +78,14 @@ def load_pipeline(use_token: Optional[str] = None) -> _CachedPipeline:
     device = _resolve_device()
     log.info("pyannote: loading %s on %s", PYANNOTE_MODEL, device)
     try:
-        from model_manager import offline_hf
-
-        with offline_hf():
-            pipeline = Pipeline.from_pretrained(PYANNOTE_MODEL, use_auth_token=token)
+        with offline_hf(MODELS_CACHE / "hub"):
+            pipeline = Pipeline.from_pretrained(
+                PYANNOTE_MODEL,
+                use_auth_token=token,
+                cache_dir=str(MODELS_CACHE / "hub"),
+            )
+        if pipeline is None:
+            raise RuntimeError("pyannote returned no pipeline")
         try:
             import torch  # type: ignore
             if device == "cuda":
@@ -96,7 +104,7 @@ def load_pipeline(use_token: Optional[str] = None) -> _CachedPipeline:
 
 def diarize(audio_path: Path, min_speakers: Optional[int] = None,
             max_speakers: Optional[int] = None) -> list[SpeakerTurn]:
-    """Run diarization on a 16 kHz mono WAV and return speaker turns.
+    """Decode source audio in process and return diarized speaker turns.
 
     min/max_speakers are optional hints; leaving them None lets pyannote
     decide automatically (recommended for meetings with unknown headcount).
@@ -109,7 +117,15 @@ def diarize(audio_path: Path, min_speakers: Optional[int] = None,
     if max_speakers is not None:
         kwargs["max_speakers"] = max_speakers
     try:
-        annotation = cached.pipeline(str(audio_path), **kwargs)
+        import torch  # type: ignore
+        from audio.io import load_audio_mono
+
+        samples = load_audio_mono(audio_path, normalize=False)
+        audio = {
+            "waveform": torch.from_numpy(samples).unsqueeze(0),
+            "sample_rate": 16000,
+        }
+        annotation = cached.pipeline(audio, **kwargs)
     except Exception as exc:
         raise DiarizationError(f"Диаризация не удалась: {exc}") from exc
 

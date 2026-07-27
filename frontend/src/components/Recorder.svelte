@@ -1,6 +1,6 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle } from '../lib/store.js';
+  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, modelDownload } from '../lib/store.js';
   import { start, stop, pause } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
   import { Loader2, Pause, Square, Play } from 'lucide-svelte';
@@ -14,7 +14,8 @@
   // The explicit bridge state keeps progress/error/ready UI independent from
   // localized status-message wording.
   $: transcribing = $transcriptionState === 'running';
-  $: idle = !recording && !paused && !saving && !transcribing;
+  $: modelPreparing = ['running', 'prewarming'].includes($modelDownload?.state);
+  $: idle = !recording && !paused && !saving && !transcribing && !modelPreparing;
 
   function stateLabel(channel, translate, translateMessage) {
     if (!channel) return '';
@@ -91,12 +92,12 @@
        class="record"
        class:recording
        class:idle
-       disabled={!recording && !paused && (saving || transcribing)}
+       disabled={!recording && !paused && (saving || transcribing || modelPreparing)}
        on:click={recording || paused ? stop : start}
        aria-label={$t(recording || paused ? 'rightbar.stop' : 'recorder.ariaRecord')}
      >
        {#if recording || paused}<Square size={40} color="#fff" />
-       {:else if saving}<Loader2 class="spin" size={38} color="#fff" />
+       {:else if saving || modelPreparing}<Loader2 class="spin" size={38} color="#fff" />
        {:else}<span class="dot"></span>{/if}
      </button>
    </div>

@@ -20,6 +20,16 @@
 
   const RANDOM_MODEL = 'openrouter/free';
   const CUSTOM_MODEL = '__custom__';
+  const recordingFormats = [
+    { key: 'opus', labelKey: 'settings.recordingFormatOpus' },
+    { key: 'flac', labelKey: 'settings.recordingFormatFlac' },
+    { key: 'wav', labelKey: 'settings.recordingFormatWav' },
+  ];
+  const recordingFormatDetailKeys = {
+    opus: 'settings.recordingFormatOpusDesc',
+    flac: 'settings.recordingFormatFlacDesc',
+    wav: 'settings.recordingFormatWavDesc',
+  };
 
   let activeSection = 'models';
   let activeProvider = null;
@@ -125,7 +135,8 @@
   $: activeDownload = $modelDownload && $modelDownload.state === 'running' ? $modelDownload : null;
   $: downloadError = $modelsState.download && $modelsState.download.state === 'error' ? $modelsState.download : null;
   $: modelsLocked = $recState !== 'idle' || ['running'].includes($transcriptionState)
-    || ['running'].includes($analysisState) || ['running'].includes($questionState) || !!activeDownload;
+    || ['running'].includes($analysisState) || ['running'].includes($questionState)
+    || !!activeDownload || $modelDownload?.state === 'prewarming';
 
   function meterDots(value) {
     return [1, 2, 3].map((step) => step <= value);
@@ -505,6 +516,17 @@
     const checked = e.target.checked;
     settings.update((s) => ({ ...s, delete_wav_after: checked }));
     call('set_delete_wav', checked);
+  }
+
+  async function setRecordingAudioFormat(value) {
+    const previous = $settings.recording_audio_format;
+    if (value === previous) return;
+    settings.update((s) => ({ ...s, recording_audio_format: value }));
+    const result = await call('set_recording_audio_format', value);
+    if (!result.ok) {
+      settings.update((s) => ({ ...s, recording_audio_format: previous }));
+      showToast($msg(result.error), 'error');
+    }
   }
 
   function setAutoSaveTranscript(e) {
@@ -1021,12 +1043,12 @@
                       </div>
                     {:else}
                       <div class="model-actions">
-                        {#if isActive}
+                        {#if isActive && m.downloaded}
                           <span class="model-badge">{$t('settings.localModelsActive')}</span>
                         {:else if m.downloaded}
                           <button class="check" on:click={() => activateLocalModel(m)} disabled={modelsLocked}>{$t('settings.localModelsActivate')}</button>
                         {:else}
-                          <button class="save" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsDownload')}</button>
+                          <button class="save" on:click={() => downloadLocalModel(m.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
                         {/if}
                         {#if m.downloaded}
                           <button
@@ -1080,7 +1102,7 @@
                         {#if m.downloaded}
                           <button class="danger" on:click={() => deleteLocalModel(m)} disabled={modelsLocked}><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
                         {:else}
-                          <button class="save" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsDownload')}</button>
+                          <button class="save" on:click={() => downloadLocalModel(m.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
                         {/if}
                       </div>
                     {/if}
@@ -1149,6 +1171,25 @@
                   <button class:active={$settings.theme === 'dark'} on:click={() => setTheme('dark')}>{$t('settings.dark')}</button>
                   <button class:active={$settings.theme === 'light'} on:click={() => setTheme('light')}>{$t('settings.light')}</button>
                 </div>
+              </div>
+
+              <div class="preference-card">
+                <div>
+                  <strong>{$t('settings.recordingFormat')}</strong>
+                  <span>{$t('settings.recordingFormatDesc')}</span>
+                </div>
+                <div class="seg recording-format" aria-label={$t('settings.recordingFormat')}>
+                  {#each recordingFormats as format}
+                    <button
+                      class:active={$settings.recording_audio_format === format.key}
+                      disabled={modelsLocked}
+                      on:click={() => setRecordingAudioFormat(format.key)}
+                    >{$t(format.labelKey)}</button>
+                  {/each}
+                </div>
+                <small class="format-detail">
+                  {$t(recordingFormatDetailKeys[$settings.recording_audio_format] || recordingFormatDetailKeys.opus)}
+                </small>
               </div>
 
               <div class="preference-card horizontal">
@@ -1392,8 +1433,13 @@
 
   .preference-card { display: flex; flex-direction: column; gap: 12px; }
   .preference-card.horizontal { flex-direction: row; align-items: center; justify-content: space-between; gap: 20px; }
-  .update-card { flex-direction: row; align-items: center; justify-content: space-between; gap: 18px; }
-  .update-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+  .update-card { align-items: stretch; }
+  .update-actions {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px 16px; flex-wrap: wrap;
+  }
+  .update-actions .checkbox { white-space: nowrap; }
+  .update-actions .check { margin-left: auto; }
   .update-link { align-self: flex-start; margin-top: 5px; padding: 0; color: var(--accent-hover); background: transparent; font-size: var(--font-size-control); }
   .update-link:hover { text-decoration: underline; }
   .update-result { display: block; margin-top: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
@@ -1402,6 +1448,8 @@
   .seg { display: flex; gap: 5px; padding: 3px; border-radius: 9px; background: var(--bg-elev-2); }
   .seg button { flex: 1; padding: 7px 12px; color: var(--text-dim); background: transparent; border-radius: 7px; }
   .seg button.active { color: #fff; background: var(--accent); }
+  .recording-format button { min-width: 0; }
+  .format-detail { color: var(--text-dim); font-size: var(--font-size-caption); }
 
   .hint { font-size: var(--font-size-caption); color: var(--text-dim); }
   .checkbox { display: flex; gap: 7px; align-items: center; color: var(--text); font-size: var(--font-size-control); }
@@ -1441,8 +1489,6 @@
     .model-toolbar { align-items: stretch; flex-direction: column; }
     .kind-filter button { flex: 1; }
     .preference-card.horizontal { align-items: flex-start; flex-direction: column; }
-    .update-card { align-items: flex-start; flex-direction: column; }
-    .update-actions { align-items: flex-start; }
   }
 
   .models-total {

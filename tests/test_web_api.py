@@ -1,5 +1,6 @@
 ﻿import queue
 import threading
+import os
 import time
 from types import SimpleNamespace
 
@@ -164,10 +165,11 @@ def test_all_user_setting_changes_are_persisted_immediately(monkeypatch):
     api.set_openrouter_data_collection(True)
     api.set_language("ru")
     api.set_theme("light")
+    assert api.set_recording_audio_format("flac")["ok"] is True
     api.set_delete_wav(True)
     api.set_devices("Microphone", "Speakers")
 
-    assert len(snapshots) == 9
+    assert len(snapshots) == 10
     assert snapshots[-1] == api.settings.to_dict()
     expected = {
         "mode": "room",
@@ -179,6 +181,7 @@ def test_all_user_setting_changes_are_persisted_immediately(monkeypatch):
         "input_device": {"name": "Microphone", "hostapi": "WASAPI"},
         "loopback_device": {"name": "Speakers", "hostapi": "PyAudioWPatch"},
         "loopback_auto": False,
+        "recording_audio_format": "flac",
         "delete_wav_after": True,
         "theme": "light",
     }
@@ -200,6 +203,17 @@ def test_setting_save_failure_does_not_break_ui_update(monkeypatch):
     assert any(event == {"kind": "theme", "payload": "light"} for event in events)
     warning = next(event["payload"] for event in events if event["kind"] == "warn")
     assert warning == {"key": "warn.settingsSaveFailed", "params": {}}
+
+
+def test_set_recording_audio_format_rejects_unknown_value(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+
+    result = api.set_recording_audio_format("mp3")
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.invalidAudioFormat"
+    assert api.settings.recording_audio_format == "opus"
 
 
 def test_get_credentials_returns_token_keys(monkeypatch):
@@ -375,6 +389,7 @@ def test_auto_loopback_is_refreshed_immediately_before_recording(monkeypatch):
             pass
 
     api._populate_devices = refresh_devices
+    api._check_required_models_ready = lambda *args, **kwargs: None
     api._channel_health = lambda session: {"me": {"level": 0.0}, "them": None}
     api._set_capture_warning = lambda warning: None
     api._start_clock = lambda: None
@@ -411,6 +426,7 @@ def test_room_mode_starts_without_loopback(monkeypatch):
             pass
 
     api._channel_health = lambda session: {"me": {"level": 0.0}, "them": None}
+    api._check_required_models_ready = lambda *args, **kwargs: None
     api._set_capture_warning = lambda warning: None
     api._start_clock = lambda: None
     monkeypatch.setattr(capture_mod, "RecordingSession", FakeSession)
@@ -506,7 +522,11 @@ def test_empty_channel_warning_does_not_block_automatic_transcription(monkeypatc
     api._channel_health = lambda session: health
     api._log_channel_health = lambda payload: None
     saved = {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
-    monkeypatch.setattr(audio_io, "save_session", lambda streams, stem: saved)
+    monkeypatch.setattr(
+        audio_io,
+        "save_session",
+        lambda streams, stem, audio_format: saved,
+    )
     started = {}
     api._start_transcription = lambda paths, stem, mode_key: started.update(
         paths=paths, stem=stem, mode=mode_key,
@@ -529,7 +549,7 @@ def test_repeated_stop_during_save_does_not_duplicate_recording(monkeypatch, tmp
     allow_save = threading.Event()
     save_calls = []
 
-    def blocking_save(streams, stem):
+    def blocking_save(streams, stem, audio_format):
         save_calls.append((streams, stem))
         save_started.set()
         assert allow_save.wait(timeout=2)
@@ -627,7 +647,7 @@ def test_stop_freezes_capture_before_waiting_for_live_worker(monkeypatch, tmp_pa
     api._channel_health = lambda current: health
     api._log_channel_health = lambda payload: None
 
-    def save_session(streams, stem):
+    def save_session(streams, stem, audio_format):
         assert session.stopped is True
         order.append("save")
         return {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
@@ -687,7 +707,7 @@ def test_stop_from_recording_reaches_idle(monkeypatch, tmp_path):
     monkeypatch.setattr(
         audio_io,
         "save_session",
-        lambda streams, stem: {
+        lambda streams, stem, audio_format: {
             "me": tmp_path / "me.wav",
             "them": tmp_path / "them.wav",
         },
@@ -707,19 +727,21 @@ def test_stop_from_recording_reaches_idle(monkeypatch, tmp_path):
     ]
 
 
-def test_recordings_storage_counts_only_wav_files(monkeypatch, tmp_path):
+def test_recordings_storage_counts_all_supported_source_audio(monkeypatch, tmp_path):
     import gui.web_api as web_api
 
     (tmp_path / "one.wav").write_bytes(b"a" * 25)
+    (tmp_path / "two.flac").write_bytes(b"a" * 15)
+    (tmp_path / "three.opus").write_bytes(b"a" * 10)
     (tmp_path / "transcript.txt").write_bytes(b"b" * 90)
     monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
     monkeypatch.setattr(web_api, "RECORDINGS_STORAGE_LIMIT_BYTES", 100)
 
     state = _recordings_storage_state()
 
-    assert state["bytes"] == 25
-    assert state["count"] == 1
-    assert state["ratio"] == 0.25
+    assert state["bytes"] == 50
+    assert state["count"] == 3
+    assert state["ratio"] == 0.5
     assert state["over_limit"] is False
     assert state["path"] == str(tmp_path.resolve())
 
@@ -737,12 +759,41 @@ def test_recordings_storage_turns_over_limit_only_above_threshold(monkeypatch, t
     assert _recordings_storage_state()["over_limit"] is True
 
 
-def test_clear_recordings_removes_wav_but_preserves_transcripts(monkeypatch, tmp_path):
+def test_restore_last_recording_accepts_flac_and_legacy_wav(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    old = tmp_path / "meeting_old_me.wav"
+    current_me = tmp_path / "meeting_new_me.flac"
+    current_them = tmp_path / "meeting_new_them.flac"
+    for path in (old, current_me, current_them):
+        path.write_bytes(b"audio")
+    os.utime(old, (1, 1))
+    os.utime(current_me, (2, 2))
+    os.utime(current_them, (2, 2))
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    api = WebApi.__new__(WebApi)
+    api._last_wavs = {}
+
+    api._restore_last_recording()
+
+    assert api._last_stem == "meeting_new"
+    assert api._last_mode == "call"
+    assert api._last_wavs == {
+        "me": str(current_me),
+        "them": str(current_them),
+    }
+
+
+def test_clear_recordings_removes_source_audio_but_preserves_transcripts(monkeypatch, tmp_path):
     import gui.web_api as web_api
 
     wav = tmp_path / "meeting_me.wav"
+    opus = tmp_path / "meeting_them.opus"
+    flac = tmp_path / "meeting_room.flac"
     transcript = tmp_path / "meeting.txt"
     wav.write_bytes(b"audio")
+    opus.write_bytes(b"compact")
+    flac.write_bytes(b"lossless")
     transcript.write_text("keep", encoding="utf-8")
     monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
     api = WebApi.__new__(WebApi)
@@ -754,9 +805,11 @@ def test_clear_recordings_removes_wav_but_preserves_transcripts(monkeypatch, tmp
     result = api.clear_recordings()
 
     assert result["ok"] is True
-    assert result["deleted"] == 1
-    assert result["freed_bytes"] == 5
+    assert result["deleted"] == 3
+    assert result["freed_bytes"] == 5 + 7 + 8
     assert not wav.exists()
+    assert not opus.exists()
+    assert not flac.exists()
     assert transcript.read_text(encoding="utf-8") == "keep"
     assert api._last_wavs == {}
 
@@ -1481,8 +1534,8 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
         "has_analysis": True,
     }
     monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
-    (tmp_path / "meeting_saved_me.wav").write_bytes(b"RIFF")
-    (tmp_path / "meeting_saved_them.wav").write_bytes(b"RIFF")
+    (tmp_path / "meeting_saved_me.opus").write_bytes(b"OggS")
+    (tmp_path / "meeting_saved_them.opus").write_bytes(b"OggS")
     monkeypatch.setattr(
         output_module,
         "load_saved_meeting",
@@ -1507,6 +1560,10 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
 
     assert result == {"ok": True, "meeting": meeting}
     assert api._last_segments == segments
+    assert api._last_wavs == {
+        "me": str(tmp_path / "meeting_saved_me.opus"),
+        "them": str(tmp_path / "meeting_saved_them.opus"),
+    }
     assert api._last_analysis == analysis
     assert api._last_analysis["provider"] == "openrouter"
     assert api._analysis_state == "ready"
@@ -1599,6 +1656,7 @@ def test_get_initial_state_exposes_keys_not_labels():
 
     assert state["mode"] in {m.key for m in MODES}
     assert state["engine"] in {e.key for e in ENGINES}
+    assert state["recording_audio_format"] == "opus"
     assert set(state["mode_values"]) == {m.key for m in MODES}
     assert set(state["engine_values"]) == {e.key for e in ENGINES}
     assert state["ui_language"] in {"en", "ru"}
@@ -1793,6 +1851,7 @@ def _models_api(monkeypatch, tmp_path):
     api._models_lock = threading.Lock()
     api._download_state = None
     api._download_thread = None
+    api._prewarm_thread = None
     api._download_cancel = threading.Event()
     api._download_gen = 0
     api._hf_key = ""
@@ -1805,9 +1864,17 @@ def _models_api(monkeypatch, tmp_path):
 
 
 def _whisper_dir(tmp_path, size, payload=b"x" * 10):
-    snap = tmp_path / f"models--Systran--faster-whisper-{size}" / "snapshots" / "rev1"
+    repo = tmp_path / f"models--Systran--faster-whisper-{size}"
+    snap = repo / "snapshots" / "rev1"
     snap.mkdir(parents=True)
     (snap / "model.bin").write_bytes(payload)
+    (snap / "config.json").write_bytes(b"{}")
+    (snap / "tokenizer.json").write_bytes(b"{}")
+    (snap / "vocabulary.json").write_bytes(b"{}")
+    refs = repo / "refs"
+    refs.mkdir()
+    (refs / "main").write_text("rev1", encoding="utf-8")
+    return repo
 
 
 def test_get_models_state_reports_catalog_and_active(monkeypatch, tmp_path):
@@ -1847,6 +1914,33 @@ def test_download_model_runs_worker_and_emits_events(monkeypatch, tmp_path):
     assert "model_download" in kinds
     final = [e for e in events if e["kind"] == "models_state"][-1]["payload"]
     assert final["download"] is None
+
+
+def test_downloaded_active_whisper_model_is_prewarmed(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    api = _models_api(monkeypatch, tmp_path)
+    api.settings.engine = "local"
+    api.settings.whisper_model = "medium"
+    warmed = threading.Event()
+
+    def fake_download(model_id, token="", cache=None, progress=None, cancel=None):
+        _whisper_dir(tmp_path, "medium")
+
+    class FakeEngine:
+        def _ensure_model(self, params):
+            warmed.set()
+
+    monkeypatch.setattr(web_api.model_manager, "download_model", fake_download)
+    monkeypatch.setattr(
+        "transcribe.engine_pool.get_engine", lambda key, model=None: FakeEngine()
+    )
+
+    assert api.download_model("whisper-medium") == {"ok": True}
+    download_thread = api._download_thread
+    download_thread.join(timeout=5)
+
+    assert warmed.wait(timeout=5)
 
 
 def test_download_model_rejects_second_concurrent_download(monkeypatch, tmp_path):
@@ -1896,14 +1990,17 @@ def test_download_error_keeps_error_state_until_cancel(monkeypatch, tmp_path):
 
 
 def test_delete_model_removes_dir_and_emits_state(monkeypatch, tmp_path):
+    import model_manager
+
     api = _models_api(monkeypatch, tmp_path)
-    _whisper_dir(tmp_path, "small", b"x" * 10)
+    target = _whisper_dir(tmp_path, "small", b"x" * 10)
+    expected_freed = model_manager.dir_bytes(target)
     monkeypatch.setattr("transcribe.engine_pool.clear_engine_cache", lambda: None)
 
     result = api.delete_model("whisper-small")
 
     assert result["ok"] is True
-    assert result["freed_bytes"] == 10
+    assert result["freed_bytes"] == expected_freed
     assert any(e["kind"] == "models_state" for e in api.poll())
 
 
@@ -1928,17 +2025,32 @@ def test_delete_is_blocked_while_busy(monkeypatch, tmp_path):
     assert result["error"]["key"] == "error.modelsBusy"
 
 
-def test_clear_all_models_keeps_active(monkeypatch, tmp_path):
+def test_delete_is_blocked_while_model_is_prewarming(monkeypatch, tmp_path):
     api = _models_api(monkeypatch, tmp_path)
-    _whisper_dir(tmp_path, "small", b"a" * 10)
-    _whisper_dir(tmp_path, "medium", b"b" * 20)
+    api._prewarm_thread = object()
+    _whisper_dir(tmp_path, "small")
+
+    result = api.delete_model("whisper-small")
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.modelsBusy"
+
+
+def test_clear_all_models_removes_active_too(monkeypatch, tmp_path):
+    import model_manager
+
+    api = _models_api(monkeypatch, tmp_path)
+    small = _whisper_dir(tmp_path, "small", b"a" * 10)
+    medium = _whisper_dir(tmp_path, "medium", b"b" * 20)
+    expected_freed = model_manager.dir_bytes(small) + model_manager.dir_bytes(medium)
     monkeypatch.setattr("transcribe.engine_pool.clear_engine_cache", lambda: None)
 
     result = api.clear_all_models()
 
     assert result["ok"] is True
-    assert result["freed_bytes"] == 10
-    assert (tmp_path / "models--Systran--faster-whisper-medium").exists()
+    assert result["freed_bytes"] == expected_freed
+    assert not small.exists()
+    assert not medium.exists()
 
 
 def test_activate_model_switches_whisper_size(monkeypatch, tmp_path):
@@ -1987,8 +2099,7 @@ def test_activate_model_emits_models_state_so_cards_refresh(monkeypatch, tmp_pat
 def test_start_recording_refuses_when_local_model_not_downloaded(monkeypatch, tmp_path):
     """start_recording MUST refuse with error.localModelNotDownloaded when
     the active local engine's Whisper size isn't on disk. No silent
-    auto-download during the recording flow — the user is told to open
-    Settings -> Local models."""
+    auto-download during recording; the frontend handles explicit consent."""
     import gui.web_api as web_api
     from settings import Settings
 
@@ -2016,7 +2127,28 @@ def test_start_recording_refuses_when_local_model_not_downloaded(monkeypatch, tm
     )
 
 
-def test_transcription_worker_errors_when_local_model_missing(monkeypatch, tmp_path):
+def test_start_recording_refuses_room_mode_without_pyannote(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    api.settings.engine = "groq"
+    api.settings.mode = "room"
+
+    result = api.start_recording()
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.localModelNotDownloaded"
+    assert result["error"]["params"]["name"] == "pyannote 3.1"
+
+
+@pytest.mark.parametrize(
+    ("engine", "mode", "missing_name"),
+    [
+        ("local", "call", "Whisper small"),
+        ("groq", "room", "pyannote 3.1"),
+    ],
+)
+def test_transcription_worker_errors_when_required_model_missing(
+    monkeypatch, tmp_path, engine, mode, missing_name,
+):
     """Regression: after start_recording refuses, the only way to reach
     the transcription worker with a missing model is a direct call (e.g.
     user deletes the active model mid-recording). The worker MUST surface
@@ -2026,7 +2158,7 @@ def test_transcription_worker_errors_when_local_model_missing(monkeypatch, tmp_p
 
     monkeypatch.setattr(web_api, "MODELS_CACHE", tmp_path)
     api = WebApi.__new__(WebApi)
-    api.settings = Settings(engine="local", whisper_model="small", mode="call")
+    api.settings = Settings(engine=engine, whisper_model="small", mode=mode)
     api._events = queue.Queue()
     api._gen_lock = threading.Lock()
     api._gen = 0
@@ -2038,7 +2170,7 @@ def test_transcription_worker_errors_when_local_model_missing(monkeypatch, tmp_p
     api._last_segments = []
     api._last_segments_raw = []
     api._last_transcript_is_draft = False
-    api._last_mode = "call"
+    api._last_mode = mode
     api._last_stem = "stem"
     api._channel_health = lambda s: {}
     api._groq_key = ""
@@ -2075,7 +2207,7 @@ def test_transcription_worker_errors_when_local_model_missing(monkeypatch, tmp_p
     (tmp_path / "me.wav").write_bytes(b"")
     (tmp_path / "them.wav").write_bytes(b"")
 
-    assert api._start_transcription(wav, stem="stem", mode_key="call") is True
+    assert api._start_transcription(wav, stem="stem", mode_key=mode) is True
     # Drain the worker thread.
     for _ in range(50):
         done = all(
@@ -2091,17 +2223,16 @@ def test_transcription_worker_errors_when_local_model_missing(monkeypatch, tmp_p
     assert download_calls == [], (
         f"silent auto-download triggered: {download_calls}"
     )
-    has_error = any(e["kind"] == "error" for e in events)
-    assert has_error, (
-        "worker must emit an error event when the active local model is missing"
-    )
+    errors = [e["payload"] for e in events if e["kind"] == "error"]
+    assert errors, "worker must emit an error when a required model is missing"
+    assert errors[-1]["params"]["name"] == missing_name
 
 
 def test_stop_live_worker_returns_quickly_when_worker_wedged():
     """A wedged live worker (stuck inside whisperx.load_model) must not
     pin the JS bridge for 60 s. _stop_live_worker gives ~2 s and lets the
-    daemon finish in the background so the post-stop transcription worker
-    reuses the same hot engine via WhisperXEngine._model_lock."""
+    daemon finish in the background. The shared engine operation lock keeps
+    that live call serialized against final transcription."""
     api = WebApi.__new__(WebApi)
     api._events = queue.Queue()
 
@@ -2141,10 +2272,12 @@ def test_set_model_prewarms_local_engine_in_background(monkeypatch, tmp_path):
     _whisper_dir(tmp_path, "small")
 
     calls = []
+    warmed = threading.Event()
 
     class _FakeEngine:
         def _ensure_model(self, params):
             calls.append(("ensure", params))
+            warmed.set()
 
     def fake_get_engine(engine_key, model):
         calls.append(("get_engine", engine_key, model))
@@ -2153,8 +2286,7 @@ def test_set_model_prewarms_local_engine_in_background(monkeypatch, tmp_path):
     monkeypatch.setattr("transcribe.engine_pool.get_engine", fake_get_engine)
 
     api.set_model("small")
-    assert api._prewarm_thread is not None
-    api._prewarm_thread.join(timeout=5)
+    assert warmed.wait(timeout=5)
 
     assert ("get_engine", "local", "small") in calls
     assert any(c[0] == "ensure" for c in calls)

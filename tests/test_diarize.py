@@ -5,6 +5,12 @@ me/them heuristic, which are pure functions over Segment/SpeakerTurn.
 """
 from __future__ import annotations
 
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+
+import diarize.pyannote_diar as pyannote_diar
 from diarize.assign import apply_mapping, assign_me_them, first_speaker
 from diarize.merge import SpeakerTurn, assign_dominant_speaker, merge
 from transcribe.types import Segment
@@ -102,6 +108,51 @@ def test_assign_no_labels_is_noop():
     segs = [Segment(0.0, 1.0, "a", speaker=None)]
     assign_me_them(segs)
     assert segs[0].speaker is None
+
+
+def test_pyannote_receives_in_process_decoded_waveform(monkeypatch, tmp_path):
+    captured = {}
+
+    class FakeTensor:
+        def __init__(self, samples):
+            self.samples = samples
+
+        def unsqueeze(self, axis):
+            assert axis == 0
+            return self
+
+    class FakeAnnotation:
+        def itertracks(self, yield_label=False):
+            assert yield_label is True
+            yield SimpleNamespace(start=0.0, end=1.0), None, "SPEAKER_00"
+
+    def pipeline(audio, **kwargs):
+        captured.update(audio=audio, kwargs=kwargs)
+        return FakeAnnotation()
+
+    monkeypatch.setattr(
+        pyannote_diar,
+        "load_pipeline",
+        lambda: SimpleNamespace(pipeline=pipeline),
+    )
+    monkeypatch.setattr(
+        "audio.io.load_audio_mono",
+        lambda path, normalize: np.zeros(16000, dtype=np.float32),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "torch",
+        SimpleNamespace(from_numpy=lambda samples: FakeTensor(samples)),
+    )
+
+    turns = pyannote_diar.diarize(
+        tmp_path / "meeting.opus", min_speakers=1, max_speakers=2,
+    )
+
+    assert captured["audio"]["sample_rate"] == 16000
+    assert len(captured["audio"]["waveform"].samples) == 16000
+    assert captured["kwargs"] == {"min_speakers": 1, "max_speakers": 2}
+    assert turns == [SpeakerTurn(0.0, 1.0, "SPEAKER_00")]
 
 
 def test_interleaved_tiebreak_picks_earliest_speaker():

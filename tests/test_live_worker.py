@@ -81,6 +81,7 @@ def _make_api(monkeypatch) -> "web_api.WebApi":
     api._live_stop_event = None
     api._live_segments = []
     api._live_segments_lock = threading.Lock()
+    api._check_required_models_ready = lambda *args, **kwargs: None
     return api
 
 
@@ -168,6 +169,7 @@ def test_live_drain_once_accumulates_and_emits_partial(monkeypatch):
     )
 
     api.session = session
+    api._live_running = True
     me_next, them_next = api._live_drain_once(
         session, fake_engine, "local", None, "stem", 0, 0
     )
@@ -180,6 +182,105 @@ def test_live_drain_once_accumulates_and_emits_partial(monkeypatch):
     assert partial
     assert partial[-1]["payload"][2] == "call"
     assert len(partial[-1]["payload"][1]) == 2
+
+
+def test_late_live_drain_keeps_draft_without_emitting_partial(monkeypatch):
+    api = _make_api(monkeypatch)
+    session = _RecordingSession()
+    fake_engine = _FakeEngine()
+    api.session = session
+    api._live_running = False
+
+    api._live_drain_once(session, fake_engine, "local", None, "stem", 0, 0)
+
+    assert len(api._live_segments) == 2
+    assert all(event["kind"] != "partial" for event in api.poll())
+
+
+def test_live_and_final_calls_are_serialized_on_shared_engine(tmp_path):
+    from transcribe.engine_pool import clear_engine_cache
+    from transcribe.live import transcribe_live_chunk
+    from transcribe.params import default_params
+    from transcribe.pipeline import transcribe_call
+
+    clear_engine_cache()
+    live_entered = threading.Event()
+    release_live = threading.Event()
+    final_entered = threading.Event()
+
+    class ProbeEngine:
+        def __init__(self):
+            self.active = 0
+            self.max_active = 0
+            self.array_calls = 0
+            self.lock = threading.Lock()
+
+        def _enter(self):
+            with self.lock:
+                self.active += 1
+                self.max_active = max(self.max_active, self.active)
+
+        def _leave(self):
+            with self.lock:
+                self.active -= 1
+
+        def transcribe_array(self, samples, params, progress=None):
+            self._enter()
+            try:
+                self.array_calls += 1
+                if self.array_calls == 1:
+                    live_entered.set()
+                    release_live.wait(timeout=5)
+                return []
+            finally:
+                self._leave()
+
+        def transcribe(self, path, params, progress=None):
+            self._enter()
+            try:
+                final_entered.set()
+                return []
+            finally:
+                self._leave()
+
+    engine = ProbeEngine()
+    params = default_params("en")
+    samples = np.full(4_800, 1_000, dtype=np.int16)
+    live_thread = threading.Thread(
+        target=transcribe_live_chunk,
+        kwargs={
+            "me_samples": samples,
+            "them_samples": samples,
+            "t_offset": 0.0,
+            "engine_key": "local",
+            "params": params,
+            "engine": engine,
+        },
+    )
+    final_thread = threading.Thread(
+        target=transcribe_call,
+        kwargs={
+            "me_wav": tmp_path / "me.wav",
+            "them_wav": tmp_path / "them.wav",
+            "engine_key": "local",
+            "params": params,
+            "engine": engine,
+        },
+    )
+
+    live_thread.start()
+    assert live_entered.wait(timeout=2)
+    final_thread.start()
+    assert not final_entered.wait(timeout=0.2)
+    release_live.set()
+    live_thread.join(timeout=5)
+    final_thread.join(timeout=5)
+
+    assert not live_thread.is_alive()
+    assert not final_thread.is_alive()
+    assert final_entered.is_set()
+    assert engine.max_active == 1
+    clear_engine_cache()
 
 
 def test_live_drain_once_skips_when_no_new_audio(monkeypatch):
@@ -251,8 +352,9 @@ def test_run_live_loops_and_stops_on_request(monkeypatch):
     api._start_live_worker("meeting_live")
     assert api._live_running is True
 
-    # Let a couple of cadence ticks run, then request stop.
-    time.sleep(0.35)
+    # Wait past the one-second minimum cadence so at least one partial is
+    # emitted while recording is still active, then request stop.
+    time.sleep(1.2)
     api._live_running = False
     api._live_stop_event.set()
     api._live_thread.join(timeout=5)
@@ -285,7 +387,7 @@ def test_stop_recording_publishes_live_draft_and_runs_full_pipeline(monkeypatch)
     session = _RecordingSession()
     monkeypatch.setattr(
         "audio.io.save_session",
-        lambda streams, stem, out_dir=None: {
+        lambda streams, stem, out_dir=None, audio_format=None: {
             "me": "me.wav", "them": "them.wav",
         },
     )
@@ -320,7 +422,7 @@ def test_stop_recording_runs_full_pipeline_without_live(monkeypatch):
     session = _RecordingSession()
     monkeypatch.setattr(
         "audio.io.save_session",
-        lambda streams, stem, out_dir=None: {
+        lambda streams, stem, out_dir=None, audio_format=None: {
             "me": "me.wav", "them": "them.wav",
         },
     )
@@ -385,6 +487,49 @@ def test_final_success_replaces_draft_and_reuses_warmed_engine(monkeypatch):
     assert seen["engine"] is warmed_engine
     assert api._last_segments == final
     assert api._last_transcript_is_draft is False
+    assert api._transcription_state == "ready"
+
+
+@pytest.mark.parametrize("mode", ["call", "room"])
+def test_plain_local_final_uses_prewarmed_engine(monkeypatch, mode):
+    api = _make_api(monkeypatch)
+    api.settings.engine = "local"
+    api.settings.mode = mode
+    warmed_engine = object()
+    seen = {}
+
+    class ImmediateThread:
+        def __init__(self, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
+    monkeypatch.setattr(
+        "transcribe.fallback.probe_cloud",
+        lambda engine: SimpleNamespace(ok=True, reason=""),
+    )
+    monkeypatch.setattr(
+        "transcribe.engine_pool.get_engine",
+        lambda engine, model=None: warmed_engine,
+    )
+
+    def transcribe(*args, **kwargs):
+        seen["engine"] = kwargs["engine"]
+        return [Segment(0.0, 1.0, "final", speaker="SPEAKER_00")]
+
+    monkeypatch.setattr(f"transcribe.pipeline.transcribe_{mode}", transcribe)
+
+    assert api._start_transcription(
+        {"me": "me.wav", "them": "them.wav"},
+        "meeting",
+        mode_key=mode,
+        reuse_cached_engine=False,
+    ) is True
+
+    assert seen["engine"] is warmed_engine
     assert api._transcription_state == "ready"
 
 
@@ -483,7 +628,7 @@ def test_close_during_stop_saves_wav_without_final_worker(monkeypatch):
     session = _RecordingSession()
     monkeypatch.setattr(
         "audio.io.save_session",
-        lambda streams, stem, out_dir=None: {
+        lambda streams, stem, out_dir=None, audio_format=None: {
             "me": "me.wav", "them": "them.wav",
         },
     )

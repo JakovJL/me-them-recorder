@@ -16,11 +16,13 @@ from typing import Any
 
 from config import (
     ANALYSIS_PROVIDERS,
+    DEFAULT_RECORDING_AUDIO_FORMAT,
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
     GROQ_MODELS,
     LIVE_CHUNK_SECONDS,
     MODES,
+    RECORDING_AUDIO_FORMATS,
     SETTINGS_FILE,
     SUPPORTED_LANGUAGES,
     WHISPER_MODELS,
@@ -70,8 +72,10 @@ class Settings:
     # A manually selected loopback sets this to False while keeping the saved
     # identity above, so users can still pin a non-default output endpoint.
     loopback_auto: bool = True
-    # Whether to delete intermediate WAV files after a successful
-    # transcription (plan item 18, Granola-style).
+    # Source-audio format for new recordings: "opus" | "flac" | "wav".
+    recording_audio_format: str = DEFAULT_RECORDING_AUDIO_FORMAT
+    # Whether to delete intermediate source audio after a successful
+    # transcription. The legacy key name stays stable for existing settings.
     delete_wav_after: bool = False
     # Automatically save the transcript (TXT + JSON) after transcription
     # completes without requiring a manual Save click.
@@ -116,6 +120,10 @@ class Settings:
             problems.append(f"Неизвестный язык: {self.language!r}")
         if self.whisper_model not in WHISPER_MODELS:
             problems.append(f"Неизвестная Whisper-модель: {self.whisper_model!r}")
+        if self.recording_audio_format not in RECORDING_AUDIO_FORMATS:
+            problems.append(
+                f"Неизвестный формат записи: {self.recording_audio_format!r}"
+            )
         if self.groq_model not in GROQ_MODELS:
             problems.append(f"Неизвестная Groq-модель: {self.groq_model!r}")
         if not valid_openrouter_model_id(self.openrouter_model):
@@ -220,6 +228,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["live_chunk_seconds"] = 600.0
     if not isinstance(merged.get("automatic_update_checks"), bool):
         merged["automatic_update_checks"] = True
+    if merged.get("recording_audio_format") not in RECORDING_AUDIO_FORMATS:
+        merged["recording_audio_format"] = DEFAULT_RECORDING_AUDIO_FORMAT
     if (
         not isinstance(merged.get("last_update_check_at"), (int, float))
         or not math.isfinite(merged["last_update_check_at"])

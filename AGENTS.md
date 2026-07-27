@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.72** (standalone Windows
+- Current release: **v0.1.0-alpha.73** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -32,11 +32,16 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   local-engine recording flow: a model selected in the sidebar is
   prewarmed into VRAM in the background; `start_recording` refuses to
   start when the active model isn't downloaded and points the user at
-  Settings → Local models; the silent GB-scale auto-download that used
+  a direct name/size-aware download confirmation (Room/pyannote still points
+  at Settings → Local models); the silent GB-scale auto-download that used
   to hide behind "transcribing..." is gone; and Stop no longer hangs
   the JS bridge for 60 s on a wedged live worker (it short-grace-leaves
   the daemon to finish while the post-stop transcription worker
-  reuses the hot engine via a lock + double-checked `_ensure_model`).
+  reuses the hot engine through a full-operation lock), completed downloads
+  have atomic size-validated manifests, and final source-audio decoding is in-process
+  rather than dependent on a separately installed `ffmpeg.exe`; source audio
+  can be saved as recommended/default Ogg Opus, lossless FLAC, or WAV from
+  Settings, with mixed-format history, retry, storage, and cleanup compatibility.
   The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -153,7 +158,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 301 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 326 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs
 ```
 
@@ -175,13 +180,13 @@ node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs fronte
 | `config.py` | Paths, constants, engine/mode metadata |
 | `settings.py` | `settings.json` load/save (user prefs) |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
-| `audio/` | Device enumeration, `RecordingSession`, WAV I/O |
+| `audio/` | Device enumeration, `RecordingSession`, WAV/FLAC/Ogg Opus I/O |
 | `transcribe/` | `pipeline`, WhisperX + Groq engines (file + in-memory `transcribe_array` entry points), `params`, `fallback`, `engine_pool` (long-lived engine cache for live transcription), `live` (semi-streaming chunk transcription) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
-| `output.py` | Write transcript/analysis files, optional WAV cleanup |
+| `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (301 tests); `frontend/tests/` has 5 Node test files |
+| `tests/` | pytest suite (326 tests); `frontend/tests/` has 5 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)

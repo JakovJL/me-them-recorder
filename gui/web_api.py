@@ -33,6 +33,7 @@ from config import (
     GROQ_MODELS,
     MODELS_CACHE,
     MODES,
+    RECORDING_AUDIO_FORMATS,
     RECORDINGS_DIR,
     RECORDINGS_STORAGE_LIMIT_BYTES,
     SUPPORTED_LANGUAGES,
@@ -211,11 +212,13 @@ def _level_from_rms(rms: float) -> float:
 
 
 def _recordings_storage_state() -> dict:
-    """Return storage usage for source WAV files in ``recordings/``."""
+    """Return storage usage for supported source audio in ``recordings/``."""
     total = 0
     count = 0
     try:
-        paths = list(RECORDINGS_DIR.glob("*.wav"))
+        from audio.io import source_audio_files
+
+        paths = source_audio_files(RECORDINGS_DIR)
     except OSError as exc:
         log.warning("recordings scan failed: %s", exc)
         paths = []
@@ -309,6 +312,8 @@ class WebApi:
         self._question_error = ""
         self._question_history: list[dict] = []
         self._has_transcript = False
+        # Legacy internal/bridge naming is retained for settings and frontend
+        # compatibility; values may point to WAV, FLAC, or Ogg Opus tracks.
         self._last_wavs: dict[str, str] = {}
         self._last_segments: list = []
         self._last_segments_raw: list = []
@@ -362,7 +367,7 @@ class WebApi:
         self._live_segments: list = []
         self._live_segments_lock: threading.Lock = threading.Lock()
         # Shared stem for one recording session so live events and the saved
-        # WAVs use the same filename prefix.
+        # Source tracks use the same filename prefix.
         self._recording_stem: str = ""
         tok = current_tokens()
         self._groq_key: str = tok.get("GROQ_API_KEY", "") or ""
@@ -371,6 +376,7 @@ class WebApi:
         self._custom_api_key: str = tok.get("CUSTOM_API_KEY", "") or ""
         self._populate_devices()
         self._restore_last_recording()
+        self._prewarm_local_engine(self.settings.whisper_model)
         if updater.updates_supported():
             updater.cleanup_old_downloads()
             if (
@@ -406,6 +412,7 @@ class WebApi:
                 else self.settings.whisper_model
             ),
             "language": self.settings.language,
+            "recording_audio_format": self.settings.recording_audio_format,
             "delete_wav_after": self.settings.delete_wav_after,
             "auto_save_transcript": self.settings.auto_save_transcript,
             "theme": self.settings.theme,
@@ -491,7 +498,12 @@ class WebApi:
         if info.kind == "pyannote" and not self._hf_key:
             return {"ok": False, "error": _msg("error.modelNoToken")}
         with self._models_lock:
-            if self._download_thread is not None and self._download_thread.is_alive():
+            if (
+                self._download_thread is not None
+                and self._download_thread.is_alive()
+            ) or (
+                getattr(self, "_prewarm_thread", None) is not None
+            ):
                 return {"ok": False, "error": _msg("error.modelDownloadRunning")}
             self._download_cancel = threading.Event()
             cancel = self._download_cancel
@@ -576,6 +588,16 @@ class WebApi:
                     self._download_state = None
         if not stale:
             self._put("models_state", self._models_snapshot())
+            info = model_manager.find_model(model_id)
+            if (
+                error_payload is None
+                and not cancelled
+                and info is not None
+                and info.kind == "whisper"
+                and self.settings.engine == "local"
+                and self.settings.whisper_model == info.size_id
+            ):
+                self._prewarm_local_engine(info.size_id)
         if cancelled:
             log.info("model download cancelled: %s", model_id)
 
@@ -591,14 +613,21 @@ class WebApi:
         if self._configuration_locked():
             return {"ok": False, "error": _msg("error.modelsBusy")}
         with self._models_lock:
-            if self._download_thread is not None and self._download_thread.is_alive():
+            if (
+                self._download_thread is not None
+                and self._download_thread.is_alive()
+            ) or (
+                getattr(self, "_prewarm_thread", None) is not None
+            ):
                 return {"ok": False, "error": _msg("error.modelsBusy")}
-        try:
-            freed = model_manager.delete_model(
-                model_id, active_whisper=self.settings.whisper_model, cache=MODELS_CACHE
-            )
-        except model_manager.ModelError as exc:
-            return {"ok": False, "error": _models_error_msg(exc)}
+            try:
+                freed = model_manager.delete_model(
+                    model_id,
+                    active_whisper=self.settings.whisper_model,
+                    cache=MODELS_CACHE,
+                )
+            except model_manager.ModelError as exc:
+                return {"ok": False, "error": _models_error_msg(exc)}
         self._put("models_state", self._models_snapshot())
         return {"ok": True, "freed_bytes": freed}
 
@@ -606,14 +635,17 @@ class WebApi:
         if self._configuration_locked():
             return {"ok": False, "error": _msg("error.modelsBusy")}
         with self._models_lock:
-            if self._download_thread is not None and self._download_thread.is_alive():
+            if (
+                self._download_thread is not None
+                and self._download_thread.is_alive()
+            ) or (
+                getattr(self, "_prewarm_thread", None) is not None
+            ):
                 return {"ok": False, "error": _msg("error.modelsBusy")}
-        try:
-            freed = model_manager.clear_all_models(
-                active_whisper=self.settings.whisper_model, cache=MODELS_CACHE
-            )
-        except model_manager.ModelError as exc:
-            return {"ok": False, "error": _models_error_msg(exc)}
+            try:
+                freed = model_manager.clear_all_models(cache=MODELS_CACHE)
+            except model_manager.ModelError as exc:
+                return {"ok": False, "error": _models_error_msg(exc)}
         self._put("models_state", self._models_snapshot())
         return {"ok": True, "freed_bytes": freed}
 
@@ -636,30 +668,11 @@ class WebApi:
         Emits a ``models_state`` with a ``prewarming`` download entry so
         the RightSidebar can show a "Loading model into memory..." stage.
         """
-        if self.settings.engine != "local":
-            return
-        if not model_manager.is_whisper_downloaded(size, MODELS_CACHE):
-            return
-        if self._prewarm_thread is not None and self._prewarm_thread.is_alive():
-            return
         from transcribe.engine_pool import get_engine
         from transcribe.params import default_params
 
-        info = model_manager.find_model(f"whisper-{size}")
-        name = info.name if info is not None else size
-        with self._models_lock:
-            self._download_state = {
-                "model_id": f"whisper-{size}",
-                "state": "prewarming",
-                "done_bytes": 0,
-                "total_bytes": 0,
-                "speed_bps": 0.0,
-                "eta_seconds": 0.0,
-                "error": None,
-            }
-        self._put("models_state", self._models_snapshot())
-
         def _warm():
+            next_size = None
             try:
                 engine = get_engine("local", size)
                 engine._ensure_model(default_params(self.settings.language or "en"))
@@ -673,31 +686,78 @@ class WebApi:
                         and self._download_state.get("model_id") == f"whisper-{size}"
                     ):
                         self._download_state = None
+                    self._prewarm_thread = None
+                    current_size = self.settings.whisper_model
+                    if (
+                        self.settings.engine == "local"
+                        and current_size != size
+                        and model_manager.is_whisper_downloaded(
+                            current_size, MODELS_CACHE
+                        )
+                    ):
+                        next_size = current_size
                 self._put("models_state", self._models_snapshot())
+                if next_size is not None:
+                    self._prewarm_local_engine(next_size)
 
-        self._prewarm_thread = threading.Thread(
-            target=_warm, name="model-prewarm", daemon=True,
-        )
-        self._prewarm_thread.start()
+        with self._models_lock:
+            if self.settings.engine != "local":
+                return
+            if not model_manager.is_whisper_downloaded(size, MODELS_CACHE):
+                return
+            if getattr(self, "_prewarm_thread", None) is not None:
+                return
+            download_thread = self._download_thread
+            if (
+                download_thread is not None
+                and download_thread.is_alive()
+                and download_thread is not threading.current_thread()
+            ):
+                return
+            self._download_state = {
+                "model_id": f"whisper-{size}",
+                "state": "prewarming",
+                "done_bytes": 0,
+                "total_bytes": 0,
+                "speed_bps": 0.0,
+                "eta_seconds": 0.0,
+                "error": None,
+            }
+            thread = threading.Thread(
+                target=_warm, name="model-prewarm", daemon=True,
+            )
+            self._prewarm_thread = thread
+        self._put("models_state", self._models_snapshot())
+        thread.start()
 
-    def _check_local_model_ready(self) -> Optional[dict]:
-        """Return None if the active local model is ready (on disk), else
-        a localized ``error.localModelNotDownloaded`` payload usable from
-        both ``start_recording`` and the transcription worker.
+    def _check_required_models_ready(
+        self,
+        engine_key: Optional[str] = None,
+        mode_key: Optional[str] = None,
+    ) -> Optional[dict]:
+        """Return a localized error when the selected flow lacks a model.
 
         Replaces the old ``_ensure_local_model`` silent-auto-download
-        contract: the user must choose to download via Settings -> Local
-        models explicitly. A missing model is surfaced as a clear error,
-        never as a GB-scale background download hidden under "transcribing".
+        contract. A missing model is surfaced as a clear error so the frontend
+        can offer an explicit download confirmation; Room mode may instead
+        guide the user to Local models when pyannote or credentials are needed.
+        Downloads never hide behind recording or transcription progress.
         """
-        if self.settings.engine != "local":
-            return None
-        size = self.settings.whisper_model
-        if model_manager.is_whisper_downloaded(size, MODELS_CACHE):
-            return None
-        info = model_manager.find_model(f"whisper-{size}")
-        name = info.name if info is not None else size
-        return _msg("error.localModelNotDownloaded", name=name)
+        engine_key = engine_key or self.settings.engine
+        mode_key = mode_key or self.settings.mode
+        if engine_key == "local":
+            size = self.settings.whisper_model
+            if not model_manager.is_whisper_downloaded(size, MODELS_CACHE):
+                info = model_manager.find_model(f"whisper-{size}")
+                name = info.name if info is not None else size
+                return _msg("error.localModelNotDownloaded", name=name)
+        if mode_key == "room" and not model_manager.is_pyannote_downloaded(
+            MODELS_CACHE
+        ):
+            info = model_manager.find_model("pyannote-3.1")
+            name = info.name if info is not None else "pyannote 3.1"
+            return _msg("error.localModelNotDownloaded", name=name)
+        return None
 
     def _set_update_state(self, state: str, *, emit: bool = True, **changes) -> None:
         with self._update_state_lock:
@@ -1267,6 +1327,19 @@ class WebApi:
         self.settings.delete_wav_after = bool(value)
         self._persist_settings()
 
+    def set_recording_audio_format(self, value: str) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        if value not in RECORDING_AUDIO_FORMATS:
+            return {
+                "ok": False,
+                "error": _msg("error.invalidAudioFormat", value=value),
+            }
+        self.settings.recording_audio_format = value
+        self._persist_settings()
+        self._put("settings", {"recording_audio_format": value})
+        return {"ok": True, "value": value}
+
     def set_auto_save_transcript(self, value: bool) -> None:
         if self._reject_locked_configuration():
             return
@@ -1372,17 +1445,29 @@ class WebApi:
         return choice.info if choice is not None else None
 
     def _restore_last_recording(self) -> None:
-        me_files = sorted(
-            RECORDINGS_DIR.glob("*_me.wav"),
-            key=lambda p: p.stat().st_mtime, reverse=True,
-        )
+        from audio.io import find_recording_audio, source_audio_files
+
+        try:
+            me_files = sorted(
+                (
+                    path for path in source_audio_files(RECORDINGS_DIR)
+                    if path.stem.endswith("_me")
+                ),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+        except OSError as exc:
+            log.warning("could not restore source audio: %s", exc)
+            return
         if not me_files:
             return
         me_path = me_files[0]
         stem = me_path.stem[:-3]
-        them_path = me_path.with_name(f"{stem}_them.wav")
+        them_path = find_recording_audio(
+            RECORDINGS_DIR, stem, "them", me_path.suffix,
+        )
         self._last_wavs = {"me": str(me_path)}
-        if them_path.exists():
+        if them_path is not None:
             self._last_wavs["them"] = str(them_path)
             self._last_mode = "call"
         else:
@@ -1481,12 +1566,11 @@ class WebApi:
             return {"ok": False, "error": _msg("error.waitAnalysis")}
         if getattr(self, "_asking_question", False):
             return {"ok": False, "error": _msg("error.waitQuestion")}
-        # Refuse to start recording when the active local engine's Whisper
-        # size isn't on disk. The user is told to open Settings -> Local
-        # models and download it explicitly. We never silently auto-download
-        # GB-scale models mid-flow (the silent path is gone from
-        # _ensure_local_model; this gate replaces it).
-        model_error = self._check_local_model_ready()
+        # Refuse to start recording when the selected flow is not ready. The
+        # frontend turns a missing Whisper error into an explicit download
+        # confirmation; a missing Room dependency opens Local models. We never
+        # silently auto-download GB-scale models mid-flow.
+        model_error = self._check_required_models_ready()
         if model_error is not None:
             return {"ok": False, "error": model_error}
         from audio.capture import CaptureError, RecordingSession
@@ -1654,7 +1738,7 @@ class WebApi:
             self._saving_recording = True
             live_attempted = bool(getattr(self, "_live_attempted", False))
             # Publish the transition before any potentially slow device close,
-            # live inference, or WAV I/O. The frontend mirrors this state
+            # live inference, or source-audio I/O. The frontend mirrors this state
             # optimistically so a serialized pywebview call also responds at
             # click time.
             self._put("state", "saving")
@@ -1685,7 +1769,11 @@ class WebApi:
             self._log_channel_health(health)
             self._set_capture_warning(self._warning_from_health(health, final=True))
             from audio.io import save_session
-            saved = save_session(session.streams(), stem=stem)
+            saved = save_session(
+                session.streams(),
+                stem=stem,
+                audio_format=self.settings.recording_audio_format,
+            )
             paths = {k: str(v) for k, v in saved.items()}
         except Exception as exc:  # noqa: BLE001
             log.exception("save failed")
@@ -1724,7 +1812,7 @@ class WebApi:
             error = (
                 _msg("error.saveFailed", message=save_error)
                 if save_error
-                else _msg("error.wavNotSaved")
+                else _msg("error.audioNotSaved")
             )
             return {
                 "ok": False,
@@ -1807,7 +1895,7 @@ class WebApi:
                     )
                 except Exception:  # noqa: BLE001
                     # Keep any completed draft chunks. Stop will still run the
-                    # normal full-WAV pass even though live inference ended.
+                    # normal full-source pass even though live inference ended.
                     log.exception("live: chunk transcription failed")
                     self._put(
                         "warn",
@@ -1895,30 +1983,31 @@ class WebApi:
             # concurrently during a stop) reads a consistent snapshot.
             with self._live_segments_lock:
                 self._live_segments.extend(segments)
-                self._put(
-                    "partial",
-                    (
-                        stem,
-                        [
-                            {"start": s.start, "speaker": s.speaker, "text": s.text}
-                            for s in self._live_segments
-                        ],
-                        "call",
-                    ),
-                )
+                # Stop may short-grace-leave an in-flight window. Keep its
+                # segments for the draft, but never emit a late partial over
+                # the final transcript after capture has stopped.
+                if self._live_running:
+                    self._put(
+                        "partial",
+                        (
+                            stem,
+                            [
+                                {"start": s.start, "speaker": s.speaker, "text": s.text}
+                                for s in self._live_segments
+                            ],
+                            "call",
+                        ),
+                    )
         return me_next, them_next
 
     def _stop_live_worker(self) -> None:
         """Signal the live worker to stop with a short (~2 s) grace.
 
-        The JS bridge that calls into ``stop_recording`` must not block for
-        the 3-4 minutes ``whisperx.load_model`` takes on a cold model. If the
-        live worker is still inside that load when Stop is pressed, we give
-        it 2 s and otherwise let it finish in the background. The post-stop
-        transcription worker reuses the same hot engine via
-        ``WhisperXEngine._model_lock`` (DCL), so the daemon finishing late
-        is harmless — it just releases the lock the post-stop path will
-        receive next.
+        The JS bridge that calls into ``stop_recording`` must not block on a
+        cold model, local inference, or a slow cloud request. After 2 s the
+        daemon may finish in the background. ``engine_pool.engine_operation``
+        serializes the whole live window against the post-stop full-source pass,
+        and late partial events are suppressed once capture has stopped.
         """
         self._live_running = False
         event = self._live_stop_event
@@ -1928,10 +2017,7 @@ class WebApi:
         if thread is not None and thread.is_alive():
             thread.join(timeout=2.0)
             if thread.is_alive():
-                # Live worker is still loading the model; leave the daemon
-                # rather than block the JS bridge. The transcription worker
-                # will wait on _model_lock and reuse the hot engine.
-                log.warning("live: worker still loading model; will finish in background")
+                log.warning("live: worker still busy; will finish in background")
                 return
         self._live_thread = None
         self._live_stop_event = None
@@ -2083,19 +2169,21 @@ class WebApi:
                 probe = probe_cloud(engine_key)
                 if not probe.ok:
                     put(
-                    "error",
-                    _msg("error.unexpected", message=probe.reason),
-                )
+                        "error",
+                        _msg("error.unexpected", message=probe.reason),
+                    )
                     put("status", _msg("status.transcriptionError"))
                     self._finish_transcription("error", has_draft, put)
                     return
-                if engine_key == "local":
-                    model_error = self._check_local_model_ready()
-                    if model_error is not None:
-                        put("error", model_error)
-                        put("status", _msg("status.transcriptionError"))
-                        self._finish_transcription("error", has_draft, put)
-                        return
+                model_error = self._check_required_models_ready(
+                    engine_key=engine_key,
+                    mode_key=mode_key,
+                )
+                if model_error is not None:
+                    put("error", model_error)
+                    put("status", _msg("status.transcriptionError"))
+                    self._finish_transcription("error", has_draft, put)
+                    return
                 from transcribe.params import default_params
                 from transcribe import pipeline
                 params = default_params(language)
@@ -2108,7 +2196,7 @@ class WebApi:
 
                 if mode_key == "call":
                     cached_engine = None
-                    if reuse_cached_engine:
+                    if reuse_cached_engine or engine_key == "local":
                         from transcribe.engine_pool import get_engine
                         cached_engine = get_engine(engine_key, engine_model)
                     segments = pipeline.transcribe_call(
@@ -2119,7 +2207,17 @@ class WebApi:
                         engine=cached_engine,
                     )
                 else:
-                    segments = pipeline.transcribe_room(*args, params=params, progress=progress, engine_model=engine_model)
+                    cached_engine = None
+                    if engine_key == "local":
+                        from transcribe.engine_pool import get_engine
+                        cached_engine = get_engine(engine_key, engine_model)
+                    segments = pipeline.transcribe_room(
+                        *args,
+                        params=params,
+                        progress=progress,
+                        engine_model=engine_model,
+                        engine=cached_engine,
+                    )
                 if mode_key == "room":
                     self._last_segments_raw = copy.deepcopy(segments)
                     from diarize.assign import assign_me_them
@@ -2247,12 +2345,19 @@ class WebApi:
         self._question_history = []
         self._capture_warning = ""
 
-        me_path = RECORDINGS_DIR / f"{self._last_stem}_me.wav"
-        them_path = RECORDINGS_DIR / f"{self._last_stem}_them.wav"
+        from audio.io import find_recording_audio
+
+        me_path = find_recording_audio(RECORDINGS_DIR, self._last_stem, "me")
+        them_path = find_recording_audio(
+            RECORDINGS_DIR,
+            self._last_stem,
+            "them",
+            me_path.suffix if me_path is not None else "",
+        )
         self._last_wavs = {}
-        if me_path.is_file():
+        if me_path is not None:
             self._last_wavs["me"] = str(me_path)
-        if them_path.is_file():
+        if them_path is not None:
             self._last_wavs["them"] = str(them_path)
         if "me" in self._last_wavs and "them" in self._last_wavs:
             self._last_mode = "call"
@@ -2618,7 +2723,7 @@ class WebApi:
         return {"ok": True}
 
     def clear_recordings(self) -> dict:
-        """Delete source WAV files only; completed transcript files are untouched."""
+        """Delete source audio only; completed transcript files are untouched."""
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": _msg("error.draftNotFinal")}
         if self._configuration_locked():
@@ -2630,7 +2735,9 @@ class WebApi:
         freed_bytes = 0
         errors = []
         try:
-            paths = list(RECORDINGS_DIR.glob("*.wav"))
+            from audio.io import source_audio_files
+
+            paths = source_audio_files(RECORDINGS_DIR)
         except OSError as exc:
             log.warning("recordings cleanup scan failed: %s", exc)
             return {

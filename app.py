@@ -63,11 +63,51 @@ def release_smoke_test() -> int:
             progress(f"IMPORT {name}")
             importlib.import_module(name)
             progress(f"OK {name}")
+        # Exercise the exact standalone post-stop codec path. Live
+        # transcription consumes in-memory arrays, so import-only smoke tests
+        # could miss a packaged app that records successfully but then fails
+        # because a source codec is missing or a decoder tries to launch a
+        # non-bundled ffmpeg executable.
+        progress("CHECK local audio codecs")
+        import numpy as np
+        import soundfile as sf
+
+        from audio.io import load_audio_mono
+
+        probe_paths = (
+            (DATA_DIR / "release-smoke-audio.wav", "WAV", "PCM_16"),
+            (DATA_DIR / "release-smoke-audio.flac", "FLAC", "PCM_16"),
+            (DATA_DIR / "release-smoke-audio.opus", "OGG", "OPUS"),
+        )
+        try:
+            for probe_path, container, subtype in probe_paths:
+                sf.write(
+                    probe_path,
+                    np.linspace(-0.25, 0.25, 4_800, dtype=np.float32),
+                    48_000,
+                    format=container,
+                    subtype=subtype,
+                )
+                decoded = load_audio_mono(probe_path)
+                if (
+                    decoded.dtype != np.float32
+                    or decoded.ndim != 1
+                    or len(decoded) != 1_600
+                ):
+                    raise RuntimeError(
+                        "unexpected audio decode result: "
+                        f"{probe_path.suffix} {decoded.dtype}, "
+                        f"shape={decoded.shape}"
+                    )
+        finally:
+            for probe_path, _, _ in probe_paths:
+                probe_path.unlink(missing_ok=True)
+        progress("OK local audio codecs")
     except Exception:  # noqa: BLE001 - the build needs the complete traceback
         (DATA_DIR / "release-smoke-error.txt").write_text(
             traceback.format_exc(), encoding="utf-8"
         )
-        progress("FAIL import")
+        progress("FAIL runtime")
         return 3
     progress("COMPLETE")
     return 0

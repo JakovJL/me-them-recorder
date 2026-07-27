@@ -7,6 +7,7 @@ pipeline emits finalized me/them Segments immediately.
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -27,8 +28,8 @@ def transcribe_call(
 ) -> list[Segment]:
     """Call mode: transcribe mic + loopback, tag by channel.
 
-    Both WAVs are transcribed independently, then their segments are merged
-    on the shared timeline and labeled me/them by source. No diarization
+    Both source tracks are transcribed independently, then their segments are
+    merged on the shared timeline and labeled me/them by source. No diarization
     needed — the device split is already the speaker split.
 
     Progress is reported per-phase to avoid mixing units: WhisperX reports
@@ -38,6 +39,7 @@ def transcribe_call(
     intra-phase progress. The phase counter is strictly monotonic.
     """
     phase = 0
+    shared_engine = engine
     engine = engine if engine is not None else _create_engine(engine_key, engine_model)
 
     def run_phase(path: Path, label: str) -> list[Segment]:
@@ -60,8 +62,14 @@ def transcribe_call(
         phase += 1
         return segs
 
-    me_segments = run_phase(me_wav, "me")
-    them_segments = run_phase(them_wav, "them")
+    if shared_engine is not None:
+        from transcribe.engine_pool import engine_operation
+        operation = engine_operation(engine)
+    else:
+        operation = nullcontext()
+    with operation:
+        me_segments = run_phase(me_wav, "me")
+        them_segments = run_phase(them_wav, "them")
 
     merged = me_segments + them_segments
     merged.sort(key=lambda s: s.start)
@@ -76,6 +84,7 @@ def transcribe_room(
     with_diarization: bool = True,
     max_speakers: Optional[int] = None,
     engine_model: Optional[str] = None,
+    engine: Optional[object] = None,
 ) -> list[Segment]:
     """Room mode: transcribe one mic stream and (optionally) diarize.
 
@@ -93,6 +102,8 @@ def transcribe_room(
     manual reassignment reversible.
     """
     if not with_diarization:
+        if engine is not None:
+            return engine.transcribe(mono_wav, params, progress=progress)
         return _run_engine(
             engine_key, mono_wav, params, progress,
             engine_model=engine_model,
@@ -102,10 +113,21 @@ def transcribe_room(
         # Single pass: align_and_diarize transcribes + aligns + diarizes.
         # Skipping the separate _run_engine avoids transcribing twice.
         from transcribe.whisperx_engine import WhisperXEngine
-        engine = WhisperXEngine(model_size=engine_model) if engine_model else WhisperXEngine()
-        return engine.align_and_diarize(
-            mono_wav, params, progress=progress, max_speakers=max_speakers,
+        shared_engine = engine
+        engine = engine or (
+            WhisperXEngine(model_size=engine_model)
+            if engine_model
+            else WhisperXEngine()
         )
+        if shared_engine is not None:
+            from transcribe.engine_pool import engine_operation
+            operation = engine_operation(engine)
+        else:
+            operation = nullcontext()
+        with operation:
+            return engine.align_and_diarize(
+                mono_wav, params, progress=progress, max_speakers=max_speakers,
+            )
 
     # Groq: transcribe first, then fuse with a separate pyannote pass.
     segments = _run_engine(

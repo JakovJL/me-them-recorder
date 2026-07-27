@@ -10,15 +10,15 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
   loopback ─────►│   start / pause / resume / stop        │
                  │   per-channel RMS / callback health    │
                  │ audio/io.save_session                  │
-                 └────► recordings/<stem>_me.wav  ─┐
-                        recordings/<stem>_them.wav ─┤
+                 └────► recordings/<stem>_me.<audio>  ─┐
+                        recordings/<stem>_them.<audio> ─┤
                                                     ▼
                  ┌────────────── Transcribe ──────────────┐
-  _me.wav ──────►│ transcribe/pipeline.transcribe_call    │
-  _them.wav ────►│   + engine (local | groq)              │
+  _me.<audio> ──►│ transcribe/pipeline.transcribe_call    │
+  _them.<audio> ─►│   + engine (local | groq)              │
                  └────► list[Segment] (speaker = me/them) ─┐
                                                            │
-  single wav ───► transcribe/pipeline.transcribe_room ────┤
+  single audio ─► transcribe/pipeline.transcribe_room ────┤
                  │   + pyannote diarization (Room only)    │
                  └────► list[Segment] (raw SPEAKER_xx) ─────┤
                                                            ▼
@@ -64,7 +64,7 @@ Downstream code is engine-agnostic because everything normalizes to `Segment`.
 | `call` | mic (`me`) + loopback (`them`) | By device channel — 100% accurate | Not needed |
 | `room` | single mic | pyannote `SPEAKER_xx` → me/them | Required |
 
-- **Call:** `transcribe_call` transcribes each WAV independently and tags by
+- **Call:** `transcribe_call` transcribes each source track independently and tags by
   source channel. No diarization.
 - **Room:** `transcribe_room` transcribes, then runs pyannote and
   `merge.merge` the turns into segments. Speakers stay as **raw** `SPEAKER_xx`
@@ -82,17 +82,37 @@ Downstream code is engine-agnostic because everything normalizes to `Segment`.
 Both are created via `transcribe/pipeline._create_engine` and share the
 `engine.transcribe(path, params, progress=...)` interface.
 
+Before capture, the bridge verifies that the selected local Whisper model is
+complete and that Room mode has the complete managed pyannote bundle. A missing
+dependency refuses Start and opens Settings → Local models; recording never
+silently downloads gigabytes. Managed downloads use an atomic completion
+manifest, and every runtime consumer is pointed at the same app-owned cache.
+App-produced Ogg Opus, FLAC, and PCM WAV files are decoded in-process with
+`soundfile`, not through WhisperX's external-`ffmpeg` helper, so the installed
+executable has no system `ffmpeg.exe` prerequisite. The persisted
+`recording_audio_format` setting defaults to compact Opus; FLAC provides
+lossless compression and WAV remains the compatibility choice. Publication is
+atomic (`.part` → final path), and history/retry scans accept mixed old/new formats.
+An already downloaded active Whisper model is prewarmed at startup (and after
+selection/download); both Call and Room final paths use that pooled instance,
+including recordings made with live transcription disabled.
+
 Call-mode live transcription is intentionally a two-result flow. During capture,
 the cached engine transcribes configurable short windows and emits a fast draft.
 Stop first freezes the session timeline and closes capture, then performs one
 last drain from the stable in-memory chunks and saves the uninterrupted
-`_me.wav` and `_them.wav`,
+`_me` and `_them` tracks in the selected source format,
 then always runs `transcribe_call` over those full tracks. That final pass reuses
 the warmed live engine (avoiding a second WhisperX model in VRAM), and its result
 atomically replaces the draft. If it fails, the draft remains available for
-viewing, searching, and copying while the WAV tracks remain retryable; saving,
-WAV cleanup, analysis, and Q&A stay locked. Closing during Stop persists the WAVs
+viewing, searching, and copying while the source tracks remain retryable; saving,
+source cleanup, analysis, and Q&A stay locked. Closing during Stop persists them
 without starting a new background final pass.
+The engine pool owns a per-engine operation lock: a whole two-channel live
+window and the whole two-channel final pass acquire the same lease. Stop may
+leave a slow live daemon after its two-second grace, but it cannot execute the
+shared WhisperX/Groq engine concurrently with the final pass, and its late
+segments cannot overwrite the final UI with a `partial` event.
 
 Groq VAD calculates adaptive thresholds in 60-second analysis windows using a
 robust RMS percentile, so a clipped click cannot hide quiet speech across a
@@ -108,7 +128,7 @@ one upload window.
 In Call mode, `loopback_auto` resolves the current default Windows loopback
 again immediately before recording starts. `CapturedStream` tracks per-block
 RMS and a session peak while capture callbacks append chunks. The bridge turns
-that metadata into `channel_health` events without rescanning the recorded WAV.
+that metadata into `channel_health` events without rescanning the recorded source audio.
 High-volume `Chunk` records use slots and keep only timing, samples, and RMS;
 device/rate metadata remains once on the owning `CapturedStream`.
 The callback and health monitor share that stream's lock, so live snapshots do
@@ -122,8 +142,9 @@ the bridge, preventing a blank warning banner.
 ## Threading model (important)
 
 `gui/host.py` starts the `pywebview` event loop; `app.py` is a thin entry that
-calls `gui.host.run()`. Transcription, optional provider analysis, and
-transcript Q&A run in separate **daemon worker threads**. Workers never touch
+calls `gui.host.run()`. Model download/prewarm, transcription, optional
+provider analysis, and transcript Q&A run in separate **daemon worker threads**.
+Workers never touch
 the DOM; they post events (`status` / `progress` / `error` / `done`,
 `analysis_*`, and `question_*`) onto `self._events`,
 which the frontend drains via `api.poll()` (a ~120 ms timer loop in
@@ -132,19 +153,19 @@ which the frontend drains via `api.poll()` (a ~120 ms timer loop in
 One admission lock allows **one processing job at a time**: transcription,
 meeting analysis, or a transcript question. While one is running, conflicting
 recording/processing requests and configuration mutations are rejected. Each worker releases its
-state into `ready` or `error`; a failed transcription keeps its WAV inputs for
+state into `ready` or `error`; a failed transcription keeps its source inputs for
 retry. A monotonic generation token (`self._gen`) additionally prevents stale
 transcription events from leaking into the UI. The explicit New-recording UI
 action clears the previous timer, channel health, warning, transcript, analysis,
 Q&A, and current-meeting flags without deleting files. Once capture starts
-successfully, the backend also clears its previous retryable-WAV handle before
+successfully, the backend also clears its previous retryable-source handle before
 publishing the new session state. Starting a new recording, transcription, or
 speaker remap invalidates previous analysis and Q&A history.
 
 Stopping has a separate admission gate. The frontend immediately mirrors the
 first Stop intent as `saving`, and the backend publishes the same state before
 it freezes `RecordingSession`, closes capture devices, waits for the final live
-drain, or starts WAV I/O. The authoritative timer is frozen at that transition.
+drain, or starts source-audio I/O. The authoritative timer is frozen at that transition.
 Repeated Stop calls are idempotent until persistence finishes. This prevents
 continued capture during a slow live drain and prevents one long in-memory
 session from being written and transcribed multiple times.
@@ -204,9 +225,9 @@ both configurations, and a previously saved Custom model remains visible while
 its server is temporarily offline.
 
 The backend recording timer comes from `RecordingSession.elapsed()` rather than
-a browser wall clock. Pause intervals therefore do not advance it. WAV storage
-usage is rescanned after each save/delete and sent as a `storage` event; cleanup
-is restricted to direct `recordings/*.wav` files and is unavailable while busy.
+a browser wall clock. Pause intervals therefore do not advance it. Source-audio
+storage usage is rescanned after each save/delete and sent as a `storage` event;
+cleanup is restricted to direct WAV/FLAC/Opus files and is unavailable while busy.
 
 The Svelte frontend is single-threaded; all state crosses the pywebview bridge
 one way (calls go `api.<method>()`, events come back via `poll()`). Startup waits
@@ -243,12 +264,12 @@ logs, source recordings, saved meetings, and downloaded model caches. The
 `ME_THEM_DATA_DIR` override exists for portable diagnostics and frozen smoke
 tests. Startup migration copies only missing legacy settings, credentials, and
 saved-meeting files; it never overwrites current data or synchronously copies
-multi-gigabyte WAV/model directories.
+multi-gigabyte source-audio/model directories.
 
 `BuildRelease.cmd` is the canonical no-options release entry point; it invokes
 `tools/build_release.ps1` with the complete clean profile: frontend build →
 pytest → Windows version metadata from the canonical `APP_VERSION` →
-PyInstaller `onedir` → frozen ML/audio/resource smoke test → Inno Setup →
+PyInstaller `onedir` → frozen ML/audio/resource + real WAV/FLAC/Opus codec smoke → Inno Setup →
 isolated install/installed-runtime/uninstall smoke test → SHA-256 manifest.
 The smoke installation uses a separate AppId and data root, so it cannot replace
 the developer's normal installation or user data. Diagnostic skip flags remain
@@ -283,4 +304,4 @@ network, and the separate writable data root survives the upgrade unchanged.
   channels in independent windows during the recording; Room mode stays
   sequential because per-chunk diarization would drift. The live text is a draft;
   the final transcript always comes from a separate pass over the saved continuous
-  WAV tracks. Full realtime streaming is not implemented.
+  source tracks. Full realtime streaming is not implemented.

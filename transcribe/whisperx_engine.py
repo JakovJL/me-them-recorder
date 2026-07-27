@@ -102,8 +102,9 @@ class WhisperXEngine:
             # Keep every downloaded component (Whisper, VAD, alignment) in
             # the project cache. WhisperX otherwise writes its VAD model to
             # ~/.cache/torch, which breaks portable/restricted installs.
-            os.environ.setdefault("HF_HOME", str(self.models_cache))
-            os.environ.setdefault("TORCH_HOME", str(self.models_cache / "torch"))
+            from model_manager import configure_model_cache_environment
+
+            configure_model_cache_environment(self.models_cache)
             self._device_choice = pick_device(self.compute_type)
             log.info("whisperx: %s", self._device_choice.reason)
         return self._device_choice
@@ -117,8 +118,9 @@ class WhisperXEngine:
             # Set caches before importing WhisperX: its import chain
             # initializes Transformers and may otherwise touch the
             # user-wide HF cache.
-            os.environ.setdefault("HF_HOME", str(self.models_cache))
-            os.environ.setdefault("TORCH_HOME", str(self.models_cache / "torch"))
+            from model_manager import configure_model_cache_environment
+
+            configure_model_cache_environment(self.models_cache)
             import whisperx  # type: ignore
             dc = self.device_choice
             asr_options = {
@@ -146,19 +148,15 @@ class WhisperXEngine:
         params: TranscribeParams,
         progress: Optional[Callable[[int, int], None]] = None,
     ) -> list[Segment]:
-        """Transcribe a 16 kHz mono WAV into Segments.
+        """Transcribe a supported source-audio file into Segments.
 
         `progress(done_segments, total_segments_or_unknown)` is called as
         segments are produced; total may be 0 if unknown.
         """
         self._ensure_model(params)
-        import whisperx  # type: ignore
-        import numpy as np
-        from audio.preprocess import peak_normalize
+        from audio.io import load_audio_mono
 
-        audio = peak_normalize(
-            np.asarray(whisperx.load_audio(str(audio_path)), dtype=np.float32),
-        )
+        audio = load_audio_mono(audio_path)
         return self._transcribe_audio(audio, params, progress=progress)
 
     def transcribe_array(
@@ -235,12 +233,10 @@ class WhisperXEngine:
         """
         self._ensure_model(params)
         import whisperx  # type: ignore
-        import numpy as np
-        from audio.preprocess import peak_normalize
 
-        audio = peak_normalize(
-            np.asarray(whisperx.load_audio(str(audio_path)), dtype=np.float32),
-        )
+        from audio.io import load_audio_mono
+
+        audio = load_audio_mono(audio_path)
         result = self._model.transcribe(
             audio,
             language=params.language_for("local"),
@@ -261,8 +257,8 @@ class WhisperXEngine:
             log.warning("whisperx: align failed (%s), using unaligned segments", exc)
             aligned = result
 
-        # Diarization. HF token is required; load_diarizer raises a clear
-        # error if it's missing so the GUI can tell the user.
+        # Diarization uses only the managed local cache. The token is needed
+        # for the explicit download, not for later offline inference.
         diarize_pipeline = self._get_diarizer()
         if diarize_pipeline is not None:
             try:
@@ -302,7 +298,7 @@ class WhisperXEngine:
         log.info("whisperx: loading align model for lang=%s", lang)
         model, meta = whisperx.load_align_model(
             language_code=lang, device=self.device_choice.device,
-            model_dir=str(MODELS_CACHE),
+            model_dir=str(self.models_cache),
         )
         self._align_model_cache[lang] = (model, meta)
         return model, meta
@@ -310,19 +306,43 @@ class WhisperXEngine:
     def _get_diarizer(self):
         """Load the WhisperX-bundled pyannote diarization pipeline.
 
-        Returns None if HF_TOKEN isn't available; callers handle the missing
-        case gracefully (Room mode then yields unlabeled segments).
+        Returns None if the managed pyannote bundle is unavailable; callers
+        handle the missing case gracefully.
         """
         import whisperx  # type: ignore
-        import os
-        token = os.environ.get("HF_TOKEN")
-        if not token:
-            log.warning("whisperx: HF_TOKEN missing — diarization skipped")
+        token = os.environ.get("HF_TOKEN") or None
+        from model_manager import (
+            configure_model_cache_environment,
+            is_pyannote_downloaded,
+            offline_hf,
+        )
+
+        if not is_pyannote_downloaded(self.models_cache):
+            log.warning("whisperx: managed pyannote model missing — diarization skipped")
             return None
+        configure_model_cache_environment(self.models_cache)
         try:
-            return whisperx.DiarizationPipeline(
-                use_auth_token=token, device=self.device_choice.device,
+            import torch  # type: ignore
+            from pyannote.audio import Pipeline  # type: ignore
+
+            with offline_hf(self.models_cache / "hub"):
+                model = Pipeline.from_pretrained(
+                    "pyannote/speaker-diarization-3.1",
+                    use_auth_token=token,
+                    cache_dir=self.models_cache / "hub",
+                )
+            if model is None:
+                raise RuntimeError("pyannote returned no pipeline")
+            model.to(torch.device(self.device_choice.device))
+            # WhisperX's wrapper does not expose pyannote's cache_dir and its
+            # constructor may therefore look in a default captured at import
+            # time. Build the tiny wrapper around our explicitly loaded local
+            # pipeline without running that constructor.
+            diarizer = whisperx.DiarizationPipeline.__new__(
+                whisperx.DiarizationPipeline
             )
+            diarizer.model = model
+            return diarizer
         except Exception as exc:
             log.warning("whisperx: diarizer load failed (%s)", exc)
             return None

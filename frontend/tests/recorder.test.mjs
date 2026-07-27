@@ -7,8 +7,10 @@ globalThis.window = {
   },
 };
 
-const { recState } = await import('../src/lib/store.js');
-const { stop } = await import('../src/lib/recorder.js');
+const {
+  recState, settings, modelsState, settingsOpen,
+} = await import('../src/lib/store.js');
+const { start, stop } = await import('../src/lib/recorder.js');
 
 let finishStop;
 window.pywebview.api.stop_recording = () => new Promise((resolve) => {
@@ -44,4 +46,43 @@ try {
   globalThis.setTimeout = originalSetTimeout;
 }
 
-console.log('ok - Stop switches to saving immediately and rolls back on rejection');
+const modelCalls = [];
+window.confirm = () => true;
+window.pywebview.api.start_recording = async () => ({
+  ok: false,
+  error: {
+    key: 'error.localModelNotDownloaded',
+    params: { name: 'Whisper medium' },
+  },
+});
+window.pywebview.api.set_model = async (value) => {
+  modelCalls.push(['set_model', value]);
+};
+window.pywebview.api.download_model = async (id) => {
+  modelCalls.push(['download_model', id]);
+  return { ok: true };
+};
+recState.set('idle');
+settingsOpen.set(false);
+settings.update((state) => ({ ...state, engine: 'local', model: 'medium' }));
+modelsState.set({
+  models: [{
+    id: 'whisper-medium', name: 'Whisper medium', downloaded: false,
+    approx_bytes: 1_000,
+  }],
+  download: null,
+});
+
+await start();
+
+assert.deepEqual(modelCalls, [
+  ['set_model', 'medium'],
+  ['download_model', 'whisper-medium'],
+]);
+assert.equal(
+  get(settingsOpen),
+  false,
+  'missing Whisper should download directly instead of opening Settings',
+);
+
+console.log('ok - Stop is immediate and missing Whisper has a direct download flow');

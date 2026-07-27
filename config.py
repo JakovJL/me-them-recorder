@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.72"
+APP_VERSION = "0.1.0-alpha.73"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
@@ -66,8 +66,8 @@ ENV_FILE = DATA_DIR / ".env"
 MODELS_CACHE = DATA_DIR / "models"
 UPDATES_DIR = DATA_DIR / "updates"
 
-# The recorder keeps source WAV files until the user saves with automatic WAV
-# deletion enabled or explicitly clears the recordings folder from the UI.
+# The recorder keeps source audio until the user saves with automatic source-
+# audio deletion enabled or explicitly clears the recordings folder from the UI.
 RECORDINGS_STORAGE_LIMIT_BYTES = 5 * 1024**3
 
 for _p in (RECORDINGS_DIR, OUTPUT_DIR, LOGS_DIR, MODELS_CACHE):
@@ -78,15 +78,20 @@ for _p in (RECORDINGS_DIR, OUTPUT_DIR, LOGS_DIR, MODELS_CACHE):
 # resampled to this mono before inference (preprocess stage, plan item 3).
 MODEL_SAMPLE_RATE = 16000
 
-# Default capture sample rate. Devices often run at 44100 or 48000; we
-# resample both streams to this common rate before writing WAV so the two
-# channel files share a clock domain (plan item 1 — clock-drift mitigation).
+# Default capture sample rate. Devices often run at 44100 or 48000; the
+# recording layer keeps both source tracks on a shared session timeline and
+# resamples only when the selected codec requires another supported rate.
 CAPTURE_SAMPLE_RATE = 48000
 
 # Channels per stream. Both mic and loopback are captured as mono: for the
 # "Call" mode the streams are already separated by device, so stereo brings
 # no extra information and doubles the data.
 CAPTURE_CHANNELS = 1
+
+# Source-audio format used after Stop. Opus is the recommended compact speech
+# format; FLAC and WAV remain available for lossless archival/compatibility.
+RECORDING_AUDIO_FORMATS = ("opus", "flac", "wav")
+DEFAULT_RECORDING_AUDIO_FORMAT = "opus"
 
 # Live (semi-streaming) transcription: how often the worker drains newly
 # captured audio and sends one window to the engine. Each window is

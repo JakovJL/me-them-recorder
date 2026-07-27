@@ -36,6 +36,7 @@ def test_save_round_trips_all_user_preferences(tmp_path):
         input_device={"name": "Microphone", "hostapi": "WASAPI"},
         loopback_device={"name": "Speakers", "hostapi": "PyAudioWPatch"},
         loopback_auto=False,
+        recording_audio_format="flac",
         delete_wav_after=True,
         theme="light",
         output_dir="custom-output",
@@ -95,6 +96,22 @@ def test_openrouter_model_id_accepts_free_and_paid_models():
     assert Settings(openrouter_model="provider/nested/model").validate()
     assert Settings(theme="light").validate() == []
     assert Settings(theme="sepia").validate()
+
+
+def test_recording_audio_format_defaults_and_validation(tmp_path):
+    assert load(tmp_path / "missing.json").recording_audio_format == "opus"
+    assert Settings(recording_audio_format="flac").validate() == []
+    assert Settings(recording_audio_format="wav").validate() == []
+    assert Settings(recording_audio_format="mp3").validate()
+
+
+def test_invalid_saved_audio_format_falls_back_to_opus(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"recording_audio_format": "mp3"}), encoding="utf-8",
+    )
+
+    assert load(path).recording_audio_format == "opus"
 
 
 def test_valid_custom_api_settings_are_loaded(tmp_path):

@@ -1,11 +1,11 @@
 """Write finalized transcripts to disk (plan items 17, 18).
 
-Two files per recording, named by the same stem as the WAVs:
+Two files per recording, named by the same stem as the source audio:
   - meeting_<timestamp>.txt  : human-readable, me/them lines with offsets
   - meeting_<timestamp>.json : fixed schema, machine-readable
 
-WAV cleanup (item 18, Granola-style): optionally delete the intermediate WAV
-files after a successful write. Default off; configurable in settings.
+Source cleanup (item 18, Granola-style): optionally delete the intermediate
+audio files after a successful write. Default off; configurable in settings.
 """
 from __future__ import annotations
 
@@ -250,9 +250,9 @@ def write_both(
     wav_paths: dict[str, Path] | None = None,
     delete_wav: bool = False,
 ) -> dict[str, Path]:
-    """Write .txt + .json for a recording and optionally delete source WAVs.
+    """Write .txt + .json and optionally delete the source audio.
 
-    Returns a dict {"txt": ..., "json": ...} (and the WAVs are removed only
+    Returns a dict {"txt": ..., "json": ...} (source audio is removed only
     AFTER both writes succeed, so a write failure never loses the audio).
     """
     txt_path = out_dir / f"{stem}.txt"
@@ -264,7 +264,7 @@ def write_both(
         for label, wav in wav_paths.items():
             try:
                 wav.unlink()
-                log.info("output: deleted wav %s (%s)", wav, label)
+                log.info("output: deleted source audio %s (%s)", wav, label)
             except OSError as exc:
                 log.warning("output: couldn't delete %s: %s", wav, exc)
     return {"txt": txt_path, "json": json_path}

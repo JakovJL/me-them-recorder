@@ -142,8 +142,11 @@ print("patched:", any(isinstance(c, str) and "NameError" in c for c in code.co_c
 ```
 
 The smoke test (`app.py --release-smoke-test`) imports every heavy module
-inside the frozen EXE and writes `release-smoke-progress.txt`; `COMPLETE` at
-the end means the whole ML stack is importable. Its 300-second cap exists
+inside the frozen EXE, writes and decodes real 48 kHz WAV, FLAC, and Ogg Opus
+files through the same in-process `soundfile` path used after Stop, and writes
+`release-smoke-progress.txt`; `COMPLETE` at the end means the ML stack and all
+source codecs work without an external `ffmpeg.exe`. Its
+300-second cap exists
 because a real failure crashes in seconds — a timeout usually means the
 diagnostic `sys.settrace` leaked back in or a process is wedged, not that the
 app is merely slow.

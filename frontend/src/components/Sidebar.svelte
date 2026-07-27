@@ -1,20 +1,22 @@
 <script>
   import { History, Mic, Settings } from 'lucide-svelte';
   import Dropdown from './Dropdown.svelte';
-  import { get } from 'svelte/store';
   import {
     settings, devices, recState, transcriptionState, analysisState,
     questionState, storage, view, settingsOpen, transcriptDraft, modelsState,
+    modelDownload,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { t } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
+  import { selectWhisperModel } from '../lib/local-models.js';
 
   export let collapsed = false;
 
   $: active = ['recording', 'paused', 'saving'].includes($recState);
   $: locked = active || $transcriptionState === 'running'
     || $analysisState === 'running' || $questionState === 'running';
+  $: modelLocked = locked || ['running', 'prewarming'].includes($modelDownload?.state);
 
   function openSettings() {
     if (locked) return;
@@ -45,6 +47,11 @@
     }
     settings.update((current) => ({ ...current, [key]: value }));
     call(method, value);
+  }
+
+  async function changeModel(value) {
+    if (modelLocked) return;
+    await selectWhisperModel(value);
   }
 
   $: activeWhisperMissing =
@@ -144,9 +151,9 @@
       id="model"
       value={m.model}
       options={m.model_values}
-      disabled={locked}
+      disabled={modelLocked}
       ariaLabel={$t('sidebar.model')}
-      on:change={(e) => changeSetting('set_model', 'model', e.detail)}
+      on:change={(e) => changeModel(e.detail)}
     />
     {#if activeWhisperMissing}
       <p class="model-missing" role="alert">{$t('settings.localModelsNotDownloaded')}</p>

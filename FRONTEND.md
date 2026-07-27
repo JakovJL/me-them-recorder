@@ -70,7 +70,7 @@ Two directions, both thread-safe:
   `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
   `set_analysis_provider`, `set_language`,
-  `set_theme`, `set_delete_wav`,
+  `set_theme`, `set_recording_audio_format`, `set_delete_wav`,
   `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
   `delete_credential`, `start_recording`, `pause_recording`, `stop_recording`,
@@ -107,6 +107,8 @@ Two directions, both thread-safe:
    `null`); it is also part of `get_initial_state()`. `model_download` is a
    progress tick `{model_id, done_bytes, total_bytes, speed_bps, eta_seconds,
    state, error}` emitted at most 4×/second during an active download.
+   The legacy `has_wav` event/key means “retryable source audio exists” and
+   remains unchanged for bridge compatibility; it covers WAV, FLAC, and Opus.
    `partial` carries the live (in-recording) transcript during Call-mode
    live transcription: `(stem, [segments], "call")` — the same three base
    items as `done`, written to the `liveTranscript` store so the `LivePanel` drawer
@@ -203,19 +205,25 @@ string lives in the frontend dictionary.
   `copyText(text)` (clipboard write with a hidden-textarea fallback).
 - `src/lib/meeting.js` — shared timestamp normalization and navigation from a
   summary item or Q&A evidence back to the highlighted transcript segment.
+- `src/lib/local-models.js` — direct missing-Whisper selection flow: resolves
+  the catalog entry, asks a localized name/size-aware confirmation, preserves
+  the previous selection on cancel/failure, and starts the explicit bridge
+  download after consent.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
   (logo, title, and compact version), persistent available-update badge, native
   window drag, minimize, and close buttons.
 - `src/components/Sidebar.svelte` — primary nav (icon-only Settings toggle on
   the left, then `Запись` / `История встреч`), mode/engine/model/language and
   mic/loopback selectors (all themed `Dropdown` listboxes), an explicit `Авто`
-  system-output option, and a WAV-storage meter with confirmed source-WAV
+  system-output option, and a source-audio storage meter with confirmed
   cleanup. Selecting a local Whisper size shows an inline "not downloaded"
   badge under the selector when the file is missing from `MODELS_CACHE`;
-  `start_recording` then refuses with `error.localModelNotDownloaded`, the
-  `Recorder` shows the toast and opens Settings on the Local models section
-  (via the `desiredSettingsSection` store), and the user downloads
-  explicitly via `download_model`. No silent auto-download path remains.
+  Selecting that size asks whether to download it now (including its name and
+  approximate size); confirmation selects it and starts `download_model`
+  directly, while cancel keeps the previous model. Start offers the same
+  direct flow for an already-selected missing Whisper model. Only a missing
+  Room/pyannote bundle opens Settings on Local models via
+  `desiredSettingsSection`. No silent auto-download path remains.
   It starts directly with controls instead of repeating app branding. The
   gauge fill interpolates hue indigo → amber → red as usage approaches and
   crosses the 5 GiB warning, and the card border gently pulses once over
@@ -225,6 +233,8 @@ string lives in the frontend dictionary.
   marker per channel (broadcast-style peak hold), persistent capture warning,
   and a one-word stage hint under the button (detailed saving/transcription
   progress and transcription error + Retry live in the right stage panel).
+  While a local model downloads or prewarms, the record button is immediately
+  disabled and displays its loader; `recorder.start()` also guards direct calls.
   The record button's idle breathing animation runs only before a session
   starts; once recording, the expanding rings are the single motion anchor and
   the button (and the paused state) stay still.
@@ -244,7 +254,7 @@ string lives in the frontend dictionary.
   initialises in VRAM in the background, triggered by sidebar `set_model` /
   Settings `activate_model` when the picked Whisper size is already on disk) →
   transcribing progress bar → transcription error + Retry → result passport
-  with Save / Transcribe-again / Open-folder → WAV-ready primary transcribe).
+  with Save / Transcribe-again / Open-folder → source-ready primary transcribe).
   Stage priority: recording > paused > saving > modelDownload >
   modelDownloadError > modelPrewarm > transcribing > error > ready > wav > empty.
   `models_state.download.state` can be `"running" | "prewarming" | "error" | null`;
@@ -252,13 +262,13 @@ string lives in the frontend dictionary.
   `rightbar.modelDownloadError`. It owns the detailed processing status (progress
   + error) that the center used to show, so processing is narrated in exactly
   one place.
-  No numbered section headers, no WAV badge, no always-visible button list; the
+  No numbered section headers, no redundant audio badge or always-visible button list; the
   numbered `2`/`3` headers and the static PROCESSING/RESULTS cards are gone.
   Recording transport (start/stop/pause) still lives ONLY in `Recorder.svelte`.
   A completed transcript can be saved while analysis or Q&A runs in the
   background (the background-job strip stays pinned at the bottom), and the Save
   icon turns into a check only after a successful write; draft transcripts keep
-  Save disabled with the draft-blocked hint. The WAV-ready action is a flat row
+  Save disabled with the draft-blocked hint. The source-ready action is a flat row
   inside the stage card, avoiding a redundant nested card frame while retaining
   hover and keyboard-focus feedback. The live-recording indicator dot is static
   (color alone signals capture; paused turns amber) so the recording screen keeps
@@ -295,13 +305,19 @@ string lives in the frontend dictionary.
     transitions through not-downloaded → downloading (progress + cancel) →
     downloaded (activate / delete) → active states, with an HF-gated notice
     linking to the API-keys section when no token is present. Delete uses
-    `window.confirm`; clear-all preserves the active Whisper size. Each
+    `window.confirm`; individual delete protects the active Whisper size, while
+    confirmed clear-all removes every model including the active one. Download,
+    activate, delete, and clear controls stay disabled during prewarm and other
+    model operations. Each
     navigation icon uses a fixed, non-shrinking 32 px badge with consistent
     stroke weight, so long localized descriptions cannot compress the SVG. The
    application section also holds the **interface-language selector**
    (`ui_language`: English / Русский) — bound to `$settings.ui_language`, it
    calls `bridge.setUiLanguage(lang.key)`, which invokes `api.set_ui_language`
-   and applies the locale reactively through `i18n.svelte.js`.
+   and applies the locale reactively through `i18n.svelte.js`. Its application-
+   update card keeps the title, description, and current status at full width,
+   with the automatic-check toggle and manual-check button in a separate
+   wrapping action row so localized labels do not squeeze the explanatory text.
    Within the AI-models section five ordinary provider buttons (Open Router,
    OpenAI, DeepSeek API, Ollama, Custom API) are stacked vertically, one per
    row, each a self-contained accordion item that starts collapsed. Clicking a
@@ -320,11 +336,14 @@ string lives in the frontend dictionary.
   during a later outage. Active-provider badges and actions switch summary and
   Q&A together without deleting the other provider's configuration. API keys
   use provider cards that explain each
-  key's purpose; theme, delete-WAV behavior, and live-transcription controls live
-  in the application section. The interval control explains that shorter chunks
+  key's purpose; theme, source-audio format/deletion, and live-transcription
+  controls live in the application section. The recording-format selector
+  offers recommended/default Opus, lossless FLAC, and compatibility WAV for new
+  recordings; its explanatory line updates with the current choice, while old
+  files remain untouched. The interval control explains that shorter chunks
   reduce recognition quality by giving the model less context, recommends 30–60
   seconds, and shows a warning whenever the configured interval is below 30 seconds.
-  It also explains the separate post-Stop WAV pass; when Groq live mode is
+  It also explains the separate post-Stop full-source pass; when Groq live mode is
   selected, it warns that live chunks and final tracks use separate uploads and
   additional API requests. Application preferences also contain the automatic
   update toggle, manual check action, and the current update result.
@@ -403,7 +422,7 @@ development diagnostics only.
   events, so paused time is excluded. `level` drives the SVG ring,
   `channel_health` drives both channel meters, and the `recording` state
   triggers the expanding pulse rings. Room mode hides the system meter.
-- Recording, WAV saving, transcription, analysis, and Q&A are explicit,
+- Recording, source-audio saving, transcription, analysis, and Q&A are explicit,
   separate UI states.
   Only one processing job can run; conflicting action buttons and configuration
   controls are disabled during active work. Save/cleanup/analysis/Q&A controls
@@ -417,8 +436,8 @@ development diagnostics only.
   (shown as a masked hint) and only revealed into the field on eye-click. Both
   "Save" and "Verify" resolve an empty field to the stored token.
 - Mode, engines/models, analysis provider, Custom URL/model, language, devices,
-  OpenRouter policy, theme, and WAV
-  cleanup preferences are saved atomically after each accepted change and are
+  OpenRouter policy, theme, source format, and cleanup preferences are saved
+  atomically after each accepted change and are
   restored from the Python bridge after `pywebviewready` on the next launch.
   Closing the window performs the same save once more as a final checkpoint. If
   the file cannot be written, the preference still applies for the current
@@ -439,7 +458,8 @@ development diagnostics only.
   requires explicit confirmation before it is saved. The catalogue includes all
   text-result models; models without declared strict-JSON support remain selectable
   and display a compatibility warning because a retry may be needed.
-- Folder cleanup requires confirmation, deletes only `recordings/*.wav`, and
+- Folder cleanup requires confirmation, deletes only direct WAV/FLAC/Opus
+  source files in `recordings/`, and
   is disabled during recording/transcription/analysis/Q&A. Key deletion remains immediate;
   other notices are toasts or persistent state panels.
 - Runtime network is used only for selected cloud actions and update checks:
