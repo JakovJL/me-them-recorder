@@ -209,6 +209,49 @@ and update the affected one(s) in the same commit as the code:
 - **Processing / backend:** [`BACKEND.md`](./BACKEND.md)
 - **User-facing overview:** [`README.md`](./README.md)
 
+## Review gate (`cmdc`)
+
+The pre-commit review gate is `tools/review.sh`. It pipes the staged diff into
+the **Command Code CLI** (`cmdc`) in non-interactive print mode and prints a
+verdict. `cmdc` is therefore a required tool for committing in this repo — not
+an app dependency, just a dev/review prerequisite.
+
+Prerequisite (one-time): install and authenticate, then verify.
+
+```bash
+npm i -g command-code   # install the CLI
+cmdc login              # authenticate
+cmdc status             # verify: should say "Authenticated"
+```
+
+Run the gate before every commit:
+
+```bash
+tools/review.sh         # reviews the staged diff (git diff --cached)
+tools/review.sh HEAD    # reviews the last commit's diff instead
+```
+
+Exit codes from `tools/review.sh` (act on them honestly):
+
+| Code | Meaning |
+|---|---|
+| `0` | `cmdc` returned `LGTM` — safe to commit |
+| `1` | tool failure (`cmdc` not authed / network / server) — do NOT commit blindly; fix `cmdc status` first |
+| `2` | `cmdc` returned findings — read them and decide whether to fix before committing |
+
+The gate also enforces the "Documentation currency" rule: if code files changed
+but no `.md` did, it warns which doc likely needs an update in the same commit.
+
+Useful `cmdc` commands when working interactively (full reference:
+https://commandcode.ai/docs):
+
+```bash
+cmdc status             # auth / provider check
+cmdc -p "query"         # one-shot non-interactive answer (what the gate uses)
+cmdc -c                 # continue the last conversation
+cmdc --list-models      # list available models
+```
+
 ## Conventions (follow these)
 
 - **Code is English; UI text is localized in English and Russian.** Put every
