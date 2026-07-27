@@ -39,28 +39,42 @@ def _device(idx: int = 0, loopback: bool = False) -> devices.DeviceInfo:
     )
 
 
-def test_chunks_share_common_t0():
-    """Two synthetic streams must produce chunk timestamps relative to one t0."""
-    t0 = 100.0
-    sr = 48000
-    frames = 1024
-    block_dur = frames / sr  # ~0.0213s
+def test_chunks_share_common_t0(monkeypatch):
+    """Two streams opened on one session produce chunks on a shared timeline."""
+    mic_dev = _device(idx=1)
+    lb_dev = devices.DeviceInfo(
+        index=2, name="Stereo Mix", hostapi="WASAPI",
+        max_input_channels=2, max_output_channels=0,
+        default_sample_rate=48000.0, is_loopback=True,
+    )
+    session = RecordingSession(mic_dev, lb_dev)
+    session.state = SessionState.RECORDING
+    session.t0 = 100.0
+    session.mic._active = True
+    session.loopback._active = True
 
-    mic_chunks = [
-        Chunk(t_start=t0 + i * block_dur, t_end=t0 + (i + 1) * block_dur,
-              samples=np.zeros((frames, 1), dtype=np.int16))
-        for i in range(5)
-    ]
-    lb_chunks = [
-        Chunk(t_start=t0 + i * block_dur, t_end=t0 + (i + 1) * block_dur,
-              samples=np.zeros((frames, 1), dtype=np.int16))
-        for i in range(5)
-    ]
-    # Invariant: each mic chunk must align within one block to the matching
-    # loopback chunk. This is the alignment contract merge.py will rely on.
-    for m, l in zip(mic_chunks, lb_chunks):
-        assert abs(m.t_start - l.t_start) < block_dur
-        assert abs(m.t_end - l.t_end) < block_dur
+    samples = np.ones((480, 1), dtype=np.int16)
+    block_dur = 480 / session.mic.sample_rate
+
+    monkeypatch.setattr("audio.capture.time.monotonic", lambda: 100.5)
+    session.mic._record_samples(samples, 480)
+    session.loopback._record_samples(samples, 480)
+
+    mic_first = session.mic.stream.chunks[0]
+    lb_first = session.loopback.stream.chunks[0]
+    assert mic_first.t_start == pytest.approx(lb_first.t_start)
+    assert mic_first.t_end == pytest.approx(lb_first.t_end)
+    assert mic_first.t_end - mic_first.t_start == pytest.approx(block_dur)
+
+    monkeypatch.setattr("audio.capture.time.monotonic", lambda: 101.0)
+    session.mic._record_samples(samples, 480)
+    session.loopback._record_samples(samples, 480)
+
+    mic_second = session.mic.stream.chunks[1]
+    lb_second = session.loopback.stream.chunks[1]
+    assert mic_second.t_start == pytest.approx(mic_first.t_end)
+    assert lb_second.t_start == pytest.approx(lb_first.t_end)
+    assert mic_second.t_start == pytest.approx(lb_second.t_start)
 
 
 def test_to_mono_collapses_stereo():

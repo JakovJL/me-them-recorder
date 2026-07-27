@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -165,7 +166,7 @@ def test_diarizer_load_uses_managed_cache_explicitly(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
     monkeypatch.setitem(sys.modules, "whisperx", fake_whisperx)
     monkeypatch.setattr(model_manager, "is_pyannote_downloaded", lambda cache: True)
-    monkeypatch.setattr(model_manager, "offline_hf", lambda *args: _NullContext())
+    monkeypatch.setattr(model_manager, "offline_hf", lambda *args: nullcontext())
     monkeypatch.setenv("HF_TOKEN", "hf_test")
 
     engine = WhisperXEngine(models_cache=tmp_path)
@@ -178,11 +179,3 @@ def test_diarizer_load_uses_managed_cache_explicitly(monkeypatch, tmp_path):
     assert captured["cache_dir"] == tmp_path / "hub"
     assert captured["use_auth_token"] == "hf_test"
     assert captured["device"] == "device:cpu"
-
-
-class _NullContext:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False

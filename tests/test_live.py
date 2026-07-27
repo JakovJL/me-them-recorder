@@ -11,15 +11,14 @@ import threading
 import numpy as np
 import pytest
 
-from audio.capture import CapturedStream, Chunk
+from audio.capture import Chunk
 from audio.io import collect_chunk_samples
 from transcribe.engine_pool import clear_engine_cache, get_engine
 from transcribe.live import transcribe_live_chunk
 from transcribe.params import default_params
 from transcribe.types import Segment
 
-import config as config_module
-from audio import devices
+from conftest import captured_stream
 
 
 # -- helpers ---------------------------------------------------------------
@@ -34,22 +33,6 @@ def _buzz_int16(n: int, amp: int = 5000) -> np.ndarray:
     t = np.linspace(0, 1.0, n, endpoint=False)
     wave = (amp * np.sin(2 * np.pi * 220 * t)).astype(np.int16)
     return wave
-
-
-def _captured_stream(label: str = "me", chunks: list[Chunk] | None = None) -> CapturedStream:
-    """Build a minimal CapturedStream without opening any device."""
-    device = devices.DeviceInfo(
-        index=0, name="mock", hostapi="MME",
-        max_input_channels=1, max_output_channels=0,
-        default_sample_rate=config_module.CAPTURE_SAMPLE_RATE, is_loopback=False,
-    )
-    stream = CapturedStream(
-        label=label, device=device,
-        sample_rate=config_module.CAPTURE_SAMPLE_RATE,
-        channels=config_module.CAPTURE_CHANNELS,
-    )
-    stream.chunks = list(chunks or [])
-    return stream
 
 
 # -- engine_pool -----------------------------------------------------------
@@ -133,7 +116,7 @@ def test_collect_chunk_samples_returns_only_new_chunks():
         Chunk(t_start=0.0, t_end=0.01, samples=_buzz_int16(480)),
         Chunk(t_start=0.01, t_end=0.02, samples=_buzz_int16(480)),
     ]
-    stream = _captured_stream(chunks=chunks)
+    stream = captured_stream(chunks=chunks)
 
     samples, next_index = collect_chunk_samples(stream, start_index=0)
 
@@ -148,7 +131,7 @@ def test_collect_chunk_samples_respects_start_index():
         Chunk(t_start=0.01, t_end=0.02, samples=_buzz_int16(480)),
         Chunk(t_start=0.02, t_end=0.03, samples=_buzz_int16(480)),
     ]
-    stream = _captured_stream(chunks=chunks)
+    stream = captured_stream(chunks=chunks)
 
     samples, next_index = collect_chunk_samples(stream, start_index=1)
 
@@ -158,7 +141,7 @@ def test_collect_chunk_samples_respects_start_index():
 
 
 def test_collect_chunk_samples_empty_returns_empty():
-    stream = _captured_stream(chunks=[])
+    stream = captured_stream(chunks=[])
     samples, next_index = collect_chunk_samples(stream, start_index=0)
 
     assert samples.shape == (0,)
@@ -169,7 +152,7 @@ def test_collect_chunk_samples_downmixes_stereo():
     stereo = np.zeros((480, 2), dtype=np.int16)
     stereo[:, 0] = _buzz_int16(480)
     stereo[:, 1] = _buzz_int16(480)
-    stream = _captured_stream(chunks=[Chunk(0.0, 0.01, samples=stereo)])
+    stream = captured_stream(chunks=[Chunk(0.0, 0.01, samples=stereo)])
 
     samples, _ = collect_chunk_samples(stream)
 

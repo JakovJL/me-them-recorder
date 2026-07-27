@@ -252,3 +252,10 @@ def test_invalid_update_settings_migrate_to_safe_defaults(tmp_path):
 
     assert settings.automatic_update_checks is True
     assert settings.last_update_check_at == 0.0
+
+
+def test_ui_language_round_trips_through_save(tmp_path):
+    path = tmp_path / "settings.json"
+    settings = Settings(ui_language="ru")
+    save(settings, path)
+    assert load(path).ui_language == "ru"

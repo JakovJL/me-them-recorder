@@ -16,29 +16,13 @@ import numpy as np
 import pytest
 
 import gui.web_api as web_api
-from audio.capture import CapturedStream, Chunk, SessionState
-from audio import devices
-import config as config_module
+from audio.capture import Chunk, SessionState
+from conftest import DeferredThread, ImmediateThread, captured_stream
 from settings import Settings
 from transcribe.types import Segment
 
 
 # -- helpers ---------------------------------------------------------------
-
-
-def _captured_stream(label: str = "me", chunks: list[Chunk] | None = None) -> CapturedStream:
-    device = devices.DeviceInfo(
-        index=0, name="mock", hostapi="MME",
-        max_input_channels=1, max_output_channels=0,
-        default_sample_rate=config_module.CAPTURE_SAMPLE_RATE, is_loopback=False,
-    )
-    stream = CapturedStream(
-        label=label, device=device,
-        sample_rate=config_module.CAPTURE_SAMPLE_RATE,
-        channels=config_module.CAPTURE_CHANNELS,
-    )
-    stream.chunks = list(chunks or [])
-    return stream
 
 
 def _make_api(monkeypatch) -> "web_api.WebApi":
@@ -103,8 +87,8 @@ class _RecordingSession:
             Chunk(t_start=i * 0.01, t_end=(i + 1) * 0.01, samples=buzz)
             for i in range(chunks_per_channel)
         ]
-        self.mic = SimpleNamespace(stream=_captured_stream("me", chunks=list(chunks)))
-        self.loopback = SimpleNamespace(stream=_captured_stream("them", chunks=list(chunks)))
+        self.mic = SimpleNamespace(stream=captured_stream("me", chunks=list(chunks)))
+        self.loopback = SimpleNamespace(stream=captured_stream("them", chunks=list(chunks)))
         self.state = SessionState.RECORDING
 
     def stop(self) -> None:
@@ -309,13 +293,6 @@ def test_start_transcription_publishes_live_draft_before_final_worker(monkeypatc
     ]
     draft.sort(key=lambda segment: segment.start)
 
-    class DeferredThread:
-        def __init__(self, target, **kwargs):
-            self.target = target
-
-        def start(self):
-            pass
-
     monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
     monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
 
@@ -449,13 +426,6 @@ def test_final_success_replaces_draft_and_reuses_warmed_engine(monkeypatch):
     warmed_engine = object()
     seen = {}
 
-    class ImmediateThread:
-        def __init__(self, target, **kwargs):
-            self.target = target
-
-        def start(self):
-            self.target()
-
     monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
     monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
     monkeypatch.setattr(
@@ -498,13 +468,6 @@ def test_plain_local_final_uses_prewarmed_engine(monkeypatch, mode):
     warmed_engine = object()
     seen = {}
 
-    class ImmediateThread:
-        def __init__(self, target, **kwargs):
-            self.target = target
-
-        def start(self):
-            self.target()
-
     monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
     monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
     monkeypatch.setattr(
@@ -536,13 +499,6 @@ def test_plain_local_final_uses_prewarmed_engine(monkeypatch, mode):
 def test_final_failure_keeps_live_draft(monkeypatch):
     api = _make_api(monkeypatch)
     draft = [Segment(0.0, 1.0, "draft", speaker="me")]
-
-    class ImmediateThread:
-        def __init__(self, target, **kwargs):
-            self.target = target
-
-        def start(self):
-            self.target()
 
     monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
     monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
@@ -585,13 +541,6 @@ def test_retry_keeps_draft_visible_until_new_result(monkeypatch, tmp_path):
     api._last_stem = "meeting"
     api._last_segments = draft
     api._last_transcript_is_draft = True
-
-    class DeferredThread:
-        def __init__(self, target, **kwargs):
-            self.target = target
-
-        def start(self):
-            pass
 
     monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
     monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)

@@ -1,0 +1,606 @@
+import queue
+import threading
+
+import pytest
+
+from conftest import ImmediateThread
+from gui.web_api import WebApi, _exception_msg
+
+
+def _custom_api_bridge(monkeypatch):
+    from settings import Settings
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._custom_api_key = ""
+    api._custom_models_cache = None
+    api._custom_models_cache_at = 0.0
+    api._custom_models_cache_identity = None
+    api._custom_models_cache_ttl = 300.0
+    return api
+
+
+def test_openrouter_errors_use_stable_localized_message_keys():
+    from analysis.openrouter import AnalysisPrivacyError, AnalysisTruncatedError
+
+    assert _exception_msg(AnalysisPrivacyError("provider detail")) == {
+        "key": "error.openrouterPrivacyPolicy",
+        "params": {},
+    }
+    assert _exception_msg(AnalysisTruncatedError("provider detail")) == {
+        "key": "error.analysisResponseTruncated",
+        "params": {},
+    }
+
+
+def test_set_openrouter_model_accepts_free_and_paid_models(monkeypatch):
+    from settings import Settings
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+
+    monkeypatch.setattr(
+        "analysis.list_models",
+        lambda: [
+            {
+                "id": "example/model:free",
+                "name": "Example Free",
+                "context_length": 32_000,
+                "expiration_date": None,
+                "is_free": True,
+                "prompt_price": 0,
+                "completion_price": 0,
+                "supports_structured_output": False,
+            },
+            {
+                "id": "openai/gpt-4.1",
+                "name": "GPT-4.1",
+                "context_length": 1_000_000,
+                "expiration_date": None,
+                "is_free": False,
+                "prompt_price": 2,
+                "completion_price": 8,
+                "supports_structured_output": True,
+            },
+        ],
+    )
+
+    rejected = api.set_openrouter_model("broken-id")
+    assert api.set_openrouter_model("/model")["ok"] is False
+    assert api.set_openrouter_model("provider/")["ok"] is False
+    assert api.set_openrouter_model("provider/nested/model")["ok"] is False
+    paid = api.set_openrouter_model("openai/gpt-4.1")
+    free = api.set_openrouter_model("example/model:free")
+
+    assert rejected["ok"] is False
+    assert paid == {"ok": True, "model": "openai/gpt-4.1"}
+    assert free == {"ok": True, "model": "example/model:free"}
+    assert api.settings.openrouter_model == "example/model:free"
+    assert api._openrouter_supports_structured_output("example/model:free") is False
+    listed = api.list_openrouter_models()
+    assert [model["id"] for model in listed["models"]] == [
+        "openrouter/free",
+        "example/model:free",
+        "openai/gpt-4.1",
+    ]
+    assert api._openrouter_supports_structured_output("openrouter/free") is True
+    assert api._openrouter_supports_structured_output("custom/model") is False
+    api._openrouter_models_cache = None
+    api._openrouter_models_cache_at = 0.0
+    api._openrouter_models_cache_ttl = 300.0
+    monkeypatch.setattr(
+        "analysis.list_models",
+        lambda: (_ for _ in ()).throw(RuntimeError("offline")),
+    )
+    assert api._openrouter_supports_structured_output("custom/model") is False
+    consent = api.set_openrouter_data_collection(True)
+    assert consent == {"ok": True, "enabled": True}
+    assert api.settings.openrouter_allow_data_collection is True
+
+
+def test_custom_model_catalogue_is_cached_and_force_refreshes(monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        "analysis.custom_api.list_models",
+        lambda base_url, key: calls.append((base_url, key)) or [
+            {"id": "local-model", "name": "Local Model"}
+        ],
+    )
+
+    first = api.list_custom_models("http://localhost:1234/v1/", "secret")
+    cached = api.list_custom_models("http://localhost:1234/v1", "secret")
+    refreshed = api.list_custom_models(
+        "http://localhost:1234/v1", "secret", force_refresh=True
+    )
+
+    assert first["ok"] is True and cached == first and refreshed == first
+    assert calls == [
+        ("http://localhost:1234/v1", "secret"),
+        ("http://localhost:1234/v1", "secret"),
+    ]
+
+
+def test_custom_model_catalogue_uses_saved_key_when_field_is_blank(monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+    api._custom_api_key = "saved-secret"
+    seen = {}
+    monkeypatch.setattr(
+        "analysis.custom_api.list_models",
+        lambda base_url, key: seen.update(key=key) or [
+            {"id": "local-model", "name": "Local Model"}
+        ],
+    )
+
+    result = api.list_custom_models("http://localhost:1234/v1", "")
+
+    assert result["ok"] is True
+    assert seen["key"] == "saved-secret"
+
+
+def test_save_custom_api_persists_key_and_switches_provider(monkeypatch):
+    import credentials as credmod
+
+    api = _custom_api_bridge(monkeypatch)
+    saved = {}
+    monkeypatch.setattr(
+        "gui.web_api.current_tokens",
+        lambda: {
+            "GROQ_API_KEY": "groq",
+            "HF_TOKEN": "hf",
+            "OPENROUTER_API_KEY": "openrouter",
+            "CUSTOM_API_KEY": "",
+        },
+    )
+    monkeypatch.setattr(
+        "analysis.custom_api.list_models",
+        lambda base_url, key: [{"id": "local-model", "name": "Local Model"}],
+    )
+    monkeypatch.setattr(
+        credmod,
+        "save_tokens",
+        lambda g, h, path=None, openrouter_api_key="", custom_api_key="": saved.update(
+            g=g, h=h, o=openrouter_api_key, c=custom_api_key
+        ),
+    )
+
+    result = api.save_custom_api(
+        "http://localhost:1234/v1/", "local-model", "local-secret"
+    )
+
+    assert result["ok"] is True
+    assert api.settings.analysis_provider == "custom"
+    assert api.settings.custom_api_base_url == "http://localhost:1234/v1"
+    assert api.settings.custom_api_model == "local-model"
+    assert saved == {"g": "groq", "h": "hf", "o": "openrouter", "c": "local-secret"}
+
+    switched = api.set_analysis_provider("openrouter")
+    assert switched == {"ok": True, "provider": "openrouter"}
+    assert api.settings.custom_api_model == "local-model"
+    assert api._custom_api_key == "local-secret"
+
+
+def test_custom_provider_cannot_activate_before_configuration(monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+
+    result = api.set_analysis_provider("custom")
+
+    assert result == {
+        "ok": False,
+        "error": {"key": "error.customApiNotConfigured", "params": {}},
+    }
+
+
+def test_analyze_transcript_routes_to_custom_provider_without_key(monkeypatch):
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+
+    seen = {}
+    expected = {
+        "summary": "Ready",
+        "decisions": [],
+        "tasks": [],
+        "questions": [],
+        "chapters": [],
+        "model": "local-model",
+        "provider": "custom",
+    }
+
+    def fake_analysis(segments, key, *, base_url, model, progress):
+        seen.update(key=key, base_url=base_url, model=model)
+        progress(1, 1)
+        return expected
+
+    monkeypatch.setattr("analysis.custom_api.analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(
+        analysis_provider="custom",
+        custom_api_base_url="http://localhost:1234/v1",
+        custom_api_model="local-model",
+    )
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._last_segments = [Segment(0, 1, "Text", speaker="me")]
+    api._last_stem = "meeting"
+    api._custom_api_key = ""
+    api._custom_models_cache = [{"id": "local-model", "name": "Local Model"}]
+
+    result = api.analyze_transcript()
+
+    assert result == {"ok": True}
+    assert seen == {
+        "key": "",
+        "base_url": "http://localhost:1234/v1",
+        "model": "local-model",
+    }
+    assert api._last_analysis["provider"] == "custom"
+    assert api._last_analysis["model_name"] == "Local Model"
+
+
+def test_ask_transcript_routes_to_custom_provider(monkeypatch):
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+
+    seen = {}
+
+    def fake_answer(
+        segments, key, question, *, base_url, model, history, progress
+    ):
+        seen.update(
+            key=key,
+            question=question,
+            base_url=base_url,
+            model=model,
+            history=history,
+        )
+        return {
+            "answer": "Friday",
+            "not_found": False,
+            "evidence": [],
+            "model": model,
+            "provider": "custom",
+        }
+
+    monkeypatch.setattr("analysis.custom_api.answer_question", fake_answer)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(
+        analysis_provider="custom",
+        custom_api_base_url="http://localhost:1234/v1",
+        custom_api_model="local-model",
+    )
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
+    api._last_segments = [Segment(0, 1, "We ship on Friday", speaker="them")]
+    api._custom_api_key = "optional-secret"
+    api._custom_models_cache = [{"id": "local-model", "name": "Local Model"}]
+
+    result = api.ask_transcript("When do we ship?")
+
+    assert result == {"ok": True}
+    assert seen == {
+        "key": "optional-secret",
+        "question": "When do we ship?",
+        "base_url": "http://localhost:1234/v1",
+        "model": "local-model",
+        "history": [],
+    }
+    assert api._question_history[0]["answer"]["provider"] == "custom"
+
+
+def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+
+    expected = {
+        "summary": "Готово",
+        "decisions": [],
+        "tasks": [],
+        "questions": [],
+        "chapters": [],
+        "model": "model:free",
+    }
+    seen = {}
+
+    def fake_analysis(
+        segments,
+        key,
+        model,
+        progress,
+        allow_data_collection,
+        structured_output,
+    ):
+        seen.update(
+            segments=segments,
+            key=key,
+            model=model,
+            allow_data_collection=allow_data_collection,
+            structured_output=structured_output,
+        )
+        progress(1, 1)
+        return expected
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._transcribing = False
+    api._analyzing = False
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._last_segments = [Segment(0, 1, "Текст", speaker="me")]
+    api._last_stem = "meeting"
+    api._openrouter_key = "sk-or-key"
+
+    result = api.analyze_transcript()
+    events = api.poll()
+
+    assert result == {"ok": True}
+    assert seen["key"] == "sk-or-key"
+    assert seen["model"] == "openrouter/free"
+    assert seen["allow_data_collection"] is False
+    assert seen["structured_output"] is True
+    assert api._last_analysis == expected
+    assert api._analysis_state == "ready"
+    assert any(e["kind"] == "analysis_progress" for e in events)
+    assert any(e["kind"] == "analysis_done" and e["payload"] == expected for e in events)
+
+
+def test_analyze_transcript_requires_key():
+    from settings import Settings
+    from transcribe.types import Segment
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._last_segments = [Segment(0, 1, "Текст")]
+    api._openrouter_key = ""
+
+    result = api.analyze_transcript()
+
+    assert result["ok"] is False
+    assert result["error"] == {"key": "error.noOpenrouterKey", "params": {}}
+
+
+def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+
+    expected = {
+        "answer": "В пятницу",
+        "not_found": False,
+        "evidence": [{
+            "timestamp": "00:00:05",
+            "speaker": "them",
+            "excerpt": "В пятницу",
+        }],
+        "model": "model:free",
+    }
+    seen = {}
+
+    def fake_answer(
+        segments,
+        key,
+        question,
+        model,
+        history,
+        progress,
+        allow_data_collection,
+        structured_output,
+    ):
+        seen.update(
+            key=key,
+            question=question,
+            model=model,
+            history=history,
+            allow_data_collection=allow_data_collection,
+            structured_output=structured_output,
+        )
+        progress(1, 1)
+        return expected
+
+    monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = [{"question": "Раньше?", "answer": {"answer": "Да"}}]
+    api._last_segments = [Segment(5, 7, "В пятницу", speaker="them")]
+    api._openrouter_key = "sk-or-key"
+
+    result = api.ask_transcript("Когда релиз?")
+    events = api.poll()
+
+    assert result == {"ok": True}
+    assert seen["question"] == "Когда релиз?"
+    assert len(seen["history"]) == 1
+    assert seen["allow_data_collection"] is False
+    assert seen["structured_output"] is True
+    assert api._question_state == "ready"
+    assert api._question_history[-1] == {
+        "question": "Когда релиз?",
+        "answer": expected,
+    }
+    assert any(e["kind"] == "question_progress" for e in events)
+    assert any(e["kind"] == "question_done" for e in events)
+
+
+def test_ask_transcript_validates_question_and_key():
+    from settings import Settings
+    from transcribe.types import Segment
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._last_segments = [Segment(0, 1, "Текст")]
+    api._openrouter_key = ""
+
+    assert api.ask_transcript("Что?")["error"] == {
+        "key": "error.noOpenrouterKey",
+        "params": {},
+    }
+    api._openrouter_key = "key"
+    assert api.ask_transcript("  ")["error"] == {
+        "key": "error.emptyQuestion",
+        "params": {},
+    }
+
+
+def test_clear_questions_resets_history_and_emits_event():
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._question_state = "ready"
+    api._question_error = "old"
+    api._question_history = [{"question": "Q", "answer": {"answer": "A"}}]
+
+    api._clear_questions()
+
+    assert api._question_history == []
+    assert api._question_state == "idle"
+    assert api._question_error == ""
+    assert any(e["kind"] == "question_reset" for e in api.poll())
+
+
+def test_analysis_estimate_uses_free_router_without_catalogue_request(monkeypatch):
+    from settings import Settings
+    from transcribe.types import Segment
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._last_segments = [Segment(0, 10, "Текст встречи", speaker="me")]
+    monkeypatch.setattr(
+        api,
+        "list_openrouter_models",
+        lambda: pytest.fail("free router price is already known"),
+    )
+
+    result = api.get_analysis_estimate()
+
+    assert result["ok"] is True
+    assert result["estimate"]["model"] == "openrouter/free"
+    assert result["estimate"]["cost_usd"]["free"] is True
+
+
+def test_list_openrouter_models_serves_fresh_cache_without_network(monkeypatch):
+    from settings import Settings
+    import time as time_module
+
+    api = WebApi.__new__(WebApi)
+    api._openrouter_models_cache = [{"id": "cached/model", "name": "Cached"}]
+    api._openrouter_models_cache_at = time_module.monotonic()
+    api._openrouter_models_cache_ttl = 300.0
+    api._openrouter_key = ""
+    api.settings = Settings()
+    monkeypatch.setattr(
+        "analysis.list_models",
+        lambda: pytest.fail("fresh cache must not hit the network"),
+    )
+
+    result = api.list_openrouter_models()
+
+    cached_ids = [model["id"] for model in result["models"]]
+    assert "cached/model" in cached_ids
+    assert result["ok"] is True
+
+
+def test_list_openrouter_models_refreshes_when_cache_is_stale(monkeypatch):
+    from settings import Settings
+    import time as time_module
+
+    api = WebApi.__new__(WebApi)
+    api._openrouter_models_cache = [{"id": "stale/model"}]
+    api._openrouter_models_cache_at = time_module.monotonic() - 600
+    api._openrouter_models_cache_ttl = 300.0
+    api._openrouter_key = ""
+    api.settings = Settings()
+    monkeypatch.setattr(
+        "analysis.list_models",
+        lambda: [{"id": "fresh/model", "name": "Fresh"}],
+    )
+
+    result = api.list_openrouter_models()
+
+    cached_ids = [model["id"] for model in result["models"]]
+    assert "stale/model" not in cached_ids
+    assert "fresh/model" in cached_ids
+
+
+def test_resolve_model_name_uses_cached_catalogue_without_network(monkeypatch):
+    api = WebApi.__new__(WebApi)
+    api._openrouter_models_cache = [
+        {"id": "cohere/north-mini-code:free", "name": "Cohere: North Mini Code (free)"},
+    ]
+    api._openrouter_models_cache_at = 0.0
+    api._openrouter_models_cache_ttl = 300.0
+    monkeypatch.setattr(
+        "analysis.list_models",
+        lambda: pytest.fail("resolve must use cache, not network"),
+    )
+
+    assert api._resolve_model_name("cohere/north-mini-code:free") == (
+        "Cohere: North Mini Code (free)"
+    )
+
+
+def test_resolve_model_name_falls_back_to_id_when_cache_empty():
+    api = WebApi.__new__(WebApi)
+    api._openrouter_models_cache = None
+
+    assert api._resolve_model_name("provider/model:free") == "provider/model:free"
+
+
+def test_resolve_model_name_free_router_stays_locale_agnostic():
+    api = WebApi.__new__(WebApi)
+    api._openrouter_models_cache = None
+
+    assert api._resolve_model_name("openrouter/free") == "openrouter/free"
+
+
+def test_resolve_model_name_falls_back_to_id_for_unknown_model():
+    api = WebApi.__new__(WebApi)
+    api._openrouter_models_cache = [{"id": "other/model", "name": "Other"}]
+
+    assert api._resolve_model_name("unknown/model") == "unknown/model"

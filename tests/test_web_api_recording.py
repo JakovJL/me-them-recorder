@@ -1,0 +1,616 @@
+import os
+import queue
+import threading
+import time
+from types import SimpleNamespace
+
+from gui.web_api import (
+    DeviceChoice,
+    WebApi,
+    _recordings_storage_state,
+    _stream_health,
+)
+
+from test_web_api_models import _models_api
+
+
+def test_auto_loopback_is_refreshed_immediately_before_recording(monkeypatch):
+    import audio.capture as capture_mod
+    from audio.devices import DeviceInfo
+    from settings import Settings
+
+    mic = DeviceInfo(1, "Mic", "WASAPI", 1, 0, 48000.0)
+    old_output = DeviceInfo(16, "Speakers", "PyAudioWPatch", 2, 0, 48000.0, True)
+    new_output = DeviceInfo(17, "Headphones", "PyAudioWPatch", 2, 0, 48000.0, True)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(
+        mode="call",
+        input_device={"name": mic.name, "hostapi": mic.hostapi},
+        loopback_auto=True,
+    )
+    api.session = None
+    api._events = queue.Queue()
+    api._capture_warning = ""
+    api._input_choices = [DeviceChoice(mic.label, mic)]
+    api._loopback_choices = [DeviceChoice("Авто — Speakers", old_output, automatic=True)]
+
+    def refresh_devices():
+        api._input_choices = [DeviceChoice(mic.label, mic)]
+        api._loopback_choices = [
+            DeviceChoice("Авто — Headphones", new_output, automatic=True),
+            DeviceChoice(new_output.label, new_output),
+        ]
+
+    selected = {}
+
+    class FakeSession:
+        def __init__(self, mic_device, loopback_device):
+            selected.update(mic=mic_device, loopback=loopback_device)
+
+        def start(self):
+            pass
+
+    api._populate_devices = refresh_devices
+    api._check_required_models_ready = lambda *args, **kwargs: None
+    api._channel_health = lambda session: {"me": {"level": 0.0}, "them": None}
+    api._set_capture_warning = lambda warning: None
+    api._start_clock = lambda: None
+    monkeypatch.setattr(capture_mod, "RecordingSession", FakeSession)
+
+    result = api.start_recording()
+
+    assert result["ok"] is True
+    assert selected["loopback"] is new_output
+
+
+def test_room_mode_starts_without_loopback(monkeypatch):
+    import audio.capture as capture_mod
+    from audio.devices import DeviceInfo
+    from settings import Settings
+
+    mic = DeviceInfo(1, "Mic", "WASAPI", 1, 0, 48000.0)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="room")
+    api.session = None
+    api._events = queue.Queue()
+    api._capture_warning = ""
+    api._last_wavs = {"me": "old.wav"}
+    api._input_choices = [DeviceChoice(mic.label, mic)]
+    api._loopback_choices = [DeviceChoice("— (нет loopback)", None)]
+    selected = {}
+
+    class FakeSession:
+        def __init__(self, mic_device, loopback_device):
+            selected.update(mic=mic_device, loopback=loopback_device)
+            self.loopback = loopback_device
+
+        def start(self):
+            pass
+
+    api._channel_health = lambda session: {"me": {"level": 0.0}, "them": None}
+    api._check_required_models_ready = lambda *args, **kwargs: None
+    api._set_capture_warning = lambda warning: None
+    api._start_clock = lambda: None
+    monkeypatch.setattr(capture_mod, "RecordingSession", FakeSession)
+
+    result = api.start_recording()
+
+    assert result["ok"] is True
+    assert selected == {"mic": mic, "loopback": None}
+    assert api._last_wavs == {}
+    assert any(
+        event["kind"] == "has_wav" and event["payload"] is False
+        for event in api.poll()
+    )
+
+
+def test_channel_health_marks_missing_then_recovers():
+    stream = SimpleNamespace(
+        chunks=[],
+        peak_rms=0.0,
+        duration=0.0,
+        device=SimpleNamespace(name="System audio"),
+        lock=threading.Lock(),
+    )
+
+    assert _stream_health(stream, 2.9)["state"] == "ok"
+    assert _stream_health(stream, 3.0)["state"] == "missing"
+
+    stream.chunks.append(SimpleNamespace(t_end=3.1, rms=0.01))
+    stream.peak_rms = 0.01
+    assert _stream_health(stream, 3.2)["state"] == "ok"
+
+
+def test_channel_health_marks_fifteen_seconds_of_weak_signal():
+    stream = SimpleNamespace(
+        chunks=[SimpleNamespace(t_end=15.0, rms=0.001)],
+        peak_rms=0.001,
+        duration=0.0,
+        device=SimpleNamespace(name="Quiet mic"),
+        lock=threading.Lock(),
+    )
+
+    assert _stream_health(stream, 14.9)["state"] == "ok"
+    assert _stream_health(stream, 15.0)["state"] == "silent"
+
+
+def test_empty_loopback_produces_persistent_result_warning():
+    health = {
+        "me": {"state": "ok", "peak_dbfs": -20.0},
+        "them": {"state": "silent", "peak_dbfs": -120.0},
+    }
+
+    warning = WebApi._warning_from_health(health, final=True)
+
+    assert warning == [{"key": "warn.themNotRecorded", "params": {}}]
+
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._capture_warning = ""
+    api._set_capture_warning([])
+    assert api._capture_warning == ""
+    assert api.poll() == []
+    api._set_capture_warning(warning)
+    assert api.poll() == [{"kind": "capture_warning", "payload": warning}]
+
+
+def test_empty_channel_warning_does_not_block_automatic_transcription(monkeypatch, tmp_path):
+    import audio.io as audio_io
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="call")
+    api._events = queue.Queue()
+    api._capture_warning = ""
+    api._last_wavs = {}
+    api._last_stem = ""
+    api._last_mode = "call"
+    api.session = SimpleNamespace(
+        stop=lambda: None,
+        streams=lambda: [],
+        loopback=object(),
+    )
+    health = {
+        "mode": "call",
+        "me": {
+            "state": "ok", "peak_dbfs": -20.0, "device": "Mic",
+            "chunks": 10, "duration": 5.0,
+        },
+        "them": {
+            "state": "missing", "peak_dbfs": -120.0, "device": "Output",
+            "chunks": 0, "duration": 5.0,
+        },
+    }
+    api._channel_health = lambda session: health
+    api._log_channel_health = lambda payload: None
+    saved = {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
+    monkeypatch.setattr(
+        audio_io,
+        "save_session",
+        lambda streams, stem, audio_format: saved,
+    )
+    started = {}
+    api._start_transcription = lambda paths, stem, mode_key: started.update(
+        paths=paths, stem=stem, mode=mode_key,
+    )
+
+    result = api.stop_recording()
+
+    assert result["ok"] is True
+    assert started["mode"] == "call"
+    assert started["paths"]["them"].endswith("them.wav")
+    assert {"key": "warn.themNotRecorded", "params": {}} in api._capture_warning
+
+
+def test_repeated_stop_during_save_does_not_duplicate_recording(monkeypatch, tmp_path):
+    import audio.io as audio_io
+    import gui.web_api as web_api
+    from settings import Settings
+
+    save_started = threading.Event()
+    allow_save = threading.Event()
+    save_calls = []
+
+    def blocking_save(streams, stem, audio_format):
+        save_calls.append((streams, stem))
+        save_started.set()
+        assert allow_save.wait(timeout=2)
+        return {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="call")
+    api._events = queue.Queue()
+    api._recording_stop_lock = threading.Lock()
+    api._saving_recording = False
+    api._capture_warning = ""
+    api._last_wavs = {}
+    api._last_stem = ""
+    api._last_mode = "call"
+    api._closing = True
+    api.session = SimpleNamespace(
+        stop=lambda: None,
+        streams=lambda: ["me", "them"],
+        loopback=object(),
+    )
+    health = {
+        "mode": "call",
+        "me": {"state": "ok", "peak_dbfs": -20.0},
+        "them": {"state": "ok", "peak_dbfs": -20.0},
+    }
+    api._channel_health = lambda session: health
+    api._log_channel_health = lambda payload: None
+    monkeypatch.setattr(audio_io, "save_session", blocking_save)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {})
+
+    first_result = {}
+    first = threading.Thread(
+        target=lambda: first_result.update(api.stop_recording()), daemon=True
+    )
+    first.start()
+    assert save_started.wait(timeout=2)
+
+    repeated = api.stop_recording()
+    allow_save.set()
+    first.join(timeout=2)
+
+    assert repeated == {"ok": True, "saving": True}
+    assert first_result["ok"] is True
+    assert len(save_calls) == 1
+    assert api.session is None
+    assert api._saving_recording is False
+
+
+def test_stop_freezes_capture_before_waiting_for_live_worker(monkeypatch, tmp_path):
+    import audio.io as audio_io
+    import gui.web_api as web_api
+    from settings import Settings
+
+    order = []
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="call")
+    api._events = queue.Queue()
+    api._recording_stop_lock = threading.Lock()
+    api._saving_recording = False
+    api._capture_warning = ""
+    api._last_wavs = {}
+    api._last_stem = ""
+    api._last_mode = "call"
+    api._closing = True
+    api._live_attempted = True
+    api._live_segments = []
+    api._live_segments_lock = threading.Lock()
+
+    session = SimpleNamespace(loopback=object(), stopped=False)
+
+    def stop_session():
+        queued = list(api._events.queue)
+        assert queued[:2] == [
+            ("state", "saving"),
+            ("status", {"key": "status.savingWav", "params": {}}),
+        ]
+        session.stopped = True
+        order.append("capture")
+
+    session.stop = stop_session
+    session.elapsed = lambda: 17.5
+    session.streams = lambda: ["me", "them"]
+    api.session = session
+
+    def stop_live_worker():
+        assert session.stopped is True
+        order.append("live")
+
+    api._stop_live_worker = stop_live_worker
+    health = {
+        "mode": "call",
+        "me": {"state": "ok", "peak_dbfs": -20.0},
+        "them": {"state": "ok", "peak_dbfs": -20.0},
+    }
+    api._channel_health = lambda current: health
+    api._log_channel_health = lambda payload: None
+
+    def save_session(streams, stem, audio_format):
+        assert session.stopped is True
+        order.append("save")
+        return {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
+
+    monkeypatch.setattr(audio_io, "save_session", save_session)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {})
+
+    result = api.stop_recording()
+    events = api.poll()
+
+    assert result["ok"] is True
+    assert order == ["capture", "live", "save"]
+    assert [event["payload"] for event in events if event["kind"] == "state"] == [
+        "saving",
+        "idle",
+    ]
+    assert [event["payload"] for event in events if event["kind"] == "timer"] == [
+        17.5
+    ]
+
+
+def test_stop_from_recording_reaches_idle(monkeypatch, tmp_path):
+    import audio.io as audio_io
+    import gui.web_api as web_api
+    from audio.capture import SessionState
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="call")
+    api._events = queue.Queue()
+    api._recording_stop_lock = threading.Lock()
+    api._saving_recording = False
+    api._capture_warning = ""
+    api._last_wavs = {}
+    api._last_stem = ""
+    api._last_mode = "call"
+    api._closing = True
+    api._live_attempted = False
+
+    session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        loopback=object(),
+        stopped=False,
+    )
+    session.stop = lambda: setattr(session, "stopped", True)
+    session.elapsed = lambda: 12.0
+    session.streams = lambda: ["me", "them"]
+    api.session = session
+
+    health = {
+        "mode": "call",
+        "me": {"state": "ok", "peak_dbfs": -20.0},
+        "them": {"state": "ok", "peak_dbfs": -20.0},
+    }
+    api._channel_health = lambda current: health
+    api._log_channel_health = lambda payload: None
+    monkeypatch.setattr(
+        audio_io,
+        "save_session",
+        lambda streams, stem, audio_format: {
+            "me": tmp_path / "me.wav",
+            "them": tmp_path / "them.wav",
+        },
+    )
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {})
+
+    result = api.stop_recording()
+    events = api.poll()
+
+    assert result["ok"] is True
+    assert session.stopped is True
+    assert api.session is None
+    assert api._saving_recording is False
+    assert [event["payload"] for event in events if event["kind"] == "state"] == [
+        "saving",
+        "idle",
+    ]
+
+
+def test_recordings_storage_counts_all_supported_source_audio(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    (tmp_path / "one.wav").write_bytes(b"a" * 25)
+    (tmp_path / "two.flac").write_bytes(b"a" * 15)
+    (tmp_path / "three.opus").write_bytes(b"a" * 10)
+    (tmp_path / "transcript.txt").write_bytes(b"b" * 90)
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    monkeypatch.setattr(web_api, "RECORDINGS_STORAGE_LIMIT_BYTES", 100)
+
+    state = _recordings_storage_state()
+
+    assert state["bytes"] == 50
+    assert state["count"] == 3
+    assert state["ratio"] == 0.5
+    assert state["over_limit"] is False
+    assert state["path"] == str(tmp_path.resolve())
+
+
+def test_recordings_storage_turns_over_limit_only_above_threshold(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    wav = tmp_path / "recording.wav"
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    monkeypatch.setattr(web_api, "RECORDINGS_STORAGE_LIMIT_BYTES", 5)
+    wav.write_bytes(b"12345")
+    assert _recordings_storage_state()["over_limit"] is False
+
+    wav.write_bytes(b"123456")
+    assert _recordings_storage_state()["over_limit"] is True
+
+
+def test_restore_last_recording_accepts_flac_and_legacy_wav(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    old = tmp_path / "meeting_old_me.wav"
+    current_me = tmp_path / "meeting_new_me.flac"
+    current_them = tmp_path / "meeting_new_them.flac"
+    for path in (old, current_me, current_them):
+        path.write_bytes(b"audio")
+    os.utime(old, (1, 1))
+    os.utime(current_me, (2, 2))
+    os.utime(current_them, (2, 2))
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    api = WebApi.__new__(WebApi)
+    api._last_wavs = {}
+
+    api._restore_last_recording()
+
+    assert api._last_stem == "meeting_new"
+    assert api._last_mode == "call"
+    assert api._last_wavs == {
+        "me": str(current_me),
+        "them": str(current_them),
+    }
+
+
+def test_clear_recordings_removes_source_audio_but_preserves_transcripts(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    wav = tmp_path / "meeting_me.wav"
+    opus = tmp_path / "meeting_them.opus"
+    flac = tmp_path / "meeting_room.flac"
+    transcript = tmp_path / "meeting.txt"
+    wav.write_bytes(b"audio")
+    opus.write_bytes(b"compact")
+    flac.write_bytes(b"lossless")
+    transcript.write_text("keep", encoding="utf-8")
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = False
+    api._events = queue.Queue()
+    api._last_wavs = {"me": str(wav)}
+
+    result = api.clear_recordings()
+
+    assert result["ok"] is True
+    assert result["deleted"] == 3
+    assert result["freed_bytes"] == 5 + 7 + 8
+    assert not wav.exists()
+    assert not opus.exists()
+    assert not flac.exists()
+    assert transcript.read_text(encoding="utf-8") == "keep"
+    assert api._last_wavs == {}
+
+
+def test_clear_recordings_is_blocked_while_busy(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    wav = tmp_path / "active.wav"
+    wav.write_bytes(b"audio")
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    api = WebApi.__new__(WebApi)
+    api.session = object()
+    api._transcribing = False
+
+    result = api.clear_recordings()
+
+    assert result["ok"] is False
+    assert wav.exists()
+
+
+def test_configuration_is_locked_during_recording():
+    from config import MODES
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="call")
+    api.session = object()
+    api._transcribing = False
+    api._events = queue.Queue()
+    room_label = next(mode.key for mode in MODES if mode.key == "room")
+
+    api.set_mode(room_label)
+
+    assert api.settings.mode == "call"
+    event = api.poll()[0]
+    assert event["kind"] == "warn"
+    assert event["payload"] == {"key": "warn.settingsLocked", "params": {}}
+
+
+def test_start_recording_is_blocked_during_transcription():
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = True
+
+    result = api.start_recording()
+
+    assert result["ok"] is False
+    assert result["error"] == {"key": "error.waitTranscription", "params": {}}
+
+
+def test_pause_recording_emits_paused_state():
+    import audio.capture as capture_mod
+    from audio.capture import SessionState
+
+    class FakeSession:
+        def __init__(self):
+            self.state = SessionState.RECORDING
+        def pause(self):
+            self.state = SessionState.PAUSED
+        def resume(self):
+            self.state = SessionState.RECORDING
+
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._saving_recording = False
+    api.session = FakeSession()
+
+    api.pause_recording()
+
+    states = [e["payload"] for e in api.poll() if e["kind"] == "state"]
+    assert states == ["paused"], f"expected single 'paused' state, got {states}"
+
+
+def test_start_recording_refuses_when_local_model_not_downloaded(monkeypatch, tmp_path):
+    """start_recording MUST refuse with error.localModelNotDownloaded when
+    the active local engine's Whisper size isn't on disk. No silent
+    auto-download during recording; the frontend handles explicit consent."""
+    import gui.web_api as web_api
+    from settings import Settings
+
+    monkeypatch.setattr(web_api, "MODELS_CACHE", tmp_path)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="call", engine="local", whisper_model="small")
+    api._events = queue.Queue()
+    api._saving_recording = False
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api.session = None
+    api._prewarm_thread = None
+
+    result = api.start_recording()
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.localModelNotDownloaded"
+    assert result["error"]["params"]["name"] == "Whisper small"
+    assert all(
+        e["kind"] != "state" or e["payload"] != "recording"
+        for e in api.poll()
+    )
+
+
+def test_start_recording_refuses_room_mode_without_pyannote(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    api.settings.engine = "groq"
+    api.settings.mode = "room"
+
+    result = api.start_recording()
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.localModelNotDownloaded"
+    assert result["error"]["params"]["name"] == "pyannote 3.1"
+
+
+def test_stop_live_worker_returns_quickly_when_worker_wedged():
+    """A wedged live worker (stuck inside whisperx.load_model) must not
+    pin the JS bridge for 60 s. _stop_live_worker gives ~2 s and lets the
+    daemon finish in the background. The shared engine operation lock keeps
+    that live call serialized against final transcription."""
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+
+    release = threading.Event()
+
+    class _WedgedThread:
+        def is_alive(self):
+            return not release.is_set()
+
+        def join(self, timeout=None):
+            release.wait(timeout=timeout)
+
+    api._live_thread = _WedgedThread()
+    api._live_stop_event = threading.Event()
+
+    start = time.monotonic()
+    api._stop_live_worker()
+    elapsed = time.monotonic() - start
+
+    assert elapsed < 5.0, (
+        f"_stop_live_worker blocked for {elapsed:.1f}s, expected ~2s + slack"
+    )
+    assert api._live_stop_event.is_set()
+    release.set()

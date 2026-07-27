@@ -1,88 +1,94 @@
+import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { get } from 'svelte/store';
+import { setupPywebviewMock } from './helpers.mjs';
 
-globalThis.window = {
-  pywebview: {
-    api: {},
-  },
-};
+setupPywebviewMock();
 
 const {
   recState, settings, modelsState, settingsOpen,
 } = await import('../src/lib/store.js');
 const { start, stop } = await import('../src/lib/recorder.js');
 
-let finishStop;
-window.pywebview.api.stop_recording = () => new Promise((resolve) => {
-  finishStop = resolve;
-});
-
-recState.set('recording');
-const pending = stop();
-assert.equal(
-  get(recState),
-  'saving',
-  'Stop must update the controls before the bridge call resolves',
-);
-finishStop({ ok: true });
-await pending;
-assert.equal(get(recState), 'saving');
-
-const originalSetTimeout = globalThis.setTimeout;
-globalThis.setTimeout = () => 0;
-try {
-  window.pywebview.api.stop_recording = async () => ({
-    ok: false,
-    error: { key: 'error.noActiveRecording', params: {} },
+describe('recorder', () => {
+  let originalSetTimeout;
+  beforeEach(() => {
+    originalSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = () => 0;
   });
-  recState.set('paused');
-  await stop();
-  assert.equal(
-    get(recState),
-    'paused',
-    'A rejected Stop must restore the previous recording state',
-  );
-} finally {
-  globalThis.setTimeout = originalSetTimeout;
-}
+  afterEach(() => {
+    globalThis.setTimeout = originalSetTimeout;
+  });
 
-const modelCalls = [];
-window.confirm = () => true;
-window.pywebview.api.start_recording = async () => ({
-  ok: false,
-  error: {
-    key: 'error.localModelNotDownloaded',
-    params: { name: 'Whisper medium' },
-  },
+  test('stop updates the controls before the bridge call resolves', async () => {
+    let finishStop;
+    window.pywebview.api.stop_recording = () => new Promise((resolve) => {
+      finishStop = resolve;
+    });
+    recState.set('recording');
+    const pending = stop();
+    assert.equal(
+      get(recState),
+      'saving',
+      'Stop must update the controls before the bridge call resolves',
+    );
+    finishStop({ ok: true });
+    await pending;
+    assert.equal(get(recState), 'saving');
+  });
+
+  test('a rejected stop restores the previous recording state', async () => {
+    window.pywebview.api.stop_recording = async () => ({
+      ok: false,
+      error: { key: 'error.noActiveRecording', params: {} },
+    });
+    recState.set('paused');
+    await stop();
+    assert.equal(
+      get(recState),
+      'paused',
+      'A rejected Stop must restore the previous recording state',
+    );
+  });
+
+  test('missing whisper downloads directly instead of opening settings', async () => {
+    const modelCalls = [];
+    window.confirm = () => true;
+    window.pywebview.api.start_recording = async () => ({
+      ok: false,
+      error: {
+        key: 'error.localModelNotDownloaded',
+        params: { name: 'Whisper medium' },
+      },
+    });
+    window.pywebview.api.set_model = async (value) => {
+      modelCalls.push(['set_model', value]);
+    };
+    window.pywebview.api.download_model = async (id) => {
+      modelCalls.push(['download_model', id]);
+      return { ok: true };
+    };
+    recState.set('idle');
+    settingsOpen.set(false);
+    settings.update((state) => ({ ...state, engine: 'local', model: 'medium' }));
+    modelsState.set({
+      models: [{
+        id: 'whisper-medium', name: 'Whisper medium', downloaded: false,
+        approx_bytes: 1_000,
+      }],
+      download: null,
+    });
+
+    await start();
+
+    assert.deepEqual(modelCalls, [
+      ['set_model', 'medium'],
+      ['download_model', 'whisper-medium'],
+    ]);
+    assert.equal(
+      get(settingsOpen),
+      false,
+      'missing Whisper should download directly instead of opening Settings',
+    );
+  });
 });
-window.pywebview.api.set_model = async (value) => {
-  modelCalls.push(['set_model', value]);
-};
-window.pywebview.api.download_model = async (id) => {
-  modelCalls.push(['download_model', id]);
-  return { ok: true };
-};
-recState.set('idle');
-settingsOpen.set(false);
-settings.update((state) => ({ ...state, engine: 'local', model: 'medium' }));
-modelsState.set({
-  models: [{
-    id: 'whisper-medium', name: 'Whisper medium', downloaded: false,
-    approx_bytes: 1_000,
-  }],
-  download: null,
-});
-
-await start();
-
-assert.deepEqual(modelCalls, [
-  ['set_model', 'medium'],
-  ['download_model', 'whisper-medium'],
-]);
-assert.equal(
-  get(settingsOpen),
-  false,
-  'missing Whisper should download directly instead of opening Settings',
-);
-
-console.log('ok - Stop is immediate and missing Whisper has a direct download flow');

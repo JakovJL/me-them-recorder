@@ -1,0 +1,439 @@
+import queue
+import threading
+from types import SimpleNamespace
+
+from config import ENGINES, MODES
+from gui.web_api import DeviceChoice, WebApi, _msg
+
+
+def _api_with_initial_state(monkeypatch):
+    from settings import Settings
+
+    mic = SimpleNamespace(name="Microphone", hostapi="WASAPI")
+    speakers = SimpleNamespace(name="Speakers", hostapi="PyAudioWPatch")
+    automatic = SimpleNamespace(name="Headphones", hostapi="PyAudioWPatch")
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._events = queue.Queue()
+    api._input_choices = [DeviceChoice("Microphone", mic)]
+    api._loopback_choices = [
+        DeviceChoice("Авто — Headphones", automatic, automatic=True),
+        DeviceChoice("Speakers", speakers),
+    ]
+    api._last_wavs = {}
+    api._has_transcript = False
+    api._transcription_state = "idle"
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
+    api._capture_warning = []
+    api._meeting_history = lambda: []
+    return api
+
+
+def _api_for_updates(monkeypatch):
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(automatic_update_checks=False)
+    api._events = queue.Queue()
+    api._settings_save_lock = threading.Lock()
+    api._update_state_lock = threading.Lock()
+    api._update_job_lock = threading.Lock()
+    api._update_job_running = False
+    api._update_thread = None
+    api._update_cancel = threading.Event()
+    api._update_info = None
+    api._update_path = None
+    api._update_state = {
+        "state": "idle",
+        "current_version": "0.1.0-alpha.61",
+        "available_version": "",
+        "notes": "",
+        "published_at": "",
+        "release_url": "",
+        "size": 0,
+        "downloaded_bytes": 0,
+        "total_bytes": 0,
+        "error": None,
+        "installing": False,
+    }
+    api.session = None
+    api._saving_recording = False
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    monkeypatch.setattr("gui.web_api.save", lambda _settings: None)
+    return api
+
+
+def test_poll_drains_queue():
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._events.put(("status", "готов"))
+    api._events.put(("timer", 12.5))
+    out = api.poll()
+    assert out == [
+        {"kind": "status", "payload": "готов"},
+        {"kind": "timer", "payload": 12.5},
+    ]
+    assert api.poll() == []
+
+
+def test_contact_buttons_and_legacy_aliases_copy_only_configured_values(monkeypatch):
+    from config import CONTACT_EMAIL, CONTACT_TELEGRAM
+
+    copied = []
+    monkeypatch.setattr("gui.web_api._set_clipboard", copied.append)
+    api = WebApi.__new__(WebApi)
+
+    assert api.copy_telegram_contact() == {"ok": True}
+    assert api.open_telegram_contact() == {"ok": True}
+    assert api.copy_email_contact() == {"ok": True}
+    assert api.open_email_contact() == {"ok": True}
+    assert copied == [CONTACT_TELEGRAM, CONTACT_TELEGRAM, CONTACT_EMAIL, CONTACT_EMAIL]
+
+
+def test_generation_token_drops_stale_puts():
+    from gui.web_api import _TRANSCRIPTION_CONTROL_EVENTS
+
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._gen = 0
+    api._gen_lock = threading.Lock()
+
+    api._events.put(("status", "stale_progress"))
+    api._events.put(("state", "recording"))
+    api._events.put(("partial", "old_text"))
+
+    with api._gen_lock:
+        with api._events.mutex:
+            kept = [
+                event
+                for event in api._events.queue
+                if event[0] in _TRANSCRIPTION_CONTROL_EVENTS
+            ]
+            api._events.queue.clear()
+            api._events.queue.extend(kept)
+        api._gen += 1
+        gen = api._gen
+
+    assert api._events.qsize() == 2
+    kinds = [event[0] for event in api._events.queue]
+    assert "state" in kinds
+    assert "status" in kinds
+    assert "partial" not in kinds
+
+    def put(kind, payload):
+        with api._gen_lock:
+            if gen != api._gen:
+                return
+            api._events.put((kind, payload))
+
+    put("progress", 50)
+    with api._gen_lock:
+        api._gen += 1
+    put("progress", 99)
+
+    progress_events = [e for e in api._events.queue if e[0] == "progress"]
+    assert len(progress_events) == 1
+    assert progress_events[0] == ("progress", 50)
+
+
+def test_copy_transcript_calls_clipboard(monkeypatch):
+    import gui.web_api as wa
+
+    captured = {}
+    monkeypatch.setattr(wa, "_set_clipboard", lambda text: captured.update(text=text))
+    api = WebApi.__new__(WebApi)
+    res = api.copy_transcript("привет")
+    assert res == {"ok": True}
+    assert captured["text"] == "привет"
+
+
+def test_copy_transcript_handles_clipboard_error(monkeypatch):
+    import gui.web_api as wa
+
+    def _boom(text):
+        raise OSError("locked")
+
+    monkeypatch.setattr(wa, "_set_clipboard", _boom)
+    api = WebApi.__new__(WebApi)
+    res = api.copy_transcript("x")
+    assert res["ok"] is False
+    assert res["error"]["key"] == "error.copyFailed"
+    assert "locked" in res["error"]["params"]["message"]
+
+
+def test_only_one_transcription_can_run_at_a_time():
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api.settings = Settings(mode="call")
+
+    assert api._begin_transcription() is True
+    assert api._begin_transcription() is False
+    assert api._start_transcription(
+        {"me": "me.wav", "them": "them.wav"},
+        "meeting",
+        mode_key="call",
+    ) is False
+    assert any(
+        event["kind"] == "error"
+        and event["payload"] == {"key": "error.transcriptionRunning", "params": {}}
+        for event in api.poll()
+    )
+
+    api._finish_transcription("error", False)
+    assert api._transcribing is False
+    assert api._transcription_state == "error"
+    assert api._begin_transcription() is True
+
+
+def test_save_outputs_is_blocked_during_transcription():
+    api = WebApi.__new__(WebApi)
+    api._transcribing = True
+
+    result = api.save_outputs(delete_wav=False)
+
+    assert result["ok"] is False
+    assert result["error"] == {"key": "error.waitTranscription", "params": {}}
+
+
+def test_save_outputs_is_allowed_during_analysis_and_question(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_write_both(segments, stem, wav_paths, delete_wav):
+        calls.append((segments, stem, wav_paths, delete_wav))
+        return {
+            "txt": tmp_path / "meeting.txt",
+            "json": tmp_path / "meeting.json",
+        }
+
+    monkeypatch.setattr("output.write_both", fake_write_both)
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = False
+    api._last_segments = [object()]
+    api._last_stem = "meeting"
+    api._last_wavs = {}
+    api._events = queue.Queue()
+
+    for analyzing, asking in ((True, False), (False, True)):
+        api._analyzing = analyzing
+        api._asking_question = asking
+        result = api.save_outputs(delete_wav=False)
+        assert result["ok"] is True
+
+    assert len(calls) == 2
+
+
+def test_processing_admission_blocks_analysis_and_transcription_overlap():
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+
+    assert api._begin_analysis() is True
+    assert api._begin_transcription() is False
+    api._finish_analysis("error", "stop")
+    assert api._begin_question() is True
+    assert api._begin_transcription() is False
+    api._finish_question("error", "stop")
+    assert api._begin_transcription() is True
+
+
+def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+    import output as output_module
+    from transcribe.types import Segment
+
+    segments = [Segment(0, 5, "Сохранённый текст", speaker="them")]
+    analysis = {"summary": "Итоги", "decisions": []}
+    meeting = {
+        "stem": "meeting_saved",
+        "saved_at": "2026-07-17T10:00:00+00:00",
+        "segment_count": 1,
+        "duration": 5.0,
+        "excerpt": "Сохранённый текст",
+        "has_analysis": True,
+    }
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    (tmp_path / "meeting_saved_me.opus").write_bytes(b"OggS")
+    (tmp_path / "meeting_saved_them.opus").write_bytes(b"OggS")
+    monkeypatch.setattr(
+        output_module,
+        "load_saved_meeting",
+        lambda stem: {
+            "stem": stem,
+            "segments": segments,
+            "analysis": analysis,
+            "saved_at": meeting["saved_at"],
+        },
+    )
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._saving_recording = False
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._events = queue.Queue()
+    api._meeting_history = lambda: [meeting]
+
+    result = api.load_meeting("meeting_saved")
+    events = api.poll()
+
+    assert result == {"ok": True, "meeting": meeting}
+    assert api._last_segments == segments
+    assert api._last_wavs == {
+        "me": str(tmp_path / "meeting_saved_me.opus"),
+        "them": str(tmp_path / "meeting_saved_them.opus"),
+    }
+    assert api._last_analysis == analysis
+    assert api._last_analysis["provider"] == "openrouter"
+    assert api._analysis_state == "ready"
+    assert api._last_mode == "call"
+    done_event = next(event for event in events if event["kind"] == "done")
+    assert done_event["payload"][2] == "saved"
+    assert any(
+        event["kind"] == "meeting_loaded" and event["payload"] == meeting
+        for event in events
+    )
+
+
+def test_get_initial_state_exposes_keys_not_labels():
+    api = _api_with_initial_state(None)
+
+    state = api.get_initial_state()
+
+    assert state["mode"] in {m.key for m in MODES}
+    assert state["engine"] in {e.key for e in ENGINES}
+    assert state["recording_audio_format"] == "opus"
+    assert set(state["mode_values"]) == {m.key for m in MODES}
+    assert set(state["engine_values"]) == {e.key for e in ENGINES}
+    assert state["ui_language"] in {"en", "ru"}
+
+
+def test_get_initial_state_device_lists_are_name_automatic_pairs():
+    api = _api_with_initial_state(None)
+
+    state = api.get_initial_state()
+
+    assert state["mic_values"] == [{"name": "Microphone", "automatic": False}]
+    assert state["loopback_values"] == [
+        {"name": "Авто — Headphones", "automatic": True},
+        {"name": "Speakers", "automatic": False},
+    ]
+
+
+def test_get_initial_state_includes_ui_language_for_both_values():
+    api = WebApi.__new__(WebApi)
+    api.settings = __import__("settings").Settings(ui_language="ru")
+    api._input_choices = []
+    api._loopback_choices = []
+    api._last_wavs = {}
+    api._has_transcript = False
+    api._transcription_state = "idle"
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
+    api._capture_warning = []
+    api._meeting_history = lambda: []
+
+    assert api.get_initial_state()["ui_language"] == "ru"
+
+
+def test_user_facing_error_emits_key_payload_not_russian():
+    import re
+
+    cyrillic = re.compile(r"[\u0400-\u04FF]")
+    api = _api_with_initial_state(None)
+    api._events = queue.Queue()
+
+    api._put("warn", _msg("warn.settingsLocked"))
+    api._put("error", _msg("error.unexpected", message="boom"))
+
+    for event in api.poll():
+        payload = event["payload"]
+        assert set(payload.keys()) == {"key", "params"}
+        assert not cyrillic.search(payload["key"])
+        assert payload["key"] == "warn.settingsLocked" or payload["key"] == "error.unexpected"
+
+
+def test_manual_update_check_emits_available_state(monkeypatch):
+    import updater as updater_module
+
+    api = _api_for_updates(monkeypatch)
+    info = updater_module.ReleaseInfo(
+        version="0.1.0-alpha.61",
+        parsed_version=updater_module.parse_version("0.1.0-alpha.61"),
+        notes="New release",
+        published_at="2026-07-22T10:00:00Z",
+        html_url="https://github.com/example/release",
+        download_url="https://github.com/example/setup.exe",
+        checksum_url="",
+        size=4,
+        sha256="0" * 64,
+    )
+    monkeypatch.setattr(updater_module, "updates_supported", lambda: True)
+    monkeypatch.setattr(updater_module, "fetch_latest_release", lambda _version: info)
+    monkeypatch.setattr(updater_module, "verify_download", lambda *_args: False)
+
+    assert api.check_for_updates() == {"ok": True}
+    api._update_thread.join(timeout=2)
+
+    state = api._update_snapshot()
+    assert state["state"] == "available"
+    assert state["available_version"] == "0.1.0-alpha.61"
+    assert api.settings.last_update_check_at > 0
+    assert any(event["kind"] == "update" for event in api.poll())
+
+
+def test_automatic_update_setting_is_persisted_and_emitted(monkeypatch):
+    api = _api_for_updates(monkeypatch)
+
+    result = api.set_automatic_update_checks(True)
+
+    assert result == {"ok": True, "enabled": True}
+    assert api.settings.automatic_update_checks is True
+    assert api.poll()[-1] == {
+        "kind": "settings",
+        "payload": {"automatic_update_checks": True},
+    }
+
+
+def test_update_install_is_blocked_during_processing(monkeypatch, tmp_path):
+    import updater as updater_module
+
+    api = _api_for_updates(monkeypatch)
+    payload = b"safe"
+    path = tmp_path / "setup.exe"
+    path.write_bytes(payload)
+    api._update_info = updater_module.ReleaseInfo(
+        version="0.1.0-alpha.61",
+        parsed_version=updater_module.parse_version("0.1.0-alpha.61"),
+        notes="",
+        published_at="",
+        html_url="https://github.com/example/release",
+        download_url="https://github.com/example/setup.exe",
+        checksum_url="",
+        size=len(payload),
+        sha256=__import__("hashlib").sha256(payload).hexdigest(),
+    )
+    api._update_path = path
+    api._transcribing = True
+
+    result = api.install_update()
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.updateBusy"
