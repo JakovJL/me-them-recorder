@@ -3,11 +3,31 @@ import { pluralCategory } from './plural.js';
 import en from './locales/en.js';
 import ru from './locales/ru.js';
 import de from './locales/de.js';
+import es from './locales/es.js';
+import fr from './locales/fr.js';
+import pt from './locales/pt.js';
+import zh from './locales/zh.js';
+import ja from './locales/ja.js';
+import ko from './locales/ko.js';
+import tr from './locales/tr.js';
+import it from './locales/it.js';
+import pl from './locales/pl.js';
+import uk from './locales/uk.js';
 
 export const UI_LANGUAGES = [
   { key: 'en', label: 'English' },
   { key: 'ru', label: 'Русский' },
   { key: 'de', label: 'Deutsch' },
+  { key: 'es', label: 'Español' },
+  { key: 'fr', label: 'Français' },
+  { key: 'pt', label: 'Português' },
+  { key: 'zh', label: '中文' },
+  { key: 'ja', label: '日本語' },
+  { key: 'ko', label: '한국어' },
+  { key: 'tr', label: 'Türkçe' },
+  { key: 'it', label: 'Italiano' },
+  { key: 'pl', label: 'Polski' },
+  { key: 'uk', label: 'Українська' },
 ];
 
 const PLURAL_ALIASES = [
@@ -15,16 +35,18 @@ const PLURAL_ALIASES = [
   ['summary.request', 'summary.requestOne', 'summary.requestFew', 'summary.requestMany'],
 ];
 
-for (const table of [en, ru, de]) {
+const allTables = [en, ru, de, es, fr, pt, zh, ja, ko, tr, it, pl, uk];
+
+for (const table of allTables) {
   for (const [base, one, few, many] of PLURAL_ALIASES) {
     table[`${base}.one`] = table[one];
-    table[`${base}.few`] = table[few];
+    table[`${base}.few`] = table[few] || table[many];
     table[`${base}.many`] = table[many];
     table[`${base}.other`] = table[many];
   }
 }
 
-export const messages = { en, ru, de };
+export const messages = { en, ru, de, es, fr, pt, zh, ja, ko, tr, it, pl, uk };
 
 function resolveLang(locale) {
   return messages[locale] ? locale : 'en';

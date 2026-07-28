@@ -138,8 +138,8 @@ describe('translateMsg', () => {
 });
 
 describe('dictionary completeness', () => {
-  test('UI_LANGUAGES lists en, ru, and de', () => {
-    assert.deepEqual(UI_LANGUAGES.map((l) => l.key), ['en', 'ru', 'de']);
+  test('UI_LANGUAGES lists all supported locales', () => {
+    assert.deepEqual(UI_LANGUAGES.map((l) => l.key), ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk']);
   });
   test('all locales have identical key sets', () => {
     const locales = Object.keys(messages);
