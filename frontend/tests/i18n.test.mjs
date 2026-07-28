@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
-import { translate, translatePlural, translateMsg, messages, UI_LANGUAGES } from '../src/lib/i18n.js';
+import { translate, translatePlural, translateMsg, messages, UI_LANGUAGES } from '../src/lib/i18n/index.js';
 import {
   t as reactiveT,
   msg as reactiveMsg,
@@ -41,6 +41,9 @@ describe('translate', () => {
   });
   test('translate("ru") returns the ru string for a key', () => {
     assert.equal(translate('ru', 'common.yes'), 'Да');
+  });
+  test('translate("de") returns the de string for a key', () => {
+    assert.equal(translate('de', 'common.yes'), 'Ja');
   });
   test('translate en interpolates {{params}}', () => {
     assert.equal(translate('en', 'status.openedMeeting', { stem: 'abc' }), 'Opened meeting abc');
@@ -99,6 +102,12 @@ describe('translatePlural', () => {
   test('translatePlural en: count=3 -> .other', () => {
     assert.equal(translatePlural('en', 'summary.part', 3, { value: 3 }), '3 parts');
   });
+  test('translatePlural de: count=1 -> .one', () => {
+    assert.equal(translatePlural('de', 'summary.part', 1, { value: 1 }), '1 Teil');
+  });
+  test('translatePlural de: count=3 -> .other', () => {
+    assert.equal(translatePlural('de', 'summary.part', 3, { value: 3 }), '3 Teile');
+  });
 });
 
 describe('translateMsg', () => {
@@ -129,26 +138,25 @@ describe('translateMsg', () => {
 });
 
 describe('dictionary completeness', () => {
-  test('UI_LANGUAGES lists en and ru', () => {
-    assert.deepEqual(UI_LANGUAGES.map((l) => l.key), ['en', 'ru']);
+  test('UI_LANGUAGES lists en, ru, and de', () => {
+    assert.deepEqual(UI_LANGUAGES.map((l) => l.key), ['en', 'ru', 'de']);
   });
-  test('en and ru key sets are identical', () => {
-    const enKeys = Object.keys(messages.en).sort();
-    const ruKeys = Object.keys(messages.ru).sort();
-    assert.deepEqual(enKeys, ruKeys);
+  test('all locales have identical key sets', () => {
+    const locales = Object.keys(messages);
+    const reference = Object.keys(messages.en).sort();
+    for (const loc of locales) {
+      if (loc === 'en') continue;
+      const keys = Object.keys(messages[loc]).sort();
+      assert.deepEqual(keys, reference, `${loc} key set differs from en`);
+    }
   });
-  test('key symmetry: en⊆ru and ru⊆en', () => {
-    const enKeys = new Set(Object.keys(messages.en));
-    const ruKeys = new Set(Object.keys(messages.ru));
-    for (const k of enKeys) assert.ok(ruKeys.has(k), `ru missing key: ${k}`);
-    for (const k of ruKeys) assert.ok(enKeys.has(k), `en missing key: ${k}`);
-  });
-  test('backend literal message keys exist in both dictionaries', () => {
+  test('backend literal message keys exist in all dictionaries', () => {
     for (const relativePath of ['../../gui/web_api.py', '../../credentials.py']) {
       const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8');
       for (const match of source.matchAll(/_msg\(\s*['"]([^'"]+)['"]/g)) {
-        assert.ok(messages.en[match[1]], `en missing backend key: ${match[1]}`);
-        assert.ok(messages.ru[match[1]], `ru missing backend key: ${match[1]}`);
+        for (const loc of Object.keys(messages)) {
+          assert.ok(messages[loc][match[1]], `${loc} missing backend key: ${match[1]}`);
+        }
       }
     }
   });

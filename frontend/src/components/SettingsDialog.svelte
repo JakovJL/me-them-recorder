@@ -12,6 +12,7 @@
     EyeOff,
     HardDriveDownload,
     KeyRound,
+    Languages,
     Loader,
     Mail,
     MessageCircle,
@@ -646,6 +647,14 @@
             <span class="nav-copy"><strong>{$t('settings.transcription')}</strong><small>{$t('settings.transcriptionSub')}</small></span>
           </button>
           <button
+            class:active={activeSection === 'language'}
+            on:click={() => activeSection = 'language'}
+            aria-current={activeSection === 'language' ? 'page' : undefined}
+          >
+            <span class="nav-icon" aria-hidden="true"><Languages size={18} strokeWidth={2} /></span>
+            <span class="nav-copy"><strong>{$t('settings.language')}</strong><small>{$t('settings.languageSub')}</small></span>
+          </button>
+          <button
             class:active={activeSection === 'keys'}
             on:click={() => activeSection = 'keys'}
             aria-current={activeSection === 'keys' ? 'page' : undefined}
@@ -1179,6 +1188,28 @@
                 <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
               </div>
             </section>
+          {:else if activeSection === 'language'}
+            <section>
+              <div class="section-head">
+                <div>
+                  <h3>{$t('settings.language')}</h3>
+                  <p>{$t('settings.languageDesc')}</p>
+                </div>
+              </div>
+              <div class="pref-group">
+                <div class="preference-card">
+                  <div>
+                    <strong>{$t('settings.interfaceLanguage')}</strong>
+                    <span>{$t('settings.interfaceLanguageDesc')}</span>
+                  </div>
+                  <div class="seg lang-seg" aria-label={$t('settings.interfaceLanguage')}>
+                    {#each UI_LANGUAGES as lang}
+                      <button class:active={$settings.ui_language === lang.key} on:click={() => setUiLanguage(lang.key)}>{lang.label}</button>
+                    {/each}
+                  </div>
+                </div>
+              </div>
+            </section>
           {:else}
             <section>
               <div class="section-head">
@@ -1190,17 +1221,6 @@
 
               <div class="pref-group">
                 <span class="pref-group-label">{$t('settings.sectionInterface')}</span>
-                <div class="preference-card">
-                  <div>
-                    <strong>{$t('settings.interfaceLanguage')}</strong>
-                    <span>{$t('settings.interfaceLanguageDesc')}</span>
-                  </div>
-                  <div class="seg" aria-label={$t('settings.interfaceLanguage')}>
-                    {#each UI_LANGUAGES as lang}
-                      <button class:active={$settings.ui_language === lang.key} on:click={() => setUiLanguage(lang.key)}>{lang.label}</button>
-                    {/each}
-                  </div>
-                </div>
                 <div class="preference-card">
                   <div>
                     <strong>{$t('settings.theme')}</strong>
@@ -1557,6 +1577,7 @@
   .seg { display: flex; gap: 5px; padding: 3px; border-radius: 9px; background: var(--bg-elev-2); }
   .seg button { flex: 1; padding: 7px 12px; color: var(--text-dim); background: transparent; border-radius: 7px; }
   .seg button.active { color: #fff; background: var(--accent); }
+  .lang-seg { flex-wrap: wrap; }
   .recording-format button { min-width: 0; }
   .format-detail { color: var(--text-dim); font-size: var(--font-size-caption); }
   .contact-card { margin-top: 2px; }
