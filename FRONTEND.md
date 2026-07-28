@@ -4,13 +4,13 @@ Scope: `frontend/` (Vite + Svelte 5) and `gui/` (pywebview host + bridge).
 The old CustomTkinter `app.py` GUI was replaced; `app.py` is now a thin entry
 that calls `gui.host.run()`.
 
-> ⚠️ **UI strings are localized (English/Russian).** All user-facing labels,
+> ⚠️ **UI strings are localized (English/Russian/German).** All user-facing labels,
 > status messages, and dialogs are stored as i18n message keys in
-> `frontend/src/lib/i18n.js` (the single source of truth) and rendered through
+> `frontend/src/lib/i18n/locales/*.js` (one file per language) and rendered through
 > the reactive stores in `frontend/src/lib/i18n.svelte.js` (`$t` / `$nt` / `$msg`).
-> When adding UI text, add the key in **both** `en` and `ru` dictionaries; never
-> hardcode a translated string in a component. The backend emits only locale-
-> agnostic `{key, params}` message payloads and never translates. Code
+> When adding UI text, add the key in **all** locale files (`en.js`, `ru.js`,
+> `de.js`); never hardcode a translated string in a component. The backend emits
+> only locale-agnostic `{key, params}` message payloads and never translates. Code
 > identifiers and comments are English.
 
 ## Architecture
@@ -185,14 +185,14 @@ string lives in the frontend dictionary.
    initial settings. The fake browser API exists only behind Vite's compile-time
    `DEV` flag after a short grace period, so it is removed from production
    bundles and cannot replace restored preferences with development defaults.
-- `src/lib/i18n.js` — **single source of truth** for all UI text. Exports the
-   `en` / `ru` dictionaries (`messages`), the `UI_LANGUAGES` list, and the pure
-   helpers `translate(locale, key, params)`, `translatePlural(locale, key, count,
-   params)` (en: 1 → `.one` else `.other`; ru: 1 / 2-4 / 5+ → `.one`/`.few`/
-   `.many`), and `translateMsg(locale, payload, fallbackKey)` which unwraps a
-   `{key, params}` backend payload. `{{param}}` and `{{#if n > 1}}…{{/if}}`
-   interpolations are resolved here.
-- `src/lib/i18n.svelte.js` — reactive locale wrapper over `i18n.js`. Exposes the
+- `src/lib/i18n/` — **single source of truth** for all UI text, split into:
+   `index.js` (public API: `messages`, `UI_LANGUAGES`, `translate`, `translatePlural`,
+   `translateMsg`), `interpolate.js` (`{{param}}` and `{{#if n > 1}}…{{/if}}`
+   resolution), `plural.js` (CLDR-compatible plural rule table for en/de/es/fr/ru/zh),
+   and `locales/en.js`, `locales/ru.js`, `locales/de.js` (flat key-value dictionaries).
+   Pluralization: en/de/es use one/other; fr uses 0-1→one; ru uses one/few/many;
+   zh always other. Adding a language = create `locales/xx.js` + add to `UI_LANGUAGES`.
+- `src/lib/i18n.svelte.js` — reactive locale wrapper over `i18n/index.js`. Exposes the
    active `locale` writable store and the `t`, `nt`, and `msg` derived translator
    stores, consumed in Svelte templates as `$t`, `$nt`, and `$msg`. Plain
    imperative modules use `tNow` / `msgNow` for short-lived text. The locale is
