@@ -168,6 +168,12 @@ pytest tests/ -v      # 354 tests; external APIs are mocked; Custom has a local 
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs
 ```
 
+`pytest` needs the project virtualenv: activate `.venv` first, or on Windows call
+`.venv\Scripts\python.exe -m pytest tests/ -v` directly. The system Python has
+none of the pinned dependencies, so a bare `pytest` there fails on
+`import webview` / `torch` / etc. — that is an environment problem, not a code
+regression. The `node --test` suite is independent of the virtualenv.
+
 ## Repository map
 
 | Path | Responsibility |
@@ -254,6 +260,23 @@ with no information gained). Distinguish them with at most **one** quick probe
   burn repeated timeouts retrying a wedged tool.
 - *Real auth / network problem* — an interactive `cmdc status` is also not
   authenticated, or the network is genuinely down. Fix that first, as before.
+
+**Windows: `bash` may be WSL, not Git Bash.** If the `bash` on `PATH` is the
+Windows Subsystem for Linux (common when WSL is installed), `tools/review.sh`
+will not run as intended — its `set -euo pipefail` body invokes `cmdc`, which on
+that box is a PowerShell script (`cmdc.ps1` in the npm global bin) and does not
+execute inside WSL. Do not fight it with retries; reproduce the gate natively in
+PowerShell with the same prompt the script uses:
+
+```powershell
+$diff = git diff --cached
+$prompt = "You are reviewing a staged diff for a Python desktop app (Me/Them audio recorder).`nFocus ONLY on: bugs, security issues, regressions, data loss, and correctness.`nDo NOT comment on style, naming, or formatting.`nOutput a concise bullet list of findings. If there are none, output exactly: LGTM"
+"$prompt`n`n--- DIFF ---`n$diff" | cmdc -p --skip-onboarding --max-turns 15
+```
+
+Treat the printed verdict exactly like the script's exit codes (`LGTM` → commit;
+findings → read and decide). This is the same gate, just invoked without the
+bash wrapper.
 
 The gate also enforces the "Documentation currency" rule: if code files changed
 but no `.md` did, it warns which doc likely needs an update in the same commit.

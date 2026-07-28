@@ -205,8 +205,10 @@ launch.bat           # run with a visible console for diagnostics
 
 ```bash
 pytest tests/ -v     # 354 tests; external APIs mocked + local Custom API smoke
-node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs
-                     # 5 frontend test files: i18n, Stop state, progress, control dedupe, local models
+                     # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
+                     # the system Python lacks the pinned deps and fails on import, not on code
+node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs
+                     # 6 frontend test files: i18n, Stop state, progress, control dedupe, local models, glossary (no venv needed)
 tools/review.sh      # review the staged diff before committing
 ```
 
