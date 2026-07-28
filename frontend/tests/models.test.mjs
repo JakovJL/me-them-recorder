@@ -109,3 +109,35 @@ describe('local models', () => {
     });
   });
 });
+
+const { modelDownloadRelevant } = await import('../src/lib/local-models.js');
+
+describe('modelDownloadRelevant', () => {
+  const prewarm = { model_id: 'whisper-large-v3-turbo', state: 'prewarming' };
+  const dlWhisper = { model_id: 'whisper-medium', state: 'running' };
+  const dlPyannote = { model_id: 'pyannote-3.1', state: 'running' };
+
+  test('null / idle / error never block the current flow', () => {
+    assert.equal(modelDownloadRelevant(null, { engine: 'local', mode: 'call' }), false);
+    assert.equal(modelDownloadRelevant({ state: 'error' }, { engine: 'local', mode: 'call' }), false);
+  });
+
+  test('prewarm blocks only on the local engine', () => {
+    assert.equal(modelDownloadRelevant(prewarm, { engine: 'local', mode: 'call' }), true);
+    assert.equal(modelDownloadRelevant(prewarm, { engine: 'groq', mode: 'call' }), false,
+      'switching to Groq must unlock recording while a local model prewarms');
+  });
+
+  test('whisper download blocks only on the local engine', () => {
+    assert.equal(modelDownloadRelevant(dlWhisper, { engine: 'local', mode: 'room' }), true);
+    assert.equal(modelDownloadRelevant(dlWhisper, { engine: 'groq', mode: 'call' }), false);
+    assert.equal(modelDownloadRelevant(dlWhisper, { engine: 'groq', mode: 'room' }), false);
+  });
+
+  test('pyannote download blocks only in room mode', () => {
+    assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'groq', mode: 'room' }), true);
+    assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'local', mode: 'room' }), true);
+    assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'groq', mode: 'call' }), false);
+    assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'local', mode: 'call' }), false);
+  });
+});

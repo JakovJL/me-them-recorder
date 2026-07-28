@@ -228,7 +228,12 @@ string lives in the frontend dictionary.
 - `src/lib/local-models.js` — direct missing-Whisper selection flow: resolves
   the catalog entry, asks a localized name/size-aware confirmation, preserves
   the previous selection on cancel/failure, and starts the explicit bridge
-  download after consent.
+  download after consent. It also exports the pure
+  `modelDownloadRelevant(download, settings)` predicate that decides whether an
+  active download/prewarm should block recording and model controls for the
+  *currently selected* flow: a Whisper download or prewarm matters only on the
+  Local engine, a pyannote download only in Room mode. This is what lets the
+  user flip to Groq/Call and record at once while a local model keeps warming.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
   (logo, title, and compact version), persistent available-update badge, native
   window drag, minimize, and close buttons.
@@ -247,6 +252,10 @@ string lives in the frontend dictionary.
   when the bridge returns `needs_local_setup`, the selector keeps its previous
   value and opens the combined Local Runtime consent dialog. Start uses the
   same structured response. No silent auto-download path remains.
+  The model selector's lock (`modelLocked`) also goes through
+  `modelDownloadRelevant`, so a background local prewarm never blocks picking a
+  Groq model — only a download/prewarm relevant to the selected engine/mode
+  locks it.
   It starts directly with controls instead of repeating app branding. The
   gauge fill interpolates hue indigo → amber → red as usage approaches and
   crosses the 5 GiB warning, and the card border gently pulses once over
@@ -256,8 +265,12 @@ string lives in the frontend dictionary.
   marker per channel (broadcast-style peak hold), persistent capture warning,
   and a one-word stage hint under the button (detailed saving/transcription
   progress and transcription error + Retry live in the right stage panel).
-  While a local model downloads or prewarms, the record button is immediately
-  disabled and displays its loader; `recorder.start()` also guards direct calls.
+  The record button is disabled and shows its loader only while a model
+  download/prewarm is relevant to the selected flow (`modelDownloadRelevant`):
+  a Whisper download/prewarm blocks only on Local, a pyannote download only in
+  Room, so Groq/Call unlocks recording immediately even if a local model is
+  still warming in the background. `recorder.start()` applies the same
+  relevance guard to direct calls.
   The record button's idle breathing animation runs only before a session
   starts; once recording, the expanding rings are the single motion anchor and
   the button (and the paused state) stay still.
@@ -280,6 +293,11 @@ string lives in the frontend dictionary.
   with Save / Transcribe-again / Open-folder → source-ready primary transcribe).
   Stage priority: recording > paused > saving > modelDownload >
   modelDownloadError > modelPrewarm > transcribing > error > ready > wav > empty.
+  The `modelDownload` / `modelPrewarm` stages are shown only when the active
+  download/prewarm is relevant to the selected engine/mode
+  (`modelDownloadRelevant`); otherwise — e.g. after switching to Groq/Call — the
+  stage skips straight past them so the "Loading …" spinner disappears and the
+  center record button is free even while a local model warms in the background.
   `models_state.download.state` can be `"running" | "prewarming" | "error" | null`;
   the matching i18n keys are `rightbar.modelDownloading` / `rightbar.modelPrewarming` /
   `rightbar.modelDownloadError`. It owns the detailed processing status (progress

@@ -7,7 +7,7 @@ import {
   showLocalSetup,
 } from './store.js';
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
-import { offerActiveWhisperDownload } from './local-models.js';
+import { modelDownloadRelevant, offerActiveWhisperDownload } from './local-models.js';
 
 export async function start() {
   const st = get(recState);
@@ -15,7 +15,7 @@ export async function start() {
   if (get(transcriptionState) === 'running') return;
   if (get(analysisState) === 'running') return;
   if (get(questionState) === 'running') return;
-  if (['running', 'prewarming'].includes(get(modelDownload)?.state)) {
+  if (modelDownloadRelevant(get(modelDownload), get(settings))) {
     showToast(t('error.modelPreparing'), 'warn');
     return;
   }

@@ -10,14 +10,17 @@
   import { call, showToast } from '../lib/bridge.js';
   import { t } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
-  import { selectWhisperModel } from '../lib/local-models.js';
+  import { modelDownloadRelevant, selectWhisperModel } from '../lib/local-models.js';
 
   export let collapsed = false;
 
   $: active = ['recording', 'paused', 'saving'].includes($recState);
   $: locked = active || $transcriptionState === 'running'
     || $analysisState === 'running' || $questionState === 'running';
-  $: modelLocked = locked || ['running', 'prewarming'].includes($modelDownload?.state);
+  // A background local prewarm must not lock the Groq model picker: the model
+  // selector only locks when the active download/prewarm is relevant to the
+  // selected engine/mode.
+  $: modelLocked = locked || modelDownloadRelevant($modelDownload, $settings);
 
   function openSettings() {
     if (locked) return;

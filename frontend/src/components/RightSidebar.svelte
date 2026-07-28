@@ -9,8 +9,10 @@
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
     channelHealth, recordingElapsed, analysisState, questionState, modelsState, modelDownload,
+    settings,
   } from '../lib/store.js';
   import { transcribe, save, openFolder } from '../lib/recorder.js';
+  import { modelDownloadRelevant } from '../lib/local-models.js';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -25,8 +27,13 @@
   $: transcriptSaved = $transcriptSaveState === 'saved';
 
   $: modelDl = $modelDownload;
-  $: downloadingModel = !!modelDl && modelDl.state === 'running';
-  $: prewarmingModel = !!modelDl && modelDl.state === 'prewarming';
+  // A download/prewarm only owns this stage when it is relevant to the selected
+  // engine/mode, so switching to Groq/Call drops the "Loading …" stage and frees
+  // recording even while a local model keeps warming in the background.
+  $: downloadingModel = !!modelDl && modelDl.state === 'running'
+    && modelDownloadRelevant(modelDl, $settings);
+  $: prewarmingModel = !!modelDl && modelDl.state === 'prewarming'
+    && modelDownloadRelevant(modelDl, $settings);
   $: modelDlError = !!modelDl && modelDl.state === 'error';
   $: modelDlPct = modelDl && modelDl.total_bytes
     ? Math.min(100, Math.round((modelDl.done_bytes / modelDl.total_bytes) * 100))

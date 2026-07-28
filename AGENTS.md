@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.77** (standalone Windows
+- Current release: **v0.1.0-alpha.78** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -164,7 +164,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 342 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 339 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs
 ```
 
@@ -196,7 +196,7 @@ node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs fronte
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (342 tests); `frontend/tests/` has 5 Node test files |
+| `tests/` | pytest suite (339 tests); `frontend/tests/` has 5 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)

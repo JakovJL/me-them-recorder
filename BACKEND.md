@@ -178,9 +178,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   of the first transcription call; finishing a download also prewarms it when
   it is already the active local size, and startup prewarms an already
   downloaded active size. Both Call and Room final passes consume this pooled
-  engine even when live transcription is disabled. The RightSidebar narrates this as
-  `models_state.download.state == "prewarming"` (i18n key
-  `rightbar.modelPrewarming`).
+   engine even when live transcription is disabled. The RightSidebar narrates this as
+   `models_state.download.state == "prewarming"` (i18n key
+   `rightbar.modelPrewarming`). Switching the engine away from Local via
+   `set_engine` clears a `prewarming` download state immediately and re-emits
+   `models_state`, so the UI never keeps a "Loading …" stage or a recording /
+   model lock for a model the selected engine does not need. The daemon thread
+   itself is not cancelled — a CUDA load has no checkpoint — so it still finishes
+   loading into the pooled cache and a later return to Local is instant. The
+   frontend mirrors this with the pure `modelDownloadRelevant` predicate, gating
+   the record button, the right stage panel, and the model selector by the
+   current engine/mode (Whisper / prewarm → Local only; pyannote → Room only).
 - `WhisperXEngine._ensure_model` uses a `Lock` + double-checked locking so
   concurrent first callers invoke `whisperx.load_model` exactly once.
   `engine_pool.engine_operation` separately serializes each complete live

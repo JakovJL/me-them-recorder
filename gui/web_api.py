@@ -1389,6 +1389,31 @@ class WebApi:
         })
         if key == "groq":
             self._put("warn", _msg("warn.cloudEngine"))
+        if key != "local":
+            # Leaving the local engine makes an in-flight Whisper prewarm
+            # irrelevant to the UI. The daemon thread cannot be cancelled (the
+            # CUDA load has no checkpoint) and still finishes into the pooled
+            # cache, but we drop the "prewarming" state now so the frontend
+            # stops showing "Loading …" and unlocks recording/model controls
+            # for the engine that no longer needs that model.
+            lock = getattr(self, "_models_lock", None)
+            cleared = False
+            if lock is not None:
+                with lock:
+                    if (
+                        getattr(self, "_download_state", None)
+                        and self._download_state.get("state") == "prewarming"
+                    ):
+                        self._download_state = None
+                        cleared = True
+            elif (
+                getattr(self, "_download_state", None)
+                and self._download_state.get("state") == "prewarming"
+            ):
+                self._download_state = None
+                cleared = True
+            if cleared:
+                self._put("models_state", self._models_snapshot())
         return {"ok": True, "engine": key, "model": new_model}
 
     def set_ui_language(self, value: str) -> None:

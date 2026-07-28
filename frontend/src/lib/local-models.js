@@ -77,3 +77,22 @@ export async function offerActiveWhisperDownload() {
   if (!entry || entry.downloaded) return { handled: false };
   return selectWhisperModel(current.model);
 }
+
+// Whether an active model download/prewarm should block recording and model
+// controls for the *currently selected* flow. A Whisper download or prewarm
+// only matters on the Local engine; a pyannote download only matters in Room
+// mode (every engine needs it for diarization there). This lets the user flip
+// to Groq/Call and record immediately while a local model keeps warming in the
+// background. Pure on purpose so it is unit-testable without stores.
+export function modelDownloadRelevant(download, flowSettings) {
+  if (!download) return false;
+  const state = download.state;
+  if (state !== 'running' && state !== 'prewarming') return false;
+  const engine = flowSettings?.engine;
+  const mode = flowSettings?.mode;
+  if (state === 'prewarming') return engine === 'local';
+  const id = download.model_id || '';
+  if (id.startsWith('whisper-')) return engine === 'local';
+  if (id.startsWith('pyannote')) return mode === 'room';
+  return false;
+}

@@ -1,11 +1,12 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, modelDownload } from '../lib/store.js';
+  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, modelDownload, settings } from '../lib/store.js';
   import { start, stop, pause } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
   import { Loader2, Pause, Square, Play } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
+  import { modelDownloadRelevant } from '../lib/local-models.js';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -14,7 +15,9 @@
   // The explicit bridge state keeps progress/error/ready UI independent from
   // localized status-message wording.
   $: transcribing = $transcriptionState === 'running';
-  $: modelPreparing = ['running', 'prewarming'].includes($modelDownload?.state);
+  // A download/prewarm only blocks recording when it is relevant to the
+  // selected engine/mode, so Groq/Call can start while a local model warms.
+  $: modelPreparing = modelDownloadRelevant($modelDownload, $settings);
   $: idle = !recording && !paused && !saving && !transcribing && !modelPreparing;
 
   function stateLabel(channel, translate, translateMessage) {

@@ -46,6 +46,49 @@ def test_set_engine_updates_model_values(monkeypatch):
     assert events["settings"]["model"] in WHISPER_MODELS
 
 
+def _prewarm_state() -> dict:
+    return {
+        "model_id": "whisper-large-v3-turbo",
+        "state": "prewarming",
+        "done_bytes": 0,
+        "total_bytes": 0,
+        "speed_bps": 0.0,
+        "eta_seconds": 0.0,
+        "error": None,
+    }
+
+
+def test_set_engine_clears_prewarm_state_when_leaving_local(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._models_lock = threading.Lock()
+    api.settings.engine = "local"
+    api._download_state = _prewarm_state()
+
+    result = api.set_engine("groq")
+
+    assert result["ok"] is True
+    assert api._download_state is None, "leaving local must drop the prewarm state"
+    kinds = [ev["kind"] for ev in api.poll()]
+    assert "models_state" in kinds, "clearing prewarm must re-emit models_state"
+
+
+def test_set_engine_keeps_prewarm_state_when_staying_or_returning_local(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._models_lock = threading.Lock()
+    api.settings.engine = "groq"
+    prewarm = _prewarm_state()
+    api._download_state = prewarm
+
+    result = api.set_engine("local")
+
+    assert result["ok"] is True
+    assert api._download_state is prewarm, "selecting local must keep the prewarm state"
+
+
 def test_local_setup_plan_lists_runtime_and_active_whisper(monkeypatch):
     api = _api_with_settings(monkeypatch)
     api._hf_key = ""
