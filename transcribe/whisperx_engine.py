@@ -193,11 +193,10 @@ class WhisperXEngine:
         Both public entry points converge here: the only difference is where
         the raw audio came from. The model must already be loaded.
         """
-        # faster-whisper options live in WhisperX's transcribe() kwargs.
-        result = self._model.transcribe(
-            audio,
-            language=params.language_for("local"),
-        )
+        transcribe_kwargs = {"language": params.language_for("local")}
+        if params.initial_prompt:
+            transcribe_kwargs["initial_prompt"] = params.initial_prompt
+        result = self._model.transcribe(audio, **transcribe_kwargs)
 
         segments: list[Segment] = []
         for seg in result.get("segments", []):
@@ -237,10 +236,10 @@ class WhisperXEngine:
         from audio.io import load_audio_mono
 
         audio = load_audio_mono(audio_path)
-        result = self._model.transcribe(
-            audio,
-            language=params.language_for("local"),
-        )
+        transcribe_kwargs = {"language": params.language_for("local")}
+        if params.initial_prompt:
+            transcribe_kwargs["initial_prompt"] = params.initial_prompt
+        result = self._model.transcribe(audio, **transcribe_kwargs)
 
         # Forced alignment tightens segment boundaries to word level and is
         # what makes diarization fusion accurate. Model language is the

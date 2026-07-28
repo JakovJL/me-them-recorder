@@ -360,6 +360,7 @@ class GroqEngine:
                     timestamp_granularities=["segment"],
                     language=params.language_for("groq") or None,
                     temperature=params.temperatures[0],
+                    prompt=params.initial_prompt or None,
                 )
                 return self._parse(resp, fallback_duration=fallback_duration)
             except Exception as exc:

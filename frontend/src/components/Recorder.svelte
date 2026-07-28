@@ -1,12 +1,14 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, modelDownload, settings } from '../lib/store.js';
+  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, meetingGlossary, modelDownload, settings } from '../lib/store.js';
   import { start, stop, pause } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
   import { Loader2, Pause, Square, Play } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
+  import { normalizeGlossary } from '../lib/glossary.js';
+  import ChipInput from './ChipInput.svelte';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -162,6 +164,16 @@
       aria-label={$t('recorder.titlePlaceholder')}
       maxlength="120"
     />
+    <div class="meeting-glossary">
+      <span class="meeting-glossary-label">{$t('recorder.glossaryTitle')}</span>
+      <ChipInput
+        values={$meetingGlossary}
+        placeholder={$t('glossary.placeholder')}
+        ariaLabel={$t('recorder.glossaryTitle')}
+        on:change={(e) => meetingGlossary.set(normalizeGlossary(e.detail))}
+      />
+      <span class="meeting-glossary-hint">{$t('recorder.glossaryHint')}</span>
+    </div>
   {/if}
 
   <LivePanel />
@@ -292,6 +304,9 @@
   .meeting-title { width: min(320px, 80%); padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); text-align: center; outline: none; }
   .meeting-title:focus { border-color: var(--accent); }
   .meeting-title::placeholder { color: var(--text-dim); }
+  .meeting-glossary { width: min(360px, 86%); display: flex; flex-direction: column; gap: 6px; }
+  .meeting-glossary-label { font-size: var(--font-size-control); color: var(--text-dim); font-weight: var(--font-weight-semibold); text-align: center; }
+  .meeting-glossary-hint { font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }
   .transport { display: flex; gap: 10px; margin-top: 2px; }
   .transport-pause {
     display: inline-flex; align-items: center; gap: 7px;

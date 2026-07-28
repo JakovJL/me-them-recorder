@@ -558,6 +558,19 @@ const en = {
   'common.yes': 'Yes',
   'common.no': 'No',
   'common.openInTranscript': 'Open in transcript',
+  'settings.sectionGlossary': 'Glossary',
+  'settings.glossaryDesc': 'Names and terms to recognise exactly — people, products, jargon. They are sent to the engine as a hint so it spells them right.',
+  'settings.glossaryGlobal': 'Used for every recording',
+  'settings.glossaryGlobalHint': 'Terms here are combined with the per-meeting list for each recording.',
+  'recorder.glossaryTitle': 'Terms for this meeting',
+  'recorder.glossaryHint': 'Added on top of the global glossary, for this recording only.',
+  'glossary.placeholder': 'Add a name or term…',
+  'glossary.remove': 'Remove {{value}}',
+  'glossary.empty': 'No terms yet',
+  'settings.transcription': 'Transcription',
+  'settings.transcriptionSub': 'glossary · recognition accuracy',
+  'settings.transcriptionDesc': 'Improve how names and terms are recognised. The glossary is sent to the engine as a hint for every recording.',
+  'settings.glossaryPerMeetingHint': 'For terms that apply to one meeting only, use the field on the recording screen.',
 };
 
 const ru = {
@@ -1115,6 +1128,19 @@ const ru = {
   'common.yes': 'Да',
   'common.no': 'Нет',
   'common.openInTranscript': 'Открыть в транскрипте',
+  'settings.sectionGlossary': 'Глоссарий',
+  'settings.glossaryDesc': 'Имена и термины, которые нужно распознавать точно: люди, продукты, жаргон. Они передаются движку как подсказка, чтобы он писал их правильно.',
+  'settings.glossaryGlobal': 'Использовать для каждой записи',
+  'settings.glossaryGlobalHint': 'Термины отсюда объединяются со списком конкретной встречи для каждой записи.',
+  'recorder.glossaryTitle': 'Термины этой встречи',
+  'recorder.glossaryHint': 'Добавляются поверх общего глоссария только для этой записи.',
+  'glossary.placeholder': 'Добавить имя или термин…',
+  'glossary.remove': 'Убрать {{value}}',
+  'glossary.empty': 'Пока пусто',
+  'settings.transcription': 'Транскрипция',
+  'settings.transcriptionSub': 'глоссарий · точность распознавания',
+  'settings.transcriptionDesc': 'Улучшите распознавание имён и терминов. Глоссарий передаётся движку как подсказка для каждой записи.',
+  'settings.glossaryPerMeetingHint': 'Для терминов только одной встречи используйте поле на экране записи.',
 };
 
 // The brief's dictionary defines plural pairs with flat suffixes

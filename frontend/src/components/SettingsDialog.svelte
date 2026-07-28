@@ -3,6 +3,8 @@
   import { call, showToast, setUiLanguage as callSetUiLanguage } from '../lib/bridge.js';
   import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask, formatBytes } from '../lib/format.js';
+  import ChipInput from './ChipInput.svelte';
+  import { normalizeGlossary } from '../lib/glossary.js';
   import {
     Check,
     Copy,
@@ -17,6 +19,7 @@
     Save,
     SlidersHorizontal,
     Sparkles,
+    SpellCheck,
     Trash2,
     X,
   } from 'lucide-svelte';
@@ -547,6 +550,19 @@
     call('set_auto_save_transcript', checked);
   }
 
+  async function setGlossary(values) {
+    const previous = $settings.glossary || [];
+    const normalized = normalizeGlossary(values);
+    settings.update((s) => ({ ...s, glossary: normalized }));
+    const result = await call('set_glossary', normalized);
+    if (!result.ok) {
+      settings.update((s) => ({ ...s, glossary: previous }));
+      showToast($msg(result.error), 'error');
+      return;
+    }
+    settings.update((s) => ({ ...s, glossary: result.glossary }));
+  }
+
   async function setAutomaticUpdateChecks(event) {
     const enabled = event.currentTarget.checked;
     settings.update((s) => ({ ...s, automatic_update_checks: enabled }));
@@ -620,6 +636,14 @@
           >
             <span class="nav-icon" aria-hidden="true"><HardDriveDownload size={18} strokeWidth={2} /></span>
             <span class="nav-copy"><strong>{$t('settings.localModels')}</strong><small>{$t('settings.localModelsSub')}</small></span>
+          </button>
+          <button
+            class:active={activeSection === 'transcription'}
+            on:click={() => activeSection = 'transcription'}
+            aria-current={activeSection === 'transcription' ? 'page' : undefined}
+          >
+            <span class="nav-icon" aria-hidden="true"><SpellCheck size={18} strokeWidth={2} /></span>
+            <span class="nav-copy"><strong>{$t('settings.transcription')}</strong><small>{$t('settings.transcriptionSub')}</small></span>
           </button>
           <button
             class:active={activeSection === 'keys'}
@@ -1125,6 +1149,34 @@
               <p class="hint">{$t('settings.localModelsAutoNote')}</p>
               <div class="actions">
                 <button class="danger" on:click={clearAllLocalModels} disabled={modelsLocked}>{$t('settings.localModelsClearAll')}</button>
+              </div>
+            </section>
+          {:else if activeSection === 'transcription'}
+            <section>
+              <div class="section-head">
+                <div>
+                  <h3>{$t('settings.transcription')}</h3>
+                  <p>{$t('settings.transcriptionDesc')}</p>
+                </div>
+              </div>
+
+              <div class="pref-group">
+                <span class="pref-group-label">{$t('settings.sectionGlossary')}</span>
+                <div class="preference-card">
+                  <div>
+                    <strong>{$t('settings.glossaryGlobal')}</strong>
+                    <span>{$t('settings.glossaryDesc')}</span>
+                  </div>
+                  <ChipInput
+                    values={$settings.glossary || []}
+                    placeholder={$t('glossary.placeholder')}
+                    ariaLabel={$t('settings.glossaryGlobal')}
+                    disabled={modelsLocked}
+                    on:change={(e) => setGlossary(e.detail)}
+                  />
+                  <span class="hint">{$t('settings.glossaryGlobalHint')}</span>
+                </div>
+                <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
               </div>
             </section>
           {:else}

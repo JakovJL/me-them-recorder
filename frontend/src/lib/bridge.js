@@ -4,7 +4,7 @@ import {
   recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
   transcriptionError, transcriptionProgress, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
-  meetings, currentMeeting,
+  meetings, currentMeeting, meetingGlossary,
   analysis, analysisState, analysisError, analysisProgress,
   questionState, questionError, questionProgress, questionHistory,
   meetingTab, transcriptFocus,
@@ -17,6 +17,8 @@ import {
 import { tNow, initLocale } from './i18n.svelte.js';
 
 const POLL_MS = 120;
+
+let unsubMeetingGlossary = null;
 
 function installDevApi() {
   const eventQueue = [];
@@ -260,6 +262,8 @@ function installDevApi() {
       copy_telegram_contact: ok,
       open_email_contact: ok,
       copy_email_contact: ok,
+      set_glossary: async (values) => ({ ok: true, glossary: Array.isArray(values) ? values : [] }),
+      set_meeting_glossary: async (values) => ({ ok: true, meeting_glossary: Array.isArray(values) ? values : [] }),
       minimize_window: async () => {},
       close_window: async () => {},
     },
@@ -518,6 +522,16 @@ export async function init() {
     over_limit: false, count: 0, path: '',
   });
   meetings.set(s.meeting_history || []);
+  meetingGlossary.set(s.meeting_glossary || []);
+  if (unsubMeetingGlossary) unsubMeetingGlossary();
+  let skipMeetingGlossaryEcho = true;
+  unsubMeetingGlossary = meetingGlossary.subscribe((values) => {
+    if (skipMeetingGlossaryEcho) {
+      skipMeetingGlossaryEcho = false;
+      return;
+    }
+    call('set_meeting_glossary', values).catch(() => {});
+  });
   updateStatus.set(s.update || {
     state: 'idle', current_version: s.version, available_version: '',
     notes: '', published_at: '', release_url: '', size: 0,

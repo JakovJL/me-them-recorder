@@ -72,6 +72,7 @@ export const storage = writable({
 export const meetings = writable([]);
 export const currentMeeting = writable(null);
 export const meetingTitle = writable('');
+export const meetingGlossary = writable([]);
 export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);
@@ -172,6 +173,7 @@ export function resetRecordingUi() {
   transcriptFocus.set(null);
   transcriptMode.set(null);
   recordingElapsed.set(0);
+  meetingGlossary.set([]);
   currentMeeting.set(null);
   view.set('recorder');
   return true;

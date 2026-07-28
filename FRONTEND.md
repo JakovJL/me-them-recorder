@@ -68,7 +68,7 @@ between transcript, summary, and Q&A without mixing their content.
 Two directions, both thread-safe:
 
 - **JS → Python (user actions):** Svelte calls `await api.<method>(...)`.
-  Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`,
+  Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`, `set_glossary`, `set_meeting_glossary`,
   `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
   `set_analysis_provider`, `set_language`,
@@ -158,7 +158,11 @@ includes `analysis_provider`, `openrouter_model`, `custom_api_base_url`, and
 sources including optional `CUSTOM_API_KEY`. `set_mode` / `set_engine` take a
 **key**. In installed builds they may return
 `{ok: false, needs_local_setup: true, local_setup}` without changing the
-current selection. `set_ui_language` takes a locale key and persists it.
+current selection. `set_ui_language` takes a locale key and persists it. The
+initial state also returns the global `glossary` list and the ephemeral,
+non-persisted per-meeting `meeting_glossary` list; the bridge mirrors any change
+to the latter through `set_meeting_glossary` so the transcription prompt always
+reflects the current chips.
 
 User-facing events (`status`, `warn`, `error`, `capture_warning`) and method-error
 returns (`{"ok": False, "error": ...}`) carry **locale-agnostic message payloads**
@@ -207,7 +211,12 @@ string lives in the frontend dictionary.
    plus `resetRecordingUi()`. The explicit **New recording** action calls this
    reset to clear the previous timer, levels, warning, transcript, analysis/Q&A,
    save flags, and current-meeting identity before returning to the recorder.
-   Persisted history and source files are not deleted.
+   Persisted history and source files are not deleted. It also clears the
+   ephemeral `meetingGlossary` writable (the per-meeting term list); `bridge.js`
+   seeds it from `get_initial_state().meeting_glossary` and, once the bridge is
+   ready, subscribes to it so every edit and every reset is mirrored to the
+   backend via `set_meeting_glossary` — keeping the prompt in sync without a
+   store→bridge import cycle or a readiness race.
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
   `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
   `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
@@ -228,7 +237,12 @@ string lives in the frontend dictionary.
 - `src/lib/local-models.js` — direct missing-Whisper selection flow: resolves
   the catalog entry, asks a localized name/size-aware confirmation, preserves
   the previous selection on cancel/failure, and starts the explicit bridge
-  download after consent. It also exports the pure
+  download after consent.
+- `src/lib/glossary.js` — pure `normalizeGlossary(values)` (trim, collapse
+  whitespace, per-term and total-count caps, case-insensitive de-duplication)
+  shared by the Settings global glossary and the Recorder per-meeting chips so
+  the stored value matches the backend. `MAX_TERMS` / `MAX_TERM_CHARS` mirror the
+  limits in `transcribe/glossary.py`. It also exports the pure
   `modelDownloadRelevant(download, settings)` predicate that decides whether an
   active download/prewarm should block recording and model controls for the
   *currently selected* flow: a Whisper download or prewarm matters only on the
@@ -279,6 +293,9 @@ string lives in the frontend dictionary.
   (small static dot + timer + two mini meters) with a smooth transition, and
   the `LivePanel` drawer (in normal flex flow, `flex: 1`) fills the remaining
   space below it.
+  In the idle state the recorder also shows a per-meeting glossary chip input
+  (`ChipInput`) under the meeting name; editing it updates `meetingGlossary`,
+  which the bridge mirrors to the backend for the next transcription.
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
   transcript JSON files with date, duration, segment count, excerpt, and summary
   badge. Opening an item restores its transcript and optional saved analysis;
@@ -339,9 +356,11 @@ string lives in the frontend dictionary.
   Its send action uses an unambiguous upward arrow.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
    verification status (Groq + HF + OpenRouter, plus optional Custom API key),
-   organized into four focused
-    navigation sections: AI models, Local models, API keys, and application
-    preferences. The **Local models** section shows Whisper and pyannote model
+   organized into five focused
+    navigation sections: AI models, Local models, Transcription, API keys, and
+    application preferences. The Transcription section holds the global glossary
+    (a ``ChipInput`` of names and terms to recognise exactly) and points at the
+    per-meeting field on the recorder. The **Local models** section shows Whisper and pyannote model
     cards with speed/accuracy dot meters and per-model disk usage; each card
     transitions through not-downloaded → downloading (progress + cancel) →
     downloaded (activate / delete) → active states, with an HF-gated notice
@@ -379,7 +398,7 @@ string lives in the frontend dictionary.
   use provider cards that explain each
    key's purpose. The application section is organized into five labeled
    subsections — Interface (language, theme), Recording (source-audio format,
-   deletion, auto-save), Live transcription (toggle and chunk interval),
+    deletion, auto-save), Live transcription (toggle and chunk interval),
    Updates, and Support — each headed by a small uppercase group label so the
    flat preference list reads as distinct clusters. The recording-format selector
   offers recommended/default Opus, lossless FLAC, and compatibility WAV for new
@@ -427,6 +446,12 @@ string lives in the frontend dictionary.
   indicator.
 
 - `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode).
+- `src/components/ChipInput.svelte` — reusable tag input (chips plus a text
+  field; Enter or comma adds a term, Backspace on an empty field removes the
+  last one, blur commits). It is controlled through a `values` prop and emits
+  `change` with the full new array; parents normalize via `glossary.js` before
+  storing. Used by the global glossary in Settings and the per-meeting glossary
+  in the Recorder.
 - `src/components/Dropdown.svelte` — reusable themed listbox that replaces the
   native `<select>` for the sidebar mode/engine/model/language and mic/loopback
   pickers. Click to open, check-mark on the chosen item, rotating chevron,

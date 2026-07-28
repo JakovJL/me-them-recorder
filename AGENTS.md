@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.78** (standalone Windows
+- Current release: **v0.1.0-alpha.79** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -164,8 +164,8 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 339 tests; external APIs are mocked; Custom has a local mock-server smoke
-node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs
+pytest tests/ -v      # 354 tests; external APIs are mocked; Custom has a local mock-server smoke
+node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs
 ```
 
 ## Repository map
@@ -191,12 +191,12 @@ node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs fronte
 | `settings.py` | `settings.json` load/save (user prefs) |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
 | `audio/` | Device enumeration, `RecordingSession`, WAV/FLAC/Ogg Opus I/O |
-| `transcribe/` | `pipeline`, WhisperX + Groq engines (file + in-memory `transcribe_array` entry points), `params`, `fallback`, `engine_pool` (long-lived engine cache for live transcription), `live` (semi-streaming chunk transcription) |
+| `transcribe/` | `pipeline`, WhisperX + Groq engines (file + in-memory `transcribe_array` entry points), `params`, `glossary` (term normalisation + prompt builder), `fallback`, `engine_pool` (long-lived engine cache for live transcription), `live` (semi-streaming chunk transcription) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (339 tests); `frontend/tests/` has 5 Node test files |
+| `tests/` | pytest suite (354 tests); `frontend/tests/` has 6 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)

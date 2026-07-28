@@ -470,6 +470,8 @@ class WebApi:
             "update": self._update_snapshot(),
             "models_state": self._models_snapshot(),
             "local_setup": self._initial_local_setup_plan(),
+            "glossary": list(self.settings.glossary),
+            "meeting_glossary": list(getattr(self, "_meeting_glossary", [])),
         }
 
     # ---------------------------------------------------------- updates
@@ -1434,6 +1436,33 @@ class WebApi:
         if self.settings.engine == "local":
             self._prewarm_local_engine(value)
 
+    def _glossary_prompt(self) -> str:
+        from transcribe.glossary import build_glossary_prompt
+
+        return build_glossary_prompt(
+            self.settings.glossary,
+            getattr(self, "_meeting_glossary", []),
+        )
+
+    def set_glossary(self, value: object) -> dict:
+        if self._reject_locked_configuration():
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
+        from transcribe.glossary import normalize_terms
+
+        terms = normalize_terms(value)
+        self.settings.glossary = terms
+        if not self._persist_settings():
+            return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
+        self._put("settings", {"glossary": list(terms)})
+        return {"ok": True, "glossary": list(terms)}
+
+    def set_meeting_glossary(self, value: object) -> dict:
+        from transcribe.glossary import normalize_terms
+
+        terms = normalize_terms(value)
+        self._meeting_glossary = terms
+        return {"ok": True, "meeting_glossary": list(terms)}
+
     def set_openrouter_model(self, value: str) -> dict:
         if self._configuration_locked():
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
@@ -2199,7 +2228,7 @@ class WebApi:
         from transcribe.params import default_params
 
         engine_key = self.settings.engine
-        params = default_params(self.settings.language)
+        params = default_params(self.settings.language, self._glossary_prompt())
         try:
             engine = get_engine(engine_key, self._current_model_value())
         except Exception:  # noqa: BLE001
@@ -2533,7 +2562,7 @@ class WebApi:
                     return
                 from transcribe.params import default_params
                 from transcribe import pipeline
-                params = default_params(language)
+                params = default_params(language, self._glossary_prompt())
                 if engine_key == "local":
                     put("status", _msg("status.transcribing"))
 

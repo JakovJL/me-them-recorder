@@ -35,6 +35,9 @@ class TranscribeParams:
     beam_size: int = 5
     # Conditioning: suppress Whisper's built-in hallucination trigger tokens.
     condition_on_previous_text: bool = False
+    # Optional glossary prompt (names/terms to recognise exactly). Empty means
+    # the engines receive no prompt at all, preserving language auto-detect.
+    initial_prompt: str = ""
 
     def language_for(self, engine: str) -> Optional[str]:
         """Normalize the language value for a given backend.
@@ -50,7 +53,7 @@ class TranscribeParams:
         return code
 
 
-def default_params(language: str = "auto") -> TranscribeParams:
+def default_params(language: str = "auto", initial_prompt: str = "") -> TranscribeParams:
     """Build params from the GUI's language string ('auto' | 'ru' | 'en')."""
     lang = None if language == "auto" else language
-    return TranscribeParams(language=lang)
+    return TranscribeParams(language=lang, initial_prompt=initial_prompt or "")

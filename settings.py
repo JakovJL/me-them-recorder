@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -98,11 +98,18 @@ class Settings:
     # Whether the installed-build local setup choice has been shown.  Source
     # runs do not use the separate runtime and ignore this flag.
     local_runtime_prompt_seen: bool = False
+    # Glossary: names/terms to recognise exactly (e.g. people, products,
+    # jargon). Applied to every recording on top of any per-meeting list.
+    glossary: list[str] = field(default_factory=list)
 
     # ---- validation -------------------------------------------------------
     def validate(self) -> list[str]:
         """Return a list of human-readable problems; empty list == OK."""
         problems: list[str] = []
+        if not isinstance(self.glossary, list) or not all(
+            isinstance(item, str) for item in self.glossary
+        ):
+            problems.append("glossary должно быть списком строк")
         if not isinstance(self.live_transcription, bool):
             problems.append("live_transcription должно быть true или false")
         if not isinstance(self.live_chunk_seconds, (int, float)) or self.live_chunk_seconds <= 0:
@@ -248,6 +255,12 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         # An absent preference, including one migrated from an older release,
         # must never make Russian the implicit interface default.
         merged["ui_language"] = "en"
+
+    raw_glossary = merged.get("glossary")
+    if not isinstance(raw_glossary, list):
+        merged["glossary"] = []
+    else:
+        merged["glossary"] = [item for item in raw_glossary if isinstance(item, str)]
 
     settings = Settings(**merged)
     for problem in settings.validate():

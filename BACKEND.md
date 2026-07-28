@@ -25,7 +25,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    OpenRouter model/privacy policy, Custom API base URL/model, language,
    microphone/loopback identity and Auto mode,
    source-audio format/deletion behavior, theme, the interface language
-   (`ui_language`), the first-run `local_runtime_prompt_seen` choice, and the
+   (`ui_language`), the first-run `local_runtime_prompt_seen` choice, the global
+   transcription `glossary` (names and terms to recognise exactly), and the
    optional output override.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
    `"wav"`. `set_recording_audio_format(value)` persists the choice for new
@@ -269,7 +270,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   zero-copy sample views and normalize one window at upload time instead of
   retaining normalized copies of the whole recording. Retries use
   `GROQ_MAX_RETRIES` (5), and seam duplicates are removed by `_dedupe_overlap`.
-- `params.py`: `default_params(language)` — anti-hallucination thresholds.
+- `params.py`: `default_params(language, initial_prompt="")` — anti-hallucination
+  thresholds plus the optional glossary prompt. `TranscribeParams.initial_prompt`
+  defaults to empty; the engines forward it only when non-empty, so an empty
+  glossary leaves language auto-detect untouched.
+- `transcribe/glossary.py`: pure `normalize_terms` / `build_glossary_prompt` that
+  merge the global and per-meeting term lists (global first), de-duplicate
+  case-insensitively, and cap term count, per-term length, and total prompt
+  length. `gui.web_api._glossary_prompt` feeds the result into `default_params`
+  for both the live worker and the post-stop pass; `set_glossary` persists the
+  normalized global list to `settings.glossary`, `set_meeting_glossary` keeps the
+  per-meeting list in memory only, and `get_initial_state` exposes both. The
+  local engine passes the prompt as `initial_prompt` to WhisperX's `transcribe`
+  (file and align+diarize paths); Groq passes it as the OpenAI-compatible
+  `prompt`. An empty glossary sends neither.
 - `fallback.py`: `probe_cloud(engine_key)` — readiness check (network/token).
 - `types.py`: `Segment` dataclass (engine-agnostic transcript unit).
 - `live.py`: `transcribe_live_chunk` — Call-mode live (semi-streaming)
