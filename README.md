@@ -23,7 +23,9 @@ explicitly ask for a cloud summary.
 - **Ask your meeting.** Type a question and get an answer grounded in the
   transcript, with the exact quote and timestamp.
 - **Keeps your history.** Every saved meeting is searchable and re-openable.
-- **Bilingual UI.** English and Russian, switchable at runtime.
+- **15 interface languages.** English, Russian, German, Spanish, French,
+  Portuguese, Chinese, Japanese, Korean, Turkish, Italian, Polish, Ukrainian,
+  Indonesian, and Vietnamese are switchable at runtime.
 
 <!-- screenshot: summary / Q&A workspace -->
 <!-- ![Summary and Q&A](docs/images/workspace.png) -->
@@ -58,8 +60,11 @@ explicitly ask for a cloud summary.
   picked in the sidebar shows its approximate size and asks whether to download
   it immediately—Cancel keeps the previous model. After consent it downloads
   with visible progress and is prewarmed into VRAM in the background; the first
-  recording is hot, not a 3-4 minute cold load. **Clear all** really removes
-  every local model and the next Start points back to this screen.
+  recording is hot, not a 3-4 minute cold load. Changing the transcription
+  language safely refreshes only the tokenizer, keeping that model hot; Auto
+  detects each independent input instead of inheriting the previous channel's
+  language. **Clear all** really removes every local model and the next Start
+  points back to this screen.
 - **Small base installer, optional local runtime** — the Windows Setup contains
   the UI, recording, Groq, and analysis features without bundling Torch/CUDA.
   On first launch, the app lists every missing component, the combined download
@@ -204,7 +209,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 354 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 357 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs
@@ -256,6 +261,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.81** (the single source of truth is
+Current release: **v0.1.0-alpha.82** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

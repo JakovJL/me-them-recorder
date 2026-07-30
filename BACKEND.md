@@ -35,9 +35,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    settings/API compatibility but apply to every supported source format.
 - `ui_language` is `"en"` whenever `settings.json` has no explicit language
    preference, including files migrated from a release that predates the key.
-   An explicit `"ru"` choice is retained. The
+   Any value from `config.UI_LANGUAGES` is retained. The
    WebApi exposes it in `get_initial_state()["ui_language"]` and persists changes
-   through the `set_ui_language(value)` method (allowed value `"en"`/`"ru"`),
+   through the `set_ui_language(value)` method (allowed values come from the
+   shared `config.UI_LANGUAGES` tuple),
    which writes `settings.json` immediately like the other preference setters.
 - **i18n contract:** the backend is locale-agnostic. The `_msg(key, **params)`
    helper (in `gui/web_api.py`) builds `{"key": key, "params": params}` payloads,
@@ -48,7 +49,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    `get_initial_state()` returns `mode` / `engine` / `ui_language` as keys and
    `mode_values` / `engine_values` as key lists; device lists are
    `[{name, automatic}]`. Translation is owned entirely by the frontend
-   (`frontend/src/lib/i18n.js`); Svelte components unwrap payloads through the
+   (`frontend/src/lib/i18n/`); Svelte components unwrap payloads through the
    reactive `$msg` / `$t` translator stores using the active `ui_language`
    locale. Payloads are kept raw in persistent frontend state until rendering.
 - Every accepted `WebApi` preference change immediately performs the existing
@@ -261,7 +262,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   do not depend on an external `ffmpeg.exe`. Whisper, Torch, and pyannote are
   pointed at the app-owned cache; pyannote receives an explicit `cache_dir`,
   and its already-imported Hugging Face aliases are forced offline while the
-  managed pipeline loads.
+  managed pipeline loads. Before each inference the wrapper discards a cached
+  tokenizer when the explicitly forced language changes, avoiding WhisperX
+  3.3.1's numeric-task rebuild error without reloading the heavy model. Auto
+  mode also starts with a fresh tokenizer for each independent file, channel,
+  or live window so its language is detected independently.
 - `groq_engine.py`: `GroqEngine` — **robust VAD-based chunking**: adaptive
   60-second RMS windows use a 99.5th-percentile ceiling so isolated clicks do
   not mask quiet speech. Nearby speech spans are grouped into continuous

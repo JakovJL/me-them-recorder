@@ -302,7 +302,6 @@ export default {
   'settings.liveGroqRequestsTitle': 'Groq обробляє аудіо двічі',
   'settings.liveGroqRequestsDesc': 'Фрагменти наживо та остаточні вихідні доріжки надсилаються окремо, тому режим наживо використовує додаткові запити API.',
   'settings.interfaceLanguage': 'Мова інтерфейсу',
-  'settings.interfaceLanguageDesc': 'Мова інтерфейсу застосунку.',
   'settings.language': 'Мова',
   'settings.languageSub': 'мова інтерфейсу',
   'settings.languageDesc': 'Мова інтерфейсу застосунку.',

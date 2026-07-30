@@ -41,6 +41,7 @@ from config import (
     RECORDINGS_DIR,
     RECORDINGS_STORAGE_LIMIT_BYTES,
     SUPPORTED_LANGUAGES,
+    UI_LANGUAGES,
     WHISPER_MODELS,
     valid_openrouter_model_id,
 )
@@ -155,7 +156,7 @@ def _msg(key: str, **params) -> dict:
     """Build a locale-agnostic message payload.
 
     The backend never translates: it emits an i18n key plus substitution
-    parameters, and the frontend dictionary (frontend/src/lib/i18n.js) owns
+    parameters, and the frontend dictionaries (frontend/src/lib/i18n/) own
     every human-readable string.
     """
     return {"key": key, "params": params}
@@ -1419,7 +1420,7 @@ class WebApi:
         return {"ok": True, "engine": key, "model": new_model}
 
     def set_ui_language(self, value: str) -> None:
-        if value not in {"en", "ru"}:
+        if value not in UI_LANGUAGES:
             return
         self.settings.ui_language = value
         self._persist_settings()

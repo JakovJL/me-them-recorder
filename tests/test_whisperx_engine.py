@@ -29,6 +29,22 @@ class _FakeModel:
         }
 
 
+class _TokenizerAwareModel:
+    def __init__(self, language: str) -> None:
+        # faster-whisper stores the numeric token ID here after construction.
+        self.tokenizer = SimpleNamespace(language_code=language, task=50360)
+        self.tokenizer_at_call = None
+
+    def transcribe(self, _audio, **kwargs):
+        self.tokenizer_at_call = self.tokenizer
+        if (
+            self.tokenizer is not None
+            and kwargs["language"] != self.tokenizer.language_code
+        ):
+            raise ValueError(f"'{self.tokenizer.task}' is not a valid task")
+        return {"segments": []}
+
+
 def test_whisperx_options_are_passed_at_model_load(monkeypatch, tmp_path):
     captured = {}
     model = _FakeModel()
@@ -61,6 +77,39 @@ def test_whisperx_options_are_passed_at_model_load(monkeypatch, tmp_path):
     assert Path(os.environ["HF_HOME"]) == tmp_path
     assert Path(os.environ["TORCH_HOME"]) == tmp_path / "torch"
     assert Path(os.environ["PYANNOTE_CACHE"]) == tmp_path / "hub"
+
+
+def test_cached_tokenizer_is_discarded_when_forced_language_changes():
+    model = _TokenizerAwareModel("ru")
+    engine = WhisperXEngine()
+    engine._model = model
+
+    engine._transcribe_audio(np.zeros(160, dtype=np.float32), default_params("en"))
+
+    assert model.tokenizer_at_call is None
+
+
+def test_cached_tokenizer_is_discarded_for_each_auto_detect_input():
+    model = _TokenizerAwareModel("en")
+    engine = WhisperXEngine()
+    engine._model = model
+
+    engine._transcribe_audio(
+        np.zeros(160, dtype=np.float32), default_params("auto")
+    )
+
+    assert model.tokenizer_at_call is None
+
+
+def test_cached_tokenizer_is_reused_for_same_forced_language():
+    model = _TokenizerAwareModel("en")
+    original_tokenizer = model.tokenizer
+    engine = WhisperXEngine()
+    engine._model = model
+
+    engine._transcribe_audio(np.zeros(160, dtype=np.float32), default_params("en"))
+
+    assert model.tokenizer_at_call is original_tokenizer
 
 
 def test_load_audio_mono_decodes_and_resamples_without_external_ffmpeg(

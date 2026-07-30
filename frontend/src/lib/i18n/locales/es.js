@@ -302,7 +302,6 @@ export default {
   'settings.liveGroqRequestsTitle': 'Groq procesa el audio dos veces',
   'settings.liveGroqRequestsDesc': 'Los fragmentos en vivo y las pistas de origen finales se suben por separado, por lo que el modo en vivo usa solicitudes API adicionales.',
   'settings.interfaceLanguage': 'Idioma de la interfaz',
-  'settings.interfaceLanguageDesc': 'Idioma de la interfaz de la aplicación.',
   'settings.language': 'Idioma',
   'settings.languageSub': 'idioma de la interfaz',
   'settings.languageDesc': 'Idioma de la interfaz de la aplicación.',

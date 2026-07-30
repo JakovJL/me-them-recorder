@@ -4,12 +4,12 @@ Scope: `frontend/` (Vite + Svelte 5) and `gui/` (pywebview host + bridge).
 The old CustomTkinter `app.py` GUI was replaced; `app.py` is now a thin entry
 that calls `gui.host.run()`.
 
-> ⚠️ **UI strings are localized (English/Russian/German).** All user-facing labels,
+> ⚠️ **UI strings are localized in 15 languages.** All user-facing labels,
 > status messages, and dialogs are stored as i18n message keys in
 > `frontend/src/lib/i18n/locales/*.js` (one file per language) and rendered through
 > the reactive stores in `frontend/src/lib/i18n.svelte.js` (`$t` / `$nt` / `$msg`).
-> When adding UI text, add the key in **all** locale files (`en.js`, `ru.js`,
-> `de.js`); never hardcode a translated string in a component. The backend emits
+> When adding UI text, add the key in **all** files under `locales/`; never
+> hardcode a translated string in a component. The backend emits
 > only locale-agnostic `{key, params}` message payloads and never translates. Code
 > identifiers and comments are English.
 
@@ -150,8 +150,10 @@ selectable options are **key lists** (`mode_values`, `engine_values`). Device
 lists are arrays of objects `{name, automatic}` (`mic_values` / `loopback_values`),
 with the currently chosen device name in `mic` / `loopback` and an Auto flag in
 `loopback_auto`. The active interface locale is in `ui_language`
-(`"en"` / `"ru"`); both the initial client state and document language default
-to English until the backend supplies an explicitly saved choice. Analysis state
+(`"en"`, `"ru"`, `"de"`, `"es"`, `"fr"`, `"pt"`, `"zh"`, `"ja"`, `"ko"`,
+`"tr"`, `"it"`, `"pl"`, `"uk"`, `"id"`, or `"vi"`); both the initial client
+state and document language default to English until the backend supplies an
+explicitly saved choice. Analysis state
 includes `analysis_provider`, `openrouter_model`, `custom_api_base_url`, and
 `custom_api_model`; `local_setup` describes optional local requirements, and
 `get_credentials()` separately returns the masked-field
@@ -188,10 +190,11 @@ string lives in the frontend dictionary.
 - `src/lib/i18n/` — **single source of truth** for all UI text, split into:
    `index.js` (public API: `messages`, `UI_LANGUAGES`, `translate`, `translatePlural`,
    `translateMsg`), `interpolate.js` (`{{param}}` and `{{#if n > 1}}…{{/if}}`
-   resolution), `plural.js` (CLDR-compatible plural rule table for en/de/es/fr/ru/zh),
-   and `locales/en.js`, `locales/ru.js`, `locales/de.js` (flat key-value dictionaries).
-   Pluralization: en/de/es use one/other; fr uses 0-1→one; ru uses one/few/many;
-   zh always other. Adding a language = create `locales/xx.js` + add to `UI_LANGUAGES`.
+   resolution), `plural.js` (locale-specific plural rule table), and one flat
+   key-value dictionary per supported locale under `locales/`. Pluralization
+   covers the supported one/few/many/other rules; East Asian, Indonesian, and
+   Vietnamese use `other`. Adding a language requires a dictionary, a plural
+   rule, `UI_LANGUAGES`, and the matching backend `config.UI_LANGUAGES` entry.
 - `src/lib/i18n.svelte.js` — reactive locale wrapper over `i18n/index.js`. Exposes the
    active `locale` writable store and the `t`, `nt`, and `msg` derived translator
    stores, consumed in Svelte templates as `$t`, `$nt`, and `$msg`. Plain
@@ -372,8 +375,9 @@ string lives in the frontend dictionary.
     navigation icon uses a fixed, non-shrinking 32 px badge with consistent
     stroke weight, so long localized descriptions cannot compress the SVG. The
    application section also holds the **interface-language selector**
-   (`ui_language`: English / Русский) — bound to `$settings.ui_language`, it
-   calls `bridge.setUiLanguage(lang.key)`, which invokes `api.set_ui_language`
+   (`ui_language`: one of the 15 supported locales) — bound to
+   `$settings.ui_language`, it is rendered as a responsive chip grid and calls
+   `bridge.setUiLanguage(lang.key)`, which invokes `api.set_ui_language`
    and applies the locale reactively through `i18n.svelte.js`. Its application-
    update card keeps the title, description, and current status at full width,
    with the automatic-check toggle and manual-check button in a separate
@@ -530,13 +534,13 @@ development diagnostics only.
   requires a confirmation that free providers may retain the transcript or use
   it for training; account-level `Free model training` must also allow routing.
   Privacy-policy, invalid-result, and truncated-result failures cross the bridge
-  as stable message keys, so both locales explain the next action without
+  as stable message keys, so every locale explains the next action without
   exposing backend/provider wording. The privacy message lists both required
   consent steps and confirms there is no automatic paid-model fallback.
 - Custom API has no OpenRouter privacy or paid-model warning. Its price is shown
   as unknown while request, token, and time estimates remain available. Summary
   and Q&A labels are provider-neutral, and connection/auth/catalogue errors use
-  the same localized message-key flow in English and Russian.
+  the same localized message-key flow in every supported interface language.
 - `openrouter/free` remains the no-cost default. Selecting a known paid model
   or entering a manual ID without the `:free` suffix shows a cost warning and
   requires explicit confirmation before it is saved. The catalogue includes all

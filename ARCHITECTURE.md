@@ -106,6 +106,11 @@ atomic (`.part` → final path), and history/retry scans accept mixed old/new fo
 An already downloaded active Whisper model is prewarmed at startup (and after
 selection/download); both Call and Room final paths use that pooled instance,
 including recordings made with live transcription disabled.
+Before each local inference, the pooled engine keeps its tokenizer only when it
+matches the same explicitly forced language. A language change discards that
+small tokenizer so WhisperX can rebuild it without reloading the model; Auto
+mode starts fresh for each independent input so one channel or live window does
+not pin the language of the next one.
 
 Call-mode live transcription is intentionally a two-result flow. During capture,
 the cached engine transcribes configurable short windows and emits a fast draft.
@@ -249,8 +254,8 @@ is Vite-dev-only and is compiled out of the desktop production bundle.
 The backend is locale-agnostic: it never translates. Every user-facing event
 (`status` / `warn` / `error` / `capture_warning`) and method-error return carries
 a locale-agnostic `{key, params}` message payload built by `_msg()`. The
-frontend owns all translation: `frontend/src/lib/i18n.js` is the single source of
-truth (the `en` / `ru` dictionaries plus `translate` / `translatePlural` /
+frontend owns all translation: `frontend/src/lib/i18n/` is the single source of
+truth (one dictionary per supported locale plus `translate` / `translatePlural` /
 `translateMsg` helpers), and `frontend/src/lib/i18n.svelte.js` exposes derived
 translator stores consumed as `$t` / `$nt` / `$msg`. Persistent event payloads
 remain untranslated in frontend state and are resolved only during component
@@ -258,7 +263,8 @@ rendering, so an active status, warning, or error follows runtime locale changes
 The active locale is `ui_language` (from `settings.json`; `"en"` whenever no explicit
 preference exists, including a migrated pre-key file) and is surfaced in
 `get_initial_state()["ui_language"]`, switched at runtime via the Settings
-language selector through `WebApi.set_ui_language`. `mode` / `engine` are
+language selector through `WebApi.set_ui_language`; the same 15-value allowlist
+is shared by settings validation and the bridge. `mode` / `engine` are
 exchanged as keys and device lists as `[{name, automatic}]` so the frontend
 renders them through the same dictionary. Credential verification results and
 known provider errors follow the same key-payload contract; provider/model IDs

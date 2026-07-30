@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.81** (standalone Windows
+- Current release: **v0.1.0-alpha.82** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -18,7 +18,7 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   continuous storage gauge — a context stage panel that centralizes
   transcription progress and retry, human-friendly model names in analysis/Q&A output,
   a live in-recording transcript drawer (Call mode, toggle + cadence in
-  Settings), and a full English/Russian UI localization (English by default
+  Settings), and full UI localization in 15 languages (English by default
   whenever there is no explicit saved choice; reactive runtime
   switching, locale-agnostic backend/credential message keys, frontend-owned
   translation), normalized capture-warning banners, a complete New-recording
@@ -43,8 +43,10 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   to hide behind "transcribing..." is gone; and Stop no longer hangs
   the JS bridge for 60 s on a wedged live worker (it short-grace-leaves
   the daemon to finish while the post-stop transcription worker
-  reuses the hot engine through a full-operation lock), completed downloads
-  have atomic size-validated manifests, and final source-audio decoding is in-process
+  reuses the hot engine through a full-operation lock), its cached tokenizer
+  refreshes safely across transcription-language changes and independently for
+  Auto inputs, completed downloads have atomic size-validated manifests, and
+  final source-audio decoding is in-process
   rather than dependent on a separately installed `ffmpeg.exe`; source audio
   can be saved as recommended/default Ogg Opus, lossless FLAC, or WAV from
   Settings, with mixed-format history, retry, storage, and cleanup compatibility.
@@ -164,7 +166,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 354 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 357 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs
 ```
 
@@ -202,7 +204,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (354 tests); `frontend/tests/` has 6 Node test files |
+| `tests/` | pytest suite (357 tests); `frontend/tests/` has 6 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)
@@ -293,9 +295,10 @@ cmdc --list-models      # list available models
 
 ## Conventions (follow these)
 
-- **Code is English; UI text is localized in English and Russian.** Put every
-  user-facing app string in both dictionaries in `frontend/src/lib/i18n.js`;
-  do not hardcode either translation in a component. New code uses English
+- **Code is English; UI text is localized in every supported language.** Put
+  every user-facing app string in all dictionaries under
+  `frontend/src/lib/i18n/locales/`; do not hardcode a translation in a component.
+  New code uses English
   identifiers and English comments.
 - **Commit messages are English** with a conventional prefix:
   `feat: …`, `fix: …`, `docs: …`, `refactor: …`, `test: …`.

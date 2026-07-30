@@ -302,7 +302,6 @@ export default {
   'settings.liveGroqRequestsTitle': 'Groq は音声を 2 回処理します',
   'settings.liveGroqRequestsDesc': 'ライブチャンクと最終ソーストラックは個別にアップロードされるため、ライブモードでは追加の API リクエストが使用されます。',
   'settings.interfaceLanguage': 'インターフェース言語',
-  'settings.interfaceLanguageDesc': 'アプリのインターフェース言語。',
   'settings.language': '言語',
   'settings.languageSub': 'インターフェース言語',
   'settings.languageDesc': 'アプリのインターフェース言語。',

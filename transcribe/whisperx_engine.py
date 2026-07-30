@@ -193,10 +193,7 @@ class WhisperXEngine:
         Both public entry points converge here: the only difference is where
         the raw audio came from. The model must already be loaded.
         """
-        transcribe_kwargs = {"language": params.language_for("local")}
-        if params.initial_prompt:
-            transcribe_kwargs["initial_prompt"] = params.initial_prompt
-        result = self._model.transcribe(audio, **transcribe_kwargs)
+        result = self._transcribe_model(audio, params)
 
         segments: list[Segment] = []
         for seg in result.get("segments", []):
@@ -214,6 +211,45 @@ class WhisperXEngine:
         if progress is not None:
             progress(len(segments), 0)
         return segments
+
+    def _transcribe_model(
+        self,
+        audio: "np.ndarray",
+        params: TranscribeParams,
+    ):
+        """Run the loaded WhisperX pipeline with the requested language mode."""
+        language = params.language_for("local")
+        self._reset_cached_tokenizer(language)
+        transcribe_kwargs = {"language": language}
+        if params.initial_prompt:
+            transcribe_kwargs["initial_prompt"] = params.initial_prompt
+        return self._model.transcribe(audio, **transcribe_kwargs)
+
+    def _reset_cached_tokenizer(self, language: Optional[str]) -> None:
+        """Discard a WhisperX tokenizer that cannot be reused safely.
+
+        faster-whisper stores ``Tokenizer.task`` as a numeric token ID after
+        construction. WhisperX 3.3.1 mistakenly reuses that integer as the
+        string task name when it rebuilds a tokenizer for a different language,
+        which raises ``ValueError: '<id>' is not a valid task``. Letting
+        WhisperX take its fresh-tokenizer path keeps the task name valid while
+        retaining the heavy model in memory.
+
+        Auto detection also needs a fresh tokenizer for each independent input;
+        otherwise the language detected for one Call channel or live window is
+        silently inherited by the next one.
+        """
+        tokenizer = getattr(self._model, "tokenizer", None)
+        if tokenizer is None:
+            return
+        current_language = getattr(tokenizer, "language_code", None)
+        if language is None or current_language != language:
+            log.debug(
+                "whisperx: resetting tokenizer language %s -> %s",
+                current_language or "<unknown>",
+                language or "<auto>",
+            )
+            self._model.tokenizer = None
 
     # -- alignment + diarization (Room mode, local path) ------------------
     def align_and_diarize(
@@ -236,10 +272,7 @@ class WhisperXEngine:
         from audio.io import load_audio_mono
 
         audio = load_audio_mono(audio_path)
-        transcribe_kwargs = {"language": params.language_for("local")}
-        if params.initial_prompt:
-            transcribe_kwargs["initial_prompt"] = params.initial_prompt
-        result = self._model.transcribe(audio, **transcribe_kwargs)
+        result = self._transcribe_model(audio, params)
 
         # Forced alignment tightens segment boundaries to word level and is
         # what makes diarization fusion accurate. Model language is the

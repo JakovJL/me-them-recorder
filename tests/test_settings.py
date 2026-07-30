@@ -176,14 +176,17 @@ def test_explicit_ui_language_is_honored(tmp_path):
     path.write_text(json.dumps({"ui_language": "ru"}), encoding="utf-8")
     assert load(path).ui_language == "ru"
 
+    path.write_text(json.dumps({"ui_language": "vi"}), encoding="utf-8")
+    assert load(path).ui_language == "vi"
+
 
 def test_invalid_ui_language_is_flagged(tmp_path):
     path = tmp_path / "settings.json"
-    path.write_text(json.dumps({"ui_language": "fr"}), encoding="utf-8")
+    path.write_text(json.dumps({"ui_language": "xx"}), encoding="utf-8")
 
     settings = load(path)
 
-    assert settings.ui_language == "fr"
+    assert settings.ui_language == "xx"
     assert any("язык интерфейса" in p for p in settings.validate())
 
 

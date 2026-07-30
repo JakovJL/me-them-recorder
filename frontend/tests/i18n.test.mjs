@@ -74,7 +74,7 @@ describe('translate', () => {
     assert.equal(translate(lang, 'common.yes'), 'Да');
   });
   test('ui_language round-trip: a key resolves symmetrically in both locales', () => {
-    const key = 'settings.interfaceLanguageDesc';
+    const key = 'settings.languageDesc';
     assert.notEqual(translate('en', key), translate('ru', key));
     assert.equal(translate('en', key), 'Language of the app interface.');
     assert.equal(translate('ru', key), 'Язык интерфейса приложения.');
@@ -139,7 +139,7 @@ describe('translateMsg', () => {
 
 describe('dictionary completeness', () => {
   test('UI_LANGUAGES lists all supported locales', () => {
-    assert.deepEqual(UI_LANGUAGES.map((l) => l.key), ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk']);
+    assert.deepEqual(UI_LANGUAGES.map((l) => l.key), ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi']);
   });
   test('all locales have identical key sets', () => {
     const locales = Object.keys(messages);

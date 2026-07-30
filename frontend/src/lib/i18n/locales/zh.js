@@ -302,7 +302,6 @@ export default {
   'settings.liveGroqRequestsTitle': 'Groq 会处理音频两次',
   'settings.liveGroqRequestsDesc': '实时分块和最终源音轨分别上传，因此实时模式会使用额外的 API 请求。',
   'settings.interfaceLanguage': '界面语言',
-  'settings.interfaceLanguageDesc': '应用界面的语言。',
   'settings.language': '语言',
   'settings.languageSub': '界面语言',
   'settings.languageDesc': '应用界面的语言。',

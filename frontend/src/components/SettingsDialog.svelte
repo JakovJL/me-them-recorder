@@ -1196,18 +1196,20 @@
                   <p>{$t('settings.languageDesc')}</p>
                 </div>
               </div>
-              <div class="pref-group">
-                <div class="preference-card">
-                  <div>
-                    <strong>{$t('settings.interfaceLanguage')}</strong>
-                    <span>{$t('settings.interfaceLanguageDesc')}</span>
-                  </div>
-                  <div class="seg lang-seg" aria-label={$t('settings.interfaceLanguage')}>
-                    {#each UI_LANGUAGES as lang}
-                      <button class:active={$settings.ui_language === lang.key} on:click={() => setUiLanguage(lang.key)}>{lang.label}</button>
-                    {/each}
-                  </div>
-                </div>
+              <div class="lang-grid" role="radiogroup" aria-label={$t('settings.interfaceLanguage')}>
+                {#each UI_LANGUAGES as lang (lang.key)}
+                  {@const active = $settings.ui_language === lang.key}
+                  <button
+                    class="lang-chip"
+                    class:active
+                    role="radio"
+                    aria-checked={active}
+                    on:click={() => setUiLanguage(lang.key)}
+                  >
+                    <span class="lang-native">{lang.label}</span>
+                    <span class="lang-check" class:show={active} aria-hidden="true"><Check size={15} strokeWidth={2.5} /></span>
+                  </button>
+                {/each}
               </div>
             </section>
           {:else}
@@ -1577,7 +1579,44 @@
   .seg { display: flex; gap: 5px; padding: 3px; border-radius: 9px; background: var(--bg-elev-2); }
   .seg button { flex: 1; padding: 7px 12px; color: var(--text-dim); background: transparent; border-radius: 7px; }
   .seg button.active { color: #fff; background: var(--accent); }
-  .lang-seg { flex-wrap: wrap; }
+  .lang-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+    gap: 8px;
+  }
+  .lang-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 46px;
+    padding: 10px 13px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-subtle);
+    color: var(--text-dim);
+    text-align: left;
+    transition: border-color .18s ease, background .18s ease, color .18s ease, transform .12s ease, box-shadow .2s ease;
+  }
+  .lang-chip:hover {
+    color: var(--text);
+    background: var(--surface-chip);
+    border-color: var(--accent);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+  }
+  .lang-chip:active { transform: translateY(0); }
+  .lang-chip.active {
+    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+    box-shadow: 0 6px 18px rgba(99, 102, 241, 0.32);
+  }
+  .lang-chip.active:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .lang-native { font-size: var(--font-size-body); font-weight: var(--font-weight-medium); line-height: 1.2; }
+  .lang-chip.active .lang-native { font-weight: var(--font-weight-semibold); }
+  .lang-check { display: inline-flex; opacity: 0; transform: scale(0.5); transition: opacity .18s ease, transform .2s cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .lang-check.show { opacity: 1; transform: scale(1); }
   .recording-format button { min-width: 0; }
   .format-detail { color: var(--text-dim); font-size: var(--font-size-caption); }
   .contact-card { margin-top: 2px; }

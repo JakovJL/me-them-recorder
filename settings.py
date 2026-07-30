@@ -25,6 +25,7 @@ from config import (
     RECORDING_AUDIO_FORMATS,
     SETTINGS_FILE,
     SUPPORTED_LANGUAGES,
+    UI_LANGUAGES,
     WHISPER_MODELS,
     valid_openrouter_model_id,
 )
@@ -62,7 +63,7 @@ class Settings:
     openrouter_allow_data_collection: bool = False
     # Language: one of config.SUPPORTED_LANGUAGES.
     language: str = "auto"
-    # Interface (UI) language: "en" | "ru" (see config.UI_LANGUAGES).
+    # Interface (UI) language; allowed values live in config.UI_LANGUAGES.
     ui_language: str = "en"
     # sounddevice/pyaudio device indices/keys selected by the user. None
     # means "use the OS default" / "auto-pick".
@@ -159,7 +160,7 @@ class Settings:
             problems.append("OpenRouter data collection должна быть true или false")
         if self.theme not in {"dark", "light"}:
             problems.append(f"Неизвестная тема: {self.theme!r}")
-        if self.ui_language not in {"en", "ru"}:
+        if self.ui_language not in UI_LANGUAGES:
             problems.append("Неизвестный язык интерфейса: %r" % (self.ui_language,))
         return problems
 

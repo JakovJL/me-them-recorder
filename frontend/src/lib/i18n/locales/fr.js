@@ -302,7 +302,6 @@ export default {
   'settings.liveGroqRequestsTitle': 'Groq traite l’audio deux fois',
   'settings.liveGroqRequestsDesc': 'Les segments en direct et les pistes source finales sont envoyés séparément, le mode direct utilise donc des requêtes API supplémentaires.',
   'settings.interfaceLanguage': 'Langue de l’interface',
-  'settings.interfaceLanguageDesc': 'Langue de l’interface de l’application.',
   'settings.language': 'Langue',
   'settings.languageSub': 'langue de l’interface',
   'settings.languageDesc': 'Langue de l’interface de l’application.',

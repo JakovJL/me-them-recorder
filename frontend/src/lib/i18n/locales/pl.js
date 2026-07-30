@@ -302,7 +302,6 @@ export default {
   'settings.liveGroqRequestsTitle': 'Groq przetwarza audio dwukrotnie',
   'settings.liveGroqRequestsDesc': 'Fragmenty na żywo i końcowe ścieżki źródłowe są przesyłane osobno, więc tryb na żywo zużywa dodatkowe żądania API.',
   'settings.interfaceLanguage': 'Język interfejsu',
-  'settings.interfaceLanguageDesc': 'Język interfejsu aplikacji.',
   'settings.language': 'Język',
   'settings.languageSub': 'język interfejsu',
   'settings.languageDesc': 'Język interfejsu aplikacji.',

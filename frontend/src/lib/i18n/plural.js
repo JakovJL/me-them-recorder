@@ -30,6 +30,8 @@ const PLURAL_RULES = {
   zh: () => 'other',
   ja: () => 'other',
   ko: () => 'other',
+  id: () => 'other',
+  vi: () => 'other',
 };
 
 export function pluralCategory(locale, count) {

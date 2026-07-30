@@ -302,7 +302,6 @@ export default {
   'settings.liveGroqRequestsTitle': 'Groq обрабатывает аудио дважды',
   'settings.liveGroqRequestsDesc': 'Живые чанки и финальные исходные дорожки отправляются отдельно, поэтому живая транскрипция использует дополнительные API-запросы.',
   'settings.interfaceLanguage': 'Язык интерфейса',
-  'settings.interfaceLanguageDesc': 'Язык интерфейса приложения.',
   'settings.language': 'Язык',
   'settings.languageSub': 'язык интерфейса',
   'settings.languageDesc': 'Язык интерфейса приложения.',

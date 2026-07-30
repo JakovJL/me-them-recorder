@@ -2,7 +2,7 @@ import queue
 import threading
 from types import SimpleNamespace
 
-from config import ENGINES, MODES
+from config import ENGINES, MODES, UI_LANGUAGES
 from gui.web_api import DeviceChoice, WebApi, _msg
 
 
@@ -318,7 +318,7 @@ def test_get_initial_state_exposes_keys_not_labels():
     assert state["recording_audio_format"] == "opus"
     assert set(state["mode_values"]) == {m.key for m in MODES}
     assert set(state["engine_values"]) == {e.key for e in ENGINES}
-    assert state["ui_language"] in {"en", "ru"}
+    assert state["ui_language"] in UI_LANGUAGES
 
 
 def test_get_initial_state_device_lists_are_name_automatic_pairs():

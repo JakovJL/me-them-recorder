@@ -302,7 +302,6 @@ export default {
   'settings.liveGroqRequestsTitle': 'O Groq processa o áudio duas vezes',
   'settings.liveGroqRequestsDesc': 'Os trechos ao vivo e as faixas de origem finais são enviados separadamente, então o modo ao vivo usa requisições de API adicionais.',
   'settings.interfaceLanguage': 'Idioma da interface',
-  'settings.interfaceLanguageDesc': 'Idioma da interface do aplicativo.',
   'settings.language': 'Idioma',
   'settings.languageSub': 'idioma da interface',
   'settings.languageDesc': 'Idioma da interface do aplicativo.',

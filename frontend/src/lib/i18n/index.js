@@ -13,6 +13,8 @@ import tr from './locales/tr.js';
 import it from './locales/it.js';
 import pl from './locales/pl.js';
 import uk from './locales/uk.js';
+import id from './locales/id.js';
+import vi from './locales/vi.js';
 
 export const UI_LANGUAGES = [
   { key: 'en', label: 'English' },
@@ -28,6 +30,8 @@ export const UI_LANGUAGES = [
   { key: 'it', label: 'Italiano' },
   { key: 'pl', label: 'Polski' },
   { key: 'uk', label: 'Українська' },
+  { key: 'id', label: 'Bahasa Indonesia' },
+  { key: 'vi', label: 'Tiếng Việt' },
 ];
 
 const PLURAL_ALIASES = [
@@ -35,7 +39,7 @@ const PLURAL_ALIASES = [
   ['summary.request', 'summary.requestOne', 'summary.requestFew', 'summary.requestMany'],
 ];
 
-const allTables = [en, ru, de, es, fr, pt, zh, ja, ko, tr, it, pl, uk];
+const allTables = [en, ru, de, es, fr, pt, zh, ja, ko, tr, it, pl, uk, id, vi];
 
 for (const table of allTables) {
   for (const [base, one, few, many] of PLURAL_ALIASES) {
@@ -46,7 +50,7 @@ for (const table of allTables) {
   }
 }
 
-export const messages = { en, ru, de, es, fr, pt, zh, ja, ko, tr, it, pl, uk };
+export const messages = { en, ru, de, es, fr, pt, zh, ja, ko, tr, it, pl, uk, id, vi };
 
 function resolveLang(locale) {
   return messages[locale] ? locale : 'en';

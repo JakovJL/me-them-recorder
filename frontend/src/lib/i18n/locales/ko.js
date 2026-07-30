@@ -302,7 +302,6 @@ export default {
   'settings.liveGroqRequestsTitle': 'Groq가 오디오를 두 번 처리합니다',
   'settings.liveGroqRequestsDesc': '실시간 청크와 최종 소스 트랙이 별도로 업로드되므로, 실시간 모드에서는 추가 API 요청이 사용됩니다.',
   'settings.interfaceLanguage': '인터페이스 언어',
-  'settings.interfaceLanguageDesc': '앱 인터페이스의 언어.',
   'settings.language': '언어',
   'settings.languageSub': '인터페이스 언어',
   'settings.languageDesc': '앱 인터페이스의 언어.',

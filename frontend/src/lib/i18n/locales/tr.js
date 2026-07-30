@@ -302,7 +302,6 @@ export default {
   'settings.liveGroqRequestsTitle': 'Groq sesi iki kez işler',
   'settings.liveGroqRequestsDesc': 'Canlı parçalar ve nihai kaynak parçaları ayrı ayrı yüklenir, bu nedenle canlı mod ek API istekleri kullanır.',
   'settings.interfaceLanguage': 'Arayüz dili',
-  'settings.interfaceLanguageDesc': 'Uygulama arayüzünün dili.',
   'settings.language': 'Dil',
   'settings.languageSub': 'arayüz dili',
   'settings.languageDesc': 'Uygulama arayüzünün dili.',
