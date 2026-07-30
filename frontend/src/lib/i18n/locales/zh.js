@@ -362,6 +362,7 @@ export default {
   'recorder.saved': '已保存',
   'recorder.savedPrevious': '上一版转录稿已保存',
   'recorder.summarySaved': '摘要已保存',
+  'recorder.themNamePlaceholder': '对方姓名（可选）',
   'sidebar.nav': '主要板块',
   'sidebar.settings': '设置',
   'sidebar.lockedHint': '录音或处理期间不可用',
@@ -527,8 +528,7 @@ export default {
   'remap.title': '谁是谁',
   'remap.apply': '应用',
   'remap.close': '关闭',
-  'remap.me': '我',
-  'remap.them': '对方',
+
   'update.title': '应用更新',
   'update.open': '打开可用更新',
   'update.versionTransition': '版本 {{current}} → {{next}}',
@@ -569,4 +569,8 @@ export default {
   'settings.transcriptionSub': '术语表 · 识别精度',
   'settings.transcriptionDesc': '改善名称和术语的识别效果。术语表会作为提示发送给引擎，用于每次录音。',
   'settings.glossaryPerMeetingHint': '仅适用于单次会议的术语，请使用录音屏幕上的字段。',
+  'settings.sectionSpeakers': '说话人',
+  'settings.meNameLabel': '您的姓名 (me)',
+  'settings.meNameDesc': '在转录稿和保存的文件中显示，替代"me"。',
+  'settings.meNamePlaceholder': '您的姓名',
 };

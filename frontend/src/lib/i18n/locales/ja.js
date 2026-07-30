@@ -362,6 +362,7 @@ export default {
   'recorder.saved': '保存済み',
   'recorder.savedPrevious': '前のバージョンのトランスクリプトを保存しました',
   'recorder.summarySaved': '要約を保存しました',
+  'recorder.themNamePlaceholder': '相手の名前（任意）',
   'sidebar.nav': 'メインセクション',
   'sidebar.settings': '設定',
   'sidebar.lockedHint': '録音中または処理中は利用できません',
@@ -527,8 +528,7 @@ export default {
   'remap.title': '話者の識別',
   'remap.apply': '適用',
   'remap.close': '閉じる',
-  'remap.me': '自分',
-  'remap.them': '相手',
+
   'update.title': 'アプリケーションの更新',
   'update.open': '利用可能な更新を開く',
   'update.versionTransition': 'バージョン {{current}} → {{next}}',
@@ -569,4 +569,8 @@ export default {
   'settings.transcriptionSub': '用語集 · 認識精度',
   'settings.transcriptionDesc': '名前や用語の認識を改善します。用語集はすべての録音でエンジンにヒントとして送信されます。',
   'settings.glossaryPerMeetingHint': '1 つの会議のみに適用される用語には、録音画面のフィールドを使用してください。',
+  'settings.sectionSpeakers': '話者',
+  'settings.meNameLabel': 'あなたの名前 (me)',
+  'settings.meNameDesc': 'トランスクリプトと保存ファイルで「me」の代わりに表示されます。',
+  'settings.meNamePlaceholder': 'あなたの名前',
 };

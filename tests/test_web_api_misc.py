@@ -252,6 +252,9 @@ def test_save_outputs_is_blocked_during_transcription():
 
 
 def test_save_outputs_is_allowed_during_analysis_and_question(monkeypatch, tmp_path):
+    from settings import Settings
+    from transcribe.types import Segment
+
     calls = []
 
     def fake_write_both(segments, stem, wav_paths, delete_wav):
@@ -265,7 +268,9 @@ def test_save_outputs_is_allowed_during_analysis_and_question(monkeypatch, tmp_p
     api = WebApi.__new__(WebApi)
     api.session = None
     api._transcribing = False
-    api._last_segments = [object()]
+    api.settings = Settings()
+    api._them_name = ""
+    api._last_segments = [Segment(start=0.0, end=1.0, text="x", speaker="me")]
     api._last_stem = "meeting"
     api._last_wavs = {}
     api._events = queue.Queue()

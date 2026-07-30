@@ -362,6 +362,7 @@ export default {
   'recorder.saved': 'Збережено',
   'recorder.savedPrevious': 'Збережено попередню версію транскрипту',
   'recorder.summarySaved': 'Підсумок збережено',
+  'recorder.themNamePlaceholder': 'Ім’я співрозмовника (необов’язково)',
   'sidebar.nav': 'Основні розділи',
   'sidebar.settings': 'Налаштування',
   'sidebar.lockedHint': 'Недоступно під час запису або обробки',
@@ -527,8 +528,7 @@ export default {
   'remap.title': 'Хто є хто',
   'remap.apply': 'Застосувати',
   'remap.close': 'Закрити',
-  'remap.me': 'я',
-  'remap.them': 'співрозмовник',
+
   'update.title': 'Оновлення застосунку',
   'update.open': 'Відкрити доступне оновлення',
   'update.versionTransition': 'Версія {{current}} → {{next}}',
@@ -569,4 +569,8 @@ export default {
   'settings.transcriptionSub': 'глосарій · точність розпізнавання',
   'settings.transcriptionDesc': 'Покращте розпізнавання назв і термінів. Глосарій надсилається до рушія як підказка для кожного запису.',
   'settings.glossaryPerMeetingHint': 'Для термінів, що стосуються лише однієї зустрічі, скористайтеся полем на екрані запису.',
+  'settings.sectionSpeakers': 'Співрозмовники',
+  'settings.meNameLabel': 'Ваше ім’я (me)',
+  'settings.meNameDesc': 'Показується в транскрипті та збережених файлах замість «me».',
+  'settings.meNamePlaceholder': 'Ваше ім’я',
 };

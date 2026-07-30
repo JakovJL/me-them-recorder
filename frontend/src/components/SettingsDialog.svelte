@@ -564,6 +564,18 @@
     settings.update((s) => ({ ...s, glossary: result.glossary }));
   }
 
+  async function setMeName(value) {
+    const name = (value || '').trim();
+    const previous = $settings.me_name || '';
+    settings.update((s) => ({ ...s, me_name: name }));
+    const result = await call('set_me_name', name);
+    if (!result?.ok) {
+      settings.update((s) => ({ ...s, me_name: previous }));
+      return;
+    }
+    settings.update((s) => ({ ...s, me_name: result.me_name }));
+  }
+
   async function setAutomaticUpdateChecks(event) {
     const enabled = event.currentTarget.checked;
     settings.update((s) => ({ ...s, automatic_update_checks: enabled }));
@@ -1170,6 +1182,24 @@
               </div>
 
               <div class="pref-group">
+                <span class="pref-group-label">{$t('settings.sectionSpeakers')}</span>
+                <div class="preference-card">
+                  <div>
+                    <strong>{$t('settings.meNameLabel')}</strong>
+                    <span>{$t('settings.meNameDesc')}</span>
+                  </div>
+                  <input
+                    class="text-input"
+                    value={$settings.me_name || ''}
+                    on:change={(e) => setMeName(e.target.value)}
+                    placeholder={$t('settings.meNamePlaceholder')}
+                    aria-label={$t('settings.meNameLabel')}
+                    maxlength="60"
+                  />
+                </div>
+              </div>
+
+              <div class="pref-group">
                 <span class="pref-group-label">{$t('settings.sectionGlossary')}</span>
                 <div class="preference-card">
                   <div>
@@ -1564,6 +1594,8 @@
 
   .preference-card { display: flex; flex-direction: column; gap: 12px; }
   .preference-card.horizontal { flex-direction: row; align-items: center; justify-content: space-between; gap: 20px; }
+  .text-input { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); outline: none; }
+  .text-input:focus { border-color: var(--accent); }
   .update-card { align-items: stretch; }
   .update-actions {
     display: flex; align-items: center; justify-content: space-between;

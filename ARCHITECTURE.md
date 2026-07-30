@@ -52,10 +52,14 @@ class Segment:
     text: str
     speaker: Optional[str]  # None until diarization; one of me / them / unknown
     confidence: Optional[float]
+    speaker_name: Optional[str]  # display name frozen at save time; None until then
 ```
 
 Engines emit `Segment`s with `speaker = None`; diarization/assignment sets it.
 Downstream code is engine-agnostic because everything normalizes to `Segment`.
+`speaker` is the stable role key used for all processing; `speaker_name` is an
+optional display-only name frozen when a meeting is saved (the UI and saved
+output show `speaker_name or speaker`, so history keeps its recorded names).
 
 ## Two modes
 

@@ -55,3 +55,21 @@ def apply_mapping(
         if seg.speaker in mapping:
             seg.speaker = mapping[seg.speaker]
     return segments
+
+
+def apply_display_names(segments, me_name, them_name):
+    """Freeze display names onto segments from their me/them role.
+
+    The role key in ``speaker`` is left untouched (it drives CSS, remap and
+    capture); only the optional ``speaker_name`` display field is populated.
+    Empty names fall back to the role string. ``unknown``/unlabeled segments
+    keep ``speaker_name`` = None.
+    """
+    me_label = (me_name or "").strip() or "me"
+    them_label = (them_name or "").strip() or "them"
+    for seg in segments:
+        if seg.speaker == "me":
+            seg.speaker_name = me_label
+        elif seg.speaker == "them":
+            seg.speaker_name = them_label
+    return segments

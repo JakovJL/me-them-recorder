@@ -362,6 +362,7 @@ export default {
   'recorder.saved': 'Saved',
   'recorder.savedPrevious': 'Previous transcript version saved',
   'recorder.summarySaved': 'Summary saved',
+  'recorder.themNamePlaceholder': 'Their name (optional)',
   'sidebar.nav': 'Main sections',
   'sidebar.settings': 'Settings',
   'sidebar.lockedHint': 'Unavailable during recording or processing',
@@ -527,8 +528,7 @@ export default {
   'remap.title': 'Who is who',
   'remap.apply': 'Apply',
   'remap.close': 'Close',
-  'remap.me': 'me',
-  'remap.them': 'them',
+
   'update.title': 'Application update',
   'update.open': 'Open available update',
   'update.versionTransition': 'Version {{current}} → {{next}}',
@@ -569,4 +569,8 @@ export default {
   'settings.transcriptionSub': 'glossary · recognition accuracy',
   'settings.transcriptionDesc': 'Improve how names and terms are recognised. The glossary is sent to the engine as a hint for every recording.',
   'settings.glossaryPerMeetingHint': 'For terms that apply to one meeting only, use the field on the recording screen.',
+  'settings.sectionSpeakers': 'Speakers',
+  'settings.meNameLabel': 'Your name (me)',
+  'settings.meNameDesc': 'Shown in the transcript and saved files instead of "me".',
+  'settings.meNamePlaceholder': 'Your name',
 };

@@ -323,6 +323,7 @@ class WebApi:
         self._last_wavs: dict[str, str] = {}
         self._last_segments: list = []
         self._last_segments_raw: list = []
+        self._them_name: str = ""
         self._last_transcript_is_draft = False
         self._last_stem: str = ""
         self._last_mode: str = "call"
@@ -1457,6 +1458,20 @@ class WebApi:
             return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
         self._put("settings", {"glossary": list(terms)})
         return {"ok": True, "glossary": list(terms)}
+
+    def set_them_name(self, name: object) -> dict:
+        """Store the per-meeting display name for the "them" speaker."""
+        self._them_name = str(name or "").strip()
+        return {"ok": True, "them_name": self._them_name}
+
+    def set_me_name(self, value: object) -> dict:
+        """Persist the global display name for the local user ("me")."""
+        name = str(value or "").strip()
+        self.settings.me_name = name
+        if not self._persist_settings():
+            return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
+        self._put("settings", {"me_name": name})
+        return {"ok": True, "me_name": name}
 
     def set_meeting_glossary(self, value: object) -> dict:
         from transcribe.glossary import normalize_terms
@@ -2608,7 +2623,8 @@ class WebApi:
                 self._last_stem = stem
                 self._last_transcript_is_draft = False
                 put("done", (stem, [
-                    {"start": s.start, "speaker": s.speaker, "text": s.text} for s in segments
+                    {"start": s.start, "speaker": s.speaker,
+                     "speaker_name": s.speaker_name, "text": s.text} for s in segments
                 ], mode_key, {"draft": False, "finalizing": False}))
                 self._finish_transcription("ready", bool(segments), put)
                 if segments and self.settings.auto_save_transcript:
@@ -2638,6 +2654,10 @@ class WebApi:
             return {"ok": False, "error": _msg("error.noDataToSave")}
         # Analysis and Q&A use deep-copied transcript snapshots, so persisting
         # the completed transcript is independent of either background worker.
+        from diarize.assign import apply_display_names
+        apply_display_names(
+            self._last_segments, self.settings.me_name, self._them_name
+        )
         try:
             paths = write_both(
                 self._last_segments, stem=self._last_stem or "meeting",
@@ -2667,6 +2687,10 @@ class WebApi:
         from output import write_both
         try:
             delete_wav = self.settings.delete_wav_after
+            from diarize.assign import apply_display_names
+            apply_display_names(
+                self._last_segments, self.settings.me_name, self._them_name
+            )
             paths = write_both(
                 self._last_segments, stem=self._last_stem or "meeting",
                 wav_paths={k: Path(v) for k, v in self._last_wavs.items()},
@@ -2757,7 +2781,8 @@ class WebApi:
             },
         )
         self._put("done", (self._last_stem, [
-            {"start": s.start, "speaker": s.speaker, "text": s.text}
+            {"start": s.start, "speaker": s.speaker,
+             "speaker_name": s.speaker_name, "text": s.text}
             for s in segments
         ], "saved"))
         self._put("has_wav", bool(self._last_wavs))
@@ -3218,9 +3243,10 @@ class WebApi:
                 seconds = max(0, int(segment.start))
                 hours, remainder = divmod(seconds, 3600)
                 minutes, seconds = divmod(remainder, 60)
+                label = segment.speaker_name or segment.speaker or "unknown"
                 lines.append(
                     f"[{hours:02d}:{minutes:02d}:{seconds:02d}] "
-                    f"{segment.speaker}: {segment.text}"
+                    f"{label}: {segment.text}"
                 )
             _set_clipboard("\n".join(lines))
         except Exception as exc:  # noqa: BLE001
@@ -3237,12 +3263,15 @@ class WebApi:
         from diarize.assign import apply_mapping
         fresh = copy.deepcopy(self._last_segments_raw)
         apply_mapping(fresh, mapping)
+        for seg in fresh:
+            seg.speaker_name = None
         self._last_segments = fresh
         self._last_transcript_is_draft = False
         self._clear_analysis()
         self._clear_questions()
         self._put("done", (self._last_stem, [
-            {"start": s.start, "speaker": s.speaker, "text": s.text} for s in fresh
+            {"start": s.start, "speaker": s.speaker,
+             "speaker_name": s.speaker_name, "text": s.text} for s in fresh
         ], self._last_mode))
         self._put("status", _msg("status.remapDone"))
         return {"ok": True}

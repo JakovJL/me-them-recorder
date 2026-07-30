@@ -362,6 +362,7 @@ export default {
   'recorder.saved': 'Kaydedildi',
   'recorder.savedPrevious': 'Önceki transkript sürümü kaydedildi',
   'recorder.summarySaved': 'Özet kaydedildi',
+  'recorder.themNamePlaceholder': 'Karşı tarafın adı (isteğe bağlı)',
   'sidebar.nav': 'Ana bölümler',
   'sidebar.settings': 'Ayarlar',
   'sidebar.lockedHint': 'Kayıt veya işleme sırasında kullanılamaz',
@@ -527,8 +528,7 @@ export default {
   'remap.title': 'Kim kim',
   'remap.apply': 'Uygula',
   'remap.close': 'Kapat',
-  'remap.me': 'ben',
-  'remap.them': 'karşı taraf',
+
   'update.title': 'Uygulama güncellemesi',
   'update.open': 'Kullanılabilir güncellemeyi aç',
   'update.versionTransition': 'Sürüm {{current}} → {{next}}',
@@ -569,4 +569,8 @@ export default {
   'settings.transcriptionSub': 'sözlük · tanıma doğruluğu',
   'settings.transcriptionDesc': 'Adların ve terimlerin nasıl tanındığını iyileştirin. Sözlük, her kayıt için motora ipucu olarak gönderilir.',
   'settings.glossaryPerMeetingHint': 'Yalnızca bir toplantıya uygulanan terimler için kayıt ekranındaki alanı kullanın.',
+  'settings.sectionSpeakers': 'Konuşmacılar',
+  'settings.meNameLabel': 'Adınız (me)',
+  'settings.meNameDesc': 'Transkriptte ve kaydedilen dosyalarda "me" yerine gösterilir.',
+  'settings.meNamePlaceholder': 'Adınız',
 };

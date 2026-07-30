@@ -1,10 +1,14 @@
 import { _hhmmss } from './format.js';
+import { speakerLabel } from './speaker.js';
 
-export function buildTranscriptText(segments, { withTimestamp = false } = {}) {
+export function buildTranscriptText(segments, { withTimestamp = false, meName, themName } = {}) {
   return (segments ?? [])
-    .map((seg) => (withTimestamp
-      ? `[${_hhmmss(seg.start)}] ${seg.speaker}: ${seg.text}`
-      : `${seg.speaker}: ${seg.text}`))
+    .map((seg) => {
+      const label = speakerLabel(seg, meName, themName);
+      return withTimestamp
+        ? `[${_hhmmss(seg.start)}] ${label}: ${seg.text}`
+        : `${label}: ${seg.text}`;
+    })
     .join('\n');
 }
 

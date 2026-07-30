@@ -3,9 +3,10 @@
   import { onDestroy, tick } from 'svelte';
   import {
     transcript, analysis, captureWarning, transcriptMode, transcriptFocus,
-    transcriptDraft, transcriptionState,
+    transcriptDraft, transcriptionState, settings, themName,
     resetRecordingUi,
   } from '../lib/store.js';
+  import { speakerLabel } from '../lib/speaker.js';
   import { _hhmmss } from '../lib/format.js';
   import { buildTranscriptText } from '../lib/clipboard.js';
   import { itemTimestamp } from '../lib/meeting.js';
@@ -70,7 +71,11 @@
 
   async function copyTranscript() {
     if ($transcript.length === 0) return;
-    const text = buildTranscriptText($transcript, { withTimestamp: true });
+    const text = buildTranscriptText($transcript, {
+      withTimestamp: true,
+      meName: $settings.me_name,
+      themName: $themName,
+    });
     try {
       const result = await call('copy_transcript', text);
       showToast(
@@ -126,7 +131,7 @@
         data-transcript-timestamp={_hhmmss(segment.start)}
       >
         <span class="timestamp">[{_hhmmss(segment.start)}]</span>
-        <span class="speaker">{segment.speaker}:</span>
+        <span class="speaker">{speakerLabel(segment, $settings.me_name, $themName)}:</span>
         <span class="text">{segment.text}</span>
       </article>
     {:else}

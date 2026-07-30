@@ -362,6 +362,7 @@ export default {
   'recorder.saved': 'Gespeichert',
   'recorder.savedPrevious': 'Vorherige Abschrift-Version gespeichert',
   'recorder.summarySaved': 'Zusammenfassung gespeichert',
+  'recorder.themNamePlaceholder': 'Name der Gegenseite (optional)',
   'sidebar.nav': 'Hauptbereiche',
   'sidebar.settings': 'Einstellungen',
   'sidebar.lockedHint': 'Während Aufnahme oder Verarbeitung nicht verfügbar',
@@ -527,8 +528,7 @@ export default {
   'remap.title': 'Wer ist wer',
   'remap.apply': 'Anwenden',
   'remap.close': 'Schließen',
-  'remap.me': 'ich',
-  'remap.them': 'gegenüber',
+
   'update.title': 'Anwendungs-Update',
   'update.open': 'Verfügbares Update öffnen',
   'update.versionTransition': 'Version {{current}} → {{next}}',
@@ -569,4 +569,8 @@ export default {
   'settings.transcriptionSub': 'Glossar · Erkennungsgenauigkeit',
   'settings.transcriptionDesc': 'Verbessern Sie, wie Namen und Begriffe erkannt werden. Das Glossar wird der Engine als Hinweis für jede Aufnahme gesendet.',
   'settings.glossaryPerMeetingHint': 'Verwenden Sie für Begriffe, die nur für eine Besprechung gelten, das Feld auf dem Aufnahmebildschirm.',
+  'settings.sectionSpeakers': 'Sprecher',
+  'settings.meNameLabel': 'Ihr Name (me)',
+  'settings.meNameDesc': 'Wird im Transkript und in gespeicherten Dateien statt „me" angezeigt.',
+  'settings.meNamePlaceholder': 'Ihr Name',
 };

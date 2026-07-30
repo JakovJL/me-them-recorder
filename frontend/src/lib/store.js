@@ -28,6 +28,7 @@ export const settings = writable({
   custom_api_base_url: '',
   custom_api_model: '',
   ui_language: 'en',
+  me_name: '',
   contact: {
     name: '',
     telegram: '',
@@ -73,6 +74,9 @@ export const meetings = writable([]);
 export const currentMeeting = writable(null);
 export const meetingTitle = writable('');
 export const meetingGlossary = writable([]);
+// Per-meeting display name for the "them" speaker; always starts blank and is
+// reset on New recording. Mirrored to the bridge via set_them_name.
+export const themName = writable('');
 export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);
@@ -174,6 +178,7 @@ export function resetRecordingUi() {
   transcriptMode.set(null);
   recordingElapsed.set(0);
   meetingGlossary.set([]);
+  themName.set('');
   currentMeeting.set(null);
   view.set('recorder');
   return true;

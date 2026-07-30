@@ -1,5 +1,6 @@
 <script>
-  import { transcript } from '../lib/store.js';
+  import { transcript, settings, themName } from '../lib/store.js';
+  import { speakerLabel } from '../lib/speaker.js';
   import { call } from '../lib/bridge.js';
   import { t } from '../lib/i18n.svelte.js';
 
@@ -25,8 +26,8 @@
         <div class="row">
           <span>{sp}</span>
           <select bind:value={mapping[sp]}>
-            <option value="me">{$t('remap.me')}</option>
-            <option value="them">{$t('remap.them')}</option>
+            <option value="me">{speakerLabel({ speaker: 'me' }, $settings.me_name, $themName)}</option>
+            <option value="them">{speakerLabel({ speaker: 'them' }, $settings.me_name, $themName)}</option>
           </select>
         </div>
       {/each}

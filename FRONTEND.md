@@ -74,7 +74,8 @@ Two directions, both thread-safe:
 
 - **JS → Python (user actions):** Svelte calls `await api.<method>(...)`.
   Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`, `set_glossary`, `set_meeting_glossary`,
-  `set_openrouter_model`, `list_openrouter_models`,
+   `set_me_name`, `set_them_name`,
+   `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
   `set_analysis_provider`, `set_language`,
   `set_theme`, `set_recording_audio_format`, `set_delete_wav`,
@@ -210,24 +211,32 @@ string lives in the frontend dictionary.
    initialized from `get_initial_state().ui_language` and updated by the Settings
    language selector (which calls `api.set_ui_language`); the Vite development
    bridge mirrors that setter so local browser testing exercises the same flow.
-- `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
-  `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
-  `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
-  `transcriptDraft`,
-  `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
-  `analysisProgress`, `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
-  `questionState`, `questionError`, `questionProgress`, `questionHistory`,
-   `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`,
-   `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`, …),
-   plus `resetRecordingUi()`. The explicit **New recording** action calls this
-   reset to clear the previous timer, levels, warning, transcript, analysis/Q&A,
-   save flags, and current-meeting identity before returning to the recorder.
-   Persisted history and source files are not deleted. It also clears the
-   ephemeral `meetingGlossary` writable (the per-meeting term list); `bridge.js`
-   seeds it from `get_initial_state().meeting_glossary` and, once the bridge is
-   ready, subscribes to it so every edit and every reset is mirrored to the
-   backend via `set_meeting_glossary` — keeping the prompt in sync without a
-   store→bridge import cycle or a readiness race.
+ - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
+   `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
+   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
+   `transcriptDraft`,
+   `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
+   `analysisProgress`, `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
+   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
+    `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`,
+    `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`,
+    `themName`, …),
+    plus `resetRecordingUi()`. The explicit **New recording** action calls this
+    reset to clear the previous timer, levels, warning, transcript, analysis/Q&A,
+    save flags, and current-meeting identity before returning to the recorder.
+    Persisted history and source files are not deleted. It also clears the
+    ephemeral `meetingGlossary` writable (the per-meeting term list) and the
+    `themName` writable (the per-meeting "them" display name); `bridge.js`
+    seeds it from `get_initial_state().meeting_glossary` and, once the bridge is
+    ready, subscribes to it so every edit and every reset is mirrored to the
+    backend via `set_meeting_glossary` — keeping the prompt in sync without a
+    store→bridge import cycle or a readiness race. The `settings` default
+    includes `me_name: ''` (global "me" display name).
+ - `src/lib/speaker.js` — pure `speakerLabel(seg, meName, themName)` resolver:
+   a frozen `speaker_name` on the segment wins; otherwise the live `meName` /
+   `themName` (trimmed, falling back to the role) is used for `me` / `them`
+   roles; anything else resolves to `"unknown"`. The internal role key
+   (`speaker`) is never renamed — this is a display layer only.
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
   `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
   `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
@@ -305,9 +314,11 @@ string lives in the frontend dictionary.
   (small static dot + timer + two mini meters) with a smooth transition, and
   the `LivePanel` drawer (in normal flex flow, `flex: 1`) fills the remaining
   space below it.
-  In the idle state the recorder also shows a per-meeting glossary chip input
-  (`ChipInput`) under the meeting name; editing it updates `meetingGlossary`,
-  which the bridge mirrors to the backend for the next transcription.
+   In the idle state the recorder also shows a per-meeting glossary chip input
+   (`ChipInput`) under the meeting name; editing it updates `meetingGlossary`,
+   which the bridge mirrors to the backend for the next transcription. A
+   per-meeting "them" display-name text input (visible while idle) mirrors its
+   value to the bridge via `set_them_name` on every change and reset.
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
   transcript JSON files with date, duration, segment count, excerpt, summary
   badge, and a direct copy action. Copy loads and formats the full saved
@@ -348,16 +359,18 @@ string lives in the frontend dictionary.
 - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
   transcript, summary, and question views; tab badges expose analysis progress,
   summary readiness, and question count.
-- `src/components/TranscriptView.svelte` — focused me/them transcript with
-  search, copy, explicitly enabled native text selection, speaker remapping (Room mode only),
-  a **New recording** action that clears the workspace draft, persistent
-  incomplete-capture warning, live-draft banners
-  for finalizing and final-pass failure, and temporary source
-  highlighting after a timestamp jump. Speaker labels are
-  color-coded (indigo for `me`, amber for `them`). Segments whose timestamp
-  matches an analysis decision or task carry a colored left border and faint
-  tint (indigo for decisions, emerald for tasks) so the transcript visibly
-  carries forward from the analysis.
+ - `src/components/TranscriptView.svelte` — focused me/them transcript with
+   search, copy, explicitly enabled native text selection, speaker remapping (Room mode only),
+   a **New recording** action that clears the workspace draft, persistent
+   incomplete-capture warning, live-draft banners
+   for finalizing and final-pass failure, and temporary source
+   highlighting after a timestamp jump. Speaker labels are
+   color-coded (indigo for `me`, amber for `them`); the displayed name comes
+   from `speakerLabel(...)` (custom display names), while the color class still
+   keys off the stable role. Segments whose timestamp
+   matches an analysis decision or task carry a colored left border and faint
+   tint (indigo for decisions, emerald for tasks) so the transcript visibly
+   carries forward from the analysis.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
   states plus a preflight card showing estimated parts/requests, token range,
   ordinary latency range, and selected-model cost. Ready output is one continuous
@@ -365,17 +378,20 @@ string lives in the frontend dictionary.
   timestamp links navigate to the corresponding transcript fragment. The footer
   shows the model's human-friendly name (`model_name`, e.g. "Cohere: North Mini
   Code (free)") and falls back to the raw `model` id when the name is missing.
-- `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
-  prompts, a fixed composer, per-answer model metadata (preferring the friendly
-  `model_name` over the raw id), retry state, and clickable evidence excerpts.
-  Its send action uses an unambiguous upward arrow.
+ - `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
+   prompts, a fixed composer, per-answer model metadata (preferring the friendly
+   `model_name` over the raw id), retry state, and clickable evidence excerpts
+   (speaker labels resolved via `speakerLabel`).
+   Its send action uses an unambiguous upward arrow.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
    verification status (Groq + HF + OpenRouter, plus optional Custom API key),
    organized into five focused
     navigation sections: AI models, Local models, Transcription, API keys, and
     application preferences. The Transcription section holds the global glossary
-    (a ``ChipInput`` of names and terms to recognise exactly) and points at the
-    per-meeting field on the recorder. The **Local models** section shows Whisper and pyannote model
+     (a ``ChipInput`` of names and terms to recognise exactly), a **Speakers**
+     preference group with a "me" display-name input persisted via `set_me_name`
+     (empty shows the default "me"), and points at the
+     per-meeting field on the recorder. The **Local models** section shows Whisper and pyannote model
     cards with speed/accuracy dot meters and per-model disk usage; each card
     transitions through not-downloaded → downloading (progress + cancel) →
     downloaded (activate / delete) → active states, with an HF-gated notice
@@ -449,7 +465,8 @@ string lives in the frontend dictionary.
   the dialog reports an error instead of claiming success.
 - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
   Recorder during a Call-mode recording when live transcription is enabled;
-  shows the accumulating me/them transcript (indigo/amber speaker colors) from
+  shows the accumulating me/them transcript (indigo/amber speaker colors,
+  labels resolved via `speakerLabel`) from
   the `liveTranscript` store and auto-scrolls to the newest segment. It is only
   ever rendered while `liveActive`, sits in normal flex flow with `flex: 1`, and
   fills all space below the compact top controls (no fixed reserve, so it cannot
@@ -461,7 +478,9 @@ string lives in the frontend dictionary.
   label, and the streaming text already convey liveness without a pulsing
   indicator.
 
-- `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode).
+ - `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode);
+   role labels are resolved via `speakerLabel` while the mapping operates on
+   the stable role keys.
 - `src/components/ChipInput.svelte` — reusable tag input (chips plus a text
   field; Enter or comma adds a term, Backspace on an empty field removes the
   last one, blur commits). It is controlled through a `values` prop and emits

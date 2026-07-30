@@ -362,6 +362,7 @@ export default {
   'recorder.saved': 'Tersimpan',
   'recorder.savedPrevious': 'Versi transkrip sebelumnya tersimpan',
   'recorder.summarySaved': 'Ringkasan tersimpan',
+  'recorder.themNamePlaceholder': 'Nama lawan bicara (opsional)',
   'sidebar.nav': 'Bagian utama',
   'sidebar.settings': 'Pengaturan',
   'sidebar.lockedHint': 'Tidak tersedia selama perekaman atau pemrosesan',
@@ -527,8 +528,7 @@ export default {
   'remap.title': 'Siapa siapa',
   'remap.apply': 'Terapkan',
   'remap.close': 'Tutup',
-  'remap.me': 'saya',
-  'remap.them': 'mereka',
+
   'update.title': 'Pembaruan aplikasi',
   'update.open': 'Buka pembaruan yang tersedia',
   'update.versionTransition': 'Versi {{current}} → {{next}}',
@@ -569,4 +569,8 @@ export default {
   'settings.transcriptionSub': 'glosarium · akurasi pengenalan',
   'settings.transcriptionDesc': 'Tingkatkan cara nama dan istilah dikenali. Glosarium dikirim ke mesin sebagai petunjuk untuk setiap rekaman.',
   'settings.glossaryPerMeetingHint': 'Untuk istilah yang hanya berlaku untuk satu rapat, gunakan bidang di layar perekaman.',
+  'settings.sectionSpeakers': 'Pembicara',
+  'settings.meNameLabel': 'Nama Anda (me)',
+  'settings.meNameDesc': 'Ditampilkan dalam transkrip dan berkas tersimpan sebagai pengganti "me".',
+  'settings.meNamePlaceholder': 'Nama Anda',
 };

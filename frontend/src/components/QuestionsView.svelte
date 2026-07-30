@@ -2,8 +2,9 @@
   import { ArrowUp, Clock3, MessageCircle, RotateCcw } from 'lucide-svelte';
   import {
     questionState, questionError, questionProgress, questionHistory, analysisState,
-    transcriptDraft,
+    transcriptDraft, settings, themName,
   } from '../lib/store.js';
+  import { speakerLabel } from '../lib/speaker.js';
   import { askQuestion } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
   import { t, msg } from '../lib/i18n.svelte.js';
@@ -71,7 +72,7 @@
                 {#each item.answer.evidence as source}
                   <button class="source" on:click={() => goToTranscript(source)} title={$t('common.openInTranscript')}>
                     <span class="source-time"><Clock3 size={12} />{itemTimestamp(source)}</span>
-                    <span class="source-text">{#if source.speaker}<strong>{source.speaker}:</strong>{/if} «{source.excerpt}»</span>
+                    <span class="source-text">{#if source.speaker}<strong>{speakerLabel(source, $settings.me_name, $themName)}:</strong>{/if} «{source.excerpt}»</span>
                   </button>
                 {/each}
               </div>

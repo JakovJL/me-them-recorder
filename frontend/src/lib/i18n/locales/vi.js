@@ -362,6 +362,7 @@ export default {
   'recorder.saved': 'Đã lưu',
   'recorder.savedPrevious': 'Đã lưu phiên bản bản phiên âm trước',
   'recorder.summarySaved': 'Đã lưu tóm tắt',
+  'recorder.themNamePlaceholder': 'Tên người đối thoại (tùy chọn)',
   'sidebar.nav': 'Các phần chính',
   'sidebar.settings': 'Cài đặt',
   'sidebar.lockedHint': 'Không khả dụng trong khi ghi hoặc xử lý',
@@ -527,8 +528,7 @@ export default {
   'remap.title': 'Ai là ai',
   'remap.apply': 'Áp dụng',
   'remap.close': 'Đóng',
-  'remap.me': 'tôi',
-  'remap.them': 'họ',
+
   'update.title': 'Cập nhật ứng dụng',
   'update.open': 'Mở bản cập nhật khả dụng',
   'update.versionTransition': 'Phiên bản {{current}} → {{next}}',
@@ -569,4 +569,8 @@ export default {
   'settings.transcriptionSub': 'bảng thuật ngữ · độ chính xác nhận dạng',
   'settings.transcriptionDesc': 'Cải thiện cách nhận dạng tên và thuật ngữ. Bảng thuật ngữ được gửi đến công cụ như gợi ý cho mọi bản ghi.',
   'settings.glossaryPerMeetingHint': 'Với thuật ngữ chỉ áp dụng cho một cuộc họp, dùng trường trên màn hình ghi.',
+  'settings.sectionSpeakers': 'Người nói',
+  'settings.meNameLabel': 'Tên của bạn (me)',
+  'settings.meNameDesc': 'Hiển thị trong bản phiên âm và tệp đã lưu thay cho "me".',
+  'settings.meNamePlaceholder': 'Tên của bạn',
 };

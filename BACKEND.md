@@ -21,13 +21,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 ## Settings (`settings.py`)
 - `Settings` is the stable schema for `settings.json`: recording mode,
-   transcription engine and Whisper/Groq models, `analysis_provider`, selected
-   OpenRouter model/privacy policy, Custom API base URL/model, language,
-   microphone/loopback identity and Auto mode,
-   source-audio format/deletion behavior, theme, the interface language
-   (`ui_language`), the first-run `local_runtime_prompt_seen` choice, the global
-   transcription `glossary` (names and terms to recognise exactly), and the
-   optional output override.
+    transcription engine and Whisper/Groq models, `analysis_provider`, selected
+    OpenRouter model/privacy policy, Custom API base URL/model, language,
+    microphone/loopback identity and Auto mode,
+    source-audio format/deletion behavior, theme, the interface language
+    (`ui_language`), the first-run `local_runtime_prompt_seen` choice, the global
+    transcription `glossary` (names and terms to recognise exactly), the global
+    `me_name` display name for the local "me" speaker (empty shows "me"), and the
+    optional output override.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
    `"wav"`. `set_recording_audio_format(value)` persists the choice for new
    recordings; old source files are neither converted nor hidden. The legacy
@@ -301,7 +302,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (file and align+diarize paths); Groq passes it as the OpenAI-compatible
   `prompt`. An empty glossary sends neither.
 - `fallback.py`: `probe_cloud(engine_key)` — readiness check (network/token).
-- `types.py`: `Segment` dataclass (engine-agnostic transcript unit).
+- `types.py`: `Segment` dataclass (engine-agnostic transcript unit). The
+  `speaker` field is the stable internal role key (`me` / `them` / `unknown`);
+  the optional `speaker_name: Optional[str]` is a display-only name frozen at
+  save time (`None` when unset). The role key still drives CSS, remap, and
+  capture logic.
 - `live.py`: `transcribe_live_chunk` — Call-mode live (semi-streaming)
   transcription. `gui.web_api` runs a per-chunk worker during an active
   Call recording when `settings.live_transcription` is on: every
@@ -417,14 +422,21 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `merge.py`: `merge(segments, turns)` — fuses pyannote turns into `Segment`s
   by timeline overlap.
 - `assign.py`: `assign_me_them` (first speaker = `me`), `apply_mapping`
-  (manual remap), `first_speaker`.
+  (manual remap), `first_speaker`, and `apply_display_names(segments, me_name,
+  them_name)` which sets `speaker_name` from the role (me → `me_name` or "me",
+  them → `them_name` or "them", else `None`).
 
 ## Output (`output.py`)
-- `write_text` → `output/<stem>.txt`: `[HH:MM:SS] <speaker>: <text>`.
+- `write_text` → `output/<stem>.txt`: `[HH:MM:SS] <label>: <text>`, where
+  `<label>` is `speaker_name or speaker or "unknown"` (the old fixed `:<5`
+  padding is removed).
 - `write_json` → `output/<stem>.json`: fixed schema
-  `[{start, end, speaker, text, confidence}]`.
+  `[{start, end, speaker, text, confidence}]` plus an optional `speaker_name`
+  field alongside `speaker` (absent or `null` when unset; old files load fine).
 - `write_both` writes both, then (optionally, only after both succeed) deletes
   source audio (`delete_wav`, legacy name). Audio is never deleted on a write failure.
+  The bridge freezes display names onto segments (via `apply_display_names`)
+  immediately before calling `write_both`, for both manual and auto save.
 - `gui.web_api.save_outputs` may persist a completed transcript while meeting
   analysis or Q&A runs because both cloud workers use deep-copied transcript
   snapshots; saving remains blocked during recording and transcription.
@@ -434,11 +446,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `list_saved_meetings` scans transcript JSON files newest-first and returns
   compact history metadata; malformed files are logged and skipped.
   `load_saved_meeting` validates the exact filename stem, reconstructs the
-  stable `Segment` objects, and loads optional `.analysis.json`. The bridge
+  stable `Segment` objects (reading `speaker_name` back; missing → `None`), and
+  loads optional `.analysis.json`. The bridge
   blocks workspace replacement during active work, then restores transcript,
   saved-analysis, source-audio availability, and frontend state without changing
   either on-disk schema. The direct history-copy bridge action reuses this
   validated loader and formats the timestamped text entirely on the Python side.
+- The `done` events (transcription-complete, load-meeting, remap) carry
+  `speaker_name` on each segment; `remap_speakers` clears `speaker_name` after
+  re-mapping so stale names do not survive a role reassignment.
 
 ## Logging (`logger.py`)
 - Rotating handler to `logs/app.log` (5 MB × 3). Use `logging.getLogger(__name__)`.

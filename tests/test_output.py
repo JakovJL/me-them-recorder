@@ -49,13 +49,13 @@ def test_write_text_format(tmp_path):
     path = tmp_path / "t.txt"
     write_text(segs, path)
     text = path.read_text(encoding="utf-8")
-    assert "[00:00:03] me   : Привет" in text
-    assert "[00:00:07] them : Ответ" in text
+    assert "[00:00:03] me: Привет" in text
+    assert "[00:00:07] them: Ответ" in text
     assert "[00:00:10] unknown: тишина" in text
 
 
 def test_write_json_schema(tmp_path):
-    """Item 17: fixed schema [{start,end,speaker,text,confidence}]."""
+    """Item 17: fixed schema [{start,end,speaker,speaker_name,text,confidence}]."""
     segs = [
         Segment(3.0, 5.4, "x", speaker="me", confidence=0.9),
         Segment(7.0, 9.0, "y", speaker="them", confidence=None),
@@ -67,7 +67,8 @@ def test_write_json_schema(tmp_path):
     assert len(data) == 2
     # Verify keys and types of the schema.
     keys = set(data[0].keys())
-    assert keys == {"start", "end", "speaker", "text", "confidence"}
+    assert keys == {"start", "end", "speaker", "speaker_name", "text", "confidence"}
+    assert data[0]["speaker_name"] is None
     assert data[0]["confidence"] == 0.9
     assert data[1]["confidence"] is None
     assert data[1]["speaker"] == "them"

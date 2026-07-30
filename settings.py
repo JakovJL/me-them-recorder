@@ -102,6 +102,9 @@ class Settings:
     # Glossary: names/terms to recognise exactly (e.g. people, products,
     # jargon). Applied to every recording on top of any per-meeting list.
     glossary: list[str] = field(default_factory=list)
+    # Display name shown for the local user ("me") in transcripts and saved
+    # files. Empty string means "show the role label 'me'".
+    me_name: str = ""
 
     # ---- validation -------------------------------------------------------
     def validate(self) -> list[str]:
@@ -111,6 +114,8 @@ class Settings:
             isinstance(item, str) for item in self.glossary
         ):
             problems.append("glossary должно быть списком строк")
+        if not isinstance(self.me_name, str):
+            problems.append("me_name должно быть строкой")
         if not isinstance(self.live_transcription, bool):
             problems.append("live_transcription должно быть true или false")
         if not isinstance(self.live_chunk_seconds, (int, float)) or self.live_chunk_seconds <= 0:
@@ -262,6 +267,11 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["glossary"] = []
     else:
         merged["glossary"] = [item for item in raw_glossary if isinstance(item, str)]
+
+    if not isinstance(merged.get("me_name"), str):
+        merged["me_name"] = ""
+    else:
+        merged["me_name"] = merged["me_name"].strip()
 
     settings = Settings(**merged)
     for problem in settings.validate():

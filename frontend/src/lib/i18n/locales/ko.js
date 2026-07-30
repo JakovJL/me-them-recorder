@@ -362,6 +362,7 @@ export default {
   'recorder.saved': '저장됨',
   'recorder.savedPrevious': '이전 전사본 버전이 저장되었습니다',
   'recorder.summarySaved': '요약이 저장되었습니다',
+  'recorder.themNamePlaceholder': '상대 이름 (선택 사항)',
   'sidebar.nav': '주요 섹션',
   'sidebar.settings': '설정',
   'sidebar.lockedHint': '녹음 또는 처리 중에는 사용할 수 없습니다',
@@ -527,8 +528,7 @@ export default {
   'remap.title': '화자 식별',
   'remap.apply': '적용',
   'remap.close': '닫기',
-  'remap.me': '나',
-  'remap.them': '상대',
+
   'update.title': '애플리케이션 업데이트',
   'update.open': '사용 가능한 업데이트 열기',
   'update.versionTransition': '버전 {{current}} → {{next}}',
@@ -569,4 +569,8 @@ export default {
   'settings.transcriptionSub': '용어집 · 인식 정확도',
   'settings.transcriptionDesc': '이름과 용어의 인식을 개선합니다. 용어집은 모든 녹음에 대해 엔진에 힌트로 전송됩니다.',
   'settings.glossaryPerMeetingHint': '하나의 회의에만 적용되는 용어는 녹음 화면의 필드를 사용하세요.',
+  'settings.sectionSpeakers': '발화자',
+  'settings.meNameLabel': '내 이름 (me)',
+  'settings.meNameDesc': '전사본과 저장 파일에서 "me" 대신 표시됩니다.',
+  'settings.meNamePlaceholder': '내 이름',
 };
