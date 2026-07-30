@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import sys
@@ -12,8 +13,19 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from config import LOCAL_RUNTIME_ASSET, LOCAL_RUNTIME_VERSION
-from runtime_manager import RUNTIME_MANIFEST, RUNTIME_PROTOCOL_VERSION
+from config import (
+    LOCAL_RUNTIME_ASSET,
+    LOCAL_RUNTIME_INDEX_ASSET,
+    LOCAL_RUNTIME_PART_BYTES,
+    LOCAL_RUNTIME_VERSION,
+)
+from runtime_manager import (
+    RUNTIME_CAPABILITIES,
+    RUNTIME_CHECKSUM_ASSET,
+    RUNTIME_INDEX_SCHEMA_VERSION,
+    RUNTIME_MANIFEST,
+    RUNTIME_PROTOCOL_VERSION,
+)
 
 
 def _tar_info(path: str, size: int) -> tarfile.TarInfo:
@@ -26,7 +38,44 @@ def _tar_info(path: str, size: int) -> tarfile.TarInfo:
     return info
 
 
-def build(source: Path, output_dir: Path) -> Path:
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _split_archive(archive: Path, part_bytes: int) -> list[Path]:
+    if part_bytes <= 0:
+        raise ValueError("part_bytes must be positive")
+    if archive.stat().st_size <= part_bytes:
+        return [archive]
+    parts: list[Path] = []
+    with archive.open("rb") as source:
+        index = 1
+        while source.tell() < archive.stat().st_size:
+            path = archive.with_name(f"{archive.name}.part{index:03d}")
+            remaining = part_bytes
+            with path.open("wb") as output:
+                while remaining > 0:
+                    chunk = source.read(min(8 * 1024 * 1024, remaining))
+                    if not chunk:
+                        break
+                    output.write(chunk)
+                    remaining -= len(chunk)
+            parts.append(path)
+            index += 1
+    archive.unlink()
+    return parts
+
+
+def build(
+    source: Path,
+    output_dir: Path,
+    *,
+    part_bytes: int = LOCAL_RUNTIME_PART_BYTES,
+) -> Path:
     import zstandard
 
     source = source.resolve()
@@ -36,6 +85,7 @@ def build(source: Path, output_dir: Path) -> Path:
     manifest = {
         "runtime_version": LOCAL_RUNTIME_VERSION,
         "protocol_version": RUNTIME_PROTOCOL_VERSION,
+        "capabilities": sorted(RUNTIME_CAPABILITIES),
         "files": [
             {"path": path.relative_to(source).as_posix(), "size": path.stat().st_size}
             for path in files
@@ -44,6 +94,13 @@ def build(source: Path, output_dir: Path) -> Path:
     manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
     output_dir.mkdir(parents=True, exist_ok=True)
     target = output_dir / LOCAL_RUNTIME_ASSET
+    index_path = output_dir / LOCAL_RUNTIME_INDEX_ASSET
+    checksum_path = output_dir / RUNTIME_CHECKSUM_ASSET
+    for stale in output_dir.glob(f"{LOCAL_RUNTIME_ASSET}.part*"):
+        stale.unlink()
+    target.unlink(missing_ok=True)
+    index_path.unlink(missing_ok=True)
+    checksum_path.unlink(missing_ok=True)
     with target.open("wb") as raw:
         compressor = zstandard.ZstdCompressor(level=10, threads=-1)
         with compressor.stream_writer(raw, closefd=False) as compressed:
@@ -59,8 +116,35 @@ def build(source: Path, output_dir: Path) -> Path:
                         info.mode = 0o755
                     with path.open("rb") as handle:
                         archive.addfile(info, handle)
-    print(target)
-    return target
+    archive_size = target.stat().st_size
+    archive_sha256 = _sha256(target)
+    parts = _split_archive(target, part_bytes)
+    index = {
+        "schema_version": RUNTIME_INDEX_SCHEMA_VERSION,
+        "runtime_version": LOCAL_RUNTIME_VERSION,
+        "protocol_version": RUNTIME_PROTOCOL_VERSION,
+        "capabilities": sorted(RUNTIME_CAPABILITIES),
+        "archive": {"size": archive_size, "sha256": archive_sha256},
+        "installed_size": sum(path.stat().st_size for path in files)
+        + len(manifest_bytes),
+        "parts": [
+            {
+                "name": path.name,
+                "size": path.stat().st_size,
+                "sha256": _sha256(path),
+            }
+            for path in parts
+        ],
+    }
+    index_path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+    published = [index_path, *parts]
+    checksum_path.write_text(
+        "".join(f"{_sha256(path)}  {path.name}\n" for path in published),
+        encoding="utf-8",
+    )
+    for path in [*published, checksum_path]:
+        print(path)
+    return index_path
 
 
 def main() -> int:

@@ -87,7 +87,10 @@ protocol to `MeThemLocalRuntime.exe`; live arrays travel through short-lived
 The persistent worker keeps the selected WhisperX engine hot. Its client uses
 a bounded five-minute no-response wait and terminates protocol-desynchronized
 workers before a later request can reuse them. Groq + Room sends only the local
-diarization pass through the same worker.
+diarization pass through the same worker. The immutable `cu121-v1` runtime was
+published before the optional glossary field existed, so optional request
+fields are sent only when the selected runtime manifest advertises the matching
+capability. This preserves its original wire shape across app reinstalls.
 
 Before capture, the bridge verifies the optional runtime, selected local
 Whisper model, and (for Room) managed pyannote bundle. A missing installed-build
@@ -165,6 +168,13 @@ the DOM; they post events (`status` / `progress` / `error` / `done`,
 which the frontend drains via `api.poll()` (a ~120 ms timer loop in
 `frontend/src/lib/bridge.js`).
 
+`gui/tray.py` runs the Windows notification icon through pystray's detached
+message loop. The frontend supplies localized Open/Exit menu labels after its
+locale is initialized. × or Alt+F4 hides the pywebview window and its taskbar
+button while capture and background workers continue; tray Open restores it.
+Only tray Exit performs the existing safe `prepare_close` sequence and destroys
+the window. A tray startup failure keeps the normal close-and-exit fallback.
+
 One admission lock allows **one processing job at a time**: transcription,
 meeting analysis, or a transcript question. While one is running, conflicting
 recording/processing requests and configuration mutations are rejected. Each worker releases its
@@ -212,6 +222,9 @@ the source of truth; `output.list_saved_meetings` derives compact metadata and
 skips malformed files, while `load_saved_meeting` validates the exact stem and
 reconstructs `Segment` objects plus optional saved analysis. Loading is rejected
 during recording or processing and does not alter the existing output schemas.
+The history copy action loads that validated file on the Python side, formats
+the full timestamped transcript, and writes it directly to the Windows clipboard
+without sending long transcript text over the JS bridge.
 
 OpenRouter requests use `data_collection=deny` by default. Because some free
 endpoints may train on or retain prompts, they remain unavailable until the
@@ -276,8 +289,12 @@ Source runs use the repository root for resources and writable data. Frozen
 releases split those concerns: the small PyInstaller application `_internal`
 tree contains the compiled frontend, icon, Python runtime, audio stack, Groq,
 and analysis features. Torch/CUDA/WhisperX/pyannote live in the independently
-versioned `MeThemRecorder-LocalRuntime-<runtime>.tar.zst`, installed only after
-consent under `%LOCALAPPDATA%/MeThemRecorder/runtime/<runtime>`. Settings,
+versioned Local Runtime archive, installed only after consent under
+`%LOCALAPPDATA%/MeThemRecorder/runtime/<runtime>`. A schema-v2 release index can
+split that archive into ordered assets below GitHub's per-file limit and attach
+HTTPS mirrors. Parts resume and verify separately, are exposed to Zstandard as
+one input stream, and are deleted only after an atomic validated installation;
+the legacy single `.tar.zst` release remains supported. Settings,
 credentials, logs, source recordings, saved meetings, and downloaded model
 caches live beside it under `%LOCALAPPDATA%/MeThemRecorder`. The
 `ME_THEM_DATA_DIR` override exists for portable diagnostics and frozen smoke
@@ -297,9 +314,10 @@ available only when calling the PowerShell implementation directly and are
 recorded in the manifest.
 The base installer deliberately excludes the several-GiB Torch/CUDA stack, so
 ordinary app updates stay small and users choosing Groq never download it. The
-runtime asset is published once per `LOCAL_RUNTIME_VERSION` under a stable
-release tag and survives app upgrades; a protocol/runtime change requires a new
-version rather than overwriting the immutable asset.
+runtime index and its parts are published once per `LOCAL_RUNTIME_VERSION`
+under a stable release tag and survive app upgrades. Compatible installed
+versions are selected newest-first; protocol capabilities gate optional request
+fields, and a protocol/runtime change still requires a new immutable version.
 Inno installs per-user under `%LOCALAPPDATA%/Programs/MeThemRecorder`, registers
 Start-menu/uninstall integration, always shows the destination selection and
 Ready-page path, and leaves the separate data root intact.

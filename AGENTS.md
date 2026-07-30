@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.82** (standalone Windows
+- Current release: **v0.1.0-alpha.85** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -34,7 +34,10 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   consent dialog with explicit Download or Later→Call+Groq behavior and repeat
   prompting whenever Local/Room lacks components, a direct Telegram/email
   support card in Settings → Application (both Telegram and email are copied
-  without browser redirects), and a reliable
+  without browser redirects), a
+  Windows tray flow where × hides the taskbar window without stopping work,
+  the localized tray menu restores or safely exits the app, saved meetings can
+  be copied directly from history, and a reliable
   local-engine recording flow: a model selected in the sidebar is
   prewarmed into VRAM in the background; `start_recording` refuses to
   start when the active model isn't downloaded and points the user at
@@ -49,7 +52,12 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   final source-audio decoding is in-process
   rather than dependent on a separately installed `ffmpeg.exe`; source audio
   can be saved as recommended/default Ogg Opus, lossless FLAC, or WAV from
-  Settings, with mixed-format history, retry, storage, and cleanup compatibility.
+  Settings, with mixed-format history, retry, storage, and cleanup compatibility;
+  runtime releases can use a verified multipart index with resumable sub-2-GiB
+  assets and HTTPS mirrors while the original single-asset `cu121-v1` remains
+  compatible; optional protocol fields are sent only when the selected worker
+  advertises the matching capability, so a preserved pre-glossary worker still
+  transcribes after reinstall.
   The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -166,7 +174,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 357 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 369 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs
 ```
 
@@ -188,12 +196,12 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `storage.py` | Frozen-release writable paths and legacy state migration |
 | `updater.py` | Public GitHub Releases check, SemVer/channel selection, resumable Setup download, and SHA-256 verification |
 | `model_manager.py` | Local model catalog, disk scan, download/delete (Whisper + pyannote) |
-| `runtime_manager.py` | Optional Local Runtime release resolution, resumable download, safe atomic install, and manifest validation |
+| `runtime_manager.py` | Compatible Local Runtime selection, resumable multipart/mirror download, safe atomic install, and manifest validation |
 | `local_runtime_client.py` | Persistent JSON-lines client/proxy for frozen local inference |
 | `local_runtime_worker.py` | Separately packaged Torch/WhisperX/pyannote worker entry point |
 | `packaging/` | PyInstaller onedir spec + Inno Setup definition; `packaging/README.md` is the release build runbook (read before changing the pipeline) |
 | `requirements-build.txt` | Pinned release-only build tooling |
-| `gui/` | `host.py` (pywebview window) + `web_api.py` (js_api bridge), no tkinter |
+| `gui/` | `host.py` (pywebview window), `tray.py` (Windows tray), and `web_api.py` (js_api bridge), no tkinter |
 | `frontend/` | Vite + Svelte 5 web UI (recorder plus tabbed transcript/summary/Q&A workspace, sidebars, settings, toasts) |
 | `config.py` | Paths, constants, engine/mode metadata |
 | `settings.py` | `settings.json` load/save (user prefs) |
@@ -204,7 +212,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (357 tests); `frontend/tests/` has 6 Node test files |
+| `tests/` | pytest suite (369 tests); `frontend/tests/` has 6 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 
 ## Deeper docs (read all four before any non-trivial task)

@@ -26,23 +26,28 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
 - **`gui/web_api.py`** — a `pywebview` `js_api` object. It ports the former
   `App` GUI logic (device pickers, recording, transcription/analysis/Q&A workers,
   generation token, credentials, remap, settings persistence). Every successful
-  preference setter writes `settings.json` immediately, while window close is a
-  final persistence checkpoint. A write failure is logged and shown as a warning
-  without interrupting the in-session UI update. No tkinter. State/events are
+  preference setter writes `settings.json` immediately, while an actual app exit
+  from the tray is a final persistence checkpoint. A write failure is logged and
+  shown as a warning without interrupting the in-session UI update. No tkinter. State/events are
   pushed onto `self._events` (a `queue.Queue`).
 - **`gui/host.py`** — builds the `pywebview` window (frameless, custom title
   bar), loads `frontend/dist/` (or the Vite dev server when `ME_THEM_DEV=1`),
-  registers `WebApi`, and wires `window.events.closed → api.prepare_close`.
+  registers `WebApi`, and wires native close events through the tray controller.
   Frozen builds resolve the compiled frontend and icon from the immutable
   PyInstaller resource root, independently of the per-user writable data root.
   On Windows it assigns the stable `MeThemRecorder.Desktop` AppUserModelID and
   replaces pywebview's inherited Python icon on the native window with
   `src/assets/logo.ico`.
+- **`gui/tray.py`** — owns the Windows system-tray icon. Once the frontend sends
+  localized Open/Exit labels, × and Alt+F4 hide the window (removing its taskbar
+  button) without stopping recording or workers. Left-click/default Open
+  restores it; Exit performs `prepare_close`, stops the tray loop, and destroys
+  the window. If tray setup fails, close falls back to the normal safe shutdown.
 
 ### Layout
 
 ```
-TopBar                                          (title + window controls: drag/min/close)
+TopBar                                    (title + window controls: drag/min/hide-to-tray)
 ┌──────────┬────────────────────────┬──────────┐
 │ Sidebar  │  content               │ Right    │
 │          │   ├─ Recorder (view)   │ Sidebar  │
@@ -78,11 +83,12 @@ Two directions, both thread-safe:
   `delete_credential`, `start_recording`, `pause_recording`, `stop_recording`,
   `transcribe_last`, `save_outputs`, `analyze_transcript`,
   `get_analysis_estimate`, `save_analysis`, `ask_transcript`,
-  `list_meetings`, `load_meeting`,
+  `list_meetings`, `load_meeting`, `copy_saved_meeting`,
   `clear_recordings`, `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact`, `copy_email_contact`, the backward-compatible
   `open_telegram_contact` / `open_email_contact` aliases, `copy_transcript`,
-          `remap_speakers`, `minimize_window`, `close_window`, `prepare_close`,
+  `remap_speakers`, `minimize_window`, `close_window`, `configure_tray`,
+  `prepare_close`,
    `set_live_transcription`, `set_live_chunk_seconds`, `set_ui_language`,
    `check_for_updates`, `download_update`, `cancel_update_download`,
    `install_update`, `set_automatic_update_checks`,
@@ -111,7 +117,9 @@ Two directions, both thread-safe:
    `models_state` carries the full local-model snapshot (catalog with
    downloaded/disk_bytes per entry, `total_bytes`, `cache_path`,
    `active_whisper`, `has_hf_token`, and the current `download` object or
-   `null`); it is also part of `get_initial_state()`. `model_download` is a
+   `null`), plus the selected runtime's `version`, `preferred_version`,
+   `installed` state, advertised `capabilities`, and setup size estimates; it
+   is also part of `get_initial_state()`. `model_download` is a
    progress tick `{model_id, done_bytes, total_bytes, speed_bps, eta_seconds,
    state, error}` emitted at most 4×/second during an active download.
    `local_setup` carries the requested engine/mode, missing component list,
@@ -253,7 +261,8 @@ string lives in the frontend dictionary.
   user flip to Groq/Call and record at once while a local model keeps warming.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
   (logo, title, and compact version), persistent available-update badge, native
-  window drag, minimize, and close buttons.
+  window drag, minimize, and × buttons. The × action hides to the system tray;
+  it does not stop an active recording or background operation.
 - `src/components/Sidebar.svelte` — primary nav (icon-only Settings toggle on
   the left, then `Запись` / `История встреч`), mode/engine/model/language and
   mic/loopback selectors (all themed `Dropdown` listboxes), an explicit `Авто`
@@ -300,9 +309,11 @@ string lives in the frontend dictionary.
   (`ChipInput`) under the meeting name; editing it updates `meetingGlossary`,
   which the bridge mirrors to the backend for the next transcription.
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
-  transcript JSON files with date, duration, segment count, excerpt, and summary
-  badge. Opening an item restores its transcript and optional saved analysis;
-  malformed files are omitted without breaking the list.
+  transcript JSON files with date, duration, segment count, excerpt, summary
+  badge, and a direct copy action. Copy loads and formats the full saved
+  transcript in Python, avoiding a large text payload over the JS bridge.
+  Opening an item restores its transcript and optional saved analysis; malformed
+  files are omitted without breaking the list.
 - `src/components/RightSidebar.svelte` — a single context **stage panel**: one
   card whose body cross-fades between the session stage (idle prompt → live
   recording status → saving → model download progress → model download error →
@@ -338,8 +349,9 @@ string lives in the frontend dictionary.
   transcript, summary, and question views; tab badges expose analysis progress,
   summary readiness, and question count.
 - `src/components/TranscriptView.svelte` — focused me/them transcript with
-  search, copy, speaker remapping, a **New recording** action that clears the
-  workspace draft, persistent incomplete-capture warning, live-draft banners
+  search, copy, explicitly enabled native text selection, speaker remapping (Room mode only),
+  a **New recording** action that clears the workspace draft, persistent
+  incomplete-capture warning, live-draft banners
   for finalizing and final-pass failure, and temporary source
   highlighting after a timestamp jump. Speaker labels are
   color-coded (indigo for `me`, amber for `them`). Segments whose timestamp
@@ -527,7 +539,8 @@ development diagnostics only.
   OpenRouter policy, theme, source format, and cleanup preferences are saved
   atomically after each accepted change and are
   restored from the Python bridge after `pywebviewready` on the next launch.
-  Closing the window performs the same save once more as a final checkpoint. If
+  Hiding the window to the tray does not end the session. The tray's **Exit**
+  action performs the same save once more as a final checkpoint. If
   the file cannot be written, the preference still applies for the current
   session and the UI shows a warning.
 - OpenRouter provider data collection is disabled by default. Enabling it

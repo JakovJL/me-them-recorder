@@ -35,33 +35,42 @@ if ($Manifest.local_runtime.smoke_test -ne "passed") {
 }
 $RuntimeVersion = [string](& $Python -c "from config import LOCAL_RUNTIME_VERSION; print(LOCAL_RUNTIME_VERSION)")
 $RuntimeTag = [string](& $Python -c "from config import LOCAL_RUNTIME_RELEASE_TAG; print(LOCAL_RUNTIME_RELEASE_TAG)")
-$RuntimeAssetName = [string](& $Python -c "from config import LOCAL_RUNTIME_ASSET; print(LOCAL_RUNTIME_ASSET)")
+$RuntimeIndexName = [string](& $Python -c "from config import LOCAL_RUNTIME_INDEX_ASSET; print(LOCAL_RUNTIME_INDEX_ASSET)")
 $RuntimeVersion = $RuntimeVersion.Trim()
 $RuntimeTag = $RuntimeTag.Trim()
-$RuntimeAssetName = $RuntimeAssetName.Trim()
-if ($Manifest.local_runtime.version -ne $RuntimeVersion -or $Manifest.local_runtime.asset -ne $RuntimeAssetName) {
+$RuntimeIndexName = $RuntimeIndexName.Trim()
+if ($Manifest.local_runtime.version -ne $RuntimeVersion -or $Manifest.local_runtime.index -ne $RuntimeIndexName) {
     throw "Runtime manifest не совпадает с config.py."
 }
-$RuntimeAsset = Join-Path $ReleaseDir $RuntimeAssetName
+$RuntimeAssetNames = @($Manifest.local_runtime.assets)
+if ($RuntimeAssetNames.Count -lt 2 -or $RuntimeAssetNames -notcontains $RuntimeIndexName) {
+    throw "Runtime manifest не содержит index и части архива."
+}
 $ChecksumPath = Join-Path $ReleaseDir "LOCAL_RUNTIME_SHA256SUMS.txt"
-foreach ($Path in @($RuntimeAsset, $ChecksumPath)) {
+foreach ($Path in @($RuntimeAssetNames | ForEach-Object { Join-Path $ReleaseDir $_ }) + @($ChecksumPath)) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         throw "Отсутствует runtime asset: $Path"
     }
 }
-if ((Get-Item -LiteralPath $RuntimeAsset).Length -ge $MaxAssetBytes) {
-    throw "Local Runtime превышает лимит GitHub Releases 2 ГиБ."
-}
-$ExpectedLine = Get-Content -LiteralPath $ChecksumPath |
-    Where-Object { $_ -match "\s+$([regex]::Escape($RuntimeAssetName))$" } |
-    Select-Object -First 1
-if (-not $ExpectedLine) {
-    throw "LOCAL_RUNTIME_SHA256SUMS.txt не содержит $RuntimeAssetName"
-}
-$ExpectedHash = ($ExpectedLine -split '\s+', 2)[0].ToLowerInvariant()
-$ActualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $RuntimeAsset).Hash.ToLowerInvariant()
-if ($ExpectedHash -ne $ActualHash) {
-    throw "SHA-256 Local Runtime не совпадает с checksum-файлом."
+$ChecksumLines = @(Get-Content -LiteralPath $ChecksumPath)
+$RuntimePaths = @()
+foreach ($RuntimeAssetName in $RuntimeAssetNames) {
+    $RuntimeAsset = Join-Path $ReleaseDir $RuntimeAssetName
+    if ((Get-Item -LiteralPath $RuntimeAsset).Length -ge $MaxAssetBytes) {
+        throw "Local Runtime asset превышает лимит GitHub Releases 2 ГиБ: $RuntimeAssetName"
+    }
+    $ExpectedLine = $ChecksumLines |
+        Where-Object { $_ -match "\s+$([regex]::Escape($RuntimeAssetName))$" } |
+        Select-Object -First 1
+    if (-not $ExpectedLine) {
+        throw "LOCAL_RUNTIME_SHA256SUMS.txt не содержит $RuntimeAssetName"
+    }
+    $ExpectedHash = ($ExpectedLine -split '\s+', 2)[0].ToLowerInvariant()
+    $ActualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $RuntimeAsset).Hash.ToLowerInvariant()
+    if ($ExpectedHash -ne $ActualHash) {
+        throw "SHA-256 Local Runtime не совпадает для $RuntimeAssetName."
+    }
+    $RuntimePaths += $RuntimeAsset
 }
 
 $ErrorActionPreference = "Continue"
@@ -79,13 +88,14 @@ Contains the pinned CUDA, Torch, WhisperX and pyannote execution stack. The
 application downloads it only after explicit user consent and verifies its
 SHA-256 checksum before installation.
 "@
-Invoke-Gh @(
-    "release", "create", $RuntimeTag,
-    $RuntimeAsset, $ChecksumPath,
+Invoke-Gh (@(
+    "release", "create", $RuntimeTag
+) + $RuntimePaths + @(
+    $ChecksumPath,
     "--repo", $Repository,
     "--title", "Me/Them Recorder Local Runtime $RuntimeVersion",
     "--notes", $Notes,
     "--latest=false"
-)
+))
 
 Write-Host "Local Runtime $RuntimeTag опубликован." -ForegroundColor Green

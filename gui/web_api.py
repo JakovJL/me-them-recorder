@@ -291,6 +291,7 @@ class WebApi:
         self.settings = settings or load()
         self.session = None
         self._closing = False
+        self._tray_controller = None
         self._events: queue.Queue = queue.Queue()
         self._recording_stop_lock = threading.Lock()
         self._saving_recording = False
@@ -3206,6 +3207,27 @@ class WebApi:
             return {"ok": False, "error": _msg("error.copyFailed", message=str(exc))}
         return {"ok": True}
 
+    def copy_saved_meeting(self, stem: str) -> dict:
+        """Copy a saved transcript without sending its full text over the bridge."""
+        try:
+            from output import load_saved_meeting
+
+            segments = load_saved_meeting(stem)["segments"]
+            lines = []
+            for segment in segments:
+                seconds = max(0, int(segment.start))
+                hours, remainder = divmod(seconds, 3600)
+                minutes, seconds = divmod(remainder, 60)
+                lines.append(
+                    f"[{hours:02d}:{minutes:02d}:{seconds:02d}] "
+                    f"{segment.speaker}: {segment.text}"
+                )
+            _set_clipboard("\n".join(lines))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("copy saved meeting failed: %s", exc)
+            return {"ok": False, "error": _msg("error.copyFailed", message=str(exc))}
+        return {"ok": True}
+
     # ---------------------------------------------------------- remap
     def remap_speakers(self, mapping: dict) -> dict:
         if self._configuration_locked():
@@ -3226,6 +3248,17 @@ class WebApi:
         return {"ok": True}
 
     # ---------------------------------------------------------- window control
+    def set_tray_controller(self, controller) -> None:
+        """Attach the host-owned tray controller (not exposed to JavaScript)."""
+        self._tray_controller = controller
+
+    def configure_tray(self, open_label: str, exit_label: str) -> dict:
+        """Start or localize the native tray menu after the frontend is ready."""
+        controller = self._tray_controller
+        if controller is None:
+            return {"ok": False}
+        return {"ok": controller.configure(open_label, exit_label)}
+
     def minimize_window(self) -> None:
         try:
             webview.windows[0].minimize()
@@ -3233,6 +3266,10 @@ class WebApi:
             log.exception("window minimize failed")
 
     def close_window(self) -> None:
+        controller = self._tray_controller
+        if controller is not None:
+            controller.hide_to_tray()
+            return
         self.prepare_close()
         try:
             webview.windows[0].destroy()

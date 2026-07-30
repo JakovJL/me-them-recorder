@@ -168,6 +168,52 @@ def test_copy_transcript_handles_clipboard_error(monkeypatch):
     assert "locked" in res["error"]["params"]["message"]
 
 
+def test_copy_saved_meeting_loads_and_formats_transcript(monkeypatch):
+    import gui.web_api as wa
+    import output as output_module
+    from transcribe.types import Segment
+
+    captured = {}
+    monkeypatch.setattr(wa, "_set_clipboard", lambda text: captured.update(text=text))
+    monkeypatch.setattr(
+        output_module,
+        "load_saved_meeting",
+        lambda stem: {
+            "stem": stem,
+            "segments": [
+                Segment(5, 7, "Привет", speaker="me"),
+                Segment(3661, 3663, "Добрый день", speaker="them"),
+            ],
+        },
+    )
+    api = WebApi.__new__(WebApi)
+
+    assert api.copy_saved_meeting("meeting_saved") == {"ok": True}
+    assert captured["text"] == (
+        "[00:00:05] me: Привет\n"
+        "[01:01:01] them: Добрый день"
+    )
+
+
+def test_window_controls_delegate_to_tray_controller():
+    calls = []
+
+    class FakeTray:
+        def configure(self, open_label, exit_label):
+            calls.append(("configure", open_label, exit_label))
+            return True
+
+        def hide_to_tray(self):
+            calls.append(("hide",))
+
+    api = WebApi.__new__(WebApi)
+    api.set_tray_controller(FakeTray())
+
+    assert api.configure_tray("Open", "Exit") == {"ok": True}
+    api.close_window()
+    assert calls == [("configure", "Open", "Exit"), ("hide",)]
+
+
 def test_only_one_transcription_can_run_at_a_time():
     from settings import Settings
 

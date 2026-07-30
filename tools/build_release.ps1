@@ -471,9 +471,12 @@ Invoke-FrozenSmoke `
 Write-Step 7 $TotalSteps "Smoke-тест и упаковка Local Runtime"
 $RuntimeAssetName = [string](& $Python -c "from config import LOCAL_RUNTIME_ASSET; print(LOCAL_RUNTIME_ASSET)")
 $RuntimeAssetName = $RuntimeAssetName.Trim()
+$RuntimeIndexName = [string](& $Python -c "from config import LOCAL_RUNTIME_INDEX_ASSET; print(LOCAL_RUNTIME_INDEX_ASSET)")
+$RuntimeIndexName = $RuntimeIndexName.Trim()
+$RuntimeAssetNames = @()
 $RuntimeSmokeStatus = "published"
 if ($SkipRuntime) {
-    Write-Host "  Используем опубликованный immutable asset: $RuntimeAssetName"
+    Write-Host "  Используем опубликованный immutable runtime: $RuntimeAssetName"
 }
 else {
     Invoke-GuiProcessChecked `
@@ -486,20 +489,27 @@ else {
         $RuntimeBundleDir,
         $ReleaseDir
     )
-    $RuntimeArtifact = Join-Path $ReleaseDir $RuntimeAssetName
-    if (-not (Test-Path -LiteralPath $RuntimeArtifact)) {
-        throw "Не создан Local Runtime archive: $RuntimeArtifact"
+    $RuntimeIndexPath = Join-Path $ReleaseDir $RuntimeIndexName
+    if (-not (Test-Path -LiteralPath $RuntimeIndexPath -PathType Leaf)) {
+        throw "Не создан Local Runtime index: $RuntimeIndexPath"
     }
-    if ((Get-Item -LiteralPath $RuntimeArtifact).Length -ge 2GB) {
-        throw "Local Runtime archive превышает лимит GitHub Releases 2 ГиБ."
+    $RuntimeIndex = Get-Content -Raw -LiteralPath $RuntimeIndexPath | ConvertFrom-Json
+    $RuntimeAssetNames = @($RuntimeIndexName) + @(
+        $RuntimeIndex.parts | ForEach-Object { [string]$_.name }
+    )
+    foreach ($RuntimePublishedName in $RuntimeAssetNames) {
+        $RuntimePublishedPath = Join-Path $ReleaseDir $RuntimePublishedName
+        if (-not (Test-Path -LiteralPath $RuntimePublishedPath -PathType Leaf)) {
+            throw "Не создан Local Runtime asset: $RuntimePublishedPath"
+        }
+        if ((Get-Item -LiteralPath $RuntimePublishedPath).Length -ge 2GB) {
+            throw "Local Runtime asset превышает лимит GitHub Releases 2 ГиБ: $RuntimePublishedName"
+        }
     }
     $RuntimeChecksumPath = Join-Path $ReleaseDir "LOCAL_RUNTIME_SHA256SUMS.txt"
-    $RuntimeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $RuntimeArtifact).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllLines(
-        $RuntimeChecksumPath,
-        @("$RuntimeHash  $RuntimeAssetName"),
-        [Text.UTF8Encoding]::new($false)
-    )
+    if (-not (Test-Path -LiteralPath $RuntimeChecksumPath -PathType Leaf)) {
+        throw "Не создан Local Runtime checksum: $RuntimeChecksumPath"
+    }
     $RuntimeSmokeStatus = "passed"
 }
 
@@ -585,6 +595,8 @@ $Manifest = [ordered]@{
     local_runtime = [ordered]@{
         version = [string](& $Python -c "from config import LOCAL_RUNTIME_VERSION; print(LOCAL_RUNTIME_VERSION)")
         asset = $RuntimeAssetName
+        index = $RuntimeIndexName
+        assets = @($RuntimeAssetNames)
         checksum = if ($SkipRuntime) { $null } else { "LOCAL_RUNTIME_SHA256SUMS.txt" }
         smoke_test = $RuntimeSmokeStatus
     }

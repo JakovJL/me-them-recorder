@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.82"
+APP_VERSION = "0.1.0-alpha.85"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
@@ -79,6 +79,14 @@ RUNTIME_DOWNLOADS_DIR = DATA_DIR / "runtime-downloads"
 LOCAL_RUNTIME_VERSION = "cu121-v1"
 LOCAL_RUNTIME_RELEASE_TAG = "local-runtime-v1"
 LOCAL_RUNTIME_ASSET = f"MeThemRecorder-LocalRuntime-{LOCAL_RUNTIME_VERSION}.tar.zst"
+LOCAL_RUNTIME_INDEX_ASSET = (
+    f"MeThemRecorder-LocalRuntime-{LOCAL_RUNTIME_VERSION}.index.json"
+)
+# Ordered newest-first. A future runtime can become preferred without making
+# already-installed compatible versions disappear from the application.
+LOCAL_RUNTIME_COMPATIBLE_VERSIONS = (LOCAL_RUNTIME_VERSION,)
+# Keep every GitHub Release asset comfortably below the strict 2 GiB limit.
+LOCAL_RUNTIME_PART_BYTES = 1_900_000_000
 LOCAL_RUNTIME_ESTIMATED_DOWNLOAD_BYTES = 1_920_000_000
 LOCAL_RUNTIME_ESTIMATED_DISK_BYTES = 4_900_000_000
 

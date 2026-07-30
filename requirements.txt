@@ -53,6 +53,8 @@ PyAudioWPatch==0.2.12.8
 
 # --- Web frontend shell (hosts the Vite + Svelte UI) ---
 pywebview==5.2
+pystray==0.19.5
+Pillow==12.3.0
 
 # --- Config ---
 python-dotenv==1.2.2

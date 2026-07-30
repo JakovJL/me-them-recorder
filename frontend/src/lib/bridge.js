@@ -255,6 +255,7 @@ function installDevApi() {
       },
       clear_recordings: ok,
       copy_transcript: ok,
+      copy_saved_meeting: ok,
       remap_speakers: ok,
       open_folder: async () => {},
       open_openrouter_privacy: async () => {},
@@ -266,6 +267,7 @@ function installDevApi() {
       set_meeting_glossary: async (values) => ({ ok: true, meeting_glossary: Array.isArray(values) ? values : [] }),
       minimize_window: async () => {},
       close_window: async () => {},
+      configure_tray: ok,
     },
   };
   console.warn('pywebview not found — using Vite dev API');
@@ -495,6 +497,9 @@ export async function init() {
   const initialTheme = s.theme === 'light' ? 'light' : 'dark';
   settings.set({ ...s, theme: initialTheme });
   initLocale(s.ui_language);
+  try {
+    await api().configure_tray(tNow('tray.open'), tNow('tray.exit'));
+  } catch { /* tray is optional outside the Windows desktop host */ }
   devices.set({
     mic_values: s.mic_values,
     loopback_values: s.loopback_values,
@@ -561,6 +566,12 @@ async function pollLoop() {
 
 export const call = (method, ...args) => api()[method](...args);
 
-export function setUiLanguage(value) {
-  return call('set_ui_language', value);
+export async function setUiLanguage(value) {
+  const result = await call('set_ui_language', value);
+  if (result?.ok) {
+    try {
+      await call('configure_tray', tNow('tray.open'), tNow('tray.exit'));
+    } catch { /* tray may be unavailable in browser development */ }
+  }
+  return result;
 }

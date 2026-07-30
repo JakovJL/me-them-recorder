@@ -15,7 +15,11 @@ import numpy as np
 
 from config import DEFAULT_COMPUTE_TYPE, DEFAULT_WHISPER_MODEL, MODELS_CACHE, RUNTIME_DIR
 from diarize.merge import SpeakerTurn
-from runtime_manager import RUNTIME_PROTOCOL_VERSION, validate_runtime, worker_path
+from runtime_manager import (
+    SUPPORTED_RUNTIME_PROTOCOL_VERSIONS,
+    active_runtime_path,
+    runtime_capabilities,
+)
 from transcribe.params import TranscribeParams
 from transcribe.types import Segment
 
@@ -28,9 +32,16 @@ class LocalRuntimeWorkerError(RuntimeError):
     """The external inference worker is absent, incompatible, or failed."""
 
 
-def _params_payload(params: TranscribeParams) -> dict:
+def _params_payload(
+    params: TranscribeParams, capabilities: frozenset[str] = frozenset()
+) -> dict:
     value = asdict(params)
     value["temperatures"] = list(params.temperatures)
+    # ``initial_prompt`` was added after the immutable cu121-v1 runtime was
+    # published. Older workers reject unknown dataclass fields, so only send
+    # the optional field when the installed runtime explicitly advertises it.
+    if "initial_prompt" not in capabilities:
+        value.pop("initial_prompt", None)
     return value
 
 
@@ -56,6 +67,8 @@ class RuntimeWorkerClient:
         self._stdout_queue: queue.Queue[str | None] = queue.Queue()
         self._stdout_reader: threading.Thread | None = None
         self._stderr_reader: threading.Thread | None = None
+        self._runtime_root: Path | None = None
+        self._capabilities: frozenset[str] = frozenset()
 
     @staticmethod
     def _read_stdout(
@@ -71,6 +84,8 @@ class RuntimeWorkerClient:
     def _abort_process(self, process: subprocess.Popen[str]) -> None:
         if self._process is process:
             self._process = None
+            self._runtime_root = None
+            self._capabilities = frozenset()
         if process.poll() is None:
             try:
                 process.kill()
@@ -88,9 +103,10 @@ class RuntimeWorkerClient:
     def _start(self) -> subprocess.Popen[str]:
         if self._process is not None and self._process.poll() is None:
             return self._process
-        if not validate_runtime(self.runtime_dir):
+        runtime_root = active_runtime_path(self.runtime_dir)
+        if runtime_root is None:
             raise LocalRuntimeWorkerError("local runtime is not installed")
-        executable = worker_path(self.runtime_dir)
+        executable = runtime_root / "MeThemLocalRuntime.exe"
         startupinfo = None
         creationflags = 0
         if hasattr(subprocess, "STARTUPINFO"):
@@ -124,9 +140,17 @@ class RuntimeWorkerClient:
         )
         self._stderr_reader.start()
         response = self._request("ping", {})
-        if response.get("protocol_version") != RUNTIME_PROTOCOL_VERSION:
+        if response.get("protocol_version") not in SUPPORTED_RUNTIME_PROTOCOL_VERSIONS:
             self.shutdown()
             raise LocalRuntimeWorkerError("local runtime protocol mismatch")
+        advertised = response.get("capabilities", [])
+        self._capabilities = frozenset(
+            value for value in advertised if isinstance(value, str)
+        ) if isinstance(advertised, list) else frozenset()
+        if self._capabilities != runtime_capabilities(self.runtime_dir):
+            self.shutdown()
+            raise LocalRuntimeWorkerError("local runtime capability mismatch")
+        self._runtime_root = runtime_root
         return self._process
 
     def _request(
@@ -137,6 +161,16 @@ class RuntimeWorkerClient:
     ) -> dict:
         with self._lock:
             process = self._process
+            selected_root = active_runtime_path(self.runtime_dir)
+            if (
+                process is not None
+                and process.poll() is None
+                and selected_root is not None
+                and self._runtime_root is not None
+                and selected_root != self._runtime_root
+            ):
+                self._abort_process(process)
+                process = None
             if process is None or process.poll() is not None:
                 if method == "ping" and process is not None:
                     raise LocalRuntimeWorkerError("local runtime worker stopped")
@@ -166,6 +200,8 @@ class RuntimeWorkerClient:
                     ) from exc
                 if line is None:
                     self._process = None
+                    self._runtime_root = None
+                    self._capabilities = frozenset()
                     raise LocalRuntimeWorkerError("local runtime worker exited")
                 try:
                     message = json.loads(line)
@@ -186,11 +222,12 @@ class RuntimeWorkerClient:
                 return result if isinstance(result, dict) else {"value": result}
 
     def ensure_model(self, model_size: str, compute_type: str, params: TranscribeParams) -> None:
+        capabilities = runtime_capabilities(self.runtime_dir)
         self._request("ensure_model", {
             "model_size": model_size,
             "compute_type": compute_type,
             "models_cache": str(MODELS_CACHE),
-            "transcribe_params": _params_payload(params),
+            "transcribe_params": _params_payload(params, capabilities),
         })
 
     def transcribe(
@@ -201,12 +238,13 @@ class RuntimeWorkerClient:
         params: TranscribeParams,
         progress: Optional[Callable[[int, int], None]] = None,
     ) -> list[Segment]:
+        capabilities = runtime_capabilities(self.runtime_dir)
         result = self._request("transcribe", {
             "audio_path": str(Path(audio_path).resolve()),
             "model_size": model_size,
             "compute_type": compute_type,
             "models_cache": str(MODELS_CACHE),
-            "transcribe_params": _params_payload(params),
+            "transcribe_params": _params_payload(params, capabilities),
         }, progress)
         return _segments(result.get("segments"))
 
@@ -218,6 +256,7 @@ class RuntimeWorkerClient:
         params: TranscribeParams,
         progress: Optional[Callable[[int, int], None]] = None,
     ) -> list[Segment]:
+        capabilities = runtime_capabilities(self.runtime_dir)
         temp_path = ""
         try:
             with tempfile.NamedTemporaryFile(
@@ -230,7 +269,7 @@ class RuntimeWorkerClient:
                 "model_size": model_size,
                 "compute_type": compute_type,
                 "models_cache": str(MODELS_CACHE),
-                "transcribe_params": _params_payload(params),
+                "transcribe_params": _params_payload(params, capabilities),
             }, progress)
             return _segments(result.get("segments"))
         finally:
@@ -246,12 +285,13 @@ class RuntimeWorkerClient:
         progress: Optional[Callable[[int, int], None]] = None,
         max_speakers: int | None = None,
     ) -> list[Segment]:
+        capabilities = runtime_capabilities(self.runtime_dir)
         result = self._request("align_and_diarize", {
             "audio_path": str(Path(audio_path).resolve()),
             "model_size": model_size,
             "compute_type": compute_type,
             "models_cache": str(MODELS_CACHE),
-            "transcribe_params": _params_payload(params),
+            "transcribe_params": _params_payload(params, capabilities),
             "max_speakers": max_speakers,
         }, progress)
         return _segments(result.get("segments"))
@@ -276,6 +316,8 @@ class RuntimeWorkerClient:
     def shutdown(self) -> None:
         with self._lock:
             process, self._process = self._process, None
+            self._runtime_root = None
+            self._capabilities = frozenset()
             if process is None:
                 return
             if process.poll() is None:

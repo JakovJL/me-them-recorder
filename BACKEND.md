@@ -55,7 +55,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - Every accepted `WebApi` preference change immediately performs the existing
   atomic temp-file replacement under a serialization lock. Settings therefore
   survive restarts even when the app does not reach its normal close callback;
-  window close remains a final save checkpoint. Old and partial files continue
+  a true application exit from the tray remains a final save checkpoint; merely
+  hiding the window does not stop active work. Old and partial files continue
   to merge over validated defaults. `settings.save` cleans up its temporary file
   and re-raises file-system errors to the `WebApi` persistence boundary, which
   logs them and surfaces UI warnings without raising through the `pywebview`
@@ -79,12 +80,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `needs_local_setup` without mutating the selected setting when that plan is
   incomplete.
 - `download_local_setup` owns one cancellable background job. It resolves the
-  immutable `local-runtime-v1` GitHub release, resumes the exact runtime asset,
-  verifies size + SHA-256, rejects unsafe tar members, checks extraction space,
-  validates every manifest file size, and swaps the staged version directory
-  into place. Missing Whisper/pyannote components then use the existing managed
-  model downloader. The target engine/mode is persisted only after all required
-  components succeed.
+  immutable runtime release and prefers its hash-verified schema-v2 index. The
+  index can describe up to 128 ordered archive parts plus HTTPS mirrors; each
+  part resumes and verifies independently, aggregate progress spans all parts,
+  and extraction reads them as one stream without creating another multi-GB
+  archive. The original single-asset `local-runtime-v1` release remains a
+  supported fallback. Installation rejects unsafe tar members, checks staging
+  space, validates every manifest file size, and atomically swaps only the
+  target version directory. Missing Whisper/pyannote components then use the
+  existing managed model downloader. The target engine/mode is persisted only
+  after all required components succeed.
 - `defer_local_setup` is the explicit first-run cloud choice: it persists Call
   + Groq and reports whether the Groq key must be configured. It never presents
   a silent fallback as Local. `prepare_close` cancels setup and terminates the
@@ -98,7 +103,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   worker, so a wedged or desynchronized process cannot block future requests
   indefinitely. Worker stderr is drained into the main rotating log for frozen
   crash diagnostics. Runtime/download directories are created only when setup
-  is actually used. A failed
+  is actually used. Installed version manifests and worker `ping` responses
+  advertise protocol capabilities. The client selects the newest configured
+  compatible installation and sends optional fields such as `initial_prompt`
+  only when advertised, retaining the wire shape accepted by preserved
+  `cu121-v1` workers after an app reinstall. Inactive configured versions can
+  be removed through a manifest-scoped cleanup helper that never touches model
+  or user-data directories. A failed
   settings write after setup rolls back the in-memory engine/mode selection and
   reports an error instead of claiming completion.
 
@@ -426,7 +437,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   stable `Segment` objects, and loads optional `.analysis.json`. The bridge
   blocks workspace replacement during active work, then restores transcript,
   saved-analysis, source-audio availability, and frontend state without changing
-  either on-disk schema.
+  either on-disk schema. The direct history-copy bridge action reuses this
+  validated loader and formats the timestamped text entirely on the Python side.
 
 ## Logging (`logger.py`)
 - Rotating handler to `logs/app.log` (5 MB × 3). Use `logging.getLogger(__name__)`.

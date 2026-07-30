@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import queue
@@ -10,15 +11,39 @@ import pytest
 import runtime_manager
 
 
-def _runtime_root(tmp_path: Path) -> Path:
-    root = tmp_path / runtime_manager.LOCAL_RUNTIME_VERSION
+def test_runtime_payload_sends_optional_prompt_only_with_capability():
+    import local_runtime_client
+    from transcribe.params import default_params
+
+    empty = local_runtime_client._params_payload(default_params("auto"))
+    legacy_prompted = local_runtime_client._params_payload(
+        default_params("en", "Prefer these terms: Codex")
+    )
+    capable_prompted = local_runtime_client._params_payload(
+        default_params("en", "Prefer these terms: Codex"),
+        frozenset({"initial_prompt"}),
+    )
+
+    assert "initial_prompt" not in empty
+    assert "initial_prompt" not in legacy_prompted
+    assert capable_prompted["initial_prompt"] == "Prefer these terms: Codex"
+
+
+def _runtime_root(
+    tmp_path: Path,
+    version: str = runtime_manager.LOCAL_RUNTIME_VERSION,
+    *,
+    capabilities: list[str] | None = None,
+) -> Path:
+    root = tmp_path / version
     root.mkdir(parents=True)
     worker = root / runtime_manager.RUNTIME_WORKER_EXE
     worker.write_bytes(b"worker")
     (root / runtime_manager.RUNTIME_MANIFEST).write_text(
         json.dumps({
-            "runtime_version": runtime_manager.LOCAL_RUNTIME_VERSION,
+            "runtime_version": version,
             "protocol_version": runtime_manager.RUNTIME_PROTOCOL_VERSION,
+            "capabilities": capabilities or [],
             "files": [{"path": runtime_manager.RUNTIME_WORKER_EXE, "size": 6}],
         }),
         encoding="utf-8",
@@ -51,6 +76,27 @@ def test_validate_runtime_rejects_changed_file_size(tmp_path):
     assert runtime_manager.validate_runtime(tmp_path) is False
 
 
+def test_runtime_selection_prefers_newest_capable_installed_version(
+    monkeypatch, tmp_path
+):
+    _runtime_root(tmp_path, "cu121-v1")
+    _runtime_root(tmp_path, "cu121-v2", capabilities=["initial_prompt"])
+    monkeypatch.setattr(
+        runtime_manager,
+        "LOCAL_RUNTIME_COMPATIBLE_VERSIONS",
+        ("cu121-v2", "cu121-v1"),
+    )
+
+    selected = runtime_manager.active_runtime_path(
+        tmp_path, frozenset({"initial_prompt"})
+    )
+
+    assert selected == tmp_path / "cu121-v2"
+    assert runtime_manager.runtime_capabilities(tmp_path) == frozenset(
+        {"initial_prompt"}
+    )
+
+
 @pytest.mark.parametrize(
     "name",
     [
@@ -78,7 +124,12 @@ def test_extract_runtime_installs_valid_archive_atomically(tmp_path):
     destination = tmp_path / "installed"
 
     root = runtime_manager._extract_runtime(
-        archive, threading.Event(), None, destination
+        archive,
+        threading.Event(),
+        None,
+        destination,
+        installed_size=len(manifest) + 6,
+        exact_installed_size=True,
     )
 
     assert root == destination / runtime_manager.LOCAL_RUNTIME_VERSION
@@ -93,6 +144,246 @@ def test_extract_runtime_rejects_traversal_member(tmp_path):
             archive, threading.Event(), None, tmp_path / "installed"
         )
     assert not (tmp_path / "installed" / "escape.exe").exists()
+
+
+def test_multipart_pack_streams_back_into_a_valid_runtime(tmp_path):
+    from tools import build_runtime_pack
+
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / runtime_manager.RUNTIME_WORKER_EXE).write_bytes(b"worker")
+    (source / "payload.bin").write_bytes(bytes(range(256)) * 8)
+    release = tmp_path / "release"
+
+    index_path = build_runtime_pack.build(source, release, part_bytes=96)
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    parts = [release / item["name"] for item in index["parts"]]
+
+    assert len(parts) > 1
+    assert all(path.stat().st_size <= 96 for path in parts)
+    assert sum(path.stat().st_size for path in parts) == index["archive"]["size"]
+    assert runtime_manager._archive_sha256(parts) == index["archive"]["sha256"]
+    installed = runtime_manager._extract_runtime(
+        parts,
+        threading.Event(),
+        None,
+        tmp_path / "installed",
+        installed_size=index["installed_size"],
+        exact_installed_size=True,
+    )
+    assert runtime_manager.validate_runtime_at(installed)
+
+
+class _Response:
+    def __init__(self, value: bytes):
+        self.value = io.BytesIO(value)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, size: int = -1) -> bytes:
+        return self.value.read(size)
+
+
+def test_fetch_runtime_release_accepts_multipart_index(monkeypatch):
+    part_payloads = [b"first", b"second"]
+    archive_payload = b"".join(part_payloads)
+    part_names = ["runtime.tar.zst.part001", "runtime.tar.zst.part002"]
+    index = {
+        "schema_version": runtime_manager.RUNTIME_INDEX_SCHEMA_VERSION,
+        "runtime_version": runtime_manager.LOCAL_RUNTIME_VERSION,
+        "protocol_version": runtime_manager.RUNTIME_PROTOCOL_VERSION,
+        "capabilities": ["initial_prompt"],
+        "archive": {
+            "size": len(archive_payload),
+            "sha256": hashlib.sha256(archive_payload).hexdigest(),
+        },
+        "installed_size": 100,
+        "parts": [
+            {
+                "name": name,
+                "size": len(payload),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            }
+            for name, payload in zip(part_names, part_payloads)
+        ],
+    }
+    index_bytes = (json.dumps(index) + "\n").encode()
+    assets = [{
+        "name": runtime_manager.LOCAL_RUNTIME_INDEX_ASSET,
+        "browser_download_url": "https://example.test/runtime-index",
+        "size": len(index_bytes),
+        "digest": f"sha256:{hashlib.sha256(index_bytes).hexdigest()}",
+    }]
+    assets.extend({
+        "name": name,
+        "browser_download_url": f"https://example.test/{name}",
+        "size": len(payload),
+    } for name, payload in zip(part_names, part_payloads))
+    release_bytes = json.dumps({"draft": False, "assets": assets}).encode()
+    responses = [_Response(release_bytes), _Response(index_bytes)]
+    monkeypatch.setattr(runtime_manager.updater, "_open", lambda *_a, **_k: responses.pop(0))
+
+    release = runtime_manager.fetch_runtime_release()
+
+    assert release.schema_version == 2
+    assert [part.filename for part in release.parts] == part_names
+    assert release.download_bytes == len(archive_payload)
+    assert release.capabilities == frozenset({"initial_prompt"})
+
+
+def test_fetch_runtime_release_keeps_legacy_single_asset(monkeypatch):
+    payload = b"legacy"
+    asset = {
+        "name": runtime_manager.LOCAL_RUNTIME_ASSET,
+        "browser_download_url": "https://example.test/runtime.tar.zst",
+        "size": len(payload),
+        "digest": f"sha256:{hashlib.sha256(payload).hexdigest()}",
+    }
+    response = _Response(json.dumps({"draft": False, "assets": [asset]}).encode())
+    monkeypatch.setattr(runtime_manager.updater, "_open", lambda *_a, **_k: response)
+
+    release = runtime_manager.fetch_runtime_release()
+
+    assert release.schema_version == 1
+    assert len(release.parts) == 1
+    assert release.parts[0].filename == runtime_manager.LOCAL_RUNTIME_ASSET
+
+
+def test_multipart_download_retries_a_mirror_and_aggregates_progress(
+    monkeypatch, tmp_path
+):
+    payloads = {"part1": b"abc", "part2": b"defg"}
+    parts = (
+        runtime_manager.RuntimePart(
+            "part1",
+            "https://primary.test/part1",
+            3,
+            hashlib.sha256(payloads["part1"]).hexdigest(),
+            ("https://mirror.test/part1",),
+        ),
+        runtime_manager.RuntimePart(
+            "part2",
+            "https://primary.test/part2",
+            4,
+            hashlib.sha256(payloads["part2"]).hexdigest(),
+        ),
+    )
+    release = runtime_manager.RuntimeRelease(
+        runtime_manager.LOCAL_RUNTIME_VERSION,
+        runtime_manager.RUNTIME_PROTOCOL_VERSION,
+        frozenset(),
+        parts,
+        7,
+        hashlib.sha256(b"abcdefg").hexdigest(),
+        10,
+    )
+    calls = []
+    progress = []
+
+    def download(part, _cancel, callback, directory):
+        calls.append(part.download_url)
+        if part.download_url == "https://primary.test/part1":
+            raise runtime_manager.updater.UpdateError("error.updateDownload", "down")
+        path = directory / part.filename
+        path.write_bytes(payloads[part.filename])
+        callback(part.size, part.size)
+        return path
+
+    monkeypatch.setattr(runtime_manager.updater, "download_release", download)
+
+    paths = runtime_manager._download_runtime_parts(
+        release,
+        threading.Event(),
+        lambda done, total: progress.append((done, total)),
+        tmp_path,
+    )
+
+    assert calls[:2] == [
+        "https://primary.test/part1",
+        "https://mirror.test/part1",
+    ]
+    assert [path.name for path in paths] == ["part1", "part2"]
+    assert progress[-1] == (7, 7)
+
+
+def test_multipart_cancel_removes_completed_and_partial_files(monkeypatch, tmp_path):
+    parts = (
+        runtime_manager.RuntimePart("part1", "https://example.test/1", 1, "a" * 64),
+        runtime_manager.RuntimePart("part2", "https://example.test/2", 1, "b" * 64),
+    )
+    release = runtime_manager.RuntimeRelease(
+        runtime_manager.LOCAL_RUNTIME_VERSION,
+        runtime_manager.RUNTIME_PROTOCOL_VERSION,
+        frozenset(),
+        parts,
+        2,
+        "c" * 64,
+        10,
+    )
+
+    def download(part, _cancel, _callback, directory):
+        if part.filename == "part1":
+            path = directory / part.filename
+            path.write_bytes(b"1")
+            return path
+        (directory / "part2.part").write_bytes(b"partial")
+        raise runtime_manager.updater.DownloadCancelled()
+
+    monkeypatch.setattr(runtime_manager.updater, "download_release", download)
+
+    with pytest.raises(runtime_manager.updater.DownloadCancelled):
+        runtime_manager._download_runtime_parts(
+            release, threading.Event(), None, tmp_path
+        )
+
+    assert not (tmp_path / "part1").exists()
+    assert not (tmp_path / "part2.part").exists()
+
+
+def test_runtime_index_rejects_asset_size_disagreement():
+    index = {
+        "schema_version": runtime_manager.RUNTIME_INDEX_SCHEMA_VERSION,
+        "runtime_version": runtime_manager.LOCAL_RUNTIME_VERSION,
+        "protocol_version": runtime_manager.RUNTIME_PROTOCOL_VERSION,
+        "capabilities": [],
+        "archive": {"size": 3, "sha256": "a" * 64},
+        "installed_size": 5,
+        "parts": [{"name": "part1", "size": 3, "sha256": "b" * 64}],
+    }
+    assets = [{
+        "name": "part1",
+        "browser_download_url": "https://example.test/part1",
+        "size": 4,
+    }]
+
+    with pytest.raises(runtime_manager.LocalRuntimeError) as exc:
+        runtime_manager._release_from_index(index, assets)
+
+    assert exc.value.message_key == "error.localRuntimeInvalidRelease"
+
+
+def test_cleanup_inactive_runtimes_only_removes_known_versions(monkeypatch, tmp_path):
+    old = _runtime_root(tmp_path, "cu121-v1")
+    current = _runtime_root(tmp_path, "cu121-v2", capabilities=["initial_prompt"])
+    unrelated = tmp_path / "user-data"
+    unrelated.mkdir()
+    (unrelated / "keep.bin").write_bytes(b"keep")
+    monkeypatch.setattr(
+        runtime_manager,
+        "LOCAL_RUNTIME_COMPATIBLE_VERSIONS",
+        ("cu121-v2", "cu121-v1"),
+    )
+
+    freed = runtime_manager.cleanup_inactive_runtimes(tmp_path)
+
+    assert freed > 0
+    assert current.exists()
+    assert not old.exists()
+    assert unrelated.exists()
 
 
 def test_external_runtime_is_disabled_inside_worker(monkeypatch):

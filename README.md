@@ -22,7 +22,8 @@ explicitly ask for a cloud summary.
   tasks, key questions, and timestamped chapters.
 - **Ask your meeting.** Type a question and get an answer grounded in the
   transcript, with the exact quote and timestamp.
-- **Keeps your history.** Every saved meeting is searchable and re-openable.
+- **Keeps your history.** Every saved meeting is searchable, re-openable, and
+  directly copyable from its history card.
 - **15 interface languages.** English, Russian, German, Spanish, French,
   Portuguese, Chinese, Japanese, Korean, Turkish, Italian, Polish, Ukrainian,
   Indonesian, and Vietnamese are switchable at runtime.
@@ -47,7 +48,10 @@ explicitly ask for a cloud summary.
   (opt-in), with adaptive recovery from truncated or incompatible model
   responses.
 - **Meeting history** — searchable list of saved transcripts with one-click
-  restore.
+  restore and a direct full-transcript copy action.
+- **System tray** — the title-bar × hides the window and removes its taskbar
+  button while recording and background work continue. Click the tray icon to
+  restore the app, or use its localized **Exit** action to shut down safely.
 - **Live audio health meters** and a persistent warning if a channel is silent
   or missing, so an incomplete recording never looks successful.
 - **Output** — `.txt` and `.json` transcripts, plus optional `.summary.md` and
@@ -63,8 +67,12 @@ explicitly ask for a cloud summary.
   recording is hot, not a 3-4 minute cold load. Changing the transcription
   language safely refreshes only the tokenizer, keeping that model hot; Auto
   detects each independent input instead of inheriting the previous channel's
-  language. **Clear all** really removes every local model and the next Start
-  points back to this screen.
+  language. Reinstalling the app can safely reuse the original `cu121-v1`
+  Local Runtime: unsupported optional prompt fields are omitted from its legacy
+  wire payload instead of breaking transcription. A glossary prompt is sent to
+  local inference only when the selected runtime advertises that capability.
+  **Clear all** really removes every local model and the next Start points back
+  to this screen.
 - **Small base installer, optional local runtime** — the Windows Setup contains
   the UI, recording, Groq, and analysis features without bundling Torch/CUDA.
   On first launch, the app lists every missing component, the combined download
@@ -95,7 +103,8 @@ supported NVIDIA GPU/driver; Groq transcription works without a local GPU.
 The Local Runtime, Whisper, and diarization models are downloaded explicitly
 into your user profile. Room mode needs the runtime and pyannote even when Groq
 does the transcription. No separate CUDA Toolkit or `ffmpeg` installation is
-required.
+required. Runtime releases may be split into several sub-2-GiB assets; the app
+downloads, resumes, verifies, and installs them as one runtime automatically.
 
 > The alpha installer is not code-signed yet, so Windows SmartScreen may show an
 > unknown-publisher warning.
@@ -129,7 +138,7 @@ processing job is active. Source/dev runs do not contact the update service.
 7. *(Optional)* Configure OpenRouter or an OpenAI-compatible Custom API in
    **Settings → AI models**, then **Create meeting summary** and **Ask a
    question** about the transcript.
-8. Open **Meeting history** to search and reopen past meetings.
+8. Open **Meeting history** to search, copy, and reopen past meetings.
 
 Cloud keys (Groq / Hugging Face / OpenRouter) are entered in **Settings → API
 keys** and stored in a private, git-ignored `.env`. A Custom API key is entered
@@ -209,7 +218,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 357 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 369 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs
@@ -232,7 +241,7 @@ tools/review.sh      # review the staged diff before committing
 app.py              entry point → gui.host.run()
 BuildRelease.cmd    lightweight app/Setup release
 BuildRuntime.cmd    rare full Local Runtime release
-gui/                pywebview host (host.py) + web bridge (web_api.py)
+gui/                pywebview host, localized Windows tray, and web bridge
 frontend/           Vite + Svelte 5 web UI (recorder + transcript/summary/Q&A workspace)
 config.py           paths, sample rates, constants, APP_VERSION
 settings.py         per-user settings.json
@@ -261,6 +270,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.82** (the single source of truth is
+Current release: **v0.1.0-alpha.85** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.
