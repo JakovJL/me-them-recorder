@@ -183,22 +183,27 @@ Transcription is exclusive with other transcription, but meeting analysis and
 transcript Q&A run as **background jobs** that do not block recording, meeting
 browsing, or a subsequent transcription: they are pure HTTP requests to the
 analysis provider and share no audio/engine resource with capture or inference.
-Each analysis/Q&A job snapshots its transcript and a workspace generation token
-(`self._workspace_gen`, bumped by a new recording, a loaded meeting, a fresh
-transcription, a remap, or deleting the current meeting) at start. On completion
-a job whose workspace is unchanged publishes to the UI as before; a job whose
-workspace has moved on persists its analysis to the original meeting's saved
-transcript (`<stem>.analysis.json` + `.summary.md`, only when that transcript is
-saved) and emits a `status.analysisAutosaved` notice, while a stale Q&A result is
-dropped. Configuration mutations (mode/engine/model/language/devices/credentials)
-remain rejected while any job runs. A second analysis or question still waits for
-the first. Each worker releases its state into `ready` or `error`; a failed
-transcription keeps its source inputs for retry. A monotonic generation token
-(`self._gen`) additionally prevents stale transcription events from leaking into
-the UI. The explicit New-recording UI action clears the previous timer, channel
-health, warning, transcript, analysis, Q&A, and current-meeting flags without
-deleting files. Once capture starts successfully, the backend also clears its
-previous retryable-source handle before publishing the new session state.
+Each job snapshots its transcript, meeting stem, and a content generation token
+(`self._content_gen`) at start. The content generation is bumped only when the
+current transcript's *content* changes — a new recording, a fresh transcription,
+a speaker remap, or deleting the current meeting — and deliberately NOT when
+merely opening another saved meeting. On completion a job publishes live when the
+user is still on the same transcript (same stem, same content generation, not
+recording/transcribing); this includes browsing away to another meeting and back.
+A job whose transcript the user has left persists its analysis to the original
+meeting's saved transcript (`<stem>.analysis.json` + `.summary.md`, only when that
+transcript is saved) and emits a `status.analysisAutosaved` notice, while a stale
+Q&A result is dropped. Loading a meeting whose summary is still generating shows
+that running state instead of an idle "create summary" button. Configuration
+mutations (mode/engine/model/language/devices/credentials) remain rejected while
+any job runs. A second analysis or question still waits for the first. Each
+worker releases its state into `ready` or `error`; a failed transcription keeps
+its source inputs for retry. A monotonic generation token (`self._gen`)
+additionally prevents stale transcription events from leaking into the UI. The
+explicit New-recording UI action clears the previous timer, channel health,
+warning, transcript, analysis, Q&A, and current-meeting flags without deleting
+files. Once capture starts successfully, the backend also clears its previous
+retryable-source handle before publishing the new session state.
 
 Stopping has a separate admission gate. The frontend immediately mirrors the
 first Stop intent as `saving`, and the backend publishes the same state before

@@ -31,7 +31,7 @@ def _make_api(monkeypatch) -> "web_api.WebApi":
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
-    api._workspace_gen = 0
+    api._content_gen = 0
     api._transcribing = False
     api._transcription_state = "idle"
     api._analyzing = False

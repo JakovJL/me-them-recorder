@@ -410,14 +410,19 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   run as background jobs: they do not block recording, meeting browsing, or a new
   transcription (pure HTTP, no shared audio/engine resource), but stay exclusive
   with each other and block configuration mutations while running. Each job
-  snapshots the transcript and a workspace generation token at start; on
-  completion a stale analysis is auto-saved to its original meeting's saved
-  transcript (`write_analysis`, only when that transcript exists on disk) with a
-  `status.analysisAutosaved` notice, and a stale Q&A result is dropped. Questions
-  keep at most 50 runtime history entries; the last six exchanges provide
-  follow-up context but are not treated as factual evidence. Neither cloud action
-  starts automatically; starting a recording/transcription or remapping speakers
-  resets the visible analysis and Q&A state for the new workspace.
+  snapshots the transcript, its meeting stem, and a content generation token at
+  start. The content generation bumps only on a content change (new recording,
+  fresh transcription, remap, deleting the current meeting), not on opening
+  another meeting, so a job publishes live when the user is still on the same
+  transcript — including browsing away and back — and otherwise a stale analysis
+  is auto-saved to its original meeting's saved transcript (`write_analysis`, only
+  when that transcript exists on disk) with a `status.analysisAutosaved` notice,
+  while a stale Q&A result is dropped. `load_meeting` reflects a still-running job
+  for the opened meeting as the `running` state. Questions keep at most 50 runtime
+  history entries; the last six exchanges provide follow-up context but are not
+  treated as factual evidence. Neither cloud action starts automatically; starting
+  a recording/transcription or remapping speakers resets the visible analysis and
+  Q&A state for the new workspace.
 
 ## Diarization (`diarize/`)
 - `pyannote_diar.py`: `diarize(audio, max_speakers)` decodes through soundfile,

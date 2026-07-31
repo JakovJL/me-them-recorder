@@ -545,9 +545,10 @@ development diagnostics only.
   separate UI states.
   Transcription is exclusive, but analysis and Q&A run in the background: the
   sidebar view navigation (Recorder/History), the Start-recording button, and
-  the saved-meeting history stay usable while a summary or answer generates (a
-  job whose meeting the user leaves saves its result to that meeting and posts a
-  notice; a stale answer is dropped).
+  the saved-meeting history stay usable while a summary or answer generates.
+  Reopening a meeting whose summary is still generating shows that running state
+  and lets it finish live; a job whose transcript the user has left saves its
+  result to that meeting and posts a notice (a stale answer is dropped).
   Configuration controls (mode/engine/model/language/devices) and meeting delete
   remain disabled during any active work. Save/cleanup/analysis/Q&A controls
   are also disabled while the visible transcript

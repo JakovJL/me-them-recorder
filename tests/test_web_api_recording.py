@@ -31,7 +31,7 @@ def test_auto_loopback_is_refreshed_immediately_before_recording(monkeypatch):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
-    api._workspace_gen = 0
+    api._content_gen = 0
     api._capture_warning = ""
     api._input_choices = [DeviceChoice(mic.label, mic)]
     api._loopback_choices = [DeviceChoice("Авто — Speakers", old_output, automatic=True)]
@@ -76,7 +76,7 @@ def test_room_mode_starts_without_loopback(monkeypatch):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
-    api._workspace_gen = 0
+    api._content_gen = 0
     api._capture_warning = ""
     api._last_wavs = {"me": "old.wav"}
     api._input_choices = [DeviceChoice(mic.label, mic)]

@@ -234,7 +234,7 @@ def test_analyze_transcript_routes_to_custom_provider_without_key(monkeypatch):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
-    api._workspace_gen = 0
+    api._content_gen = 0
     api._transcribing = False
     api._analyzing = False
     api._asking_question = False
@@ -294,7 +294,7 @@ def test_ask_transcript_routes_to_custom_provider(monkeypatch):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
-    api._workspace_gen = 0
+    api._content_gen = 0
     api._transcribing = False
     api._analyzing = False
     api._asking_question = False
@@ -302,6 +302,7 @@ def test_ask_transcript_routes_to_custom_provider(monkeypatch):
     api._question_error = ""
     api._question_history = []
     api._last_segments = [Segment(0, 1, "We ship on Friday", speaker="them")]
+    api._last_stem = "meeting"
     api._custom_api_key = "optional-secret"
     api._custom_models_cache = [{"id": "local-model", "name": "Local Model"}]
 
@@ -359,7 +360,7 @@ def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
-    api._workspace_gen = 0
+    api._content_gen = 0
     api._transcribing = False
     api._analyzing = False
     api._analysis_state = "idle"
@@ -445,7 +446,7 @@ def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
-    api._workspace_gen = 0
+    api._content_gen = 0
     api._transcribing = False
     api._analyzing = False
     api._asking_question = False
@@ -453,6 +454,7 @@ def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
     api._question_error = ""
     api._question_history = [{"question": "Раньше?", "answer": {"answer": "Да"}}]
     api._last_segments = [Segment(5, 7, "В пятницу", speaker="them")]
+    api._last_stem = "meeting"
     api._openrouter_key = "sk-or-key"
 
     result = api.ask_transcript("Когда релиз?")
@@ -486,7 +488,7 @@ def _stale_api(monkeypatch, tmp_path, stem="meeting_left"):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
-    api._workspace_gen = 0
+    api._content_gen = 0
     api._transcribing = False
     api._analyzing = False
     api._asking_question = False
@@ -516,7 +518,7 @@ def test_stale_analysis_autosaves_to_original_meeting(monkeypatch, tmp_path):
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
                       structured_output):
-        api._workspace_gen += 1  # the user moved to another meeting mid-flight
+        api._content_gen += 1  # the user moved to another meeting mid-flight
         return payload
 
     monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
@@ -546,7 +548,7 @@ def test_stale_analysis_dropped_when_transcript_unsaved(monkeypatch, tmp_path):
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
                       structured_output):
-        api._workspace_gen += 1
+        api._content_gen += 1
         return {"summary": "Итоги", "model": "model:free"}
 
     monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
@@ -559,6 +561,32 @@ def test_stale_analysis_dropped_when_transcript_unsaved(monkeypatch, tmp_path):
     assert not (tmp_path / "meeting_left.analysis.json").exists()
 
 
+def test_analysis_publishes_live_when_user_returns_to_same_meeting(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)  # _last_stem == "meeting_left"
+    payload = {"summary": "Итоги", "model": "model:free"}
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output):
+        # The user browses to another meeting and then back to this one. That
+        # changes the stem transiently but not the transcript content, so the
+        # result must still publish here rather than be auto-saved.
+        api._last_stem = "other_meeting"
+        api._last_stem = "meeting_left"
+        return payload
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    assert api._analyzing is False
+    assert api._last_analysis == payload  # published to the current workspace
+    assert not (tmp_path / "meeting_left.analysis.json").exists()  # not auto-saved
+
+
 def test_stale_question_is_dropped(monkeypatch):
     import analysis as analysis_module
     import gui.web_api as web_api
@@ -568,7 +596,7 @@ def test_stale_question_is_dropped(monkeypatch):
 
     def fake_answer(segments, key, question, model, history, progress,
                     allow_data_collection, structured_output):
-        api._workspace_gen += 1  # the user moved on mid-flight
+        api._content_gen += 1  # the user moved on mid-flight
         return {"answer": "Ответ", "model": "model:free"}
 
     monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
