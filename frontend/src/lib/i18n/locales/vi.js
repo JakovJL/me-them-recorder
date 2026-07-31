@@ -14,6 +14,7 @@ export default {
   'status.analyzing': 'Đang phân tích cuộc họp…',
   'status.analysisReady': 'Đã sẵn sàng tóm tắt cuộc họp',
   'status.analysisError': 'Lỗi phân tích',
+  'status.analysisAutosaved': 'Tóm tắt cuộc họp {{stem}} đã sẵn sàng và được lưu',
   'status.questionReady': 'Đã sẵn sàng câu trả lời',
   'status.questionError': 'Lỗi câu trả lời',
   'status.searchingAnswer': 'Đang tìm câu trả lời trong bản phiên âm…',

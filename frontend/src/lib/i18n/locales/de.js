@@ -14,6 +14,7 @@ export default {
   'status.analyzing': 'Besprechung wird analysiert…',
   'status.analysisReady': 'Zusammenfassung fertig',
   'status.analysisError': 'Analysefehler',
+  'status.analysisAutosaved': 'Zusammenfassung für {{stem}} fertig und gespeichert',
   'status.questionReady': 'Antwort bereit',
   'status.questionError': 'Antwortfehler',
   'status.searchingAnswer': 'Antwort wird in der Abschrift gesucht…',

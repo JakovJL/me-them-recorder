@@ -14,10 +14,12 @@
   let refreshing = false;
   let opening = '';
 
-  $: locked = ['recording', 'paused', 'saving'].includes($recState)
-    || $transcriptionState === 'running'
-    || $analysisState === 'running'
-    || $questionState === 'running';
+  // Opening a meeting stays available while an analysis/Q&A runs in the
+  // background (the job saves its result for the meeting it belongs to);
+  // deleting still waits for every job to finish.
+  $: busy = ['recording', 'paused', 'saving'].includes($recState)
+    || $transcriptionState === 'running';
+  $: locked = busy || $analysisState === 'running' || $questionState === 'running';
   $: query = search.trim().toLocaleLowerCase();
   $: filtered = $meetings.filter((meeting) => !query
     || meeting.stem.toLocaleLowerCase().includes(query)
@@ -37,7 +39,7 @@
   }
 
   async function openMeeting(meeting) {
-    if (locked || opening) return;
+    if (busy || opening) return;
     opening = meeting.stem;
     try {
       const result = await call('load_meeting', meeting.stem);
@@ -143,7 +145,7 @@
             if (e.currentTarget !== e.target) return;
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMeeting(meeting); }
           }}
-          aria-disabled={locked || Boolean(opening)}
+          aria-disabled={busy || Boolean(opening)}
           aria-label={$t('history.openAria', {
             date: formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate'),
           })}

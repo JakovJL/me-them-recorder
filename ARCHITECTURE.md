@@ -179,17 +179,26 @@ button while capture and background workers continue; tray Open restores it.
 Only tray Exit performs the existing safe `prepare_close` sequence and destroys
 the window. A tray startup failure keeps the normal close-and-exit fallback.
 
-One admission lock allows **one processing job at a time**: transcription,
-meeting analysis, or a transcript question. While one is running, conflicting
-recording/processing requests and configuration mutations are rejected. Each worker releases its
-state into `ready` or `error`; a failed transcription keeps its source inputs for
-retry. A monotonic generation token (`self._gen`) additionally prevents stale
-transcription events from leaking into the UI. The explicit New-recording UI
-action clears the previous timer, channel health, warning, transcript, analysis,
-Q&A, and current-meeting flags without deleting files. Once capture starts
-successfully, the backend also clears its previous retryable-source handle before
-publishing the new session state. Starting a new recording, transcription, or
-speaker remap invalidates previous analysis and Q&A history.
+Transcription is exclusive with other transcription, but meeting analysis and
+transcript Q&A run as **background jobs** that do not block recording, meeting
+browsing, or a subsequent transcription: they are pure HTTP requests to the
+analysis provider and share no audio/engine resource with capture or inference.
+Each analysis/Q&A job snapshots its transcript and a workspace generation token
+(`self._workspace_gen`, bumped by a new recording, a loaded meeting, a fresh
+transcription, a remap, or deleting the current meeting) at start. On completion
+a job whose workspace is unchanged publishes to the UI as before; a job whose
+workspace has moved on persists its analysis to the original meeting's saved
+transcript (`<stem>.analysis.json` + `.summary.md`, only when that transcript is
+saved) and emits a `status.analysisAutosaved` notice, while a stale Q&A result is
+dropped. Configuration mutations (mode/engine/model/language/devices/credentials)
+remain rejected while any job runs. A second analysis or question still waits for
+the first. Each worker releases its state into `ready` or `error`; a failed
+transcription keeps its source inputs for retry. A monotonic generation token
+(`self._gen`) additionally prevents stale transcription events from leaking into
+the UI. The explicit New-recording UI action clears the previous timer, channel
+health, warning, transcript, analysis, Q&A, and current-meeting flags without
+deleting files. Once capture starts successfully, the backend also clears its
+previous retryable-source handle before publishing the new session state.
 
 Stopping has a separate admission gate. The frontend immediately mirrors the
 first Stop intent as `saving`, and the backend publishes the same state before

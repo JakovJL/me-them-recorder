@@ -331,6 +331,12 @@ class WebApi:
         self._loopback_choices: list[DeviceChoice] = []
         self._gen = 0
         self._gen_lock = threading.Lock()
+        # Workspace generation: bumped whenever the "current meeting" context is
+        # replaced (new recording, loaded meeting, fresh transcription, remap).
+        # In-flight analysis/Q&A workers capture it at start and, on completion,
+        # persist/discard their result instead of publishing into a workspace
+        # the user has already left. Guarded by ``_transcribe_state_lock``.
+        self._workspace_gen = 0
         self._capture_warning: str | list[dict] = ""
         # --- application updates ----------------------------------------
         self._update_state_lock = threading.Lock()
@@ -1948,10 +1954,9 @@ class WebApi:
             return {"ok": False, "error": _msg("error.recordingInProgress")}
         if getattr(self, "_transcribing", False):
             return {"ok": False, "error": _msg("error.waitTranscription")}
-        if getattr(self, "_analyzing", False):
-            return {"ok": False, "error": _msg("error.waitAnalysis")}
-        if getattr(self, "_asking_question", False):
-            return {"ok": False, "error": _msg("error.waitQuestion")}
+        # Analysis and Q&A no longer block a new recording: they continue in the
+        # background and persist their result for the meeting they belong to
+        # (see ``_autosave_stale_analysis``) instead of holding the UI hostage.
         # Refuse to start recording when the selected flow is not ready. The
         # frontend turns a missing Whisper error into an explicit download
         # confirmation; a missing Room dependency opens Local models. We never
@@ -1990,11 +1995,15 @@ class WebApi:
         except CaptureError as exc:
             self.session = None
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
-        self._last_segments = []
-        self._last_segments_raw = []
-        self._last_transcript_is_draft = False
+        with self._transcribe_state_lock:
+            # Replace the workspace atomically so an in-flight analysis/Q&A
+            # snapshot never mixes the old transcript with the new generation.
+            self._workspace_gen += 1
+            self._last_segments = []
+            self._last_segments_raw = []
+            self._last_transcript_is_draft = False
+            self._last_stem = ""
         self._last_wavs = {}
-        self._last_stem = ""
         self._last_mode = mode_key
         self._has_transcript = False
         self._transcription_state = "idle"
@@ -2443,15 +2452,16 @@ class WebApi:
 
     def _begin_transcription(self, preserve_transcript: bool = False) -> bool:
         with self._transcribe_state_lock:
-            if (
-                getattr(self, "_transcribing", False)
-                or getattr(self, "_analyzing", False)
-                or getattr(self, "_asking_question", False)
-            ):
+            # Transcription only conflicts with another transcription. A running
+            # analysis/Q&A continues in the background: it snapshots its own
+            # segments and persists its result for the meeting it belongs to, so
+            # a fresh transcription never has to wait for an HTTP request.
+            if getattr(self, "_transcribing", False):
                 return False
             self._transcribing = True
             self._transcription_state = "running"
             self._has_transcript = preserve_transcript
+            self._workspace_gen += 1
             self._analysis_state = "idle"
             self._analysis_error = ""
             self._last_analysis = None
@@ -2714,8 +2724,18 @@ class WebApi:
         return {"ok": True, "meetings": self._meeting_history()}
 
     def load_meeting(self, stem: str) -> dict:
-        """Replace the current workspace with one saved transcript."""
-        if self._configuration_locked():
+        """Replace the current workspace with one saved transcript.
+
+        Browsing stays available while an analysis or question runs in the
+        background: the in-flight job detects the workspace change on completion
+        and persists its result for the meeting it belongs to. Recording, saving,
+        and transcription still block loading (they mutate the workspace live).
+        """
+        if (
+            getattr(self, "_saving_recording", False)
+            or getattr(self, "session", None) is not None
+            or getattr(self, "_transcribing", False)
+        ):
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
         try:
             from output import load_saved_meeting
@@ -2725,10 +2745,12 @@ class WebApi:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
 
         segments = loaded["segments"]
-        self._last_segments = segments
-        self._last_segments_raw = []
-        self._last_transcript_is_draft = False
-        self._last_stem = str(loaded["stem"])
+        with self._transcribe_state_lock:
+            self._workspace_gen += 1
+            self._last_segments = segments
+            self._last_segments_raw = []
+            self._last_transcript_is_draft = False
+            self._last_stem = str(loaded["stem"])
         self._last_mode = "saved"
         self._has_transcript = bool(segments)
         self._transcription_state = "ready" if segments else "idle"
@@ -2807,8 +2829,10 @@ class WebApi:
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
         if self._last_stem == stem:
-            self._last_segments = []
-            self._last_segments_raw = []
+            with self._transcribe_state_lock:
+                self._workspace_gen += 1
+                self._last_segments = []
+                self._last_segments_raw = []
             self._has_transcript = False
             self._last_analysis = None
             self._analysis_state = "idle"
@@ -2852,34 +2876,78 @@ class WebApi:
         self._put("question_state", "idle")
         self._put("question_error", "")
 
-    def _begin_analysis(self) -> bool:
+    def _begin_analysis(self) -> Optional[tuple[int, str, list]]:
+        """Atomically claim the analysis slot and snapshot the workspace.
+
+        Returns ``(workspace_gen, stem, segments)`` on success, ``None`` when
+        another job is running or the transcript disappeared. The snapshot lets
+        the worker persist its result for the correct meeting even if the user
+        starts a new recording or opens another meeting while the request is in
+        flight (see ``_autosave_stale_analysis``).
+        """
         with self._transcribe_state_lock:
             if (
                 getattr(self, "_transcribing", False)
                 or getattr(self, "_analyzing", False)
                 or getattr(self, "_asking_question", False)
             ):
-                return False
+                return None
+            if not self._last_segments or getattr(
+                self, "_last_transcript_is_draft", False
+            ):
+                return None
             self._analyzing = True
             self._analysis_state = "running"
             self._analysis_error = ""
             self._last_analysis = None
-        self._put("analysis_done", None)
-        self._put("analysis_error", "")
-        self._put("analysis_progress", (0, 0))
-        self._put("analysis_state", "running")
-        return True
+            return (
+                self._workspace_gen,
+                self._last_stem,
+                copy.deepcopy(self._last_segments),
+            )
 
     def _finish_analysis(
-        self, state: str, error: str | dict = "", emit=None
+        self, state: str, error: str | dict = "", emit=None, stale: bool = False
     ) -> None:
         with self._transcribe_state_lock:
             self._analyzing = False
-            self._analysis_state = state
-            self._analysis_error = error
+            if not stale:
+                self._analysis_state = state
+                self._analysis_error = error
+        if stale:
+            # A stale job only releases its admission slot. It must not touch
+            # ``_analysis_state`` or emit UI events: every workspace replacement
+            # (start_recording / load_meeting / _begin_transcription / remap /
+            # delete) has already reset and published the current meeting's own
+            # analysis state, so overwriting it here would corrupt the new view.
+            return
         send = emit or self._put
         send("analysis_error", error)
         send("analysis_state", state)
+
+    def _autosave_stale_analysis(self, result: dict, stem: str) -> None:
+        """Persist a completed analysis whose meeting the user has left.
+
+        The result is attached to the original meeting's saved transcript so it
+        is not lost when a new recording was started or another meeting was
+        opened while the request was in flight. When the transcript was never
+        saved there is nothing to attach to and the result is dropped.
+        """
+        if not stem:
+            return
+        from config import OUTPUT_DIR
+        from output import write_analysis
+
+        if not (OUTPUT_DIR / f"{stem}.json").is_file():
+            log.info("stale analysis for %s dropped (transcript not saved)", stem)
+            return
+        try:
+            write_analysis(result, stem=stem, out_dir=OUTPUT_DIR)
+        except Exception:  # noqa: BLE001
+            log.exception("could not autosave analysis for %s", stem)
+            return
+        self._put("status", _msg("status.analysisAutosaved", stem=stem))
+        self._emit_meeting_history()
 
     def analyze_transcript(self) -> dict:
         if getattr(self, "session", None) is not None:
@@ -2896,10 +2964,10 @@ class WebApi:
             or not self.settings.custom_api_model
         ):
             return {"ok": False, "error": _msg("error.customApiNotConfigured")}
-        if not self._begin_analysis():
+        snapshot = self._begin_analysis()
+        if snapshot is None:
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
-
-        segments = copy.deepcopy(self._last_segments)
+        job_gen, job_stem, segments = snapshot
         key = self._openrouter_key if provider == "openrouter" else self._custom_api_key
         model = (
             self.settings.openrouter_model
@@ -2944,15 +3012,33 @@ class WebApi:
                     provider,
                     str(result.get("model") or model)
                 )
+                with self._transcribe_state_lock:
+                    stale = job_gen != self._workspace_gen
+                if stale:
+                    # The user moved to a new recording or another meeting while
+                    # the request was in flight. Persist for the original meeting
+                    # instead of publishing into the current workspace.
+                    self._finish_analysis("ready", stale=True)
+                    self._autosave_stale_analysis(result, job_stem)
+                    return
                 self._last_analysis = result
                 self._put("analysis_done", result)
                 self._put("status", _msg("status.analysisReady"))
                 self._finish_analysis("ready")
             except Exception as exc:  # noqa: BLE001
                 log.exception("meeting analysis failed")
+                with self._transcribe_state_lock:
+                    stale = job_gen != self._workspace_gen
+                if stale:
+                    self._finish_analysis("error", stale=True)
+                    return
                 self._put("status", _msg("status.analysisError"))
                 self._finish_analysis("error", _exception_msg(exc))
 
+        self._put("analysis_done", None)
+        self._put("analysis_error", "")
+        self._put("analysis_progress", (0, 0))
+        self._put("analysis_state", "running")
         self._put("status", _msg("status.analyzing"))
         threading.Thread(target=worker, name="analysis", daemon=True).start()
         return {"ok": True}
@@ -3017,27 +3103,44 @@ class WebApi:
         self._emit_meeting_history()
         return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
 
-    def _begin_question(self) -> bool:
+    def _begin_question(self) -> Optional[tuple[int, list, list]]:
+        """Atomically claim the question slot and snapshot the workspace.
+
+        Returns ``(workspace_gen, segments, history)`` on success, ``None`` when
+        another job is running or the transcript disappeared. A question whose
+        workspace changed while the request was in flight is dropped on
+        completion: it belongs to a meeting the user has already left.
+        """
         with self._transcribe_state_lock:
             if (
                 getattr(self, "_transcribing", False)
                 or getattr(self, "_analyzing", False)
                 or getattr(self, "_asking_question", False)
             ):
-                return False
+                return None
+            if not self._last_segments or getattr(
+                self, "_last_transcript_is_draft", False
+            ):
+                return None
             self._asking_question = True
             self._question_state = "running"
             self._question_error = ""
-        self._put("question_error", "")
-        self._put("question_progress", (0, 0))
-        self._put("question_state", "running")
-        return True
+            return (
+                self._workspace_gen,
+                copy.deepcopy(self._last_segments),
+                copy.deepcopy(self._question_history[-6:]),
+            )
 
-    def _finish_question(self, state: str, error: str | dict = "") -> None:
+    def _finish_question(self, state: str, error: str | dict = "", stale: bool = False) -> None:
         with self._transcribe_state_lock:
             self._asking_question = False
-            self._question_state = state
-            self._question_error = error
+            if not stale:
+                self._question_state = state
+                self._question_error = error
+        if stale:
+            # See ``_finish_analysis``: the workspace that replaced this job has
+            # already published its own question state; only release the slot.
+            return
         self._put("question_error", error)
         self._put("question_state", state)
 
@@ -3061,11 +3164,10 @@ class WebApi:
             return {"ok": False, "error": _msg("error.emptyQuestion")}
         if len(clean_question) > 2_000:
             return {"ok": False, "error": _msg("error.questionTooLong")}
-        if not self._begin_question():
+        snapshot = self._begin_question()
+        if snapshot is None:
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
-
-        segments = copy.deepcopy(self._last_segments)
-        history = copy.deepcopy(self._question_history[-6:])
+        job_gen, segments, history = snapshot
         key = self._openrouter_key if provider == "openrouter" else self._custom_api_key
         model = (
             self.settings.openrouter_model
@@ -3112,6 +3214,13 @@ class WebApi:
                     str(answer.get("model") or model)
                 )
                 entry = {"question": clean_question, "answer": answer}
+                with self._transcribe_state_lock:
+                    stale = job_gen != self._workspace_gen
+                if stale:
+                    # The user moved on while the request was in flight; the
+                    # answer belongs to a meeting that is no longer current.
+                    self._finish_question("ready", stale=True)
+                    return
                 self._question_history.append(entry)
                 self._question_history = self._question_history[-50:]
                 self._put("question_done", entry)
@@ -3119,9 +3228,17 @@ class WebApi:
                 self._finish_question("ready")
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcript question failed")
+                with self._transcribe_state_lock:
+                    stale = job_gen != self._workspace_gen
+                if stale:
+                    self._finish_question("error", stale=True)
+                    return
                 self._put("status", _msg("status.questionError"))
                 self._finish_question("error", _exception_msg(exc))
 
+        self._put("question_error", "")
+        self._put("question_progress", (0, 0))
+        self._put("question_state", "running")
         self._put("status", _msg("status.searchingAnswer"))
         threading.Thread(target=worker, name="question", daemon=True).start()
         return {"ok": True}
@@ -3266,8 +3383,10 @@ class WebApi:
         apply_mapping(fresh, mapping)
         for seg in fresh:
             seg.speaker_name = None
-        self._last_segments = fresh
-        self._last_transcript_is_draft = False
+        with self._transcribe_state_lock:
+            self._workspace_gen += 1
+            self._last_segments = fresh
+            self._last_transcript_is_draft = False
         self._clear_analysis()
         self._clear_questions()
         self._put("done", (self._last_stem, [

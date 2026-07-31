@@ -14,6 +14,7 @@ export default {
   'status.analyzing': '会議を分析中…',
   'status.analysisReady': '会議の要約が完了しました',
   'status.analysisError': '分析エラー',
+  'status.analysisAutosaved': '{{stem}} の会議要約が完成し、保存されました',
   'status.questionReady': '回答が完了しました',
   'status.questionError': '回答エラー',
   'status.searchingAnswer': 'トランスクリプト内で回答を検索中…',

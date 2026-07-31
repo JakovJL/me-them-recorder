@@ -14,6 +14,7 @@ export default {
   'status.analyzing': 'Toplantı analiz ediliyor…',
   'status.analysisReady': 'Toplantı özeti hazır',
   'status.analysisError': 'Analiz hatası',
+  'status.analysisAutosaved': '{{stem}} toplantı özeti hazır ve kaydedildi',
   'status.questionReady': 'Yanıt hazır',
   'status.questionError': 'Yanıt hatası',
   'status.searchingAnswer': 'Transkriptte yanıt aranıyor…',

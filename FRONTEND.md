@@ -543,8 +543,12 @@ development diagnostics only.
   triggers the expanding pulse rings. Room mode hides the system meter.
 - Recording, source-audio saving, transcription, analysis, and Q&A are explicit,
   separate UI states.
-  Only one processing job can run; conflicting action buttons and configuration
-  controls are disabled during active work. Save/cleanup/analysis/Q&A controls
+  Transcription is exclusive, but analysis and Q&A run in the background: the
+  Start-recording button and the saved-meeting history stay usable while a
+  summary or answer generates (a job whose meeting the user leaves saves its
+  result to that meeting and posts a notice; a stale answer is dropped).
+  Configuration controls (mode/engine/model/language/devices) and meeting delete
+  remain disabled during any active work. Save/cleanup/analysis/Q&A controls
   are also disabled while the visible transcript
   is a live draft. The draft remains searchable and copyable while finalizing
   or after an error, and retrying does not clear it.

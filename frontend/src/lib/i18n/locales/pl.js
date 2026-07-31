@@ -14,6 +14,7 @@ export default {
   'status.analyzing': 'Analiza spotkania…',
   'status.analysisReady': 'Podsumowanie spotkania gotowe',
   'status.analysisError': 'Błąd analizy',
+  'status.analysisAutosaved': 'Podsumowanie {{stem}} gotowe i zapisane',
   'status.questionReady': 'Odpowiedź gotowa',
   'status.questionError': 'Błąd odpowiedzi',
   'status.searchingAnswer': 'Szukanie odpowiedzi w transkrypcie…',

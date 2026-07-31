@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { call, showToast } from './bridge.js';
 import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
-  analysisState, questionState, meetingTitle, settingsOpen, desiredSettingsSection,
+  meetingTitle, settingsOpen, desiredSettingsSection,
   modelDownload,
   showLocalSetup,
 } from './store.js';
@@ -13,8 +13,8 @@ export async function start() {
   const st = get(recState);
   if (st === 'recording' || st === 'paused') return;
   if (get(transcriptionState) === 'running') return;
-  if (get(analysisState) === 'running') return;
-  if (get(questionState) === 'running') return;
+  // A running analysis/Q&A no longer blocks a new recording: it finishes in the
+  // background and saves its result for the meeting it belongs to.
   if (modelDownloadRelevant(get(modelDownload), get(settings))) {
     showToast(t('error.modelPreparing'), 'warn');
     return;

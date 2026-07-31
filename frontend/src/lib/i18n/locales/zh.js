@@ -14,6 +14,7 @@ export default {
   'status.analyzing': '正在分析会议…',
   'status.analysisReady': '会议摘要已就绪',
   'status.analysisError': '分析错误',
+  'status.analysisAutosaved': '{{stem}} 的会议摘要已生成并保存',
   'status.questionReady': '回答已就绪',
   'status.questionError': '回答错误',
   'status.searchingAnswer': '正在转录稿中搜索答案…',

@@ -14,6 +14,7 @@ export default {
   'status.analyzing': 'Menganalisis rapat…',
   'status.analysisReady': 'Ringkasan rapat siap',
   'status.analysisError': 'Kesalahan analisis',
+  'status.analysisAutosaved': 'Ringkasan {{stem}} siap dan disimpan',
   'status.questionReady': 'Jawaban siap',
   'status.questionError': 'Kesalahan jawaban',
   'status.searchingAnswer': 'Mencari jawaban dalam transkrip…',

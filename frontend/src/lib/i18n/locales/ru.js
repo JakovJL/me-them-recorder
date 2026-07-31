@@ -14,6 +14,7 @@ export default {
   'status.analyzing': 'Статус: анализ встречи…',
   'status.analysisReady': 'Статус: резюме встречи готово',
   'status.analysisError': 'Статус: ошибка анализа',
+  'status.analysisAutosaved': 'Статус: резюме встречи {{stem}} готово и сохранено',
   'status.questionReady': 'Статус: ответ готов',
   'status.questionError': 'Статус: ошибка ответа',
   'status.searchingAnswer': 'Статус: ищем ответ в транскрипте…',

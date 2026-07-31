@@ -14,6 +14,7 @@ export default {
   'status.analyzing': 'Analisando a reunião…',
   'status.analysisReady': 'Resumo da reunião pronto',
   'status.analysisError': 'Erro de análise',
+  'status.analysisAutosaved': 'Resumo de {{stem}} pronto e salvo',
   'status.questionReady': 'Resposta pronta',
   'status.questionError': 'Erro na resposta',
   'status.searchingAnswer': 'Buscando resposta na transcrição…',

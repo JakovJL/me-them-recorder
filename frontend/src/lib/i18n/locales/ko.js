@@ -14,6 +14,7 @@ export default {
   'status.analyzing': '회의 분석 중…',
   'status.analysisReady': '회의 요약이 준비되었습니다',
   'status.analysisError': '분석 오류',
+  'status.analysisAutosaved': '{{stem}} 회의 요약이 완료되어 저장되었습니다',
   'status.questionReady': '답변이 준비되었습니다',
   'status.questionError': '답변 오류',
   'status.searchingAnswer': '전사본에서 답변 검색 중…',

@@ -14,6 +14,7 @@ export default {
   'status.analyzing': 'Analyzing meeting…',
   'status.analysisReady': 'Meeting summary ready',
   'status.analysisError': 'Analysis error',
+  'status.analysisAutosaved': 'Summary for {{stem}} finished and saved',
   'status.questionReady': 'Answer ready',
   'status.questionError': 'Answer error',
   'status.searchingAnswer': 'Searching answer in transcript…',

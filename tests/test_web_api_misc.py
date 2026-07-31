@@ -220,6 +220,7 @@ def test_only_one_transcription_can_run_at_a_time():
     api = WebApi.__new__(WebApi)
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
+    api._workspace_gen = 0
     api.settings = Settings(mode="call")
 
     assert api._begin_transcription() is True
@@ -284,21 +285,49 @@ def test_save_outputs_is_allowed_during_analysis_and_question(monkeypatch, tmp_p
     assert len(calls) == 2
 
 
-def test_processing_admission_blocks_analysis_and_transcription_overlap():
+def test_transcription_runs_alongside_background_analysis_and_question():
+    from transcribe.types import Segment
+
     api = WebApi.__new__(WebApi)
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
     api._transcribing = False
+    api._transcription_state = "idle"
     api._analyzing = False
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
     api._asking_question = False
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
+    api._workspace_gen = 0
+    api._last_segments = [Segment(0, 1, "x", speaker="me")]
+    api._last_transcript_is_draft = False
+    api._last_stem = "meeting"
 
-    assert api._begin_analysis() is True
-    assert api._begin_transcription() is False
-    api._finish_analysis("error", "stop")
-    assert api._begin_question() is True
-    assert api._begin_transcription() is False
-    api._finish_question("error", "stop")
+    # Analysis claims the slot and snapshots the workspace it belongs to.
+    snapshot = api._begin_analysis()
+    assert snapshot is not None
+    assert snapshot[0] == 0 and snapshot[1] == "meeting" and snapshot[2]
+
+    # Transcription no longer waits for a background analysis…
     assert api._begin_transcription() is True
+    api._finish_transcription("ready", True)
+    # …and the stale analysis releases its slot without touching the workspace.
+    api._finish_analysis("ready", stale=True)
+    assert api._analyzing is False
+
+    # A question behaves the same way.
+    assert api._begin_question() is not None
+    assert api._begin_transcription() is True
+    api._finish_transcription("ready", True)
+    api._finish_question("ready", stale=True)
+    assert api._asking_question is False
+
+    # Transcription still refuses a second concurrent transcription.
+    assert api._begin_transcription() is True
+    assert api._begin_transcription() is False
 
 
 def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path):
@@ -335,6 +364,8 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
     api._transcribing = False
     api._analyzing = False
     api._asking_question = False
+    api._transcribe_state_lock = threading.Lock()
+    api._workspace_gen = 0
     api._events = queue.Queue()
     api._meeting_history = lambda: [meeting]
 
@@ -357,6 +388,78 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
         event["kind"] == "meeting_loaded" and event["payload"] == meeting
         for event in events
     )
+
+
+def test_load_meeting_allowed_during_background_analysis(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+    import output as output_module
+    from transcribe.types import Segment
+
+    segments = [Segment(0, 5, "Текст", speaker="them")]
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    monkeypatch.setattr(
+        output_module,
+        "load_saved_meeting",
+        lambda stem: {
+            "stem": stem, "segments": segments, "analysis": None,
+            "saved_at": "2026-07-17T10:00:00+00:00",
+        },
+    )
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._saving_recording = False
+    api._transcribing = False
+    api._analyzing = True  # a summary is still generating in the background
+    api._asking_question = False
+    api._transcribe_state_lock = threading.Lock()
+    api._workspace_gen = 0
+    api._events = queue.Queue()
+    api._meeting_history = lambda: []
+
+    result = api.load_meeting("meeting_saved")
+
+    assert result["ok"] is True
+    assert api._workspace_gen == 1  # in-flight analysis is now stale
+
+
+def test_start_recording_allowed_during_background_analysis(monkeypatch):
+    import audio.capture as capture_mod
+    from audio.devices import DeviceInfo
+    from settings import Settings
+
+    mic = DeviceInfo(1, "Mic", "WASAPI", 1, 0, 48000.0)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="room")
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._workspace_gen = 0
+    api._capture_warning = ""
+    api._last_wavs = {"me": "old.wav"}
+    api._input_choices = [DeviceChoice(mic.label, mic)]
+    api._loopback_choices = [DeviceChoice("— (нет loopback)", None)]
+    api._analyzing = True  # a summary is still generating in the background
+    api._analysis_state = "running"
+    api._asking_question = False
+
+    class FakeSession:
+        def __init__(self, mic_device, loopback_device):
+            self.loopback = loopback_device
+
+        def start(self):
+            pass
+
+    api._channel_health = lambda session: {"me": {"level": 0.0}, "them": None}
+    api._check_required_models_ready = lambda *args, **kwargs: None
+    api._set_capture_warning = lambda warning: None
+    api._start_clock = lambda: None
+    monkeypatch.setattr(capture_mod, "RecordingSession", FakeSession)
+
+    result = api.start_recording()
+
+    assert result["ok"] is True
+    assert api._workspace_gen == 1  # in-flight analysis is now stale
+    assert api._analysis_state == "idle"  # analysis panel reset for new meeting
 
 
 def test_get_initial_state_exposes_keys_not_labels():

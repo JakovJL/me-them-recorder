@@ -14,6 +14,7 @@ export default {
   'status.analyzing': 'Аналіз зустрічі…',
   'status.analysisReady': 'Підсумок зустрічі готовий',
   'status.analysisError': 'Помилка аналізу',
+  'status.analysisAutosaved': 'Резюме зустрічі {{stem}} готове та збережено',
   'status.questionReady': 'Відповідь готова',
   'status.questionError': 'Помилка відповіді',
   'status.searchingAnswer': 'Пошук відповіді в транскрипті…',
