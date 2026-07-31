@@ -399,8 +399,8 @@ def test_truncated_result_retries_once_with_larger_output_budget(monkeypatch):
     assert result["summary"] == "Полный ответ"
     assert len(calls) == 2
     assert calls[0]["model"] == calls[1]["model"] == "openrouter/free"
-    assert calls[0]["max_tokens"] == 4_000
-    assert calls[1]["max_tokens"] == 8_000
+    assert calls[0]["max_tokens"] == 6_000
+    assert calls[1]["max_tokens"] == 12_000
 
 
 def test_repeated_truncation_stops_after_adaptive_retry(monkeypatch):
