@@ -1,7 +1,7 @@
 import { writable, derived, get } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha.75',
+  version: '',
   mode: 'call',
   engine: 'local',
   model: 'medium',
@@ -87,7 +87,7 @@ export const desiredSettingsSection = writable(null);
 export const updateDialogOpen = writable(false);
 export const updateStatus = writable({
   state: 'idle',
-  current_version: '0.1.0-alpha.61',
+  current_version: '',
   available_version: '',
   notes: '',
   published_at: '',
