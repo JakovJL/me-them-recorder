@@ -475,6 +475,7 @@ class WebApi:
             "local_setup": self._initial_local_setup_plan(),
             "glossary": list(self.settings.glossary),
             "meeting_glossary": list(getattr(self, "_meeting_glossary", [])),
+            "me_name": self.settings.me_name,
         }
 
     # ---------------------------------------------------------- updates

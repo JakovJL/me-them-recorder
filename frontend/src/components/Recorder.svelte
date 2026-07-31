@@ -23,12 +23,10 @@
   $: modelPreparing = modelDownloadRelevant($modelDownload, $settings);
   $: idle = !recording && !paused && !saving && !transcribing && !modelPreparing;
 
-  // Mirror the per-meeting "them" name to the bridge whenever it changes so
-  // the frozen name at save time always matches the (possibly reset) field.
-  let lastThemSent;
+  let lastThemSent = '';
   $: if ($themName !== lastThemSent) {
     lastThemSent = $themName;
-    call('set_them_name', $themName || '');
+    try { call('set_them_name', $themName || ''); } catch { /* bridge not ready */ }
   }
 
   function stateLabel(channel, translate, translateMessage) {
