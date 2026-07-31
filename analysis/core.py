@@ -21,7 +21,10 @@ log = logging.getLogger(__name__)
 MAX_CHUNK_CHARS = 24_000
 MAX_RETRIES = 3
 MAX_RESULT_RETRIES = 3
-MAX_RESULT_TOKENS = 6_000
+# Upper bound for the adaptive "length" retry. A fully-loaded merge of a long,
+# dense meeting (12 decisions + 20 tasks + 12 questions + 16 chapters, all near
+# their schema maxLength) can approach ~7k tokens, so the ceiling sits above that.
+MAX_RESULT_TOKENS = 8_000
 _TRUNCATION_REASONS = {"length", "max_tokens", "max_output_tokens"}
 
 
@@ -263,7 +266,11 @@ def _payload(
     system_prompt: str = _SYSTEM_PROMPT,
     schema: dict[str, Any] = _ANALYSIS_SCHEMA,
     schema_name: str = "meeting_analysis",
-    max_tokens: int = 2_500,
+    # Default output budget for one analysis part / the merge. 2_500 truncated
+    # dense parts (finish_reason=length -> invalid JSON -> a wasted retry), so it
+    # is raised to cover typical parts outright; the adaptive retry escalates to
+    # MAX_RESULT_TOKENS for an occasional very dense merge.
+    max_tokens: int = 4_000,
     provider_options: dict[str, Any] | None = None,
     structured_output: bool = True,
 ) -> dict[str, Any]:
