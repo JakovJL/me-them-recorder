@@ -488,6 +488,7 @@ def _stale_api(monkeypatch, tmp_path, stem="meeting_left"):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
+    api._output_lock = threading.Lock()
     api._content_gen = 0
     api._transcribing = False
     api._analyzing = False
@@ -585,6 +586,61 @@ def test_analysis_publishes_live_when_user_returns_to_same_meeting(monkeypatch, 
     assert api._analyzing is False
     assert api._last_analysis == payload  # published to the current workspace
     assert not (tmp_path / "meeting_left.analysis.json").exists()  # not auto-saved
+
+
+def test_analysis_progress_suppressed_after_user_leaves(monkeypatch):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from pathlib import Path
+
+    api = _stale_api(monkeypatch, Path("."))  # _last_stem == "meeting_left"
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output):
+        api._last_stem = "other_meeting"  # user browsed away mid-flight
+        progress(1, 2)  # must be suppressed: job no longer current
+        api._last_stem = "meeting_left"  # user came back
+        progress(2, 2)  # must be emitted again
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    payloads = [
+        e["payload"] for e in api.poll() if e["kind"] == "analysis_progress"
+    ]
+    assert (1, 2) not in payloads  # suppressed while the user was elsewhere
+    assert (2, 2) in payloads  # emitted again once the user returned
+
+
+def test_autosave_and_delete_serialize_on_output_lock(monkeypatch, tmp_path):
+    import output as output_module
+
+    api = _stale_api(monkeypatch, tmp_path)
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+
+    saw_lock_held = {}
+
+    def fake_write_analysis(analysis, stem, out_dir):
+        saw_lock_held["write"] = api._output_lock.locked()
+        (out_dir / f"{stem}.analysis.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(output_module, "write_analysis", fake_write_analysis)
+    api._autosave_stale_analysis({"summary": "x"}, "meeting_left")
+    assert saw_lock_held["write"] is True  # check+write happens under the lock
+
+    saw_lock_held.clear()
+
+    def fake_delete(stem, out_dir=None):
+        saw_lock_held["delete"] = api._output_lock.locked()
+        return []
+
+    monkeypatch.setattr(output_module, "delete_saved_meeting", fake_delete)
+    api._last_stem = ""  # deleting a non-current meeting
+    api.delete_meeting("meeting_left")
+    assert saw_lock_held["delete"] is True  # delete happens under the same lock
 
 
 def test_stale_question_is_dropped(monkeypatch):

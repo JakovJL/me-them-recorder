@@ -307,6 +307,11 @@ class WebApi:
         self._custom_models_cache_ttl = 300.0
         self._settings_save_lock = threading.Lock()
         self._transcribe_state_lock = threading.Lock()
+        # Serializes output-file mutations that a background analysis auto-save
+        # and an explicit meeting delete could otherwise interleave (a deleted
+        # transcript must not be re-created by a stale analysis landing a moment
+        # later, and vice versa).
+        self._output_lock = threading.Lock()
         self._transcribing = False
         self._transcription_state = "idle"
         self._analyzing = False
@@ -2854,7 +2859,8 @@ class WebApi:
         try:
             from output import delete_saved_meeting
 
-            deleted = delete_saved_meeting(stem)
+            with self._output_lock:
+                deleted = delete_saved_meeting(stem)
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
         if self._last_stem == stem:
@@ -2948,6 +2954,22 @@ class WebApi:
         send("analysis_error", error)
         send("analysis_state", state)
 
+    def _job_still_current(self, job_gen: int, job_stem: str) -> bool:
+        """Whether the workspace still shows the transcript a job belongs to.
+
+        Caller must hold ``_transcribe_state_lock``. Used both to decide where a
+        completed job publishes its result and to suppress progress events for a
+        meeting the user has already left (so a background summary cannot leak
+        its progress bar into another meeting's panel).
+        """
+        return (
+            self._last_stem == job_stem
+            and self._content_gen == job_gen
+            and self.session is None
+            and not self._transcribing
+            and not getattr(self, "_last_transcript_is_draft", False)
+        )
+
     def _autosave_stale_analysis(self, result: dict, stem: str) -> None:
         """Persist a completed analysis whose meeting the user has left.
 
@@ -2961,14 +2983,15 @@ class WebApi:
         from config import OUTPUT_DIR
         from output import write_analysis
 
-        if not (OUTPUT_DIR / f"{stem}.json").is_file():
-            log.info("stale analysis for %s dropped (transcript not saved)", stem)
-            return
-        try:
-            write_analysis(result, stem=stem, out_dir=OUTPUT_DIR)
-        except Exception:  # noqa: BLE001
-            log.exception("could not autosave analysis for %s", stem)
-            return
+        with self._output_lock:
+            if not (OUTPUT_DIR / f"{stem}.json").is_file():
+                log.info("stale analysis for %s dropped (transcript not saved)", stem)
+                return
+            try:
+                write_analysis(result, stem=stem, out_dir=OUTPUT_DIR)
+            except Exception:  # noqa: BLE001
+                log.exception("could not autosave analysis for %s", stem)
+                return
         self._put("status", _msg("status.analysisAutosaved", stem=stem))
         self._emit_meeting_history()
 
@@ -3002,7 +3025,9 @@ class WebApi:
         def worker():
             try:
                 def progress(done, total):
-                    self._put("analysis_progress", (done, total))
+                    with self._transcribe_state_lock:
+                        if self._job_still_current(job_gen, job_stem):
+                            self._put("analysis_progress", (done, total))
                 if provider == "custom":
                     from analysis.custom_api import analyze_transcript as run_analysis
 
@@ -3036,13 +3061,7 @@ class WebApi:
                     str(result.get("model") or model)
                 )
                 with self._transcribe_state_lock:
-                    publish = (
-                        self._last_stem == job_stem
-                        and self._content_gen == job_gen
-                        and self.session is None
-                        and not self._transcribing
-                        and not getattr(self, "_last_transcript_is_draft", False)
-                    )
+                    publish = self._job_still_current(job_gen, job_stem)
                     if not publish:
                         # Release the admission slot atomically with the
                         # decision. A concurrent ``load_meeting`` then either
@@ -3066,12 +3085,7 @@ class WebApi:
             except Exception as exc:  # noqa: BLE001
                 log.exception("meeting analysis failed")
                 with self._transcribe_state_lock:
-                    publish = (
-                        self._last_stem == job_stem
-                        and self._content_gen == job_gen
-                        and self.session is None
-                        and not self._transcribing
-                    )
+                    publish = self._job_still_current(job_gen, job_stem)
                     if not publish:
                         self._analyzing = False
                         self._analysis_job_stem = None
@@ -3222,7 +3236,9 @@ class WebApi:
         def worker():
             try:
                 def progress(done, total):
-                    self._put("question_progress", (done, total))
+                    with self._transcribe_state_lock:
+                        if self._job_still_current(job_gen, job_stem):
+                            self._put("question_progress", (done, total))
                 if provider == "custom":
                     from analysis.custom_api import answer_question
 
@@ -3258,13 +3274,7 @@ class WebApi:
                 )
                 entry = {"question": clean_question, "answer": answer}
                 with self._transcribe_state_lock:
-                    publish = (
-                        self._last_stem == job_stem
-                        and self._content_gen == job_gen
-                        and self.session is None
-                        and not self._transcribing
-                        and not getattr(self, "_last_transcript_is_draft", False)
-                    )
+                    publish = self._job_still_current(job_gen, job_stem)
                     if not publish:
                         self._asking_question = False  # see analysis worker
                         self._question_job_stem = None
@@ -3281,12 +3291,7 @@ class WebApi:
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcript question failed")
                 with self._transcribe_state_lock:
-                    publish = (
-                        self._last_stem == job_stem
-                        and self._content_gen == job_gen
-                        and self.session is None
-                        and not self._transcribing
-                    )
+                    publish = self._job_still_current(job_gen, job_stem)
                     if not publish:
                         self._asking_question = False
                         self._question_job_stem = None
