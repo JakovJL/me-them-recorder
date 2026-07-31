@@ -15,8 +15,11 @@
   export let collapsed = false;
 
   $: active = ['recording', 'paused', 'saving'].includes($recState);
-  $: locked = active || $transcriptionState === 'running'
-    || $analysisState === 'running' || $questionState === 'running';
+  // Navigation between views stays available while a summary/question runs in
+  // the background, so the user can reach the record button and start a new call;
+  // configuration controls stay locked (see ``locked``).
+  $: navLocked = active || $transcriptionState === 'running';
+  $: locked = navLocked || $analysisState === 'running' || $questionState === 'running';
   // A background local prewarm must not lock the Groq model picker: the model
   // selector only locks when the active download/prewarm is relevant to the
   // selected engine/mode.
@@ -129,10 +132,10 @@
     >
       <Settings size={16} />
     </button>
-    <button class:active={$view === 'recorder'} on:click={() => view.set('recorder')} disabled={locked}>
+    <button class:active={$view === 'recorder'} on:click={() => view.set('recorder')} disabled={navLocked}>
       <Mic size={16} />{$t('sidebar.recording')}
     </button>
-    <button class:active={$view === 'history'} on:click={() => view.set('history')} disabled={locked}>
+    <button class:active={$view === 'history'} on:click={() => view.set('history')} disabled={navLocked}>
       <History size={16} />{$t('sidebar.history')}
     </button>
   </nav>
