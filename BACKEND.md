@@ -450,6 +450,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `gui.web_api.save_outputs` may persist a completed transcript while meeting
   analysis or Q&A runs because both cloud workers use deep-copied transcript
   snapshots; saving remains blocked during recording and transcription.
+- `WebApi.analysis_in_flight` tracks the live analysis worker. Native close and
+  Tray → Exit request an exit-confirm event when it is active;
+  `exit_wait_and_save` marks shutdown, waits up to 120 seconds, and lets the
+  worker persist its result before destroying the window. `exit_now` explicitly
+  abandons the request.
 - `write_analysis` separately writes `<stem>.summary.md` for people and
   `<stem>.analysis.json` for integrations. Existing transcript schemas stay
   unchanged.

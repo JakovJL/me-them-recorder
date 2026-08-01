@@ -85,6 +85,9 @@ export const settingsOpen = writable(false);
 // downloaded, so the user lands directly on Local models → Download.
 export const desiredSettingsSection = writable(null);
 export const updateDialogOpen = writable(false);
+// Exit-confirm dialog: shown when the user tries to exit while a meeting
+// analysis is still generating, so they can wait for it to be saved or leave.
+export const exitConfirmOpen = writable(false);
 export const updateStatus = writable({
   state: 'idle',
   current_version: '',

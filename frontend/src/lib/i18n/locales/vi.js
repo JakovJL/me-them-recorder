@@ -1,4 +1,10 @@
 export default {
+  'exitConfirm.title': 'Phân tích vẫn đang chạy',
+  'exitConfirm.description': 'Bản tóm tắt cuộc họp vẫn đang được tạo.',
+  'exitConfirm.notice': 'Chờ sẽ lưu kết quả. Thoát ngay sẽ bỏ yêu cầu chưa hoàn tất.',
+  'exitConfirm.keepWorking': 'Tiếp tục làm việc',
+  'exitConfirm.exitNow': 'Thoát ngay',
+  'exitConfirm.waitAndSave': 'Chờ và lưu',
   'status.idle': 'Sẵn sàng',
   'status.recording': 'Đang ghi…',
   'status.paused': 'Đã tạm dừng',

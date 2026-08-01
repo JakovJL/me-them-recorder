@@ -1,4 +1,10 @@
 export default {
+  'exitConfirm.title': 'A análise ainda está em execução',
+  'exitConfirm.description': 'O resumo da reunião ainda está sendo criado.',
+  'exitConfirm.notice': 'Aguardar mantém o resultado. Sair agora abandona a solicitação incompleta.',
+  'exitConfirm.keepWorking': 'Continuar trabalhando',
+  'exitConfirm.exitNow': 'Sair agora',
+  'exitConfirm.waitAndSave': 'Aguardar e salvar',
   'status.idle': 'Pronto',
   'status.recording': 'Gravando…',
   'status.paused': 'Pausado',

@@ -235,6 +235,15 @@ the transcript.
 Provider queues, tokenizers, and automatic retries can exceed the displayed
 range, so it is never presented as a billing guarantee.
 
+If the user closes the window or chooses Tray → Exit while analysis is running,
+the frontend shows an explicit choice: keep working, exit immediately, or wait
+for the current analysis to finish and save. The wait path marks shutdown before
+joining the analysis worker for a bounded 120 seconds; a completed result is
+persisted to the meeting's analysis files even though the window is closing.
+Exit-now remains an explicit opt-out and may abandon the provider request. The
+window's × hides to the tray when the tray is available, so ordinary closing does
+not trigger this choice or stop background work.
+
 Saved-meeting history is filesystem-backed and local. `output/*.json` remains
 the source of truth; `output.list_saved_meetings` derives compact metadata and
 skips malformed files, while `load_saved_meeting` validates the exact stem and

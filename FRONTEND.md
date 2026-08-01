@@ -557,6 +557,9 @@ development diagnostics only.
   Persisting an already completed transcript is independent: its Save action
   remains available during analysis and Q&A, whose workers use transcript
   snapshots, but stays disabled during recording and transcription.
+  Native exit while analysis is running opens an exit-confirm modal with Keep
+  working, Exit now, and Wait and save. The latter waits for the backend worker's
+  bounded shutdown path, preserving a completed summary on disk.
 - Settings opens with **empty** key fields by design — the stored key is kept
   (shown as a masked hint) and only revealed into the field on eye-click. Both
   "Save" and "Verify" resolve an empty field to the stored token.

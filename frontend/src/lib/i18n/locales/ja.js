@@ -1,4 +1,10 @@
 export default {
+  'exitConfirm.title': '分析はまだ実行中です',
+  'exitConfirm.description': '会議の要約をまだ作成しています。',
+  'exitConfirm.notice': '待つと結果が保存されます。今すぐ終了すると未完了のリクエストを破棄します。',
+  'exitConfirm.keepWorking': '作業を続ける',
+  'exitConfirm.exitNow': '今すぐ終了',
+  'exitConfirm.waitAndSave': '待って保存',
   'status.idle': '準備完了',
   'status.recording': '録音中…',
   'status.paused': '一時停止中',

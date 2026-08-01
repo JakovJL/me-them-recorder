@@ -1,4 +1,10 @@
 export default {
+  'exitConfirm.title': 'Анализ ещё выполняется',
+  'exitConfirm.description': 'Резюме встречи ещё создаётся.',
+  'exitConfirm.notice': 'Если подождать, результат будет сохранён. Немедленный выход прервет незавершённый запрос.',
+  'exitConfirm.keepWorking': 'Продолжить работу',
+  'exitConfirm.exitNow': 'Выйти сейчас',
+  'exitConfirm.waitAndSave': 'Подождать и сохранить',
   'status.idle': 'Готов',
   'status.recording': 'Статус: запись…',
   'status.paused': 'Статус: пауза',

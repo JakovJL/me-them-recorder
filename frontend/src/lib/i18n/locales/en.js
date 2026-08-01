@@ -1,4 +1,10 @@
 export default {
+  'exitConfirm.title': 'Analysis is still running',
+  'exitConfirm.description': 'A meeting summary is still being generated.',
+  'exitConfirm.notice': 'Wait and save keeps the result. Exit now abandons the unfinished request.',
+  'exitConfirm.keepWorking': 'Keep working',
+  'exitConfirm.exitNow': 'Exit now',
+  'exitConfirm.waitAndSave': 'Wait and save',
   'status.idle': 'Ready',
   'status.recording': 'Recording…',
   'status.paused': 'Paused',

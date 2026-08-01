@@ -54,6 +54,10 @@ MISSING_CALLBACK_GRACE_SECONDS = 3.0
 QUIET_SIGNAL_GRACE_SECONDS = 15.0
 QUIET_SIGNAL_DBFS = -50.0
 EMPTY_SIGNAL_DBFS = -80.0
+# How long "wait and save" on exit gives an in-flight analysis to finish and
+# persist before the app exits anyway. Bounds the shutdown so a wedged request
+# cannot hang the exit forever; one full provider request fits comfortably.
+EXIT_ANALYSIS_WAIT_SECONDS = 120.0
 
 _TRANSCRIPTION_CONTROL_EVENTS = frozenset(
     {
@@ -318,6 +322,9 @@ class WebApi:
         self._analysis_state = "idle"
         self._analysis_error = ""
         self._last_analysis: Optional[dict] = None
+        self._analysis_thread: Optional[threading.Thread] = None
+        self._exit_finalizing = False
+        self._exit_confirm_pending = False
         self._asking_question = False
         self._question_state = "idle"
         self._question_error = ""
@@ -3061,7 +3068,13 @@ class WebApi:
                     str(result.get("model") or model)
                 )
                 with self._transcribe_state_lock:
-                    publish = self._job_still_current(job_gen, job_stem)
+                    # On shutdown the UI is going away, so persist to disk even
+                    # when the user is still on this meeting (publishing would be
+                    # lost with the window).
+                    publish = (
+                        not getattr(self, "_closing", False)
+                        and self._job_still_current(job_gen, job_stem)
+                    )
                     if not publish:
                         # Release the admission slot atomically with the
                         # decision. A concurrent ``load_meeting`` then either
@@ -3072,10 +3085,10 @@ class WebApi:
                         self._analysis_job_stem = None
                 if not publish:
                     # The user left this transcript (new recording, another
-                    # meeting, or a fresh transcription/remap). Persist for the
-                    # original meeting instead of the current workspace. Merely
-                    # browsing away and back keeps stem+content unchanged, so the
-                    # result still publishes live.
+                    # meeting, a fresh transcription/remap) or the app is
+                    # closing. Persist for the original meeting instead of the
+                    # current workspace. Merely browsing away and back keeps
+                    # stem+content unchanged, so the result still publishes live.
                     self._autosave_stale_analysis(result, job_stem)
                     return
                 self._last_analysis = result
@@ -3085,7 +3098,10 @@ class WebApi:
             except Exception as exc:  # noqa: BLE001
                 log.exception("meeting analysis failed")
                 with self._transcribe_state_lock:
-                    publish = self._job_still_current(job_gen, job_stem)
+                    publish = (
+                        not getattr(self, "_closing", False)
+                        and self._job_still_current(job_gen, job_stem)
+                    )
                     if not publish:
                         self._analyzing = False
                         self._analysis_job_stem = None
@@ -3099,7 +3115,9 @@ class WebApi:
         self._put("analysis_progress", (0, 0))
         self._put("analysis_state", "running")
         self._put("status", _msg("status.analyzing"))
-        threading.Thread(target=worker, name="analysis", daemon=True).start()
+        thread = threading.Thread(target=worker, name="analysis", daemon=True)
+        self._analysis_thread = thread
+        thread.start()
         return {"ok": True}
 
     def get_analysis_estimate(self) -> dict:
@@ -3483,15 +3501,69 @@ class WebApi:
         if controller is not None:
             controller.hide_to_tray()
             return
-        self.prepare_close()
+        if self.analysis_in_flight():
+            self.notify_exit_confirm()
+            return
+        self.prepare_close(force=True)
+        try:
+            webview.windows[0].destroy()
+        except Exception:  # noqa: BLE001
+            log.exception("window destroy failed")
+
+    # ---------------------------------------------------------- exit confirm
+    def analysis_in_flight(self) -> bool:
+        """True while a background meeting analysis is still running."""
+        thread = getattr(self, "_analysis_thread", None)
+        return bool(
+            self._analyzing and thread is not None and thread.is_alive()
+        )
+
+    def notify_exit_confirm(self) -> None:
+        """Ask the frontend to confirm exit while an analysis is in flight."""
+        if getattr(self, "_exit_confirm_pending", False):
+            return
+        self._exit_confirm_pending = True
+        self._put("exit_confirm", {"analyzing": True})
+
+    def cancel_exit_confirm(self) -> None:
+        """Clear an exit prompt after the user chooses to keep working."""
+        self._exit_confirm_pending = False
+
+    def exit_wait_and_save(self) -> None:
+        """User chose to wait for the in-flight analysis to be saved, then exit.
+
+        Sets ``_closing`` so the worker persists its result to disk on
+        completion, waits for it (bounded, so a wedged request cannot hang the
+        shutdown forever), then performs the normal exit.
+        """
+        self._exit_confirm_pending = False
+        thread = self._analysis_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=EXIT_ANALYSIS_WAIT_SECONDS)
+        self._finish_exit()
+
+    def exit_now(self) -> None:
+        """User chose to exit immediately, abandoning the in-flight analysis."""
+        self._exit_confirm_pending = False
+        self._finish_exit()
+
+    def _finish_exit(self) -> None:
+        if getattr(self, "_exit_finalizing", False):
+            return
+        self._exit_finalizing = True
+        controller = self._tray_controller
+        if controller is not None:
+            controller.exit_application(force=True)
+            return
+        self.prepare_close(force=True)
         try:
             webview.windows[0].destroy()
         except Exception:  # noqa: BLE001
             log.exception("window destroy failed")
 
     # ---------------------------------------------------------- close
-    def prepare_close(self) -> None:
-        if self._closing:
+    def prepare_close(self, force: bool = False) -> None:
+        if self._closing and not force:
             return
         self._closing = True
         if self.session is not None and self.session.state.name in ("RECORDING", "PAUSED"):

@@ -1,4 +1,10 @@
 export default {
+  'exitConfirm.title': 'Analyse läuft noch',
+  'exitConfirm.description': 'Die Zusammenfassung des Gesprächs wird noch erstellt.',
+  'exitConfirm.notice': 'Wenn Sie warten, wird das Ergebnis gespeichert. Ein sofortiger Ausstieg bricht die Anfrage ab.',
+  'exitConfirm.keepWorking': 'Weiterarbeiten',
+  'exitConfirm.exitNow': 'Jetzt beenden',
+  'exitConfirm.waitAndSave': 'Warten und speichern',
   'status.idle': 'Bereit',
   'status.recording': 'Aufnahme läuft…',
   'status.paused': 'Pausiert',

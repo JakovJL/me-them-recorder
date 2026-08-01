@@ -1,4 +1,10 @@
 export default {
+  'exitConfirm.title': '分析仍在进行',
+  'exitConfirm.description': '会议摘要仍在生成中。',
+  'exitConfirm.notice': '等待可以保存结果。立即退出将放弃未完成的请求。',
+  'exitConfirm.keepWorking': '继续工作',
+  'exitConfirm.exitNow': '立即退出',
+  'exitConfirm.waitAndSave': '等待并保存',
   'status.idle': '就绪',
   'status.recording': '正在录音…',
   'status.paused': '已暂停',

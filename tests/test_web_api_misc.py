@@ -504,6 +504,69 @@ def test_start_recording_allowed_during_background_analysis(monkeypatch):
     assert api._analysis_state == "idle"  # analysis panel reset for new meeting
 
 
+def test_analysis_in_flight_uses_live_worker_state():
+    api = WebApi.__new__(WebApi)
+    api._analyzing = True
+    api._analysis_thread = SimpleNamespace(is_alive=lambda: True)
+    assert api.analysis_in_flight() is True
+
+    api._analysis_thread = SimpleNamespace(is_alive=lambda: False)
+    assert api.analysis_in_flight() is False
+
+
+def test_notify_exit_confirm_emits_event():
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+
+    api.notify_exit_confirm()
+
+    assert api.poll() == [{"kind": "exit_confirm", "payload": {"analyzing": True}}]
+
+
+def test_tray_exit_confirmation_does_not_destroy_window(tmp_path):
+    from gui.tray import TrayController
+
+    class FakeApi:
+        def __init__(self):
+            self.confirmed = 0
+            self.closed = 0
+
+        def analysis_in_flight(self):
+            return True
+
+        def notify_exit_confirm(self):
+            self.confirmed += 1
+
+        def prepare_close(self, **_kwargs):
+            self.closed += 1
+
+    class FakeWindow:
+        def __init__(self):
+            self.destroyed = 0
+            self.shown = 0
+
+        def show(self):
+            self.shown += 1
+
+        def restore(self):
+            pass
+
+        def destroy(self):
+            self.destroyed += 1
+
+    api = FakeApi()
+    window = FakeWindow()
+    tray = TrayController(api, "title", tmp_path / "logo.ico")
+    tray.bind_window(window)
+    tray._icon = None
+
+    tray.exit_application()
+
+    assert api.confirmed == 1
+    assert api.closed == 0
+    assert window.destroyed == 0
+
+
 def test_get_initial_state_exposes_keys_not_labels():
     api = _api_with_initial_state(None)
 

@@ -1,4 +1,10 @@
 export default {
+  'exitConfirm.title': 'Analisis masih berjalan',
+  'exitConfirm.description': 'Ringkasan rapat masih sedang dibuat.',
+  'exitConfirm.notice': 'Menunggu akan menyimpan hasil. Keluar sekarang membatalkan permintaan yang belum selesai.',
+  'exitConfirm.keepWorking': 'Lanjut bekerja',
+  'exitConfirm.exitNow': 'Keluar sekarang',
+  'exitConfirm.waitAndSave': 'Tunggu dan simpan',
   'status.idle': 'Siap',
   'status.recording': 'Merekam…',
   'status.paused': 'Dijeda',

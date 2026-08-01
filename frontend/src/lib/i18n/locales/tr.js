@@ -1,4 +1,10 @@
 export default {
+  'exitConfirm.title': 'Analiz hâlâ sürüyor',
+  'exitConfirm.description': 'Toplantı özeti hâlâ oluşturuluyor.',
+  'exitConfirm.notice': 'Beklemek sonucu kaydeder. Şimdi çıkmak tamamlanmamış isteği iptal eder.',
+  'exitConfirm.keepWorking': 'Çalışmaya devam et',
+  'exitConfirm.exitNow': 'Şimdi çık',
+  'exitConfirm.waitAndSave': 'Bekle ve kaydet',
   'status.idle': 'Hazır',
   'status.recording': 'Kaydediliyor…',
   'status.paused': 'Duraklatıldı',

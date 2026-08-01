@@ -1,4 +1,10 @@
 export default {
+  'exitConfirm.title': 'Аналіз ще триває',
+  'exitConfirm.description': 'Підсумок зустрічі ще створюється.',
+  'exitConfirm.notice': 'Якщо зачекати, результат буде збережено. Негайний вихід перерве незавершений запит.',
+  'exitConfirm.keepWorking': 'Продовжити роботу',
+  'exitConfirm.exitNow': 'Вийти зараз',
+  'exitConfirm.waitAndSave': 'Зачекати й зберегти',
   'status.idle': 'Готово',
   'status.recording': 'Запис…',
   'status.paused': 'Призупинено',

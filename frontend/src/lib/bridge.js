@@ -12,6 +12,7 @@ import {
   updateStatus,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
+  exitConfirmOpen,
 } from './store.js';
 
 import { tNow, initLocale } from './i18n.svelte.js';
@@ -270,6 +271,9 @@ function installDevApi() {
       set_me_name: async (name) => ({ ok: true, me_name: String(name || '') }),
       minimize_window: async () => {},
       close_window: async () => {},
+      exit_wait_and_save: async () => {},
+      exit_now: async () => {},
+      cancel_exit_confirm: async () => {},
       configure_tray: ok,
     },
   };
@@ -407,6 +411,9 @@ export function applyEvent(ev) {
       currentMeeting.set(ev.payload || null);
       transcriptSaveState.set('saved');
       view.set('transcript');
+      break;
+    case 'exit_confirm':
+      exitConfirmOpen.set(true);
       break;
     case 'theme':
       document.documentElement.setAttribute('data-theme', ev.payload);

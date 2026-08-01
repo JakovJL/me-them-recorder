@@ -103,7 +103,18 @@ class TrayController:
                 return False
             except Exception:  # noqa: BLE001
                 log.exception("Could not hide application window on close")
-        self._api.prepare_close()
+        if getattr(self._api, "analysis_in_flight", lambda: False)():
+            # No tray to keep the app alive: this close would exit and kill the
+            # in-flight summary. Cancel the close and let the exit-confirm dialog
+            # (wait-and-save or exit-anyway) drive the shutdown.
+            self._api.notify_exit_confirm()
+            return False
+        try:
+            self._api.prepare_close(force=True)
+        except TypeError:
+            # Keep compatibility with lightweight bridge doubles and older
+            # hosts that expose the original no-argument shutdown method.
+            self._api.prepare_close()
         return None
 
     def _show_from_tray(self, _icon=None, _item=None) -> None:
@@ -118,12 +129,31 @@ class TrayController:
     def _exit_from_tray(self, _icon=None, _item=None) -> None:
         self.exit_application()
 
-    def exit_application(self) -> None:
-        """Perform the existing safe shutdown, then destroy the real window."""
+    def _confirm_exit(self) -> None:
+        """Show the window and ask whether to wait for the in-flight summary."""
+        self._show_from_tray()
+        self._api.notify_exit_confirm()
+
+    def exit_application(self, force: bool = False) -> None:
+        """Perform the existing safe shutdown, then destroy the real window.
+
+        When an analysis is still generating, a non-forced exit first asks the
+        user (via the frontend exit-confirm dialog) whether to wait for it to be
+        saved; ``force=True`` skips that prompt (used by the dialog's own
+        wait-and-save / exit-anyway choices).
+        """
         if self._exit_requested:
             return
+        if not force and getattr(self._api, "analysis_in_flight", lambda: False)():
+            self._confirm_exit()
+            return
         self._exit_requested = True
-        self._api.prepare_close()
+        try:
+            self._api.prepare_close(force=True)
+        except TypeError:
+            # Keep compatibility with lightweight bridge doubles and older
+            # hosts that expose the original no-argument shutdown method.
+            self._api.prepare_close()
         self.stop()
         if self._window is not None:
             try:

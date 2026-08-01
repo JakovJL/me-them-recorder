@@ -1,4 +1,10 @@
 export default {
+  'exitConfirm.title': 'Analiza nadal trwa',
+  'exitConfirm.description': 'Podsumowanie spotkania jest nadal tworzone.',
+  'exitConfirm.notice': 'Poczekanie zachowa wynik. Wyjście teraz porzuci niedokończone żądanie.',
+  'exitConfirm.keepWorking': 'Kontynuuj pracę',
+  'exitConfirm.exitNow': 'Wyjdź teraz',
+  'exitConfirm.waitAndSave': 'Poczekaj i zapisz',
   'status.idle': 'Gotowy',
   'status.recording': 'Nagrywanie…',
   'status.paused': 'Wstrzymano',

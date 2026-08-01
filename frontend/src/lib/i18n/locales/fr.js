@@ -1,4 +1,10 @@
 export default {
+  'exitConfirm.title': 'L’analyse est toujours en cours',
+  'exitConfirm.description': 'Le résumé de la réunion est encore en cours de création.',
+  'exitConfirm.notice': 'Attendre permet de conserver le résultat. Quitter maintenant abandonne la requête en cours.',
+  'exitConfirm.keepWorking': 'Continuer',
+  'exitConfirm.exitNow': 'Quitter maintenant',
+  'exitConfirm.waitAndSave': 'Attendre et enregistrer',
   'status.idle': 'Prêt',
   'status.recording': 'Enregistrement…',
   'status.paused': 'En pause',
