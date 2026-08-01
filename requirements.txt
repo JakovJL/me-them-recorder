@@ -47,6 +47,7 @@ groq==1.5.0
 # --- Audio capture ---
 numpy==1.26.4                  # torch 2.3 Windows wheels are built against NumPy 1.x
 soundfile==0.12.1
+soxr==1.1.0
 sounddevice==0.5.5
 # Native Windows WASAPI loopback (system audio).
 PyAudioWPatch==0.2.12.8

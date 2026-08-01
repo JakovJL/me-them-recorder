@@ -235,7 +235,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `collect_chunk_samples(stream, start_index)` drains new capture chunks
   into one int16 mono buffer for the live-transcription worker, under the
   same `stream.lock` as the writer.
-- `preprocess.py`: resampling utilities.
+- `preprocess.py`: inference preprocessing utilities. `preprocess()` converts
+  audio to mono, uses anti-aliased `soxr` HQ resampling, and applies shared
+  robust normalization (99.9th percentile, -3 dBFS target, 30 dB gain cap).
+  If soxr is unavailable, including in immutable `cu121-v1` Local Runtime, it
+  logs once and falls back to `resample_linear`. The legacy `peak_normalize`
+  helper remains available, while source-audio `_resample_frames` stays linear
+  so its int16 round-trip remains deterministic.
 - Loopback uses **PyAudioWPatch** (WASAPI) — required for system-audio capture
   on Windows. `settings.json` key `loopback_auto` defaults to `true`; the
   current Windows default loopback is resolved again before each Call recording.
@@ -287,6 +293,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   zero-copy sample views and normalize one window at upload time instead of
   retaining normalized copies of the whole recording. Retries use
   `GROQ_MAX_RETRIES` (5), and seam duplicates are removed by `_dedupe_overlap`.
+  Upload windows use the shared `audio.preprocess.robust_normalize`; the old
+  private `_robust_normalize` implementation was removed.
 - `params.py`: `default_params(language, initial_prompt="")` — anti-hallucination
   thresholds plus the optional glossary prompt. `TranscribeParams.initial_prompt`
   defaults to empty; the engines forward it only when non-empty, so an empty

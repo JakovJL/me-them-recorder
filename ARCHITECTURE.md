@@ -145,6 +145,12 @@ calculated in a vectorized pass; chunk plans retain zero-copy views and each
 window is normalized only immediately before upload, bounding extra memory to
 one upload window.
 
+All inference audio passes through the shared preprocessor: mono conversion,
+anti-aliased soxr HQ resampling when available, and robust 99.9th-percentile
+normalization with a 30 dB gain cap. Frozen runtimes without soxr use the
+legacy linear-resampling fallback; source-audio persistence keeps its separate
+deterministic linear int16 conversion.
+
 ## Capture health and automatic output
 
 In Call mode, `loopback_auto` resolves the current default Windows loopback

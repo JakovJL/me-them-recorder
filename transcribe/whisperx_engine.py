@@ -138,6 +138,8 @@ class WhisperXEngine:
                 download_root=str(self.models_cache),
                 language=params.language_for("local"),
                 asr_options=asr_options,
+                # Deliberate WhisperX/Silero-compatible settings; VAD removes
+                # non-speech before segmentation in the audited pipeline.
                 vad_options={"vad_onset": 0.5, "vad_offset": 0.363},
                 local_files_only=True,
             )
@@ -172,14 +174,14 @@ class WhisperXEngine:
         transcription, where the audio already lives in memory and a
         round-trip through a WAV file would be pure overhead.
 
-        Peak normalization is applied here exactly as in ``transcribe`` so
+        Robust normalization is applied here exactly as in ``transcribe`` so
         the two entry points share the same inference path and results.
         """
         self._ensure_model(params)
         import numpy as np
-        from audio.preprocess import peak_normalize
+        from audio.preprocess import robust_normalize
 
-        audio = peak_normalize(np.asarray(samples, dtype=np.float32))
+        audio = robust_normalize(np.asarray(samples, dtype=np.float32))
         return self._transcribe_audio(audio, params, progress=progress)
 
     def _transcribe_audio(

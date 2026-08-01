@@ -72,7 +72,9 @@ def test_whisperx_options_are_passed_at_model_load(monkeypatch, tmp_path):
     assert captured["asr_options"]["no_speech_threshold"] == params.no_speech_threshold
     # WhisperX 3.3.1 transcribe accepts language but not faster-whisper options.
     assert model.transcribe_kwargs == {"language": "en"}
-    assert np.max(np.abs(model.audio)) > 0.7
+    # Robust normalization with a 30 dB gain cap produces a peak around 0.633
+    # for this input; a range stays stable across libsndfile/soxr minor changes.
+    assert 0.62 < float(np.max(np.abs(model.audio))) < 0.65
     assert segments[0].text == "hello"
     assert Path(os.environ["HF_HOME"]) == tmp_path
     assert Path(os.environ["TORCH_HOME"]) == tmp_path / "torch"
@@ -133,7 +135,7 @@ def test_load_audio_mono_decodes_and_resamples_without_external_ffmpeg(
     assert audio.dtype == np.float32
     assert audio.ndim == 1
     assert len(audio) == 1_600
-    assert 0.70 < float(np.max(np.abs(audio))) < 0.72
+    assert 0.72 < float(np.max(np.abs(audio))) < 0.75
 
 
 def test_ensure_model_concurrent_loads_exactly_once(monkeypatch, tmp_path):
