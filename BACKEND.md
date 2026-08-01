@@ -301,14 +301,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   glossary leaves language auto-detect untouched.
 - `transcribe/glossary.py`: pure `normalize_terms` / `build_glossary_prompt` that
   merge the global and per-meeting term lists (global first), de-duplicate
-  case-insensitively, and cap term count, per-term length, and total prompt
-  length. `gui.web_api._glossary_prompt` feeds the result into `default_params`
-  for both the live worker and the post-stop pass; `set_glossary` persists the
-  normalized global list to `settings.glossary`, `set_meeting_glossary` keeps the
-  per-meeting list in memory only, and `get_initial_state` exposes both. The
-  local engine passes the prompt as `initial_prompt` to WhisperX's `transcribe`
-  (file and align+diarize paths); Groq passes it as the OpenAI-compatible
-  `prompt`. An empty glossary sends neither.
+  case-insensitively, and cap at `MAX_TERMS=80`, `MAX_TERM_CHARS=80`, and
+  `MAX_PROMPT_CHARS=1024`. The prompt uses sentence-style
+  `Familiar terms: X, Y, Z.` rather than a bare comma-list. `combine_prompt`
+  appends bounded rolling context after the glossary, while
+  `build_context_snippet` builds a word-boundary snippet from the last two
+  finalized live segments. `gui.web_api._glossary_prompt` feeds the glossary
+  into `default_params` for both the live worker and post-stop pass; the live
+  drain combines it with `context_prompt` per window, while post-stop
+  transcription remains glossary-only. `set_glossary` persists the normalized
+  global list to `settings.glossary`, `set_meeting_glossary` keeps the per-meeting
+  list in memory only, and `get_initial_state` exposes both. The local engine
+  passes the prompt as `initial_prompt` to WhisperX's `transcribe` (file and
+  align+diarize paths); Groq passes it as the OpenAI-compatible `prompt`. An
+  empty glossary and context send neither.
 - `fallback.py`: `probe_cloud(engine_key)` — readiness check (network/token).
 - `types.py`: `Segment` dataclass (engine-agnostic transcript unit). The
   `speaker` field is the stable internal role key (`me` / `them` / `unknown`);
@@ -328,7 +334,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   atomically replaces the draft; a failure retains it while the source files stay
   available for retry. Room mode is excluded — its per-chunk diarization would
   drift. Groq may still split long final tracks into VAD windows of at most 600
-  seconds, but it never treats the short live chunks as the final result.
+  seconds, but it never treats the short live chunks as the final result. Each
+  live window receives the previous finalized segments' rolling context through
+  `context_prompt`; the post-stop full-source path does not use rolling context.
 - `gui.web_api` admits only one transcription worker at a time. Its public
   state is `idle` / `running` / `ready` / `error`; failures release the lock,
   retain the source audio for retry, and emit a persistent error state. A live

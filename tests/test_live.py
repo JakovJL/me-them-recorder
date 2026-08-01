@@ -172,12 +172,14 @@ class _FakeWhisperXEngine:
 
     def __init__(self, segments_per_call: list[Segment] | None = None) -> None:
         self.calls: list[np.ndarray] = []
+        self.prompts: list[str] = []
         self._segments_per_call = segments_per_call or [
             Segment(0.0, 1.0, "привет"),
         ]
 
     def transcribe_array(self, samples, params, progress=None):
         self.calls.append(np.asarray(samples))
+        self.prompts.append(params.initial_prompt)
         return [Segment(s.start, s.end, s.text, speaker=s.speaker, confidence=s.confidence)
                 for s in self._segments_per_call]
 
@@ -223,6 +225,24 @@ def test_transcribe_live_chunk_skips_silent_channel():
 
     assert len(engine.calls) == 1
     assert all(seg.speaker == "them" for seg in segments)
+
+
+def test_transcribe_live_chunk_combines_rolling_context_without_mutating_params():
+    engine = _FakeWhisperXEngine()
+    params = default_params(initial_prompt="Familiar terms: Alpha.")
+
+    transcribe_live_chunk(
+        me_samples=_buzz_int16(48_000),
+        them_samples=_silent_int16(48_000),
+        t_offset=0.0,
+        engine_key="local",
+        params=params,
+        engine=engine,
+        context_prompt="previous words",
+    )
+
+    assert engine.prompts == ["Familiar terms: Alpha. previous words"]
+    assert params.initial_prompt == "Familiar terms: Alpha."
 
 
 def test_transcribe_live_chunk_returns_empty_on_dual_silence():

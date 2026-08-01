@@ -2353,6 +2353,7 @@ class WebApi:
     ) -> tuple[int, int]:
         """Transcribe one window and accumulate the resulting segments."""
         from audio.io import collect_chunk_samples
+        from transcribe.glossary import build_context_snippet
         from transcribe.live import transcribe_live_chunk
 
         mic_stream = session.mic.stream
@@ -2390,6 +2391,8 @@ class WebApi:
             return me_next, them_next
 
         offset = me_offset if me_samples.size > 0 else them_offset
+        with self._live_segments_lock:
+            context_prompt = build_context_snippet(self._live_segments)
         segments = transcribe_live_chunk(
             me_samples=me_samples,
             them_samples=them_samples,
@@ -2397,6 +2400,7 @@ class WebApi:
             engine_key=engine_key,
             params=params,
             engine=engine,
+            context_prompt=context_prompt,
         )
         if segments:
             # Guard the shared buffer so the harvest (which may run

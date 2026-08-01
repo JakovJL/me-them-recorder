@@ -151,6 +151,11 @@ normalization with a 30 dB gain cap. Frozen runtimes without soxr use the
 legacy linear-resampling fallback; source-audio persistence keeps its separate
 deterministic linear int16 conversion.
 
+Live windows take a rolling-context snippet from previously finalized segments,
+combined with the glossary prompt via `transcribe/glossary.combine_prompt`. This
+improves cross-window coherency without additional VRAM cost; the post-stop
+full-source pass remains glossary-only.
+
 ## Capture health and automatic output
 
 In Call mode, `loopback_auto` resolves the current default Windows loopback

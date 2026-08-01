@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-MAX_TERMS = 40
-MAX_TERM_CHARS = 40
-MAX_PROMPT_CHARS = 240
+MAX_TERMS = 80
+MAX_TERM_CHARS = 80
+MAX_PROMPT_CHARS = 1024
 
 
 def _clean(term: object) -> str:
@@ -43,12 +43,58 @@ def build_glossary_prompt(
     )
     if not combined:
         return ""
+    prefix = "Familiar terms: "
     parts: list[str] = []
-    length = 0
     for term in combined:
-        addition = len(term) + (2 if parts else 0)
-        if parts and length + addition > max_chars:
+        candidate = prefix + ", ".join(parts + [term]) + "."
+        if len(candidate) > max_chars:
             break
         parts.append(term)
-        length += addition
-    return ", ".join(parts)
+    if not parts:
+        return ""
+    return prefix + ", ".join(parts) + "."
+
+
+def combine_prompt(
+    glossary_prompt: str,
+    context: str,
+    max_chars: int = MAX_PROMPT_CHARS,
+) -> str:
+    """Combine glossary priority text with a bounded rolling context."""
+    glossary = (glossary_prompt or "").strip()
+    context = (context or "").strip()
+    if not glossary:
+        return context[:max_chars]
+    if not context or len(glossary) >= max_chars:
+        return glossary
+    available = max_chars - len(glossary) - 1
+    if available <= 0:
+        return glossary
+    original_context = context
+    context = context[:available].rstrip()
+    if len(context) < len(original_context):
+        if " " not in context:
+            context = ""
+        else:
+            context = context[: context.rfind(" ")].rstrip()
+    return f"{glossary} {context}" if context else glossary
+
+
+def build_context_snippet(segments: list, max_chars: int = 200) -> str:
+    """Build a word-boundary snippet from the last two finalized segments."""
+    texts: list[str] = []
+    for segment in segments[-2:]:
+        if isinstance(segment, dict):
+            text = segment.get("text", "")
+        else:
+            text = getattr(segment, "text", "")
+        text = str(text or "").strip()
+        if text:
+            texts.append(text)
+    value = " ".join(texts)
+    if len(value) <= max_chars:
+        return value
+    clipped = value[:max_chars]
+    if not clipped.endswith(" ") and " " in clipped:
+        clipped = clipped[:clipped.rfind(" ")].rstrip()
+    return clipped.rstrip()

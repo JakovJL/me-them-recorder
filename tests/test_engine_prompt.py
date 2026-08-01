@@ -24,9 +24,11 @@ def test_whisperx_passes_initial_prompt_when_present():
     engine._model = fake
     engine._ensure_model = lambda params: None
 
-    engine._transcribe_audio(np.zeros(16, dtype=np.float32), _params("Naliahach, Groq"))
+    engine._transcribe_audio(
+        np.zeros(16, dtype=np.float32), _params("Familiar terms: Naliahach, Groq.")
+    )
 
-    assert fake.kwargs["initial_prompt"] == "Naliahach, Groq"
+    assert fake.kwargs["initial_prompt"] == "Familiar terms: Naliahach, Groq."
 
 
 def test_whisperx_omits_initial_prompt_when_empty():
@@ -66,10 +68,10 @@ def test_groq_passes_prompt_when_present():
 
     client = _FakeGroqClient()
     GroqEngine()._transcribe_one(
-        client, b"payload", _params("Naliahach"), "chunk.opus", "audio/ogg",
+        client, b"payload", _params("Familiar terms: Naliahach."), "chunk.opus", "audio/ogg",
     )
 
-    assert client.audio.transcriptions.kwargs["prompt"] == "Naliahach"
+    assert client.audio.transcriptions.kwargs["prompt"] == "Familiar terms: Naliahach."
 
 
 def test_groq_prompt_is_none_when_empty():

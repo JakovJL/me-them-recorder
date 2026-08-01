@@ -26,8 +26,8 @@ describe('normalizeGlossary', () => {
 
   test('caps term length and count', () => {
     const long = 'x'.repeat(80);
-    const out = normalizeGlossary([long, ...Array.from({ length: 50 }, (_, i) => `t${i}`)]);
-    assert.equal(out[0].length, 40);
-    assert.equal(out.length, 40);
+    const out = normalizeGlossary([long, ...Array.from({ length: 100 }, (_, i) => `t${i}`)]);
+    assert.equal(out[0].length, 80);
+    assert.equal(out.length, 80);
   });
 });

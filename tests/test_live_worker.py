@@ -19,6 +19,7 @@ import gui.web_api as web_api
 from audio.capture import Chunk, SessionState
 from conftest import DeferredThread, ImmediateThread, captured_stream
 from settings import Settings
+from transcribe.params import default_params
 from transcribe.types import Segment
 
 
@@ -156,7 +157,7 @@ def test_live_drain_once_accumulates_and_emits_partial(monkeypatch):
     api.session = session
     api._live_running = True
     me_next, them_next = api._live_drain_once(
-        session, fake_engine, "local", None, "stem", 0, 0
+        session, fake_engine, "local", default_params(), "stem", 0, 0
     )
 
     # Both channels drained once; windows concatenated, indices advanced.
@@ -176,7 +177,7 @@ def test_late_live_drain_keeps_draft_without_emitting_partial(monkeypatch):
     api.session = session
     api._live_running = False
 
-    api._live_drain_once(session, fake_engine, "local", None, "stem", 0, 0)
+    api._live_drain_once(session, fake_engine, "local", default_params(), "stem", 0, 0)
 
     assert len(api._live_segments) == 2
     assert all(event["kind"] != "partial" for event in api.poll())
@@ -278,7 +279,7 @@ def test_live_drain_once_skips_when_no_new_audio(monkeypatch):
 
     api.session = session
     me_next, them_next = api._live_drain_once(
-        session, fake_engine, "local", None, "stem", 0, 0
+        session, fake_engine, "local", default_params(), "stem", 0, 0
     )
 
     assert me_next == 0 and them_next == 0
