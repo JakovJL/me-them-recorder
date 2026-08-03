@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': 'Không có bản phiên âm cho câu hỏi.',
   'error.emptyQuestion': 'Nhập một câu hỏi.',
   'error.questionTooLong': 'Câu hỏi quá dài (tối đa 2000 ký tự).',
+  'error.themNameTooLong': 'Tên người đối thoại quá dài (tối đa 60 ký tự).',
   'error.recordingInProgress': 'Một bản ghi đang được thực hiện.',
   'error.waitSavePrevious': 'Chờ bản ghi trước được lưu.',
   'error.waitTranscriptionStart': 'Chờ phiên âm hoàn tất.',

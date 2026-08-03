@@ -365,6 +365,8 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
     api._transcribing = False
     api._analyzing = False
     api._asking_question = False
+    api._them_name = "Old meeting"
+    api._meeting_glossary = ["old-term"]
     api._transcribe_state_lock = threading.Lock()
     api._content_gen = 0
     api._events = queue.Queue()
@@ -382,11 +384,18 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
     assert api._last_analysis == analysis
     assert api._last_analysis["provider"] == "openrouter"
     assert api._analysis_state == "ready"
+    assert api._them_name == ""
+    assert api._meeting_glossary == []
     assert api._last_mode == "call"
     done_event = next(event for event in events if event["kind"] == "done")
     assert done_event["payload"][2] == "saved"
     assert any(
         event["kind"] == "meeting_loaded" and event["payload"] == meeting
+        for event in events
+    )
+    assert any(
+        event["kind"] == "meeting_context"
+        and event["payload"] == {"meeting_glossary": [], "them_name": ""}
         for event in events
     )
 
@@ -483,6 +492,8 @@ def test_start_recording_allowed_during_background_analysis(monkeypatch):
     api._analyzing = True  # a summary is still generating in the background
     api._analysis_state = "running"
     api._asking_question = False
+    api._them_name = "Old meeting"
+    api._meeting_glossary = ["old-term"]
 
     class FakeSession:
         def __init__(self, mic_device, loopback_device):
@@ -502,6 +513,47 @@ def test_start_recording_allowed_during_background_analysis(monkeypatch):
     assert result["ok"] is True
     assert api._content_gen == 1  # in-flight analysis is now stale
     assert api._analysis_state == "idle"  # analysis panel reset for new meeting
+    assert api._them_name == ""
+    assert api._meeting_glossary == []
+
+
+def test_set_them_name_validates_length_and_locked_state():
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._saving_recording = False
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._events = queue.Queue()
+
+    assert api.set_them_name("  Carol  ") == {"ok": True, "them_name": "Carol"}
+    too_long = api.set_them_name("x" * 61)
+    assert too_long == {
+        "ok": False,
+        "error": {"key": "error.themNameTooLong", "params": {}},
+    }
+    assert api._them_name == "Carol"
+
+    api._asking_question = True
+    locked = api.set_them_name("Dave")
+    assert locked == {
+        "ok": False,
+        "error": {"key": "warn.settingsLocked", "params": {}},
+    }
+
+
+def test_set_ui_language_returns_success_payload(monkeypatch):
+    from settings import Settings
+
+    monkeypatch.setattr("gui.web_api.save", lambda _settings: None)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+
+    assert api.set_ui_language("ru") == {"ok": True, "value": "ru"}
+    assert api.settings.ui_language == "ru"
 
 
 def test_analysis_in_flight_uses_live_worker_state():
@@ -512,6 +564,158 @@ def test_analysis_in_flight_uses_live_worker_state():
 
     api._analysis_thread = SimpleNamespace(is_alive=lambda: False)
     assert api.analysis_in_flight() is False
+
+
+def test_analysis_in_flight_includes_live_question_worker():
+    api = WebApi.__new__(WebApi)
+    api._analyzing = False
+    api._analysis_thread = None
+    api._asking_question = True
+    api._question_thread = SimpleNamespace(is_alive=lambda: True)
+
+    assert api.analysis_in_flight() is True
+
+    api._question_thread = SimpleNamespace(is_alive=lambda: False)
+    assert api.analysis_in_flight() is False
+
+
+def test_tray_exit_confirmation_covers_question_worker(tmp_path):
+    from gui.tray import TrayController
+
+    class FakeApi:
+        def __init__(self):
+            self.confirmed = 0
+            self.closed = 0
+
+        def analysis_in_flight(self):
+            return True
+
+        def notify_exit_confirm(self):
+            self.confirmed += 1
+
+        def prepare_close(self, **_kwargs):
+            self.closed += 1
+
+    class FakeWindow:
+        def __init__(self):
+            self.destroyed = 0
+            self.shown = 0
+
+        def show(self):
+            self.shown += 1
+
+        def restore(self):
+            pass
+
+        def destroy(self):
+            self.destroyed += 1
+
+    api = FakeApi()
+    window = FakeWindow()
+    tray = TrayController(api, "title", tmp_path / "logo.ico")
+    tray.bind_window(window)
+    tray._icon = None
+
+    tray.exit_application()
+
+    assert api.confirmed == 1
+    assert api.closed == 0
+    assert window.destroyed == 0
+
+
+def test_exit_wait_marks_closing_before_analysis_completion_and_autosaves():
+    api = WebApi.__new__(WebApi)
+    api._closing = False
+    api._exit_confirm_pending = True
+    api._analyzing = True
+    api._asking_question = False
+    api._transcribe_state_lock = threading.Lock()
+    api._question_thread = None
+    api._analysis_thread = None
+    observed_closing = []
+    autosaved = []
+    finished = []
+
+    started = threading.Event()
+
+    def worker():
+        started.set()
+        while not api._closing:
+            pass
+        with api._transcribe_state_lock:
+            observed_closing.append(api._closing)
+        api._analyzing = False
+        api._autosave_stale_analysis = lambda result, stem: autosaved.append(
+            (result, stem)
+        )
+        api._autosave_stale_analysis({"summary": "saved"}, "original")
+
+    api._analysis_thread = threading.Thread(target=worker)
+    api._analysis_thread.start()
+    assert started.wait(1)
+    api._finish_exit = lambda: finished.append(True)
+
+    api.exit_wait_and_save()
+
+    assert observed_closing == [True]
+    assert autosaved == [({"summary": "saved"}, "original")]
+    assert finished == [True]
+
+
+def test_exit_wait_timeout_is_bounded_without_claiming_persistence(monkeypatch):
+    api = WebApi.__new__(WebApi)
+    api._closing = False
+    api._exit_confirm_pending = True
+    api._analyzing = True
+    api._asking_question = False
+    api._transcribe_state_lock = threading.Lock()
+    api._question_thread = None
+    api._analysis_thread = SimpleNamespace(
+        is_alive=lambda: True,
+        join=lambda timeout: setattr(api, "joined_timeout", timeout),
+    )
+    api._finish_exit = lambda: setattr(api, "finished", True)
+    api._autosave_stale_analysis = lambda *_args: setattr(api, "autosaved", True)
+
+    api.exit_wait_and_save()
+
+    assert api._closing is True
+    assert api.joined_timeout > 0
+    assert api.finished is True
+    assert not hasattr(api, "autosaved")
+
+
+def test_exit_wait_joins_question_without_analysis_autosave():
+    api = WebApi.__new__(WebApi)
+    api._closing = False
+    api._exit_confirm_pending = True
+    api._analyzing = False
+    api._asking_question = True
+    api._transcribe_state_lock = threading.Lock()
+    api._analysis_thread = None
+    api._autosave_stale_analysis = lambda *_args: setattr(api, "autosaved", True)
+
+    class QuestionThread:
+        def __init__(self):
+            self.joined = False
+
+        def is_alive(self):
+            return not self.joined
+
+        def join(self, timeout):
+            assert api._closing is True
+            assert timeout > 0
+            self.joined = True
+
+    thread = QuestionThread()
+    api._question_thread = thread
+    api._finish_exit = lambda: setattr(api, "finished", True)
+
+    api.exit_wait_and_save()
+
+    assert thread.joined is True
+    assert api.finished is True
+    assert not hasattr(api, "autosaved")
 
 
 def test_notify_exit_confirm_emits_event():

@@ -48,7 +48,8 @@ explicitly ask for a cloud summary.
   (opt-in), with adaptive recovery from truncated or incompatible model
   responses.
 - **Meeting history** — searchable list of saved transcripts with one-click
-  restore and a direct full-transcript copy action.
+  restore and a direct full-transcript copy action. Saved speaker names remain
+  attached when an older meeting is saved again.
 - **System tray** — the title-bar × hides the window and removes its taskbar
   button while recording and background work continue. Click the tray icon to
   restore the app, or use its localized **Exit** action to shut down safely.
@@ -80,7 +81,9 @@ explicitly ask for a cloud summary.
   **Later — use Groq**. Choosing Later explicitly switches to Call + Groq and
   opens API-key settings when needed. Selecting Local or Room later shows the
   same consent dialog again; downloads are resumable, SHA-256 verified, safely
-  extracted, and retained across normal app updates.
+  extracted, and retained across normal app updates. A failed terminal
+  verification or extraction removes all downloaded parts and partial files;
+  multipart release manifests treat `assets` as the authoritative runtime list.
 - **Safe update notifications** — installed builds check the public release
   channel at most once per day; downloading and installation always require
   your confirmation and the Setup is SHA-256 verified before launch.
@@ -218,11 +221,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 402 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 413 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs
-                     # 7 frontend test files: i18n, Stop state, progress, control dedupe, local models, glossary, speaker labels (no venv needed)
+                     # 8 frontend test files: i18n, Stop state, progress, control dedupe, local models, glossary, speaker labels, exit dialog (no venv needed)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -270,6 +273,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.97** (the single source of truth is
+Current release: **v0.1.0-alpha.98** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

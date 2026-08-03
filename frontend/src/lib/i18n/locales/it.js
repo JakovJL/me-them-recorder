@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': 'Nessuna trascrizione per la domanda.',
   'error.emptyQuestion': 'Inserisca una domanda.',
   'error.questionTooLong': 'Domanda troppo lunga (max 2000 caratteri).',
+  'error.themNameTooLong': 'Il nome dell’interlocutore è troppo lungo (massimo 60 caratteri).',
   'error.recordingInProgress': 'Una registrazione è già in corso.',
   'error.waitSavePrevious': 'Attenda il salvataggio della registrazione precedente.',
   'error.waitTranscriptionStart': 'Attenda il completamento della trascrizione.',

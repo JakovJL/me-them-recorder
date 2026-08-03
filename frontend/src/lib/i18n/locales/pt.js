@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': 'Não há transcrição para uma pergunta.',
   'error.emptyQuestion': 'Digite uma pergunta.',
   'error.questionTooLong': 'A pergunta é muito longa (máximo 2000 caracteres).',
+  'error.themNameTooLong': 'O nome do interlocutor é muito longo (máximo de 60 caracteres).',
   'error.recordingInProgress': 'Já existe uma gravação em andamento.',
   'error.waitSavePrevious': 'Aguarde o salvamento da gravação anterior.',
   'error.waitTranscriptionStart': 'Aguarde o término da transcrição.',

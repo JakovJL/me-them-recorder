@@ -51,6 +51,30 @@ def test_resample_quality_falls_back_when_soxr_is_missing(monkeypatch):
     np.testing.assert_array_equal(result, resample_linear(samples, 48_000, 16_000))
 
 
+def test_linear_fallback_does_not_use_unsafe_stride_decimation(monkeypatch):
+    real_import = __import__("builtins").__import__
+
+    def import_without_soxr(name, *args, **kwargs):
+        if name == "soxr":
+            raise ImportError("test: soxr unavailable")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", import_without_soxr)
+    monkeypatch.setattr(preprocess_module, "_soxr_missing_warned", False)
+    sample_rate = 48_000
+    time = np.arange(sample_rate, dtype=np.float32) / sample_rate
+    signal = np.sin(2 * np.pi * 12_000 * time).astype(np.float32)
+
+    fallback = resample_quality(signal, sample_rate, 16_000)
+    stride = signal[::3]
+    frequencies = np.fft.rfftfreq(len(fallback), 1 / 16_000)
+    alias_band = (frequencies >= 3_500) & (frequencies <= 4_500)
+    fallback_energy = np.sum(np.abs(np.fft.rfft(fallback)[alias_band]) ** 2)
+    stride_energy = np.sum(np.abs(np.fft.rfft(stride)[alias_band]) ** 2)
+
+    assert fallback_energy < stride_energy * 0.95
+
+
 def test_resample_quality_suppresses_high_frequency_aliasing():
     sample_rate = 48_000
     time = np.arange(sample_rate, dtype=np.float32) / sample_rate

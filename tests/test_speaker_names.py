@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import queue
+
 from diarize.assign import apply_display_names
 from transcribe.types import Segment
 
@@ -30,6 +32,36 @@ def test_apply_display_names_falls_back_to_role():
 def test_apply_display_names_returns_same_list():
     segs = [_seg("me")]
     assert apply_display_names(segs, "A", "B") is segs
+
+
+def test_save_outputs_preserves_loaded_speaker_name(monkeypatch, tmp_path):
+    from gui.web_api import WebApi
+    from settings import Settings
+
+    loaded = Segment(0, 1, "x", speaker="them", speaker_name="Carol")
+    calls = []
+
+    def fake_write_both(segments, stem, wav_paths, delete_wav):
+        calls.append((segments, stem, wav_paths, delete_wav))
+        return {"txt": tmp_path / "meeting.txt", "json": tmp_path / "meeting.json"}
+
+    monkeypatch.setattr("output.write_both", fake_write_both)
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = False
+    api._last_transcript_is_draft = False
+    api.settings = Settings(me_name="Alice")
+    api._them_name = "Other meeting"
+    api._last_segments = [loaded]
+    api._last_stem = "meeting"
+    api._last_wavs = {}
+    api._events = queue.Queue()
+    api._meeting_history = lambda: []
+
+    result = api.save_outputs(delete_wav=False)
+
+    assert result["ok"] is True
+    assert calls[0][0][0].speaker_name == "Carol"
 
 
 from settings import Settings, load

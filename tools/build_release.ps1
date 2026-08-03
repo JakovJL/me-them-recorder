@@ -512,6 +512,12 @@ else {
     }
     $RuntimeSmokeStatus = "passed"
 }
+$RuntimeManifestAsset = if (-not $SkipRuntime -and $RuntimeAssetNames.Count -gt 1) {
+    $null
+}
+else {
+    $RuntimeAssetName
+}
 
 Write-Step 8 $TotalSteps "Установщик"
 $Artifacts = @()
@@ -594,7 +600,9 @@ $Manifest = [ordered]@{
     }
     local_runtime = [ordered]@{
         version = [string](& $Python -c "from config import LOCAL_RUNTIME_VERSION; print(LOCAL_RUNTIME_VERSION)")
-        asset = $RuntimeAssetName
+        # A multipart build deletes the temporary unsplit archive after it is
+        # split. The authoritative published set is always ``assets``.
+        asset = $RuntimeManifestAsset
         index = $RuntimeIndexName
         assets = @($RuntimeAssetNames)
         checksum = if ($SkipRuntime) { $null } else { "LOCAL_RUNTIME_SHA256SUMS.txt" }

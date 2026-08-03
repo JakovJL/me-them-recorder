@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': 'Нет транскрипта для вопроса.',
   'error.emptyQuestion': 'Введите вопрос.',
   'error.questionTooLong': 'Вопрос слишком длинный (максимум 2000 символов).',
+  'error.themNameTooLong': 'Имя собеседника слишком длинное (максимум 60 символов).',
   'error.recordingInProgress': 'Запись уже идёт.',
   'error.waitSavePrevious': 'Дождитесь сохранения предыдущей записи.',
   'error.waitTranscriptionStart': 'Дождитесь завершения транскрипции.',

@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': '没有可用于提问的转录稿。',
   'error.emptyQuestion': '请输入问题。',
   'error.questionTooLong': '问题过长（最多 2000 个字符）。',
+  'error.themNameTooLong': '对方姓名过长（最多 60 个字符）。',
   'error.recordingInProgress': '录音已在进行中。',
   'error.waitSavePrevious': '请等待上一条录音保存完成。',
   'error.waitTranscriptionStart': '请等待转录完成。',

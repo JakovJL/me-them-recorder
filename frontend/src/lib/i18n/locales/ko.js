@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': '질문에 사용할 전사본이 없습니다.',
   'error.emptyQuestion': '질문을 입력하세요.',
   'error.questionTooLong': '질문이 너무 깁니다 (최대 2000자).',
+  'error.themNameTooLong': '상대 이름이 너무 깁니다 (최대 60자).',
   'error.recordingInProgress': '녹음이 이미 진행 중입니다.',
   'error.waitSavePrevious': '이전 녹음 저장이 완료될 때까지 기다리세요.',
   'error.waitTranscriptionStart': '전사가 완료될 때까지 기다리세요.',

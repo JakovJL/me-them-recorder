@@ -558,6 +558,15 @@ def validate_runtime_at(
     return seen_worker
 
 
+def _cleanup_runtime_part_files(
+    release: RuntimeRelease, downloads: Path
+) -> None:
+    for part in release.parts:
+        target = downloads / part.filename
+        target.unlink(missing_ok=True)
+        target.with_suffix(target.suffix + ".part").unlink(missing_ok=True)
+
+
 def _download_runtime_parts(
     release: RuntimeRelease,
     cancel: Event,
@@ -597,12 +606,23 @@ def _download_runtime_parts(
                 assert last_error is not None
                 raise last_error
     except updater.DownloadCancelled:
-        for part in release.parts:
-            target = downloads / part.filename
-            target.unlink(missing_ok=True)
-            target.with_suffix(target.suffix + ".part").unlink(missing_ok=True)
+        _cleanup_runtime_part_files(release, downloads)
+        raise
+    except updater.UpdateError as exc:
+        # ``error.updateDownload`` is the updater's resumable network-error
+        # contract. Other download failures are terminal and must not leave
+        # unusable runtime material behind.
+        if exc.message_key != "error.updateDownload":
+            _cleanup_runtime_part_files(release, downloads)
         raise
     return tuple(paths)
+
+
+def _cleanup_downloaded_runtime_parts(archives: Sequence[Path]) -> None:
+    """Remove a completed archive set after a terminal install attempt."""
+    for archive in archives:
+        archive.unlink(missing_ok=True)
+        archive.with_suffix(archive.suffix + ".part").unlink(missing_ok=True)
 
 
 def cleanup_inactive_runtimes(
@@ -662,8 +682,6 @@ def install_runtime(
         if sum(path.stat().st_size for path in archives) != release.archive_size:
             raise LocalRuntimeError("error.localRuntimeInvalidArchive")
         if _archive_sha256(archives, cancel) != release.archive_sha256:
-            for path in archives:
-                path.unlink(missing_ok=True)
             raise LocalRuntimeError("error.localRuntimeInvalidArchive")
         installed = _extract_runtime(
             archives,
@@ -677,10 +695,6 @@ def install_runtime(
                 release.schema_version >= RUNTIME_INDEX_SCHEMA_VERSION
             ),
         )
-    except RuntimeCancelled:
-        for archive in archives:
-            archive.unlink(missing_ok=True)
-        raise
-    for archive in archives:
-        archive.unlink(missing_ok=True)
+    finally:
+        _cleanup_downloaded_runtime_parts(archives)
     return installed

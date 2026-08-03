@@ -74,7 +74,8 @@ Two directions, both thread-safe:
 
 - **JS → Python (user actions):** Svelte calls `await api.<method>(...)`.
   Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`, `set_glossary`, `set_meeting_glossary`,
-   `set_me_name`, `set_them_name`,
+   `set_me_name`, `set_them_name` (returns a localized validation/lock error or
+   `{ok, them_name}`),
    `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
   `set_analysis_provider`, `set_language`,
@@ -105,7 +106,7 @@ Two directions, both thread-safe:
   `theme`, `settings`, `done`, `partial`, `analysis_state`, `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
   `question_error`, `question_done`, `question_reset`, `meeting_history`,
-   `meeting_loaded`, `update`, `models_state`, `model_download`, and
+   `meeting_loaded`, `meeting_context`, `update`, `models_state`, `model_download`, and
    `local_setup`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`). The dispatcher
    is exported as `applyEvent` for
@@ -173,7 +174,9 @@ current selection. `set_ui_language` takes a locale key and persists it. The
 initial state also returns the global `glossary` list and the ephemeral,
 non-persisted per-meeting `meeting_glossary` list; the bridge mirrors any change
 to the latter through `set_meeting_glossary` so the transcription prompt always
-reflects the current chips.
+reflects the current chips. Meeting transitions emit `meeting_context` and
+atomically clear the glossary and `themName` stores before the next workspace
+can edit them.
 
 User-facing events (`status`, `warn`, `error`, `capture_warning`) and method-error
 returns (`{"ok": False, "error": ...}`) carry **locale-agnostic message payloads**
@@ -204,13 +207,15 @@ string lives in the frontend dictionary.
    covers the supported one/few/many/other rules; East Asian, Indonesian, and
    Vietnamese use `other`. Adding a language requires a dictionary, a plural
    rule, `UI_LANGUAGES`, and the matching backend `config.UI_LANGUAGES` entry.
-- `src/lib/i18n.svelte.js` — reactive locale wrapper over `i18n/index.js`. Exposes the
+ - `src/lib/i18n.svelte.js` — reactive locale wrapper over `i18n/index.js`. Exposes the
    active `locale` writable store and the `t`, `nt`, and `msg` derived translator
    stores, consumed in Svelte templates as `$t`, `$nt`, and `$msg`. Plain
    imperative modules use `tNow` / `msgNow` for short-lived text. The locale is
    initialized from `get_initial_state().ui_language` and updated by the Settings
    language selector (which calls `api.set_ui_language`); the Vite development
    bridge mirrors that setter so local browser testing exercises the same flow.
+ - `src/lib/focus-trap.js` — pure first-control, Tab-cycle, and focus-restore
+   helpers used by the exit-confirm dialog.
  - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
    `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
    `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
@@ -318,7 +323,9 @@ string lives in the frontend dictionary.
    (`ChipInput`) under the meeting name; editing it updates `meetingGlossary`,
    which the bridge mirrors to the backend for the next transcription. A
    per-meeting "them" display-name text input (visible while idle) mirrors its
-   value to the bridge via `set_them_name` on every change and reset.
+   value to the bridge via `set_them_name` on every change and reset; a
+   `meeting_context` event from Python clears both values when a different
+   meeting or a fresh recording becomes current.
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
   transcript JSON files with date, duration, segment count, excerpt, summary
   badge, and a direct copy action. Copy loads and formats the full saved
@@ -453,6 +460,9 @@ string lives in the frontend dictionary.
   version/date/size metadata, SHA-256 and unsigned-SmartScreen notices,
   resumable download progress/cancel, and the explicit install-and-restart
   action. It never renders release notes as HTML.
+- `src/components/ExitConfirmDialog.svelte` — modal exit choices for analysis or
+  Q&A, with initial focus on Keep working, Tab/Shift+Tab trapping, Escape
+  cancellation, and restoration of focus to the element that opened it.
 - `src/components/LocalSetupDialog.svelte` — mandatory first-run choice for an
   installed build whose local components are absent, and a repeat prompt when
   Local or Room is selected later. It lists the missing runtime/model/pyannote
@@ -557,9 +567,10 @@ development diagnostics only.
   Persisting an already completed transcript is independent: its Save action
   remains available during analysis and Q&A, whose workers use transcript
   snapshots, but stays disabled during recording and transcription.
-  Native exit while analysis is running opens an exit-confirm modal with Keep
-  working, Exit now, and Wait and save. The latter waits for the backend worker's
-  bounded shutdown path, preserving a completed summary on disk.
+  Native exit while analysis or Q&A is running opens an exit-confirm modal with
+  Keep working, Exit now, and Wait and save. The latter waits for the backend
+  worker's bounded shutdown path, preserving a completed summary on disk;
+  questions are joined but never misclassified as analysis autosaves.
 - Settings opens with **empty** key fields by design — the stored key is kept
   (shown as a masked hint) and only revealed into the field on eye-click. Both
   "Save" and "Verify" resolve an empty field to the stored token.

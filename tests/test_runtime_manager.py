@@ -344,6 +344,57 @@ def test_multipart_cancel_removes_completed_and_partial_files(monkeypatch, tmp_p
     assert not (tmp_path / "part2.part").exists()
 
 
+def test_install_runtime_cleans_archives_after_terminal_install_failure(
+    monkeypatch, tmp_path
+):
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    archives = tuple(downloads / name for name in ("part1", "part2"))
+    for path in archives:
+        path.write_bytes(b"archive")
+        path.with_suffix(path.suffix + ".part").write_bytes(b"partial")
+    release = runtime_manager.RuntimeRelease(
+        runtime_manager.LOCAL_RUNTIME_VERSION,
+        runtime_manager.RUNTIME_PROTOCOL_VERSION,
+        frozenset(),
+        tuple(
+            runtime_manager.RuntimePart(
+                path.name,
+                f"https://example.test/{path.name}",
+                path.stat().st_size,
+                "a" * 64,
+            )
+            for path in archives
+        ),
+        sum(path.stat().st_size for path in archives),
+        "b" * 64,
+        10,
+    )
+    monkeypatch.setattr(runtime_manager, "validate_runtime", lambda *_args: False)
+    monkeypatch.setattr(runtime_manager, "fetch_runtime_release", lambda: release)
+    monkeypatch.setattr(
+        runtime_manager,
+        "_download_runtime_parts",
+        lambda *_args, **_kwargs: archives,
+    )
+    monkeypatch.setattr(
+        runtime_manager,
+        "_archive_sha256",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            runtime_manager.LocalRuntimeError("error.localRuntimeInvalidArchive")
+        ),
+    )
+
+    with pytest.raises(runtime_manager.LocalRuntimeError):
+        runtime_manager.install_runtime(
+            threading.Event(), directory=tmp_path / "runtime", downloads=downloads
+        )
+
+    for path in archives:
+        assert not path.exists()
+        assert not path.with_suffix(path.suffix + ".part").exists()
+
+
 def test_runtime_index_rejects_asset_size_disagreement():
     index = {
         "schema_version": runtime_manager.RUNTIME_INDEX_SCHEMA_VERSION,

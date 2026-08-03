@@ -60,6 +60,9 @@ Downstream code is engine-agnostic because everything normalizes to `Segment`.
 `speaker` is the stable role key used for all processing; `speaker_name` is an
 optional display-only name frozen when a meeting is saved (the UI and saved
 output show `speaker_name or speaker`, so history keeps its recorded names).
+When a saved meeting is reopened and written again, its existing display names
+remain authoritative; the current meeting's ephemeral name is never inferred
+from another meeting's segments.
 
 ## Two modes
 
@@ -148,8 +151,9 @@ one upload window.
 All inference audio passes through the shared preprocessor: mono conversion,
 anti-aliased soxr HQ resampling when available, and robust 99.9th-percentile
 normalization with a 30 dB gain cap. Frozen runtimes without soxr use the
-legacy linear-resampling fallback; source-audio persistence keeps its separate
-deterministic linear int16 conversion.
+legacy linear-resampling fallback, which uses interpolation rather than unsafe
+stride decimation; source-audio persistence keeps its separate deterministic
+linear int16 conversion.
 
 Live windows take a rolling-context snippet from previously finalized segments,
 combined with the glossary prompt via `transcribe/glossary.combine_prompt`. This
@@ -213,8 +217,11 @@ its source inputs for retry. A monotonic generation token (`self._gen`)
 additionally prevents stale transcription events from leaking into the UI. The
 explicit New-recording UI action clears the previous timer, channel health,
 warning, transcript, analysis, Q&A, and current-meeting flags without deleting
-files. Once capture starts successfully, the backend also clears its previous
-retryable-source handle before publishing the new session state.
+files. Meeting transitions also clear the ephemeral glossary and `them_name`
+through a `meeting_context` event, so a new or loaded meeting cannot inherit
+terms or display names from the previous workspace. Once capture starts
+successfully, the backend also clears its previous retryable-source handle
+before publishing the new session state.
 
 Stopping has a separate admission gate. The frontend immediately mirrors the
 first Stop intent as `saving`, and the backend publishes the same state before
@@ -246,11 +253,12 @@ the transcript.
 Provider queues, tokenizers, and automatic retries can exceed the displayed
 range, so it is never presented as a billing guarantee.
 
-If the user closes the window or chooses Tray → Exit while analysis is running,
-the frontend shows an explicit choice: keep working, exit immediately, or wait
-for the current analysis to finish and save. The wait path marks shutdown before
-joining the analysis worker for a bounded 120 seconds; a completed result is
-persisted to the meeting's analysis files even though the window is closing.
+If the user closes the window or chooses Tray → Exit while analysis or Q&A is
+running, the frontend shows an explicit choice: keep working, exit immediately,
+or wait for the current job to finish and save. The wait path marks shutdown
+before joining active worker(s) for a bounded 120 seconds; a completed analysis
+is persisted to the meeting's analysis files even though the window is closing,
+while a Q&A answer is joined and discarded rather than written as analysis.
 Exit-now remains an explicit opt-out and may abandon the provider request. The
 window's × hides to the tray when the tray is available, so ordinary closing does
 not trigger this choice or stop background work.
@@ -331,8 +339,10 @@ versioned Local Runtime archive, installed only after consent under
 `%LOCALAPPDATA%/MeThemRecorder/runtime/<runtime>`. A schema-v2 release index can
 split that archive into ordered assets below GitHub's per-file limit and attach
 HTTPS mirrors. Parts resume and verify separately, are exposed to Zstandard as
-one input stream, and are deleted only after an atomic validated installation;
-the legacy single `.tar.zst` release remains supported. Settings,
+one input stream, and are deleted after a successful install or any terminal
+verification/extraction failure; multipart metadata keeps `assets` authoritative
+without naming the temporary unsplit archive; the legacy single `.tar.zst`
+release remains supported. Settings,
 credentials, logs, source recordings, saved meetings, and downloaded model
 caches live beside it under `%LOCALAPPDATA%/MeThemRecorder`. The
 `ME_THEM_DATA_DIR` override exists for portable diagnostics and frozen smoke

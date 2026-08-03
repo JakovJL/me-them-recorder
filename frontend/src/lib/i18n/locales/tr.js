@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': 'Soru için transkript yok.',
   'error.emptyQuestion': 'Bir soru girin.',
   'error.questionTooLong': 'Soru çok uzun (en fazla 2000 karakter).',
+  'error.themNameTooLong': 'Karşı tarafın adı çok uzun (en fazla 60 karakter).',
   'error.recordingInProgress': 'Bir kayıt zaten devam ediyor.',
   'error.waitSavePrevious': 'Önceki kaydın kaydedilmesini bekleyin.',
   'error.waitTranscriptionStart': 'Transkripsiyonun tamamlanmasını bekleyin.',

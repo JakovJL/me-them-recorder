@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': '質問に使用するトランスクリプトがありません。',
   'error.emptyQuestion': '質問を入力してください。',
   'error.questionTooLong': '質問が長すぎます（最大 2000 文字）。',
+  'error.themNameTooLong': '相手の名前が長すぎます（最大 60 文字）。',
   'error.recordingInProgress': '録音は既に進行中です。',
   'error.waitSavePrevious': '前の録音の保存が完了するまでお待ちください。',
   'error.waitTranscriptionStart': '文字起こしの完了をお待ちください。',

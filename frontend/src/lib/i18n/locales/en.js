@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': 'No transcript for a question.',
   'error.emptyQuestion': 'Enter a question.',
   'error.questionTooLong': 'Question is too long (max 2000 characters).',
+  'error.themNameTooLong': 'Their name is too long (max 60 characters).',
   'error.recordingInProgress': 'A recording is already in progress.',
   'error.waitSavePrevious': 'Wait for the previous recording to be saved.',
   'error.waitTranscriptionStart': 'Wait for transcription to finish.',

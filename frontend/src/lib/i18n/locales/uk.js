@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': 'Немає транскрипту для запитання.',
   'error.emptyQuestion': 'Введіть запитання.',
   'error.questionTooLong': 'Запитання занадто довге (макс. 2000 символів).',
+  'error.themNameTooLong': 'Ім’я співрозмовника занадто довге (макс. 60 символів).',
   'error.recordingInProgress': 'Запис уже триває.',
   'error.waitSavePrevious': 'Зачекайте на збереження попереднього запису.',
   'error.waitTranscriptionStart': 'Зачекайте на завершення транскрипції.',

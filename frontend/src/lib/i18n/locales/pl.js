@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': 'Brak transkryptu do zadania pytania.',
   'error.emptyQuestion': 'Wprowadź pytanie.',
   'error.questionTooLong': 'Pytanie jest zbyt długie (maks. 2000 znaków).',
+  'error.themNameTooLong': 'Imię rozmówcy jest zbyt długie (maks. 60 znaków).',
   'error.recordingInProgress': 'Nagrywanie jest już w toku.',
   'error.waitSavePrevious': 'Poczekaj na zapisanie poprzedniego nagrania.',
   'error.waitTranscriptionStart': 'Poczekaj na zakończenie transkrypcji.',

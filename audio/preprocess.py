@@ -59,8 +59,6 @@ def resample_linear(samples: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray
         return samples
     if src_sr <= 0 or len(samples) == 0:
         return samples
-    if src_sr % dst_sr == 0:
-        return samples[:: src_sr // dst_sr].astype(np.float32, copy=False)
     n_out = int(round(len(samples) * dst_sr / src_sr))
     if n_out <= 1:
         return samples[:1].copy()

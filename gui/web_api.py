@@ -54,6 +54,7 @@ MISSING_CALLBACK_GRACE_SECONDS = 3.0
 QUIET_SIGNAL_GRACE_SECONDS = 15.0
 QUIET_SIGNAL_DBFS = -50.0
 EMPTY_SIGNAL_DBFS = -80.0
+MAX_THEM_NAME_CHARS = 60
 # How long "wait and save" on exit gives an in-flight analysis to finish and
 # persist before the app exits anyway. Bounds the shutdown so a wedged request
 # cannot hang the exit forever; one full provider request fits comfortably.
@@ -329,12 +330,14 @@ class WebApi:
         self._question_state = "idle"
         self._question_error = ""
         self._question_history: list[dict] = []
+        self._question_thread: Optional[threading.Thread] = None
         self._has_transcript = False
         # Legacy internal/bridge naming is retained for settings and frontend
         # compatibility; values may point to WAV, FLAC, or Ogg Opus tracks.
         self._last_wavs: dict[str, str] = {}
         self._last_segments: list = []
         self._last_segments_raw: list = []
+        self._meeting_glossary: list[str] = []
         self._them_name: str = ""
         self._last_transcript_is_draft = False
         self._last_stem: str = ""
@@ -1445,11 +1448,12 @@ class WebApi:
                 self._put("models_state", self._models_snapshot())
         return {"ok": True, "engine": key, "model": new_model}
 
-    def set_ui_language(self, value: str) -> None:
+    def set_ui_language(self, value: str) -> dict | None:
         if value not in UI_LANGUAGES:
             return
         self.settings.ui_language = value
         self._persist_settings()
+        return {"ok": True, "value": value}
 
     def set_model(self, value: str) -> None:
         if self._reject_locked_configuration():
@@ -1485,7 +1489,12 @@ class WebApi:
 
     def set_them_name(self, name: object) -> dict:
         """Store the per-meeting display name for the "them" speaker."""
-        self._them_name = str(name or "").strip()
+        if self._reject_locked_configuration():
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
+        clean_name = str(name or "").strip()
+        if len(clean_name) > MAX_THEM_NAME_CHARS:
+            return {"ok": False, "error": _msg("error.themNameTooLong")}
+        self._them_name = clean_name
         return {"ok": True, "them_name": self._them_name}
 
     def set_me_name(self, value: object) -> dict:
@@ -2020,6 +2029,8 @@ class WebApi:
             self._last_segments_raw = []
             self._last_transcript_is_draft = False
             self._last_stem = ""
+            self._them_name = ""
+            self._meeting_glossary = []
         self._last_wavs = {}
         self._last_mode = mode_key
         self._has_transcript = False
@@ -2031,6 +2042,7 @@ class WebApi:
         self._put("has_wav", False)
         self._put("has_transcript", False)
         self._put("transcription_state", "idle")
+        self._put("meeting_context", {"meeting_glossary": [], "them_name": ""})
         self._put("status", _msg("status.recording"))
         self._set_capture_warning("")
         self._put("channel_health", self._channel_health(self.session))
@@ -2688,7 +2700,10 @@ class WebApi:
         # the completed transcript is independent of either background worker.
         from diarize.assign import apply_display_names
         apply_display_names(
-            self._last_segments, self.settings.me_name, self._them_name
+            self._last_segments,
+            self.settings.me_name,
+            self._them_name,
+            preserve_existing=True,
         )
         try:
             paths = write_both(
@@ -2721,7 +2736,10 @@ class WebApi:
             delete_wav = self.settings.delete_wav_after
             from diarize.assign import apply_display_names
             apply_display_names(
-                self._last_segments, self.settings.me_name, self._them_name
+                self._last_segments,
+                self.settings.me_name,
+                self._them_name,
+                preserve_existing=True,
             )
             paths = write_both(
                 self._last_segments, stem=self._last_stem or "meeting",
@@ -2788,6 +2806,8 @@ class WebApi:
             self._last_segments_raw = []
             self._last_transcript_is_draft = False
             self._last_stem = loaded_stem
+            self._them_name = ""
+            self._meeting_glossary = []
             analysis_running_here = (
                 self._analyzing and self._analysis_job_stem == loaded_stem
             )
@@ -2814,6 +2834,10 @@ class WebApi:
             self._put("analysis_error", "")
             self._put("question_reset", None)
             self._put("question_state", self._question_state)
+            self._put(
+                "meeting_context",
+                {"meeting_glossary": [], "them_name": ""},
+            )
         self._last_mode = "saved"
         self._has_transcript = bool(segments)
         self._transcription_state = "ready" if segments else "idle"
@@ -3218,6 +3242,7 @@ class WebApi:
         with self._transcribe_state_lock:
             self._asking_question = False
             self._question_job_stem = None
+            self._question_thread = None
             self._question_state = state
             self._question_error = error
         self._put("question_error", error)
@@ -3296,10 +3321,14 @@ class WebApi:
                 )
                 entry = {"question": clean_question, "answer": answer}
                 with self._transcribe_state_lock:
-                    publish = self._job_still_current(job_gen, job_stem)
+                    publish = (
+                        not getattr(self, "_closing", False)
+                        and self._job_still_current(job_gen, job_stem)
+                    )
                     if not publish:
-                        self._asking_question = False  # see analysis worker
+                        self._asking_question = False
                         self._question_job_stem = None
+                        self._question_thread = None
                 if not publish:
                     # The user left this transcript while the request was in
                     # flight; the answer belongs to a meeting that is no longer
@@ -3313,10 +3342,14 @@ class WebApi:
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcript question failed")
                 with self._transcribe_state_lock:
-                    publish = self._job_still_current(job_gen, job_stem)
+                    publish = (
+                        not getattr(self, "_closing", False)
+                        and self._job_still_current(job_gen, job_stem)
+                    )
                     if not publish:
                         self._asking_question = False
                         self._question_job_stem = None
+                        self._question_thread = None
                 if not publish:
                     return
                 self._put("status", _msg("status.questionError"))
@@ -3326,7 +3359,9 @@ class WebApi:
         self._put("question_progress", (0, 0))
         self._put("question_state", "running")
         self._put("status", _msg("status.searchingAnswer"))
-        threading.Thread(target=worker, name="question", daemon=True).start()
+        thread = threading.Thread(target=worker, name="question", daemon=True)
+        self._question_thread = thread
+        thread.start()
         return {"ok": True}
 
     def clear_recordings(self) -> dict:
@@ -3516,10 +3551,20 @@ class WebApi:
 
     # ---------------------------------------------------------- exit confirm
     def analysis_in_flight(self) -> bool:
-        """True while a background meeting analysis is still running."""
-        thread = getattr(self, "_analysis_thread", None)
+        """True while a background analysis or question is still running."""
+        analysis_thread = getattr(self, "_analysis_thread", None)
+        question_thread = getattr(self, "_question_thread", None)
         return bool(
-            self._analyzing and thread is not None and thread.is_alive()
+            (
+                getattr(self, "_analyzing", False)
+                and analysis_thread is not None
+                and analysis_thread.is_alive()
+            )
+            or (
+                getattr(self, "_asking_question", False)
+                and question_thread is not None
+                and question_thread.is_alive()
+            )
         )
 
     def notify_exit_confirm(self) -> None:
@@ -3534,16 +3579,28 @@ class WebApi:
         self._exit_confirm_pending = False
 
     def exit_wait_and_save(self) -> None:
-        """User chose to wait for the in-flight analysis to be saved, then exit.
+        """Wait for the in-flight background job, then exit.
 
-        Sets ``_closing`` so the worker persists its result to disk on
-        completion, waits for it (bounded, so a wedged request cannot hang the
-        shutdown forever), then performs the normal exit.
+        Sets ``_closing`` before joining so an analysis worker takes its
+        persistence path instead of publishing into a window that is about to
+        be destroyed. Questions are joined too, but are never autosaved as
+        analysis output.
         """
         self._exit_confirm_pending = False
-        thread = self._analysis_thread
-        if thread is not None and thread.is_alive():
-            thread.join(timeout=EXIT_ANALYSIS_WAIT_SECONDS)
+        with self._transcribe_state_lock:
+            self._closing = True
+            threads = [
+                thread
+                for thread in (
+                    getattr(self, "_analysis_thread", None),
+                    getattr(self, "_question_thread", None),
+                )
+                if thread is not None and thread.is_alive()
+            ]
+        deadline = time.monotonic() + EXIT_ANALYSIS_WAIT_SECONDS
+        for thread in threads:
+            remaining = max(0.0, deadline - time.monotonic())
+            thread.join(timeout=remaining)
         self._finish_exit()
 
     def exit_now(self) -> None:

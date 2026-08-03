@@ -1,10 +1,39 @@
 <script>
+  import { tick } from 'svelte';
   import { exitConfirmOpen } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
   import { t } from '../lib/i18n.svelte.js';
   import { Clock3, LogOut, X } from 'lucide-svelte';
+  import { firstActionableIndex, focusCycleIndex, restoreFocus } from '../lib/focus-trap.js';
 
   let busy = false;
+  let modal;
+  let keepWorkingButton;
+  let opener = null;
+  let dialogWasOpen = false;
+
+  $: if ($exitConfirmOpen && !dialogWasOpen) {
+    dialogWasOpen = true;
+    opener = document.activeElement;
+    tick().then(() => {
+      if (!$exitConfirmOpen || !modal) return;
+      const controls = actionableControls();
+      const index = firstActionableIndex(controls);
+      (keepWorkingButton || controls[index])?.focus();
+    });
+  }
+
+  $: if (!$exitConfirmOpen && dialogWasOpen) {
+    dialogWasOpen = false;
+    restoreFocus(opener);
+    opener = null;
+  }
+
+  function actionableControls() {
+    return modal
+      ? [...modal.querySelectorAll('button:not([disabled])')]
+      : [];
+  }
 
   async function choose(method) {
     if (busy) return;
@@ -26,16 +55,36 @@
   }
 
   function handleKeydown(event) {
-    if (event.key === 'Escape') cancel();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancel();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const controls = actionableControls();
+    if (!controls.length) return;
+    const next = focusCycleIndex(
+      controls.indexOf(document.activeElement),
+      controls.length,
+      event.shiftKey,
+    );
+    event.preventDefault();
+    controls[next].focus();
   }
 </script>
-
-<svelte:window on:keydown={handleKeydown} />
 
 {#if $exitConfirmOpen}
   <div class="overlay">
     <button class="backdrop" on:click={cancel} aria-label={$t('exitConfirm.keepWorking')}></button>
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="exit-confirm-title">
+    <div
+      class="modal"
+      bind:this={modal}
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      aria-labelledby="exit-confirm-title"
+      on:keydown={handleKeydown}
+    >
       <header>
         <div class="icon"><Clock3 size={21} /></div>
         <div>
@@ -46,7 +95,7 @@
       </header>
       <div class="notice">{$t('exitConfirm.notice')}</div>
       <footer>
-        <button class="secondary" on:click={cancel} disabled={busy}>{$t('exitConfirm.keepWorking')}</button>
+        <button bind:this={keepWorkingButton} class="secondary" on:click={cancel} disabled={busy}>{$t('exitConfirm.keepWorking')}</button>
         <button class="danger" on:click={() => choose('exit_now')} disabled={busy}><LogOut size={16} />{$t('exitConfirm.exitNow')}</button>
         <button class="primary" on:click={() => choose('exit_wait_and_save')} disabled={busy}>
           <Clock3 size={16} />{$t('exitConfirm.waitAndSave')}

@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': 'Keine Abschrift für eine Frage.',
   'error.emptyQuestion': 'Geben Sie eine Frage ein.',
   'error.questionTooLong': 'Die Frage ist zu lang (maximal 2000 Zeichen).',
+  'error.themNameTooLong': 'Der Name der Gegenseite ist zu lang (maximal 60 Zeichen).',
   'error.recordingInProgress': 'Eine Aufnahme läuft bereits.',
   'error.waitSavePrevious': 'Warten Sie, bis die vorherige Aufnahme gespeichert ist.',
   'error.waitTranscriptionStart': 'Warten Sie, bis die Transkription abgeschlossen ist.',

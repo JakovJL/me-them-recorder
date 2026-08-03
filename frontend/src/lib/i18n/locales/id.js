@@ -78,6 +78,7 @@ export default {
   'error.noTranscriptForQuestion': 'Tidak ada transkrip untuk pertanyaan.',
   'error.emptyQuestion': 'Masukkan pertanyaan.',
   'error.questionTooLong': 'Pertanyaan terlalu panjang (maksimal 2000 karakter).',
+  'error.themNameTooLong': 'Nama lawan bicara terlalu panjang (maksimal 60 karakter).',
   'error.recordingInProgress': 'Perekaman sudah berlangsung.',
   'error.waitSavePrevious': 'Tunggu rekaman sebelumnya disimpan.',
   'error.waitTranscriptionStart': 'Tunggu transkripsi selesai.',

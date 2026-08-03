@@ -65,6 +65,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - Frozen settings and the private `.env` credential file live under the user
   data root rather than the installation directory. Source behavior stays
   project-local for compatibility.
+- The per-meeting `them_name` and `meeting_glossary` values are ephemeral.
+  `set_them_name` trims and accepts at most 60 characters, rejects locked
+  workspaces with `warn.settingsLocked`, and meeting transitions clear both
+  values through a `meeting_context` event.
 - `automatic_update_checks` defaults to `true`; `last_update_check_at` records
   the last successful catalogue request so installed builds check at most once
   per 24 hours. Disabling automatic checks never disables the manual action.
@@ -88,7 +92,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   archive. The original single-asset `local-runtime-v1` release remains a
   supported fallback. Installation rejects unsafe tar members, checks staging
   space, validates every manifest file size, and atomically swaps only the
-  target version directory. Missing Whisper/pyannote components then use the
+  target version directory. Once all parts are downloaded, every terminal
+  verification/extraction/validation outcome removes both archive parts and
+  their `.part` companions; network interruptions during download retain
+  resumable state. Multipart release manifests use `assets` as the
+  authoritative index-and-parts list. Missing Whisper/pyannote components then use the
   existing managed model downloader. The target engine/mode is persisted only
   after all required components succeed.
 - `defer_local_setup` is the explicit first-run cloud choice: it persists Call
@@ -239,7 +247,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   audio to mono, uses anti-aliased `soxr` HQ resampling, and applies shared
   robust normalization (99.9th percentile, -3 dBFS target, 30 dB gain cap).
   If soxr is unavailable, including in immutable `cu121-v1` Local Runtime, it
-  logs once and falls back to `resample_linear`. The legacy `peak_normalize`
+  logs once and falls back to `resample_linear`, which always interpolates and
+  never uses stride decimation for an integer downsample. The legacy `peak_normalize`
   helper remains available, while source-audio `_resample_frames` stays linear
   so its int16 round-trip remains deterministic.
 - Loopback uses **PyAudioWPatch** (WASAPI) — required for system-audio capture
@@ -449,8 +458,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   by timeline overlap.
 - `assign.py`: `assign_me_them` (first speaker = `me`), `apply_mapping`
   (manual remap), `first_speaker`, and `apply_display_names(segments, me_name,
-  them_name)` which sets `speaker_name` from the role (me → `me_name` or "me",
-  them → `them_name` or "them", else `None`).
+  them_name, preserve_existing=False)` which sets `speaker_name` from the role
+  (me → `me_name` or "me", them → `them_name` or "them", else `None`). Save
+  paths use `preserve_existing=True` so loaded historical names survive a
+  resave; remapping still clears names before assigning fresh roles.
 
 ## Output (`output.py`)
 - `write_text` → `output/<stem>.txt`: `[HH:MM:SS] <label>: <text>`, where
@@ -466,11 +477,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `gui.web_api.save_outputs` may persist a completed transcript while meeting
   analysis or Q&A runs because both cloud workers use deep-copied transcript
   snapshots; saving remains blocked during recording and transcription.
-- `WebApi.analysis_in_flight` tracks the live analysis worker. Native close and
-  Tray → Exit request an exit-confirm event when it is active;
-  `exit_wait_and_save` marks shutdown, waits up to 120 seconds, and lets the
-  worker persist its result before destroying the window. `exit_now` explicitly
-  abandons the request.
+- `WebApi.analysis_in_flight` tracks the live analysis or Q&A worker. Native
+  close and Tray → Exit request an exit-confirm event when either is active;
+  `exit_wait_and_save` marks shutdown before joining active workers for up to
+  120 seconds and lets analysis persist its result before destroying the
+  window. A Q&A worker is joined without analysis autosave; `exit_now`
+  explicitly abandons the request.
 - `write_analysis` separately writes `<stem>.summary.md` for people and
   `<stem>.analysis.json` for integrations. Existing transcript schemas stay
   unchanged.
@@ -481,7 +493,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   loads optional `.analysis.json`. The bridge
   blocks workspace replacement during active work, then restores transcript,
   saved-analysis, source-audio availability, and frontend state without changing
-  either on-disk schema. The direct history-copy bridge action reuses this
+  either on-disk schema; it also clears ephemeral meeting name/glossary state.
+  The direct history-copy bridge action reuses this
   validated loader and formats the timestamped text entirely on the Python side.
 - The `done` events (transcription-complete, load-meeting, remap) carry
   `speaker_name` on each segment; `remap_speakers` clears `speaker_name` after

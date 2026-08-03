@@ -4,7 +4,7 @@ import {
   recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
   transcriptionError, transcriptionProgress, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
-  meetings, currentMeeting, meetingGlossary,
+  meetings, currentMeeting, meetingGlossary, themName,
   analysis, analysisState, analysisError, analysisProgress,
   questionState, questionError, questionProgress, questionHistory,
   meetingTab, transcriptFocus,
@@ -411,6 +411,10 @@ export function applyEvent(ev) {
       currentMeeting.set(ev.payload || null);
       transcriptSaveState.set('saved');
       view.set('transcript');
+      break;
+    case 'meeting_context':
+      meetingGlossary.set(ev.payload?.meeting_glossary || []);
+      themName.set(ev.payload?.them_name || '');
       break;
     case 'exit_confirm':
       exitConfirmOpen.set(true);
