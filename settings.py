@@ -21,6 +21,7 @@ from config import (
     ENGINES,
     GROQ_MODELS,
     LIVE_CHUNK_SECONDS,
+    LOCAL_DEVICES,
     MODES,
     RECORDING_AUDIO_FORMATS,
     SETTINGS_FILE,
@@ -99,6 +100,9 @@ class Settings:
     # Whether the installed-build local setup choice has been shown.  Source
     # runs do not use the separate runtime and ignore this flag.
     local_runtime_prompt_seen: bool = False
+    # Compute-device preference for local inference: "auto" | "cuda" | "cpu".
+    # "auto" picks CUDA when an NVIDIA GPU is detected and CPU otherwise.
+    local_device: str = "auto"
     # Glossary: names/terms to recognise exactly (e.g. people, products,
     # jargon). Applied to every recording on top of any per-meeting list.
     glossary: list[str] = field(default_factory=list)
@@ -124,6 +128,8 @@ class Settings:
             problems.append("automatic_update_checks должно быть true или false")
         if not isinstance(self.local_runtime_prompt_seen, bool):
             problems.append("local_runtime_prompt_seen должно быть true или false")
+        if self.local_device not in LOCAL_DEVICES:
+            problems.append(f"Неизвестное устройство локального инференса: {self.local_device!r}")
         if (
             not isinstance(self.last_update_check_at, (int, float))
             or not math.isfinite(self.last_update_check_at)
@@ -248,6 +254,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["automatic_update_checks"] = True
     if not isinstance(merged.get("local_runtime_prompt_seen"), bool):
         merged["local_runtime_prompt_seen"] = False
+    if merged.get("local_device") not in LOCAL_DEVICES:
+        merged["local_device"] = "auto"
     if merged.get("recording_audio_format") not in RECORDING_AUDIO_FORMATS:
         merged["recording_audio_format"] = DEFAULT_RECORDING_AUDIO_FORMAT
     if (

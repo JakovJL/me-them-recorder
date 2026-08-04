@@ -18,6 +18,7 @@ from diarize.merge import SpeakerTurn
 from runtime_manager import (
     SUPPORTED_RUNTIME_PROTOCOL_VERSIONS,
     active_runtime_path,
+    protocol_capabilities,
     runtime_capabilities,
 )
 from transcribe.params import TranscribeParams
@@ -147,7 +148,12 @@ class RuntimeWorkerClient:
         self._capabilities = frozenset(
             value for value in advertised if isinstance(value, str)
         ) if isinstance(advertised, list) else frozenset()
-        if self._capabilities != runtime_capabilities(self.runtime_dir):
+        # Compare only protocol features (e.g. initial_prompt). The manifest
+        # additionally records the device variant (device:cuda/device:cpu),
+        # which the worker intentionally does not advertise in its ping.
+        if protocol_capabilities(self._capabilities) != protocol_capabilities(
+            runtime_capabilities(self.runtime_dir)
+        ):
             self.shutdown()
             raise LocalRuntimeWorkerError("local runtime capability mismatch")
         self._runtime_root = runtime_root

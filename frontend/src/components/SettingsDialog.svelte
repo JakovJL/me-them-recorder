@@ -8,6 +8,7 @@
   import {
     Check,
     Copy,
+    Cpu,
     Eye,
     EyeOff,
     HardDriveDownload,
@@ -144,6 +145,7 @@
   $: modelsLocked = $recState !== 'idle' || ['running'].includes($transcriptionState)
     || ['running'].includes($analysisState) || ['running'].includes($questionState)
     || !!activeDownload || $modelDownload?.state === 'prewarming';
+  $: runtimeInfo = $modelsState.runtime || {};
 
   function meterDots(value) {
     return [1, 2, 3].map((step) => step <= value);
@@ -156,6 +158,20 @@
   async function downloadLocalModel(modelId) {
     const r = await call('download_model', modelId);
     if (!r.ok) showToast($msg(r.error), 'error');
+  }
+
+  async function setLocalDevice(value) {
+    if (modelsLocked) return;
+    const result = await call('set_local_device', value);
+    if (result?.ok === false) {
+      showToast($msg(result.error), 'error');
+      return;
+    }
+    settings.update((current) => ({
+      ...current,
+      local_device: result?.local_device || value,
+      ...(result?.mode ? { mode: result.mode } : {}),
+    }));
   }
 
   async function copyContact(method, successKey) {
@@ -1066,6 +1082,35 @@
               </div>
               <p class="hint">{$modelsState.cache_path}</p>
 
+              <div class="device-card">
+                <div class="device-copy">
+                  <strong>{$t('settings.localDevice')}</strong>
+                  <span>{$t('settings.localDeviceDesc')}</span>
+                  <span>{$t('settings.localDeviceDetected', {
+                    device: runtimeInfo.nvidia_gpu
+                      ? $t('settings.localDeviceCuda')
+                      : $t('settings.localDeviceCpu'),
+                  })}</span>
+                </div>
+                <div class="device-control">
+                  <Cpu size={17} aria-hidden="true" />
+                  <select
+                    class="text-input"
+                    value={$settings.local_device || 'auto'}
+                    on:change={(event) => setLocalDevice(event.currentTarget.value)}
+                    disabled={modelsLocked}
+                    aria-label={$t('settings.localDevice')}
+                  >
+                    <option value="auto">{$t('settings.localDeviceAuto')}</option>
+                    <option value="cuda">{$t('settings.localDeviceCuda')}</option>
+                    <option value="cpu">{$t('settings.localDeviceCpu')}</option>
+                  </select>
+                </div>
+                {#if ($settings.local_device || 'auto') === 'cpu'}
+                  <span class="device-warning">{$t('settings.localDeviceCpuWarning')}</span>
+                {/if}
+              </div>
+
               <div class="model-group">
                 <span class="model-group-label">{$t('settings.localModelsWhisperGroup')}<em>{$t('settings.localModelsWhisperHint')}</em></span>
                 {#each whisperModels as m (m.id)}
@@ -1665,6 +1710,15 @@
   .contact-link small { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-micro); text-overflow: ellipsis; white-space: nowrap; }
 
   .hint { font-size: var(--font-size-caption); color: var(--text-dim); }
+  .device-card {
+    display: flex; flex-direction: column; gap: 8px; padding: 11px 13px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle);
+  }
+  .device-copy { display: flex; flex-direction: column; gap: 2px; }
+  .device-copy span { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .device-control { display: flex; align-items: center; gap: 8px; color: var(--accent-hover); }
+  .device-control .text-input { color: var(--text); }
+  .device-warning { color: var(--warning-text); font-size: var(--font-size-caption); }
   .checkbox { display: flex; gap: 7px; align-items: center; color: var(--text); font-size: var(--font-size-control); }
   .checkbox input { accent-color: var(--accent); }
   .checkbox.compact { flex: 0 0 auto; }

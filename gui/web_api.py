@@ -35,6 +35,7 @@ from config import (
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
     GROQ_MODELS,
+    LOCAL_DEVICES,
     MODELS_CACHE,
     MODES,
     RECORDING_AUDIO_FORMATS,
@@ -294,6 +295,9 @@ def _stream_health(stream, elapsed: float) -> dict:
 class WebApi:
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or load()
+        # Seed the runtime device preference before any model prewarm so the
+        # first engine load already targets the right runtime variant.
+        runtime_manager.set_preferred_device(self.settings.local_device)
         self.session = None
         self._closing = False
         self._tray_controller = None
@@ -463,6 +467,7 @@ class WebApi:
             "live_transcription": self.settings.live_transcription,
             "live_chunk_seconds": self.settings.live_chunk_seconds,
             "automatic_update_checks": self.settings.automatic_update_checks,
+            "local_device": self.settings.local_device,
             "contact": {
                 "name": CONTACT_NAME,
                 "telegram": CONTACT_TELEGRAM,
@@ -563,7 +568,11 @@ class WebApi:
             if not runtime["installed"]:
                 component = {
                     "id": "runtime",
-                    "name_key": "localSetup.componentRuntime",
+                    "name_key": (
+                        "localSetup.componentRuntimeCpu"
+                        if runtime.get("device") == "cpu"
+                        else "localSetup.componentRuntime"
+                    ),
                     "download_bytes": runtime["download_bytes"],
                     "disk_bytes": runtime["disk_bytes"],
                 }
@@ -672,6 +681,8 @@ class WebApi:
             item.key for item in MODES
         }:
             return {"ok": False, "error": _msg("error.localSetupInvalidTarget")}
+        if mode == "room" and self._room_blocked_by_device():
+            return {"ok": False, "error": _msg("error.roomNeedsGpu")}
         plan = self.get_local_setup_plan(engine, mode)
         if any(item.get("needs_hf_token") for item in plan["components"]):
             return {
@@ -744,6 +755,7 @@ class WebApi:
                         lambda stage, done, total: update(
                             f"runtime_{stage}", component_id, done, total
                         ),
+                        device=self.settings.local_device,
                     )
                 else:
                     model_manager.download_model(
@@ -1076,6 +1088,8 @@ class WebApi:
         """
         engine_key = engine_key or self.settings.engine
         mode_key = mode_key or self.settings.mode
+        if mode_key == "room" and self._room_blocked_by_device():
+            return _msg("error.roomNeedsGpu")
         if (
             runtime_manager.use_external_runtime()
             and (engine_key == "local" or mode_key == "room")
@@ -1348,6 +1362,18 @@ class WebApi:
             getattr(self, "_asking_question", False)
         ) or bool(local_setup_thread is not None and local_setup_thread.is_alive())
 
+    def _effective_runtime_device(self) -> str:
+        """Return the device used by the active runtime or its preference."""
+        if not runtime_manager.use_external_runtime():
+            return "cuda"
+        return runtime_manager.active_runtime_device() or runtime_manager.resolve_device()
+
+    def _room_blocked_by_device(self) -> bool:
+        return (
+            runtime_manager.use_external_runtime()
+            and self._effective_runtime_device() == "cpu"
+        )
+
     def _reject_locked_configuration(self) -> bool:
         if not self._configuration_locked():
             return False
@@ -1382,12 +1408,54 @@ class WebApi:
         if value not in {m.key for m in MODES}:
             self._put("error", _msg("error.unknownMode", value=repr(value)))
             return {"ok": False, "error": _msg("error.unknownMode", value=repr(value))}
+        if value == "room" and self._room_blocked_by_device():
+            return {"ok": False, "error": _msg("error.roomNeedsGpu")}
         plan = self.get_local_setup_plan(self.settings.engine, value)
         if plan["supported"] and not plan["ready"]:
             return {"ok": False, "needs_local_setup": True, "local_setup": plan}
         self.settings.mode = value
         self._persist_settings()
         return {"ok": True, "mode": value}
+
+    def set_local_device(self, value: str) -> dict:
+        """Persist the Local Runtime device preference and refresh its state."""
+        if self._reject_locked_configuration():
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
+        if value not in LOCAL_DEVICES:
+            return {
+                "ok": False,
+                "error": _msg("error.unknownDevice", value=repr(value)),
+            }
+
+        previous = self.settings.local_device
+        previous_mode = self.settings.mode
+        self.settings.local_device = value
+        runtime_manager.set_preferred_device(value)
+        mode = self.settings.mode
+        if mode == "room" and self._room_blocked_by_device():
+            mode = "call"
+            self.settings.mode = mode
+        if not self._persist_settings():
+            self.settings.local_device = previous
+            runtime_manager.set_preferred_device(previous)
+            self.settings.mode = previous_mode
+            return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
+
+        resolved = self._effective_runtime_device()
+        if previous_mode == "room" and mode == "call":
+            self._put("warn", _msg("warn.roomDisabledOnCpu"))
+        self._put("settings", {
+            "local_device": value,
+            "mode": self.settings.mode,
+        })
+        self._put("models_state", self._models_snapshot())
+        self._emit_local_setup(self.settings.engine, self.settings.mode)
+        return {
+            "ok": True,
+            "local_device": value,
+            "resolved_device": resolved,
+            "mode": self.settings.mode,
+        }
 
     def set_engine(self, value: str) -> dict:
         if self._reject_locked_configuration():

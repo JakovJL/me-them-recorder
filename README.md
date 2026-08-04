@@ -35,8 +35,9 @@ explicitly ask for a cloud summary.
 
 - **Two capture modes** — *Call* (mic + system sound, perfect me/them split) and
   *Room* (single mic, speakers separated by pyannote diarization).
-- **Two transcription engines** — *Local* (WhisperX, GPU, offline) or *Groq*
-  (cloud, very fast).
+- **Two transcription engines** — *Local* (WhisperX, offline) or *Groq*
+  (cloud, very fast). Local Runtime offers CUDA/NVIDIA GPU and CPU variants;
+  CPU uses an efficient int8 path and supports Call mode only.
 - **Live semi-streaming transcription** in Call mode (tunable window size),
   followed after Stop by a separate high-quality pass over the continuous source
   tracks. Stop immediately freezes capture, the timer, and controls before the
@@ -59,6 +60,8 @@ explicitly ask for a cloud summary.
   `.analysis.json`.
 - **Local model management** — download, activate, and delete Whisper and
   pyannote models from Settings → Local models, with progress, cancel, and
+  a Compute device selector (Auto / NVIDIA GPU / CPU), plus a detected-device
+  hint and an explicit Room-mode guard for CPU runtime,
   an explicit `start_recording` gate that refuses to record when the active
   model is not on disk (no silent GB-scale auto-download during
   transcription). Completed downloads are size-validated before use. A model
@@ -84,6 +87,8 @@ explicitly ask for a cloud summary.
   extracted, and retained across normal app updates. A failed terminal
   verification or extraction removes all downloaded parts and partial files;
   multipart release manifests treat `assets` as the authoritative runtime list.
+  The `local-runtime-v3` release contains both `cu121-v3` and `cpu-v3` indexes and
+  archive parts; `cu121-v1` remains compatible for existing installations.
 - **Safe update notifications** — installed builds check the public release
   channel at most once per day; downloading and installation always require
   your confirmation and the Setup is SHA-256 verified before launch.
@@ -101,13 +106,16 @@ explicitly ask for a cloud summary.
    with the default Medium model). Choose **Later** for the smaller Groq-only
    setup; Groq requires internet and an API key and receives the recorded audio.
 
-Requirements: Windows 10 22H2 (64-bit) or later. The local engine needs a
-supported NVIDIA GPU/driver; Groq transcription works without a local GPU.
-The Local Runtime, Whisper, and diarization models are downloaded explicitly
-into your user profile. Room mode needs the runtime and pyannote even when Groq
-does the transcription. No separate CUDA Toolkit or `ffmpeg` installation is
-required. Runtime releases may be split into several sub-2-GiB assets; the app
-downloads, resumes, verifies, and installs them as one runtime automatically.
+Requirements: Windows 10 22H2 (64-bit) or later. The local engine can use a
+supported NVIDIA GPU/driver or the CPU Local Runtime; Auto detects NVIDIA from
+Windows, while explicit device choice is available in Settings → Local models.
+CPU runtime is slower and supports Call only. Groq transcription works without
+a local GPU. The Local Runtime, Whisper, and diarization models are downloaded
+explicitly into your user profile. Room mode needs the CUDA runtime and pyannote
+even when Groq does the transcription. No separate CUDA Toolkit or `ffmpeg`
+installation is required. Runtime releases may be split into several
+sub-2-GiB assets; the app downloads, resumes, verifies, and installs the chosen
+variant automatically.
 
 > The alpha installer is not code-signed yet, so Windows SmartScreen may show an
 > unknown-publisher warning.
@@ -162,7 +170,9 @@ settings files receive the default automatically. The existing
 deletes source audio in any of the three formats after a successful save.
 `local_runtime_prompt_seen` remembers only that the first-run Local/Groq choice
 was made; deleting the runtime does not silently change it, and selecting Local
-or Room prompts again when components are missing.
+or Room prompts again when components are missing. `local_device` stores
+`auto`, `cuda`, or `cpu`; Auto prefers NVIDIA when the Windows PCI registry
+detects it.
 
 <!-- screenshot: settings dialog -->
 <!-- ![Settings](docs/images/settings.png) -->
@@ -210,8 +220,8 @@ Contact **Naliahach Yakau**:
 
 ## For developers
 
-Source development needs **Python 3.12**, **Node.js LTS**, and an NVIDIA GPU with
-a current driver for the local engine.
+Source development needs **Python 3.12**, **Node.js LTS**, and a current NVIDIA
+driver or CPU-capable environment for the local engine.
 
 ```powershell
 .\Install.cmd        # creates .venv, installs CUDA deps, builds frontend, makes shortcuts
@@ -221,7 +231,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 413 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 422 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs
@@ -232,8 +242,8 @@ tools/review.sh      # review the staged diff before committing
 ```powershell
 .\BuildRelease.cmd   # lightweight app Setup + smoke tests; reuses published runtime
 # only for a new LOCAL_RUNTIME_VERSION:
-.\BuildRuntime.cmd
-.\tools\publish_runtime.ps1   # once per LOCAL_RUNTIME_VERSION
+.\BuildRuntime.cmd           # CUDA + CPU runtime artifacts and smoke tests
+.\tools\publish_runtime.ps1  # publish both variants together, once per runtime tag
 # after a canonical app build:
 .\tools\publish_release.ps1 -NotesFile .\release-notes.md
 ```
@@ -243,7 +253,7 @@ tools/review.sh      # review the staged diff before committing
 ```
 app.py              entry point → gui.host.run()
 BuildRelease.cmd    lightweight app/Setup release
-BuildRuntime.cmd    rare full Local Runtime release
+BuildRuntime.cmd    rare full CUDA + CPU Local Runtime release
 gui/                pywebview host, localized Windows tray, and web bridge
 frontend/           Vite + Svelte 5 web UI (recorder + transcript/summary/Q&A workspace)
 config.py           paths, sample rates, constants, APP_VERSION
@@ -262,6 +272,7 @@ analysis/           shared analysis core + OpenRouter/Custom API transports
 output.py           transcript + analysis file writing, source-audio cleanup
 logger.py           rotating logs (logs/app.log)
 tests/              pytest suite
+docs/               product requirements, acceptance criteria, test plan, and manual scenarios
 tools/ | packaging/ installers, release builder, review gate, Inno Setup
 ```
 
@@ -269,10 +280,11 @@ Verified stack: Windows 11, Python 3.12, NVIDIA CUDA 12.1 (RTX 3050 class),
 `torch 2.3.1+cu121`, `whisperx 3.3.1`, `pyannote.audio 3.3.2`. All versions are
 pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md),
 [`FRONTEND.md`](./FRONTEND.md), [`BACKEND.md`](./BACKEND.md), and
-[`AGENTS.md`](./AGENTS.md).
+[`AGENTS.md`](./AGENTS.md). Product requirements and QA documentation live in
+[`docs/README.md`](./docs/README.md).
 
 ## Status
 
-Current release: **v0.1.0-alpha.98** (the single source of truth is
+Current release: **v0.1.0-alpha.100** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

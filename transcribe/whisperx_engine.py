@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -222,10 +222,34 @@ class WhisperXEngine:
         """Run the loaded WhisperX pipeline with the requested language mode."""
         language = params.language_for("local")
         self._reset_cached_tokenizer(language)
-        transcribe_kwargs = {"language": language}
+        # WhisperX 3.3.1's FasterWhisperPipeline.transcribe() accepts the
+        # language but not faster-whisper's per-call ``initial_prompt``
+        # keyword. The prompt is part of the pipeline's TranscriptionOptions,
+        # so replace that immutable options object just for this call. This
+        # also keeps the in-process source path consistent with the packaged
+        # Local Runtime worker, and the original options are restored even if
+        # inference raises.
         if params.initial_prompt:
-            transcribe_kwargs["initial_prompt"] = params.initial_prompt
-        return self._model.transcribe(audio, **transcribe_kwargs)
+            options = getattr(self._model, "options", None)
+            if options is not None and hasattr(options, "initial_prompt"):
+                try:
+                    self._model.options = replace(
+                        options, initial_prompt=params.initial_prompt,
+                    )
+                except (TypeError, ValueError):
+                    # A preserved/alternate WhisperX wrapper may expose an
+                    # options object that is not a dataclass. Omitting the
+                    # optional prompt is safer than crashing live capture.
+                    log.debug(
+                        "whisperx: pipeline options do not support initial_prompt",
+                        exc_info=True,
+                    )
+                else:
+                    try:
+                        return self._model.transcribe(audio, language=language)
+                    finally:
+                        self._model.options = options
+        return self._model.transcribe(audio, language=language)
 
     def _reset_cached_tokenizer(self, language: Optional[str]) -> None:
         """Discard a WhisperX tokenizer that cannot be reused safely.

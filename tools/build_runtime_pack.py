@@ -14,17 +14,19 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from config import (
-    LOCAL_RUNTIME_ASSET,
-    LOCAL_RUNTIME_INDEX_ASSET,
     LOCAL_RUNTIME_PART_BYTES,
     LOCAL_RUNTIME_VERSION,
+    local_runtime_asset_name,
+    local_runtime_index_name,
 )
 from runtime_manager import (
     RUNTIME_CAPABILITIES,
     RUNTIME_CHECKSUM_ASSET,
+    RUNTIME_DEVICE_CAPABILITIES,
     RUNTIME_INDEX_SCHEMA_VERSION,
     RUNTIME_MANIFEST,
     RUNTIME_PROTOCOL_VERSION,
+    runtime_version_for_device,
 )
 
 
@@ -75,17 +77,25 @@ def build(
     output_dir: Path,
     *,
     part_bytes: int = LOCAL_RUNTIME_PART_BYTES,
+    device: str = "cuda",
 ) -> Path:
     import zstandard
+
+    if device not in RUNTIME_DEVICE_CAPABILITIES:
+        raise SystemExit(f"Unknown runtime device variant: {device!r}")
+    runtime_version = runtime_version_for_device(device)
+    asset_name = local_runtime_asset_name(runtime_version)
+    index_name = local_runtime_index_name(runtime_version)
+    capabilities = sorted(RUNTIME_CAPABILITIES | {RUNTIME_DEVICE_CAPABILITIES[device]})
 
     source = source.resolve()
     if not (source / "MeThemLocalRuntime.exe").is_file():
         raise SystemExit(f"Runtime worker is missing: {source}")
     files = sorted(path for path in source.rglob("*") if path.is_file())
     manifest = {
-        "runtime_version": LOCAL_RUNTIME_VERSION,
+        "runtime_version": runtime_version,
         "protocol_version": RUNTIME_PROTOCOL_VERSION,
-        "capabilities": sorted(RUNTIME_CAPABILITIES),
+        "capabilities": capabilities,
         "files": [
             {"path": path.relative_to(source).as_posix(), "size": path.stat().st_size}
             for path in files
@@ -93,25 +103,24 @@ def build(
     }
     manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
     output_dir.mkdir(parents=True, exist_ok=True)
-    target = output_dir / LOCAL_RUNTIME_ASSET
-    index_path = output_dir / LOCAL_RUNTIME_INDEX_ASSET
+    target = output_dir / asset_name
+    index_path = output_dir / index_name
     checksum_path = output_dir / RUNTIME_CHECKSUM_ASSET
-    for stale in output_dir.glob(f"{LOCAL_RUNTIME_ASSET}.part*"):
+    for stale in output_dir.glob(f"{asset_name}.part*"):
         stale.unlink()
     target.unlink(missing_ok=True)
     index_path.unlink(missing_ok=True)
-    checksum_path.unlink(missing_ok=True)
     with target.open("wb") as raw:
         compressor = zstandard.ZstdCompressor(level=10, threads=-1)
         with compressor.stream_writer(raw, closefd=False) as compressed:
             with tarfile.open(fileobj=compressed, mode="w|") as archive:
                 archive.addfile(
-                    _tar_info(f"{LOCAL_RUNTIME_VERSION}/{RUNTIME_MANIFEST}", len(manifest_bytes)),
+                    _tar_info(f"{runtime_version}/{RUNTIME_MANIFEST}", len(manifest_bytes)),
                     io.BytesIO(manifest_bytes),
                 )
                 for path in files:
                     relative = path.relative_to(source).as_posix()
-                    info = _tar_info(f"{LOCAL_RUNTIME_VERSION}/{relative}", path.stat().st_size)
+                    info = _tar_info(f"{runtime_version}/{relative}", path.stat().st_size)
                     if path.suffix.lower() == ".exe":
                         info.mode = 0o755
                     with path.open("rb") as handle:
@@ -121,9 +130,9 @@ def build(
     parts = _split_archive(target, part_bytes)
     index = {
         "schema_version": RUNTIME_INDEX_SCHEMA_VERSION,
-        "runtime_version": LOCAL_RUNTIME_VERSION,
+        "runtime_version": runtime_version,
         "protocol_version": RUNTIME_PROTOCOL_VERSION,
-        "capabilities": sorted(RUNTIME_CAPABILITIES),
+        "capabilities": capabilities,
         "archive": {"size": archive_size, "sha256": archive_sha256},
         "installed_size": sum(path.stat().st_size for path in files)
         + len(manifest_bytes),
@@ -138,8 +147,18 @@ def build(
     }
     index_path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
     published = [index_path, *parts]
+    # One release tag carries every device variant, so the checksum file is
+    # cumulative: keep entries written by an earlier variant build.
+    entries: dict[str, str] = {}
+    if checksum_path.exists():
+        for line in checksum_path.read_text(encoding="utf-8").splitlines():
+            digest, _, name = line.partition("  ")
+            if digest and name:
+                entries[name] = digest
+    for path in published:
+        entries[path.name] = _sha256(path)
     checksum_path.write_text(
-        "".join(f"{_sha256(path)}  {path.name}\n" for path in published),
+        "".join(f"{digest}  {name}\n" for name, digest in sorted(entries.items())),
         encoding="utf-8",
     )
     for path in [*published, checksum_path]:
@@ -151,8 +170,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
     parser.add_argument("output_dir", type=Path)
+    parser.add_argument(
+        "--device",
+        choices=sorted(RUNTIME_DEVICE_CAPABILITIES),
+        default="cuda",
+        help="Which runtime variant this bundle is (selects version and capability).",
+    )
     args = parser.parse_args()
-    build(args.source, args.output_dir)
+    build(args.source, args.output_dir, device=args.device)
     return 0
 
 

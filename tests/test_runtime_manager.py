@@ -80,21 +80,90 @@ def test_runtime_selection_prefers_newest_capable_installed_version(
     monkeypatch, tmp_path
 ):
     _runtime_root(tmp_path, "cu121-v1")
-    _runtime_root(tmp_path, "cu121-v2", capabilities=["initial_prompt"])
+    _runtime_root(tmp_path, "cu121-v3", capabilities=["initial_prompt"])
     monkeypatch.setattr(
         runtime_manager,
         "LOCAL_RUNTIME_COMPATIBLE_VERSIONS",
-        ("cu121-v2", "cu121-v1"),
+        ("cu121-v3", "cu121-v1"),
     )
 
     selected = runtime_manager.active_runtime_path(
         tmp_path, frozenset({"initial_prompt"})
     )
 
-    assert selected == tmp_path / "cu121-v2"
+    assert selected == tmp_path / "cu121-v3"
     assert runtime_manager.runtime_capabilities(tmp_path) == frozenset(
         {"initial_prompt"}
     )
+
+
+def test_runtime_selection_prefers_matching_cpu_variant(monkeypatch, tmp_path):
+    _runtime_root(tmp_path, "cu121-v3", capabilities=["initial_prompt", "device:cuda"])
+    _runtime_root(tmp_path, "cpu-v3", capabilities=["initial_prompt", "device:cpu"])
+    monkeypatch.setattr(
+        runtime_manager,
+        "LOCAL_RUNTIME_COMPATIBLE_VERSIONS",
+        ("cu121-v3", "cpu-v3"),
+    )
+    monkeypatch.setattr(runtime_manager, "resolve_device", lambda *_args: "cpu")
+
+    selected = runtime_manager.active_runtime_path(
+        tmp_path, frozenset({"initial_prompt"})
+    )
+
+    assert selected == tmp_path / "cpu-v3"
+    assert runtime_manager.active_runtime_device(tmp_path) == "cpu"
+
+
+def test_runtime_selection_falls_back_to_cuda_variant_on_cpu(monkeypatch, tmp_path):
+    _runtime_root(tmp_path, "cu121-v3", capabilities=["initial_prompt", "device:cuda"])
+    monkeypatch.setattr(
+        runtime_manager,
+        "LOCAL_RUNTIME_COMPATIBLE_VERSIONS",
+        ("cu121-v3", "cpu-v3"),
+    )
+    monkeypatch.setattr(runtime_manager, "resolve_device", lambda *_args: "cpu")
+
+    selected = runtime_manager.active_runtime_path(
+        tmp_path, frozenset({"initial_prompt"})
+    )
+
+    assert selected == tmp_path / "cu121-v3"
+
+
+def test_has_nvidia_gpu_uses_cached_pci_probe(monkeypatch):
+    runtime_manager.reset_gpu_cache()
+    monkeypatch.setattr(runtime_manager, "_nvidia_in_pci_registry", lambda: True)
+
+    assert runtime_manager.has_nvidia_gpu() is True
+
+    monkeypatch.setattr(runtime_manager, "_nvidia_in_pci_registry", lambda: False)
+    assert runtime_manager.has_nvidia_gpu() is True
+
+    runtime_manager.reset_gpu_cache()
+
+
+def test_runtime_pack_marks_cpu_variant_and_keeps_checksum_entries(tmp_path):
+    from tools import build_runtime_pack
+
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / runtime_manager.RUNTIME_WORKER_EXE).write_bytes(b"worker")
+    release = tmp_path / "release"
+
+    gpu_index = build_runtime_pack.build(source, release, part_bytes=96, device="cuda")
+    cpu_index = build_runtime_pack.build(source, release, part_bytes=96, device="cpu")
+
+    gpu = json.loads(gpu_index.read_text(encoding="utf-8"))
+    cpu = json.loads(cpu_index.read_text(encoding="utf-8"))
+    checksums = (release / runtime_manager.RUNTIME_CHECKSUM_ASSET).read_text(
+        encoding="utf-8"
+    )
+
+    assert "device:cuda" in gpu["capabilities"]
+    assert "device:cpu" in cpu["capabilities"]
+    assert gpu_index.name in checksums
+    assert cpu_index.name in checksums
 
 
 @pytest.mark.parametrize(
@@ -212,8 +281,10 @@ def test_fetch_runtime_release_accepts_multipart_index(monkeypatch):
         ],
     }
     index_bytes = (json.dumps(index) + "\n").encode()
+    from config import LOCAL_RUNTIME_INDEX_ASSET
+
     assets = [{
-        "name": runtime_manager.LOCAL_RUNTIME_INDEX_ASSET,
+        "name": LOCAL_RUNTIME_INDEX_ASSET,
         "browser_download_url": "https://example.test/runtime-index",
         "size": len(index_bytes),
         "digest": f"sha256:{hashlib.sha256(index_bytes).hexdigest()}",
@@ -236,9 +307,12 @@ def test_fetch_runtime_release_accepts_multipart_index(monkeypatch):
 
 
 def test_fetch_runtime_release_keeps_legacy_single_asset(monkeypatch):
+    from config import LOCAL_RUNTIME_LEGACY_VERSION, local_runtime_asset_name
+
+    legacy_asset = local_runtime_asset_name(LOCAL_RUNTIME_LEGACY_VERSION)
     payload = b"legacy"
     asset = {
-        "name": runtime_manager.LOCAL_RUNTIME_ASSET,
+        "name": legacy_asset,
         "browser_download_url": "https://example.test/runtime.tar.zst",
         "size": len(payload),
         "digest": f"sha256:{hashlib.sha256(payload).hexdigest()}",
@@ -246,11 +320,11 @@ def test_fetch_runtime_release_keeps_legacy_single_asset(monkeypatch):
     response = _Response(json.dumps({"draft": False, "assets": [asset]}).encode())
     monkeypatch.setattr(runtime_manager.updater, "_open", lambda *_a, **_k: response)
 
-    release = runtime_manager.fetch_runtime_release()
+    release = runtime_manager.fetch_runtime_release(LOCAL_RUNTIME_LEGACY_VERSION)
 
     assert release.schema_version == 1
     assert len(release.parts) == 1
-    assert release.parts[0].filename == runtime_manager.LOCAL_RUNTIME_ASSET
+    assert release.parts[0].filename == legacy_asset
 
 
 def test_multipart_download_retries_a_mirror_and_aggregates_progress(
@@ -371,7 +445,9 @@ def test_install_runtime_cleans_archives_after_terminal_install_failure(
         10,
     )
     monkeypatch.setattr(runtime_manager, "validate_runtime", lambda *_args: False)
-    monkeypatch.setattr(runtime_manager, "fetch_runtime_release", lambda: release)
+    monkeypatch.setattr(
+        runtime_manager, "fetch_runtime_release", lambda *_args: release
+    )
     monkeypatch.setattr(
         runtime_manager,
         "_download_runtime_parts",
@@ -387,7 +463,10 @@ def test_install_runtime_cleans_archives_after_terminal_install_failure(
 
     with pytest.raises(runtime_manager.LocalRuntimeError):
         runtime_manager.install_runtime(
-            threading.Event(), directory=tmp_path / "runtime", downloads=downloads
+            threading.Event(),
+            directory=tmp_path / "runtime",
+            downloads=downloads,
+            device="cuda",
         )
 
     for path in archives:
@@ -419,14 +498,14 @@ def test_runtime_index_rejects_asset_size_disagreement():
 
 def test_cleanup_inactive_runtimes_only_removes_known_versions(monkeypatch, tmp_path):
     old = _runtime_root(tmp_path, "cu121-v1")
-    current = _runtime_root(tmp_path, "cu121-v2", capabilities=["initial_prompt"])
+    current = _runtime_root(tmp_path, "cu121-v3", capabilities=["initial_prompt"])
     unrelated = tmp_path / "user-data"
     unrelated.mkdir()
     (unrelated / "keep.bin").write_bytes(b"keep")
     monkeypatch.setattr(
         runtime_manager,
         "LOCAL_RUNTIME_COMPATIBLE_VERSIONS",
-        ("cu121-v2", "cu121-v1"),
+        ("cu121-v3", "cu121-v1"),
     )
 
     freed = runtime_manager.cleanup_inactive_runtimes(tmp_path)

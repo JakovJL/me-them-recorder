@@ -13,6 +13,7 @@ export const settings = writable({
   live_transcription: false,
   live_chunk_seconds: 30.0,
   automatic_update_checks: true,
+  local_device: 'auto',
   mode_values: ['call', 'room'],
   engine_values: ['local', 'groq'],
   model_values: [],
@@ -107,6 +108,12 @@ export const modelsState = writable({
   cache_path: '',
   active_whisper: '',
   has_hf_token: false,
+  runtime: {
+    device: 'cpu',
+    device_preference: 'auto',
+    nvidia_gpu: false,
+    active_device: null,
+  },
   download: null,
 });
 export const modelDownload = writable(null);

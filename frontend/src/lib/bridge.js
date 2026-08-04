@@ -40,6 +40,7 @@ function installDevApi() {
     live_transcription: false,
     live_chunk_seconds: 30.0,
     automatic_update_checks: true,
+    local_device: 'auto',
     mode_values: ['call', 'room'],
     engine_values: ['local', 'groq'],
     model_values: ['small', 'medium', 'large-v3'],
@@ -85,7 +86,14 @@ function installDevApi() {
       notes: '', published_at: '', release_url: '', size: 0,
       downloaded_bytes: 0, total_bytes: 0, error: null, installing: false,
     },
-    models_state: { models: [], total_bytes: 0, cache_path: '', active_whisper: 'medium', has_hf_token: false, download: null },
+    models_state: {
+      models: [], total_bytes: 0, cache_path: '', active_whisper: 'medium',
+      has_hf_token: false,
+      runtime: {
+        device: 'cpu', device_preference: 'auto', nvidia_gpu: false, active_device: null,
+      },
+      download: null,
+    },
     local_setup: {
       supported: false, ready: true, prompt_on_start: false, engine: 'local', mode: 'call',
       components: [], download_bytes: 0, disk_bytes: 0, has_groq_key: false,
@@ -102,6 +110,10 @@ function installDevApi() {
       set_mode: ok,
       set_engine: ok,
       set_model: ok,
+      set_local_device: async (value) => {
+        state.local_device = value;
+        return { ok: true, local_device: value, resolved_device: value === 'cuda' ? 'cuda' : 'cpu', mode: state.mode };
+      },
       set_language: ok,
       set_ui_language: async (value) => {
         state.ui_language = value;
@@ -122,7 +134,9 @@ function installDevApi() {
       install_update: ok,
       get_models_state: async () => ({
         models: [], total_bytes: 0, cache_path: '', active_whisper: 'medium',
-        has_hf_token: false, download: null,
+        has_hf_token: false,
+        runtime: state.models_state.runtime,
+        download: null,
       }),
       download_model: async (id) => {
         eventQueue.push({

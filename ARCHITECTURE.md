@@ -83,7 +83,7 @@ from another meeting's segments.
 
 | Engine | Key | Notes |
 |---|---|---|
-| WhisperX (local) | `local` | GPU, offline; source runs use it in-process, while installed builds call the persistent optional Local Runtime worker; `align_and_diarize` does transcription + alignment + diarization in one pass |
+| WhisperX (local) | `local` | Offline; source runs use it in-process, while installed builds call the persistent CUDA or CPU Local Runtime worker; CPU runtime is Call-only; `align_and_diarize` does transcription + alignment + diarization in one pass |
 | Groq API | `groq` | Cloud; audio leaves the machine; VAD-based chunking in `groq_engine.py` |
 
 Both are created via `transcribe/pipeline._create_engine` and share the
@@ -158,7 +158,9 @@ linear int16 conversion.
 Live windows take a rolling-context snippet from previously finalized segments,
 combined with the glossary prompt via `transcribe/glossary.combine_prompt`. This
 improves cross-window coherency without additional VRAM cost; the post-stop
-full-source pass remains glossary-only.
+full-source pass remains glossary-only. WhisperX receives that optional context
+through its per-call `TranscriptionOptions`, because the installed pipeline
+does not accept `initial_prompt` as a public `transcribe` keyword.
 
 ## Capture health and automatic output
 
@@ -334,8 +336,8 @@ remain locale-neutral and acquire friendly labels only in the frontend.
 Source runs use the repository root for resources and writable data. Frozen
 releases split those concerns: the small PyInstaller application `_internal`
 tree contains the compiled frontend, icon, Python runtime, audio stack, Groq,
-and analysis features. Torch/CUDA/WhisperX/pyannote live in the independently
-versioned Local Runtime archive, installed only after consent under
+and analysis features. Torch/CUDA/WhisperX/pyannote live in independently
+versioned Local Runtime archives, installed only after consent under
 `%LOCALAPPDATA%/MeThemRecorder/runtime/<runtime>`. A schema-v2 release index can
 split that archive into ordered assets below GitHub's per-file limit and attach
 HTTPS mirrors. Parts resume and verify separately, are exposed to Zstandard as
@@ -354,17 +356,26 @@ multi-gigabyte source-audio/model directories.
 frontend build → pytest → Windows version metadata → lightweight PyInstaller
 bundle → base smoke → Inno Setup → isolated install/smoke/uninstall → SHA-256,
 while reusing the published immutable Local Runtime. `BuildRuntime.cmd` owns the
-rare full Local Runtime PyInstaller → local-ML smoke → deterministic archive +
-checksum path and runs only when `LOCAL_RUNTIME_VERSION` changes.
+rare full runtime build: it freezes the CUDA `cu121-v3` worker from the main
+environment, creates a separate CPU venv with CPU Torch wheels, freezes and
+smokes both workers, then prepares both archives and indexes for one
+`local-runtime-v3` release. The superseded V2 worker is not selected by newer
+app builds; the `cu121-v1` runtime remains a compatible fallback without the
+optional live prompt.
 The smoke installation uses a separate AppId and data root, so it cannot replace
 the developer's normal installation or user data. Diagnostic skip flags remain
 available only when calling the PowerShell implementation directly and are
 recorded in the manifest.
 The base installer deliberately excludes the several-GiB Torch/CUDA stack, so
 ordinary app updates stay small and users choosing Groq never download it. The
-runtime index and its parts are published once per `LOCAL_RUNTIME_VERSION`
-under a stable release tag and survive app upgrades. Compatible installed
-versions are selected newest-first; protocol capabilities gate optional request
+CUDA and CPU runtime indexes and their parts are published together once under
+the stable `LOCAL_RUNTIME_RELEASE_TAG` and survive app upgrades.
+`settings.local_device` accepts `auto`, `cuda`, or `cpu`; Auto detects NVIDIA
+from the Windows PCI registry first (including Optimus laptops), then uses the
+display-device API as a fallback. Installed versions prefer a matching device
+and retain an older compatible variant as a fallback. CPU uses CTranslate2 /
+WhisperX int8 and blocks Room mode because this release requires a GPU for
+pyannote speaker separation. Protocol capabilities gate optional request
 fields, and a protocol/runtime change still requires a new immutable version.
 Inno installs per-user under `%LOCALAPPDATA%/Programs/MeThemRecorder`, registers
 Start-menu/uninstall integration, always shows the destination selection and

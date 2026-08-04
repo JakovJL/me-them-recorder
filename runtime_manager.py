@@ -23,21 +23,29 @@ from urllib.error import HTTPError, URLError
 import updater
 from config import (
     IS_FROZEN,
-    LOCAL_RUNTIME_ASSET,
+    LOCAL_DEVICES,
     LOCAL_RUNTIME_COMPATIBLE_VERSIONS,
+    LOCAL_RUNTIME_CPU_VERSION,
     LOCAL_RUNTIME_ESTIMATED_DISK_BYTES,
     LOCAL_RUNTIME_ESTIMATED_DOWNLOAD_BYTES,
-    LOCAL_RUNTIME_INDEX_ASSET,
+    LOCAL_RUNTIME_LEGACY_VERSION,
     LOCAL_RUNTIME_RELEASE_TAG,
+    LOCAL_RUNTIME_SIZE_ESTIMATES,
     LOCAL_RUNTIME_VERSION,
     RUNTIME_DIR,
     RUNTIME_DOWNLOADS_DIR,
     UPDATE_REPOSITORY,
+    local_runtime_asset_name,
+    local_runtime_index_name,
 )
 
 RUNTIME_PROTOCOL_VERSION = 1
 SUPPORTED_RUNTIME_PROTOCOL_VERSIONS = frozenset({1})
 RUNTIME_CAPABILITIES = frozenset({"initial_prompt"})
+# Manifest capabilities naming the device variant a runtime was built for.
+# A manifest without either entry predates the split and is a CUDA build.
+RUNTIME_DEVICE_CAPABILITIES = {"cuda": "device:cuda", "cpu": "device:cpu"}
+RUNTIME_DEVICE_CAPABILITY_PREFIX = "device:"
 RUNTIME_MANIFEST = "runtime-manifest.json"
 RUNTIME_WORKER_EXE = "MeThemLocalRuntime.exe"
 RUNTIME_INDEX_SCHEMA_VERSION = 2
@@ -107,11 +115,164 @@ def _manifest_capabilities(manifest: dict) -> frozenset[str]:
     return frozenset(value)
 
 
+def protocol_capabilities(capabilities: frozenset[str]) -> frozenset[str]:
+    """Drop non-protocol metadata (device variant) from a capability set.
+
+    The worker/manifest consistency check must compare only protocol features
+    (e.g. ``initial_prompt``); the device capability describes which hardware
+    variant was installed, not what the worker binary speaks.
+    """
+    return frozenset(
+        value
+        for value in capabilities
+        if not value.startswith(RUNTIME_DEVICE_CAPABILITY_PREFIX)
+    )
+
+
+def capabilities_device(capabilities: frozenset[str]) -> str:
+    """Return the device variant a capability set describes (cuda default)."""
+    if RUNTIME_DEVICE_CAPABILITIES["cpu"] in capabilities:
+        return "cpu"
+    return "cuda"
+
+
+def manifest_device(manifest: dict) -> str:
+    return capabilities_device(_manifest_capabilities(manifest))
+
+
+_GPU_CACHE: bool | None = None
+
+
+_NVIDIA_PCI_VENDOR = "VEN_10DE"
+# Windows display-adapter device class GUID. On Optimus laptops the NVIDIA GPU
+# is often not an active *display* adapter (the iGPU drives the panel), so the
+# PCI enumeration below checks this class on the device's driver binding.
+_DISPLAY_CLASS_GUID = "{4d36e968-e325-11ce-bfc1-08002be10318}"
+
+
+def _nvidia_in_pci_registry() -> bool:
+    """Scan the PCI device enumeration for an NVIDIA display-class device."""
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Enum\PCI"
+        ) as pci:
+            index = 0
+            while True:
+                try:
+                    device_name = winreg.EnumKey(pci, index)
+                except OSError:
+                    return False
+                index += 1
+                if not device_name.upper().startswith(_NVIDIA_PCI_VENDOR):
+                    continue
+                try:
+                    with winreg.OpenKey(pci, device_name) as device:
+                        instance_name = winreg.EnumKey(device, 0)
+                        with winreg.OpenKey(device, instance_name) as instance:
+                            try:
+                                driver, _ = winreg.QueryValueEx(instance, "Driver")
+                            except OSError:
+                                return True  # NVIDIA PCI device, class unknown
+                            if str(driver).lower().startswith(_DISPLAY_CLASS_GUID):
+                                return True
+                except OSError:
+                    continue
+    except OSError:
+        return False
+
+
+def has_nvidia_gpu() -> bool:
+    """Detect an NVIDIA GPU without torch or driver tooling.
+
+    The frozen main application has no ML stack, so the device preference must
+    be resolvable from Windows alone. The PCI registry scan also sees NVIDIA
+    GPUs on Optimus laptops where the display is wired through the iGPU and
+    ``EnumDisplayDevicesW`` only reports Intel/AMD adapters. The result is
+    cached for the session.
+    """
+    global _GPU_CACHE
+    if _GPU_CACHE is not None:
+        return _GPU_CACHE
+    detected = False
+    try:
+        detected = _nvidia_in_pci_registry()
+        if not detected:
+            import ctypes
+
+            class _DisplayDevice(ctypes.Structure):
+                _fields_ = [
+                    ("cb", ctypes.c_ulong),
+                    ("DeviceName", ctypes.c_wchar * 32),
+                    ("DeviceString", ctypes.c_wchar * 128),
+                    ("StateFlags", ctypes.c_ulong),
+                    ("DeviceID", ctypes.c_wchar * 128),
+                    ("DeviceKey", ctypes.c_wchar * 128),
+                ]
+
+            user32 = ctypes.windll.user32
+            device = _DisplayDevice()
+            device.cb = ctypes.sizeof(_DisplayDevice)
+            index = 0
+            while user32.EnumDisplayDevicesW(None, index, ctypes.byref(device), 0):
+                text = f"{device.DeviceString} {device.DeviceID}".lower()
+                if "nvidia" in text or _NVIDIA_PCI_VENDOR.lower() in text:
+                    detected = True
+                    break
+                index += 1
+    except Exception:  # noqa: BLE001 - detection must never break the app
+        detected = False
+    _GPU_CACHE = detected
+    return detected
+
+
+def reset_gpu_cache() -> None:
+    """Forget the cached GPU probe (tests, device hot-plug diagnostics)."""
+    global _GPU_CACHE
+    _GPU_CACHE = None
+
+
+_preferred_device = "auto"
+
+
+def set_preferred_device(device: str) -> None:
+    """Remember the user's compute-device preference (auto | cuda | cpu)."""
+    global _preferred_device
+    _preferred_device = device if device in LOCAL_DEVICES else "auto"
+
+
+def preferred_device() -> str:
+    return _preferred_device
+
+
+def resolve_device(preference: str | None = None) -> str:
+    """Resolve a preference (or the stored one) to a concrete cuda/cpu device."""
+    value = preference if preference in LOCAL_DEVICES else _preferred_device
+    if value == "auto":
+        return "cuda" if has_nvidia_gpu() else "cpu"
+    return value
+
+
+def runtime_version_for_device(device: str) -> str:
+    return LOCAL_RUNTIME_CPU_VERSION if device == "cpu" else LOCAL_RUNTIME_VERSION
+
+
 def active_runtime_path(
     directory: Path = RUNTIME_DIR,
     required_capabilities: frozenset[str] = frozenset(),
+    device: str | None = None,
 ) -> Path | None:
-    """Select the newest configured, installed, capability-compatible runtime."""
+    """Select the installed runtime matching the device preference.
+
+    Preference order is ``LOCAL_RUNTIME_COMPATIBLE_VERSIONS``; a runtime whose
+    device variant matches ``resolve_device(device)`` wins.  When no installed
+    variant matches (e.g. only the legacy CUDA build exists on a CPU-only box)
+    the newest compatible install is returned anyway: CUDA torch still runs on
+    CPU, so an older install must keep working.
+    """
+    resolved = resolve_device(device)
+    fallback: Path | None = None
     for version in LOCAL_RUNTIME_COMPATIBLE_VERSIONS:
         root = runtime_path(directory, version)
         manifest = _load_manifest(root, expected_version=version)
@@ -119,13 +280,26 @@ def active_runtime_path(
             continue
         if not required_capabilities.issubset(_manifest_capabilities(manifest)):
             continue
-        if validate_runtime_at(
+        if not validate_runtime_at(
             root,
             expected_version=version,
             required_capabilities=required_capabilities,
         ):
+            continue
+        if manifest_device(manifest) == resolved:
             return root
-    return None
+        if fallback is None:
+            fallback = root
+    return fallback
+
+
+def active_runtime_device(directory: Path = RUNTIME_DIR) -> str | None:
+    """Return the device variant of the runtime that would be selected now."""
+    root = active_runtime_path(directory)
+    if root is None:
+        return None
+    manifest = _load_manifest(root, expected_version=root.name)
+    return manifest_device(manifest or {})
 
 
 def worker_path(directory: Path = RUNTIME_DIR) -> Path:
@@ -201,13 +375,23 @@ def runtime_snapshot(
 ) -> dict:
     active = active_runtime_path(directory)
     compatible = active_runtime_path(directory, required_capabilities)
+    resolved = resolve_device()
+    preferred_version = runtime_version_for_device(resolved)
+    download_bytes, disk_bytes = LOCAL_RUNTIME_SIZE_ESTIMATES.get(
+        preferred_version,
+        (LOCAL_RUNTIME_ESTIMATED_DOWNLOAD_BYTES, LOCAL_RUNTIME_ESTIMATED_DISK_BYTES),
+    )
     return {
-        "version": active.name if active is not None else LOCAL_RUNTIME_VERSION,
-        "preferred_version": LOCAL_RUNTIME_VERSION,
+        "version": active.name if active is not None else preferred_version,
+        "preferred_version": preferred_version,
         "installed": compatible is not None,
         "capabilities": sorted(runtime_capabilities(directory)),
-        "download_bytes": LOCAL_RUNTIME_ESTIMATED_DOWNLOAD_BYTES,
-        "disk_bytes": LOCAL_RUNTIME_ESTIMATED_DISK_BYTES,
+        "download_bytes": download_bytes,
+        "disk_bytes": disk_bytes,
+        "device": resolved,
+        "device_preference": preferred_device(),
+        "nvidia_gpu": has_nvidia_gpu(),
+        "active_device": active_runtime_device(directory),
     }
 
 
@@ -251,11 +435,11 @@ def _fetch_verified_index(asset: dict, checksum: dict | None) -> dict:
 
 
 def _release_from_index(
-    index: dict, assets: list[dict]
+    index: dict, assets: list[dict], version: str = LOCAL_RUNTIME_VERSION
 ) -> RuntimeRelease:
     if (
         index.get("schema_version") != RUNTIME_INDEX_SCHEMA_VERSION
-        or index.get("runtime_version") != LOCAL_RUNTIME_VERSION
+        or index.get("runtime_version") != version
         or index.get("protocol_version") not in SUPPORTED_RUNTIME_PROTOCOL_VERSIONS
     ):
         raise LocalRuntimeError("error.localRuntimeInvalidRelease")
@@ -321,7 +505,7 @@ def _release_from_index(
     if sum(part.size for part in parts) != archive_size:
         raise LocalRuntimeError("error.localRuntimeInvalidRelease")
     return RuntimeRelease(
-        runtime_version=LOCAL_RUNTIME_VERSION,
+        runtime_version=version,
         protocol_version=int(index["protocol_version"]),
         capabilities=frozenset(capabilities),
         parts=tuple(parts),
@@ -332,7 +516,8 @@ def _release_from_index(
 
 
 def _legacy_release(assets: list[dict], checksum: dict | None) -> RuntimeRelease:
-    asset = updater._asset_by_name(assets, LOCAL_RUNTIME_ASSET)
+    legacy_asset = local_runtime_asset_name(LOCAL_RUNTIME_LEGACY_VERSION)
+    asset = updater._asset_by_name(assets, legacy_asset)
     if asset is None:
         raise LocalRuntimeError("error.localRuntimeUnavailable")
     download_url = _asset_url(asset)
@@ -342,25 +527,29 @@ def _legacy_release(assets: list[dict], checksum: dict | None) -> RuntimeRelease
     sha256 = updater._asset_digest(asset)
     if not sha256:
         try:
-            sha256 = updater._checksum_from_asset(checksum, LOCAL_RUNTIME_ASSET)
+            sha256 = updater._checksum_from_asset(checksum, legacy_asset)
         except updater.UpdateError as exc:
             raise LocalRuntimeError("error.localRuntimeConnection", exc.detail) from exc
     if not re.fullmatch(r"[0-9a-f]{64}", sha256):
         raise LocalRuntimeError("error.localRuntimeMissingChecksum")
     return RuntimeRelease(
-        runtime_version=LOCAL_RUNTIME_VERSION,
+        runtime_version=LOCAL_RUNTIME_LEGACY_VERSION,
         protocol_version=RUNTIME_PROTOCOL_VERSION,
         capabilities=frozenset(),
-        parts=(RuntimePart(LOCAL_RUNTIME_ASSET, download_url, size, sha256),),
+        parts=(RuntimePart(legacy_asset, download_url, size, sha256),),
         archive_size=size,
         archive_sha256=sha256,
-        installed_size=LOCAL_RUNTIME_ESTIMATED_DISK_BYTES,
+        installed_size=LOCAL_RUNTIME_SIZE_ESTIMATES[LOCAL_RUNTIME_LEGACY_VERSION][1],
         schema_version=1,
     )
 
 
-def fetch_runtime_release() -> RuntimeRelease:
-    """Resolve a multipart index, falling back to the published v1 archive."""
+def fetch_runtime_release(version: str = LOCAL_RUNTIME_VERSION) -> RuntimeRelease:
+    """Resolve a device variant's multipart index from the runtime release.
+
+    Only the legacy CUDA v1 falls back to the published single-asset archive;
+    every newer variant must ship a verified index.
+    """
     try:
         with updater._open(updater._request(RUNTIME_RELEASE_URL), timeout=15.0) as response:
             raw = updater._read_limited(response, MAX_RUNTIME_RELEASE_JSON_BYTES)
@@ -376,11 +565,15 @@ def fetch_runtime_release() -> RuntimeRelease:
     if not isinstance(assets, list):
         raise LocalRuntimeError("error.localRuntimeInvalidRelease")
     checksum = updater._asset_by_name(assets, RUNTIME_CHECKSUM_ASSET)
-    index_asset = updater._asset_by_name(assets, LOCAL_RUNTIME_INDEX_ASSET)
+    index_asset = updater._asset_by_name(
+        assets, local_runtime_index_name(version)
+    )
     if index_asset is None:
-        return _legacy_release(assets, checksum)
+        if version == LOCAL_RUNTIME_LEGACY_VERSION:
+            return _legacy_release(assets, checksum)
+        raise LocalRuntimeError("error.localRuntimeUnavailable")
     index = _fetch_verified_index(index_asset, checksum)
-    return _release_from_index(index, assets)
+    return _release_from_index(index, assets, version)
 
 
 class _MultipartReader(io.RawIOBase):
@@ -653,14 +846,24 @@ def install_runtime(
     directory: Path = RUNTIME_DIR,
     downloads: Path = RUNTIME_DOWNLOADS_DIR,
     required_capabilities: frozenset[str] = frozenset(),
+    device: str | None = None,
 ) -> Path:
-    """Download, verify, and atomically install the optional runtime."""
-    if validate_runtime(directory, required_capabilities):
-        active = active_runtime_path(directory, required_capabilities)
-        assert active is not None
-        return active
-    release = fetch_runtime_release()
+    """Download, verify, and atomically install the runtime for a device.
+
+    ``device`` (auto/cuda/cpu, defaulting to the stored preference) selects
+    which published variant is fetched.  An already-installed compatible
+    runtime is reused even when its variant differs, so a machine that loses
+    its GPU never has to re-download gigabytes to keep working.
+    """
+    resolved = resolve_device(device)
+    existing = active_runtime_path(directory, required_capabilities, device=resolved)
+    if existing is not None:
+        return existing
+    version = runtime_version_for_device(resolved)
+    release = fetch_runtime_release(version)
     if not required_capabilities.issubset(release.capabilities):
+        raise LocalRuntimeError("error.localRuntimeUnavailable")
+    if capabilities_device(release.capabilities) != resolved:
         raise LocalRuntimeError("error.localRuntimeUnavailable")
     try:
         archives = _download_runtime_parts(

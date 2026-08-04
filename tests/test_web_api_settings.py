@@ -119,6 +119,75 @@ def test_local_setup_plan_lists_runtime_and_active_whisper(monkeypatch):
     assert initial["prompt_on_start"] is True
 
 
+def test_local_setup_plan_labels_cpu_runtime(monkeypatch):
+    api = _api_with_settings(monkeypatch)
+    api._hf_key = ""
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "cpu-v3",
+            "installed": False,
+            "device": "cpu",
+            "download_bytes": 100,
+            "disk_bytes": 300,
+        },
+    )
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: True)
+
+    plan = api.get_local_setup_plan("local", "call")
+
+    assert plan["components"][0]["name_key"] == "localSetup.componentRuntimeCpu"
+
+
+def test_set_local_device_switches_room_to_call_on_cpu(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr("runtime_manager.active_runtime_device", lambda: "cpu")
+    api = _api_with_settings(monkeypatch)
+    api.settings.mode = "room"
+    api._events = queue.Queue()
+    monkeypatch.setattr(api, "_models_snapshot", lambda: {"runtime": {"active_device": "cpu"}})
+    monkeypatch.setattr(api, "_emit_local_setup", lambda *_args: api._put("local_setup", {}))
+
+    result = api.set_local_device("cpu")
+
+    assert result == {
+        "ok": True,
+        "local_device": "cpu",
+        "resolved_device": "cpu",
+        "mode": "call",
+    }
+    assert api.settings.mode == "call"
+    events = api.poll()
+    assert any(event == {"kind": "warn", "payload": {"key": "warn.roomDisabledOnCpu", "params": {}}} for event in events)
+    assert any(event["kind"] == "models_state" for event in events)
+
+
+def test_room_configuration_is_rejected_on_cpu_runtime(monkeypatch):
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr("runtime_manager.active_runtime_device", lambda: "cpu")
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    result = api.set_mode("room")
+
+    assert result == {"ok": False, "error": {"key": "error.roomNeedsGpu", "params": {}}}
+    assert api.settings.mode == "call"
+
+
+def test_start_readiness_reports_room_cpu_guard(monkeypatch):
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr("runtime_manager.active_runtime_device", lambda: "cpu")
+    api = _api_with_settings(monkeypatch)
+    api.settings.mode = "room"
+
+    assert api._check_required_models_ready() == {
+        "key": "error.roomNeedsGpu",
+        "params": {},
+    }
+
+
 def test_defer_local_setup_explicitly_switches_to_call_groq(monkeypatch):
     monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = _api_with_settings(monkeypatch)

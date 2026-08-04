@@ -78,7 +78,7 @@ Two directions, both thread-safe:
    `{ok, them_name}`),
    `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
-  `set_analysis_provider`, `set_language`,
+  `set_analysis_provider`, `set_language`, `set_local_device`,
   `set_theme`, `set_recording_audio_format`, `set_delete_wav`,
   `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
@@ -120,8 +120,12 @@ Two directions, both thread-safe:
    downloaded/disk_bytes per entry, `total_bytes`, `cache_path`,
    `active_whisper`, `has_hf_token`, and the current `download` object or
    `null`), plus the selected runtime's `version`, `preferred_version`,
-   `installed` state, advertised `capabilities`, and setup size estimates; it
-   is also part of `get_initial_state()`. `model_download` is a
+   `installed` state, advertised protocol `capabilities`, setup size estimates,
+   and `device`, `device_preference`, `nvidia_gpu`, and `active_device`; it is
+   also part of `get_initial_state()`. `settings.local_device` is `auto`,
+   `cuda`, or `cpu`; `set_local_device` returns the saved preference and mode.
+   Switching to CPU while Room is active returns `mode: "call"` and emits a
+   warning. `model_download` is a
    progress tick `{model_id, done_bytes, total_bytes, speed_bps, eta_seconds,
    state, error}` emitted at most 4×/second during an active download.
    `local_setup` carries the requested engine/mode, missing component list,
@@ -299,7 +303,8 @@ string lives in the frontend dictionary.
   It starts directly with controls instead of repeating app branding. The
   gauge fill interpolates hue indigo → amber → red as usage approaches and
   crosses the 5 GiB warning, and the card border gently pulses once over
-  the limit.
+  the limit. The Room option is disabled with a localized hint when the active
+  runtime reports the CPU variant.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
   pulse rings), timer, separate mic/system meters with a slow-decaying peak
   marker per channel (broadcast-style peak hold), persistent capture warning,
@@ -398,8 +403,10 @@ string lives in the frontend dictionary.
      (a ``ChipInput`` of names and terms to recognise exactly), a **Speakers**
      preference group with a "me" display-name input persisted via `set_me_name`
      (empty shows the default "me"), and points at the
-     per-meeting field on the recorder. The **Local models** section shows Whisper and pyannote model
-    cards with speed/accuracy dot meters and per-model disk usage; each card
+  per-meeting field on the recorder. The **Local models** section starts with a
+  Compute device selector for Auto/NVIDIA GPU/CPU, reports the detected adapter,
+  and warns that CPU supports Call only; it then shows Whisper and pyannote model
+   cards with speed/accuracy dot meters and per-model disk usage; each card
     transitions through not-downloaded → downloading (progress + cancel) →
     downloaded (activate / delete) → active states, with an HF-gated notice
     linking to the API-keys section when no token is present. Delete uses
@@ -500,7 +507,7 @@ string lives in the frontend dictionary.
 - `src/components/Dropdown.svelte` — reusable themed listbox that replaces the
   native `<select>` for the sidebar mode/engine/model/language and mic/loopback
   pickers. Click to open, check-mark on the chosen item, rotating chevron,
-  keyboard navigation (arrows/Enter/Escape), click-outside dismissal, and a
+  keyboard navigation (arrows/Enter/Escape), disabled options, click-outside dismissal, and a
   reduced-motion-safe pop animation. Emits `change` with the selected value.
 - `src/components/Toasts.svelte` — transient notifications.
 - `src/styles/theme.css` — CSS variables for light/dark themes, indigo accent,

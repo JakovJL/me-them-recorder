@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.98** (standalone Windows
+- Current release: **v0.1.0-alpha.100** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -53,7 +53,7 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   rather than dependent on a separately installed `ffmpeg.exe`; source audio
   can be saved as recommended/default Ogg Opus, lossless FLAC, or WAV from
   Settings, with mixed-format history, retry, storage, and cleanup compatibility;
-  runtime releases can use a verified multipart index with resumable sub-2-GiB
+  runtime releases can use verified CUDA/CPU `local-runtime-v3` indexes with resumable sub-2-GiB
   assets and HTTPS mirrors while the original single-asset `cu121-v1` remains
   compatible; optional protocol fields are sent only when the selected worker
   advertises the matching capability, so a preserved pre-glossary worker still
@@ -174,7 +174,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 413 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 422 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs
 ```
 
@@ -212,8 +212,9 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (413 tests); `frontend/tests/` has 8 Node test files |
+| `tests/` | pytest suite (422 tests); `frontend/tests/` has 8 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
+| `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, and traceability |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized |
 
 ## Deeper docs (read all four before any non-trivial task)
@@ -225,6 +226,7 @@ and update the affected one(s) in the same commit as the code:
 - **GUI / frontend:** [`FRONTEND.md`](./FRONTEND.md)
 - **Processing / backend:** [`BACKEND.md`](./BACKEND.md)
 - **User-facing overview:** [`README.md`](./README.md)
+- **Product requirements and QA:** [`docs/README.md`](./docs/README.md)
 
 ## Review gate (`cmdc`)
 

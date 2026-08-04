@@ -25,7 +25,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
     OpenRouter model/privacy policy, Custom API base URL/model, language,
     microphone/loopback identity and Auto mode,
     source-audio format/deletion behavior, theme, the interface language
-    (`ui_language`), the first-run `local_runtime_prompt_seen` choice, the global
+    (`ui_language`), the first-run `local_runtime_prompt_seen` choice, the
+    Local Runtime `local_device` preference (`auto`, `cuda`, or `cpu`), the global
     transcription `glossary` (names and terms to recognise exactly), the global
     `me_name` display name for the local "me" speaker (empty shows "me"), and the
     optional output override.
@@ -53,6 +54,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    (`frontend/src/lib/i18n/`); Svelte components unwrap payloads through the
    reactive `$msg` / `$t` translator stores using the active `ui_language`
    locale. Payloads are kept raw in persistent frontend state until rendering.
+- `local_device` is validated and migrated to `auto` when absent or invalid.
+  Auto detects an NVIDIA adapter from the Windows PCI registry first and uses
+  the display-device API only as a fallback; explicit `cuda` and `cpu` choices
+  override detection. Accepted preferences are saved immediately.
 - Every accepted `WebApi` preference change immediately performs the existing
   atomic temp-file replacement under a serialization lock. Settings therefore
   survive restarts even when the app does not reach its normal close callback;
@@ -81,16 +86,25 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `get_local_setup_plan(engine, mode)` reports only missing requirements:
   runtime for Local or Room, the active Whisper model for Local, and pyannote
   for Room. It includes combined download/on-disk estimates and credential
-  gates. `set_engine`, `set_mode`, and `start_recording` return
+  gates. The runtime component is labeled and sized for the resolved CUDA or
+  CPU variant. `set_engine`, `set_mode`, and `start_recording` return
   `needs_local_setup` without mutating the selected setting when that plan is
   incomplete.
+- CPU Local Runtime uses the CPU Torch wheels and CTranslate2/WhisperX int8.
+  Room mode is rejected on a CPU runtime for both Local and Groq transcription;
+  changing the device to CPU while Room is selected switches the saved mode to
+  Call and emits a warning. The worker ping advertises protocol capabilities
+  only; `device:*` remains manifest metadata used by runtime selection.
 - `download_local_setup` owns one cancellable background job. It resolves the
   immutable runtime release and prefers its hash-verified schema-v2 index. The
   index can describe up to 128 ordered archive parts plus HTTPS mirrors; each
   part resumes and verifies independently, aggregate progress spans all parts,
   and extraction reads them as one stream without creating another multi-GB
-  archive. The original single-asset `local-runtime-v1` release remains a
-  supported fallback. Installation rejects unsafe tar members, checks staging
+  archive. The original single-asset `cu121-v1` release remains a supported
+  fallback, while `cu121-v3` and `cpu-v3` require their matching indexes. The
+  superseded V2 variants are not selected because they cannot handle live
+  rolling-context prompts.
+  Installation rejects unsafe tar members, checks staging
   space, validates every manifest file size, and atomically swaps only the
   target version directory. Once all parts are downloaded, every terminal
   verification/extraction/validation outcome removes both archive parts and
@@ -321,9 +335,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   transcription remains glossary-only. `set_glossary` persists the normalized
   global list to `settings.glossary`, `set_meeting_glossary` keeps the per-meeting
   list in memory only, and `get_initial_state` exposes both. The local engine
-  passes the prompt as `initial_prompt` to WhisperX's `transcribe` (file and
-  align+diarize paths); Groq passes it as the OpenAI-compatible `prompt`. An
-  empty glossary and context send neither.
+  applies the prompt to WhisperX's `TranscriptionOptions` for the duration of
+  each file/live/align+diarize call because WhisperX 3.3.1 does not accept
+  `initial_prompt` as a `transcribe` keyword; the original options are restored
+  afterward. A wrapper without compatible options omits this optional prompt
+  rather than breaking capture. Groq passes it as the OpenAI-compatible
+  `prompt`. An empty glossary and context send neither.
 - `fallback.py`: `probe_cloud(engine_key)` — readiness check (network/token).
 - `types.py`: `Segment` dataclass (engine-agnostic transcript unit). The
   `speaker` field is the stable internal role key (`me` / `them` / `unknown`);

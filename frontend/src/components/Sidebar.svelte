@@ -24,6 +24,7 @@
   // selector only locks when the active download/prewarm is relevant to the
   // selected engine/mode.
   $: modelLocked = locked || modelDownloadRelevant($modelDownload, $settings);
+  $: roomBlockedByDevice = $modelsState.runtime?.active_device === 'cpu';
 
   function openSettings() {
     if (locked) return;
@@ -145,11 +146,18 @@
     <Dropdown
       id="mode"
       value={m.mode}
-      options={m.mode_values.map((v) => ({ value: v, label: $t('mode.' + v) }))}
+      options={m.mode_values.map((v) => ({
+        value: v,
+        label: $t('mode.' + v),
+        disabled: v === 'room' && roomBlockedByDevice,
+      }))}
       disabled={locked}
       ariaLabel={$t('sidebar.mode')}
       on:change={(e) => changeSetting('set_mode', 'mode', e.detail)}
     />
+    {#if roomBlockedByDevice}
+      <p class="mode-device-hint" role="note">{$t('sidebar.roomCpuHint')}</p>
+    {/if}
 
     <label for="engine">{$t('sidebar.engine')}</label>
     <Dropdown
@@ -255,6 +263,7 @@
   .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
   label { font-size: var(--font-size-control); color: var(--text-dim); }
   .model-missing { margin: 0; color: var(--danger-text); font-size: var(--font-size-caption); }
+  .mode-device-hint { margin: 0; color: var(--warning-text); font-size: var(--font-size-caption); line-height: 1.35; }
   .link { background: none; color: var(--accent); padding: 0; }
   .row-head { display: flex; justify-content: space-between; align-items: center; font-weight: var(--font-weight-semibold); }
   .storage { border: 1px solid var(--border); transition: border-color 0.3s ease, background 0.3s ease; }

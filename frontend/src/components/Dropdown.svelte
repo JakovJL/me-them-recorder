@@ -11,7 +11,9 @@
   const dispatch = createEventDispatcher();
 
   $: items = options.map((o) =>
-    typeof o === 'string' ? { value: o, label: o } : { value: o.value, label: o.label }
+    typeof o === 'string'
+      ? { value: o, label: o, disabled: false }
+      : { value: o.value, label: o.label, disabled: Boolean(o.disabled) }
   );
   $: selected = items.find((o) => o.value === value) || null;
 
@@ -24,7 +26,9 @@
     open = !open;
     if (open) {
       activeIndex = items.findIndex((o) => o.value === value);
-      if (activeIndex < 0) activeIndex = 0;
+      if (activeIndex < 0 || items[activeIndex]?.disabled) {
+        activeIndex = firstEnabledIndex();
+      }
     }
   }
 
@@ -32,7 +36,29 @@
     open = false;
   }
 
+  function firstEnabledIndex(start = 0) {
+    if (!items.length) return -1;
+    for (let offset = 0; offset < items.length; offset += 1) {
+      const index = (start + offset) % items.length;
+      if (!items[index].disabled) return index;
+    }
+    return -1;
+  }
+
+  function moveActive(direction) {
+    if (!items.length) return;
+    let index = activeIndex;
+    for (let offset = 0; offset < items.length; offset += 1) {
+      index = (index + direction + items.length) % items.length;
+      if (!items[index].disabled) {
+        activeIndex = index;
+        return;
+      }
+    }
+  }
+
   function choose(item) {
+    if (item.disabled) return;
     if (item.value !== value) dispatch('change', item.value);
     close();
   }
@@ -52,10 +78,10 @@
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      activeIndex = (activeIndex + 1) % items.length;
+      moveActive(1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      activeIndex = (activeIndex - 1 + items.length) % items.length;
+      moveActive(-1);
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (activeIndex >= 0 && activeIndex < items.length) choose(items[activeIndex]);
@@ -97,7 +123,9 @@
           aria-selected={item.value === value}
           class:active={i === activeIndex}
           class:chosen={item.value === value}
-          on:mouseenter={() => (activeIndex = i)}
+          class:option-disabled={item.disabled}
+          aria-disabled={item.disabled ? 'true' : undefined}
+          on:mouseenter={() => { if (!item.disabled) activeIndex = i; }}
           on:click={() => choose(item)}
         >
           <span class="opt-label">{item.label}</span>
@@ -169,6 +197,8 @@
   }
   .list li.active { background: var(--surface-chip); }
   .list li.chosen { color: var(--accent); font-weight: var(--font-weight-semibold); }
+  .list li.option-disabled { color: var(--text-dim); opacity: 0.45; cursor: not-allowed; }
+  .list li.option-disabled.active { background: transparent; }
 
   .opt-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .opt-check { flex: 0 0 auto; color: var(--accent); }
