@@ -18,6 +18,7 @@ Constraints:
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import Optional
 
 import numpy as np
@@ -25,6 +26,7 @@ import numpy as np
 from audio.preprocess import preprocess
 from config import CAPTURE_SAMPLE_RATE
 from transcribe.engine_pool import engine_operation, get_engine
+from transcribe.glossary import combine_prompt
 from transcribe.params import TranscribeParams
 from transcribe.types import Segment
 
@@ -39,6 +41,7 @@ def transcribe_live_chunk(
     params: TranscribeParams,
     engine_model: Optional[str] = None,
     engine: Optional[object] = None,
+    context_prompt: str = "",
 ) -> list[Segment]:
     """Transcribe one ~60 s window and return segments on the global timeline.
 
@@ -56,13 +59,15 @@ def transcribe_live_chunk(
     segments are tagged ``"me"`` / ``"them"`` directly.
     """
     resolved_engine = engine if engine is not None else get_engine(engine_key, engine_model)
+    prompt = combine_prompt(params.initial_prompt, context_prompt)
+    chunk_params = replace(params, initial_prompt=prompt)
 
     with engine_operation(resolved_engine):
         me_segments = _transcribe_one_channel(
-            resolved_engine, engine_key, me_samples, params,
+            resolved_engine, engine_key, me_samples, chunk_params,
         )
         them_segments = _transcribe_one_channel(
-            resolved_engine, engine_key, them_samples, params,
+            resolved_engine, engine_key, them_samples, chunk_params,
         )
 
     for seg in me_segments:

@@ -10,6 +10,7 @@ from ctypes import wintypes
 import webview
 
 from config import APP_VERSION, RESOURCE_DIR
+from gui.tray import TrayController
 from gui.web_api import WebApi
 from settings import load
 
@@ -129,6 +130,10 @@ def _set_window_icon(title: str) -> None:
         log.exception("Could not apply Windows application icon")
 
 
+def _window_started(title: str) -> None:
+    _set_window_icon(title)
+
+
 def run(dev: bool = False) -> None:
     _set_windows_app_id()
     settings = load()
@@ -138,6 +143,7 @@ def run(dev: bool = False) -> None:
     else:
         url = str(DIST) if DIST.exists() else "http://localhost:5173"
     title = f"Me/Them Recorder {APP_VERSION}"
+    tray = TrayController(api, title, APP_ICON)
     window = webview.create_window(
         title,
         url=url,
@@ -149,5 +155,11 @@ def run(dev: bool = False) -> None:
         easy_drag=False,
         text_select=True,
     )
+    tray.bind_window(window)
+    api.set_tray_controller(tray)
+    window.events.closing += tray.on_window_closing
     window.events.closed += api.prepare_close
-    webview.start(_set_window_icon, args=(title,))
+    try:
+        webview.start(_window_started, args=(title,))
+    finally:
+        tray.stop()

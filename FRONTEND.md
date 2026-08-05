@@ -26,23 +26,28 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
 - **`gui/web_api.py`** — a `pywebview` `js_api` object. It ports the former
   `App` GUI logic (device pickers, recording, transcription/analysis/Q&A workers,
   generation token, credentials, remap, settings persistence). Every successful
-  preference setter writes `settings.json` immediately, while window close is a
-  final persistence checkpoint. A write failure is logged and shown as a warning
-  without interrupting the in-session UI update. No tkinter. State/events are
+  preference setter writes `settings.json` immediately, while an actual app exit
+  from the tray is a final persistence checkpoint. A write failure is logged and
+  shown as a warning without interrupting the in-session UI update. No tkinter. State/events are
   pushed onto `self._events` (a `queue.Queue`).
 - **`gui/host.py`** — builds the `pywebview` window (frameless, custom title
   bar), loads `frontend/dist/` (or the Vite dev server when `ME_THEM_DEV=1`),
-  registers `WebApi`, and wires `window.events.closed → api.prepare_close`.
+  registers `WebApi`, and wires native close events through the tray controller.
   Frozen builds resolve the compiled frontend and icon from the immutable
   PyInstaller resource root, independently of the per-user writable data root.
   On Windows it assigns the stable `MeThemRecorder.Desktop` AppUserModelID and
   replaces pywebview's inherited Python icon on the native window with
   `src/assets/logo.ico`.
+- **`gui/tray.py`** — owns the Windows system-tray icon. Once the frontend sends
+  localized Open/Exit labels, × and Alt+F4 hide the window (removing its taskbar
+  button) without stopping recording or workers. Left-click/default Open
+  restores it; Exit performs `prepare_close`, stops the tray loop, and destroys
+  the window. If tray setup fails, close falls back to the normal safe shutdown.
 
 ### Layout
 
 ```
-TopBar                                          (title + window controls: drag/min/close)
+TopBar                                    (title + window controls: drag/min/hide-to-tray)
 ┌──────────┬────────────────────────┬──────────┐
 │ Sidebar  │  content               │ Right    │
 │          │   ├─ Recorder (view)   │ Sidebar  │
@@ -69,20 +74,23 @@ Two directions, both thread-safe:
 
 - **JS → Python (user actions):** Svelte calls `await api.<method>(...)`.
   Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`, `set_glossary`, `set_meeting_glossary`,
-  `set_openrouter_model`, `list_openrouter_models`,
+   `set_me_name`, `set_them_name` (returns a localized validation/lock error or
+   `{ok, them_name}`),
+   `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
-  `set_analysis_provider`, `set_language`,
+  `set_analysis_provider`, `set_language`, `set_local_device`,
   `set_theme`, `set_recording_audio_format`, `set_delete_wav`,
   `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
   `delete_credential`, `start_recording`, `pause_recording`, `stop_recording`,
   `transcribe_last`, `save_outputs`, `analyze_transcript`,
   `get_analysis_estimate`, `save_analysis`, `ask_transcript`,
-  `list_meetings`, `load_meeting`,
+  `list_meetings`, `load_meeting`, `copy_saved_meeting`,
   `clear_recordings`, `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact`, `copy_email_contact`, the backward-compatible
   `open_telegram_contact` / `open_email_contact` aliases, `copy_transcript`,
-          `remap_speakers`, `minimize_window`, `close_window`, `prepare_close`,
+  `remap_speakers`, `minimize_window`, `close_window`, `configure_tray`,
+  `prepare_close`,
    `set_live_transcription`, `set_live_chunk_seconds`, `set_ui_language`,
    `check_for_updates`, `download_update`, `cancel_update_download`,
    `install_update`, `set_automatic_update_checks`,
@@ -98,7 +106,7 @@ Two directions, both thread-safe:
   `theme`, `settings`, `done`, `partial`, `analysis_state`, `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
   `question_error`, `question_done`, `question_reset`, `meeting_history`,
-   `meeting_loaded`, `update`, `models_state`, `model_download`, and
+   `meeting_loaded`, `meeting_context`, `update`, `models_state`, `model_download`, and
    `local_setup`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`). The dispatcher
    is exported as `applyEvent` for
@@ -111,7 +119,13 @@ Two directions, both thread-safe:
    `models_state` carries the full local-model snapshot (catalog with
    downloaded/disk_bytes per entry, `total_bytes`, `cache_path`,
    `active_whisper`, `has_hf_token`, and the current `download` object or
-   `null`); it is also part of `get_initial_state()`. `model_download` is a
+   `null`), plus the selected runtime's `version`, `preferred_version`,
+   `installed` state, advertised protocol `capabilities`, setup size estimates,
+   and `device`, `device_preference`, `nvidia_gpu`, and `active_device`; it is
+   also part of `get_initial_state()`. `settings.local_device` is `auto`,
+   `cuda`, or `cpu`; `set_local_device` returns the saved preference and mode.
+   Switching to CPU while Room is active returns `mode: "call"` and emits a
+   warning. `model_download` is a
    progress tick `{model_id, done_bytes, total_bytes, speed_bps, eta_seconds,
    state, error}` emitted at most 4×/second during an active download.
    `local_setup` carries the requested engine/mode, missing component list,
@@ -164,7 +178,9 @@ current selection. `set_ui_language` takes a locale key and persists it. The
 initial state also returns the global `glossary` list and the ephemeral,
 non-persisted per-meeting `meeting_glossary` list; the bridge mirrors any change
 to the latter through `set_meeting_glossary` so the transcription prompt always
-reflects the current chips.
+reflects the current chips. Meeting transitions emit `meeting_context` and
+atomically clear the glossary and `themName` stores before the next workspace
+can edit them.
 
 User-facing events (`status`, `warn`, `error`, `capture_warning`) and method-error
 returns (`{"ok": False, "error": ...}`) carry **locale-agnostic message payloads**
@@ -195,31 +211,41 @@ string lives in the frontend dictionary.
    covers the supported one/few/many/other rules; East Asian, Indonesian, and
    Vietnamese use `other`. Adding a language requires a dictionary, a plural
    rule, `UI_LANGUAGES`, and the matching backend `config.UI_LANGUAGES` entry.
-- `src/lib/i18n.svelte.js` — reactive locale wrapper over `i18n/index.js`. Exposes the
+ - `src/lib/i18n.svelte.js` — reactive locale wrapper over `i18n/index.js`. Exposes the
    active `locale` writable store and the `t`, `nt`, and `msg` derived translator
    stores, consumed in Svelte templates as `$t`, `$nt`, and `$msg`. Plain
    imperative modules use `tNow` / `msgNow` for short-lived text. The locale is
    initialized from `get_initial_state().ui_language` and updated by the Settings
    language selector (which calls `api.set_ui_language`); the Vite development
    bridge mirrors that setter so local browser testing exercises the same flow.
-- `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
-  `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
-  `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
-  `transcriptDraft`,
-  `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
-  `analysisProgress`, `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
-  `questionState`, `questionError`, `questionProgress`, `questionHistory`,
-   `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`,
-   `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`, …),
-   plus `resetRecordingUi()`. The explicit **New recording** action calls this
-   reset to clear the previous timer, levels, warning, transcript, analysis/Q&A,
-   save flags, and current-meeting identity before returning to the recorder.
-   Persisted history and source files are not deleted. It also clears the
-   ephemeral `meetingGlossary` writable (the per-meeting term list); `bridge.js`
-   seeds it from `get_initial_state().meeting_glossary` and, once the bridge is
-   ready, subscribes to it so every edit and every reset is mirrored to the
-   backend via `set_meeting_glossary` — keeping the prompt in sync without a
-   store→bridge import cycle or a readiness race.
+ - `src/lib/focus-trap.js` — pure first-control, Tab-cycle, and focus-restore
+   helpers used by the exit-confirm dialog.
+ - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
+   `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
+   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
+   `transcriptDraft`,
+   `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
+   `analysisProgress`, `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
+   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
+    `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`,
+    `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`,
+    `themName`, …),
+    plus `resetRecordingUi()`. The explicit **New recording** action calls this
+    reset to clear the previous timer, levels, warning, transcript, analysis/Q&A,
+    save flags, and current-meeting identity before returning to the recorder.
+    Persisted history and source files are not deleted. It also clears the
+    ephemeral `meetingGlossary` writable (the per-meeting term list) and the
+    `themName` writable (the per-meeting "them" display name); `bridge.js`
+    seeds it from `get_initial_state().meeting_glossary` and, once the bridge is
+    ready, subscribes to it so every edit and every reset is mirrored to the
+    backend via `set_meeting_glossary` — keeping the prompt in sync without a
+    store→bridge import cycle or a readiness race. The `settings` default
+    includes `me_name: ''` (global "me" display name).
+ - `src/lib/speaker.js` — pure `speakerLabel(seg, meName, themName)` resolver:
+   a frozen `speaker_name` on the segment wins; otherwise the live `meName` /
+   `themName` (trimmed, falling back to the role) is used for `me` / `them`
+   roles; anything else resolves to `"unknown"`. The internal role key
+   (`speaker`) is never renamed — this is a display layer only.
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
   `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
   `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
@@ -253,7 +279,8 @@ string lives in the frontend dictionary.
   user flip to Groq/Call and record at once while a local model keeps warming.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
   (logo, title, and compact version), persistent available-update badge, native
-  window drag, minimize, and close buttons.
+  window drag, minimize, and × buttons. The × action hides to the system tray;
+  it does not stop an active recording or background operation.
 - `src/components/Sidebar.svelte` — primary nav (icon-only Settings toggle on
   the left, then `Запись` / `История встреч`), mode/engine/model/language and
   mic/loopback selectors (all themed `Dropdown` listboxes), an explicit `Авто`
@@ -276,7 +303,8 @@ string lives in the frontend dictionary.
   It starts directly with controls instead of repeating app branding. The
   gauge fill interpolates hue indigo → amber → red as usage approaches and
   crosses the 5 GiB warning, and the card border gently pulses once over
-  the limit.
+  the limit. The Room option is disabled with a localized hint when the active
+  runtime reports the CPU variant.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
   pulse rings), timer, separate mic/system meters with a slow-decaying peak
   marker per channel (broadcast-style peak hold), persistent capture warning,
@@ -296,13 +324,19 @@ string lives in the frontend dictionary.
   (small static dot + timer + two mini meters) with a smooth transition, and
   the `LivePanel` drawer (in normal flex flow, `flex: 1`) fills the remaining
   space below it.
-  In the idle state the recorder also shows a per-meeting glossary chip input
-  (`ChipInput`) under the meeting name; editing it updates `meetingGlossary`,
-  which the bridge mirrors to the backend for the next transcription.
+   In the idle state the recorder also shows a per-meeting glossary chip input
+   (`ChipInput`) under the meeting name; editing it updates `meetingGlossary`,
+   which the bridge mirrors to the backend for the next transcription. A
+   per-meeting "them" display-name text input (visible while idle) mirrors its
+   value to the bridge via `set_them_name` on every change and reset; a
+   `meeting_context` event from Python clears both values when a different
+   meeting or a fresh recording becomes current.
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
-  transcript JSON files with date, duration, segment count, excerpt, and summary
-  badge. Opening an item restores its transcript and optional saved analysis;
-  malformed files are omitted without breaking the list.
+  transcript JSON files with date, duration, segment count, excerpt, summary
+  badge, and a direct copy action. Copy loads and formats the full saved
+  transcript in Python, avoiding a large text payload over the JS bridge.
+  Opening an item restores its transcript and optional saved analysis; malformed
+  files are omitted without breaking the list.
 - `src/components/RightSidebar.svelte` — a single context **stage panel**: one
   card whose body cross-fades between the session stage (idle prompt → live
   recording status → saving → model download progress → model download error →
@@ -337,15 +371,18 @@ string lives in the frontend dictionary.
 - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
   transcript, summary, and question views; tab badges expose analysis progress,
   summary readiness, and question count.
-- `src/components/TranscriptView.svelte` — focused me/them transcript with
-  search, copy, speaker remapping, a **New recording** action that clears the
-  workspace draft, persistent incomplete-capture warning, live-draft banners
-  for finalizing and final-pass failure, and temporary source
-  highlighting after a timestamp jump. Speaker labels are
-  color-coded (indigo for `me`, amber for `them`). Segments whose timestamp
-  matches an analysis decision or task carry a colored left border and faint
-  tint (indigo for decisions, emerald for tasks) so the transcript visibly
-  carries forward from the analysis.
+ - `src/components/TranscriptView.svelte` — focused me/them transcript with
+   search, copy, explicitly enabled native text selection, speaker remapping (Room mode only),
+   a **New recording** action that clears the workspace draft, persistent
+   incomplete-capture warning, live-draft banners
+   for finalizing and final-pass failure, and temporary source
+   highlighting after a timestamp jump. Speaker labels are
+   color-coded (indigo for `me`, amber for `them`); the displayed name comes
+   from `speakerLabel(...)` (custom display names), while the color class still
+   keys off the stable role. Segments whose timestamp
+   matches an analysis decision or task carry a colored left border and faint
+   tint (indigo for decisions, emerald for tasks) so the transcript visibly
+   carries forward from the analysis.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
   states plus a preflight card showing estimated parts/requests, token range,
   ordinary latency range, and selected-model cost. Ready output is one continuous
@@ -353,18 +390,23 @@ string lives in the frontend dictionary.
   timestamp links navigate to the corresponding transcript fragment. The footer
   shows the model's human-friendly name (`model_name`, e.g. "Cohere: North Mini
   Code (free)") and falls back to the raw `model` id when the name is missing.
-- `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
-  prompts, a fixed composer, per-answer model metadata (preferring the friendly
-  `model_name` over the raw id), retry state, and clickable evidence excerpts.
-  Its send action uses an unambiguous upward arrow.
+ - `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
+   prompts, a fixed composer, per-answer model metadata (preferring the friendly
+   `model_name` over the raw id), retry state, and clickable evidence excerpts
+   (speaker labels resolved via `speakerLabel`).
+   Its send action uses an unambiguous upward arrow.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
    verification status (Groq + HF + OpenRouter, plus optional Custom API key),
    organized into five focused
     navigation sections: AI models, Local models, Transcription, API keys, and
     application preferences. The Transcription section holds the global glossary
-    (a ``ChipInput`` of names and terms to recognise exactly) and points at the
-    per-meeting field on the recorder. The **Local models** section shows Whisper and pyannote model
-    cards with speed/accuracy dot meters and per-model disk usage; each card
+     (a ``ChipInput`` of names and terms to recognise exactly), a **Speakers**
+     preference group with a "me" display-name input persisted via `set_me_name`
+     (empty shows the default "me"), and points at the
+  per-meeting field on the recorder. The **Local models** section starts with a
+  Compute device selector for Auto/NVIDIA GPU/CPU, reports the detected adapter,
+  and warns that CPU supports Call only; it then shows Whisper and pyannote model
+   cards with speed/accuracy dot meters and per-model disk usage; each card
     transitions through not-downloaded → downloading (progress + cancel) →
     downloaded (activate / delete) → active states, with an HF-gated notice
     linking to the API-keys section when no token is present. Delete uses
@@ -425,6 +467,9 @@ string lives in the frontend dictionary.
   version/date/size metadata, SHA-256 and unsigned-SmartScreen notices,
   resumable download progress/cancel, and the explicit install-and-restart
   action. It never renders release notes as HTML.
+- `src/components/ExitConfirmDialog.svelte` — modal exit choices for analysis or
+  Q&A, with initial focus on Keep working, Tab/Shift+Tab trapping, Escape
+  cancellation, and restoration of focus to the element that opened it.
 - `src/components/LocalSetupDialog.svelte` — mandatory first-run choice for an
   installed build whose local components are absent, and a repeat prompt when
   Local or Room is selected later. It lists the missing runtime/model/pyannote
@@ -437,7 +482,8 @@ string lives in the frontend dictionary.
   the dialog reports an error instead of claiming success.
 - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
   Recorder during a Call-mode recording when live transcription is enabled;
-  shows the accumulating me/them transcript (indigo/amber speaker colors) from
+  shows the accumulating me/them transcript (indigo/amber speaker colors,
+  labels resolved via `speakerLabel`) from
   the `liveTranscript` store and auto-scrolls to the newest segment. It is only
   ever rendered while `liveActive`, sits in normal flex flow with `flex: 1`, and
   fills all space below the compact top controls (no fixed reserve, so it cannot
@@ -449,7 +495,9 @@ string lives in the frontend dictionary.
   label, and the streaming text already convey liveness without a pulsing
   indicator.
 
-- `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode).
+ - `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode);
+   role labels are resolved via `speakerLabel` while the mapping operates on
+   the stable role keys.
 - `src/components/ChipInput.svelte` — reusable tag input (chips plus a text
   field; Enter or comma adds a term, Backspace on an empty field removes the
   last one, blur commits). It is controlled through a `values` prop and emits
@@ -459,7 +507,7 @@ string lives in the frontend dictionary.
 - `src/components/Dropdown.svelte` — reusable themed listbox that replaces the
   native `<select>` for the sidebar mode/engine/model/language and mic/loopback
   pickers. Click to open, check-mark on the chosen item, rotating chevron,
-  keyboard navigation (arrows/Enter/Escape), click-outside dismissal, and a
+  keyboard navigation (arrows/Enter/Escape), disabled options, click-outside dismissal, and a
   reduced-motion-safe pop animation. Emits `change` with the selected value.
 - `src/components/Toasts.svelte` — transient notifications.
 - `src/styles/theme.css` — CSS variables for light/dark themes, indigo accent,
@@ -512,14 +560,24 @@ development diagnostics only.
   triggers the expanding pulse rings. Room mode hides the system meter.
 - Recording, source-audio saving, transcription, analysis, and Q&A are explicit,
   separate UI states.
-  Only one processing job can run; conflicting action buttons and configuration
-  controls are disabled during active work. Save/cleanup/analysis/Q&A controls
+  Transcription is exclusive, but analysis and Q&A run in the background: the
+  sidebar view navigation (Recorder/History), the Start-recording button, and
+  the saved-meeting history stay usable while a summary or answer generates.
+  Reopening a meeting whose summary is still generating shows that running state
+  and lets it finish live; a job whose transcript the user has left saves its
+  result to that meeting and posts a notice (a stale answer is dropped).
+  Configuration controls (mode/engine/model/language/devices) and meeting delete
+  remain disabled during any active work. Save/cleanup/analysis/Q&A controls
   are also disabled while the visible transcript
   is a live draft. The draft remains searchable and copyable while finalizing
   or after an error, and retrying does not clear it.
   Persisting an already completed transcript is independent: its Save action
   remains available during analysis and Q&A, whose workers use transcript
   snapshots, but stays disabled during recording and transcription.
+  Native exit while analysis or Q&A is running opens an exit-confirm modal with
+  Keep working, Exit now, and Wait and save. The latter waits for the backend
+  worker's bounded shutdown path, preserving a completed summary on disk;
+  questions are joined but never misclassified as analysis autosaves.
 - Settings opens with **empty** key fields by design — the stored key is kept
   (shown as a masked hint) and only revealed into the field on eye-click. Both
   "Save" and "Verify" resolve an empty field to the stored token.
@@ -527,7 +585,8 @@ development diagnostics only.
   OpenRouter policy, theme, source format, and cleanup preferences are saved
   atomically after each accepted change and are
   restored from the Python bridge after `pywebviewready` on the next launch.
-  Closing the window performs the same save once more as a final checkpoint. If
+  Hiding the window to the tray does not end the session. The tray's **Exit**
+  action performs the same save once more as a final checkpoint. If
   the file cannot be written, the preference still applies for the current
   session and the UI shows a warning.
 - OpenRouter provider data collection is disabled by default. Enabling it

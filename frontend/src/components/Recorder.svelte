@@ -1,6 +1,7 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, meetingGlossary, modelDownload, settings } from '../lib/store.js';
+  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, meetingGlossary, modelDownload, settings, themName } from '../lib/store.js';
+  import { call } from '../lib/bridge.js';
   import { start, stop, pause } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
   import { Loader2, Pause, Square, Play } from 'lucide-svelte';
@@ -21,6 +22,12 @@
   // selected engine/mode, so Groq/Call can start while a local model warms.
   $: modelPreparing = modelDownloadRelevant($modelDownload, $settings);
   $: idle = !recording && !paused && !saving && !transcribing && !modelPreparing;
+
+  let lastThemSent = '';
+  $: if ($themName !== lastThemSent) {
+    lastThemSent = $themName;
+    try { call('set_them_name', $themName || ''); } catch { /* bridge not ready */ }
+  }
 
   function stateLabel(channel, translate, translateMessage) {
     if (!channel) return '';
@@ -164,6 +171,13 @@
       aria-label={$t('recorder.titlePlaceholder')}
       maxlength="120"
     />
+    <input
+      class="them-name"
+      bind:value={$themName}
+      placeholder={$t('recorder.themNamePlaceholder')}
+      aria-label={$t('recorder.themNamePlaceholder')}
+      maxlength="60"
+    />
     <div class="meeting-glossary">
       <span class="meeting-glossary-label">{$t('recorder.glossaryTitle')}</span>
       <ChipInput
@@ -304,6 +318,9 @@
   .meeting-title { width: min(320px, 80%); padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); text-align: center; outline: none; }
   .meeting-title:focus { border-color: var(--accent); }
   .meeting-title::placeholder { color: var(--text-dim); }
+  .them-name { width: min(320px, 80%); padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); text-align: center; outline: none; }
+  .them-name:focus { border-color: var(--accent); }
+  .them-name::placeholder { color: var(--text-dim); }
   .meeting-glossary { width: min(360px, 86%); display: flex; flex-direction: column; gap: 6px; }
   .meeting-glossary-label { font-size: var(--font-size-control); color: var(--text-dim); font-weight: var(--font-weight-semibold); text-align: center; }
   .meeting-glossary-hint { font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }

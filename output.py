@@ -58,12 +58,14 @@ def _segments_from_payload(payload: object) -> list[Segment]:
         ):
             raise ValueError("Файл транскрипта содержит некорректные числа.")
         speaker = item.get("speaker")
+        speaker_name = item.get("speaker_name")
         segments.append(Segment(
             start=start,
             end=end,
             text=item["text"],
             speaker=str(speaker) if speaker else "unknown",
             confidence=confidence,
+            speaker_name=(str(speaker_name) if speaker_name else None),
         ))
     return segments
 
@@ -202,16 +204,17 @@ def write_text(segments: Iterable[Segment], path: Path) -> Path:
     """Write the human-readable me/them transcript.
 
     Format:
-      [00:00:03] me:    Привет, как дела?
-      [00:00:07] them:  Хорошо, спасибо.
-    Speaker labels are padded to a fixed width for readability. Segments with
-    speaker None / "unknown" are labeled "unknown".
+      [00:00:03] Alice: Привет, как дела?
+      [00:00:07] Bob:   Хорошо, спасибо.
+    The label is the frozen display name (speaker_name) when present, else the
+    role (me/them), else "unknown". Segments with speaker None / "unknown" are
+    labeled "unknown".
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
     for seg in segments:
-        sp = seg.speaker or "unknown"
-        lines.append(f"{_hhmmss(seg.start)} {sp:<5}: {seg.text}")
+        label = seg.speaker_name or seg.speaker or "unknown"
+        lines.append(f"{_hhmmss(seg.start)} {label}: {seg.text}")
     path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
     log.info("output: wrote %s (%d lines)", path, len(lines))
     return path
@@ -222,7 +225,7 @@ def write_json(segments: Iterable[Segment], path: Path) -> Path:
 
     Schema (plan item 17):
       [{ "start": float, "end": float, "speaker": str,
-          "text": str, "confidence": float|null }, ...]
+          "speaker_name": str|null, "text": str, "confidence": float|null }, ...]
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = [
@@ -230,6 +233,7 @@ def write_json(segments: Iterable[Segment], path: Path) -> Path:
             "start": float(seg.start),
             "end": float(seg.end),
             "speaker": seg.speaker or "unknown",
+            "speaker_name": seg.speaker_name,
             "text": seg.text,
             "confidence": (None if seg.confidence is None else float(seg.confidence)),
         }

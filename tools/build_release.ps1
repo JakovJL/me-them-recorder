@@ -22,7 +22,15 @@ $BuildRequirements = Join-Path $ProjectRoot "requirements-build.txt"
 $BuildDir = Join-Path $ProjectRoot "build"
 $ReleaseDir = Join-Path $ProjectRoot "release"
 $DistDir = Join-Path $BuildDir "dist"
+$RuntimeGpuDistDir = Join-Path $BuildDir "dist-runtime-cuda"
+$RuntimeCpuDistDir = Join-Path $BuildDir "dist-runtime-cpu"
 $WorkDir = Join-Path $BuildDir "pyinstaller-work"
+$RuntimeGpuWorkDir = Join-Path $BuildDir "pyinstaller-work-runtime-cuda"
+$RuntimeCpuWorkDir = Join-Path $BuildDir "pyinstaller-work-runtime-cpu"
+$RuntimeCpuVenv = Join-Path $BuildDir "runtime-cpu-venv"
+$RuntimeCpuPython = Join-Path $RuntimeCpuVenv "Scripts\python.exe"
+$RuntimeBuildCwd = Join-Path ([IO.Path]::GetTempPath()) "MeThemRecorder-runtime-build"
+$Requirements = Join-Path $ProjectRoot "requirements.txt"
 $VersionInfo = Join-Path $BuildDir "windows-version-info.txt"
 $InstallerSmokeRoot = Join-Path $BuildDir "installer-smoke-app"
 $InstallerSmokeData = Join-Path $BuildDir "installer-smoke-data"
@@ -241,6 +249,10 @@ function Invoke-InstallerSmoke {
         }
     }
 
+    # Inno Setup can finish the uninstaller process before the final file
+    # deletion becomes visible to the filesystem. Give that cleanup a short
+    # grace period before declaring the smoke test failed.
+    Start-Sleep -Seconds 2
     $InstalledExe = Join-Path $InstallerSmokeRoot "MeThemRecorder.exe"
     if (Test-Path -LiteralPath $InstalledExe) {
         if ($null -eq $PrimaryError) {
@@ -337,6 +349,7 @@ if (-not $NoClean) {
 }
 [void](New-Item -ItemType Directory -Force -Path $BuildDir)
 [void](New-Item -ItemType Directory -Force -Path $ReleaseDir)
+[void](New-Item -ItemType Directory -Force -Path $RuntimeBuildCwd)
 Invoke-Checked "Генерируем Windows version metadata" $Python @(
     (Join-Path $ProjectRoot "tools\write_version_info.py"),
     $VersionInfo
@@ -420,19 +433,82 @@ try {
             $RuntimePyInstallerArguments = @(
                 "-m", "PyInstaller",
                 "--noconfirm",
-                "--distpath", $DistDir,
-                "--workpath", (Join-Path $WorkDir "runtime"),
+                "--distpath", $RuntimeGpuDistDir,
+                "--workpath", $RuntimeGpuWorkDir,
                 $RuntimeSpecPath
             )
             if (-not $NoClean) {
                 $RuntimePyInstallerArguments = @(
                     "-m", "PyInstaller", "--noconfirm", "--clean",
-                    "--distpath", $DistDir,
-                    "--workpath", (Join-Path $WorkDir "runtime"),
+                    "--distpath", $RuntimeGpuDistDir,
+                    "--workpath", $RuntimeGpuWorkDir,
                     $RuntimeSpecPath
                 )
             }
-            Invoke-Checked "Собираем отдельный Local Runtime" $Python $RuntimePyInstallerArguments
+            Invoke-Checked "Собираем CUDA Local Runtime" $Python $RuntimePyInstallerArguments $RuntimeBuildCwd
+
+            if (-not (Test-Path -LiteralPath $RuntimeCpuPython)) {
+                Invoke-Checked "Создаём отдельное CPU-окружение runtime" $Python @(
+                    "-m", "venv", $RuntimeCpuVenv
+                )
+            }
+            $CpuVersion = [string](& $RuntimeCpuPython -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
+            if ($LASTEXITCODE -ne 0 -or $CpuVersion.Trim() -ne "3.12") {
+                throw "CPU runtime venv создан не на Python 3.12."
+            }
+            Invoke-Checked "Обновляем инструменты CPU runtime" $RuntimeCpuPython @(
+                "-m", "pip", "install", "--upgrade", "pip", "setuptools<80", "wheel"
+            )
+            Invoke-Checked "Устанавливаем CPU torch и torchaudio" $RuntimeCpuPython @(
+                "-m", "pip", "install",
+                "--index-url", "https://download.pytorch.org/whl/cpu",
+                "torch==2.3.1+cpu",
+                "torchaudio==2.3.1+cpu"
+            )
+            Invoke-Checked "Устанавливаем зависимости CPU runtime" $RuntimeCpuPython @(
+                "-m", "pip", "install", "-r", $Requirements
+            )
+            Invoke-Checked "Устанавливаем build-инструменты CPU runtime" $RuntimeCpuPython @(
+                "-m", "pip", "install", "-r", $BuildRequirements
+            )
+
+            $CpuFreezePatched = $false
+            & $RuntimeCpuPython $FreezePatchScript apply
+            if ($LASTEXITCODE -ne 0) {
+                throw "CPU runtime freeze-patch apply завершился с ошибкой."
+            }
+            $CpuFreezePatched = $true
+            $OldCpuPyiConfig = $env:PYINSTALLER_CONFIG_DIR
+            $env:PYINSTALLER_CONFIG_DIR = Join-Path $BuildDir "pyinstaller-cache-runtime-cpu"
+            try {
+                $CpuPyInstallerArguments = @(
+                    "-m", "PyInstaller",
+                    "--noconfirm",
+                    "--distpath", $RuntimeCpuDistDir,
+                    "--workpath", $RuntimeCpuWorkDir,
+                    $RuntimeSpecPath
+                )
+                if (-not $NoClean) {
+                    $CpuPyInstallerArguments = @(
+                        "-m", "PyInstaller", "--noconfirm", "--clean",
+                        "--distpath", $RuntimeCpuDistDir,
+                        "--workpath", $RuntimeCpuWorkDir,
+                        $RuntimeSpecPath
+                    )
+                }
+                Invoke-Checked "Собираем CPU Local Runtime" $RuntimeCpuPython $CpuPyInstallerArguments $RuntimeBuildCwd
+            }
+            finally {
+                if ($null -eq $OldCpuPyiConfig) {
+                    Remove-Item Env:PYINSTALLER_CONFIG_DIR -ErrorAction SilentlyContinue
+                }
+                else {
+                    $env:PYINSTALLER_CONFIG_DIR = $OldCpuPyiConfig
+                }
+                if ($CpuFreezePatched) {
+                    & $RuntimeCpuPython $FreezePatchScript revert
+                }
+            }
         }
     }
     finally {
@@ -455,10 +531,16 @@ $BundleExe = Join-Path $BundleDir "MeThemRecorder.exe"
 if (-not (Test-Path -LiteralPath $BundleExe)) {
     throw "PyInstaller не создал ожидаемый файл: $BundleExe"
 }
-$RuntimeBundleDir = Join-Path $DistDir "MeThemLocalRuntime"
-$RuntimeBundleExe = Join-Path $RuntimeBundleDir "MeThemLocalRuntime.exe"
-if (-not $SkipRuntime -and -not (Test-Path -LiteralPath $RuntimeBundleExe)) {
-    throw "PyInstaller не создал ожидаемый runtime-файл: $RuntimeBundleExe"
+$RuntimeGpuBundleDir = Join-Path $RuntimeGpuDistDir "MeThemLocalRuntime"
+$RuntimeGpuBundleExe = Join-Path $RuntimeGpuBundleDir "MeThemLocalRuntime.exe"
+$RuntimeCpuBundleDir = Join-Path $RuntimeCpuDistDir "MeThemLocalRuntime"
+$RuntimeCpuBundleExe = Join-Path $RuntimeCpuBundleDir "MeThemLocalRuntime.exe"
+if (-not $SkipRuntime) {
+    foreach ($RuntimeExe in @($RuntimeGpuBundleExe, $RuntimeCpuBundleExe)) {
+        if (-not (Test-Path -LiteralPath $RuntimeExe)) {
+            throw "PyInstaller не создал ожидаемый runtime-файл: $RuntimeExe"
+        }
+    }
 }
 
 Write-Step 6 $TotalSteps "Smoke-тест готового EXE"
@@ -469,38 +551,82 @@ Invoke-FrozenSmoke `
     "Проверяем ресурсы, cloud и audio runtime лёгкого приложения"
 
 Write-Step 7 $TotalSteps "Smoke-тест и упаковка Local Runtime"
-$RuntimeAssetName = [string](& $Python -c "from config import LOCAL_RUNTIME_ASSET; print(LOCAL_RUNTIME_ASSET)")
-$RuntimeAssetName = $RuntimeAssetName.Trim()
+$RuntimeGpuVersion = [string](& $Python -c "from config import LOCAL_RUNTIME_VERSION; print(LOCAL_RUNTIME_VERSION)")
+$RuntimeGpuVersion = $RuntimeGpuVersion.Trim()
+$RuntimeCpuVersion = [string](& $Python -c "from config import LOCAL_RUNTIME_CPU_VERSION; print(LOCAL_RUNTIME_CPU_VERSION)")
+$RuntimeCpuVersion = $RuntimeCpuVersion.Trim()
+$RuntimeGpuAssetName = [string](& $Python -c "from config import LOCAL_RUNTIME_VERSION, local_runtime_asset_name; print(local_runtime_asset_name(LOCAL_RUNTIME_VERSION))")
+$RuntimeGpuAssetName = $RuntimeGpuAssetName.Trim()
+$RuntimeGpuIndexName = [string](& $Python -c "from config import LOCAL_RUNTIME_VERSION, local_runtime_index_name; print(local_runtime_index_name(LOCAL_RUNTIME_VERSION))")
+$RuntimeGpuIndexName = $RuntimeGpuIndexName.Trim()
+# LOCAL_RUNTIME_INDEX_ASSET remains the CUDA index compatibility alias.
+$RuntimeCpuAssetName = [string](& $Python -c "from config import LOCAL_RUNTIME_CPU_VERSION, local_runtime_asset_name; print(local_runtime_asset_name(LOCAL_RUNTIME_CPU_VERSION))")
+$RuntimeCpuAssetName = $RuntimeCpuAssetName.Trim()
+$RuntimeCpuIndexName = [string](& $Python -c "from config import LOCAL_RUNTIME_CPU_VERSION, local_runtime_index_name; print(local_runtime_index_name(LOCAL_RUNTIME_CPU_VERSION))")
+$RuntimeCpuIndexName = $RuntimeCpuIndexName.Trim()
+$RuntimeGpuAssetNames = @()
+$RuntimeCpuAssetNames = @()
+$RuntimeAssetNames = @()
 $RuntimeSmokeStatus = "published"
 if ($SkipRuntime) {
-    Write-Host "  Используем опубликованный immutable asset: $RuntimeAssetName"
+    Write-Host "  Используем опубликованные immutable runtimes: $RuntimeGpuVersion и $RuntimeCpuVersion"
 }
 else {
     Invoke-GuiProcessChecked `
-        "Проверяем отдельный Torch/CUDA/WhisperX runtime" `
-        $RuntimeBundleExe `
+        "Проверяем CUDA Torch/WhisperX runtime" `
+        $RuntimeGpuBundleExe `
         @("--smoke-test") `
-        $RuntimeBundleDir
+        $RuntimeBuildCwd
     Invoke-Checked "Создаём версионированный Local Runtime archive" $Python @(
         (Join-Path $ProjectRoot "tools\build_runtime_pack.py"),
-        $RuntimeBundleDir,
-        $ReleaseDir
+        $RuntimeGpuBundleDir,
+        $ReleaseDir,
+        "--device", "cuda"
     )
-    $RuntimeArtifact = Join-Path $ReleaseDir $RuntimeAssetName
-    if (-not (Test-Path -LiteralPath $RuntimeArtifact)) {
-        throw "Не создан Local Runtime archive: $RuntimeArtifact"
-    }
-    if ((Get-Item -LiteralPath $RuntimeArtifact).Length -ge 2GB) {
-        throw "Local Runtime archive превышает лимит GitHub Releases 2 ГиБ."
+    $RuntimeGpuIndexPath = Join-Path $ReleaseDir $RuntimeGpuIndexName
+    $RuntimeGpuIndex = Get-Content -Raw -LiteralPath $RuntimeGpuIndexPath | ConvertFrom-Json
+    # RuntimeIndex.parts remains the authoritative ordered archive-part list.
+    $RuntimeGpuAssetNames = @($RuntimeGpuIndexName) + @(
+        $RuntimeGpuIndex.parts | ForEach-Object { [string]$_.name }
+    )
+
+    Invoke-GuiProcessChecked `
+        "Проверяем CPU Torch/WhisperX runtime" `
+        $RuntimeCpuBundleExe `
+        @("--smoke-test") `
+        $RuntimeBuildCwd
+    Invoke-Checked "Создаём CPU Local Runtime archive" $Python @(
+        (Join-Path $ProjectRoot "tools\build_runtime_pack.py"),
+        $RuntimeCpuBundleDir,
+        $ReleaseDir,
+        "--device", "cpu"
+    )
+    $RuntimeCpuIndexPath = Join-Path $ReleaseDir $RuntimeCpuIndexName
+    $RuntimeCpuIndex = Get-Content -Raw -LiteralPath $RuntimeCpuIndexPath | ConvertFrom-Json
+    $RuntimeCpuAssetNames = @($RuntimeCpuIndexName) + @(
+        $RuntimeCpuIndex.parts | ForEach-Object { [string]$_.name }
+    )
+    $RuntimeAssetNames = @($RuntimeGpuAssetNames) + @($RuntimeCpuAssetNames)
+    foreach ($RuntimePublishedName in $RuntimeAssetNames) {
+        $RuntimePublishedPath = Join-Path $ReleaseDir $RuntimePublishedName
+        if (-not (Test-Path -LiteralPath $RuntimePublishedPath -PathType Leaf)) {
+            throw "Не создан Local Runtime asset: $RuntimePublishedPath"
+        }
+        if ((Get-Item -LiteralPath $RuntimePublishedPath).Length -ge 2GB) {
+            throw "Local Runtime asset превышает лимит GitHub Releases 2 ГиБ: $RuntimePublishedName"
+        }
     }
     $RuntimeChecksumPath = Join-Path $ReleaseDir "LOCAL_RUNTIME_SHA256SUMS.txt"
-    $RuntimeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $RuntimeArtifact).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllLines(
-        $RuntimeChecksumPath,
-        @("$RuntimeHash  $RuntimeAssetName"),
-        [Text.UTF8Encoding]::new($false)
-    )
+    if (-not (Test-Path -LiteralPath $RuntimeChecksumPath -PathType Leaf)) {
+        throw "Не создан Local Runtime checksum: $RuntimeChecksumPath"
+    }
     $RuntimeSmokeStatus = "passed"
+}
+$RuntimeManifestAsset = if (-not $SkipRuntime -and $RuntimeAssetNames.Count -gt 1) {
+    $null
+}
+else {
+    $RuntimeGpuAssetName
 }
 
 Write-Step 8 $TotalSteps "Установщик"
@@ -583,10 +709,33 @@ $Manifest = [ordered]@{
         smoke_test = $InstallerSmokeStatus
     }
     local_runtime = [ordered]@{
-        version = [string](& $Python -c "from config import LOCAL_RUNTIME_VERSION; print(LOCAL_RUNTIME_VERSION)")
-        asset = $RuntimeAssetName
+        version = $RuntimeGpuVersion
+        cpu_version = $RuntimeCpuVersion
+        # A multipart build deletes the temporary unsplit archive after it is
+        # split. The authoritative published set is always ``assets``.
+        asset = $RuntimeManifestAsset
+        index = $RuntimeGpuIndexName
+        assets = @($RuntimeAssetNames)
+        variants = @(
+            [ordered]@{
+                device = "cuda"
+                version = $RuntimeGpuVersion
+                index = $RuntimeGpuIndexName
+                assets = @($RuntimeGpuAssetNames)
+            },
+            [ordered]@{
+                device = "cpu"
+                version = $RuntimeCpuVersion
+                index = $RuntimeCpuIndexName
+                assets = @($RuntimeCpuAssetNames)
+            }
+        )
         checksum = if ($SkipRuntime) { $null } else { "LOCAL_RUNTIME_SHA256SUMS.txt" }
         smoke_test = $RuntimeSmokeStatus
+        smoke_tests = [ordered]@{
+            cuda = $RuntimeSmokeStatus
+            cpu = $RuntimeSmokeStatus
+        }
     }
     artifacts = @($Artifacts | ForEach-Object { [IO.Path]::GetFileName($_) })
 }

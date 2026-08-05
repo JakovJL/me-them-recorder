@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import {
-    ChevronRight, Clock3, FileText, Pencil, RefreshCw, Search, Sparkles, Trash2,
+    ChevronRight, Clock3, Copy, FileText, Pencil, RefreshCw, Search, Sparkles, Trash2,
   } from 'lucide-svelte';
   import {
     meetings, recState, transcriptionState, analysisState, questionState,
@@ -14,10 +14,12 @@
   let refreshing = false;
   let opening = '';
 
-  $: locked = ['recording', 'paused', 'saving'].includes($recState)
-    || $transcriptionState === 'running'
-    || $analysisState === 'running'
-    || $questionState === 'running';
+  // Opening a meeting stays available while an analysis/Q&A runs in the
+  // background (the job saves its result for the meeting it belongs to);
+  // deleting still waits for every job to finish.
+  $: busy = ['recording', 'paused', 'saving'].includes($recState)
+    || $transcriptionState === 'running';
+  $: locked = busy || $analysisState === 'running' || $questionState === 'running';
   $: query = search.trim().toLocaleLowerCase();
   $: filtered = $meetings.filter((meeting) => !query
     || meeting.stem.toLocaleLowerCase().includes(query)
@@ -37,7 +39,7 @@
   }
 
   async function openMeeting(meeting) {
-    if (locked || opening) return;
+    if (busy || opening) return;
     opening = meeting.stem;
     try {
       const result = await call('load_meeting', meeting.stem);
@@ -64,6 +66,21 @@
       }
     } catch (error) {
       showToast($t('history.deleteFailed', { error: error?.message || error }), 'error');
+    }
+  }
+
+  async function copyMeeting(meeting, event) {
+    event.stopPropagation();
+    try {
+      const result = await call('copy_saved_meeting', meeting.stem);
+      showToast(
+        result?.ok
+          ? $t('transcript.copied')
+          : $t('transcript.copyFailed', { error: $msg(result?.error) }),
+        result?.ok ? 'info' : 'error',
+      );
+    } catch (error) {
+      showToast($t('transcript.copyError', { error: error?.message || error }), 'error');
     }
   }
 
@@ -124,8 +141,11 @@
           role="button"
           tabindex="0"
           on:click={() => openMeeting(meeting)}
-          on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMeeting(meeting); } }}
-          aria-disabled={locked || Boolean(opening)}
+          on:keydown={(e) => {
+            if (e.currentTarget !== e.target) return;
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMeeting(meeting); }
+          }}
+          aria-disabled={busy || Boolean(opening)}
           aria-label={$t('history.openAria', {
             date: formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate'),
           })}
@@ -143,6 +163,12 @@
           <span class="open-state">
             {#if opening === meeting.stem}<RefreshCw size={17} class="spin" />{:else}<ChevronRight size={19} />{/if}
           </span>
+          <button
+            class="copy-btn"
+            on:click={(e) => copyMeeting(meeting, e)}
+            aria-label={$t('transcript.copy')}
+            title={$t('transcript.copy')}
+          ><Copy size={14} /></button>
           <button
             class="rename-btn"
             on:click={(e) => renameMeeting(meeting, e)}
@@ -183,9 +209,11 @@
   .meta .summary { color: var(--accent-hover); }
   .excerpt { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-control); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
   .open-state { color: var(--text-dim); }
-  .rename-btn, .delete-btn { width: 32px; height: 32px; flex: 0 0 32px; display: grid; place-items: center; border-radius: 8px; background: transparent; color: var(--text-dim); opacity: 0; transition: opacity 0.15s, color 0.15s, background 0.15s; }
-  .meeting:hover .rename-btn, .meeting:hover .delete-btn { opacity: 1; }
-  .rename-btn:hover:not(:disabled) { color: var(--accent-hover); background: rgba(99, 102, 241, 0.1); }
+  .copy-btn, .rename-btn, .delete-btn { width: 32px; height: 32px; flex: 0 0 32px; display: grid; place-items: center; border-radius: 8px; background: transparent; color: var(--text-dim); transition: opacity 0.15s, color 0.15s, background 0.15s; }
+  .rename-btn, .delete-btn { opacity: 0; }
+  .meeting:hover .rename-btn, .meeting:hover .delete-btn,
+  .rename-btn:focus-visible, .delete-btn:focus-visible { opacity: 1; }
+  .copy-btn:hover:not(:disabled), .rename-btn:hover:not(:disabled) { color: var(--accent-hover); background: rgba(99, 102, 241, 0.1); }
   .delete-btn:hover:not(:disabled) { color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 14%, transparent); }
   .empty { width: min(480px, 92%); margin: auto; padding: 30px; display: flex; flex-direction: column; align-items: center; text-align: center; box-shadow: var(--shadow-soft); }
   .empty > span { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 15px; background: rgba(99, 102, 241, 0.13); color: var(--accent-hover); }

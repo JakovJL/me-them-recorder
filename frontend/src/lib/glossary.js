@@ -1,5 +1,5 @@
-export const MAX_TERMS = 40;
-export const MAX_TERM_CHARS = 40;
+export const MAX_TERMS = 80;
+export const MAX_TERM_CHARS = 80;
 
 export function normalizeGlossary(values) {
   if (!Array.isArray(values)) return [];

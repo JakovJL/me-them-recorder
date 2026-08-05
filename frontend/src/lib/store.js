@@ -1,7 +1,7 @@
 import { writable, derived, get } from 'svelte/store';
 
 export const settings = writable({
-  version: '0.1.0-alpha.75',
+  version: '',
   mode: 'call',
   engine: 'local',
   model: 'medium',
@@ -13,6 +13,7 @@ export const settings = writable({
   live_transcription: false,
   live_chunk_seconds: 30.0,
   automatic_update_checks: true,
+  local_device: 'auto',
   mode_values: ['call', 'room'],
   engine_values: ['local', 'groq'],
   model_values: [],
@@ -28,6 +29,7 @@ export const settings = writable({
   custom_api_base_url: '',
   custom_api_model: '',
   ui_language: 'en',
+  me_name: '',
   contact: {
     name: '',
     telegram: '',
@@ -73,6 +75,9 @@ export const meetings = writable([]);
 export const currentMeeting = writable(null);
 export const meetingTitle = writable('');
 export const meetingGlossary = writable([]);
+// Per-meeting display name for the "them" speaker; always starts blank and is
+// reset on New recording. Mirrored to the bridge via set_them_name.
+export const themName = writable('');
 export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);
@@ -81,9 +86,12 @@ export const settingsOpen = writable(false);
 // downloaded, so the user lands directly on Local models → Download.
 export const desiredSettingsSection = writable(null);
 export const updateDialogOpen = writable(false);
+// Exit-confirm dialog: shown when the user tries to exit while a meeting
+// analysis is still generating, so they can wait for it to be saved or leave.
+export const exitConfirmOpen = writable(false);
 export const updateStatus = writable({
   state: 'idle',
-  current_version: '0.1.0-alpha.61',
+  current_version: '',
   available_version: '',
   notes: '',
   published_at: '',
@@ -100,6 +108,12 @@ export const modelsState = writable({
   cache_path: '',
   active_whisper: '',
   has_hf_token: false,
+  runtime: {
+    device: 'cpu',
+    device_preference: 'auto',
+    nvidia_gpu: false,
+    active_device: null,
+  },
   download: null,
 });
 export const modelDownload = writable(null);
@@ -174,6 +188,7 @@ export function resetRecordingUi() {
   transcriptMode.set(null);
   recordingElapsed.set(0);
   meetingGlossary.set([]);
+  themName.set('');
   currentMeeting.set(null);
   view.set('recorder');
   return true;

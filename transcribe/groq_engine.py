@@ -32,6 +32,7 @@ from config import (
     GROQ_MODELS,
     MODEL_SAMPLE_RATE,
 )
+from audio.preprocess import robust_normalize
 from transcribe.params import TranscribeParams
 from transcribe.types import Segment
 
@@ -118,7 +119,7 @@ class GroqEngine:
 
         segments: list[Segment] = []
         for i, chunk in enumerate(chunks):
-            normalized = self._robust_normalize(chunk.samples)
+            normalized = robust_normalize(chunk.samples)
             payload, filename, mime = self._encode_audio(normalized, sr)
             chunk_segs = self._transcribe_one(
                 client, payload, params, filename, mime,
@@ -291,22 +292,6 @@ class GroqEngine:
             if e - s >= min_span_s:
                 out.append((s, e))
         return out
-
-    @staticmethod
-    def _robust_normalize(samples):
-        """Normalize a selected window without letting rare clicks set gain."""
-        import numpy as np
-
-        data = np.asarray(samples, dtype=np.float32)
-        if data.size == 0:
-            return data
-        reference = float(np.percentile(np.abs(data), 99.9))
-        if reference < 1e-6:
-            return data
-        target = 10.0 ** (-3.0 / 20.0)
-        max_gain = 10.0 ** (30.0 / 20.0)
-        gain = min(target / reference, max_gain)
-        return np.clip(data * gain, -1.0, 1.0).astype(np.float32, copy=False)
 
     def _encode_audio(self, samples, sr: int):
         """Encode float32 mono to compressed bytes, picking the best codec.

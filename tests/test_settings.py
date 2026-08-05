@@ -157,6 +157,17 @@ def test_fresh_install_defaults_ui_language_to_en(tmp_path):
     assert settings.validate() == []
 
 
+def test_local_device_defaults_and_invalid_saved_value_migrates_to_auto(tmp_path):
+    assert load(tmp_path / "missing.json").local_device == "auto"
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"local_device": "metal"}), encoding="utf-8")
+
+    settings = load(path)
+
+    assert settings.local_device == "auto"
+    assert settings.validate() == []
+
+
 def test_existing_install_without_key_defaults_ui_language_to_en(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"language": "ru"}), encoding="utf-8")

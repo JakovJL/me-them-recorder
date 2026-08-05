@@ -4,7 +4,7 @@ import {
   recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
   transcriptionError, transcriptionProgress, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
-  meetings, currentMeeting, meetingGlossary,
+  meetings, currentMeeting, meetingGlossary, themName,
   analysis, analysisState, analysisError, analysisProgress,
   questionState, questionError, questionProgress, questionHistory,
   meetingTab, transcriptFocus,
@@ -12,6 +12,7 @@ import {
   updateStatus,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
+  exitConfirmOpen,
 } from './store.js';
 
 import { tNow, initLocale } from './i18n.svelte.js';
@@ -39,11 +40,13 @@ function installDevApi() {
     live_transcription: false,
     live_chunk_seconds: 30.0,
     automatic_update_checks: true,
+    local_device: 'auto',
     mode_values: ['call', 'room'],
     engine_values: ['local', 'groq'],
     model_values: ['small', 'medium', 'large-v3'],
     language_values: ['auto', 'ru', 'en'],
     ui_language: 'en',
+    me_name: '',
     mic_values: [{ name: 'Default microphone', automatic: false }],
     loopback_values: [{ name: 'Default system audio', automatic: true }],
     mic: 'Default microphone',
@@ -83,7 +86,14 @@ function installDevApi() {
       notes: '', published_at: '', release_url: '', size: 0,
       downloaded_bytes: 0, total_bytes: 0, error: null, installing: false,
     },
-    models_state: { models: [], total_bytes: 0, cache_path: '', active_whisper: 'medium', has_hf_token: false, download: null },
+    models_state: {
+      models: [], total_bytes: 0, cache_path: '', active_whisper: 'medium',
+      has_hf_token: false,
+      runtime: {
+        device: 'cpu', device_preference: 'auto', nvidia_gpu: false, active_device: null,
+      },
+      download: null,
+    },
     local_setup: {
       supported: false, ready: true, prompt_on_start: false, engine: 'local', mode: 'call',
       components: [], download_bytes: 0, disk_bytes: 0, has_groq_key: false,
@@ -100,6 +110,10 @@ function installDevApi() {
       set_mode: ok,
       set_engine: ok,
       set_model: ok,
+      set_local_device: async (value) => {
+        state.local_device = value;
+        return { ok: true, local_device: value, resolved_device: value === 'cuda' ? 'cuda' : 'cpu', mode: state.mode };
+      },
       set_language: ok,
       set_ui_language: async (value) => {
         state.ui_language = value;
@@ -120,7 +134,9 @@ function installDevApi() {
       install_update: ok,
       get_models_state: async () => ({
         models: [], total_bytes: 0, cache_path: '', active_whisper: 'medium',
-        has_hf_token: false, download: null,
+        has_hf_token: false,
+        runtime: state.models_state.runtime,
+        download: null,
       }),
       download_model: async (id) => {
         eventQueue.push({
@@ -255,6 +271,7 @@ function installDevApi() {
       },
       clear_recordings: ok,
       copy_transcript: ok,
+      copy_saved_meeting: ok,
       remap_speakers: ok,
       open_folder: async () => {},
       open_openrouter_privacy: async () => {},
@@ -264,8 +281,14 @@ function installDevApi() {
       copy_email_contact: ok,
       set_glossary: async (values) => ({ ok: true, glossary: Array.isArray(values) ? values : [] }),
       set_meeting_glossary: async (values) => ({ ok: true, meeting_glossary: Array.isArray(values) ? values : [] }),
+      set_them_name: async (name) => ({ ok: true, them_name: String(name || '') }),
+      set_me_name: async (name) => ({ ok: true, me_name: String(name || '') }),
       minimize_window: async () => {},
       close_window: async () => {},
+      exit_wait_and_save: async () => {},
+      exit_now: async () => {},
+      cancel_exit_confirm: async () => {},
+      configure_tray: ok,
     },
   };
   console.warn('pywebview not found — using Vite dev API');
@@ -403,6 +426,13 @@ export function applyEvent(ev) {
       transcriptSaveState.set('saved');
       view.set('transcript');
       break;
+    case 'meeting_context':
+      meetingGlossary.set(ev.payload?.meeting_glossary || []);
+      themName.set(ev.payload?.them_name || '');
+      break;
+    case 'exit_confirm':
+      exitConfirmOpen.set(true);
+      break;
     case 'theme':
       document.documentElement.setAttribute('data-theme', ev.payload);
       break;
@@ -495,6 +525,9 @@ export async function init() {
   const initialTheme = s.theme === 'light' ? 'light' : 'dark';
   settings.set({ ...s, theme: initialTheme });
   initLocale(s.ui_language);
+  try {
+    await api().configure_tray(tNow('tray.open'), tNow('tray.exit'));
+  } catch { /* tray is optional outside the Windows desktop host */ }
   devices.set({
     mic_values: s.mic_values,
     loopback_values: s.loopback_values,
@@ -561,6 +594,12 @@ async function pollLoop() {
 
 export const call = (method, ...args) => api()[method](...args);
 
-export function setUiLanguage(value) {
-  return call('set_ui_language', value);
+export async function setUiLanguage(value) {
+  const result = await call('set_ui_language', value);
+  if (result?.ok) {
+    try {
+      await call('configure_tray', tNow('tray.open'), tNow('tray.exit'));
+    } catch { /* tray may be unavailable in browser development */ }
+  }
+  return result;
 }

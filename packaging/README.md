@@ -10,7 +10,7 @@ shippable `.exe`* and the traps that the frozen build keeps stepping into.
 
 | File | Role |
 |---|---|
-| `MeThemRecorder.spec` | Small PyInstaller onedir spec. Embeds the frontend/audio/cloud stack and explicitly excludes Torch/CUDA/local ML. |
+| `MeThemRecorder.spec` | Small PyInstaller onedir spec. Embeds the frontend/audio/cloud/system-tray stack and explicitly excludes Torch/CUDA/local ML. |
 | `LocalRuntime.spec` | Separate console-worker onedir spec collecting Torch, CUDA, WhisperX, and pyannote. The parent launches it hidden with piped JSON lines. |
 | `installer.iss` | Inno Setup definition. `MinVersion` gates which Windows versions can run the installer (see "Traps"). |
 | `runtime_bootstrap.py` | PyInstaller runtime hook (earliest code in the frozen process). Writes a bootstrap checkpoint during the smoke test only; must stay cheap. |
@@ -20,13 +20,13 @@ Companion build tooling lives in `tools/`:
 | File | Role |
 |---|---|
 | `BuildRelease.cmd` | Canonical lightweight app-release entry point. Reuses the published immutable Local Runtime. |
-| `BuildRuntime.cmd` | Rare full runtime entry point for a new `LOCAL_RUNTIME_VERSION`. |
+| `BuildRuntime.cmd` | Rare full CUDA + CPU runtime entry point for a new `LOCAL_RUNTIME_RELEASE_TAG`. |
 | `tools/build_release.ps1` | Shared 9-step implementation. App releases skip the runtime build; runtime releases execute both PyInstaller/smoke paths. |
-| `tools/build_runtime_pack.py` | Deterministically creates the version-rooted, multithreaded-Zstandard `.tar.zst` runtime asset and its per-file size manifest. |
+| `tools/build_runtime_pack.py` | Deterministically creates the version-rooted Zstandard runtime archive, splits it below the GitHub per-asset ceiling, and writes its runtime/release indexes and checksums. |
 | `tools/freeze_patches.py` | Applies/reverts source patches that work around PyInstaller+Python 3.12 module-level bytecode bugs (see "Freeze patches"). |
 | `tools/write_version_info.py` | Generates `build/windows-version-info.txt` from `config.APP_VERSION` for the EXE metadata. |
 | `tools/publish_release.ps1` | Publishes an already canonical, smoke-tested Setup plus checksum to the public binary-only GitHub Releases repository. |
-| `tools/publish_runtime.ps1` | Publishes the immutable Local Runtime asset and checksum once per runtime version/tag. |
+| `tools/publish_runtime.ps1` | Verifies and publishes the immutable Local Runtime index, ordered archive parts, and checksum once per runtime version/tag. |
 
 ## How to build
 
@@ -49,11 +49,13 @@ partial build cannot be mistaken for the canonical profile.
 Normal app-release artifacts are the small
 `MeThemRecorder-<version>-Setup.exe`, `SHA256SUMS.txt`, and
 `release-manifest.json`. `BuildRuntime.cmd` additionally produces the
-`MeThemRecorder-LocalRuntime-<runtime>.tar.zst` and
-`LOCAL_RUNTIME_SHA256SUMS.txt` assets. They are
-git-ignored; `config.APP_VERSION` owns the app version, while
-`LOCAL_RUNTIME_VERSION` / `LOCAL_RUNTIME_RELEASE_TAG` identify the independent
-runtime compatibility line.
+two indexes — one for `cu121-v3` and one for `cpu-v3` — their ordered
+`.tar.zst[.partNNN]` assets, and one cumulative `LOCAL_RUNTIME_SHA256SUMS.txt`.
+Each index records the full archive hash, installed size, protocol/device
+capabilities, and each part's size/SHA-256; parts are capped at 1.9 billion
+bytes. These artifacts are git-ignored; `config.APP_VERSION` owns the app
+version, while `LOCAL_RUNTIME_VERSION`, `LOCAL_RUNTIME_CPU_VERSION`, and
+`LOCAL_RUNTIME_RELEASE_TAG` identify the independent runtime compatibility line.
 
 ## Publish for application updates
 
@@ -73,19 +75,25 @@ fails before GitHub's per-asset 2 GiB ceiling. A duplicate tag is rejected.
 
 ## Publish the Local Runtime
 
-Build and publish the runtime asset only when its configured stable tag does not exist:
+Build and publish both runtime variants only when the configured stable tag does
+not exist:
 
 ```powershell
 .\BuildRuntime.cmd
 .\tools\publish_runtime.ps1
 ```
 
-The publisher requires a canonical manifest and passed runtime smoke, verifies
-the separate checksum and GitHub's 2 GiB per-asset ceiling, and rejects an
-existing tag. Never overwrite a published runtime asset: if the worker protocol
-or packaged local stack changes incompatibly, increment
-`LOCAL_RUNTIME_VERSION`, the release tag, and protocol as appropriate. Ordinary
-app releases publish only the small Setup and reuse the installed/runtime asset.
+The publisher requires a canonical manifest and passed CUDA and CPU smoke tests,
+verifies the cumulative checksum for both indexes and every archive part,
+enforces GitHub's 2 GiB per-asset ceiling, uploads both indexes and all parts
+together, and rejects an existing tag. Publish the runtime release first; only
+after `local-runtime-v3` is visible should the application release be published,
+because a new app build cannot download a runtime that is not yet in GitHub.
+Never overwrite a published runtime release: if the worker protocol or packaged
+local stack changes incompatibly, increment
+`LOCAL_RUNTIME_VERSION` / `LOCAL_RUNTIME_CPU_VERSION`, the release tag, and
+protocol as appropriate. Ordinary app releases publish only the small Setup and
+reuse the installed/runtime assets.
 
 ## Automated pre-flight
 

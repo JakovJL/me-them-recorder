@@ -22,6 +22,7 @@ datas = [
 ]
 binaries = []
 hiddenimports = [
+    "pystray._win32",
     "webview.platforms.edgechromium",
     "webview.platforms.winforms",
 ]

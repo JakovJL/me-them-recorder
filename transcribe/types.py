@@ -21,6 +21,7 @@ class Segment:
     text: cleaned, stripped transcript.
     speaker: None until diarization assigns it; one of {"me","them","unknown"}.
     confidence: average log-prob or model confidence in [0,1], if available.
+    speaker_name: optional display name frozen at save time; None until then.
     """
 
     start: float
@@ -28,4 +29,5 @@ class Segment:
     text: str
     speaker: Optional[str] = None
     confidence: Optional[float] = None
+    speaker_name: Optional[str] = None
 

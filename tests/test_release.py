@@ -129,8 +129,21 @@ def test_release_pipeline_smokes_and_checksums_separate_runtime():
     assert '"LOCAL_RUNTIME_SHA256SUMS.txt"' in pipeline
     assert "tools\\build_runtime_pack.py" in pipeline
     assert 'local_runtime = [ordered]@{' in pipeline
-    assert "RuntimeArtifact).Length -ge 2GB" in pipeline
+    assert "RuntimePublishedPath).Length -ge 2GB" in pipeline
+    assert "LOCAL_RUNTIME_INDEX_ASSET" in pipeline
+    assert "RuntimeIndex.parts" in pipeline
     assert 'release_profile.name -ne "canonical"' in publisher
     assert 'local_runtime.smoke_test -ne "passed"' in publisher
     assert "$MaxAssetBytes = 2GB" in publisher
+    assert "local_runtime.assets" in publisher
     assert "-SkipRuntime" not in wrapper
+
+
+def test_multipart_manifest_does_not_advertise_deleted_unsplit_archive():
+    pipeline = (PROJECT_ROOT / "tools" / "build_release.ps1").read_text(
+        encoding="utf-8"
+    )
+
+    assert "$RuntimeManifestAsset = if" in pipeline
+    assert "asset = $RuntimeManifestAsset" in pipeline
+    assert "RuntimeAssetNames.Count -gt 1" in pipeline

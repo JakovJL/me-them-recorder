@@ -6,9 +6,10 @@ import { setupPywebviewMock } from './helpers.mjs';
 setupPywebviewMock();
 
 const {
-  recState, settings, modelsState, settingsOpen,
+  recState, settings, modelsState, settingsOpen, meetingGlossary, themName,
 } = await import('../src/lib/store.js');
 const { start, stop } = await import('../src/lib/recorder.js');
+const { applyEvent } = await import('../src/lib/bridge.js');
 
 describe('recorder', () => {
   let originalSetTimeout;
@@ -90,5 +91,18 @@ describe('recorder', () => {
       false,
       'missing Whisper should download directly instead of opening Settings',
     );
+  });
+
+  test('meeting context replaces stale per-meeting glossary and name', () => {
+    meetingGlossary.set(['old term']);
+    themName.set('Old person');
+
+    applyEvent({
+      kind: 'meeting_context',
+      payload: { meeting_glossary: [], them_name: '' },
+    });
+
+    assert.deepEqual(get(meetingGlossary), []);
+    assert.equal(get(themName), '');
   });
 });

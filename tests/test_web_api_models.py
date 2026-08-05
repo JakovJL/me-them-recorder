@@ -276,6 +276,7 @@ def test_transcription_worker_errors_when_required_model_missing(
     api._gen_lock = threading.Lock()
     api._gen = 0
     api._transcribe_state_lock = threading.Lock()
+    api._content_gen = 0
     api._transcribing = False
     api._analyzing = False
     api._asking_question = False

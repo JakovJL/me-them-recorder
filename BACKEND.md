@@ -21,13 +21,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 ## Settings (`settings.py`)
 - `Settings` is the stable schema for `settings.json`: recording mode,
-   transcription engine and Whisper/Groq models, `analysis_provider`, selected
-   OpenRouter model/privacy policy, Custom API base URL/model, language,
-   microphone/loopback identity and Auto mode,
-   source-audio format/deletion behavior, theme, the interface language
-   (`ui_language`), the first-run `local_runtime_prompt_seen` choice, the global
-   transcription `glossary` (names and terms to recognise exactly), and the
-   optional output override.
+    transcription engine and Whisper/Groq models, `analysis_provider`, selected
+    OpenRouter model/privacy policy, Custom API base URL/model, language,
+    microphone/loopback identity and Auto mode,
+    source-audio format/deletion behavior, theme, the interface language
+    (`ui_language`), the first-run `local_runtime_prompt_seen` choice, the
+    Local Runtime `local_device` preference (`auto`, `cuda`, or `cpu`), the global
+    transcription `glossary` (names and terms to recognise exactly), the global
+    `me_name` display name for the local "me" speaker (empty shows "me"), and the
+    optional output override.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
    `"wav"`. `set_recording_audio_format(value)` persists the choice for new
    recordings; old source files are neither converted nor hidden. The legacy
@@ -52,10 +54,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    (`frontend/src/lib/i18n/`); Svelte components unwrap payloads through the
    reactive `$msg` / `$t` translator stores using the active `ui_language`
    locale. Payloads are kept raw in persistent frontend state until rendering.
+- `local_device` is validated and migrated to `auto` when absent or invalid.
+  Auto detects an NVIDIA adapter from the Windows PCI registry first and uses
+  the display-device API only as a fallback; explicit `cuda` and `cpu` choices
+  override detection. Accepted preferences are saved immediately.
 - Every accepted `WebApi` preference change immediately performs the existing
   atomic temp-file replacement under a serialization lock. Settings therefore
   survive restarts even when the app does not reach its normal close callback;
-  window close remains a final save checkpoint. Old and partial files continue
+  a true application exit from the tray remains a final save checkpoint; merely
+  hiding the window does not stop active work. Old and partial files continue
   to merge over validated defaults. `settings.save` cleans up its temporary file
   and re-raises file-system errors to the `WebApi` persistence boundary, which
   logs them and surfaces UI warnings without raising through the `pywebview`
@@ -63,6 +70,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - Frozen settings and the private `.env` credential file live under the user
   data root rather than the installation directory. Source behavior stays
   project-local for compatibility.
+- The per-meeting `them_name` and `meeting_glossary` values are ephemeral.
+  `set_them_name` trims and accepts at most 60 characters, rejects locked
+  workspaces with `warn.settingsLocked`, and meeting transitions clear both
+  values through a `meeting_context` event.
 - `automatic_update_checks` defaults to `true`; `last_update_check_at` records
   the last successful catalogue request so installed builds check at most once
   per 24 hours. Disabling automatic checks never disables the manual action.
@@ -75,16 +86,33 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `get_local_setup_plan(engine, mode)` reports only missing requirements:
   runtime for Local or Room, the active Whisper model for Local, and pyannote
   for Room. It includes combined download/on-disk estimates and credential
-  gates. `set_engine`, `set_mode`, and `start_recording` return
+  gates. The runtime component is labeled and sized for the resolved CUDA or
+  CPU variant. `set_engine`, `set_mode`, and `start_recording` return
   `needs_local_setup` without mutating the selected setting when that plan is
   incomplete.
+- CPU Local Runtime uses the CPU Torch wheels and CTranslate2/WhisperX int8.
+  Room mode is rejected on a CPU runtime for both Local and Groq transcription;
+  changing the device to CPU while Room is selected switches the saved mode to
+  Call and emits a warning. The worker ping advertises protocol capabilities
+  only; `device:*` remains manifest metadata used by runtime selection.
 - `download_local_setup` owns one cancellable background job. It resolves the
-  immutable `local-runtime-v1` GitHub release, resumes the exact runtime asset,
-  verifies size + SHA-256, rejects unsafe tar members, checks extraction space,
-  validates every manifest file size, and swaps the staged version directory
-  into place. Missing Whisper/pyannote components then use the existing managed
-  model downloader. The target engine/mode is persisted only after all required
-  components succeed.
+  immutable runtime release and prefers its hash-verified schema-v2 index. The
+  index can describe up to 128 ordered archive parts plus HTTPS mirrors; each
+  part resumes and verifies independently, aggregate progress spans all parts,
+  and extraction reads them as one stream without creating another multi-GB
+  archive. The original single-asset `cu121-v1` release remains a supported
+  fallback, while `cu121-v3` and `cpu-v3` require their matching indexes. The
+  superseded V2 variants are not selected because they cannot handle live
+  rolling-context prompts.
+  Installation rejects unsafe tar members, checks staging
+  space, validates every manifest file size, and atomically swaps only the
+  target version directory. Once all parts are downloaded, every terminal
+  verification/extraction/validation outcome removes both archive parts and
+  their `.part` companions; network interruptions during download retain
+  resumable state. Multipart release manifests use `assets` as the
+  authoritative index-and-parts list. Missing Whisper/pyannote components then use the
+  existing managed model downloader. The target engine/mode is persisted only
+  after all required components succeed.
 - `defer_local_setup` is the explicit first-run cloud choice: it persists Call
   + Groq and reports whether the Groq key must be configured. It never presents
   a silent fallback as Local. `prepare_close` cancels setup and terminates the
@@ -98,7 +126,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   worker, so a wedged or desynchronized process cannot block future requests
   indefinitely. Worker stderr is drained into the main rotating log for frozen
   crash diagnostics. Runtime/download directories are created only when setup
-  is actually used. A failed
+  is actually used. Installed version manifests and worker `ping` responses
+  advertise protocol capabilities. The client selects the newest configured
+  compatible installation and sends optional fields such as `initial_prompt`
+  only when advertised, retaining the wire shape accepted by preserved
+  `cu121-v1` workers after an app reinstall. Inactive configured versions can
+  be removed through a manifest-scoped cleanup helper that never touches model
+  or user-data directories. A failed
   settings write after setup rolls back the in-memory engine/mode selection and
   reports an error instead of claiming completion.
 
@@ -223,7 +257,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `collect_chunk_samples(stream, start_index)` drains new capture chunks
   into one int16 mono buffer for the live-transcription worker, under the
   same `stream.lock` as the writer.
-- `preprocess.py`: resampling utilities.
+- `preprocess.py`: inference preprocessing utilities. `preprocess()` converts
+  audio to mono, uses anti-aliased `soxr` HQ resampling, and applies shared
+  robust normalization (99.9th percentile, -3 dBFS target, 30 dB gain cap).
+  If soxr is unavailable, including in immutable `cu121-v1` Local Runtime, it
+  logs once and falls back to `resample_linear`, which always interpolates and
+  never uses stride decimation for an integer downsample. The legacy `peak_normalize`
+  helper remains available, while source-audio `_resample_frames` stays linear
+  so its int16 round-trip remains deterministic.
 - Loopback uses **PyAudioWPatch** (WASAPI) — required for system-audio capture
   on Windows. `settings.json` key `loopback_auto` defaults to `true`; the
   current Windows default loopback is resolved again before each Call recording.
@@ -275,22 +316,37 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   zero-copy sample views and normalize one window at upload time instead of
   retaining normalized copies of the whole recording. Retries use
   `GROQ_MAX_RETRIES` (5), and seam duplicates are removed by `_dedupe_overlap`.
+  Upload windows use the shared `audio.preprocess.robust_normalize`; the old
+  private `_robust_normalize` implementation was removed.
 - `params.py`: `default_params(language, initial_prompt="")` — anti-hallucination
   thresholds plus the optional glossary prompt. `TranscribeParams.initial_prompt`
   defaults to empty; the engines forward it only when non-empty, so an empty
   glossary leaves language auto-detect untouched.
 - `transcribe/glossary.py`: pure `normalize_terms` / `build_glossary_prompt` that
   merge the global and per-meeting term lists (global first), de-duplicate
-  case-insensitively, and cap term count, per-term length, and total prompt
-  length. `gui.web_api._glossary_prompt` feeds the result into `default_params`
-  for both the live worker and the post-stop pass; `set_glossary` persists the
-  normalized global list to `settings.glossary`, `set_meeting_glossary` keeps the
-  per-meeting list in memory only, and `get_initial_state` exposes both. The
-  local engine passes the prompt as `initial_prompt` to WhisperX's `transcribe`
-  (file and align+diarize paths); Groq passes it as the OpenAI-compatible
-  `prompt`. An empty glossary sends neither.
+  case-insensitively, and cap at `MAX_TERMS=80`, `MAX_TERM_CHARS=80`, and
+  `MAX_PROMPT_CHARS=1024`. The prompt uses sentence-style
+  `Familiar terms: X, Y, Z.` rather than a bare comma-list. `combine_prompt`
+  appends bounded rolling context after the glossary, while
+  `build_context_snippet` builds a word-boundary snippet from the last two
+  finalized live segments. `gui.web_api._glossary_prompt` feeds the glossary
+  into `default_params` for both the live worker and post-stop pass; the live
+  drain combines it with `context_prompt` per window, while post-stop
+  transcription remains glossary-only. `set_glossary` persists the normalized
+  global list to `settings.glossary`, `set_meeting_glossary` keeps the per-meeting
+  list in memory only, and `get_initial_state` exposes both. The local engine
+  applies the prompt to WhisperX's `TranscriptionOptions` for the duration of
+  each file/live/align+diarize call because WhisperX 3.3.1 does not accept
+  `initial_prompt` as a `transcribe` keyword; the original options are restored
+  afterward. A wrapper without compatible options omits this optional prompt
+  rather than breaking capture. Groq passes it as the OpenAI-compatible
+  `prompt`. An empty glossary and context send neither.
 - `fallback.py`: `probe_cloud(engine_key)` — readiness check (network/token).
-- `types.py`: `Segment` dataclass (engine-agnostic transcript unit).
+- `types.py`: `Segment` dataclass (engine-agnostic transcript unit). The
+  `speaker` field is the stable internal role key (`me` / `them` / `unknown`);
+  the optional `speaker_name: Optional[str]` is a display-only name frozen at
+  save time (`None` when unset). The role key still drives CSS, remap, and
+  capture logic.
 - `live.py`: `transcribe_live_chunk` — Call-mode live (semi-streaming)
   transcription. `gui.web_api` runs a per-chunk worker during an active
   Call recording when `settings.live_transcription` is on: every
@@ -304,7 +360,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   atomically replaces the draft; a failure retains it while the source files stay
   available for retry. Room mode is excluded — its per-chunk diarization would
   drift. Groq may still split long final tracks into VAD windows of at most 600
-  seconds, but it never treats the short live chunks as the final result.
+  seconds, but it never treats the short live chunks as the final result. Each
+  live window receives the previous finalized segments' rolling context through
+  `context_prompt`; the post-stop full-source path does not use rolling context.
 - `gui.web_api` admits only one transcription worker at a time. Its public
   state is `idle` / `running` / `ready` / `error`; failures release the lock,
   retain the source audio for retry, and emit a persistent error state. A live
@@ -390,13 +448,23 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   local servers. Custom transport maps URL, auth, catalogue, empty-catalogue,
   404, rate-limit, connection, and invalid-response failures to localized keys.
   Its preflight estimate keeps request/token/time ranges and marks price unknown.
-- Analysis has its own `idle` / `running` / `ready` / `error` state but shares
-  the processing admission lock with transcription and Q&A. Questions have the
-  same state lifecycle and keep at most 50 runtime history entries; the last
-  six exchanges provide follow-up context but are not treated as factual
-  evidence. Neither cloud action starts
-  automatically; starting a recording/transcription or remapping speakers
-  clears stale analysis and Q&A history.
+- Analysis has its own `idle` / `running` / `ready` / `error` state. It and Q&A
+  run as background jobs: they do not block recording, meeting browsing, or a new
+  transcription (pure HTTP, no shared audio/engine resource), but stay exclusive
+  with each other and block configuration mutations while running. Each job
+  snapshots the transcript, its meeting stem, and a content generation token at
+  start. The content generation bumps only on a content change (new recording,
+  fresh transcription, remap, deleting the current meeting), not on opening
+  another meeting, so a job publishes live when the user is still on the same
+  transcript — including browsing away and back — and otherwise a stale analysis
+  is auto-saved to its original meeting's saved transcript (`write_analysis`, only
+  when that transcript exists on disk) with a `status.analysisAutosaved` notice,
+  while a stale Q&A result is dropped. `load_meeting` reflects a still-running job
+  for the opened meeting as the `running` state. Questions keep at most 50 runtime
+  history entries; the last six exchanges provide follow-up context but are not
+  treated as factual evidence. Neither cloud action starts automatically; starting
+  a recording/transcription or remapping speakers resets the visible analysis and
+  Q&A state for the new workspace.
 
 ## Diarization (`diarize/`)
 - `pyannote_diar.py`: `diarize(audio, max_speakers)` decodes through soundfile,
@@ -406,27 +474,48 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `merge.py`: `merge(segments, turns)` — fuses pyannote turns into `Segment`s
   by timeline overlap.
 - `assign.py`: `assign_me_them` (first speaker = `me`), `apply_mapping`
-  (manual remap), `first_speaker`.
+  (manual remap), `first_speaker`, and `apply_display_names(segments, me_name,
+  them_name, preserve_existing=False)` which sets `speaker_name` from the role
+  (me → `me_name` or "me", them → `them_name` or "them", else `None`). Save
+  paths use `preserve_existing=True` so loaded historical names survive a
+  resave; remapping still clears names before assigning fresh roles.
 
 ## Output (`output.py`)
-- `write_text` → `output/<stem>.txt`: `[HH:MM:SS] <speaker>: <text>`.
+- `write_text` → `output/<stem>.txt`: `[HH:MM:SS] <label>: <text>`, where
+  `<label>` is `speaker_name or speaker or "unknown"` (the old fixed `:<5`
+  padding is removed).
 - `write_json` → `output/<stem>.json`: fixed schema
-  `[{start, end, speaker, text, confidence}]`.
+  `[{start, end, speaker, text, confidence}]` plus an optional `speaker_name`
+  field alongside `speaker` (absent or `null` when unset; old files load fine).
 - `write_both` writes both, then (optionally, only after both succeed) deletes
   source audio (`delete_wav`, legacy name). Audio is never deleted on a write failure.
+  The bridge freezes display names onto segments (via `apply_display_names`)
+  immediately before calling `write_both`, for both manual and auto save.
 - `gui.web_api.save_outputs` may persist a completed transcript while meeting
   analysis or Q&A runs because both cloud workers use deep-copied transcript
   snapshots; saving remains blocked during recording and transcription.
+- `WebApi.analysis_in_flight` tracks the live analysis or Q&A worker. Native
+  close and Tray → Exit request an exit-confirm event when either is active;
+  `exit_wait_and_save` marks shutdown before joining active workers for up to
+  120 seconds and lets analysis persist its result before destroying the
+  window. A Q&A worker is joined without analysis autosave; `exit_now`
+  explicitly abandons the request.
 - `write_analysis` separately writes `<stem>.summary.md` for people and
   `<stem>.analysis.json` for integrations. Existing transcript schemas stay
   unchanged.
 - `list_saved_meetings` scans transcript JSON files newest-first and returns
   compact history metadata; malformed files are logged and skipped.
   `load_saved_meeting` validates the exact filename stem, reconstructs the
-  stable `Segment` objects, and loads optional `.analysis.json`. The bridge
+  stable `Segment` objects (reading `speaker_name` back; missing → `None`), and
+  loads optional `.analysis.json`. The bridge
   blocks workspace replacement during active work, then restores transcript,
   saved-analysis, source-audio availability, and frontend state without changing
-  either on-disk schema.
+  either on-disk schema; it also clears ephemeral meeting name/glossary state.
+  The direct history-copy bridge action reuses this
+  validated loader and formats the timestamped text entirely on the Python side.
+- The `done` events (transcription-complete, load-meeting, remap) carry
+  `speaker_name` on each segment; `remap_speakers` clears `speaker_name` after
+  re-mapping so stale names do not survive a role reassignment.
 
 ## Logging (`logger.py`)
 - Rotating handler to `logs/app.log` (5 MB × 3). Use `logging.getLogger(__name__)`.

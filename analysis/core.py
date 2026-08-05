@@ -21,7 +21,12 @@ log = logging.getLogger(__name__)
 MAX_CHUNK_CHARS = 24_000
 MAX_RETRIES = 3
 MAX_RESULT_RETRIES = 3
-MAX_RESULT_TOKENS = 6_000
+# Upper bound for the adaptive "length" retry. Realistic analysis output is
+# ~1k-6k tokens (the schema caps each field and the prompt keeps items compact);
+# a fully-loaded merge of a long, dense meeting can approach ~7k. The ceiling
+# sits comfortably above that without reaching the high max_tokens values that
+# make OpenRouter refuse to route (HTTP 404 "no endpoints") for capped models.
+MAX_RESULT_TOKENS = 12_000
 _TRUNCATION_REASONS = {"length", "max_tokens", "max_output_tokens"}
 
 
@@ -263,7 +268,11 @@ def _payload(
     system_prompt: str = _SYSTEM_PROMPT,
     schema: dict[str, Any] = _ANALYSIS_SCHEMA,
     schema_name: str = "meeting_analysis",
-    max_tokens: int = 2_500,
+    # Default output budget for one analysis part / the merge. 2_500 truncated
+    # dense parts (finish_reason=length -> invalid JSON -> a wasted retry), so it
+    # is raised to cover realistic parts (up to ~6k tokens) outright; the adaptive
+    # retry escalates to MAX_RESULT_TOKENS for an occasional very dense merge.
+    max_tokens: int = 6_000,
     provider_options: dict[str, Any] | None = None,
     structured_output: bool = True,
 ) -> dict[str, Any]:

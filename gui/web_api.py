@@ -35,6 +35,7 @@ from config import (
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
     GROQ_MODELS,
+    LOCAL_DEVICES,
     MODELS_CACHE,
     MODES,
     RECORDING_AUDIO_FORMATS,
@@ -54,6 +55,11 @@ MISSING_CALLBACK_GRACE_SECONDS = 3.0
 QUIET_SIGNAL_GRACE_SECONDS = 15.0
 QUIET_SIGNAL_DBFS = -50.0
 EMPTY_SIGNAL_DBFS = -80.0
+MAX_THEM_NAME_CHARS = 60
+# How long "wait and save" on exit gives an in-flight analysis to finish and
+# persist before the app exits anyway. Bounds the shutdown so a wedged request
+# cannot hang the exit forever; one full provider request fits comfortably.
+EXIT_ANALYSIS_WAIT_SECONDS = 120.0
 
 _TRANSCRIPTION_CONTROL_EVENTS = frozenset(
     {
@@ -289,8 +295,12 @@ def _stream_health(stream, elapsed: float) -> dict:
 class WebApi:
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or load()
+        # Seed the runtime device preference before any model prewarm so the
+        # first engine load already targets the right runtime variant.
+        runtime_manager.set_preferred_device(self.settings.local_device)
         self.session = None
         self._closing = False
+        self._tray_controller = None
         self._events: queue.Queue = queue.Queue()
         self._recording_stop_lock = threading.Lock()
         self._saving_recording = False
@@ -306,22 +316,33 @@ class WebApi:
         self._custom_models_cache_ttl = 300.0
         self._settings_save_lock = threading.Lock()
         self._transcribe_state_lock = threading.Lock()
+        # Serializes output-file mutations that a background analysis auto-save
+        # and an explicit meeting delete could otherwise interleave (a deleted
+        # transcript must not be re-created by a stale analysis landing a moment
+        # later, and vice versa).
+        self._output_lock = threading.Lock()
         self._transcribing = False
         self._transcription_state = "idle"
         self._analyzing = False
         self._analysis_state = "idle"
         self._analysis_error = ""
         self._last_analysis: Optional[dict] = None
+        self._analysis_thread: Optional[threading.Thread] = None
+        self._exit_finalizing = False
+        self._exit_confirm_pending = False
         self._asking_question = False
         self._question_state = "idle"
         self._question_error = ""
         self._question_history: list[dict] = []
+        self._question_thread: Optional[threading.Thread] = None
         self._has_transcript = False
         # Legacy internal/bridge naming is retained for settings and frontend
         # compatibility; values may point to WAV, FLAC, or Ogg Opus tracks.
         self._last_wavs: dict[str, str] = {}
         self._last_segments: list = []
         self._last_segments_raw: list = []
+        self._meeting_glossary: list[str] = []
+        self._them_name: str = ""
         self._last_transcript_is_draft = False
         self._last_stem: str = ""
         self._last_mode: str = "call"
@@ -329,6 +350,17 @@ class WebApi:
         self._loopback_choices: list[DeviceChoice] = []
         self._gen = 0
         self._gen_lock = threading.Lock()
+        # Transcript-content generation: bumped only when the *content* of the
+        # current meeting changes (new recording, fresh transcription, speaker
+        # remap, deleting the current meeting) — NOT when merely opening another
+        # saved meeting. Combined with the meeting stem it lets an in-flight
+        # analysis/Q&A worker tell "the user left this transcript" (persist the
+        # result for its meeting) from "the user browsed away and came back to
+        # the same meeting" (publish the result live). Guarded by
+        # ``_transcribe_state_lock``.
+        self._content_gen = 0
+        self._analysis_job_stem: Optional[str] = None
+        self._question_job_stem: Optional[str] = None
         self._capture_warning: str | list[dict] = ""
         # --- application updates ----------------------------------------
         self._update_state_lock = threading.Lock()
@@ -435,6 +467,7 @@ class WebApi:
             "live_transcription": self.settings.live_transcription,
             "live_chunk_seconds": self.settings.live_chunk_seconds,
             "automatic_update_checks": self.settings.automatic_update_checks,
+            "local_device": self.settings.local_device,
             "contact": {
                 "name": CONTACT_NAME,
                 "telegram": CONTACT_TELEGRAM,
@@ -473,6 +506,7 @@ class WebApi:
             "local_setup": self._initial_local_setup_plan(),
             "glossary": list(self.settings.glossary),
             "meeting_glossary": list(getattr(self, "_meeting_glossary", [])),
+            "me_name": self.settings.me_name,
         }
 
     # ---------------------------------------------------------- updates
@@ -534,7 +568,11 @@ class WebApi:
             if not runtime["installed"]:
                 component = {
                     "id": "runtime",
-                    "name_key": "localSetup.componentRuntime",
+                    "name_key": (
+                        "localSetup.componentRuntimeCpu"
+                        if runtime.get("device") == "cpu"
+                        else "localSetup.componentRuntime"
+                    ),
                     "download_bytes": runtime["download_bytes"],
                     "disk_bytes": runtime["disk_bytes"],
                 }
@@ -643,6 +681,8 @@ class WebApi:
             item.key for item in MODES
         }:
             return {"ok": False, "error": _msg("error.localSetupInvalidTarget")}
+        if mode == "room" and self._room_blocked_by_device():
+            return {"ok": False, "error": _msg("error.roomNeedsGpu")}
         plan = self.get_local_setup_plan(engine, mode)
         if any(item.get("needs_hf_token") for item in plan["components"]):
             return {
@@ -715,6 +755,7 @@ class WebApi:
                         lambda stage, done, total: update(
                             f"runtime_{stage}", component_id, done, total
                         ),
+                        device=self.settings.local_device,
                     )
                 else:
                     model_manager.download_model(
@@ -1047,6 +1088,8 @@ class WebApi:
         """
         engine_key = engine_key or self.settings.engine
         mode_key = mode_key or self.settings.mode
+        if mode_key == "room" and self._room_blocked_by_device():
+            return _msg("error.roomNeedsGpu")
         if (
             runtime_manager.use_external_runtime()
             and (engine_key == "local" or mode_key == "room")
@@ -1319,6 +1362,18 @@ class WebApi:
             getattr(self, "_asking_question", False)
         ) or bool(local_setup_thread is not None and local_setup_thread.is_alive())
 
+    def _effective_runtime_device(self) -> str:
+        """Return the device used by the active runtime or its preference."""
+        if not runtime_manager.use_external_runtime():
+            return "cuda"
+        return runtime_manager.active_runtime_device() or runtime_manager.resolve_device()
+
+    def _room_blocked_by_device(self) -> bool:
+        return (
+            runtime_manager.use_external_runtime()
+            and self._effective_runtime_device() == "cpu"
+        )
+
     def _reject_locked_configuration(self) -> bool:
         if not self._configuration_locked():
             return False
@@ -1353,12 +1408,54 @@ class WebApi:
         if value not in {m.key for m in MODES}:
             self._put("error", _msg("error.unknownMode", value=repr(value)))
             return {"ok": False, "error": _msg("error.unknownMode", value=repr(value))}
+        if value == "room" and self._room_blocked_by_device():
+            return {"ok": False, "error": _msg("error.roomNeedsGpu")}
         plan = self.get_local_setup_plan(self.settings.engine, value)
         if plan["supported"] and not plan["ready"]:
             return {"ok": False, "needs_local_setup": True, "local_setup": plan}
         self.settings.mode = value
         self._persist_settings()
         return {"ok": True, "mode": value}
+
+    def set_local_device(self, value: str) -> dict:
+        """Persist the Local Runtime device preference and refresh its state."""
+        if self._reject_locked_configuration():
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
+        if value not in LOCAL_DEVICES:
+            return {
+                "ok": False,
+                "error": _msg("error.unknownDevice", value=repr(value)),
+            }
+
+        previous = self.settings.local_device
+        previous_mode = self.settings.mode
+        self.settings.local_device = value
+        runtime_manager.set_preferred_device(value)
+        mode = self.settings.mode
+        if mode == "room" and self._room_blocked_by_device():
+            mode = "call"
+            self.settings.mode = mode
+        if not self._persist_settings():
+            self.settings.local_device = previous
+            runtime_manager.set_preferred_device(previous)
+            self.settings.mode = previous_mode
+            return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
+
+        resolved = self._effective_runtime_device()
+        if previous_mode == "room" and mode == "call":
+            self._put("warn", _msg("warn.roomDisabledOnCpu"))
+        self._put("settings", {
+            "local_device": value,
+            "mode": self.settings.mode,
+        })
+        self._put("models_state", self._models_snapshot())
+        self._emit_local_setup(self.settings.engine, self.settings.mode)
+        return {
+            "ok": True,
+            "local_device": value,
+            "resolved_device": resolved,
+            "mode": self.settings.mode,
+        }
 
     def set_engine(self, value: str) -> dict:
         if self._reject_locked_configuration():
@@ -1419,11 +1516,12 @@ class WebApi:
                 self._put("models_state", self._models_snapshot())
         return {"ok": True, "engine": key, "model": new_model}
 
-    def set_ui_language(self, value: str) -> None:
+    def set_ui_language(self, value: str) -> dict | None:
         if value not in UI_LANGUAGES:
             return
         self.settings.ui_language = value
         self._persist_settings()
+        return {"ok": True, "value": value}
 
     def set_model(self, value: str) -> None:
         if self._reject_locked_configuration():
@@ -1456,6 +1554,25 @@ class WebApi:
             return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
         self._put("settings", {"glossary": list(terms)})
         return {"ok": True, "glossary": list(terms)}
+
+    def set_them_name(self, name: object) -> dict:
+        """Store the per-meeting display name for the "them" speaker."""
+        if self._reject_locked_configuration():
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
+        clean_name = str(name or "").strip()
+        if len(clean_name) > MAX_THEM_NAME_CHARS:
+            return {"ok": False, "error": _msg("error.themNameTooLong")}
+        self._them_name = clean_name
+        return {"ok": True, "them_name": self._them_name}
+
+    def set_me_name(self, value: object) -> dict:
+        """Persist the global display name for the local user ("me")."""
+        name = str(value or "").strip()
+        self.settings.me_name = name
+        if not self._persist_settings():
+            return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
+        self._put("settings", {"me_name": name})
+        return {"ok": True, "me_name": name}
 
     def set_meeting_glossary(self, value: object) -> dict:
         from transcribe.glossary import normalize_terms
@@ -1931,10 +2048,9 @@ class WebApi:
             return {"ok": False, "error": _msg("error.recordingInProgress")}
         if getattr(self, "_transcribing", False):
             return {"ok": False, "error": _msg("error.waitTranscription")}
-        if getattr(self, "_analyzing", False):
-            return {"ok": False, "error": _msg("error.waitAnalysis")}
-        if getattr(self, "_asking_question", False):
-            return {"ok": False, "error": _msg("error.waitQuestion")}
+        # Analysis and Q&A no longer block a new recording: they continue in the
+        # background and persist their result for the meeting they belong to
+        # (see ``_autosave_stale_analysis``) instead of holding the UI hostage.
         # Refuse to start recording when the selected flow is not ready. The
         # frontend turns a missing Whisper error into an explicit download
         # confirmation; a missing Room dependency opens Local models. We never
@@ -1973,11 +2089,17 @@ class WebApi:
         except CaptureError as exc:
             self.session = None
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
-        self._last_segments = []
-        self._last_segments_raw = []
-        self._last_transcript_is_draft = False
+        with self._transcribe_state_lock:
+            # Replace the workspace atomically so an in-flight analysis/Q&A
+            # snapshot never mixes the old transcript with the new generation.
+            self._content_gen += 1
+            self._last_segments = []
+            self._last_segments_raw = []
+            self._last_transcript_is_draft = False
+            self._last_stem = ""
+            self._them_name = ""
+            self._meeting_glossary = []
         self._last_wavs = {}
-        self._last_stem = ""
         self._last_mode = mode_key
         self._has_transcript = False
         self._transcription_state = "idle"
@@ -1988,6 +2110,7 @@ class WebApi:
         self._put("has_wav", False)
         self._put("has_transcript", False)
         self._put("transcription_state", "idle")
+        self._put("meeting_context", {"meeting_glossary": [], "them_name": ""})
         self._put("status", _msg("status.recording"))
         self._set_capture_warning("")
         self._put("channel_health", self._channel_health(self.session))
@@ -2310,6 +2433,7 @@ class WebApi:
     ) -> tuple[int, int]:
         """Transcribe one window and accumulate the resulting segments."""
         from audio.io import collect_chunk_samples
+        from transcribe.glossary import build_context_snippet
         from transcribe.live import transcribe_live_chunk
 
         mic_stream = session.mic.stream
@@ -2347,6 +2471,8 @@ class WebApi:
             return me_next, them_next
 
         offset = me_offset if me_samples.size > 0 else them_offset
+        with self._live_segments_lock:
+            context_prompt = build_context_snippet(self._live_segments)
         segments = transcribe_live_chunk(
             me_samples=me_samples,
             them_samples=them_samples,
@@ -2354,6 +2480,7 @@ class WebApi:
             engine_key=engine_key,
             params=params,
             engine=engine,
+            context_prompt=context_prompt,
         )
         if segments:
             # Guard the shared buffer so the harvest (which may run
@@ -2426,15 +2553,16 @@ class WebApi:
 
     def _begin_transcription(self, preserve_transcript: bool = False) -> bool:
         with self._transcribe_state_lock:
-            if (
-                getattr(self, "_transcribing", False)
-                or getattr(self, "_analyzing", False)
-                or getattr(self, "_asking_question", False)
-            ):
+            # Transcription only conflicts with another transcription. A running
+            # analysis/Q&A continues in the background: it snapshots its own
+            # segments and persists its result for the meeting it belongs to, so
+            # a fresh transcription never has to wait for an HTTP request.
+            if getattr(self, "_transcribing", False):
                 return False
             self._transcribing = True
             self._transcription_state = "running"
             self._has_transcript = preserve_transcript
+            self._content_gen += 1
             self._analysis_state = "idle"
             self._analysis_error = ""
             self._last_analysis = None
@@ -2607,7 +2735,8 @@ class WebApi:
                 self._last_stem = stem
                 self._last_transcript_is_draft = False
                 put("done", (stem, [
-                    {"start": s.start, "speaker": s.speaker, "text": s.text} for s in segments
+                    {"start": s.start, "speaker": s.speaker,
+                     "speaker_name": s.speaker_name, "text": s.text} for s in segments
                 ], mode_key, {"draft": False, "finalizing": False}))
                 self._finish_transcription("ready", bool(segments), put)
                 if segments and self.settings.auto_save_transcript:
@@ -2637,6 +2766,13 @@ class WebApi:
             return {"ok": False, "error": _msg("error.noDataToSave")}
         # Analysis and Q&A use deep-copied transcript snapshots, so persisting
         # the completed transcript is independent of either background worker.
+        from diarize.assign import apply_display_names
+        apply_display_names(
+            self._last_segments,
+            self.settings.me_name,
+            self._them_name,
+            preserve_existing=True,
+        )
         try:
             paths = write_both(
                 self._last_segments, stem=self._last_stem or "meeting",
@@ -2666,6 +2802,13 @@ class WebApi:
         from output import write_both
         try:
             delete_wav = self.settings.delete_wav_after
+            from diarize.assign import apply_display_names
+            apply_display_names(
+                self._last_segments,
+                self.settings.me_name,
+                self._them_name,
+                preserve_existing=True,
+            )
             paths = write_both(
                 self._last_segments, stem=self._last_stem or "meeting",
                 wav_paths={k: Path(v) for k, v in self._last_wavs.items()},
@@ -2688,8 +2831,18 @@ class WebApi:
         return {"ok": True, "meetings": self._meeting_history()}
 
     def load_meeting(self, stem: str) -> dict:
-        """Replace the current workspace with one saved transcript."""
-        if self._configuration_locked():
+        """Replace the current workspace with one saved transcript.
+
+        Browsing stays available while an analysis or question runs in the
+        background: the in-flight job detects the workspace change on completion
+        and persists its result for the meeting it belongs to. Recording, saving,
+        and transcription still block loading (they mutate the workspace live).
+        """
+        if (
+            getattr(self, "_saving_recording", False)
+            or getattr(self, "session", None) is not None
+            or getattr(self, "_transcribing", False)
+        ):
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
         try:
             from output import load_saved_meeting
@@ -2699,27 +2852,63 @@ class WebApi:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
 
         segments = loaded["segments"]
-        self._last_segments = segments
-        self._last_segments_raw = []
-        self._last_transcript_is_draft = False
-        self._last_stem = str(loaded["stem"])
+        loaded_stem = str(loaded["stem"])
+        # Resolve the saved analysis (and its display model name) before taking
+        # the state lock so the lock is held only briefly.
+        saved_analysis = loaded["analysis"]
+        if isinstance(saved_analysis, dict):
+            # Analyses saved before provider selection were necessarily OpenRouter.
+            saved_analysis.setdefault("provider", "openrouter")
+            if saved_analysis.get("model") and not saved_analysis.get("model_name"):
+                saved_analysis["model_name"] = self._resolve_analysis_model_name(
+                    str(saved_analysis["provider"]),
+                    str(saved_analysis["model"]),
+                )
+        with self._transcribe_state_lock:
+            # Opening a meeting deliberately does NOT bump ``_content_gen``: a
+            # background job that belongs to this very meeting stays live and
+            # publishes its result here on completion, so returning to a meeting
+            # whose summary is still generating shows it finish instead of an
+            # idle "create summary" button.
+            self._last_segments = segments
+            self._last_segments_raw = []
+            self._last_transcript_is_draft = False
+            self._last_stem = loaded_stem
+            self._them_name = ""
+            self._meeting_glossary = []
+            analysis_running_here = (
+                self._analyzing and self._analysis_job_stem == loaded_stem
+            )
+            question_running_here = (
+                self._asking_question and self._question_job_stem == loaded_stem
+            )
+            if analysis_running_here:
+                self._last_analysis = None
+                self._analysis_state = "running"
+            else:
+                self._last_analysis = saved_analysis
+                self._analysis_state = "ready" if saved_analysis else "idle"
+            self._analysis_error = ""
+            self._question_state = "running" if question_running_here else "idle"
+            self._question_error = ""
+            self._question_history = []
+            # Publish the analysis/question state under the lock so it is queued
+            # before any concurrent background job — which must read
+            # ``_last_stem`` under this same lock to decide where its result
+            # goes — can emit its completion. That ordering is what guarantees a
+            # "running" workspace is always resolved by the job that owns it.
+            self._put("analysis_done", self._last_analysis)
+            self._put("analysis_state", self._analysis_state)
+            self._put("analysis_error", "")
+            self._put("question_reset", None)
+            self._put("question_state", self._question_state)
+            self._put(
+                "meeting_context",
+                {"meeting_glossary": [], "them_name": ""},
+            )
         self._last_mode = "saved"
         self._has_transcript = bool(segments)
         self._transcription_state = "ready" if segments else "idle"
-        self._last_analysis = loaded["analysis"]
-        # Analyses saved before provider selection were necessarily OpenRouter.
-        if isinstance(self._last_analysis, dict):
-            self._last_analysis.setdefault("provider", "openrouter")
-            if self._last_analysis.get("model") and not self._last_analysis.get("model_name"):
-                self._last_analysis["model_name"] = self._resolve_analysis_model_name(
-                    str(self._last_analysis["provider"]),
-                    str(self._last_analysis["model"]),
-                )
-        self._analysis_state = "ready" if self._last_analysis else "idle"
-        self._analysis_error = ""
-        self._question_state = "idle"
-        self._question_error = ""
-        self._question_history = []
         self._capture_warning = ""
 
         from audio.io import find_recording_audio
@@ -2756,15 +2945,12 @@ class WebApi:
             },
         )
         self._put("done", (self._last_stem, [
-            {"start": s.start, "speaker": s.speaker, "text": s.text}
+            {"start": s.start, "speaker": s.speaker,
+             "speaker_name": s.speaker_name, "text": s.text}
             for s in segments
         ], "saved"))
         self._put("has_wav", bool(self._last_wavs))
         self._put("capture_warning", "")
-        self._put("analysis_done", self._last_analysis)
-        self._put("analysis_state", self._analysis_state)
-        self._put("analysis_error", "")
-        self._put("question_reset", None)
         self._put("meeting_loaded", meeting)
         self._put("status", _msg("status.openedMeeting", stem=self._last_stem))
         return {"ok": True, "meeting": meeting}
@@ -2776,12 +2962,15 @@ class WebApi:
         try:
             from output import delete_saved_meeting
 
-            deleted = delete_saved_meeting(stem)
+            with self._output_lock:
+                deleted = delete_saved_meeting(stem)
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
         if self._last_stem == stem:
-            self._last_segments = []
-            self._last_segments_raw = []
+            with self._transcribe_state_lock:
+                self._content_gen += 1
+                self._last_segments = []
+                self._last_segments_raw = []
             self._has_transcript = False
             self._last_analysis = None
             self._analysis_state = "idle"
@@ -2825,34 +3014,89 @@ class WebApi:
         self._put("question_state", "idle")
         self._put("question_error", "")
 
-    def _begin_analysis(self) -> bool:
+    def _begin_analysis(self) -> Optional[tuple[int, str, list]]:
+        """Atomically claim the analysis slot and snapshot the workspace.
+
+        Returns ``(content_gen, stem, segments)`` on success, ``None`` when
+        another job is running or the transcript disappeared. The snapshot lets
+        the worker decide on completion whether to publish live (the user is
+        still on the same transcript) or persist for its meeting (see
+        ``_autosave_stale_analysis``).
+        """
         with self._transcribe_state_lock:
             if (
                 getattr(self, "_transcribing", False)
                 or getattr(self, "_analyzing", False)
                 or getattr(self, "_asking_question", False)
             ):
-                return False
+                return None
+            if not self._last_segments or getattr(
+                self, "_last_transcript_is_draft", False
+            ):
+                return None
             self._analyzing = True
             self._analysis_state = "running"
             self._analysis_error = ""
             self._last_analysis = None
-        self._put("analysis_done", None)
-        self._put("analysis_error", "")
-        self._put("analysis_progress", (0, 0))
-        self._put("analysis_state", "running")
-        return True
+            self._analysis_job_stem = self._last_stem
+            return (
+                self._content_gen,
+                self._last_stem,
+                copy.deepcopy(self._last_segments),
+            )
 
     def _finish_analysis(
         self, state: str, error: str | dict = "", emit=None
     ) -> None:
         with self._transcribe_state_lock:
             self._analyzing = False
+            self._analysis_job_stem = None
             self._analysis_state = state
             self._analysis_error = error
         send = emit or self._put
         send("analysis_error", error)
         send("analysis_state", state)
+
+    def _job_still_current(self, job_gen: int, job_stem: str) -> bool:
+        """Whether the workspace still shows the transcript a job belongs to.
+
+        Caller must hold ``_transcribe_state_lock``. Used both to decide where a
+        completed job publishes its result and to suppress progress events for a
+        meeting the user has already left (so a background summary cannot leak
+        its progress bar into another meeting's panel).
+        """
+        return (
+            self._last_stem == job_stem
+            and self._content_gen == job_gen
+            and self.session is None
+            and not self._transcribing
+            and not getattr(self, "_last_transcript_is_draft", False)
+        )
+
+    def _autosave_stale_analysis(self, result: dict, stem: str) -> None:
+        """Persist a completed analysis whose meeting the user has left.
+
+        The result is attached to the original meeting's saved transcript so it
+        is not lost when a new recording was started or another meeting was
+        opened while the request was in flight. When the transcript was never
+        saved there is nothing to attach to and the result is dropped.
+        """
+        if not stem:
+            return
+        from config import OUTPUT_DIR
+        from output import write_analysis
+
+        with self._output_lock:
+            if not (OUTPUT_DIR / f"{stem}.json").is_file():
+                log.info("stale analysis for %s dropped (transcript not saved)", stem)
+                return
+            try:
+                write_analysis(result, stem=stem, out_dir=OUTPUT_DIR)
+            except Exception:  # noqa: BLE001
+                log.exception("could not autosave analysis for %s", stem)
+                return
+        self._put("status", _msg("status.analysisAutosaved", stem=stem))
+        self._emit_meeting_history()
 
     def analyze_transcript(self) -> dict:
         if getattr(self, "session", None) is not None:
@@ -2869,10 +3113,10 @@ class WebApi:
             or not self.settings.custom_api_model
         ):
             return {"ok": False, "error": _msg("error.customApiNotConfigured")}
-        if not self._begin_analysis():
+        snapshot = self._begin_analysis()
+        if snapshot is None:
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
-
-        segments = copy.deepcopy(self._last_segments)
+        job_gen, job_stem, segments = snapshot
         key = self._openrouter_key if provider == "openrouter" else self._custom_api_key
         model = (
             self.settings.openrouter_model
@@ -2884,7 +3128,9 @@ class WebApi:
         def worker():
             try:
                 def progress(done, total):
-                    self._put("analysis_progress", (done, total))
+                    with self._transcribe_state_lock:
+                        if self._job_still_current(job_gen, job_stem):
+                            self._put("analysis_progress", (done, total))
                 if provider == "custom":
                     from analysis.custom_api import analyze_transcript as run_analysis
 
@@ -2917,17 +3163,57 @@ class WebApi:
                     provider,
                     str(result.get("model") or model)
                 )
+                with self._transcribe_state_lock:
+                    # On shutdown the UI is going away, so persist to disk even
+                    # when the user is still on this meeting (publishing would be
+                    # lost with the window).
+                    publish = (
+                        not getattr(self, "_closing", False)
+                        and self._job_still_current(job_gen, job_stem)
+                    )
+                    if not publish:
+                        # Release the admission slot atomically with the
+                        # decision. A concurrent ``load_meeting`` then either
+                        # still sees ``_analyzing`` (and, having restored this
+                        # stem, makes the check above publish) or already sees
+                        # it released — never a stuck "running" workspace.
+                        self._analyzing = False
+                        self._analysis_job_stem = None
+                if not publish:
+                    # The user left this transcript (new recording, another
+                    # meeting, a fresh transcription/remap) or the app is
+                    # closing. Persist for the original meeting instead of the
+                    # current workspace. Merely browsing away and back keeps
+                    # stem+content unchanged, so the result still publishes live.
+                    self._autosave_stale_analysis(result, job_stem)
+                    return
                 self._last_analysis = result
                 self._put("analysis_done", result)
                 self._put("status", _msg("status.analysisReady"))
                 self._finish_analysis("ready")
             except Exception as exc:  # noqa: BLE001
                 log.exception("meeting analysis failed")
+                with self._transcribe_state_lock:
+                    publish = (
+                        not getattr(self, "_closing", False)
+                        and self._job_still_current(job_gen, job_stem)
+                    )
+                    if not publish:
+                        self._analyzing = False
+                        self._analysis_job_stem = None
+                if not publish:
+                    return
                 self._put("status", _msg("status.analysisError"))
                 self._finish_analysis("error", _exception_msg(exc))
 
+        self._put("analysis_done", None)
+        self._put("analysis_error", "")
+        self._put("analysis_progress", (0, 0))
+        self._put("analysis_state", "running")
         self._put("status", _msg("status.analyzing"))
-        threading.Thread(target=worker, name="analysis", daemon=True).start()
+        thread = threading.Thread(target=worker, name="analysis", daemon=True)
+        self._analysis_thread = thread
+        thread.start()
         return {"ok": True}
 
     def get_analysis_estimate(self) -> dict:
@@ -2990,25 +3276,41 @@ class WebApi:
         self._emit_meeting_history()
         return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
 
-    def _begin_question(self) -> bool:
+    def _begin_question(self) -> Optional[tuple[int, str, list, list]]:
+        """Atomically claim the question slot and snapshot the workspace.
+
+        Returns ``(content_gen, stem, segments, history)`` on success, ``None``
+        when another job is running or the transcript disappeared. A question
+        whose transcript the user has left is dropped on completion; if the user
+        browsed away and back to the same meeting it is published live.
+        """
         with self._transcribe_state_lock:
             if (
                 getattr(self, "_transcribing", False)
                 or getattr(self, "_analyzing", False)
                 or getattr(self, "_asking_question", False)
             ):
-                return False
+                return None
+            if not self._last_segments or getattr(
+                self, "_last_transcript_is_draft", False
+            ):
+                return None
             self._asking_question = True
             self._question_state = "running"
             self._question_error = ""
-        self._put("question_error", "")
-        self._put("question_progress", (0, 0))
-        self._put("question_state", "running")
-        return True
+            self._question_job_stem = self._last_stem
+            return (
+                self._content_gen,
+                self._last_stem,
+                copy.deepcopy(self._last_segments),
+                copy.deepcopy(self._question_history[-6:]),
+            )
 
     def _finish_question(self, state: str, error: str | dict = "") -> None:
         with self._transcribe_state_lock:
             self._asking_question = False
+            self._question_job_stem = None
+            self._question_thread = None
             self._question_state = state
             self._question_error = error
         self._put("question_error", error)
@@ -3034,11 +3336,10 @@ class WebApi:
             return {"ok": False, "error": _msg("error.emptyQuestion")}
         if len(clean_question) > 2_000:
             return {"ok": False, "error": _msg("error.questionTooLong")}
-        if not self._begin_question():
+        snapshot = self._begin_question()
+        if snapshot is None:
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
-
-        segments = copy.deepcopy(self._last_segments)
-        history = copy.deepcopy(self._question_history[-6:])
+        job_gen, job_stem, segments, history = snapshot
         key = self._openrouter_key if provider == "openrouter" else self._custom_api_key
         model = (
             self.settings.openrouter_model
@@ -3050,7 +3351,9 @@ class WebApi:
         def worker():
             try:
                 def progress(done, total):
-                    self._put("question_progress", (done, total))
+                    with self._transcribe_state_lock:
+                        if self._job_still_current(job_gen, job_stem):
+                            self._put("question_progress", (done, total))
                 if provider == "custom":
                     from analysis.custom_api import answer_question
 
@@ -3085,6 +3388,20 @@ class WebApi:
                     str(answer.get("model") or model)
                 )
                 entry = {"question": clean_question, "answer": answer}
+                with self._transcribe_state_lock:
+                    publish = (
+                        not getattr(self, "_closing", False)
+                        and self._job_still_current(job_gen, job_stem)
+                    )
+                    if not publish:
+                        self._asking_question = False
+                        self._question_job_stem = None
+                        self._question_thread = None
+                if not publish:
+                    # The user left this transcript while the request was in
+                    # flight; the answer belongs to a meeting that is no longer
+                    # current (browsing back to the same meeting still publishes).
+                    return
                 self._question_history.append(entry)
                 self._question_history = self._question_history[-50:]
                 self._put("question_done", entry)
@@ -3092,11 +3409,27 @@ class WebApi:
                 self._finish_question("ready")
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcript question failed")
+                with self._transcribe_state_lock:
+                    publish = (
+                        not getattr(self, "_closing", False)
+                        and self._job_still_current(job_gen, job_stem)
+                    )
+                    if not publish:
+                        self._asking_question = False
+                        self._question_job_stem = None
+                        self._question_thread = None
+                if not publish:
+                    return
                 self._put("status", _msg("status.questionError"))
                 self._finish_question("error", _exception_msg(exc))
 
+        self._put("question_error", "")
+        self._put("question_progress", (0, 0))
+        self._put("question_state", "running")
         self._put("status", _msg("status.searchingAnswer"))
-        threading.Thread(target=worker, name="question", daemon=True).start()
+        thread = threading.Thread(target=worker, name="question", daemon=True)
+        self._question_thread = thread
+        thread.start()
         return {"ok": True}
 
     def clear_recordings(self) -> dict:
@@ -3206,6 +3539,28 @@ class WebApi:
             return {"ok": False, "error": _msg("error.copyFailed", message=str(exc))}
         return {"ok": True}
 
+    def copy_saved_meeting(self, stem: str) -> dict:
+        """Copy a saved transcript without sending its full text over the bridge."""
+        try:
+            from output import load_saved_meeting
+
+            segments = load_saved_meeting(stem)["segments"]
+            lines = []
+            for segment in segments:
+                seconds = max(0, int(segment.start))
+                hours, remainder = divmod(seconds, 3600)
+                minutes, seconds = divmod(remainder, 60)
+                label = segment.speaker_name or segment.speaker or "unknown"
+                lines.append(
+                    f"[{hours:02d}:{minutes:02d}:{seconds:02d}] "
+                    f"{label}: {segment.text}"
+                )
+            _set_clipboard("\n".join(lines))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("copy saved meeting failed: %s", exc)
+            return {"ok": False, "error": _msg("error.copyFailed", message=str(exc))}
+        return {"ok": True}
+
     # ---------------------------------------------------------- remap
     def remap_speakers(self, mapping: dict) -> dict:
         if self._configuration_locked():
@@ -3215,17 +3570,33 @@ class WebApi:
         from diarize.assign import apply_mapping
         fresh = copy.deepcopy(self._last_segments_raw)
         apply_mapping(fresh, mapping)
-        self._last_segments = fresh
-        self._last_transcript_is_draft = False
+        for seg in fresh:
+            seg.speaker_name = None
+        with self._transcribe_state_lock:
+            self._content_gen += 1
+            self._last_segments = fresh
+            self._last_transcript_is_draft = False
         self._clear_analysis()
         self._clear_questions()
         self._put("done", (self._last_stem, [
-            {"start": s.start, "speaker": s.speaker, "text": s.text} for s in fresh
+            {"start": s.start, "speaker": s.speaker,
+             "speaker_name": s.speaker_name, "text": s.text} for s in fresh
         ], self._last_mode))
         self._put("status", _msg("status.remapDone"))
         return {"ok": True}
 
     # ---------------------------------------------------------- window control
+    def set_tray_controller(self, controller) -> None:
+        """Attach the host-owned tray controller (not exposed to JavaScript)."""
+        self._tray_controller = controller
+
+    def configure_tray(self, open_label: str, exit_label: str) -> dict:
+        """Start or localize the native tray menu after the frontend is ready."""
+        controller = self._tray_controller
+        if controller is None:
+            return {"ok": False}
+        return {"ok": controller.configure(open_label, exit_label)}
+
     def minimize_window(self) -> None:
         try:
             webview.windows[0].minimize()
@@ -3233,15 +3604,95 @@ class WebApi:
             log.exception("window minimize failed")
 
     def close_window(self) -> None:
-        self.prepare_close()
+        controller = self._tray_controller
+        if controller is not None:
+            controller.hide_to_tray()
+            return
+        if self.analysis_in_flight():
+            self.notify_exit_confirm()
+            return
+        self.prepare_close(force=True)
+        try:
+            webview.windows[0].destroy()
+        except Exception:  # noqa: BLE001
+            log.exception("window destroy failed")
+
+    # ---------------------------------------------------------- exit confirm
+    def analysis_in_flight(self) -> bool:
+        """True while a background analysis or question is still running."""
+        analysis_thread = getattr(self, "_analysis_thread", None)
+        question_thread = getattr(self, "_question_thread", None)
+        return bool(
+            (
+                getattr(self, "_analyzing", False)
+                and analysis_thread is not None
+                and analysis_thread.is_alive()
+            )
+            or (
+                getattr(self, "_asking_question", False)
+                and question_thread is not None
+                and question_thread.is_alive()
+            )
+        )
+
+    def notify_exit_confirm(self) -> None:
+        """Ask the frontend to confirm exit while an analysis is in flight."""
+        if getattr(self, "_exit_confirm_pending", False):
+            return
+        self._exit_confirm_pending = True
+        self._put("exit_confirm", {"analyzing": True})
+
+    def cancel_exit_confirm(self) -> None:
+        """Clear an exit prompt after the user chooses to keep working."""
+        self._exit_confirm_pending = False
+
+    def exit_wait_and_save(self) -> None:
+        """Wait for the in-flight background job, then exit.
+
+        Sets ``_closing`` before joining so an analysis worker takes its
+        persistence path instead of publishing into a window that is about to
+        be destroyed. Questions are joined too, but are never autosaved as
+        analysis output.
+        """
+        self._exit_confirm_pending = False
+        with self._transcribe_state_lock:
+            self._closing = True
+            threads = [
+                thread
+                for thread in (
+                    getattr(self, "_analysis_thread", None),
+                    getattr(self, "_question_thread", None),
+                )
+                if thread is not None and thread.is_alive()
+            ]
+        deadline = time.monotonic() + EXIT_ANALYSIS_WAIT_SECONDS
+        for thread in threads:
+            remaining = max(0.0, deadline - time.monotonic())
+            thread.join(timeout=remaining)
+        self._finish_exit()
+
+    def exit_now(self) -> None:
+        """User chose to exit immediately, abandoning the in-flight analysis."""
+        self._exit_confirm_pending = False
+        self._finish_exit()
+
+    def _finish_exit(self) -> None:
+        if getattr(self, "_exit_finalizing", False):
+            return
+        self._exit_finalizing = True
+        controller = self._tray_controller
+        if controller is not None:
+            controller.exit_application(force=True)
+            return
+        self.prepare_close(force=True)
         try:
             webview.windows[0].destroy()
         except Exception:  # noqa: BLE001
             log.exception("window destroy failed")
 
     # ---------------------------------------------------------- close
-    def prepare_close(self) -> None:
-        if self._closing:
+    def prepare_close(self, force: bool = False) -> None:
+        if self._closing and not force:
             return
         self._closing = True
         if self.session is not None and self.session.state.name in ("RECORDING", "PAUSED"):

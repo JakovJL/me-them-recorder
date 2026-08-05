@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -138,6 +138,8 @@ class WhisperXEngine:
                 download_root=str(self.models_cache),
                 language=params.language_for("local"),
                 asr_options=asr_options,
+                # Deliberate WhisperX/Silero-compatible settings; VAD removes
+                # non-speech before segmentation in the audited pipeline.
                 vad_options={"vad_onset": 0.5, "vad_offset": 0.363},
                 local_files_only=True,
             )
@@ -172,14 +174,14 @@ class WhisperXEngine:
         transcription, where the audio already lives in memory and a
         round-trip through a WAV file would be pure overhead.
 
-        Peak normalization is applied here exactly as in ``transcribe`` so
+        Robust normalization is applied here exactly as in ``transcribe`` so
         the two entry points share the same inference path and results.
         """
         self._ensure_model(params)
         import numpy as np
-        from audio.preprocess import peak_normalize
+        from audio.preprocess import robust_normalize
 
-        audio = peak_normalize(np.asarray(samples, dtype=np.float32))
+        audio = robust_normalize(np.asarray(samples, dtype=np.float32))
         return self._transcribe_audio(audio, params, progress=progress)
 
     def _transcribe_audio(
@@ -220,10 +222,34 @@ class WhisperXEngine:
         """Run the loaded WhisperX pipeline with the requested language mode."""
         language = params.language_for("local")
         self._reset_cached_tokenizer(language)
-        transcribe_kwargs = {"language": language}
+        # WhisperX 3.3.1's FasterWhisperPipeline.transcribe() accepts the
+        # language but not faster-whisper's per-call ``initial_prompt``
+        # keyword. The prompt is part of the pipeline's TranscriptionOptions,
+        # so replace that immutable options object just for this call. This
+        # also keeps the in-process source path consistent with the packaged
+        # Local Runtime worker, and the original options are restored even if
+        # inference raises.
         if params.initial_prompt:
-            transcribe_kwargs["initial_prompt"] = params.initial_prompt
-        return self._model.transcribe(audio, **transcribe_kwargs)
+            options = getattr(self._model, "options", None)
+            if options is not None and hasattr(options, "initial_prompt"):
+                try:
+                    self._model.options = replace(
+                        options, initial_prompt=params.initial_prompt,
+                    )
+                except (TypeError, ValueError):
+                    # A preserved/alternate WhisperX wrapper may expose an
+                    # options object that is not a dataclass. Omitting the
+                    # optional prompt is safer than crashing live capture.
+                    log.debug(
+                        "whisperx: pipeline options do not support initial_prompt",
+                        exc_info=True,
+                    )
+                else:
+                    try:
+                        return self._model.transcribe(audio, language=language)
+                    finally:
+                        self._model.options = options
+        return self._model.transcribe(audio, language=language)
 
     def _reset_cached_tokenizer(self, language: Optional[str]) -> None:
         """Discard a WhisperX tokenizer that cannot be reused safely.

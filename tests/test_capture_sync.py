@@ -111,7 +111,7 @@ def test_preprocess_yields_16k_mono():
     assert buf.sample_rate == MODEL_SAMPLE_RATE
     assert buf.samples.ndim == 1
     assert len(buf.samples) == MODEL_SAMPLE_RATE
-    # peak normalize keeps amplitude bounded
+    # robust normalization keeps amplitude bounded
     assert np.max(np.abs(buf.samples)) <= 1.0
 
 

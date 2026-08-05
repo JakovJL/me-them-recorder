@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -35,6 +36,7 @@ class _CachedPipeline:
 
 
 _CACHE: Optional[_CachedPipeline] = None
+_CACHE_LOCK = threading.Lock()
 
 
 def _resolve_device() -> str:
@@ -56,50 +58,54 @@ def load_pipeline(use_token: Optional[str] = None) -> _CachedPipeline:
     if _CACHE is not None:
         return _CACHE
 
-    from model_manager import (
-        configure_model_cache_environment,
-        is_pyannote_downloaded,
-        offline_hf,
-    )
+    with _CACHE_LOCK:
+        if _CACHE is not None:
+            return _CACHE
 
-    if not is_pyannote_downloaded(MODELS_CACHE):
-        raise DiarizationError(
-            "pyannote 3.1 не скачана. Откройте Settings -> Local models."
+        from model_manager import (
+            configure_model_cache_environment,
+            is_pyannote_downloaded,
+            offline_hf,
         )
-    token = use_token or os.environ.get("HF_TOKEN") or None
-    configure_model_cache_environment(MODELS_CACHE)
-    try:
-        from pyannote.audio import Pipeline  # type: ignore
-    except ImportError as exc:
-        raise DiarizationError(
-            "pyannote.audio не установлен. pip install pyannote.audio"
-        ) from exc
 
-    device = _resolve_device()
-    log.info("pyannote: loading %s on %s", PYANNOTE_MODEL, device)
-    try:
-        with offline_hf(MODELS_CACHE / "hub"):
-            pipeline = Pipeline.from_pretrained(
-                PYANNOTE_MODEL,
-                use_auth_token=token,
-                cache_dir=str(MODELS_CACHE / "hub"),
+        if not is_pyannote_downloaded(MODELS_CACHE):
+            raise DiarizationError(
+                "pyannote 3.1 не скачана. Откройте Settings -> Local models."
             )
-        if pipeline is None:
-            raise RuntimeError("pyannote returned no pipeline")
+        token = use_token or os.environ.get("HF_TOKEN") or None
+        configure_model_cache_environment(MODELS_CACHE)
         try:
-            import torch  # type: ignore
-            if device == "cuda":
-                pipeline.to(torch.device("cuda"))
-        except Exception:
-            pass  # to() is optional; CPU still works
-    except Exception as exc:
-        raise DiarizationError(
-            f"Не удалось загрузить pyannote ({exc}). Проверьте HF_TOKEN и что "
-            f"вы приняли условия модели {PYANNOTE_MODEL}."
-        ) from exc
+            from pyannote.audio import Pipeline  # type: ignore
+        except ImportError as exc:
+            raise DiarizationError(
+                "pyannote.audio не установлен. pip install pyannote.audio"
+            ) from exc
 
-    _CACHE = _CachedPipeline(pipeline=pipeline, device=device)
-    return _CACHE
+        device = _resolve_device()
+        log.info("pyannote: loading %s on %s", PYANNOTE_MODEL, device)
+        try:
+            with offline_hf(MODELS_CACHE / "hub"):
+                pipeline = Pipeline.from_pretrained(
+                    PYANNOTE_MODEL,
+                    use_auth_token=token,
+                    cache_dir=str(MODELS_CACHE / "hub"),
+                )
+            if pipeline is None:
+                raise RuntimeError("pyannote returned no pipeline")
+            try:
+                import torch  # type: ignore
+                if device == "cuda":
+                    pipeline.to(torch.device("cuda"))
+            except Exception:
+                pass  # to() is optional; CPU still works
+        except Exception as exc:
+            raise DiarizationError(
+                f"Не удалось загрузить pyannote ({exc}). Проверьте HF_TOKEN и что "
+                f"вы приняли условия модели {PYANNOTE_MODEL}."
+            ) from exc
+
+        _CACHE = _CachedPipeline(pipeline=pipeline, device=device)
+        return _CACHE
 
 
 def diarize(audio_path: Path, min_speakers: Optional[int] = None,

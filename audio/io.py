@@ -57,6 +57,8 @@ def _resample_frames(
 ) -> np.ndarray:
     if source_rate == target_rate or len(samples) == 0:
         return samples
+    # Keep source-audio conversion deterministic; soxr is used only for
+    # inference preprocessing and this path must preserve its int16 round-trip.
     from audio.preprocess import resample_linear
 
     array = np.asarray(samples)

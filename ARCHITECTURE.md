@@ -52,10 +52,17 @@ class Segment:
     text: str
     speaker: Optional[str]  # None until diarization; one of me / them / unknown
     confidence: Optional[float]
+    speaker_name: Optional[str]  # display name frozen at save time; None until then
 ```
 
 Engines emit `Segment`s with `speaker = None`; diarization/assignment sets it.
 Downstream code is engine-agnostic because everything normalizes to `Segment`.
+`speaker` is the stable role key used for all processing; `speaker_name` is an
+optional display-only name frozen when a meeting is saved (the UI and saved
+output show `speaker_name or speaker`, so history keeps its recorded names).
+When a saved meeting is reopened and written again, its existing display names
+remain authoritative; the current meeting's ephemeral name is never inferred
+from another meeting's segments.
 
 ## Two modes
 
@@ -76,7 +83,7 @@ Downstream code is engine-agnostic because everything normalizes to `Segment`.
 
 | Engine | Key | Notes |
 |---|---|---|
-| WhisperX (local) | `local` | GPU, offline; source runs use it in-process, while installed builds call the persistent optional Local Runtime worker; `align_and_diarize` does transcription + alignment + diarization in one pass |
+| WhisperX (local) | `local` | Offline; source runs use it in-process, while installed builds call the persistent CUDA or CPU Local Runtime worker; CPU runtime is Call-only; `align_and_diarize` does transcription + alignment + diarization in one pass |
 | Groq API | `groq` | Cloud; audio leaves the machine; VAD-based chunking in `groq_engine.py` |
 
 Both are created via `transcribe/pipeline._create_engine` and share the
@@ -87,7 +94,10 @@ protocol to `MeThemLocalRuntime.exe`; live arrays travel through short-lived
 The persistent worker keeps the selected WhisperX engine hot. Its client uses
 a bounded five-minute no-response wait and terminates protocol-desynchronized
 workers before a later request can reuse them. Groq + Room sends only the local
-diarization pass through the same worker.
+diarization pass through the same worker. The immutable `cu121-v1` runtime was
+published before the optional glossary field existed, so optional request
+fields are sent only when the selected runtime manifest advertises the matching
+capability. This preserves its original wire shape across app reinstalls.
 
 Before capture, the bridge verifies the optional runtime, selected local
 Whisper model, and (for Room) managed pyannote bundle. A missing installed-build
@@ -138,6 +148,20 @@ calculated in a vectorized pass; chunk plans retain zero-copy views and each
 window is normalized only immediately before upload, bounding extra memory to
 one upload window.
 
+All inference audio passes through the shared preprocessor: mono conversion,
+anti-aliased soxr HQ resampling when available, and robust 99.9th-percentile
+normalization with a 30 dB gain cap. Frozen runtimes without soxr use the
+legacy linear-resampling fallback, which uses interpolation rather than unsafe
+stride decimation; source-audio persistence keeps its separate deterministic
+linear int16 conversion.
+
+Live windows take a rolling-context snippet from previously finalized segments,
+combined with the glossary prompt via `transcribe/glossary.combine_prompt`. This
+improves cross-window coherency without additional VRAM cost; the post-stop
+full-source pass remains glossary-only. WhisperX receives that optional context
+through its per-call `TranscriptionOptions`, because the installed pipeline
+does not accept `initial_prompt` as a public `transcribe` keyword.
+
 ## Capture health and automatic output
 
 In Call mode, `loopback_auto` resolves the current default Windows loopback
@@ -165,17 +189,41 @@ the DOM; they post events (`status` / `progress` / `error` / `done`,
 which the frontend drains via `api.poll()` (a ~120 ms timer loop in
 `frontend/src/lib/bridge.js`).
 
-One admission lock allows **one processing job at a time**: transcription,
-meeting analysis, or a transcript question. While one is running, conflicting
-recording/processing requests and configuration mutations are rejected. Each worker releases its
-state into `ready` or `error`; a failed transcription keeps its source inputs for
-retry. A monotonic generation token (`self._gen`) additionally prevents stale
-transcription events from leaking into the UI. The explicit New-recording UI
-action clears the previous timer, channel health, warning, transcript, analysis,
-Q&A, and current-meeting flags without deleting files. Once capture starts
-successfully, the backend also clears its previous retryable-source handle before
-publishing the new session state. Starting a new recording, transcription, or
-speaker remap invalidates previous analysis and Q&A history.
+`gui/tray.py` runs the Windows notification icon through pystray's detached
+message loop. The frontend supplies localized Open/Exit menu labels after its
+locale is initialized. × or Alt+F4 hides the pywebview window and its taskbar
+button while capture and background workers continue; tray Open restores it.
+Only tray Exit performs the existing safe `prepare_close` sequence and destroys
+the window. A tray startup failure keeps the normal close-and-exit fallback.
+
+Transcription is exclusive with other transcription, but meeting analysis and
+transcript Q&A run as **background jobs** that do not block recording, meeting
+browsing, or a subsequent transcription: they are pure HTTP requests to the
+analysis provider and share no audio/engine resource with capture or inference.
+Each job snapshots its transcript, meeting stem, and a content generation token
+(`self._content_gen`) at start. The content generation is bumped only when the
+current transcript's *content* changes — a new recording, a fresh transcription,
+a speaker remap, or deleting the current meeting — and deliberately NOT when
+merely opening another saved meeting. On completion a job publishes live when the
+user is still on the same transcript (same stem, same content generation, not
+recording/transcribing); this includes browsing away to another meeting and back.
+A job whose transcript the user has left persists its analysis to the original
+meeting's saved transcript (`<stem>.analysis.json` + `.summary.md`, only when that
+transcript is saved) and emits a `status.analysisAutosaved` notice, while a stale
+Q&A result is dropped. Loading a meeting whose summary is still generating shows
+that running state instead of an idle "create summary" button. Configuration
+mutations (mode/engine/model/language/devices/credentials) remain rejected while
+any job runs. A second analysis or question still waits for the first. Each
+worker releases its state into `ready` or `error`; a failed transcription keeps
+its source inputs for retry. A monotonic generation token (`self._gen`)
+additionally prevents stale transcription events from leaking into the UI. The
+explicit New-recording UI action clears the previous timer, channel health,
+warning, transcript, analysis, Q&A, and current-meeting flags without deleting
+files. Meeting transitions also clear the ephemeral glossary and `them_name`
+through a `meeting_context` event, so a new or loaded meeting cannot inherit
+terms or display names from the previous workspace. Once capture starts
+successfully, the backend also clears its previous retryable-source handle
+before publishing the new session state.
 
 Stopping has a separate admission gate. The frontend immediately mirrors the
 first Stop intent as `saving`, and the backend publishes the same state before
@@ -207,11 +255,24 @@ the transcript.
 Provider queues, tokenizers, and automatic retries can exceed the displayed
 range, so it is never presented as a billing guarantee.
 
+If the user closes the window or chooses Tray → Exit while analysis or Q&A is
+running, the frontend shows an explicit choice: keep working, exit immediately,
+or wait for the current job to finish and save. The wait path marks shutdown
+before joining active worker(s) for a bounded 120 seconds; a completed analysis
+is persisted to the meeting's analysis files even though the window is closing,
+while a Q&A answer is joined and discarded rather than written as analysis.
+Exit-now remains an explicit opt-out and may abandon the provider request. The
+window's × hides to the tray when the tray is available, so ordinary closing does
+not trigger this choice or stop background work.
+
 Saved-meeting history is filesystem-backed and local. `output/*.json` remains
 the source of truth; `output.list_saved_meetings` derives compact metadata and
 skips malformed files, while `load_saved_meeting` validates the exact stem and
 reconstructs `Segment` objects plus optional saved analysis. Loading is rejected
 during recording or processing and does not alter the existing output schemas.
+The history copy action loads that validated file on the Python side, formats
+the full timestamped transcript, and writes it directly to the Windows clipboard
+without sending long transcript text over the JS bridge.
 
 OpenRouter requests use `data_collection=deny` by default. Because some free
 endpoints may train on or retain prompts, they remain unavailable until the
@@ -275,9 +336,15 @@ remain locale-neutral and acquire friendly labels only in the frontend.
 Source runs use the repository root for resources and writable data. Frozen
 releases split those concerns: the small PyInstaller application `_internal`
 tree contains the compiled frontend, icon, Python runtime, audio stack, Groq,
-and analysis features. Torch/CUDA/WhisperX/pyannote live in the independently
-versioned `MeThemRecorder-LocalRuntime-<runtime>.tar.zst`, installed only after
-consent under `%LOCALAPPDATA%/MeThemRecorder/runtime/<runtime>`. Settings,
+and analysis features. Torch/CUDA/WhisperX/pyannote live in independently
+versioned Local Runtime archives, installed only after consent under
+`%LOCALAPPDATA%/MeThemRecorder/runtime/<runtime>`. A schema-v2 release index can
+split that archive into ordered assets below GitHub's per-file limit and attach
+HTTPS mirrors. Parts resume and verify separately, are exposed to Zstandard as
+one input stream, and are deleted after a successful install or any terminal
+verification/extraction failure; multipart metadata keeps `assets` authoritative
+without naming the temporary unsplit archive; the legacy single `.tar.zst`
+release remains supported. Settings,
 credentials, logs, source recordings, saved meetings, and downloaded model
 caches live beside it under `%LOCALAPPDATA%/MeThemRecorder`. The
 `ME_THEM_DATA_DIR` override exists for portable diagnostics and frozen smoke
@@ -289,17 +356,27 @@ multi-gigabyte source-audio/model directories.
 frontend build → pytest → Windows version metadata → lightweight PyInstaller
 bundle → base smoke → Inno Setup → isolated install/smoke/uninstall → SHA-256,
 while reusing the published immutable Local Runtime. `BuildRuntime.cmd` owns the
-rare full Local Runtime PyInstaller → local-ML smoke → deterministic archive +
-checksum path and runs only when `LOCAL_RUNTIME_VERSION` changes.
+rare full runtime build: it freezes the CUDA `cu121-v3` worker from the main
+environment, creates a separate CPU venv with CPU Torch wheels, freezes and
+smokes both workers, then prepares both archives and indexes for one
+`local-runtime-v3` release. The superseded V2 worker is not selected by newer
+app builds; the `cu121-v1` runtime remains a compatible fallback without the
+optional live prompt.
 The smoke installation uses a separate AppId and data root, so it cannot replace
 the developer's normal installation or user data. Diagnostic skip flags remain
 available only when calling the PowerShell implementation directly and are
 recorded in the manifest.
 The base installer deliberately excludes the several-GiB Torch/CUDA stack, so
 ordinary app updates stay small and users choosing Groq never download it. The
-runtime asset is published once per `LOCAL_RUNTIME_VERSION` under a stable
-release tag and survives app upgrades; a protocol/runtime change requires a new
-version rather than overwriting the immutable asset.
+CUDA and CPU runtime indexes and their parts are published together once under
+the stable `LOCAL_RUNTIME_RELEASE_TAG` and survive app upgrades.
+`settings.local_device` accepts `auto`, `cuda`, or `cpu`; Auto detects NVIDIA
+from the Windows PCI registry first (including Optimus laptops), then uses the
+display-device API as a fallback. Installed versions prefer a matching device
+and retain an older compatible variant as a fallback. CPU uses CTranslate2 /
+WhisperX int8 and blocks Room mode because this release requires a GPU for
+pyannote speaker separation. Protocol capabilities gate optional request
+fields, and a protocol/runtime change still requires a new immutable version.
 Inno installs per-user under `%LOCALAPPDATA%/Programs/MeThemRecorder`, registers
 Start-menu/uninstall integration, always shows the destination selection and
 Ready-page path, and leaves the separate data root intact.

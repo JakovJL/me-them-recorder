@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.82"
+APP_VERSION = "0.1.0-alpha.100"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
@@ -74,13 +74,58 @@ RUNTIME_DIR = DATA_DIR / "runtime"
 RUNTIME_DOWNLOADS_DIR = DATA_DIR / "runtime-downloads"
 
 # The optional local inference stack is shipped independently from the small
-# application installer.  Keeping this identifier stable lets users reuse the
-# same Torch/CUDA/WhisperX bundle across normal application updates.
-LOCAL_RUNTIME_VERSION = "cu121-v1"
-LOCAL_RUNTIME_RELEASE_TAG = "local-runtime-v1"
-LOCAL_RUNTIME_ASSET = f"MeThemRecorder-LocalRuntime-{LOCAL_RUNTIME_VERSION}.tar.zst"
-LOCAL_RUNTIME_ESTIMATED_DOWNLOAD_BYTES = 1_920_000_000
-LOCAL_RUNTIME_ESTIMATED_DISK_BYTES = 4_900_000_000
+# application installer.  Keeping these identifiers stable lets users reuse the
+# same Torch/WhisperX bundle across normal application updates.  V3 ships two
+# device variants from one release tag: a CUDA build for NVIDIA GPUs and a
+# CPU-only build (same WhisperX stack, CPU torch wheels) for machines without
+# an NVIDIA GPU.
+# V3 contains the live-prompt compatibility fix.  The previous V2 worker is
+# intentionally not selected by newer app builds because it crashes when a
+# live rolling-context prompt is present.
+LOCAL_RUNTIME_VERSION = "cu121-v3"
+LOCAL_RUNTIME_CPU_VERSION = "cpu-v3"
+LOCAL_RUNTIME_LEGACY_VERSION = "cu121-v1"
+LOCAL_RUNTIME_RELEASE_TAG = "local-runtime-v3"
+
+
+def local_runtime_asset_name(version: str) -> str:
+    return f"MeThemRecorder-LocalRuntime-{version}.tar.zst"
+
+
+def local_runtime_index_name(version: str) -> str:
+    return f"MeThemRecorder-LocalRuntime-{version}.index.json"
+
+
+LOCAL_RUNTIME_ASSET = local_runtime_asset_name(LOCAL_RUNTIME_VERSION)
+LOCAL_RUNTIME_INDEX_ASSET = local_runtime_index_name(LOCAL_RUNTIME_VERSION)
+# Ordered newest-first per device variant.  The legacy CUDA v1 stays listed so
+# already-installed builds keep working; the superseded V2 is deliberately
+# omitted because its worker cannot handle live rolling-context prompts.
+LOCAL_RUNTIME_COMPATIBLE_VERSIONS = (
+    LOCAL_RUNTIME_VERSION,
+    LOCAL_RUNTIME_CPU_VERSION,
+    LOCAL_RUNTIME_LEGACY_VERSION,
+)
+# Keep every GitHub Release asset comfortably below the strict 2 GiB limit.
+LOCAL_RUNTIME_PART_BYTES = 1_900_000_000
+# (download, disk) estimates per variant shown before the index is fetched.
+LOCAL_RUNTIME_SIZE_ESTIMATES = {
+    LOCAL_RUNTIME_VERSION: (1_920_000_000, 4_900_000_000),
+    LOCAL_RUNTIME_CPU_VERSION: (950_000_000, 2_300_000_000),
+    "cu121-v2": (1_920_000_000, 4_900_000_000),
+    "cpu-v2": (950_000_000, 2_300_000_000),
+    LOCAL_RUNTIME_LEGACY_VERSION: (1_920_000_000, 4_900_000_000),
+}
+LOCAL_RUNTIME_ESTIMATED_DOWNLOAD_BYTES = LOCAL_RUNTIME_SIZE_ESTIMATES[
+    LOCAL_RUNTIME_VERSION
+][0]
+LOCAL_RUNTIME_ESTIMATED_DISK_BYTES = LOCAL_RUNTIME_SIZE_ESTIMATES[
+    LOCAL_RUNTIME_VERSION
+][1]
+
+# Compute-device preference for local inference.  "auto" picks CUDA when an
+# NVIDIA GPU is detected and CPU otherwise; explicit values override.
+LOCAL_DEVICES = ("auto", "cuda", "cpu")
 
 # The recorder keeps source audio until the user saves with automatic source-
 # audio deletion enabled or explicitly clears the recordings folder from the UI.

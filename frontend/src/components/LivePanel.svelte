@@ -1,5 +1,6 @@
 <script>
-  import { liveTranscript, liveActive } from '../lib/store.js';
+  import { liveTranscript, liveActive, settings, themName } from '../lib/store.js';
+  import { speakerLabel } from '../lib/speaker.js';
   import { t } from '../lib/i18n.svelte.js';
   import { buildTranscriptText, copyText } from '../lib/clipboard.js';
   import { afterUpdate } from 'svelte';
@@ -31,7 +32,11 @@
   });
 
   async function copyLive() {
-    const text = buildTranscriptText($liveTranscript, { withTimestamp: false });
+    const text = buildTranscriptText($liveTranscript, {
+      withTimestamp: false,
+      meName: $settings.me_name,
+      themName: $themName,
+    });
     const ok = await copyText(text);
     if (!ok && listEl) {
       // Clipboard blocked; fall back to a temporary selection the user can copy.
@@ -57,7 +62,7 @@
     <div class="live-list" bind:this={listEl} on:scroll={onScroll}>
       {#each $liveTranscript as seg, i (i)}
         <div class="line {seg.speaker === 'me' ? 'me' : seg.speaker === 'them' ? 'them' : 'unknown'}">
-          <span class="speaker">{seg.speaker}:</span>
+          <span class="speaker">{speakerLabel(seg, $settings.me_name, $themName)}:</span>
           <span class="text">{seg.text}</span>
         </div>
       {:else}

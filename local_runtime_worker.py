@@ -10,7 +10,7 @@ from pathlib import Path
 
 os.environ["ME_THEM_RUNTIME_WORKER"] = "1"
 
-from runtime_manager import RUNTIME_PROTOCOL_VERSION
+from runtime_manager import RUNTIME_CAPABILITIES, RUNTIME_PROTOCOL_VERSION
 from transcribe.params import TranscribeParams
 
 _ENGINES: dict[tuple[str, str, str], object] = {}
@@ -55,7 +55,10 @@ def _progress(request_id: int):
 
 def _dispatch(request_id: int, method: str, params: dict) -> dict:
     if method == "ping":
-        return {"protocol_version": RUNTIME_PROTOCOL_VERSION}
+        return {
+            "protocol_version": RUNTIME_PROTOCOL_VERSION,
+            "capabilities": sorted(RUNTIME_CAPABILITIES),
+        }
     if method == "ensure_model":
         _engine(params)._ensure_model(_params(params["transcribe_params"]))
         return {}

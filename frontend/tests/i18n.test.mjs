@@ -2,6 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
+import { setupPywebviewMock } from './helpers.mjs';
 import { translate, translatePlural, translateMsg, messages, UI_LANGUAGES } from '../src/lib/i18n/index.js';
 import {
   t as reactiveT,
@@ -34,6 +35,9 @@ import {
   currentMeeting,
   view,
 } from '../src/lib/store.js';
+
+const trayApi = setupPywebviewMock();
+const { setUiLanguage } = await import('../src/lib/bridge.js');
 
 describe('translate', () => {
   test('translate("en") returns the en string for a key', () => {
@@ -182,6 +186,19 @@ describe('reactive stores', () => {
     assert.equal(get(reactiveMsg)(payload), 'No active recording.');
     setLanguage('ru');
     assert.equal(get(reactiveMsg)(payload), 'Нет активной записи.');
+  });
+});
+
+describe('bridge locale switching', () => {
+  test('successful language changes refresh the tray labels', async () => {
+    const calls = [];
+    trayApi.set_ui_language = async () => ({ ok: true, value: 'ru' });
+    trayApi.configure_tray = async (...args) => calls.push(args);
+
+    await setUiLanguage('ru');
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].length, 2);
   });
 });
 

@@ -16,6 +16,7 @@ def test_run_builds_window_with_api(monkeypatch):
 
     class FakeEvents:
         def __init__(self):
+            self.closing = FakeEvent()
             self.closed = FakeEvent()
 
     class FakeWindow:
@@ -35,10 +36,67 @@ def test_run_builds_window_with_api(monkeypatch):
     assert "js_api" in captured
     assert captured["js_api"] is not None
     assert started == {
-        "func": host._set_window_icon,
+        "func": host._window_started,
         "args": (f"Me/Them Recorder {host.APP_VERSION}",),
     }
     assert host.APP_ICON.exists()
+
+
+def test_tray_controller_hides_restores_and_exits(tmp_path):
+    from gui.tray import TrayController
+
+    class FakeApi:
+        def __init__(self):
+            self.close_count = 0
+
+        def prepare_close(self):
+            self.close_count += 1
+
+    class FakeWindow:
+        def __init__(self):
+            self.hidden = 0
+            self.shown = 0
+            self.restored = 0
+            self.destroyed = 0
+
+        def hide(self):
+            self.hidden += 1
+
+        def show(self):
+            self.shown += 1
+
+        def restore(self):
+            self.restored += 1
+
+        def destroy(self):
+            self.destroyed += 1
+
+    class FakeIcon:
+        def __init__(self):
+            self.stopped = 0
+
+        def stop(self):
+            self.stopped += 1
+
+    api = FakeApi()
+    window = FakeWindow()
+    icon = FakeIcon()
+    tray = TrayController(api, "Me/Them Recorder", tmp_path / "logo.ico")
+    tray.bind_window(window)
+    tray._icon = icon
+
+    tray.hide_to_tray()
+    assert tray.on_window_closing() is False
+    tray._show_from_tray()
+    tray.exit_application()
+
+    assert window.hidden == 2
+    assert window.shown == 1
+    assert window.restored == 1
+    assert window.destroyed == 1
+    assert icon.stopped == 1
+    assert api.close_count == 1
+    assert tray.on_window_closing() is None
 
 
 def test_production_html_cannot_install_fake_pywebview_api():
