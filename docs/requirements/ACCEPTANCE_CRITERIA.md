@@ -1,0 +1,197 @@
+# Acceptance criteria
+
+These criteria define the minimum observable behavior for the critical product
+requirements. They use a Given / When / Then format so they can be converted to
+manual or automated tests without changing their meaning.
+
+## Recording and transcription
+
+### AC-REC-001 — Call recording
+
+**Covers:** REC-001, TRN-001, TRN-002.
+
+- **Given** a valid microphone and loopback device are available
+- **When** the user selects Call and presses Start
+- **Then** capture starts, the timer advances from the backend session time, and
+  the UI identifies the two channels as `me` and `them`.
+- **And** selecting Local uses the installed local engine.
+- **And** selecting Groq makes the cloud upload requirement visible before use.
+
+### AC-REC-002 — Stop is immediate and finalizes safely
+
+**Covers:** REC-004.
+
+- **Given** a Call or Room recording is active
+- **When** the user presses Stop
+- **Then** the UI immediately enters the saving state, freezes the timer, and
+  prevents duplicate Stop actions.
+- **And** capture closes before the final source-audio write and final
+  transcription pass.
+- **And** successful completion produces a final transcript from the saved
+  source audio.
+
+### AC-REC-003 — Final-pass failure is recoverable
+
+**Covers:** REC-005.
+
+- **Given** a live Call draft exists and the final pass fails
+- **When** the error is shown
+- **Then** the draft remains searchable and copyable, saving and analysis remain
+  blocked, and the source tracks remain available for retry.
+- **And** retrying does not clear the visible draft before a replacement result
+  succeeds.
+
+### AC-REC-004 — Room speaker assignment
+
+**Covers:** REC-002.
+
+- **Given** a Room transcript contains diarization labels
+- **When** the user assigns or remaps speakers
+- **Then** the displayed roles become `me` and `them`, while internal role keys
+  remain stable.
+- **And** saving the meeting preserves the chosen display labels.
+
+### AC-CAP-001 — Capture health warning
+
+**Covers:** CAP-001.
+
+- **Given** one Call channel stops producing callbacks or remains below the
+  silence threshold
+- **When** the health monitor detects the condition
+- **Then** a persistent localized warning identifies the affected channel.
+- **And** the app does not silently discard the recording or claim that the
+  channel was healthy.
+
+## Models, runtime, and source audio
+
+### AC-TRN-001 — Explicit local setup
+
+**Covers:** TRN-004.
+
+- **Given** Local or Room requires a missing runtime, Whisper model, or pyannote
+  bundle
+- **When** the user selects the configuration or presses Start
+- **Then** the app shows the missing components, download size, and installed
+  size before downloading.
+- **And** Cancel or Later does not start a silent download.
+- **And** a first-run Later choice selects Call + Groq and explains the required
+  cloud credentials and upload behavior.
+
+### AC-TRN-002 — Download integrity and retry
+
+**Covers:** NFR-001, NFR-002.
+
+- **Given** a runtime or model download is interrupted
+- **When** the user retries
+- **Then** verified completed parts can be reused, incomplete parts remain
+  retryable, and an invalid terminal result is not exposed as an installed
+  component.
+
+### AC-TRN-003 — Recording formats
+
+**Covers:** TRN-005.
+
+- **Given** the user selects Opus, FLAC, or WAV
+- **When** a new recording is saved
+- **Then** the selected format is used for the source track.
+- **And** an existing meeting in another supported format remains loadable.
+
+### AC-TRN-004 — CPU Room guard
+
+**Covers:** APP-003.
+
+- **Given** the active Local Runtime device is CPU
+- **When** Room mode is selected or the device changes to CPU
+- **Then** the app prevents an unsupported Room configuration and keeps the
+  user in or returns the user to Call mode with a localized explanation.
+
+## Output and history
+
+### AC-OUT-001 — Atomic transcript save
+
+**Covers:** OUT-001, NFR-001.
+
+- **Given** a completed transcript is visible
+- **When** the user presses Save transcript
+- **Then** both `.txt` and `.json` files are confirmed before the UI reports
+  success.
+- **And** if either write fails, source audio is not deleted and the UI reports
+  failure.
+
+### AC-OUT-002 — History survives malformed entries
+
+**Covers:** OUT-002.
+
+- **Given** the output directory contains valid and malformed JSON files
+- **When** the user opens Meeting history
+- **Then** valid meetings appear newest first and malformed files are skipped
+  without breaking the list.
+- **And** opening or copying a meeting uses the validated saved file.
+
+### AC-OUT-003 — Safe cleanup
+
+**Covers:** OUT-003.
+
+- **Given** source recordings exist and no protected operation is active
+- **When** the user confirms cleanup
+- **Then** only supported direct source-audio files are deleted.
+- **And** transcript, analysis, settings, and model files are not deleted.
+- **And** cleanup is rejected while recording, transcription, analysis, or Q&A
+  is active.
+
+## Analysis, settings, and application lifecycle
+
+### AC-ANA-001 — Analysis and grounded Q&A
+
+**Covers:** ANA-001, ANA-002.
+
+- **Given** a completed transcript exists
+- **When** the user starts a summary or asks a question
+- **Then** the request uses the selected provider and the UI shows progress,
+  success, or a localized error.
+- **And** Q&A evidence contains timestamps from the transcript.
+- **And** an unsupported answer is reported as not found rather than invented.
+
+### AC-ANA-002 — Privacy and estimation
+
+**Covers:** ANA-003, ANA-004, NFR-007.
+
+- **Given** the user has not explicitly enabled cloud analysis data collection
+- **When** the user opens the analysis action
+- **Then** the estimate is shown without sending transcript content.
+- **And** the app does not silently switch to another model or provider after a
+  privacy, authentication, or permanent client error.
+
+### AC-SET-001 — Settings persistence and language switching
+
+**Covers:** SET-001, SET-002, NFR-005.
+
+- **Given** the user changes a valid setting or interface language
+- **When** the change is accepted
+- **Then** it is persisted and visible immediately.
+- **And** restarting the app restores it.
+- **And** visible status, warning, and error messages use the newly selected
+  language without changing their stable backend message keys.
+
+### AC-APP-001 — Tray and safe exit
+
+**Covers:** APP-001, NFR-003.
+
+- **Given** recording or background work is active
+- **When** the user closes or minimizes the window
+- **Then** the window hides to the tray and the work continues.
+- **When** the user chooses the explicit tray Exit
+- **Then** the app performs its safe shutdown path and does not leave the worker
+  or capture device running.
+
+### AC-APP-002 — Verified update
+
+**Covers:** APP-002.
+
+- **Given** a verified update is available
+- **When** the user chooses Download and Install
+- **Then** the installer is checked for expected size and SHA-256 before launch.
+- **And** installation is blocked while protected work is active.
+- **And** cancelling or interrupting the download leaves no falsely verified
+  installer.
+

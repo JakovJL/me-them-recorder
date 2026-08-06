@@ -1,0 +1,33 @@
+# Product and QA documentation
+
+This directory contains the product requirements and test documentation for
+Me/Them Recorder. The root technical documents remain the source for
+implementation details:
+
+- [`ARCHITECTURE.md`](../ARCHITECTURE.md) — data flow and system boundaries.
+- [`FRONTEND.md`](../FRONTEND.md) — UI components and bridge contract.
+- [`BACKEND.md`](../BACKEND.md) — processing, storage, and runtime behavior.
+- [`README.md`](../README.md) — user-facing overview and developer quickstart.
+
+## Directory structure
+
+| Path | Purpose |
+|---|---|
+| [`requirements/PRODUCT_REQUIREMENTS.md`](requirements/PRODUCT_REQUIREMENTS.md) | User and system requirements. |
+| [`requirements/ACCEPTANCE_CRITERIA.md`](requirements/ACCEPTANCE_CRITERIA.md) | Testable acceptance criteria for critical flows. |
+| [`testing/TEST_PLAN.md`](testing/TEST_PLAN.md) | Test levels, environments, release gates, and commands. |
+| [`testing/MANUAL_SCENARIOS.md`](testing/MANUAL_SCENARIOS.md) | Reusable manual test cases. |
+| [`testing/TRACEABILITY.md`](testing/TRACEABILITY.md) | Links between requirements, criteria, tests, and automation. |
+| [`PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`](PRODUCT_ROADMAP_KNOWLEDGE_BASE.md) | Proposed roadmap for turning the recorder into a local knowledge base. |
+
+## Working rules
+
+1. Add or update a requirement when the expected user-visible behavior changes.
+2. Add acceptance criteria before implementing a new critical flow.
+3. Add at least one regression test case when fixing a user-visible defect.
+4. Keep requirement and test IDs stable. Do not reuse an ID for a different
+   behavior.
+5. Mark automation status honestly. A manual scenario is not an automated test
+   until it is implemented and run by a test command.
+6. Update the relevant technical document in the same change when the
+   implementation contract also changes.

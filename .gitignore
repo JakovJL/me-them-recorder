@@ -67,3 +67,5 @@ docs/superpowers/
 .pid
 app_*.png
 app_*.jpg
+
+.codex-tmp/

@@ -1,0 +1,42 @@
+# Requirements traceability
+
+This matrix is intentionally compact. It shows where a requirement is
+specified and where it is checked. `Automated` means that a current test suite
+already covers the behavior; `Target` means automation should be added or
+expanded.
+
+| Requirement | Acceptance criteria | Manual cases | Automation status |
+|---|---|---|---|
+| REC-001, TRN-001, TRN-002 | AC-REC-001 | TC-REC-001 | Automated: bridge/engine tests; manual device coverage required |
+| REC-002 | AC-REC-004 | TC-REC-006 | Automated: diarization/assignment tests; manual Room flow required |
+| REC-003 | — | TC-REC-002 | Automated: recording state tests |
+| REC-004 | AC-REC-002 | TC-REC-001 | Automated: Stop state tests; manual device coverage required |
+| REC-005 | AC-REC-003 | TC-REC-005 | Automated: transcription failure/retry tests |
+| CAP-001 | AC-CAP-001 | TC-REC-003 | Target: add end-to-end health-monitor case |
+| TRN-003 | AC-REC-003 | TC-REC-004, TC-REC-005 | Automated: live/partial event tests; manual timing coverage required |
+| TRN-004 | AC-TRN-001 | TC-TRN-001, TC-TRN-002 | Automated: setup/model guard tests |
+| TRN-005 | AC-TRN-003 | TC-TRN-006 | Automated: audio I/O tests; manual installed-build coverage required |
+| TRN-006 | — | TC-SET-001 | Automated: glossary tests |
+| OUT-001 | AC-OUT-001 | TC-OUT-001 | Automated: output/WebApi tests |
+| OUT-002 | AC-OUT-002 | TC-OUT-002 | Automated: history/output tests |
+| OUT-003 | AC-OUT-003 | TC-OUT-003 | Automated: cleanup blocking tests |
+| ANA-001, ANA-002 | AC-ANA-001 | TC-ANA-001, TC-ANA-002 | Automated: analysis/custom-provider tests; manual provider UX required |
+| ANA-003, ANA-004 | AC-ANA-002 | TC-ANA-003, TC-ANA-004 | Automated: estimate/retry/privacy tests |
+| SET-001 | AC-SET-001 | TC-SET-001 | Automated: settings/WebApi tests |
+| SET-002 | AC-SET-001 | TC-SET-002 | Automated: i18n/event tests; full locale manual pass required |
+| APP-001 | AC-APP-001 | TC-APP-001 | Target: native tray smoke test |
+| APP-002 | AC-APP-002 | TC-APP-002 | Automated: updater tests; release channel manual coverage required |
+| APP-003 | AC-TRN-004 | TC-TRN-004 | Automated: device/mode guard tests |
+| NFR-001, NFR-002 | AC-TRN-002, AC-OUT-001 | TC-TRN-003, TC-OUT-001 | Automated: atomic write/download tests |
+| NFR-003 | AC-REC-002, AC-APP-001 | TC-REC-001, TC-APP-001 | Automated: worker/state-lock tests; manual shutdown coverage required |
+| NFR-004 | AC-OUT-002 | TC-OUT-002, TC-TRN-006 | Automated: schema compatibility tests |
+| NFR-005, NFR-007 | AC-ANA-002, AC-SET-001 | TC-ANA-003, TC-SET-002 | Automated: message-key/i18n tests; manual privacy pass required |
+| NFR-006 | — | BuildRelease smoke path | Automated by release build pipeline |
+
+## Gaps to close first
+
+1. Add an end-to-end capture-health test for missing and silent channels.
+2. Add a native tray smoke test that records while the window is hidden.
+3. Add a frozen-build mixed-format history test.
+4. Add a full 15-locale UI smoke pass to the release checklist.
+

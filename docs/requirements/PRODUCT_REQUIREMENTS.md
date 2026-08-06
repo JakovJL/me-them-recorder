@@ -1,0 +1,75 @@
+# Product requirements
+
+Status: living document.
+
+This document describes what Me/Them Recorder must do from a user and product
+perspective. It intentionally avoids implementation details. The acceptance
+criteria and test plan make the most important requirements verifiable.
+
+## Product goal
+
+The application records calls and meetings locally, produces a transcript with
+a stable `me` / `them` speaker split, and lets the user save, search, summarize,
+and question the result. Cloud processing is explicit and opt-in.
+
+## Users and assumptions
+
+- The primary user runs Windows 10 22H2 or later.
+- The user may have an NVIDIA GPU, a CPU-only machine, or an internet connection
+  for Groq transcription.
+- The user may work in any of the 15 supported interface languages.
+- A meeting can contain sensitive information. The application must make data
+  movement clear before audio or transcripts leave the machine.
+
+## Functional requirements
+
+Priority meanings: **P0** blocks the main workflow, **P1** is important for a
+release, and **P2** is useful but can be deferred.
+
+| ID | Priority | Requirement |
+|---|---:|---|
+| REC-001 | P0 | The user can record a Call with microphone audio as `me` and system/loopback audio as `them`. |
+| REC-002 | P0 | The user can record a Room with one microphone input and receive diarized speakers that can be assigned to `me` and `them`. |
+| REC-003 | P1 | The user can pause and resume an active recording, and paused time is excluded from the meeting duration. |
+| REC-004 | P0 | Stop freezes capture, the timer, and recording controls immediately; the remaining captured audio is still saved and processed. |
+| REC-005 | P0 | If the final transcription fails, the draft remains visible and the source audio remains available for retry. |
+| CAP-001 | P1 | The app warns when a Call channel is missing or silent without silently claiming that the capture is complete. |
+| TRN-001 | P0 | The user can transcribe with the Local engine when the required runtime and models are installed. |
+| TRN-002 | P0 | The user can choose Groq transcription and is informed that audio will be uploaded. |
+| TRN-003 | P1 | Call-mode live transcription shows a clearly marked draft while recording and replaces it with the final full-source transcript after Stop. |
+| TRN-004 | P0 | The app never silently downloads a missing multi-gigabyte local runtime or model. It asks for explicit consent and shows component and size information. |
+| TRN-005 | P1 | The user can select Opus, FLAC, or WAV for new source recordings. Existing recordings remain readable and are not converted automatically. |
+| TRN-006 | P1 | The user can configure a global glossary and a per-meeting glossary. Terms are normalized, bounded, and used only for transcription prompts. |
+| OUT-001 | P0 | Saving a completed transcript writes both a human-readable `.txt` file and a machine-readable `.json` file. |
+| OUT-002 | P1 | The user can search, reopen, and copy saved meetings from local history. Malformed history files do not break the history list. |
+| OUT-003 | P1 | Source-audio cleanup requires confirmation, is blocked during active work, and never deletes transcript files. |
+| ANA-001 | P1 | The user can request a summary with overview, decisions, tasks, questions, and timestamped chapters. |
+| ANA-002 | P1 | The user can ask questions about a completed transcript and receive timestamped evidence, or a clear not-found result when the transcript does not support an answer. |
+| ANA-003 | P1 | Before analysis, the app shows an estimate based on the real transcript chunk plan. The estimate is clearly not a billing guarantee. |
+| ANA-004 | P0 | Analysis privacy settings are explicit. The app does not automatically switch providers or paid models after a failure. |
+| SET-001 | P1 | Accepted settings changes persist across restart, while invalid or partial settings safely fall back to validated defaults. |
+| SET-002 | P1 | All user-facing UI text and backend message payloads work in each supported interface language. Runtime language changes update visible messages. |
+| APP-001 | P1 | Closing the window hides it to the Windows tray without stopping recording or background work; an explicit Exit performs a safe shutdown. |
+| APP-002 | P1 | Updates require user approval and a size/hash verification before installation. Installation is blocked while recording or processing is active. |
+| APP-003 | P1 | A CPU local runtime supports Call mode and prevents an unsupported Room configuration. |
+
+## Non-functional requirements
+
+| ID | Requirement |
+|---|---|
+| NFR-001 | **Data safety:** transcript and source files are not deleted after a failed write, failed transcription, or interrupted download unless the user explicitly requests cleanup. |
+| NFR-002 | **Recovery:** model, runtime, update, and source-audio operations must leave retryable state after a recoverable network or worker failure. |
+| NFR-003 | **Concurrency:** capture, transcription, model operations, analysis, and shutdown must not corrupt the current meeting or allow conflicting engine operations. |
+| NFR-004 | **Compatibility:** saved transcript schemas remain readable across normal app updates. |
+| NFR-005 | **Localization:** the frontend owns translations; backend events remain locale-agnostic and contain stable message keys. |
+| NFR-006 | **Release quality:** the canonical release build runs the frontend build, automated tests, executable smoke test, and isolated installer smoke test. |
+| NFR-007 | **Privacy by default:** no audio or transcript is sent to a cloud service without an explicit cloud transcription, summary, or Q&A action. |
+
+## Out of scope for the current product
+
+- Full realtime diarization for Room mode.
+- Automatic cloud fallback after a Local engine failure.
+- Automatic silent downloads of runtimes or models.
+- Editing the audio waveform or transcript text as a general-purpose editor.
+- Mobile or macOS support.
+
