@@ -42,7 +42,9 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
   localized Open/Exit labels, × and Alt+F4 hide the window (removing its taskbar
   button) without stopping recording or workers. Left-click/default Open
   restores it; Exit performs `prepare_close`, stops the tray loop, and destroys
-  the window. If tray setup fails, close falls back to the normal safe shutdown.
+  the window. The native global start/stop hotkeys are registered by the host
+  and the tray tooltip reflects the current idle/recording/saving state. If tray
+  setup fails, close falls back to the normal safe shutdown.
 
 ### Layout
 
@@ -85,13 +87,14 @@ Two directions, both thread-safe:
   `delete_credential`, `start_recording`, `pause_recording`, `stop_recording`,
   `transcribe_last`, `save_outputs`, `analyze_transcript`,
   `get_analysis_estimate`, `save_analysis`, `ask_transcript`,
-  `list_meetings`, `load_meeting`, `copy_saved_meeting`,
+  `list_meetings`, `load_meeting`, `copy_saved_meeting`, `export_meeting`,
   `clear_recordings`, `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact`, `copy_email_contact`, the backward-compatible
   `open_telegram_contact` / `open_email_contact` aliases, `copy_transcript`,
   `remap_speakers`, `minimize_window`, `close_window`, `configure_tray`,
   `prepare_close`,
-   `set_live_transcription`, `set_live_chunk_seconds`, `set_ui_language`,
+   `set_live_transcription`, `set_live_chunk_seconds`, `set_global_hotkey_start`,
+   `set_global_hotkey_stop`, `set_ui_language`,
    `check_for_updates`, `download_update`, `cancel_update_download`,
    `install_update`, `set_automatic_update_checks`,
    `get_models_state`, `download_model`, `cancel_model_download`,
@@ -106,8 +109,8 @@ Two directions, both thread-safe:
   `theme`, `settings`, `done`, `partial`, `analysis_state`, `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
   `question_error`, `question_done`, `question_reset`, `meeting_history`,
-   `meeting_loaded`, `meeting_context`, `update`, `models_state`, `model_download`, and
-   `local_setup`. The frontend
+   `meeting_loaded`, `meeting_context`, `transcript_draft`, `draft_saved`, `update`,
+   `models_state`, `model_download`, and `local_setup`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`). The dispatcher
    is exported as `applyEvent` for
   Node tests; `progress` updates both the localized `status` and the dedicated
@@ -145,7 +148,8 @@ Two directions, both thread-safe:
    can show it without touching the final `transcript` store. `done` accepts an
    optional fourth metadata item `{draft, finalizing}`; legacy three-item
    payloads are final. The initial bridge state includes
-   `transcript_is_draft`.
+   `transcript_is_draft`. A draft save emits `draft_saved`; loading a saved
+   transcript emits `transcript_draft` so the badge survives app restarts.
   No `evaluate_js` from background threads → no threading hazards.
 
 The `level` event carries mic RMS (0–1) from the latest callback metadata; it
@@ -175,7 +179,9 @@ sources including optional `CUSTOM_API_KEY`. `set_mode` / `set_engine` take a
 **key**. In installed builds they may return
 `{ok: false, needs_local_setup: true, local_setup}` without changing the
 current selection. `set_ui_language` takes a locale key and persists it. The
-initial state also returns the global `glossary` list and the ephemeral,
+initial state also returns the configured global hotkeys
+(`global_hotkey_start` and `global_hotkey_stop`; an empty value disables that
+action), the global `glossary` list and the ephemeral,
 non-persisted per-meeting `meeting_glossary` list; the bridge mirrors any change
 to the latter through `set_meeting_glossary` so the transcription prompt always
 reflects the current chips. Meeting transitions emit `meeting_context` and
@@ -332,9 +338,10 @@ string lives in the frontend dictionary.
    `meeting_context` event from Python clears both values when a different
    meeting or a fresh recording becomes current.
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
-  transcript JSON files with date, duration, segment count, excerpt, summary
-  badge, and a direct copy action. Copy loads and formats the full saved
-  transcript in Python, avoiding a large text payload over the JS bridge.
+  transcript JSON files with title/date/text/speaker search, date, duration,
+  segment count, excerpt, summary badge, and a direct copy action. Copy loads
+  and formats the full saved transcript in Python, avoiding a large text payload
+  over the JS bridge.
   Opening an item restores its transcript and optional saved analysis; malformed
   files are omitted without breaking the list.
 - `src/components/RightSidebar.svelte` — a single context **stage panel**: one
@@ -368,13 +375,14 @@ string lives in the frontend dictionary.
   hover and keyboard-focus feedback. The live-recording indicator dot is static
   (color alone signals capture; paused turns amber) so the recording screen keeps
   a single motion anchor — the expanding rings around the center button.
-- `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
-  transcript, summary, and question views; tab badges expose analysis progress,
-  summary readiness, and question count.
+ - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
+   transcript, summary, and question views; tab badges expose analysis progress,
+   summary readiness, and question count. A workspace action exports the saved
+   meeting as one Markdown file.
  - `src/components/TranscriptView.svelte` — focused me/them transcript with
    search, copy, explicitly enabled native text selection, speaker remapping (Room mode only),
    a **New recording** action that clears the workspace draft, persistent
-   incomplete-capture warning, live-draft banners
+   incomplete-capture warning, a persistent Draft badge, live-draft banners
    for finalizing and final-pass failure, and temporary source
    highlighting after a timestamp jump. Speaker labels are
    color-coded (indigo for `me`, amber for `them`); the displayed name comes
@@ -442,10 +450,11 @@ string lives in the frontend dictionary.
   during a later outage. Active-provider badges and actions switch summary and
   Q&A together without deleting the other provider's configuration. API keys
   use provider cards that explain each
-   key's purpose. The application section is organized into five labeled
-   subsections — Interface (language, theme), Recording (source-audio format,
-    deletion, auto-save), Live transcription (toggle and chunk interval),
-   Updates, and Support — each headed by a small uppercase group label so the
+   key's purpose. The application section is organized into six labeled
+  subsections — Interface (language, theme), Recording (source-audio format,
+   deletion, auto-save), Live transcription (toggle and chunk interval),
+  Hotkeys (global start/stop shortcuts), Updates, and Support — each headed by
+  a small uppercase group label so the
    flat preference list reads as distinct clusters. The recording-format selector
   offers recommended/default Opus, lossless FLAC, and compatibility WAV for new
   recordings; its explanatory line updates with the current choice, while old
@@ -461,7 +470,8 @@ string lives in the frontend dictionary.
    bridge methods. Copy success is confirmed by a localized toast; the legacy
    `open_telegram_contact` / `open_email_contact` bridge aliases perform the
    same safe copy operations.
-  Model, policy, theme, and cleanup choices persist across app restarts as soon
+  Model, policy, theme, cleanup, and global-hotkey choices persist across app
+  restarts as soon
   as they are changed.
 - `src/components/UpdateDialog.svelte` — localized, plain-text release notes,
   version/date/size metadata, SHA-256 and unsigned-SmartScreen notices,

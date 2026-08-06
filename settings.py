@@ -81,7 +81,7 @@ class Settings:
     delete_wav_after: bool = False
     # Automatically save the transcript (TXT + JSON) after transcription
     # completes without requiring a manual Save click.
-    auto_save_transcript: bool = False
+    auto_save_transcript: bool = True
     # UI color theme: "dark" | "light".
     theme: str = "dark"
     # Output directory override; None = config.OUTPUT_DIR.
@@ -92,6 +92,9 @@ class Settings:
     # Window length / cadence (seconds) for the live worker. Each pass
     # drains the audio captured since the previous pass.
     live_chunk_seconds: float = LIVE_CHUNK_SECONDS
+    # Global Windows hotkeys for start/stop recording (empty = disabled).
+    global_hotkey_start: str = "alt+r"
+    global_hotkey_stop: str = "alt+s"
     # Installed builds check the public binary-only release repository at
     # most once per day. Manual checks remain available when this is disabled.
     automatic_update_checks: bool = True
@@ -124,6 +127,10 @@ class Settings:
             problems.append("live_transcription должно быть true или false")
         if not isinstance(self.live_chunk_seconds, (int, float)) or self.live_chunk_seconds <= 0:
             problems.append("live_chunk_seconds должно быть положительным числом")
+        if not isinstance(self.global_hotkey_start, str):
+            problems.append("global_hotkey_start должно быть строкой")
+        if not isinstance(self.global_hotkey_stop, str):
+            problems.append("global_hotkey_stop должно быть строкой")
         if not isinstance(self.automatic_update_checks, bool):
             problems.append("automatic_update_checks должно быть true или false")
         if not isinstance(self.local_runtime_prompt_seen, bool):
@@ -250,6 +257,10 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["live_chunk_seconds"] = 1.0
     elif merged["live_chunk_seconds"] > 600.0:
         merged["live_chunk_seconds"] = 600.0
+    if not isinstance(merged.get("global_hotkey_start"), str):
+        merged["global_hotkey_start"] = "alt+r"
+    if not isinstance(merged.get("global_hotkey_stop"), str):
+        merged["global_hotkey_stop"] = "alt+s"
     if not isinstance(merged.get("automatic_update_checks"), bool):
         merged["automatic_update_checks"] = True
     if not isinstance(merged.get("local_runtime_prompt_seen"), bool):

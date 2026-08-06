@@ -567,6 +567,27 @@
     call('set_auto_save_transcript', checked);
   }
 
+  async function setGlobalHotkey(field, method, event) {
+    const previous = $settings[field] || '';
+    const value = event.currentTarget.value.trim().toLowerCase();
+    settings.update((s) => ({ ...s, [field]: value }));
+    const result = await call(method, value);
+    if (!result?.ok) {
+      settings.update((s) => ({ ...s, [field]: previous }));
+      showToast($msg(result?.error), 'error');
+      return;
+    }
+    settings.update((s) => ({ ...s, [field]: result.value ?? value }));
+  }
+
+  function setGlobalHotkeyStart(event) {
+    return setGlobalHotkey('global_hotkey_start', 'set_global_hotkey_start', event);
+  }
+
+  function setGlobalHotkeyStop(event) {
+    return setGlobalHotkey('global_hotkey_stop', 'set_global_hotkey_stop', event);
+  }
+
   async function setGlossary(values) {
     const previous = $settings.glossary || [];
     const normalized = normalizeGlossary(values);
@@ -1353,6 +1374,36 @@
               </div>
 
               <div class="pref-group">
+                <span class="pref-group-label">{$t('settings.sectionHotkeys')}</span>
+                <label class="preference-card horizontal">
+                  <div>
+                    <strong>{$t('settings.hotkeyStart')}</strong>
+                  </div>
+                  <input
+                    class="text-input hotkey-input"
+                    type="text"
+                    value={$settings.global_hotkey_start}
+                    placeholder="alt+r"
+                    disabled={modelsLocked}
+                    on:change={setGlobalHotkeyStart}
+                  />
+                </label>
+                <label class="preference-card horizontal">
+                  <div>
+                    <strong>{$t('settings.hotkeyStop')}</strong>
+                  </div>
+                  <input
+                    class="text-input hotkey-input"
+                    type="text"
+                    value={$settings.global_hotkey_stop}
+                    placeholder="alt+s"
+                    disabled={modelsLocked}
+                    on:change={setGlobalHotkeyStop}
+                  />
+                </label>
+              </div>
+
+              <div class="pref-group">
                 <span class="pref-group-label">{$t('settings.sectionLive')}</span>
                 <div class="preference-card horizontal">
                   <div>
@@ -1640,6 +1691,7 @@
   .preference-card { display: flex; flex-direction: column; gap: 12px; }
   .preference-card.horizontal { flex-direction: row; align-items: center; justify-content: space-between; gap: 20px; }
   .text-input { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); outline: none; }
+  .hotkey-input { width: 140px; flex: 0 0 140px; }
   .text-input:focus { border-color: var(--accent); }
   .update-card { align-items: stretch; }
   .update-actions {

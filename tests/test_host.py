@@ -18,19 +18,55 @@ def test_run_builds_window_with_api(monkeypatch):
         def __init__(self):
             self.closing = FakeEvent()
             self.closed = FakeEvent()
+            self.loaded = FakeEvent()
 
     class FakeWindow:
         def __init__(self, **kwargs):
             captured.update(kwargs)
             self.events = FakeEvents()
+            self.evaluate_js_calls = []
 
-    monkeypatch.setattr(host.webview, "create_window", lambda *a, **k: FakeWindow(**k))
+    window_holder = {}
+
+    def fake_create_window(*_args, **kwargs):
+        window = FakeWindow(**kwargs)
+        window_holder["window"] = window
+        return window
+
+    monkeypatch.setattr(host.webview, "create_window", fake_create_window)
     started = {}
 
     def fake_start(func=None, args=None, **_kwargs):
         started.update(func=func, args=args)
 
     monkeypatch.setattr(host, "_set_windows_app_id", lambda: None)
+    monkeypatch.setattr(host.webview, "start", fake_start)
+
+    class FakeHotkeyManager:
+        def __init__(self, callbacks, hotkeys):
+            self.callbacks = callbacks
+            self.hotkeys = hotkeys
+            self.started = False
+            self.stopped = False
+
+        def start(self):
+            self.started = True
+            self.callbacks["start"]()
+
+        def stop(self):
+            self.stopped = True
+
+    monkeypatch.setattr(host, "HotkeyManager", FakeHotkeyManager)
+    actions = []
+    monkeypatch.setattr(host, "_hotkey_action", lambda _api, action: actions.append(action))
+
+    original_start = fake_start
+
+    def fake_start(func=None, args=None, **_kwargs):
+        original_start(func, args, **_kwargs)
+        assert actions == []
+        window_holder["window"].events.loaded.fn()
+
     monkeypatch.setattr(host.webview, "start", fake_start)
     host.run(dev=False)
     assert "js_api" in captured
@@ -40,6 +76,7 @@ def test_run_builds_window_with_api(monkeypatch):
         "args": (f"Me/Them Recorder {host.APP_VERSION}",),
     }
     assert host.APP_ICON.exists()
+    assert actions == ["start"]
 
 
 def test_tray_controller_hides_restores_and_exits(tmp_path):
@@ -74,9 +111,14 @@ def test_tray_controller_hides_restores_and_exits(tmp_path):
     class FakeIcon:
         def __init__(self):
             self.stopped = 0
+            self.title = ""
+            self.menu_updates = 0
 
         def stop(self):
             self.stopped += 1
+
+        def update_menu(self):
+            self.menu_updates += 1
 
     api = FakeApi()
     window = FakeWindow()
@@ -84,6 +126,10 @@ def test_tray_controller_hides_restores_and_exits(tmp_path):
     tray = TrayController(api, "Me/Them Recorder", tmp_path / "logo.ico")
     tray.bind_window(window)
     tray._icon = icon
+
+    tray.update_tooltip("Me/Them Recorder — Recording...")
+    assert icon.title == "Me/Them Recorder — Recording..."
+    assert icon.menu_updates == 1
 
     tray.hide_to_tray()
     assert tray.on_window_closing() is False

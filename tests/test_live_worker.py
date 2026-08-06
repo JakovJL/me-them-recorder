@@ -462,6 +462,37 @@ def test_final_success_replaces_draft_and_reuses_warmed_engine(monkeypatch):
     assert api._transcription_state == "ready"
 
 
+def test_retry_replaces_persisted_draft_when_auto_save_is_disabled(monkeypatch):
+    api = _make_api(monkeypatch)
+    api.settings.auto_save_transcript = False
+    draft = [Segment(0.0, 1.0, "draft", speaker="me")]
+    final = [Segment(0.0, 2.0, "final", speaker="me")]
+    saved = []
+
+    api._auto_save_transcript = lambda put, **_kwargs: saved.append(api._last_segments)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
+    monkeypatch.setattr(
+        "transcribe.fallback.probe_cloud",
+        lambda engine: SimpleNamespace(ok=True, reason=""),
+    )
+    monkeypatch.setattr(
+        "transcribe.engine_pool.get_engine",
+        lambda engine, model=None: object(),
+    )
+    monkeypatch.setattr("transcribe.pipeline.transcribe_call", lambda *args, **kwargs: final)
+
+    assert api._start_transcription(
+        {"me": "me.wav", "them": "them.wav"},
+        "meeting",
+        mode_key="call",
+        draft_segments=draft,
+        reuse_cached_engine=True,
+    ) is True
+
+    assert saved == [final]
+
+
 @pytest.mark.parametrize("mode", ["call", "room"])
 def test_plain_local_final_uses_prewarmed_engine(monkeypatch, mode):
     api = _make_api(monkeypatch)

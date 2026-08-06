@@ -22,8 +22,8 @@ explicitly ask for a cloud summary.
   tasks, key questions, and timestamped chapters.
 - **Ask your meeting.** Type a question and get an answer grounded in the
   transcript, with the exact quote and timestamp.
-- **Keeps your history.** Every saved meeting is searchable, re-openable, and
-  directly copyable from its history card.
+- **Keeps your history.** Every saved meeting is searchable by title, date,
+  text, and speaker, re-openable, directly copyable, and exportable to Markdown.
 - **15 interface languages.** English, Russian, German, Spanish, French,
   Portuguese, Chinese, Japanese, Korean, Turkish, Italian, Polish, Ukrainian,
   Indonesian, and Vietnamese are switchable at runtime.
@@ -48,16 +48,18 @@ explicitly ask for a cloud summary.
 - **Meeting analysis & Q&A** via OpenRouter or any compatible Custom API
   (opt-in), with adaptive recovery from truncated or incompatible model
   responses.
-- **Meeting history** — searchable list of saved transcripts with one-click
-  restore and a direct full-transcript copy action. Saved speaker names remain
-  attached when an older meeting is saved again.
-- **System tray** — the title-bar × hides the window and removes its taskbar
-  button while recording and background work continue. Click the tray icon to
-  restore the app, or use its localized **Exit** action to shut down safely.
+- **Meeting history** — searchable list of saved transcripts with title/date/text/
+  speaker search, one-click restore, direct full-transcript copy, and Markdown
+  export. Saved speaker names remain attached when an older meeting is saved again.
+- **System tray and hotkeys** — the title-bar × hides the window and removes its
+  taskbar button while recording and background work continue. `Alt+R` starts
+  recording and `Alt+S` stops it by default; both can be changed or disabled in
+  Settings. The tray tooltip shows Recording, Saving, or the idle version.
 - **Live audio health meters** and a persistent warning if a channel is silent
   or missing, so an incomplete recording never looks successful.
-- **Output** — `.txt` and `.json` transcripts, plus optional `.summary.md` and
-  `.analysis.json`.
+- **Output** — `.txt` and `.json` transcripts, draft-aware recovery files,
+  optional `.summary.md` / `.analysis.json`, and one-file `.export.md` Markdown
+  exports.
 - **Local model management** — download, activate, and delete Whisper and
   pyannote models from Settings → Local models, with progress, cancel, and
   a Compute device selector (Auto / NVIDIA GPU / CPU), plus a detected-device
@@ -152,7 +154,12 @@ processing job is active. Source/dev runs do not contact the update service.
 7. *(Optional)* Configure OpenRouter or an OpenAI-compatible Custom API in
    **Settings → AI models**, then **Create meeting summary** and **Ask a
    question** about the transcript.
-8. Open **Meeting history** to search, copy, and reopen past meetings.
+8. Open **Meeting history** to search, copy, and reopen past meetings. Use
+   **Export Markdown** in the meeting workspace to create a combined export.
+
+Global recording shortcuts default to **Alt+R** (start) and **Alt+S** (stop).
+They work while the app is minimized to the tray and can be changed in
+**Settings → Application → Hotkeys**; an empty value disables a shortcut.
 
 Cloud keys (Groq / Hugging Face / OpenRouter) are entered in **Settings → API
 keys** and stored in a private, git-ignored `.env`. A Custom API key is entered
@@ -234,7 +241,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 431 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 452 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs
@@ -258,6 +265,7 @@ app.py              entry point → gui.host.run()
 BuildRelease.cmd    lightweight app/Setup release
 BuildRuntime.cmd    rare full CUDA + CPU Local Runtime release
 gui/                pywebview host, localized Windows tray, and web bridge
+hotkey.py           configurable Windows global recording hotkeys
 frontend/           Vite + Svelte 5 web UI (recorder + transcript/summary/Q&A workspace)
 config.py           paths, sample rates, constants, APP_VERSION
 settings.py         per-user settings.json
@@ -288,6 +296,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.101** (the single source of truth is
+Current release: **v0.1.0-alpha.102** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

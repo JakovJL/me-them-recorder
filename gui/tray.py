@@ -31,6 +31,18 @@ class TrayController:
     def bind_window(self, window) -> None:
         self._window = window
 
+    def update_tooltip(self, text: str) -> None:
+        """Update the tray icon tooltip text when the recording state changes."""
+        with self._lock:
+            icon = self._icon
+        if icon is None:
+            return
+        try:
+            icon.title = str(text or self._title)
+            icon.update_menu()
+        except Exception:  # noqa: BLE001
+            log.debug("Could not update system tray tooltip", exc_info=True)
+
     @property
     def available(self) -> bool:
         return self._icon is not None

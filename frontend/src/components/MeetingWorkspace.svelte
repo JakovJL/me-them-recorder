@@ -4,8 +4,9 @@
     meetingTab, transcript, analysis, analysisState,
     questionHistory, questionState, currentMeeting,
   } from '../lib/store.js';
-  import { t, locale } from '../lib/i18n.svelte.js';
+  import { t, msg, locale } from '../lib/i18n.svelte.js';
   import { formatDateTime } from '../lib/format.js';
+  import { call, showToast } from '../lib/bridge.js';
   import TranscriptView from './TranscriptView.svelte';
   import SummaryView from './SummaryView.svelte';
   import QuestionsView from './QuestionsView.svelte';
@@ -16,6 +17,25 @@
   $: subtitleDate = $currentMeeting?.saved_at
     ? `${formatDateTime($currentMeeting.saved_at, $locale)} · `
     : '';
+
+  let exporting = false;
+
+  async function exportMeeting() {
+    if (exporting || !$currentMeeting?.stem || !$transcript.length) return;
+    exporting = true;
+    try {
+      const result = await call('export_meeting', $currentMeeting.stem);
+      if (result?.ok) {
+        showToast($t('workspace.exportSuccess', { name: result.path }), 'ok');
+      } else {
+        showToast($t('workspace.exportFailed', { error: $msg(result?.error) }), 'error');
+      }
+    } catch (error) {
+      showToast($t('workspace.exportFailed', { error: error?.message || error }), 'error');
+    } finally {
+      exporting = false;
+    }
+  }
 </script>
 
 <section class="workspace">
@@ -24,6 +44,11 @@
       <h2>{$t('workspace.title')}</h2>
       <p>{$t('workspace.subtitle', { date: subtitleDate, count: transcriptCount })}</p>
     </div>
+    {#if $currentMeeting?.stem && $transcript.length > 0}
+      <button class="export-btn" on:click={exportMeeting} disabled={exporting}>
+        {$t('workspace.export')}
+      </button>
+    {/if}
   </header>
 
   <div class="tabs" role="tablist" aria-label={$t('workspace.title')}>
@@ -85,9 +110,11 @@
     display: flex;
     flex-direction: column;
   }
-  .workspace-head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 12px; }
+  .workspace-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 12px; }
   h2 { margin: 0; font-size: var(--font-size-page-title); }
   p { margin: 3px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
+  .export-btn { min-height: 32px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
+  .export-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-hover); }
   .tabs { display: flex; gap: 4px; margin: 0 4px -1px; position: relative; z-index: 1; }
   .tabs button {
     min-height: 41px;

@@ -25,6 +25,7 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
                  ┌──────────── Assign / Output ────────────┐
   Room: diarize/assign.assign_me_them (or manual remap)    │
   output.write_both ─► output/<stem>.txt + .json           │
+                 (or draft wrapper after final-pass failure)
                  └──────────────────┬──────────────────────┘
                                     ├─► local meeting history
                                     │   list / search / reopen saved JSON
@@ -129,8 +130,9 @@ last drain from the stable in-memory chunks and saves the uninterrupted
 `_me` and `_them` tracks in the selected source format,
 then always runs `transcribe_call` over those full tracks. That final pass reuses
 the warmed live engine (avoiding a second WhisperX model in VRAM), and its result
-atomically replaces the draft. If it fails, the draft remains available for
-viewing, searching, and copying while the source tracks remain retryable; saving,
+atomically replaces the draft. If it fails, the draft is persisted as a
+draft-marked transcript and remains available for viewing, searching, and copying
+while the source tracks remain retryable; saving,
 source cleanup, analysis, and Q&A stay locked. Closing during Stop persists them
 without starting a new background final pass.
 The engine pool owns a per-engine operation lock: a whole two-channel live
@@ -194,7 +196,10 @@ message loop. The frontend supplies localized Open/Exit menu labels after its
 locale is initialized. × or Alt+F4 hides the pywebview window and its taskbar
 button while capture and background workers continue; tray Open restores it.
 Only tray Exit performs the existing safe `prepare_close` sequence and destroys
-the window. A tray startup failure keeps the normal close-and-exit fallback.
+the window. `gui.host` also owns a WinAPI `HotkeyManager` for configurable
+global start/stop shortcuts; it dispatches browser events to the main window
+and updates the tray tooltip as recording state changes. A tray startup failure
+keeps the normal close-and-exit fallback.
 
 Transcription is exclusive with other transcription, but meeting analysis and
 transcript Q&A run as **background jobs** that do not block recording, meeting
@@ -216,7 +221,8 @@ mutations (mode/engine/model/language/devices/credentials) remain rejected while
 any job runs. A second analysis or question still waits for the first. Each
 worker releases its state into `ready` or `error`; a failed transcription keeps
 its source inputs for retry. A monotonic generation token (`self._gen`)
-additionally prevents stale transcription events from leaking into the UI. The
+additionally prevents stale transcription events or output writes from leaking
+into a newer recording. The
 explicit New-recording UI action clears the previous timer, channel health,
 warning, transcript, analysis, Q&A, and current-meeting flags without deleting
 files. Meeting transitions also clear the ephemeral glossary and `them_name`
@@ -266,10 +272,15 @@ window's × hides to the tray when the tray is available, so ordinary closing do
 not trigger this choice or stop background work.
 
 Saved-meeting history is filesystem-backed and local. `output/*.json` remains
-the source of truth; `output.list_saved_meetings` derives compact metadata and
-skips malformed files, while `load_saved_meeting` validates the exact stem and
-reconstructs `Segment` objects plus optional saved analysis. Loading is rejected
-during recording or processing and does not alter the existing output schemas.
+the source of truth; `output.list_saved_meetings` derives compact metadata,
+including unique recorded speaker names, and skips malformed files, while
+`load_saved_meeting` validates the exact stem and reconstructs `Segment` objects
+plus optional saved analysis. The frontend searches title, date, transcript text,
+and speakers. Draft wrappers remain compatible with legacy segment arrays and
+are marked in the loaded UI. `output.export_markdown` writes an explicit
+`<stem>.export.md` workspace export, and cleanup removes that sidecar with the
+meeting. Loading is rejected during recording or processing and does not alter
+the existing output schemas.
 The history copy action loads that validated file on the Python side, formats
 the full timestamped transcript, and writes it directly to the Windows clipboard
 without sending long transcript text over the JS bridge.

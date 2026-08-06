@@ -4,6 +4,8 @@ from __future__ import annotations
 import ctypes
 import logging
 import os
+import queue
+import threading
 import time
 from ctypes import wintypes
 
@@ -12,6 +14,7 @@ import webview
 from config import APP_VERSION, RESOURCE_DIR
 from gui.tray import TrayController
 from gui.web_api import WebApi
+from hotkey import HotkeyManager
 from settings import load
 
 log = logging.getLogger(__name__)
@@ -134,6 +137,18 @@ def _window_started(title: str) -> None:
     _set_window_icon(title)
 
 
+def _hotkey_action(api: WebApi, action: str) -> None:
+    """Forward a native hotkey to the Svelte recorder controls."""
+    if action not in {"start", "stop"}:
+        return
+    try:
+        webview.windows[0].evaluate_js(
+            f"window.dispatchEvent(new CustomEvent('hotkey-{action}'))"
+        )
+    except Exception:  # noqa: BLE001
+        log.debug("could not dispatch hotkey action %s", action, exc_info=True)
+
+
 def run(dev: bool = False) -> None:
     _set_windows_app_id()
     settings = load()
@@ -157,9 +172,45 @@ def run(dev: bool = False) -> None:
     )
     tray.bind_window(window)
     api.set_tray_controller(tray)
+
+    pending_hotkeys: queue.Queue[str] = queue.Queue()
+    frontend_ready = threading.Event()
+
+    def dispatch_hotkey(action: str) -> None:
+        if not frontend_ready.is_set():
+            pending_hotkeys.put(action)
+            return
+        _hotkey_action(api, action)
+
+    def flush_pending_hotkeys() -> None:
+        frontend_ready.set()
+        while True:
+            try:
+                action = pending_hotkeys.get_nowait()
+            except queue.Empty:
+                return
+            _hotkey_action(api, action)
+
+    loaded_event = getattr(window.events, "loaded", None)
+    if loaded_event is not None:
+        loaded_event += flush_pending_hotkeys
+
+    hotkey_mgr = HotkeyManager(
+        callbacks={
+            "start": lambda: dispatch_hotkey("start"),
+            "stop": lambda: dispatch_hotkey("stop"),
+        },
+        hotkeys={
+            "start": settings.global_hotkey_start,
+            "stop": settings.global_hotkey_stop,
+        },
+    )
+    api._hotkey_mgr = hotkey_mgr
     window.events.closing += tray.on_window_closing
     window.events.closed += api.prepare_close
     try:
+        hotkey_mgr.start()
         webview.start(_window_started, args=(title,))
     finally:
+        hotkey_mgr.stop()
         tray.stop()

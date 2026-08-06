@@ -24,12 +24,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
     transcription engine and Whisper/Groq models, `analysis_provider`, selected
     OpenRouter model/privacy policy, Custom API base URL/model, language,
     microphone/loopback identity and Auto mode,
-    source-audio format/deletion behavior, theme, the interface language
+    source-audio format/deletion behavior, automatic transcript saving, theme,
+    the interface language
     (`ui_language`), the first-run `local_runtime_prompt_seen` choice, the
     Local Runtime `local_device` preference (`auto`, `cuda`, or `cpu`), the global
     transcription `glossary` (names and terms to recognise exactly), the global
-    `me_name` display name for the local "me" speaker (empty shows "me"), and the
-    optional output override.
+    `me_name` display name for the local "me" speaker (empty shows "me"),
+    configurable global recording hotkeys (`global_hotkey_start` and
+    `global_hotkey_stop`, empty disables), and the optional output override.
+- `auto_save_transcript` defaults to `true` for new settings. Existing settings
+  files keep their explicit value when merged over the new defaults.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
    `"wav"`. `set_recording_audio_format(value)` persists the choice for new
    recordings; old source files are neither converted nor hidden. The legacy
@@ -74,6 +78,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `set_them_name` trims and accepts at most 60 characters, rejects locked
   workspaces with `warn.settingsLocked`, and meeting transitions clear both
   values through a `meeting_context` event.
+ - `hotkey.py` owns the Windows `RegisterHotKey` message-window loop. `Alt+R` and
+   `Alt+S` start/stop recording by default; invalid or occupied combinations are
+   skipped with a warning. `WebApi` persists both values immediately and
+   re-registers them while the app is running. Hotkey actions received before
+   the frontend load event are queued and replayed after the UI is ready.
 - `automatic_update_checks` defaults to `true`; `last_update_check_at` records
   the last successful catalogue request so installed builds check at most once
   per 24 hours. Disabling automatic checks never disables the manual action.
@@ -359,8 +368,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   the accumulated segments as a visible draft, saves the continuous source tracks,
   and always runs the normal `transcribe_call` pipeline over those files. The
   warmed pool engine is injected into that final pass. A successful result
-  atomically replaces the draft; a failure retains it while the source files stay
-  available for retry. Room mode is excluded — its per-chunk diarization would
+  atomically replaces the draft; this final replacement is persisted even when
+  ordinary automatic transcript saving is disabled. A failure retains the draft
+  while the source files stay available for retry. Room mode is excluded — its per-chunk diarization would
   drift. Groq may still split long final tracks into VAD windows of at most 600
   seconds, but it never treats the short live chunks as the final result. Each
   live window receives the previous finalized segments' rolling context through
@@ -370,7 +380,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   retain the source audio for retry, and emit a persistent error state. A live
   draft is view/search/copy only: output saving (including delete-after-save),
   global source-audio cleanup, analysis, and Q&A are rejected until a final pass
-  succeeds. Retrying preserves the draft on screen. Recording start and
+  succeeds. Retrying preserves the draft on screen, and a monotonic worker
+  generation prevents a late retry worker from changing a newer meeting.
+  Recording start and
   configuration changes are blocked while transcription is running. Closing
   during Stop saves the source tracks but deliberately skips the background final
   pass so they can be retried after the next launch.
@@ -485,14 +497,19 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 ## Output (`output.py`)
 - `write_text` → `output/<stem>.txt`: `[HH:MM:SS] <label>: <text>`, where
   `<label>` is `speaker_name or speaker or "unknown"` (the old fixed `:<5`
-  padding is removed).
+  padding is removed). A draft save prefixes the first line with `[DRAFT] `.
 - `write_json` → `output/<stem>.json`: fixed schema
   `[{start, end, speaker, text, confidence}]` plus an optional `speaker_name`
   field alongside `speaker` (absent or `null` when unset; old files load fine).
+  Draft saves use the compatible wrapper `{"draft": true, "segments": [...]}`;
+  loaders accept both shapes and expose `draft` in the loaded meeting.
 - `write_both` writes both, then (optionally, only after both succeed) deletes
-  source audio (`delete_wav`, legacy name). Audio is never deleted on a write failure.
+  source audio (`delete_wav`, legacy name). Draft saves never delete retryable
+  source audio, and audio is never deleted on a write failure.
   The bridge freezes display names onto segments (via `apply_display_names`)
   immediately before calling `write_both`, for both manual and auto save.
+  The bridge's output lock serializes transcript, analysis, Markdown export, and
+  meeting deletion so readers never observe a concurrent partial write.
 - `gui.web_api.save_outputs` may persist a completed transcript while meeting
   analysis or Q&A runs because both cloud workers use deep-copied transcript
   snapshots; saving remains blocked during recording and transcription.
@@ -506,15 +523,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `<stem>.analysis.json` for integrations. Existing transcript schemas stay
   unchanged.
 - `list_saved_meetings` scans transcript JSON files newest-first and returns
-  compact history metadata; malformed files are logged and skipped.
+  compact history metadata including unique display speaker names; malformed
+  files are logged and skipped.
   `load_saved_meeting` validates the exact filename stem, reconstructs the
   stable `Segment` objects (reading `speaker_name` back; missing → `None`), and
   loads optional `.analysis.json`. The bridge
   blocks workspace replacement during active work, then restores transcript,
-  saved-analysis, source-audio availability, and frontend state without changing
-  either on-disk schema; it also clears ephemeral meeting name/glossary state.
-  The direct history-copy bridge action reuses this
-  validated loader and formats the timestamped text entirely on the Python side.
+   saved-analysis, source-audio availability, and frontend state without changing
+   either on-disk schema; it also clears ephemeral meeting name/glossary state.
+   The direct history-copy bridge action reuses this
+   validated loader and formats the timestamped text entirely on the Python side.
+- `export_markdown` and `WebApi.export_meeting` create `<stem>.export.md` with
+  transcript metadata, speakers, and only the non-empty summary/decisions/tasks/
+  questions/chapters sections. Meeting deletion removes the export alongside
+  the other output files.
 - The `done` events (transcription-complete, load-meeting, remap) carry
   `speaker_name` on each segment; `remap_speakers` clears `speaker_name` after
   re-mapping so stale names do not survive a role reassignment.

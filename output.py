@@ -32,6 +32,8 @@ def _safe_stem(stem: str) -> str:
 
 def _segments_from_payload(payload: object) -> list[Segment]:
     """Convert the stable transcript JSON schema back into Segment objects."""
+    if isinstance(payload, dict) and "segments" in payload:
+        payload = payload["segments"]
     if not isinstance(payload, list):
         raise ValueError("Файл транскрипта имеет неверный формат.")
     segments: list[Segment] = []
@@ -82,6 +84,7 @@ def load_saved_meeting(
         raise ValueError("Сохранённая встреча не найдена.") from exc
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError("Не удалось прочитать сохранённый транскрипт.") from exc
+    is_draft = isinstance(transcript_payload, dict) and transcript_payload.get("draft") is True
     segments = _segments_from_payload(transcript_payload)
 
     analysis = None
@@ -106,6 +109,7 @@ def load_saved_meeting(
         "segments": segments,
         "analysis": analysis,
         "saved_at": saved_at,
+        "draft": is_draft,
     }
 
 
@@ -130,6 +134,13 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
                 "",
             )
             duration = max((segment.end for segment in segments), default=0.0)
+            seen_speakers: set[str] = set()
+            speakers: list[str] = []
+            for segment in segments:
+                speaker = segment.speaker_name or segment.speaker or "unknown"
+                if speaker not in seen_speakers:
+                    seen_speakers.add(speaker)
+                    speakers.append(speaker)
             meetings.append({
                 "stem": path.stem,
                 "saved_at": saved_at,
@@ -138,6 +149,7 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
                 "excerpt": excerpt[:180],
                 "has_analysis": loaded["analysis"] is not None,
                 "title": load_meeting_title(path.stem, out_dir=out_dir),
+                "speakers": speakers,
             })
         except (OSError, ValueError) as exc:
             log.warning("skipping invalid saved meeting %s: %s", path, exc)
@@ -149,7 +161,9 @@ def delete_saved_meeting(stem: str, out_dir: Path = OUTPUT_DIR) -> list[str]:
     """Delete all output files for a saved meeting. Returns deleted paths."""
     safe_stem = _safe_stem(stem)
     deleted: list[str] = []
-    for suffix in (".json", ".txt", ".analysis.json", ".summary.md", ".meta.json"):
+    for suffix in (
+        ".json", ".txt", ".analysis.json", ".summary.md", ".meta.json", ".export.md"
+    ):
         path = out_dir / f"{safe_stem}{suffix}"
         if path.is_file():
             path.unlink()
@@ -200,7 +214,9 @@ def _hhmmss(seconds: float) -> str:
     return f"[{s // 3600:02d}:{(s % 3600) // 60:02d}:{s % 60:02d}]"
 
 
-def write_text(segments: Iterable[Segment], path: Path) -> Path:
+def write_text(
+    segments: Iterable[Segment], path: Path, *, draft: bool = False
+) -> Path:
     """Write the human-readable me/them transcript.
 
     Format:
@@ -212,15 +228,18 @@ def write_text(segments: Iterable[Segment], path: Path) -> Path:
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
-    for seg in segments:
+    for index, seg in enumerate(segments):
         label = seg.speaker_name or seg.speaker or "unknown"
-        lines.append(f"{_hhmmss(seg.start)} {label}: {seg.text}")
+        prefix = "[DRAFT] " if draft and index == 0 else ""
+        lines.append(f"{prefix}{_hhmmss(seg.start)} {label}: {seg.text}")
     path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
     log.info("output: wrote %s (%d lines)", path, len(lines))
     return path
 
 
-def write_json(segments: Iterable[Segment], path: Path) -> Path:
+def write_json(
+    segments: Iterable[Segment], path: Path, *, draft: bool = False
+) -> Path:
     """Write the machine-readable transcript with the fixed schema.
 
     Schema (plan item 17):
@@ -239,10 +258,8 @@ def write_json(segments: Iterable[Segment], path: Path) -> Path:
         }
         for seg in segments
     ]
-    path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    value: object = {"draft": True, "segments": payload} if draft else payload
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
     log.info("output: wrote %s (%d segments)", path, len(payload))
     return path
 
@@ -253,6 +270,8 @@ def write_both(
     out_dir: Path = OUTPUT_DIR,
     wav_paths: dict[str, Path] | None = None,
     delete_wav: bool = False,
+    *,
+    draft: bool = False,
 ) -> dict[str, Path]:
     """Write .txt + .json and optionally delete the source audio.
 
@@ -261,8 +280,8 @@ def write_both(
     """
     txt_path = out_dir / f"{stem}.txt"
     json_path = out_dir / f"{stem}.json"
-    write_text(segments, txt_path)
-    write_json(segments, json_path)
+    write_text(segments, txt_path, draft=draft)
+    write_json(segments, json_path, draft=draft)
 
     if delete_wav and wav_paths:
         for label, wav in wav_paths.items():
@@ -331,3 +350,98 @@ def write_analysis(
     )
     log.info("output: wrote meeting analysis %s and %s", markdown_path, json_path)
     return {"summary": markdown_path, "analysis": json_path}
+
+
+def export_markdown(stem: str, out_dir: Path = OUTPUT_DIR) -> Path:
+    """Export a saved meeting as one readable Markdown document."""
+    safe_stem = _safe_stem(stem)
+    loaded = load_saved_meeting(safe_stem, out_dir=out_dir)
+    segments = loaded["segments"]
+    analysis = loaded["analysis"]
+    title = load_meeting_title(safe_stem, out_dir=out_dir) or safe_stem
+
+    lines: list[str] = [f"# {title}", ""]
+
+    saved_at = str(loaded.get("saved_at", ""))
+    duration = max((segment.end for segment in segments), default=0.0)
+    speakers: list[str] = []
+    seen_speakers: set[str] = set()
+    for segment in segments:
+        speaker = segment.speaker_name or segment.speaker or "unknown"
+        if speaker not in seen_speakers:
+            seen_speakers.add(speaker)
+            speakers.append(speaker)
+    metadata: list[str] = []
+    if saved_at:
+        metadata.append(f"**Date:** {saved_at}")
+    if duration:
+        metadata.append(f"**Duration:** {_hhmmss(duration)}")
+    if speakers:
+        metadata.append(f"**Speakers:** {', '.join(speakers)}")
+    if metadata:
+        lines.extend([" · ".join(metadata), ""])
+    lines.extend(["---", "", "## Transcript", ""])
+    for segment in segments:
+        label = segment.speaker_name or segment.speaker or "unknown"
+        lines.append(f"{_hhmmss(segment.start)} **{label}:** {segment.text}")
+    lines.append("")
+
+    if isinstance(analysis, dict):
+        summary = str(analysis.get("summary") or "").strip()
+        if summary:
+            lines.extend(["---", "", "## Summary", "", summary, ""])
+
+        decisions = analysis.get("decisions") or []
+        if decisions:
+            lines.extend(["---", "", "## Decisions", ""])
+            for item in decisions:
+                lines.append(f"- {_analysis_item(item)}")
+            lines.append("")
+
+        tasks = analysis.get("tasks") or []
+        if tasks:
+            lines.extend(["---", "", "## Tasks", ""])
+            for item in tasks:
+                text = _analysis_item(item)
+                details = []
+                if item.get("assignee"):
+                    details.append(f"assignee: {item['assignee']}")
+                if item.get("deadline"):
+                    details.append(f"due: {item['deadline']}")
+                if details:
+                    text += f" ({'; '.join(details)})"
+                lines.append(f"- [ ] {text}")
+            lines.append("")
+
+        questions = analysis.get("questions") or []
+        if questions:
+            lines.extend(["---", "", "## Key Questions", ""])
+            for item in questions:
+                lines.append(f"- {_analysis_item(item)}")
+            lines.append("")
+
+        chapters = analysis.get("chapters") or []
+        if chapters:
+            lines.extend(["---", "", "## Chapters", ""])
+            for item in chapters:
+                title_text = _analysis_item(item, "title")
+                chapter_ts = item.get("timestamp")
+                if chapter_ts is None:
+                    chapter_ts = item.get("start")
+                ts_prefix = ""
+                if chapter_ts is not None:
+                    try:
+                        ts_prefix = f"{_hhmmss(float(chapter_ts))} "
+                    except (TypeError, ValueError):
+                        pass
+                chapter_summary = str(item.get("summary") or "").strip()
+                lines.append(
+                    f"- {ts_prefix}**{title_text}**"
+                    + (f" — {chapter_summary}" if chapter_summary else "")
+                )
+            lines.append("")
+
+    export_path = out_dir / f"{safe_stem}.export.md"
+    export_path.write_text("\n".join(lines), encoding="utf-8")
+    log.info("output: exported meeting %s to %s", safe_stem, export_path)
+    return export_path

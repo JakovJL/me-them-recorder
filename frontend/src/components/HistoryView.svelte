@@ -21,9 +21,18 @@
     || $transcriptionState === 'running';
   $: locked = busy || $analysisState === 'running' || $questionState === 'running';
   $: query = search.trim().toLocaleLowerCase();
-  $: filtered = $meetings.filter((meeting) => !query
-    || meeting.stem.toLocaleLowerCase().includes(query)
-    || (meeting.excerpt || '').toLocaleLowerCase().includes(query));
+  $: filtered = $meetings.filter((meeting) => {
+    if (!query) return true;
+    const haystack = [
+      meeting.stem || '',
+      meeting.title || '',
+      meeting.excerpt || '',
+      meeting.saved_at || '',
+      formatDateTime(meeting.saved_at, $locale),
+      ...(meeting.speakers || []),
+    ].join(' ').toLocaleLowerCase();
+    return haystack.includes(query);
+  });
 
   async function refreshMeetings() {
     refreshing = true;

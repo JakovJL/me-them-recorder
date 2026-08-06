@@ -2,6 +2,8 @@ import queue
 import threading
 from types import SimpleNamespace
 
+import pytest
+
 from config import ENGINES, MODES, UI_LANGUAGES
 from gui.web_api import DeviceChoice, WebApi, _msg
 
@@ -81,6 +83,83 @@ def test_poll_drains_queue():
         {"kind": "timer", "payload": 12.5},
     ]
     assert api.poll() == []
+
+
+def test_auto_save_transcript_defaults_true():
+    from settings import Settings
+
+    assert Settings().auto_save_transcript is True
+
+
+def test_global_hotkey_setters_persist_and_reregister(monkeypatch):
+    from settings import Settings
+
+    class FakeHotkeys:
+        def __init__(self):
+            self.calls = []
+
+        def reregister(self, hotkeys):
+            self.calls.append(hotkeys)
+
+    monkeypatch.setattr("gui.web_api.save", lambda _settings: None)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._events = queue.Queue()
+    api._hotkey_mgr = FakeHotkeys()
+
+    assert api.set_global_hotkey_start(" Ctrl+Shift+R ")["value"] == "ctrl+shift+r"
+    assert api.set_global_hotkey_stop("")["value"] == ""
+    assert api.settings.global_hotkey_start == "ctrl+shift+r"
+    assert api.settings.global_hotkey_stop == ""
+    assert api._hotkey_mgr.calls[-1] == {"start": "ctrl+shift+r", "stop": ""}
+
+
+def test_global_hotkey_setter_rolls_back_when_persist_fails(monkeypatch):
+    from settings import Settings
+
+    def fail_save(_settings):
+        raise OSError("read-only")
+
+    monkeypatch.setattr("gui.web_api.save", fail_save)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._events = queue.Queue()
+
+    result = api.set_global_hotkey_start("ctrl+shift+r")
+
+    assert result == {
+        "ok": False,
+        "error": {"key": "warn.settingsSaveFailed", "params": {}},
+    }
+    assert api.settings.global_hotkey_start == "alt+r"
+
+
+def test_auto_save_draft_writes_draft_without_deleting_retry_audio(monkeypatch):
+    from settings import Settings
+    from transcribe.types import Segment
+
+    calls = []
+
+    def fake_write_both(segments, **kwargs):
+        calls.append((segments, kwargs))
+        return {"txt": SimpleNamespace(name="meeting.txt")}
+
+    monkeypatch.setattr("output.write_both", fake_write_both)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(delete_wav_after=True)
+    api._last_segments = [Segment(0, 1, "draft", speaker="me")]
+    api._last_stem = "meeting"
+    api._last_wavs = {"me": "meeting_me.opus"}
+    api._them_name = ""
+    api._emit_meeting_history = lambda: None
+    events = []
+
+    api._auto_save_draft(lambda kind, payload: events.append((kind, payload)))
+
+    assert calls[0][1]["draft"] is True
+    assert calls[0][1]["delete_wav"] is False
+    assert any(kind == "draft_saved" for kind, _ in events)
+    assert any(kind == "status" and payload["key"] == "status.draftSaved" for kind, payload in events)
 
 
 def test_contact_buttons_and_legacy_aliases_copy_only_configured_values(monkeypatch):
@@ -195,6 +274,52 @@ def test_copy_saved_meeting_loads_and_formats_transcript(monkeypatch):
     )
 
 
+def test_export_meeting_delegates_to_output(monkeypatch, tmp_path):
+    import output as output_module
+
+    exported = tmp_path / "meeting.export.md"
+    monkeypatch.setattr(output_module, "export_markdown", lambda stem: exported)
+    api = WebApi.__new__(WebApi)
+
+    assert api.export_meeting("meeting") == {"ok": True, "path": str(exported)}
+
+
+def test_export_meeting_is_blocked_during_active_work():
+    api = WebApi.__new__(WebApi)
+    api._transcribing = True
+
+    assert api.export_meeting("meeting") == {
+        "ok": False,
+        "error": {"key": "error.waitCurrentOp", "params": {}},
+    }
+
+
+def test_stale_transcription_generation_cannot_finish_or_save_draft():
+    from transcribe.types import Segment
+
+    api = WebApi.__new__(WebApi)
+    api._transcribe_state_lock = threading.Lock()
+    api._gen_lock = threading.Lock()
+    api._gen = 2
+    api._transcribing = True
+    api._transcription_state = "running"
+    api._has_transcript = True
+    api._last_segments = [Segment(0, 1, "new", speaker="me")]
+    api._last_transcript_is_draft = True
+    api._auto_save_draft = lambda *args, **kwargs: pytest.fail("stale draft saved")
+
+    api._finish_transcription(
+        "error",
+        True,
+        generation=1,
+        draft_segments=[Segment(0, 1, "old", speaker="me")],
+        stem="old",
+    )
+
+    assert api._transcribing is True
+    assert api._transcription_state == "running"
+
+
 def test_window_controls_delegate_to_tray_controller():
     calls = []
 
@@ -220,6 +345,8 @@ def test_only_one_transcription_can_run_at_a_time():
     api = WebApi.__new__(WebApi)
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
+    api._gen_lock = threading.Lock()
+    api._gen = 0
     api._content_gen = 0
     api.settings = Settings(mode="call")
 
@@ -291,6 +418,8 @@ def test_transcription_runs_alongside_background_analysis_and_question():
     api = WebApi.__new__(WebApi)
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
+    api._gen_lock = threading.Lock()
+    api._gen = 0
     api._transcribing = False
     api._transcription_state = "idle"
     api._analyzing = False
@@ -357,6 +486,7 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
             "segments": segments,
             "analysis": analysis,
             "saved_at": meeting["saved_at"],
+            "draft": True,
         },
     )
     api = WebApi.__new__(WebApi)
@@ -377,6 +507,7 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
 
     assert result == {"ok": True, "meeting": meeting}
     assert api._last_segments == segments
+    assert api._last_transcript_is_draft is True
     assert api._last_wavs == {
         "me": str(tmp_path / "meeting_saved_me.opus"),
         "them": str(tmp_path / "meeting_saved_them.opus"),
@@ -396,6 +527,10 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
     assert any(
         event["kind"] == "meeting_context"
         and event["payload"] == {"meeting_glossary": [], "them_name": ""}
+        for event in events
+    )
+    assert any(
+        event["kind"] == "transcript_draft" and event["payload"] is True
         for event in events
     )
 
@@ -484,6 +619,8 @@ def test_start_recording_allowed_during_background_analysis(monkeypatch):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
+    api._gen_lock = threading.Lock()
+    api._gen = 0
     api._content_gen = 0
     api._capture_warning = ""
     api._last_wavs = {"me": "old.wav"}

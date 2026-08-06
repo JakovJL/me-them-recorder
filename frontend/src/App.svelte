@@ -26,9 +26,16 @@
     if ($recState === 'recording' || $recState === 'paused') stop();
     else start();
   }
+
+  function onHotkeyStart() { start(); }
+  function onHotkeyStop() { stop(); }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
+<svelte:window
+  on:keydown={onKeydown}
+  on:hotkey-start={onHotkeyStart}
+  on:hotkey-stop={onHotkeyStop}
+/>
 
 <div class="app">
   <TopBar />

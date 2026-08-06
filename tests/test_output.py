@@ -12,6 +12,8 @@ import pytest
 
 from output import (
     _hhmmss,
+    delete_saved_meeting,
+    export_markdown,
     list_saved_meetings,
     load_saved_meeting,
     write_analysis,
@@ -54,6 +56,18 @@ def test_write_text_format(tmp_path):
     assert "[00:00:10] unknown: тишина" in text
 
 
+def test_write_text_draft_marks_only_first_line(tmp_path):
+    segs = [
+        Segment(0.0, 1.0, "one", speaker="me"),
+        Segment(1.0, 2.0, "two", speaker="them"),
+    ]
+    path = tmp_path / "draft.txt"
+    write_text(segs, path, draft=True)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[0].startswith("[DRAFT] [00:00:00]")
+    assert not lines[1].startswith("[DRAFT]")
+
+
 def test_write_json_schema(tmp_path):
     """Item 17: fixed schema [{start,end,speaker,speaker_name,text,confidence}]."""
     segs = [
@@ -80,6 +94,90 @@ def test_write_json_speaker_unknown_when_none(tmp_path):
     write_json(segs, path)
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data[0]["speaker"] == "unknown"
+
+
+def test_write_json_draft_uses_compatible_wrapper(tmp_path):
+    path = tmp_path / "draft.json"
+    write_json([Segment(0.0, 1.0, "draft", speaker="me")], path, draft=True)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["draft"] is True
+    assert data["segments"][0]["text"] == "draft"
+
+
+def test_load_saved_meeting_accepts_draft_wrapper(tmp_path):
+    write_both(
+        [Segment(0.0, 1.0, "draft", speaker="me")],
+        "draft_meeting",
+        out_dir=tmp_path,
+        draft=True,
+    )
+    loaded = load_saved_meeting("draft_meeting", out_dir=tmp_path)
+    assert loaded["draft"] is True
+    assert loaded["segments"][0].text == "draft"
+
+
+def test_load_saved_meeting_marks_legacy_array_as_not_draft(tmp_path):
+    write_both(
+        [Segment(0.0, 1.0, "final", speaker="me")],
+        "final_meeting",
+        out_dir=tmp_path,
+    )
+    loaded = load_saved_meeting("final_meeting", out_dir=tmp_path)
+    assert loaded["draft"] is False
+
+
+def test_export_markdown_includes_transcript_and_speakers(tmp_path):
+    write_both(
+        [
+            Segment(0, 5, "Hello world", speaker="me", speaker_name="Alice"),
+            Segment(5, 10, "Hi there", speaker="them", speaker_name="Bob"),
+        ],
+        "export_meeting",
+        out_dir=tmp_path,
+    )
+    path = export_markdown("export_meeting", out_dir=tmp_path)
+    content = path.read_text(encoding="utf-8")
+    assert path.name == "export_meeting.export.md"
+    assert "## Transcript" in content
+    assert "[00:00:00] **Alice:** Hello world" in content
+    assert "[00:00:05] **Bob:** Hi there" in content
+
+
+def test_export_markdown_includes_non_empty_analysis_sections(tmp_path):
+    write_both([Segment(0, 5, "Hello", speaker="me")], "export_analysis", out_dir=tmp_path)
+    write_analysis(
+        {
+            "summary": "A short summary",
+            "decisions": [{"text": "Decide X"}],
+            "tasks": [{"text": "Do Y", "assignee": "Alice", "deadline": "Friday"}],
+            "questions": [{"text": "Why?"}],
+            "chapters": [{"title": "Intro", "timestamp": 0, "summary": "Start"}],
+        },
+        "export_analysis",
+        out_dir=tmp_path,
+    )
+    content = export_markdown("export_analysis", out_dir=tmp_path).read_text(encoding="utf-8")
+    assert "## Summary" in content
+    assert "## Decisions" in content
+    assert "## Tasks" in content
+    assert "assignee: Alice; due: Friday" in content
+    assert "## Key Questions" in content
+    assert "## Chapters" in content
+
+
+def test_export_markdown_omits_empty_analysis_sections(tmp_path):
+    write_both([Segment(0, 5, "Hello", speaker="me")], "export_empty", out_dir=tmp_path)
+    content = export_markdown("export_empty", out_dir=tmp_path).read_text(encoding="utf-8")
+    assert "## Summary" not in content
+    assert "## Tasks" not in content
+
+
+def test_delete_saved_meeting_removes_markdown_export(tmp_path):
+    write_both([Segment(0, 1, "Hello", speaker="me")], "export_delete", out_dir=tmp_path)
+    export_markdown("export_delete", out_dir=tmp_path)
+    assert (tmp_path / "export_delete.export.md").exists()
+    delete_saved_meeting("export_delete", out_dir=tmp_path)
+    assert not (tmp_path / "export_delete.export.md").exists()
 
 
 def test_write_both_returns_paths(tmp_path):
@@ -167,6 +265,7 @@ def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
         "excerpt": "Обсудили релиз",
         "has_analysis": True,
         "title": "",
+        "speakers": ["me", "them"],
     }]
 
 
@@ -184,6 +283,17 @@ def test_saved_meeting_history_skips_invalid_transcript(tmp_path):
     history = list_saved_meetings(out_dir=tmp_path)
 
     assert [item["stem"] for item in history] == ["ok"]
+
+
+def test_saved_meeting_history_includes_unique_speaker_names(tmp_path):
+    segments = [
+        Segment(0, 1, "hello", speaker="me", speaker_name="Alice"),
+        Segment(1, 2, "hi", speaker="them", speaker_name="Bob"),
+        Segment(2, 3, "bye", speaker="me", speaker_name="Alice"),
+    ]
+    write_both(segments, "named", out_dir=tmp_path)
+    history = list_saved_meetings(out_dir=tmp_path)
+    assert history[0]["speakers"] == ["Alice", "Bob"]
 
 
 def test_load_saved_meeting_rejects_path_traversal(tmp_path):

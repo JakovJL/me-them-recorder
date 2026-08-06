@@ -31,6 +31,7 @@ function installDevApi() {
     language: 'auto',
     recording_audio_format: 'opus',
     delete_wav_after: false,
+    auto_save_transcript: true,
     theme: 'dark',
     openrouter_model: 'openrouter/free',
     openrouter_allow_data_collection: false,
@@ -39,6 +40,8 @@ function installDevApi() {
     custom_api_model: '',
     live_transcription: false,
     live_chunk_seconds: 30.0,
+    global_hotkey_start: 'alt+r',
+    global_hotkey_stop: 'alt+s',
     automatic_update_checks: true,
     local_device: 'auto',
     mode_values: ['call', 'room'],
@@ -125,8 +128,20 @@ function installDevApi() {
         return { ok: true, value };
       },
       set_delete_wav: ok,
+      set_auto_save_transcript: async (value) => {
+        state.auto_save_transcript = Boolean(value);
+        return { ok: true, value: state.auto_save_transcript };
+      },
       set_live_transcription: async (value) => ({ ok: true, value }),
       set_live_chunk_seconds: async (value) => ({ ok: true, value }),
+      set_global_hotkey_start: async (value) => {
+        state.global_hotkey_start = String(value || '').trim().toLowerCase();
+        return { ok: true, value: state.global_hotkey_start };
+      },
+      set_global_hotkey_stop: async (value) => {
+        state.global_hotkey_stop = String(value || '').trim().toLowerCase();
+        return { ok: true, value: state.global_hotkey_stop };
+      },
       set_automatic_update_checks: async (enabled) => ({ ok: true, enabled }),
       check_for_updates: async () => ({ ok: false, error: { key: 'error.updateUnsupported' } }),
       download_update: ok,
@@ -248,6 +263,7 @@ function installDevApi() {
         },
       }),
       list_meetings: async () => ({ ok: true, meetings: state.meeting_history }),
+      export_meeting: async (stem) => ({ ok: true, path: `${stem}.export.md` }),
       load_meeting: async (stem) => {
         const meeting = state.meeting_history.find((item) => item.stem === stem);
         if (!meeting) return { ok: false, error: { key: 'error.meetingNotFound' } };
@@ -426,6 +442,8 @@ export function applyEvent(ev) {
       transcriptSaveState.set('saved');
       view.set('transcript');
       break;
+    case 'transcript_draft': transcriptDraft.set(Boolean(ev.payload)); break;
+    case 'draft_saved': transcriptDraft.set(true); break;
     case 'meeting_context':
       meetingGlossary.set(ev.payload?.meeting_glossary || []);
       themName.set(ev.payload?.them_name || '');

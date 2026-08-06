@@ -157,6 +157,21 @@ def test_fresh_install_defaults_ui_language_to_en(tmp_path):
     assert settings.validate() == []
 
 
+def test_global_hotkey_defaults_and_invalid_saved_values_migrate(tmp_path):
+    assert Settings().global_hotkey_start == "alt+r"
+    assert Settings().global_hotkey_stop == "alt+s"
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"global_hotkey_start": None, "global_hotkey_stop": 123}),
+        encoding="utf-8",
+    )
+
+    settings = load(path)
+
+    assert settings.global_hotkey_start == "alt+r"
+    assert settings.global_hotkey_stop == "alt+s"
+
+
 def test_local_device_defaults_and_invalid_saved_value_migrates_to_auto(tmp_path):
     assert load(tmp_path / "missing.json").local_device == "auto"
     path = tmp_path / "settings.json"

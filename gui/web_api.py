@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import ctypes
 from ctypes import wintypes
+from contextlib import nullcontext
 import logging
 import math
 import queue
@@ -301,6 +302,7 @@ class WebApi:
         self.session = None
         self._closing = False
         self._tray_controller = None
+        self._hotkey_mgr = None
         self._events: queue.Queue = queue.Queue()
         self._recording_stop_lock = threading.Lock()
         self._saving_recording = False
@@ -466,6 +468,8 @@ class WebApi:
             "theme": self.settings.theme,
             "live_transcription": self.settings.live_transcription,
             "live_chunk_seconds": self.settings.live_chunk_seconds,
+            "global_hotkey_start": self.settings.global_hotkey_start,
+            "global_hotkey_stop": self.settings.global_hotkey_stop,
             "automatic_update_checks": self.settings.automatic_update_checks,
             "local_device": self.settings.local_device,
             "contact": {
@@ -1402,6 +1406,10 @@ class WebApi:
             return False
         return True
 
+    def _output_guard(self):
+        """Serialize transcript, analysis, export, and cleanup file access."""
+        return getattr(self, "_output_lock", nullcontext())
+
     def set_mode(self, value: str) -> dict:
         if self._reject_locked_configuration():
             return {"ok": False, "error": _msg("warn.settingsLocked")}
@@ -1865,6 +1873,40 @@ class WebApi:
         self._persist_settings()
         self._put("settings", {"live_chunk_seconds": self.settings.live_chunk_seconds})
 
+    def _reregister_hotkeys(self) -> None:
+        manager = getattr(self, "_hotkey_mgr", None)
+        if manager is not None:
+            manager.reregister({
+                "start": self.settings.global_hotkey_start,
+                "stop": self.settings.global_hotkey_stop,
+            })
+
+    def set_global_hotkey_start(self, value: str) -> dict:
+        if self._reject_locked_configuration():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        previous = self.settings.global_hotkey_start
+        self.settings.global_hotkey_start = str(value or "").strip().lower()
+        if not self._persist_settings():
+            self.settings.global_hotkey_start = previous
+            self._put("settings", {"global_hotkey_start": previous})
+            return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
+        self._put("settings", {"global_hotkey_start": self.settings.global_hotkey_start})
+        self._reregister_hotkeys()
+        return {"ok": True, "value": self.settings.global_hotkey_start}
+
+    def set_global_hotkey_stop(self, value: str) -> dict:
+        if self._reject_locked_configuration():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        previous = self.settings.global_hotkey_stop
+        self.settings.global_hotkey_stop = str(value or "").strip().lower()
+        if not self._persist_settings():
+            self.settings.global_hotkey_stop = previous
+            self._put("settings", {"global_hotkey_stop": previous})
+            return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
+        self._put("settings", {"global_hotkey_stop": self.settings.global_hotkey_stop})
+        self._reregister_hotkeys()
+        return {"ok": True, "value": self.settings.global_hotkey_stop}
+
     # ---------------------------------------------------------- devices
     def _populate_devices(self) -> None:
         from audio import devices as devmod
@@ -2093,6 +2135,8 @@ class WebApi:
             # Replace the workspace atomically so an in-flight analysis/Q&A
             # snapshot never mixes the old transcript with the new generation.
             self._content_gen += 1
+            with self._gen_lock:
+                self._gen += 1
             self._last_segments = []
             self._last_segments_raw = []
             self._last_transcript_is_draft = False
@@ -2106,6 +2150,7 @@ class WebApi:
         self._clear_analysis()
         self._clear_questions()
         self._put("state", "recording")
+        self._update_tray_tooltip("Me/Them Recorder — Recording...")
         self._put("timer", 0.0)
         self._put("has_wav", False)
         self._put("has_transcript", False)
@@ -2242,6 +2287,7 @@ class WebApi:
             # optimistically so a serialized pywebview call also responds at
             # click time.
             self._put("state", "saving")
+            self._update_tray_tooltip("Me/Them Recorder — Saving...")
             self._put("status", _msg("status.savingWav"))
 
         paths: dict[str, str] = {}
@@ -2569,6 +2615,8 @@ class WebApi:
             self._question_state = "idle"
             self._question_error = ""
             self._question_history = []
+            with self._gen_lock:
+                self._gen += 1
         self._put("transcription_state", "running")
         self._put("has_transcript", preserve_transcript)
         self._put("analysis_state", "idle")
@@ -2579,12 +2627,50 @@ class WebApi:
         self._put("question_error", "")
         return True
 
-    def _finish_transcription(self, state: str, has_transcript: bool, emit=None) -> None:
+    def _transcription_generation_current(self, generation: int | None) -> bool:
+        if generation is None:
+            return True
+        with self._gen_lock:
+            return generation == self._gen
+
+    def _finish_transcription(
+        self,
+        state: str,
+        has_transcript: bool,
+        emit=None,
+        *,
+        generation: int | None = None,
+        draft_segments=None,
+        stem: str | None = None,
+        wavs: dict[str, str] | None = None,
+    ) -> None:
+        send = emit or self._put
         with self._transcribe_state_lock:
+            if not self._transcription_generation_current(generation):
+                return
+            if draft_segments is None:
+                draft_segments = (
+                    list(getattr(self, "_last_segments", []) or [])
+                    if getattr(self, "_last_transcript_is_draft", False)
+                    else []
+                )
+            save_draft = state == "error" and bool(draft_segments)
+            if save_draft:
+                # Keep the transcription lock until the recovery file exists.
+                # Otherwise a new recording could start between clearing
+                # ``_transcribing`` and this write and invalidate the draft
+                # generation before it reaches disk.
+                self._auto_save_draft(
+                    send,
+                    segments=draft_segments,
+                    stem=stem,
+                    wavs=wavs,
+                    generation=generation,
+                )
             self._transcribing = False
             self._transcription_state = state
             self._has_transcript = has_transcript
-        send = emit or self._put
+        self._update_tray_tooltip(f"Me/Them Recorder {APP_VERSION}")
         send("transcription_state", state)
         send("has_transcript", has_transcript)
 
@@ -2611,6 +2697,8 @@ class WebApi:
             args = (mono, engine_key)
 
         has_draft = bool(draft_segments)
+        draft_snapshot = list(draft_segments or [])
+        wav_snapshot = dict(wavs)
         if not self._begin_transcription(preserve_transcript=has_draft):
             self._put("error", _msg("error.transcriptionRunning"))
             return False
@@ -2631,7 +2719,6 @@ class WebApi:
             self._last_transcript_is_draft = has_draft
             self._last_stem = stem
             self._last_mode = mode_key
-            self._gen += 1
             gen = self._gen
 
         def put(kind, payload):
@@ -2657,7 +2744,13 @@ class WebApi:
             log.exception("credential activation failed")
             put("error", _msg("error.keysFailed", message=str(exc)))
             put("status", _msg("status.transcriptionError"))
-            self._finish_transcription("error", has_draft, put)
+            self._finish_transcription(
+                "error", has_draft, put,
+                generation=gen,
+                draft_segments=draft_snapshot,
+                stem=stem,
+                wavs=wav_snapshot,
+            )
             return False
 
         put(
@@ -2678,7 +2771,13 @@ class WebApi:
                         _msg("error.unexpected", message=probe.reason),
                     )
                     put("status", _msg("status.transcriptionError"))
-                    self._finish_transcription("error", has_draft, put)
+                    self._finish_transcription(
+                        "error", has_draft, put,
+                        generation=gen,
+                        draft_segments=draft_snapshot,
+                        stem=stem,
+                        wavs=wav_snapshot,
+                    )
                     return
                 model_error = self._check_required_models_ready(
                     engine_key=engine_key,
@@ -2687,7 +2786,13 @@ class WebApi:
                 if model_error is not None:
                     put("error", model_error)
                     put("status", _msg("status.transcriptionError"))
-                    self._finish_transcription("error", has_draft, put)
+                    self._finish_transcription(
+                        "error", has_draft, put,
+                        generation=gen,
+                        draft_segments=draft_snapshot,
+                        stem=stem,
+                        wavs=wav_snapshot,
+                    )
                     return
                 from transcribe.params import default_params
                 from transcribe import pipeline
@@ -2723,32 +2828,54 @@ class WebApi:
                         engine_model=engine_model,
                         engine=cached_engine,
                     )
+                with self._transcribe_state_lock:
+                    if not self._transcription_generation_current(gen):
+                        return
+                    if mode_key == "room":
+                        self._last_segments_raw = copy.deepcopy(segments)
+                    else:
+                        self._last_segments_raw = []
+                    self._last_mode = mode_key
+                    self._last_segments = segments
+                    self._last_stem = stem
+                    self._last_transcript_is_draft = False
                 if mode_key == "room":
-                    self._last_segments_raw = copy.deepcopy(segments)
                     from diarize.assign import assign_me_them
                     assign_me_them(segments)
-                    self._last_mode = "room"
-                else:
-                    self._last_segments_raw = []
-                    self._last_mode = "call"
-                self._last_segments = segments
-                self._last_stem = stem
-                self._last_transcript_is_draft = False
                 put("done", (stem, [
                     {"start": s.start, "speaker": s.speaker,
                      "speaker_name": s.speaker_name, "text": s.text} for s in segments
                 ], mode_key, {"draft": False, "finalizing": False}))
-                self._finish_transcription("ready", bool(segments), put)
-                if segments and self.settings.auto_save_transcript:
-                    self._auto_save_transcript(put)
+                # A persisted draft must be replaced by the final transcript
+                # even when the user disabled ordinary automatic saves; leaving
+                # the old draft on disk would make the next app launch reopen
+                # stale content.
+                if segments and (self.settings.auto_save_transcript or has_draft):
+                    self._auto_save_transcript(
+                        put,
+                        segments=segments,
+                        stem=stem,
+                        wavs=wav_snapshot,
+                        generation=gen,
+                    )
+                self._finish_transcription(
+                    "ready", bool(segments), put,
+                    generation=gen,
+                    stem=stem,
+                    wavs=wav_snapshot,
+                )
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcription failed")
                 put("error", _msg("error.unexpected", message=f"{type(exc).__name__}: {exc}"))
                 put("status", _msg("status.transcriptionError"))
-                keep_draft = bool(
-                    self._last_transcript_is_draft and self._last_segments
+                keep_draft = bool(has_draft and draft_snapshot)
+                self._finish_transcription(
+                    "error", keep_draft, put,
+                    generation=gen,
+                    draft_segments=draft_snapshot,
+                    stem=stem,
+                    wavs=wav_snapshot,
                 )
-                self._finish_transcription("error", keep_draft, put)
 
         threading.Thread(target=worker, name="transcribe", daemon=True).start()
         return True
@@ -2774,19 +2901,20 @@ class WebApi:
             preserve_existing=True,
         )
         try:
-            paths = write_both(
-                self._last_segments, stem=self._last_stem or "meeting",
-                wav_paths={k: Path(v) for k, v in self._last_wavs.items()},
-                delete_wav=bool(delete_wav),
-            )
+            with self._output_guard():
+                paths = write_both(
+                    self._last_segments, stem=self._last_stem or "meeting",
+                    wav_paths={k: Path(v) for k, v in self._last_wavs.items()},
+                    delete_wav=bool(delete_wav),
+                )
+                if title and title.strip():
+                    try:
+                        from output import save_meeting_title
+                        save_meeting_title(self._last_stem or "meeting", title.strip())
+                    except (OSError, ValueError):
+                        pass
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
-        if title and title.strip():
-            try:
-                from output import save_meeting_title
-                save_meeting_title(self._last_stem or "meeting", title.strip())
-            except (OSError, ValueError):
-                pass
         self._put("status", _msg("status.savedFile", name=paths["txt"].name))
         if delete_wav:
             self._last_wavs = {
@@ -2798,22 +2926,40 @@ class WebApi:
         self._emit_meeting_history()
         return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
 
-    def _auto_save_transcript(self, put) -> None:
+    def _auto_save_transcript(
+        self,
+        put,
+        *,
+        segments=None,
+        stem: str | None = None,
+        wavs: dict[str, str] | None = None,
+        generation: int | None = None,
+    ) -> None:
         from output import write_both
+        if not self._transcription_generation_current(generation):
+            return
+        segments = list(
+            segments if segments is not None else getattr(self, "_last_segments", [])
+        )
+        if not segments:
+            return
+        stem = stem or getattr(self, "_last_stem", None) or "meeting"
+        source_wavs = wavs if wavs is not None else getattr(self, "_last_wavs", {})
         try:
             delete_wav = self.settings.delete_wav_after
             from diarize.assign import apply_display_names
             apply_display_names(
-                self._last_segments,
+                segments,
                 self.settings.me_name,
                 self._them_name,
                 preserve_existing=True,
             )
-            paths = write_both(
-                self._last_segments, stem=self._last_stem or "meeting",
-                wav_paths={k: Path(v) for k, v in self._last_wavs.items()},
-                delete_wav=delete_wav,
-            )
+            with self._output_guard():
+                paths = write_both(
+                    segments, stem=stem,
+                    wav_paths={k: Path(v) for k, v in source_wavs.items()},
+                    delete_wav=delete_wav,
+                )
             put("status", _msg("status.savedFile", name=paths["txt"].name))
             if delete_wav:
                 self._last_wavs = {
@@ -2825,6 +2971,52 @@ class WebApi:
             self._emit_meeting_history()
         except Exception as exc:  # noqa: BLE001
             log.warning("auto-save transcript failed: %s", exc)
+
+    def _auto_save_draft(
+        self,
+        put,
+        *,
+        segments=None,
+        stem: str | None = None,
+        wavs: dict[str, str] | None = None,
+        generation: int | None = None,
+    ) -> None:
+        """Save the current live transcript as a draft after final failure."""
+        if not self._transcription_generation_current(generation):
+            return
+        segments = list(
+            segments if segments is not None else getattr(self, "_last_segments", [])
+        )
+        if not segments:
+            return
+        stem = stem or getattr(self, "_last_stem", None) or "meeting"
+        source_wavs = wavs if wavs is not None else getattr(self, "_last_wavs", {})
+        try:
+            from diarize.assign import apply_display_names
+
+            apply_display_names(
+                segments,
+                self.settings.me_name,
+                getattr(self, "_them_name", ""),
+                preserve_existing=True,
+            )
+            from output import write_both
+
+            # Keep source audio for the retry path.  Cleanup is only safe after
+            # a completed final transcript, never after a draft save.
+            with self._output_guard():
+                paths = write_both(
+                    segments,
+                    stem=stem,
+                    wav_paths={k: Path(v) for k, v in source_wavs.items()},
+                    delete_wav=False,
+                    draft=True,
+                )
+            put("status", _msg("status.draftSaved", name=paths["txt"].name))
+            put("draft_saved", True)
+            self._emit_meeting_history()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("auto-save draft failed: %s", exc)
 
     def list_meetings(self) -> dict:
         """Return saved transcripts that can be reopened in the workspace."""
@@ -2872,7 +3064,7 @@ class WebApi:
             # idle "create summary" button.
             self._last_segments = segments
             self._last_segments_raw = []
-            self._last_transcript_is_draft = False
+            self._last_transcript_is_draft = bool(loaded.get("draft", False))
             self._last_stem = loaded_stem
             self._them_name = ""
             self._meeting_glossary = []
@@ -2949,6 +3141,7 @@ class WebApi:
              "speaker_name": s.speaker_name, "text": s.text}
             for s in segments
         ], "saved"))
+        self._put("transcript_draft", bool(loaded.get("draft", False)))
         self._put("has_wav", bool(self._last_wavs))
         self._put("capture_warning", "")
         self._put("meeting_loaded", meeting)
@@ -2962,15 +3155,20 @@ class WebApi:
         try:
             from output import delete_saved_meeting
 
-            with self._output_lock:
-                deleted = delete_saved_meeting(stem)
+            with self._transcribe_state_lock:
+                with self._output_guard():
+                    deleted = delete_saved_meeting(stem)
+                current = self._last_stem == stem
+                if current:
+                    self._content_gen += 1
+                    with self._gen_lock:
+                        self._gen += 1
+                    self._last_segments = []
+                    self._last_segments_raw = []
+                    self._last_transcript_is_draft = False
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
-        if self._last_stem == stem:
-            with self._transcribe_state_lock:
-                self._content_gen += 1
-                self._last_segments = []
-                self._last_segments_raw = []
+        if current:
             self._has_transcript = False
             self._last_analysis = None
             self._analysis_state = "idle"
@@ -2996,6 +3194,19 @@ class WebApi:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
         self._emit_meeting_history()
         return {"ok": True, "title": title.strip()}
+
+    def export_meeting(self, stem: str) -> dict:
+        """Export a saved meeting as a single Markdown file."""
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        try:
+            from output import export_markdown
+
+            with self._output_guard():
+                path = export_markdown(stem)
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+        return {"ok": True, "path": str(path)}
 
     # ---------------------------------------------------------- analysis
     def _clear_analysis(self) -> None:
@@ -3266,10 +3477,11 @@ class WebApi:
         try:
             from output import write_analysis
 
-            paths = write_analysis(
-                self._last_analysis,
-                stem=self._last_stem or "meeting",
-            )
+            with self._output_guard():
+                paths = write_analysis(
+                    self._last_analysis,
+                    stem=self._last_stem or "meeting",
+                )
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
         self._put("status", _msg("status.savedFile", name=paths["summary"].name))
@@ -3589,6 +3801,15 @@ class WebApi:
     def set_tray_controller(self, controller) -> None:
         """Attach the host-owned tray controller (not exposed to JavaScript)."""
         self._tray_controller = controller
+
+    def _update_tray_tooltip(self, text: str) -> None:
+        controller = getattr(self, "_tray_controller", None)
+        if controller is None:
+            return
+        try:
+            controller.update_tooltip(text)
+        except Exception:  # noqa: BLE001
+            log.debug("could not update tray tooltip", exc_info=True)
 
     def configure_tray(self, open_label: str, exit_label: str) -> dict:
         """Start or localize the native tray menu after the frontend is ready."""
