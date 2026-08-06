@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import shutil
@@ -38,6 +39,8 @@ from config import (
     local_runtime_asset_name,
     local_runtime_index_name,
 )
+
+log = logging.getLogger(__name__)
 
 RUNTIME_PROTOCOL_VERSION = 1
 SUPPORTED_RUNTIME_PROTOCOL_VERSIONS = frozenset({1})
@@ -751,13 +754,20 @@ def validate_runtime_at(
     return seen_worker
 
 
-def _cleanup_runtime_part_files(
-    release: RuntimeRelease, downloads: Path
+def _cleanup_runtime_downloads(
+    release: RuntimeRelease,
+    archives: Sequence[Path],
+    downloads: Path,
 ) -> None:
-    for part in release.parts:
-        target = downloads / part.filename
-        target.unlink(missing_ok=True)
-        target.with_suffix(target.suffix + ".part").unlink(missing_ok=True)
+    """Remove terminal-install downloads without touching resumable failures."""
+    paths = set(archives)
+    paths.update(downloads / part.filename for part in release.parts)
+    for path in paths:
+        for candidate in (path, path.with_suffix(path.suffix + ".part")):
+            try:
+                candidate.unlink(missing_ok=True)
+            except OSError:
+                log.warning("Could not remove runtime download %s", candidate, exc_info=True)
 
 
 def _download_runtime_parts(
@@ -791,6 +801,9 @@ def _download_runtime_parts(
                     break
                 except updater.DownloadCancelled:
                     raise
+                except updater.DownloadInterrupted as exc:
+                    last_error = exc
+                    continue
                 except updater.UpdateError as exc:
                     last_error = exc
                     if exc.message_key == "error.updateNoSpace":
@@ -799,23 +812,13 @@ def _download_runtime_parts(
                 assert last_error is not None
                 raise last_error
     except updater.DownloadCancelled:
-        _cleanup_runtime_part_files(release, downloads)
+        _cleanup_runtime_downloads(release, paths, downloads)
         raise
     except updater.UpdateError as exc:
-        # ``error.updateDownload`` is the updater's resumable network-error
-        # contract. Other download failures are terminal and must not leave
-        # unusable runtime material behind.
-        if exc.message_key != "error.updateDownload":
-            _cleanup_runtime_part_files(release, downloads)
+        if not isinstance(exc, updater.DownloadInterrupted):
+            _cleanup_runtime_downloads(release, paths, downloads)
         raise
     return tuple(paths)
-
-
-def _cleanup_downloaded_runtime_parts(archives: Sequence[Path]) -> None:
-    """Remove a completed archive set after a terminal install attempt."""
-    for archive in archives:
-        archive.unlink(missing_ok=True)
-        archive.with_suffix(archive.suffix + ".part").unlink(missing_ok=True)
 
 
 def cleanup_inactive_runtimes(
@@ -875,8 +878,11 @@ def install_runtime(
             downloads,
         )
     except updater.DownloadCancelled as exc:
+        _cleanup_runtime_downloads(release, (), downloads)
         raise RuntimeCancelled() from exc
     except updater.UpdateError as exc:
+        if not isinstance(exc, updater.DownloadInterrupted):
+            _cleanup_runtime_downloads(release, (), downloads)
         raise LocalRuntimeError(
             exc.message_key.replace("error.update", "error.localRuntime"),
             exc.detail,
@@ -899,5 +905,5 @@ def install_runtime(
             ),
         )
     finally:
-        _cleanup_downloaded_runtime_parts(archives)
+        _cleanup_runtime_downloads(release, archives, downloads)
     return installed

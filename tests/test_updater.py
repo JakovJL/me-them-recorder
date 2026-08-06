@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -189,10 +189,96 @@ def test_network_failure_keeps_partial_for_resume(monkeypatch, tmp_path):
         lambda *_a, **_k: FakeResponse(payload, fail_after_first=True),
     )
 
-    with pytest.raises(updater.UpdateError, match="interrupted"):
+    with pytest.raises(updater.UpdateError, match="interrupted") as exc:
         updater.download_release(info, Event(), directory=tmp_path)
 
+    assert exc.value.message_key == "error.updateDownload"
     assert (tmp_path / f"{info.filename}.part").read_bytes() == payload[:2]
+
+
+@pytest.mark.parametrize(
+    ("response_error", "message_key"),
+    [
+        (
+            HTTPError(
+                "https://example.test/setup.exe", 403, "rate limited", {}, None
+            ),
+            "error.updateRateLimit",
+        ),
+        (
+            HTTPError("https://example.test/setup.exe", 404, "not found", {}, None),
+            "error.updateDownload",
+        ),
+        (URLError("connection reset"), "error.updateDownload"),
+    ],
+)
+def test_terminal_download_errors_remove_partial_files(
+    monkeypatch, tmp_path, response_error, message_key
+):
+    payload = b"download payload"
+    info = release_info(payload)
+
+    class ErrorResponse(FakeResponse):
+        def __enter__(self):
+            raise response_error
+
+    monkeypatch.setattr(updater, "_open", lambda *_a, **_k: ErrorResponse(b""))
+
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.download_release(info, Event(), directory=tmp_path)
+
+    assert exc.value.message_key == message_key
+    assert not (tmp_path / f"{info.filename}.part").exists()
+
+
+def test_size_mismatch_removes_partial_file(monkeypatch, tmp_path):
+    info = release_info(b"expected size")
+    monkeypatch.setattr(
+        updater,
+        "_open",
+        lambda *_a, **_k: FakeResponse(b"x" * (info.size + 1)),
+    )
+
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.download_release(info, Event(), directory=tmp_path)
+
+    assert exc.value.message_key == "error.updateSizeMismatch"
+    assert not (tmp_path / f"{info.filename}.part").exists()
+
+
+def test_insecure_redirect_removes_partial_file(monkeypatch, tmp_path):
+    info = release_info(b"expected")
+
+    class InsecureResponse(FakeResponse):
+        def geturl(self):
+            return "http://example.test/setup.exe"
+
+    monkeypatch.setattr(
+        updater, "_open", lambda *_a, **_k: InsecureResponse(b"")
+    )
+
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.download_release(info, Event(), directory=tmp_path)
+
+    assert exc.value.message_key == "error.updateInsecureUrl"
+    assert not (tmp_path / f"{info.filename}.part").exists()
+
+
+def test_insecure_download_url_removes_partial_file(monkeypatch, tmp_path):
+    info = release_info(b"expected")
+    partial = tmp_path / f"{info.filename}.part"
+    partial.write_bytes(b"stale partial")
+
+    def reject_request(*_args, **_kwargs):
+        raise updater.UpdateError("error.updateInsecureUrl", "http://example.test")
+
+    monkeypatch.setattr(updater, "_request", reject_request)
+
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.download_release(info, Event(), directory=tmp_path)
+
+    assert exc.value.message_key == "error.updateInsecureUrl"
+    assert not partial.exists()
 
 
 def test_checksum_mismatch_deletes_completed_partial(monkeypatch, tmp_path):
@@ -205,6 +291,21 @@ def test_checksum_mismatch_deletes_completed_partial(monkeypatch, tmp_path):
 
     assert exc.value.message_key == "error.updateChecksumMismatch"
     assert not (tmp_path / f"{info.filename}.part").exists()
+
+
+def test_download_rejects_insufficient_space_removes_partial(monkeypatch, tmp_path):
+    info = release_info(b"large enough")
+    partial = tmp_path / f"{info.filename}.part"
+    partial.write_bytes(b"stale partial")
+    monkeypatch.setattr(
+        updater.shutil, "disk_usage", lambda _path: SimpleNamespace(free=0)
+    )
+
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.download_release(info, Event(), directory=tmp_path)
+
+    assert exc.value.message_key == "error.updateNoSpace"
+    assert not partial.exists()
 
 
 def test_download_rejects_insufficient_space(monkeypatch, tmp_path):

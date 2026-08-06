@@ -108,8 +108,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   space, validates every manifest file size, and atomically swaps only the
   target version directory. Once all parts are downloaded, every terminal
   verification/extraction/validation outcome removes both archive parts and
-  their `.part` companions; network interruptions during download retain
-  resumable state. Multipart release manifests use `assets` as the
+  their `.part` companions; interruptions while reading an active response
+  retain resumable state, while terminal HTTP, space, size, checksum, redirect,
+  and filesystem failures remove stale partials. Multipart release manifests use `assets` as the
   authoritative index-and-parts list. Missing Whisper/pyannote components then use the
   existing managed model downloader. The target engine/mode is persisted only
   after all required components succeed.
@@ -146,9 +147,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   positive size, and a SHA-256 digest. `SHA256SUMS.txt` is the compatibility
   fallback when the GitHub asset digest is absent.
 - Downloads use a `.part` file under the user data `updates/` directory,
-  resume with HTTP Range, report progress, retain partial data after network
-  interruption, and atomically publish the `.exe` only after size and hash
-  verification. User cancellation deletes the partial file; later startups
+  resume with HTTP Range, report progress, retain partial data only after an
+  interruption while reading the active response, and atomically publish the
+  `.exe` only after size and hash verification. Terminal HTTP, space, size,
+  checksum, redirect, and filesystem failures delete the partial file. User cancellation deletes the partial file; later startups
   remove installers that are no newer than the running version.
 - `WebApi` owns one update job at a time. Installation re-verifies the file and
   is rejected while recording, saving, transcription, analysis, or Q&A is

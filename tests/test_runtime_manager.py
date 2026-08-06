@@ -361,7 +361,7 @@ def test_multipart_download_retries_a_mirror_and_aggregates_progress(
     def download(part, _cancel, callback, directory):
         calls.append(part.download_url)
         if part.download_url == "https://primary.test/part1":
-            raise runtime_manager.updater.UpdateError("error.updateDownload", "down")
+            raise runtime_manager.updater.DownloadInterrupted("down")
         path = directory / part.filename
         path.write_bytes(payloads[part.filename])
         callback(part.size, part.size)
@@ -416,6 +416,34 @@ def test_multipart_cancel_removes_completed_and_partial_files(monkeypatch, tmp_p
 
     assert not (tmp_path / "part1").exists()
     assert not (tmp_path / "part2.part").exists()
+
+
+def test_multipart_network_interruption_keeps_partial_files(monkeypatch, tmp_path):
+    parts = (
+        runtime_manager.RuntimePart("part1", "https://example.test/1", 1, "a" * 64),
+    )
+    release = runtime_manager.RuntimeRelease(
+        runtime_manager.LOCAL_RUNTIME_VERSION,
+        runtime_manager.RUNTIME_PROTOCOL_VERSION,
+        frozenset(),
+        parts,
+        1,
+        "b" * 64,
+        10,
+    )
+
+    def download(_part, _cancel, _callback, directory):
+        (directory / "part1.part").write_bytes(b"partial")
+        raise runtime_manager.updater.DownloadInterrupted("interrupted")
+
+    monkeypatch.setattr(runtime_manager.updater, "download_release", download)
+
+    with pytest.raises(runtime_manager.updater.DownloadInterrupted):
+        runtime_manager._download_runtime_parts(
+            release, threading.Event(), None, tmp_path
+        )
+
+    assert (tmp_path / "part1.part").read_bytes() == b"partial"
 
 
 def test_install_runtime_cleans_archives_after_terminal_install_failure(

@@ -1,4 +1,6 @@
 from pathlib import Path
+import json
+import subprocess
 
 import pytest
 
@@ -147,3 +149,39 @@ def test_multipart_manifest_does_not_advertise_deleted_unsplit_archive():
     assert "$RuntimeManifestAsset = if" in pipeline
     assert "asset = $RuntimeManifestAsset" in pipeline
     assert "RuntimeAssetNames.Count -gt 1" in pipeline
+
+
+def test_release_script_manifest_logic_emits_truthful_multipart_metadata(tmp_path):
+    script = (PROJECT_ROOT / "tools" / "build_release.ps1").read_text(
+        encoding="utf-8-sig"
+    )
+    marker = "$RuntimeManifestAsset = if ("
+    start = script.index(marker)
+    end = script.index("\n\nWrite-Step 8", start)
+    fragment = script[start:end]
+    harness = f"""
+$SkipRuntime = $false
+$RuntimeAssetName = 'local-runtime.tar.zst'
+$RuntimeAssetNames = @('runtime-manifest.json', 'part001', 'part002')
+{fragment}
+[ordered]@{{ asset = $RuntimeManifestAsset; assets = @($RuntimeAssetNames) }} | ConvertTo-Json -Compress
+"""
+    path = tmp_path / "manifest-test.ps1"
+    path.write_text(harness, encoding="utf-8")
+    result = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    manifest = json.loads(result.stdout)
+    assert manifest["asset"] is None
+    assert manifest["assets"] == ["runtime-manifest.json", "part001", "part002"]

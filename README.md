@@ -86,6 +86,9 @@ explicitly ask for a cloud summary.
   same consent dialog again; downloads are resumable, SHA-256 verified, safely
   extracted, and retained across normal app updates. A failed terminal
   verification or extraction removes all downloaded parts and partial files;
+  an interruption while reading a response remains resumable, while terminal
+  HTTP, disk-space, size, checksum, redirect, and filesystem failures remove
+  stale partials;
   multipart release manifests treat `assets` as the authoritative runtime list.
   The `local-runtime-v3` release contains both `cu121-v3` and `cpu-v3` indexes and
   archive parts; `cu121-v1` remains compatible for existing installations.
@@ -125,7 +128,7 @@ variant automatically.
 Installed builds can check automatically once per day or manually from
 **Settings → Application → Application updates**. When a release is available,
 the version badge opens its release notes and download controls. The app
-supports resuming an interrupted download, verifies its size and SHA-256, then
+supports resuming a mid-response interruption, verifies its size and SHA-256, then
 offers **Install and restart**. Installation is unavailable while a recording or
 processing job is active. Source/dev runs do not contact the update service.
 
@@ -231,7 +234,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 422 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 431 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs
@@ -285,6 +288,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.100** (the single source of truth is
+Current release: **v0.1.0-alpha.101** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

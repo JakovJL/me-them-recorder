@@ -342,7 +342,9 @@ versioned Local Runtime archives, installed only after consent under
 split that archive into ordered assets below GitHub's per-file limit and attach
 HTTPS mirrors. Parts resume and verify separately, are exposed to Zstandard as
 one input stream, and are deleted after a successful install or any terminal
-verification/extraction failure; multipart metadata keeps `assets` authoritative
+verification/extraction failure; only an interruption while reading an active
+response keeps resumable partials, while terminal download failures clean them;
+multipart metadata keeps `assets` authoritative
 without naming the temporary unsplit archive; the legacy single `.tar.zst`
 release remains supported. Settings,
 credentials, logs, source recordings, saved meetings, and downloaded model
@@ -386,6 +388,8 @@ check queries the public binary-only GitHub Releases repository at most once per
 24 hours (or on demand), selects a newer compatible SemVer release, and exposes
 one locale-neutral `update` state through the bridge. The full Setup downloads
 to `%LOCALAPPDATA%/MeThemRecorder/updates` with resumable HTTP Range requests.
+Only an active response-read interruption preserves the `.part` file for retry;
+terminal HTTP, space, size, checksum, redirect, and filesystem errors clean it.
 The updater validates the advertised size and GitHub SHA-256 digest (falling
 back to the published `SHA256SUMS.txt`) before Inno Setup can run. Installation
 is blocked during recording or processing; `/UPDATEFROMAPP=1` performs a silent

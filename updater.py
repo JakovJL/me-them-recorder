@@ -50,6 +50,13 @@ class DownloadCancelled(UpdateError):
         super().__init__("error.updateCancelled")
 
 
+class DownloadInterrupted(UpdateError):
+    """A response-read interruption whose partial file is safe to resume."""
+
+    def __init__(self, detail: str = "") -> None:
+        super().__init__("error.updateDownload", detail)
+
+
 @total_ordering
 @dataclass(frozen=True, order=False)
 class AppVersion:
@@ -291,6 +298,13 @@ def verify_download(path: Path, release: ReleaseInfo) -> bool:
     )
 
 
+def _discard_partial(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        log.warning("Could not remove updater partial file %s", path, exc_info=True)
+
+
 def download_release(
     release: ReleaseInfo,
     cancel: Event,
@@ -308,7 +322,7 @@ def download_release(
         target.unlink()
     offset = partial.stat().st_size if partial.exists() else 0
     if offset > release.size:
-        partial.unlink()
+        _discard_partial(partial)
         offset = 0
     elif offset == release.size:
         if file_sha256(partial) == release.sha256:
@@ -316,17 +330,18 @@ def download_release(
             if progress:
                 progress(release.size, release.size)
             return target
-        partial.unlink()
+        _discard_partial(partial)
         offset = 0
     try:
         free = shutil.disk_usage(directory).free
     except OSError:
         free = release.size
     if free < release.size - offset:
+        _discard_partial(partial)
         raise UpdateError("error.updateNoSpace")
 
-    request = _request(release.download_url, range_start=offset)
     try:
+        request = _request(release.download_url, range_start=offset)
         with _open(request, timeout=60.0) as response:
             final_url = str(getattr(response, "geturl", lambda: release.download_url)())
             if not final_url.startswith("https://"):
@@ -342,31 +357,44 @@ def download_release(
                 while True:
                     if cancel.is_set():
                         raise DownloadCancelled()
-                    chunk = response.read(DOWNLOAD_CHUNK_BYTES)
+                    try:
+                        chunk = response.read(DOWNLOAD_CHUNK_BYTES)
+                    except (URLError, OSError) as exc:
+                        raise DownloadInterrupted(str(exc)) from exc
                     if not chunk:
                         break
-                    handle.write(chunk)
+                    try:
+                        handle.write(chunk)
+                    except OSError as exc:
+                        raise UpdateError("error.updateNoSpace", str(exc)) from exc
                     downloaded += len(chunk)
                     if downloaded > release.size:
                         raise UpdateError("error.updateSizeMismatch")
                     if progress:
                         progress(downloaded, release.size)
     except DownloadCancelled:
-        partial.unlink(missing_ok=True)
+        _discard_partial(partial)
+        raise
+    except DownloadInterrupted:
         raise
     except UpdateError:
+        _discard_partial(partial)
         raise
     except HTTPError as exc:
         key = "error.updateRateLimit" if exc.code in (403, 429) else "error.updateDownload"
+        _discard_partial(partial)
         raise UpdateError(key, f"HTTP {exc.code}") from exc
     except (URLError, OSError) as exc:
-        # Keep a valid partial download so the next attempt can resume it.
+        # Connection setup and filesystem failures are terminal and cleaned;
+        # response-read interruptions are wrapped as DownloadInterrupted above.
+        _discard_partial(partial)
         raise UpdateError("error.updateDownload", str(exc)) from exc
 
     if partial.stat().st_size != release.size:
+        _discard_partial(partial)
         raise UpdateError("error.updateSizeMismatch")
     if file_sha256(partial) != release.sha256:
-        partial.unlink(missing_ok=True)
+        _discard_partial(partial)
         raise UpdateError("error.updateChecksumMismatch")
     partial.replace(target)
     return target
