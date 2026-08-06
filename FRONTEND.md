@@ -375,10 +375,11 @@ string lives in the frontend dictionary.
   hover and keyboard-focus feedback. The live-recording indicator dot is static
   (color alone signals capture; paused turns amber) so the recording screen keeps
   a single motion anchor — the expanding rings around the center button.
- - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
-   transcript, summary, and question views; tab badges expose analysis progress,
-   summary readiness, and question count. A workspace action exports the saved
-   meeting as one Markdown file.
+  - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
+    transcript, summary, and question views; tab badges expose analysis progress,
+    summary readiness, and question count. Workspace actions export the saved
+    meeting as one Markdown file and open the results folder containing the
+    generated `.export.md` file.
  - `src/components/TranscriptView.svelte` — focused me/them transcript with
    search, copy, explicitly enabled native text selection, speaker remapping (Room mode only),
    a **New recording** action that clears the workspace draft, persistent

@@ -32,3 +32,36 @@ def test_hotkey_manager_parses_modifier_and_key():
     assert virtual_key == 0x52
     assert manager._parse("ctrl+shift+f12")[1] == 0x7B
     assert manager._parse("not-a-hotkey") == (None, None)
+
+
+def test_hotkey_manager_registers_configured_shortcuts(monkeypatch):
+    import types
+
+    from hotkey import HotkeyManager
+
+    calls = []
+
+    class FakeUser32:
+        @staticmethod
+        def RegisterHotKey(hwnd, hotkey_id, modifiers, virtual_key):
+            calls.append((hwnd, hotkey_id, modifiers, virtual_key))
+            return 1
+
+    manager = HotkeyManager(
+        callbacks={"start": lambda: None, "stop": lambda: None},
+        hotkeys={"start": "ctrl+shift+r", "stop": "alt+s"},
+    )
+    manager._hwnd = 123
+    monkeypatch.setattr(
+        "hotkey.ctypes.windll",
+        types.SimpleNamespace(user32=FakeUser32()),
+        raising=False,
+    )
+
+    manager._register_all()
+
+    assert manager.registered == {"start", "stop"}
+    assert calls == [
+        (123, 1, 0x4000 | 0x0002 | 0x0004, 0x52),
+        (123, 2, 0x4000 | 0x0001, 0x53),
+    ]

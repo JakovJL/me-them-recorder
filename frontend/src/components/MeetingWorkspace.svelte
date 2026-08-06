@@ -1,5 +1,5 @@
 <script>
-  import { FileText, MessageCircle, Sparkles } from 'lucide-svelte';
+  import { FileText, FolderOpen, MessageCircle, Sparkles } from 'lucide-svelte';
   import {
     meetingTab, transcript, analysis, analysisState,
     questionHistory, questionState, currentMeeting,
@@ -7,6 +7,7 @@
   import { t, msg, locale } from '../lib/i18n.svelte.js';
   import { formatDateTime } from '../lib/format.js';
   import { call, showToast } from '../lib/bridge.js';
+  import { openFolder } from '../lib/recorder.js';
   import TranscriptView from './TranscriptView.svelte';
   import SummaryView from './SummaryView.svelte';
   import QuestionsView from './QuestionsView.svelte';
@@ -45,9 +46,20 @@
       <p>{$t('workspace.subtitle', { date: subtitleDate, count: transcriptCount })}</p>
     </div>
     {#if $currentMeeting?.stem && $transcript.length > 0}
-      <button class="export-btn" on:click={exportMeeting} disabled={exporting}>
-        {$t('workspace.export')}
-      </button>
+      <div class="workspace-actions">
+        <button class="export-btn" on:click={exportMeeting} disabled={exporting}>
+          {$t('workspace.export')}
+        </button>
+        <button
+          class="folder-btn"
+          type="button"
+          aria-label={$t('rightbar.openFolder')}
+          title={$t('rightbar.openFolder')}
+          on:click={openFolder}
+        >
+          <FolderOpen size={16} />
+        </button>
+      </div>
     {/if}
   </header>
 
@@ -111,10 +123,13 @@
     flex-direction: column;
   }
   .workspace-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 12px; }
+  .workspace-actions { display: inline-flex; align-items: center; gap: 6px; }
   h2 { margin: 0; font-size: var(--font-size-page-title); }
   p { margin: 3px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
   .export-btn { min-height: 32px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
   .export-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-hover); }
+  .folder-btn { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elev-2); color: var(--text-dim); }
+  .folder-btn:hover { border-color: var(--accent); color: var(--accent-hover); }
   .tabs { display: flex; gap: 4px; margin: 0 4px -1px; position: relative; z-index: 1; }
   .tabs button {
     min-height: 41px;

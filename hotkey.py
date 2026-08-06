@@ -216,7 +216,8 @@ class HotkeyManager:
         user32.DefWindowProcW.restype = ctypes.c_ssize_t
         kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
         kernel32.GetModuleHandleW.restype = wintypes.HMODULE
-        kernel32.PostQuitMessage.argtypes = [ctypes.c_int]
+        user32.PostQuitMessage.argtypes = [ctypes.c_int]
+        user32.PostQuitMessage.restype = None
 
         def wndproc(hwnd, message, wparam, lparam):
             if message == WM_HOTKEY:
@@ -235,7 +236,7 @@ class HotkeyManager:
                     self._running = False
                     if self._hwnd == hwnd:
                         self._hwnd = None
-                kernel32.PostQuitMessage(0)
+                user32.PostQuitMessage(0)
                 return 0
             return user32.DefWindowProcW(hwnd, message, wparam, lparam)
 
@@ -258,6 +259,7 @@ class HotkeyManager:
             0,
             0,
             wintypes.HWND(-3),  # HWND_MESSAGE
+            None,
             window_class.hInstance,
             None,
         )
