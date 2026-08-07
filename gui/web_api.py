@@ -50,6 +50,8 @@ from config import (
 )
 from settings import Settings, load, save
 
+from analysis.core import AnalysisCancelled as _AnalysisCancelled
+
 log = logging.getLogger(__name__)
 
 POLL_MS = 200
@@ -397,6 +399,8 @@ class WebApi:
         self._content_gen = 0
         self._analysis_job_stem: Optional[str] = None
         self._question_job_stem: Optional[str] = None
+        self._analysis_cancel = threading.Event()
+        self._question_cancel = threading.Event()
         self._capture_warning: str | list[dict] = ""
         # --- application updates ----------------------------------------
         self._update_state_lock = threading.Lock()
@@ -3834,9 +3838,16 @@ class WebApi:
         )
         custom_base_url = self.settings.custom_api_base_url
 
+        # Fresh cancel token per job so a stale set() from a previous run cannot
+        # immediately abort this one (mirrors _local_setup_cancel / _download_cancel).
+        self._analysis_cancel = threading.Event()
+        cancel = self._analysis_cancel
+
         def worker():
             try:
                 def progress(done, total):
+                    if cancel.is_set():
+                        raise _AnalysisCancelled()
                     with self._transcribe_state_lock:
                         if self._job_still_current(job_gen, job_stem):
                             self._put("analysis_progress", (done, total))
@@ -3849,6 +3860,7 @@ class WebApi:
                         base_url=custom_base_url,
                         model=model,
                         progress=progress,
+                        cancel=cancel,
                     )
                 else:
                     from analysis import analyze_transcript as run_analysis
@@ -3864,6 +3876,7 @@ class WebApi:
                         structured_output=(
                             self._openrouter_supports_structured_output(model)
                         ),
+                        cancel=cancel,
                     )
                 # Decorate with a human-friendly model name so the UI can show
                 # "Cohere: North Mini Code (free)" instead of the raw id. The
@@ -3874,8 +3887,8 @@ class WebApi:
                 )
                 with self._transcribe_state_lock:
                     # On shutdown the UI is going away, so persist to disk even
-                    # when the user is still on this meeting (publishing would be
-                    # lost with the window).
+                    # when the user is still on this meeting (publishing would
+                    # be lost with the window).
                     publish = (
                         not getattr(self, "_closing", False)
                         and self._job_still_current(job_gen, job_stem)
@@ -3888,6 +3901,15 @@ class WebApi:
                         # it released — never a stuck "running" workspace.
                         self._analyzing = False
                         self._analysis_job_stem = None
+                # If the user cancelled while the last in-flight request was
+                # finishing, drop the result rather than surprising them with a
+                # freshly published summary (or a silent autosave) after they
+                # pressed Cancel. This check precedes the close/stale autosave
+                # branch so an explicit cancel never persists the result.
+                if cancel.is_set():
+                    self._finish_analysis("idle")
+                    self._put("status", _msg("status.analysisCancelled"))
+                    return
                 if not publish:
                     # The user left this transcript (new recording, another
                     # meeting, a fresh transcription/remap) or the app is
@@ -3900,6 +3922,18 @@ class WebApi:
                 self._put("analysis_done", result)
                 self._put("status", _msg("status.analysisReady"))
                 self._finish_analysis("ready")
+            except _AnalysisCancelled:
+                # Explicit user cancel: no autosave, no error UI. Reset to idle
+                # so the "Create summary" button is available again; if a
+                # previous analysis exists it stays in the store and re-renders.
+                with self._transcribe_state_lock:
+                    current = self._job_still_current(job_gen, job_stem)
+                    if not current:
+                        self._analyzing = False
+                        self._analysis_job_stem = None
+                if current:
+                    self._finish_analysis("idle")
+                    self._put("status", _msg("status.analysisCancelled"))
             except Exception as exc:  # noqa: BLE001
                 log.exception("meeting analysis failed")
                 with self._transcribe_state_lock:
@@ -4058,9 +4092,15 @@ class WebApi:
         )
         custom_base_url = self.settings.custom_api_base_url
 
+        # Fresh cancel token per job (see analyze_transcript for rationale).
+        self._question_cancel = threading.Event()
+        cancel = self._question_cancel
+
         def worker():
             try:
                 def progress(done, total):
+                    if cancel.is_set():
+                        raise _AnalysisCancelled()
                     with self._transcribe_state_lock:
                         if self._job_still_current(job_gen, job_stem):
                             self._put("question_progress", (done, total))
@@ -4075,6 +4115,7 @@ class WebApi:
                         model=model,
                         history=history,
                         progress=progress,
+                        cancel=cancel,
                     )
                 else:
                     from analysis import answer_question
@@ -4092,6 +4133,7 @@ class WebApi:
                         structured_output=(
                             self._openrouter_supports_structured_output(model)
                         ),
+                        cancel=cancel,
                     )
                 answer["model_name"] = self._resolve_analysis_model_name(
                     provider,
@@ -4112,11 +4154,29 @@ class WebApi:
                     # flight; the answer belongs to a meeting that is no longer
                     # current (browsing back to the same meeting still publishes).
                     return
+                # Drop the answer if the user cancelled while the last in-flight
+                # request was finishing (no history append, no UI update).
+                if cancel.is_set():
+                    self._finish_question("idle")
+                    self._put("status", _msg("status.questionCancelled"))
+                    return
                 self._question_history.append(entry)
                 self._question_history = self._question_history[-50:]
                 self._put("question_done", entry)
                 self._put("status", _msg("status.questionReady"))
                 self._finish_question("ready")
+            except _AnalysisCancelled:
+                # Explicit user cancel: discard the answer, reset to idle. The
+                # ask UI returns to its input-ready state.
+                with self._transcribe_state_lock:
+                    current = self._job_still_current(job_gen, job_stem)
+                    if not current:
+                        self._asking_question = False
+                        self._question_job_stem = None
+                        self._question_thread = None
+                if current:
+                    self._finish_question("idle")
+                    self._put("status", _msg("status.questionCancelled"))
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcript question failed")
                 with self._transcribe_state_lock:
@@ -4140,6 +4200,26 @@ class WebApi:
         thread = threading.Thread(target=worker, name="question", daemon=True)
         self._question_thread = thread
         thread.start()
+        return {"ok": True}
+
+    def cancel_analysis(self) -> dict:
+        """Cooperatively cancel an in-flight summary (analysis) generation.
+
+        Observed at the next checkpoint: between chunk parts, between adaptive
+        retries, in the progress callback, or right before publishing. A single
+        in-flight ``urlopen`` (up to the transport's 120 s timeout) cannot be
+        interrupted, so the cancel takes effect as soon as that call returns.
+        """
+        self._analysis_cancel.set()
+        return {"ok": True}
+
+    def cancel_question(self) -> dict:
+        """Cooperatively cancel an in-flight transcript Q&A request.
+
+        See ``cancel_analysis`` for the cooperative-cancel semantics. The
+        pending answer is discarded; no history entry is appended.
+        """
+        self._question_cancel.set()
         return {"ok": True}
 
     def clear_recordings(self) -> dict:
@@ -4421,6 +4501,12 @@ class WebApi:
         if self.session is not None and self.session.state.name in ("RECORDING", "PAUSED"):
             self.stop_recording()
         self._local_setup_cancel.set()
+        # Signal any in-flight analysis/question to take its cancel path. The
+        # _closing flag already routes a returning result to autosave/discard,
+        # but setting the cancel event makes the worker abort at the next
+        # checkpoint instead of waiting out the full operation.
+        self._analysis_cancel.set()
+        self._question_cancel.set()
         try:
             from local_runtime_client import shutdown_runtime_client
 

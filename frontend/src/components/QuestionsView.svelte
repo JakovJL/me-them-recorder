@@ -1,11 +1,11 @@
 <script>
-  import { ArrowUp, Clock3, MessageCircle, RotateCcw } from 'lucide-svelte';
+  import { ArrowUp, Clock3, MessageCircle, RotateCcw, X } from 'lucide-svelte';
   import {
     questionState, questionError, questionProgress, questionHistory, analysisState,
     transcriptDraft, settings, themName,
   } from '../lib/store.js';
   import { speakerLabel } from '../lib/speaker.js';
-  import { askQuestion } from '../lib/recorder.js';
+  import { askQuestion, cancelQuestion } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { displayModel } from '../lib/format.js';
@@ -93,6 +93,7 @@
           <div class="answer-label">{$t('questions.searching')}</div>
           <div class="typing"><span></span><span></span><span></span></div>
           {#if $questionProgress[1]}<div class="question-progress">{$t('questions.processed', { done: $questionProgress[0], total: $questionProgress[1] })}</div>{/if}
+          <button class="cancel-question" on:click={cancelQuestion} title={$t('questions.cancel')}><X size={13} />{$t('questions.cancel')}</button>
         </div>
       </div>
     {/if}

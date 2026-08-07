@@ -9,6 +9,7 @@ audio files after a successful write. Default off; configurable in settings.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import math
@@ -190,7 +191,8 @@ def save_meeting_title(stem: str, title: str, out_dir: Path = OUTPUT_DIR) -> Pat
         payload["title"] = title.strip()
     else:
         payload.pop("title", None)
-    meta_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    meta_path.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write_text(meta_path, json.dumps(payload, ensure_ascii=False, indent=2))
     return meta_path
 
 
@@ -216,6 +218,28 @@ def _hhmmss(seconds: float) -> str:
     return f"[{s // 3600:02d}:{(s % 3600) // 60:02d}:{s % 60:02d}]"
 
 
+def _atomic_write_text(path: Path, data: str) -> Path:
+    """Write ``data`` to ``path`` atomically.
+
+    Writes to a sibling ``<name>.tmp`` file in the same directory and then
+    ``os.replace``-s it onto the target. The temp file lives next to the target
+    on purpose so the rename stays same-volume (Windows raises ``WinError 17``
+    for a cross-drive ``os.replace``) and so the original file is left untouched
+    if the write or the rename fails. Mirrors ``settings.save`` and
+    ``audio.io.save_stream_audio``.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(data, encoding="utf-8")
+        tmp.replace(path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
+    return path
+
+
 def write_text(
     segments: Iterable[Segment], path: Path, *, draft: bool = False
 ) -> Path:
@@ -234,7 +258,7 @@ def write_text(
         label = segment_speaker_label(seg)
         prefix = "[DRAFT] " if draft and index == 0 else ""
         lines.append(f"{prefix}{_hhmmss(seg.start)} {label}: {seg.text}")
-    path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    _atomic_write_text(path, "\n".join(lines) + ("\n" if lines else ""))
     log.info("output: wrote %s (%d lines)", path, len(lines))
     return path
 
@@ -263,7 +287,7 @@ def write_json(
         for seg in segments
     ]
     value: object = {"draft": True, "segments": payload} if draft else payload
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+    _atomic_write_text(path, json.dumps(value, ensure_ascii=False, indent=2))
     log.info("output: wrote %s (%d segments)", path, len(payload))
     return path
 
@@ -347,10 +371,10 @@ def write_analysis(
     if analysis.get("model"):
         lines.extend(["", f"_Модель: {analysis['model']}_"])
 
-    markdown_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-    json_path.write_text(
+    _atomic_write_text(markdown_path, "\n".join(lines).rstrip() + "\n")
+    _atomic_write_text(
+        json_path,
         json.dumps(analysis, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
     )
     log.info("output: wrote meeting analysis %s and %s", markdown_path, json_path)
     return {"summary": markdown_path, "analysis": json_path}
@@ -456,6 +480,6 @@ def export_markdown(
             lines.append("")
 
     export_path = out_dir / f"{safe_stem}.export.md"
-    export_path.write_text("\n".join(lines), encoding="utf-8")
+    _atomic_write_text(export_path, "\n".join(lines))
     log.info("output: exported meeting %s to %s", safe_stem, export_path)
     return export_path

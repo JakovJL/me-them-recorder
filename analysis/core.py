@@ -10,6 +10,7 @@ import copy
 import json
 import logging
 import math
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -32,6 +33,18 @@ _TRUNCATION_REASONS = {"length", "max_tokens", "max_output_tokens"}
 
 class AnalysisError(RuntimeError):
     """A user-readable analysis failure."""
+
+
+class AnalysisCancelled(Exception):
+    """Raised when the caller cancels an in-progress analysis or question.
+
+    Distinct from ``AnalysisError`` so the worker can tell an explicit cancel
+    apart from a provider failure and discard the result without surfacing an
+    error. Cooperative only — a single in-flight ``urlopen`` cannot be
+    interrupted, so a cancel is observed at the next checkpoint: between chunk
+    parts, between adaptive retries (where backoff sleeps become
+    ``cancel.wait``), or right after the transport call returns.
+    """
 
 
 class AnalysisResultError(AnalysisError):
@@ -549,6 +562,21 @@ def _compact_retry_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return retry
 
 
+def _raise_if_cancelled(cancel: threading.Event | None) -> None:
+    """Raise AnalysisCancelled at the next cooperative checkpoint, if requested."""
+    if cancel is not None and cancel.is_set():
+        raise AnalysisCancelled()
+
+
+def _interruptible_sleep(seconds: float, cancel: threading.Event | None) -> None:
+    """Sleep that returns immediately if ``cancel`` is set mid-backoff."""
+    if cancel is None:
+        time.sleep(seconds)
+        return
+    if cancel.wait(seconds):
+        raise AnalysisCancelled()
+
+
 def _request_validated(
     payload: dict[str, Any],
     api_key: str,
@@ -556,11 +584,13 @@ def _request_validated(
     *,
     request_json: Callable[[dict[str, Any], str], dict[str, Any]],
     provider_name: str = "Analysis provider",
+    cancel: threading.Event | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Validate results and adapt retries instead of repeating doomed requests."""
     current_payload = payload
     used_strategies: set[str] = set()
     for attempt in range(MAX_RESULT_RETRIES):
+        _raise_if_cancelled(cancel)
         try:
             response = request_json(current_payload, api_key)
         except StructuredOutputUnsupported:
@@ -614,7 +644,7 @@ def _request_validated(
                 exc,
             )
             current_payload = next_payload
-            time.sleep(0.5 * (2**attempt))
+            _interruptible_sleep(0.5 * (2**attempt), cancel)
     raise AnalysisResultError(f"{provider_name} не вернул корректный результат")
 
 
@@ -783,6 +813,7 @@ def analyze_transcript(
     request_json: Callable[[dict[str, Any], str], dict[str, Any]],
     model_validator: Callable[[str], str],
     provider_name: str = "Analysis provider",
+    cancel: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Analyze a completed transcript and return the stable UI/output shape."""
     if require_api_key and (not api_key or not api_key.strip()):
@@ -800,6 +831,7 @@ def analyze_transcript(
     part_results: list[dict[str, Any]] = []
     actual_models: list[str] = []
     for index, chunk in enumerate(chunks, start=1):
+        _raise_if_cancelled(cancel)
         part, actual_model = _analyze_part(
             chunk,
             index,
@@ -838,6 +870,7 @@ def analyze_transcript(
             _content_from_response,
             request_json=request_json,
             provider_name=provider_name,
+            cancel=cancel,
         )
         if actual_model:
             actual_models.append(actual_model)
@@ -866,6 +899,7 @@ def answer_question(
     request_json: Callable[[dict[str, Any], str], dict[str, Any]],
     model_validator: Callable[[str], str],
     provider_name: str = "Analysis provider",
+    cancel: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Answer a user question using only timestamped transcript evidence."""
     if require_api_key and (not api_key or not api_key.strip()):
@@ -890,6 +924,7 @@ def answer_question(
     partials: list[dict[str, Any]] = []
     actual_models: list[str] = []
     for index, chunk in enumerate(chunks, start=1):
+        _raise_if_cancelled(cancel)
         result, actual_model = _answer_part(
             chunk,
             index,
@@ -932,6 +967,7 @@ def answer_question(
             _question_from_response,
             request_json=request_json,
             provider_name=provider_name,
+            cancel=cancel,
         )
         if actual_model:
             actual_models.append(actual_model)

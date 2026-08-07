@@ -218,7 +218,7 @@ def test_analyze_transcript_routes_to_custom_provider_without_key(monkeypatch):
         "provider": "custom",
     }
 
-    def fake_analysis(segments, key, *, base_url, model, progress):
+    def fake_analysis(segments, key, *, base_url, model, progress, cancel=None):
         seen.update(key=key, base_url=base_url, model=model)
         progress(1, 1)
         return expected
@@ -266,7 +266,7 @@ def test_ask_transcript_routes_to_custom_provider(monkeypatch):
     seen = {}
 
     def fake_answer(
-        segments, key, question, *, base_url, model, history, progress
+        segments, key, question, *, base_url, model, history, progress, cancel=None
     ):
         seen.update(
             key=key,
@@ -342,6 +342,7 @@ def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
         progress,
         allow_data_collection,
         structured_output,
+        cancel=None,
     ):
         seen.update(
             segments=segments,
@@ -427,6 +428,7 @@ def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
         progress,
         allow_data_collection,
         structured_output,
+        cancel=None,
     ):
         seen.update(
             key=key,
@@ -518,7 +520,7 @@ def test_stale_analysis_autosaves_to_original_meeting(monkeypatch, tmp_path):
     }
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output):
+                      structured_output, cancel=None):
         api._content_gen += 1  # the user moved to another meeting mid-flight
         return payload
 
@@ -541,6 +543,54 @@ def test_stale_analysis_autosaves_to_original_meeting(monkeypatch, tmp_path):
     )
 
 
+def test_cancelled_analysis_is_not_autosaved_even_when_job_stale(monkeypatch, tmp_path):
+    """A user cancel must discard the result even if the job went stale.
+
+    Regression guard: the cancel check must precede the close/stale autosave
+    branch, so pressing Cancel and then browsing to another meeting never
+    persists the cancelled summary to the original meeting's files.
+    """
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None):
+        api._content_gen += 1  # the user moved to another meeting mid-flight
+        cancel.set()  # ...and pressed Cancel
+        return {"summary": "не должно сохраниться", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    events = api.poll()
+
+    assert api._analyzing is False
+    assert api._analysis_state == "idle"
+    # No autosave files for the original meeting.
+    assert not (tmp_path / "meeting_left.analysis.json").is_file()
+    assert not (tmp_path / "meeting_left.summary.md").is_file()
+    # No autosaved status — only the cancel status.
+    assert not any(
+        e["kind"] == "status"
+        and e["payload"].get("key") == "status.analysisAutosaved"
+        for e in events
+    )
+    assert any(
+        e["kind"] == "status"
+        and e["payload"].get("key") == "status.analysisCancelled"
+        for e in events
+    )
+    # load_meeting gates "running" on (_analyzing AND _analysis_job_stem == stem).
+    # Both must be cleared together after a cancel so the original meeting never
+    # resurrects a stuck "running" workspace with no live worker.
+    assert api._analyzing is False
+    assert api._analysis_job_stem is None
+
+
 def test_stale_analysis_dropped_when_transcript_unsaved(monkeypatch, tmp_path):
     import analysis as analysis_module
     import gui.web_api as web_api
@@ -548,7 +598,7 @@ def test_stale_analysis_dropped_when_transcript_unsaved(monkeypatch, tmp_path):
     api = _stale_api(monkeypatch, tmp_path)  # no meeting_left.json on disk
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output):
+                      structured_output, cancel=None):
         api._content_gen += 1
         return {"summary": "Итоги", "model": "model:free"}
 
@@ -570,7 +620,7 @@ def test_analysis_publishes_live_when_user_returns_to_same_meeting(monkeypatch, 
     payload = {"summary": "Итоги", "model": "model:free"}
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output):
+                      structured_output, cancel=None):
         # The user browses to another meeting and then back to this one. That
         # changes the stem transiently but not the transcript content, so the
         # result must still publish here rather than be auto-saved.
@@ -596,7 +646,7 @@ def test_analysis_progress_suppressed_after_user_leaves(monkeypatch):
     api = _stale_api(monkeypatch, Path("."))  # _last_stem == "meeting_left"
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output):
+                      structured_output, cancel=None):
         api._last_stem = "other_meeting"  # user browsed away mid-flight
         progress(1, 2)  # must be suppressed: job no longer current
         api._last_stem = "meeting_left"  # user came back
@@ -651,7 +701,7 @@ def test_stale_question_is_dropped(monkeypatch):
     api = _stale_api(monkeypatch, Path("."))
 
     def fake_answer(segments, key, question, model, history, progress,
-                    allow_data_collection, structured_output):
+                    allow_data_collection, structured_output, cancel=None):
         api._content_gen += 1  # the user moved on mid-flight
         return {"answer": "Ответ", "model": "model:free"}
 
@@ -800,3 +850,160 @@ def test_resolve_model_name_falls_back_to_id_for_unknown_model():
     api._openrouter_models_cache = [{"id": "other/model", "name": "Other"}]
 
     assert api._resolve_model_name("unknown/model") == "unknown/model"
+
+
+# --------------------------------------------------------------------------
+# Cancellation (backlog item 1.2)
+# --------------------------------------------------------------------------
+
+def _cancel_api(monkeypatch):
+    """A minimal WebApi wired for analysis/question cancel tests."""
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._output_lock = threading.Lock()
+    api._content_gen = 0
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._analysis_thread = None
+    api._analysis_cancel = threading.Event()
+    api._closing = False
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
+    api._question_thread = None
+    api._question_cancel = threading.Event()
+    api._last_segments = [Segment(0, 1, "Текст встречи", speaker="me")]
+    api._last_stem = "meeting"
+    api._openrouter_key = "sk-or-key"
+    api._emit_meeting_history = lambda: None
+    return api
+
+
+def test_cancel_analysis_sets_event_and_drops_result(monkeypatch):
+    """cancel_analysis() aborts an in-flight analysis: no published result."""
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from tests.conftest import DeferredThread
+
+    api = _cancel_api(monkeypatch)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None):
+        # Simulate the cooperative cancel: the worker observes the event after
+        # the first progress tick (between chunk parts / in the progress cb).
+        cancel.set()
+        if cancel.is_set():
+            raise analysis_module.core.AnalysisCancelled()
+        return {"summary": "не должно дойти", "model": model}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    assert api._analyzing is True
+    # User presses Cancel: the event is set and the worker (run inline below)
+    # takes the cancel path.
+    assert api.cancel_analysis() == {"ok": True}
+    # Drain the "running" events emitted before cancel.
+    api.poll()
+    # Replay the deferred worker inline.
+    api._analysis_thread.target()
+    events = api.poll()
+
+    assert api._analysis_state == "idle"
+    assert api._analyzing is False
+    # No analysis_done was published (the result was discarded on cancel).
+    assert not any(e["kind"] == "analysis_done" and e["payload"] for e in events)
+    # A cancel status was emitted.
+    assert any(
+        e["kind"] == "status" and e["payload"].get("key") == "status.analysisCancelled"
+        for e in events
+    )
+
+
+def test_cancel_question_drops_answer_and_resets_to_idle(monkeypatch):
+    """cancel_question() discards the pending answer; no history append."""
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from tests.conftest import DeferredThread
+
+    api = _cancel_api(monkeypatch)
+
+    def fake_answer(segments, key, question, model, history, progress,
+                    allow_data_collection, structured_output, cancel=None):
+        cancel.set()
+        if cancel.is_set():
+            raise analysis_module.core.AnalysisCancelled()
+        return {"answer": "не должно дойти", "model": model}
+
+    monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
+    monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+
+    assert api.ask_transcript("Когда?") == {"ok": True}
+    assert api._asking_question is True
+    assert api.cancel_question() == {"ok": True}
+    api.poll()
+    api._question_thread.target()
+    events = api.poll()
+
+    assert api._question_state == "idle"
+    assert api._asking_question is False
+    assert api._question_history == []  # answer discarded
+    assert not any(e["kind"] == "question_done" for e in events)
+    assert any(
+        e["kind"] == "status" and e["payload"].get("key") == "status.questionCancelled"
+        for e in events
+    )
+
+
+def test_cancel_analysis_fresh_event_per_job(monkeypatch):
+    """A new analysis job gets a fresh cancel event; stale set() doesn't abort it."""
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from tests.conftest import ImmediateThread
+
+    api = _cancel_api(monkeypatch)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None):
+        # If the event were stale-set from a previous run, this would raise.
+        assert not cancel.is_set(), "cancel event must be fresh per job"
+        progress(1, 1)
+        return {"summary": "ОК", "model": model}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    # Simulate a leftover set() from a prior cancelled run.
+    api._analysis_cancel.set()
+    assert api.analyze_transcript() == {"ok": True}
+    assert api._analysis_state == "ready"
+
+
+def test_prepare_close_sets_analysis_and_question_cancel(monkeypatch):
+    """prepare_close() signals in-flight analysis/question to abort at next checkpoint."""
+    api = _cancel_api(monkeypatch)
+    api._analysis_cancel.clear()
+    api._question_cancel.clear()
+    # Minimal fields prepare_close touches.
+    api._local_setup_cancel = threading.Event()
+    api._input_choices = []
+    api._loopback_choices = []
+    api.settings.loopback_auto = True
+    api._persist_settings = lambda: None
+
+    api.prepare_close()
+
+    assert api._analysis_cancel.is_set()
+    assert api._question_cancel.is_set()

@@ -413,7 +413,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   strict schemas, response normalization/validation, adaptive result recovery,
   consolidation, estimates, and grounded evidence checks. `openrouter.py` and
   `custom_api.py` adapt that core to their transports. Both expose analysis and
-  Q&A for a completed transcript.
+  Q&A for a completed transcript. `analyze_transcript` / `answer_question`
+  accept an optional `cancel: threading.Event` (threaded through the transport
+  adapters and `_request_validated`); a set event raises `AnalysisCancelled`
+  at the next cooperative checkpoint so the bridge worker can discard the
+  result. The backoff sleeps inside the adaptive retry loop become
+  `cancel.wait`, so a cancel is observed promptly instead of after the full
+  exponential delay.
 - Grounded Q&A has the stable result
   `{answer, not_found, evidence, model, requested_model, parts, provider}`. Evidence
   contains a short transcript excerpt plus its speaker and timestamp; when the
@@ -537,6 +543,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   immediately before calling `write_both`, for both manual and auto save.
   The bridge's output lock serializes transcript, analysis, Markdown export, and
   meeting deletion so readers never observe a concurrent partial write.
+  Every disk writer in `output.py` (`write_text`, `write_json`, `write_both`,
+  `write_analysis`, `save_meeting_title`, `export_markdown`) is atomic: it
+  writes a sibling `<name>.tmp` in the target directory and `os.replace`-s it
+  onto the final path, so a crash or interrupted write leaves the previous
+  file (if any) untouched rather than truncating it. `credentials.delete_token`
+  rewrites `.env` the same way so a failed delete can never wipe the other
+  tokens. (`credentials.save_tokens` is already atomic per key via
+  `dotenv.set_key`.)
 - `gui.web_api.save_outputs` may persist a completed transcript while meeting
   analysis or Q&A runs because both cloud workers use deep-copied transcript
   snapshots; saving remains blocked during recording and transcription.
@@ -545,7 +559,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `exit_wait_and_save` marks shutdown before joining active workers for up to
   120 seconds and lets analysis persist its result before destroying the
   window. A Q&A worker is joined without analysis autosave; `exit_now`
-  explicitly abandons the request.
+  explicitly abandons the request. `cancel_analysis` / `cancel_question` set a
+  per-job `threading.Event` (recreated on each run, like the download cancels)
+  that the worker observes cooperatively — between chunk parts, between
+  adaptive retries (whose backoff becomes `cancel.wait`), in the progress
+  callback, and right before publishing — and then discards the result and
+  resets to `idle` without autosave. A single in-flight `urlopen` (transport
+  `timeout=120`) cannot be interrupted, so the cancel takes effect as soon as
+  that call returns. `prepare_close` sets the same events so closing aborts at
+  the next checkpoint instead of waiting out the full operation.
 - `write_analysis` separately writes `<stem>.summary.md` for people and
   `<stem>.analysis.json` for integrations. Existing transcript schemas stay
   unchanged.

@@ -1,11 +1,11 @@
 <script>
-  import { Clock3, Coins, Layers3, RefreshCw, Save, Settings2, Sparkles } from 'lucide-svelte';
+  import { Clock3, Coins, Layers3, RefreshCw, Save, Settings2, Sparkles, X } from 'lucide-svelte';
   import {
     analysis, analysisState, analysisError, analysisProgress,
     questionState, settingsOpen, settings, transcript, transcriptDraft,
   } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
-  import { analyze, saveAnalysis } from '../lib/recorder.js';
+  import { analyze, cancelAnalysis, saveAnalysis } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
   import { t, nt, msg } from '../lib/i18n.svelte.js';
   import { displayModel } from '../lib/format.js';
@@ -90,6 +90,7 @@
           {#if estimate}<small>{$t('summary.usual')} {timeRange(estimate.seconds)} · {$nt('summary.request', estimate.requests)}</small>{/if}
         </div>
         {#if $analysisProgress[1]}<b>{$analysisProgress[0]}/{$analysisProgress[1]}</b>{/if}
+        <button class="subtle cancel" on:click={cancelAnalysis} title={$t('summary.cancel')}><X size={15} />{$t('summary.cancel')}</button>
       </div>
       <div class="progress"><span style={`width: ${$analysisProgress[1] ? ($analysisProgress[0] / $analysisProgress[1]) * 100 : 18}%`}></span></div>
       <div class="skeleton-lines" aria-hidden="true">

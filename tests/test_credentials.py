@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from credentials import (
@@ -88,3 +90,75 @@ def test_delete_token_removes_from_env(tmp_path, monkeypatch):
     assert 'GROQ_API_KEY=groqval' not in content
     # HF token must remain untouched
     assert 'HF_TOKEN=hfval' in content
+    # Atomic write leaves no .tmp behind on success.
+    assert not (tmp_path / '.env.tmp').exists()
+
+
+def test_delete_token_is_atomic_and_keeps_others(tmp_path, monkeypatch):
+    """delete_token renames a sibling .env.tmp onto .env (atomic clobber-safety).
+
+    Pins backlog item 1.7: a half-written .env must never wipe the other tokens.
+    The temp file lives in the same directory as .env (same-volume rename).
+    """
+    import config as config_mod
+
+    env = tmp_path / '.env'
+    env.write_text(
+        'GROQ_API_KEY=groqval\nHF_TOKEN=hfval\nCUSTOM_API_KEY=customval\n',
+        encoding='utf-8',
+    )
+    monkeypatch.setattr(config_mod, 'ENV_FILE', env)
+    monkeypatch.setattr('credentials.ENV_FILE', env)
+
+    seen_tmp_parents: list[Path] = []
+    real_replace = Path.replace
+
+    def spy_replace(self: Path, other: Path) -> Path:
+        seen_tmp_parents.append(self.parent)
+        return real_replace(self, other)
+
+    monkeypatch.setattr(Path, 'replace', spy_replace)
+
+    from credentials import delete_token
+
+    delete_token('GROQ_API_KEY')
+
+    content = env.read_text(encoding='utf-8')
+    assert 'GROQ_API_KEY=groqval' not in content
+    assert 'HF_TOKEN=hfval' in content
+    assert 'CUSTOM_API_KEY=customval' in content
+    # Temp was a sibling of .env.
+    assert seen_tmp_parents == [tmp_path]
+    assert not (tmp_path / '.env.tmp').exists()
+
+
+def test_delete_token_cleans_tmp_and_preserves_original_on_failure(
+    tmp_path, monkeypatch
+):
+    """If the rename fails, .env.tmp is removed and the original .env is intact."""
+    import config as config_mod
+
+    env = tmp_path / '.env'
+    env.write_text(
+        'GROQ_API_KEY=groqval\nHF_TOKEN=hfval\nCUSTOM_API_KEY=customval\n',
+        encoding='utf-8',
+    )
+    monkeypatch.setattr(config_mod, 'ENV_FILE', env)
+    monkeypatch.setattr('credentials.ENV_FILE', env)
+
+    def boom(self: Path, other: Path) -> Path:
+        raise OSError('rename refused')
+
+    monkeypatch.setattr(Path, 'replace', boom)
+
+    from credentials import delete_token
+
+    with pytest.raises(OSError, match='rename refused'):
+        delete_token('GROQ_API_KEY')
+
+    # Original .env is untouched: all three tokens still present.
+    content = env.read_text(encoding='utf-8')
+    assert 'GROQ_API_KEY=groqval' in content
+    assert 'HF_TOKEN=hfval' in content
+    assert 'CUSTOM_API_KEY=customval' in content
+    assert not (tmp_path / '.env.tmp').exists()

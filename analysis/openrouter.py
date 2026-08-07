@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -20,6 +21,7 @@ log = logging.getLogger(__name__)
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 
+AnalysisCancelled = core.AnalysisCancelled
 AnalysisError = core.AnalysisError
 AnalysisResultError = core.AnalysisResultError
 AnalysisTruncatedError = core.AnalysisTruncatedError
@@ -218,6 +220,8 @@ def analyze_transcript(
     progress: Callable[[int, int], None] | None = None,
     allow_data_collection: bool = False,
     structured_output: bool = True,
+    *,
+    cancel: threading.Event | None = None,
 ) -> dict[str, Any]:
     return core.analyze_transcript(
         segments,
@@ -230,6 +234,7 @@ def analyze_transcript(
         request_json=_request_json,
         model_validator=_selected_model,
         provider_name="OpenRouter",
+        cancel=cancel,
     )
 
 
@@ -242,6 +247,8 @@ def answer_question(
     progress: Callable[[int, int], None] | None = None,
     allow_data_collection: bool = False,
     structured_output: bool = True,
+    *,
+    cancel: threading.Event | None = None,
 ) -> dict[str, Any]:
     return core.answer_question(
         segments,
@@ -256,10 +263,12 @@ def answer_question(
         request_json=_request_json,
         model_validator=_selected_model,
         provider_name="OpenRouter",
+        cancel=cancel,
     )
 
 
 __all__ = [
+    "AnalysisCancelled",
     "AnalysisError",
     "AnalysisPrivacyError",
     "AnalysisResultError",

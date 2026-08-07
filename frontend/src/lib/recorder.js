@@ -134,6 +134,10 @@ export async function analyze() {
   if (!r.ok) showToast(r.error, 'error');
 }
 
+export function cancelAnalysis() { call('cancel_analysis'); }
+
+export function cancelQuestion() { call('cancel_question'); }
+
 export async function saveAnalysis() {
   const r = await call('save_analysis');
   showToast(

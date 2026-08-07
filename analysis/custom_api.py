@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -15,6 +16,9 @@ from transcribe.types import Segment
 
 class CustomApiError(core.AnalysisError):
     """Base class for localized Custom API failures."""
+
+
+AnalysisCancelled = core.AnalysisCancelled
 
 
 class CustomApiUrlError(CustomApiError):
@@ -238,6 +242,7 @@ def analyze_transcript(
     base_url: str,
     model: str,
     progress: Callable[[int, int], None] | None = None,
+    cancel: threading.Event | None = None,
 ) -> dict[str, Any]:
     request_json = lambda payload, key: _request_json(  # noqa: E731
         payload, key, base_url=base_url
@@ -253,6 +258,7 @@ def analyze_transcript(
         request_json=request_json,
         model_validator=_selected_model,
         provider_name="Custom API",
+        cancel=cancel,
     )
 
 
@@ -265,6 +271,7 @@ def answer_question(
     model: str,
     history: list[dict[str, Any]] | None = None,
     progress: Callable[[int, int], None] | None = None,
+    cancel: threading.Event | None = None,
 ) -> dict[str, Any]:
     request_json = lambda payload, key: _request_json(  # noqa: E731
         payload, key, base_url=base_url
@@ -282,10 +289,12 @@ def answer_question(
         request_json=request_json,
         model_validator=_selected_model,
         provider_name="Custom API",
+        cancel=cancel,
     )
 
 
 __all__ = [
+    "AnalysisCancelled",
     "CustomApiError",
     "analyze_transcript",
     "answer_question",

@@ -246,6 +246,8 @@ function installDevApi() {
       save_outputs: ok,
       analyze_transcript: ok,
       ask_transcript: ok,
+      cancel_analysis: ok,
+      cancel_question: ok,
       save_analysis: ok,
       get_analysis_estimate: async () => ({
         ok: true,

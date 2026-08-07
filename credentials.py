@@ -5,6 +5,7 @@ the same private file format under the current user's LocalAppData.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 
@@ -107,14 +108,29 @@ def save_tokens(
 
 
 def delete_token(name: str) -> None:
-    """Remove a single token from ``.env`` and from the process environment."""
+    """Remove a single token from ``.env`` and from the process environment.
+
+    Rewrites the file atomically: a sibling ``.env.tmp`` is written and then
+    ``os.replace``-d onto ``.env``, so a crash mid-write can never truncate the
+    file or wipe the other tokens (the original ``.env`` stays intact until the
+    rename succeeds). Mirrors ``output._atomic_write_text``.
+    """
     if name not in TOKEN_NAMES:
         return
     path = ENV_FILE
     if path.exists():
-        lines = path.read_text(encoding="utf-8").splitlines()
-        kept = [ln for ln in lines if not ln.startswith(f"{name}=")]
-        path.write_text(("\n".join(kept)).strip() + "\n", encoding="utf-8")
+        kept = [
+            ln for ln in path.read_text(encoding="utf-8").splitlines()
+            if not ln.startswith(f"{name}=")
+        ]
+        tmp = path.with_name(path.name + ".tmp")
+        try:
+            tmp.write_text(("\n".join(kept)).strip() + "\n", encoding="utf-8")
+            tmp.replace(path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+            raise
     os.environ.pop(name, None)
 
 

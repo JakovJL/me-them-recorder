@@ -261,6 +261,60 @@ def test_write_analysis_creates_markdown_and_json(tmp_path):
     assert json.loads(paths["analysis"].read_text(encoding="utf-8")) == analysis
 
 
+def test_write_text_is_atomic_via_tmp_replace(tmp_path, monkeypatch):
+    """write_text writes a sibling .tmp then os.replace-s it onto the target.
+
+    The temp file must live in the SAME directory as the target (same-volume
+    rename, Windows-safe). Pins the atomic contract for backlog items 1.6/1.7.
+    """
+    seen_tmp_parents: list[Path] = []
+    real_replace = Path.replace
+
+    def spy_replace(self: Path, other: Path) -> Path:
+        # Capture the temp file's parent at the moment of the rename.
+        seen_tmp_parents.append(self.parent)
+        return real_replace(self, other)
+
+    monkeypatch.setattr(Path, "replace", spy_replace)
+    path = tmp_path / "deep" / "t.txt"
+    write_text([Segment(0.0, 1.0, "привет", speaker="me")], path)
+
+    assert path.read_text(encoding="utf-8").strip().endswith("привет")
+    # Temp was a sibling of the final file (same dir → same volume).
+    assert seen_tmp_parents == [path.parent]
+    # No leftover .tmp after success.
+    assert not path.with_name(path.name + ".tmp").exists()
+
+
+def test_atomic_write_cleans_up_tmp_on_failure(tmp_path, monkeypatch):
+    """If the tmp write fails, no .tmp lingers and the original file is intact."""
+    path = tmp_path / "t.txt"
+    path.write_text("ORIGINAL", encoding="utf-8")
+
+    def boom(self: Path, data: str, **kwargs):  # noqa: ANN001
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_text", boom)
+    with pytest.raises(OSError, match="disk full"):
+        write_text([Segment(0.0, 1.0, "x", speaker="me")], path)
+    assert path.read_text(encoding="utf-8") == "ORIGINAL"
+    assert not path.with_name(path.name + ".tmp").exists()
+
+
+def test_write_analysis_leaves_no_tmp_on_success(tmp_path):
+    write_analysis({"summary": "s"}, "meeting", out_dir=tmp_path)
+    assert not (tmp_path / "meeting.summary.md.tmp").exists()
+    assert not (tmp_path / "meeting.analysis.json.tmp").exists()
+
+
+def test_export_markdown_is_atomic_and_matches(tmp_path):
+    write_both([Segment(0, 1, "встреча", speaker="me")], "m", out_dir=tmp_path)
+    export_path = export_markdown("m", out_dir=tmp_path)
+    assert export_path.exists()
+    assert (tmp_path / "m.txt").read_text(encoding="utf-8").strip().endswith("встреча")
+    assert not (tmp_path / "m.export.md.tmp").exists()
+
+
 def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
     segments = [
         Segment(0, 3, "Обсудили релиз", speaker="me", confidence=0.9),

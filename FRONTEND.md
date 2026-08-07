@@ -88,8 +88,8 @@ Two directions, both thread-safe:
   `delete_credential`, `start_recording(max_speakers?)`, `pause_recording`,
   `stop_recording`, `transcribe_last`, `pick_audio_file`,
   `transcribe_imported_file(path, with_diarization, max_speakers?)`,
-   `save_outputs`, `analyze_transcript`,
-  `get_analysis_estimate`, `save_analysis`, `ask_transcript`,
+   `save_outputs`, `analyze_transcript`, `cancel_analysis`,
+  `get_analysis_estimate`, `save_analysis`, `ask_transcript`, `cancel_question`,
   `list_meetings`, `load_meeting`, `copy_saved_meeting`, `export_meeting`,
   `clear_recordings`, `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact`, `copy_email_contact`, the backward-compatible
@@ -420,16 +420,22 @@ string lives in the frontend dictionary.
    carries forward from the analysis.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
   states plus a preflight card showing estimated parts/requests, token range,
-  ordinary latency range, and selected-model cost. Ready output is one continuous
-  document for the overview, decisions, tasks, questions, and chapters; inline
-  timestamp links navigate to the corresponding transcript fragment. The footer
-  shows the model's human-friendly name (`model_name`, e.g. "Cohere: North Mini
-  Code (free)") and falls back to the raw `model` id when the name is missing.
+  ordinary latency range, and selected-model cost. The loading state exposes a
+  **Cancel** button that calls `cancel_analysis` (the backend resets to `idle`
+  at the next cooperative checkpoint and emits a `status.analysisCancelled`
+  toast; a previously ready summary, if any, re-renders). Ready output is one
+  continuous document for the overview, decisions, tasks, questions, and
+  chapters; inline timestamp links navigate to the corresponding transcript
+  fragment. The footer shows the model's human-friendly name (`model_name`,
+  e.g. "Cohere: North Mini Code (free)") and falls back to the raw `model` id
+  when the name is missing.
  - `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
    prompts, a fixed composer, per-answer model metadata (preferring the friendly
    `model_name` over the raw id), retry state, and clickable evidence excerpts
    (speaker labels resolved via `speakerLabel`).
-   Its send action uses an unambiguous upward arrow.
+   Its send action uses an unambiguous upward arrow. The loading-answer row has
+   a **Cancel** button that calls `cancel_question` (pending answer discarded,
+   state returns to `idle`, `status.questionCancelled` toast).
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
    verification status (Groq + HF + OpenRouter, plus optional Custom API key),
    organized into five focused
