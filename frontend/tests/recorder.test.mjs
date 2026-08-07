@@ -1,5 +1,6 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { get } from 'svelte/store';
 import { setupPywebviewMock } from './helpers.mjs';
 
@@ -7,6 +8,7 @@ setupPywebviewMock();
 
 const {
   recState, settings, modelsState, settingsOpen, meetingGlossary, themName,
+  roomMaxSpeakers,
 } = await import('../src/lib/store.js');
 const { start, stop } = await import('../src/lib/recorder.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
@@ -104,5 +106,30 @@ describe('recorder', () => {
 
     assert.deepEqual(get(meetingGlossary), []);
     assert.equal(get(themName), '');
+  });
+
+  test('Room start passes the selected maximum speaker count', async () => {
+    const calls = [];
+    window.pywebview.api.start_recording = async (maxSpeakers) => {
+      calls.push(maxSpeakers);
+      return { ok: true };
+    };
+    recState.set('idle');
+    settings.update((state) => ({ ...state, mode: 'room', engine: 'groq' }));
+    roomMaxSpeakers.set(3);
+
+    await start();
+
+    assert.deepEqual(calls, [3]);
+  });
+
+  test('oversized recorder content remains reachable in a short window', async () => {
+    const source = await readFile(
+      new URL('../src/components/Recorder.svelte', import.meta.url),
+      'utf8',
+    );
+
+    assert.match(source, /\.recorder\s*\{[\s\S]*?justify-content:\s*safe center;/);
+    assert.match(source, /\.recorder\s*\{[\s\S]*?overflow-y:\s*auto;/);
   });
 });

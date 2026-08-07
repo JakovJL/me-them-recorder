@@ -21,7 +21,9 @@ class Segment:
     text: cleaned, stripped transcript.
     speaker: None until diarization assigns it; one of {"me","them","unknown"}.
     confidence: average log-prob or model confidence in [0,1], if available.
-    speaker_name: optional display name frozen at save time; None until then.
+    speaker_name: optional custom display name frozen at save time.
+    speaker_id: stable per-voice identity (``speaker_1``, ``speaker_2``, ...)
+        assigned after Room/import diarization; None for Call channels.
     """
 
     start: float
@@ -30,4 +32,34 @@ class Segment:
     speaker: Optional[str] = None
     confidence: Optional[float] = None
     speaker_name: Optional[str] = None
+    speaker_id: Optional[str] = None
 
+
+class DiarizationFailure(RuntimeError):
+    """Speaker separation failed after a usable transcript was produced."""
+
+    def __init__(self, message: str, segments: list[Segment]) -> None:
+        super().__init__(message)
+        self.segments = segments
+
+
+def default_speaker_label(speaker_id: Optional[str]) -> Optional[str]:
+    """Return the language-neutral saved-output label for a speaker id."""
+    value = str(speaker_id or "")
+    prefix = "speaker_"
+    if not value.startswith(prefix):
+        return None
+    number = value[len(prefix):]
+    if not number.isdigit() or int(number) < 1:
+        return None
+    return f"Speaker {int(number)}"
+
+
+def segment_speaker_label(segment: Segment) -> str:
+    """Resolve a stable label for analysis and saved human-readable output."""
+    return (
+        segment.speaker_name
+        or default_speaker_label(segment.speaker_id)
+        or segment.speaker
+        or "unknown"
+    )

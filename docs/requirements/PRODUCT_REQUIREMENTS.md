@@ -29,7 +29,7 @@ release, and **P2** is useful but can be deferred.
 | ID | Priority | Requirement |
 |---|---:|---|
 | REC-001 | P0 | The user can record a Call with microphone audio as `me` and system/loopback audio as `them`. |
-| REC-002 | P0 | The user can record a Room with one microphone input and receive diarized speakers that can be assigned to `me` and `them`. |
+| REC-002 | P0 | Before Room capture or a split audio-file import, the user can leave speaker count on Auto or cap it at 2–10. Every diarized voice keeps a distinct numbered identity and can receive a per-meeting custom name. An unsplit or failed-separation transcript exposes exactly one identity plus an explicit warning. |
 | REC-003 | P1 | The user can pause and resume an active recording, and paused time is excluded from the meeting duration. |
 | REC-004 | P0 | Stop freezes capture, the timer, and recording controls immediately; the remaining captured audio is still saved and processed. |
 | REC-005 | P0 | If the final transcription fails, the draft remains visible and the source audio remains available for retry. |
@@ -43,6 +43,7 @@ release, and **P2** is useful but can be deferred.
 | OUT-001 | P0 | Saving a completed transcript writes both a human-readable `.txt` file and a machine-readable `.json` file. |
 | OUT-002 | P1 | The user can search, reopen, and copy saved meetings from local history. Malformed history files do not break the history list. |
 | OUT-003 | P1 | Source-audio cleanup requires confirmation, is blocked during active work, and never deletes transcript files. |
+| OUT-004 | P1 | A one-file Markdown export includes the transcript and all current non-empty analysis sections, including a generated summary that has not been saved separately yet. |
 | ANA-001 | P1 | The user can request a summary with overview, decisions, tasks, questions, and timestamped chapters. |
 | ANA-002 | P1 | The user can ask questions about a completed transcript and receive timestamped evidence, or a clear not-found result when the transcript does not support an answer. |
 | ANA-003 | P1 | Before analysis, the app shows an estimate based on the real transcript chunk plan. The estimate is clearly not a billing guarantee. |
@@ -72,4 +73,3 @@ release, and **P2** is useful but can be deferred.
 - Automatic silent downloads of runtimes or models.
 - Editing the audio waveform or transcript text as a general-purpose editor.
 - Mobile or macOS support.
-

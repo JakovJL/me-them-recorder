@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from transcribe.params import TranscribeParams
-from transcribe.types import Segment
+from transcribe.types import DiarizationFailure, Segment
 
 log = logging.getLogger(__name__)
 
@@ -88,9 +88,8 @@ def transcribe_room(
 ) -> list[Segment]:
     """Room mode: transcribe one mic stream and (optionally) diarize.
 
-    Local path uses WhisperX align+diarize (one pipeline, no manual merge).
-    Groq path transcribes then runs pyannote separately and fuses via
-    diarize.merge.
+    Source Local uses WhisperX align+diarize. Frozen Local Runtime and Groq
+    transcribe first, then run pyannote separately and fuse via diarize.merge.
 
     Set with_diarization=False for a plain transcript (used by tests and by
     a future "no speaker split" option).
@@ -110,8 +109,10 @@ def transcribe_room(
         )
 
     if engine_key == "local":
-        # Single pass: align_and_diarize transcribes + aligns + diarizes.
-        # Skipping the separate _run_engine avoids transcribing twice.
+        # Source/dev runs use WhisperX's combined aligned path. Published
+        # Local Runtime v3 predates the corrected WhisperX assignment call, so
+        # reuse its already-supported ``transcribe`` + ``diarize`` protocol
+        # methods and merge by timestamp instead of requiring a runtime rebuild.
         shared_engine = engine
         engine = engine or _create_engine("local", engine_model)
         if shared_engine is not None:
@@ -120,6 +121,25 @@ def transcribe_room(
         else:
             operation = nullcontext()
         with operation:
+            from runtime_manager import use_external_runtime
+
+            if use_external_runtime():
+                segments = engine.transcribe(mono_wav, params, progress=progress)
+                from local_runtime_client import (
+                    LocalRuntimeWorkerError,
+                    runtime_diarize,
+                )
+                from diarize import merge as merge_mod
+
+                try:
+                    turns = runtime_diarize(
+                        mono_wav,
+                        max_speakers=max_speakers,
+                    )
+                except LocalRuntimeWorkerError as exc:
+                    raise DiarizationFailure(str(exc), segments) from exc
+                merge_mod.merge(segments, turns)
+                return segments
             return engine.align_and_diarize(
                 mono_wav, params, progress=progress, max_speakers=max_speakers,
             )
@@ -142,7 +162,8 @@ def transcribe_room(
             turns = pyannote_diar.diarize(mono_wav, max_speakers=max_speakers)
         merge_mod.merge(segments, turns)
     except (pyannote_diar.DiarizationError, LocalRuntimeWorkerError) as exc:
-        log.warning("room: diarization skipped (%s)", exc)
+        log.warning("room: diarization failed (%s); keeping transcript unlabeled", exc)
+        raise DiarizationFailure(str(exc), segments) from exc
     return segments
 
 

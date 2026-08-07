@@ -75,9 +75,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   data root rather than the installation directory. Source behavior stays
   project-local for compatibility.
 - The per-meeting `them_name` and `meeting_glossary` values are ephemeral.
-  `set_them_name` trims and accepts at most 60 characters, rejects locked
-  workspaces with `warn.settingsLocked`, and meeting transitions clear both
-  values through a `meeting_context` event.
+  `set_them_name` trims and accepts at most 60 characters and rejects locked
+  workspaces with `warn.settingsLocked`. Pending values survive recording or
+  imported-file start, feed that transcription, and clear through a
+  `meeting_context` event after successful final transcription or when another
+  saved meeting is loaded.
  - `hotkey.py` owns the Windows `RegisterHotKey` message-window loop. `Alt+R` and
    `Alt+S` start/stop recording by default; invalid or occupied combinations are
    skipped with a warning. `WebApi` persists both values immediately and
@@ -301,19 +303,27 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 ## Transcription (`transcribe/`)
 - `pipeline.py`: `transcribe_call` / `transcribe_room` orchestrate mode →
   engine. `transcribe_call` tags by channel; `transcribe_room` + pyannote
-  (local: one pass via `WhisperXEngine.align_and_diarize`; groq: transcribe
-  then `merge.merge` with pyannote turns). `_create_engine` is the factory;
+  (source Local: corrected one-pass `WhisperXEngine.align_and_diarize`;
+  installed Local Runtime v3 and Groq: transcribe, run the existing standalone
+  diarization method, then `merge.merge` by timestamp). `_create_engine` is the factory;
   `transcribe_call` also accepts an already warmed engine for live-to-final
   handoff without loading another local model into VRAM. In frozen main-app
-  processes `_create_engine("local")` returns `LocalRuntimeEngine`; Groq + Room
-  delegates pyannote to `runtime_diarize`. The worker itself uses the normal
-  in-process `WhisperXEngine` and `pyannote_diar` paths.
+  processes `_create_engine("local")` returns `LocalRuntimeEngine`; Local/Room
+  and Groq/Room delegate the separate speaker pass to `runtime_diarize`, so the
+  published v3 runtime needs no rebuild for the integration repair or
+  `max_speakers` hint. The worker itself uses the normal in-process
+  `WhisperXEngine` and `pyannote_diar` paths.
   `transcribe_room(with_diarization=False)` skips pyannote and returns segments
   with `speaker=None` — the path the "Transcribe a chosen audio file" importer
   uses for a Groq/Call setup with no local models. `_start_transcription` and
   `_check_required_models_ready` thread this flag: the Room-only pyannote and
   GPU checks are relaxed when it is `False`, while the Local-engine Whisper
   model and the external runtime are still validated.
+  Room recording and import freeze an optional pre-transcription limit from 2
+  through 10 and pass it as `max_speakers`; `None` remains pyannote Auto. A
+  `DiarizationFailure` carries the already-produced transcript back to the
+  bridge, which completes in `ready` with one unsplit identity plus a persistent
+  `transcription_warning` instead of silently claiming diarization succeeded.
 - `whisperx_engine.py`: `WhisperXEngine` — local GPU inference, `int8_float16`
   compute type with VRAM-aware fallback. App-owned WAV/FLAC/Ogg Opus files are
   decoded in-process with `soundfile` and the shared preprocessor, so standalone builds
@@ -361,9 +371,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `fallback.py`: `probe_cloud(engine_key)` — readiness check (network/token).
 - `types.py`: `Segment` dataclass (engine-agnostic transcript unit). The
   `speaker` field is the stable internal role key (`me` / `them` / `unknown`);
-  the optional `speaker_name: Optional[str]` is a display-only name frozen at
-  save time (`None` when unset). The role key still drives CSS, remap, and
-  capture logic.
+  Room/import segments additionally carry an optional stable `speaker_id`
+  (`speaker_1`, `speaker_2`, ...), while `speaker_name` is the optional custom
+  display name. The role key still drives compatibility behavior; `speaker_id`
+  keeps third and later diarized voices distinct in the UI and saved files.
 - `live.py`: `transcribe_live_chunk` — Call-mode live (semi-streaming)
   transcription. `gui.web_api` runs a per-chunk worker during an active
   Call recording when `settings.live_transcription` is on: every
@@ -487,26 +498,32 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Q&A state for the new workspace.
 
 ## Diarization (`diarize/`)
-- `pyannote_diar.py`: `diarize(audio, max_speakers)` decodes through soundfile,
+- `pyannote_diar.py`: `diarize(audio, min_speakers, max_speakers)` decodes through soundfile,
   passes an in-memory 16 kHz waveform to pyannote, and returns turns;
-  `DiarizationError`
-  on failure (Room degrades to no-speaker-split).
+  `DiarizationError` on failure. The transcription layer converts that into a
+  warning-bearing partial success so usable text is retained.
 - `merge.py`: `merge(segments, turns)` — fuses pyannote turns into `Segment`s
   by timeline overlap.
-- `assign.py`: `assign_me_them` (first speaker = `me`), `apply_mapping`
-  (manual remap), `first_speaker`, and `apply_display_names(segments, me_name,
+- `assign.py`: `assign_speaker_ids` (raw voices → stable first-appearance
+  `speaker_N` identities), `assign_me_them` (first speaker = internal `me`),
+  the compatibility `apply_mapping`, `first_speaker`, and `apply_display_names(segments, me_name,
   them_name, preserve_existing=False)` which sets `speaker_name` from the role
   (me → `me_name` or "me", them → `them_name` or "them", else `None`). Save
   paths use `preserve_existing=True` so loaded historical names survive a
-  resave; remapping still clears names before assigning fresh roles.
+  resave. `WebApi.set_speaker_names` accepts a
+  `{speaker_id: custom_name}` mapping, updates every matching Room/import turn,
+  and rewrites an already-saved transcript without changing compatible roles.
+  An unsplit import receives only `speaker_1`, because no speaker boundaries
+  exist without diarization.
 
 ## Output (`output.py`)
 - `write_text` → `output/<stem>.txt`: `[HH:MM:SS] <label>: <text>`, where
-  `<label>` is `speaker_name or speaker or "unknown"` (the old fixed `:<5`
+  `<label>` is `speaker_name`, the numbered `speaker_id` fallback, the role, or
+  `unknown` (the old fixed `:<5`
   padding is removed). A draft save prefixes the first line with `[DRAFT] `.
 - `write_json` → `output/<stem>.json`: fixed schema
-  `[{start, end, speaker, text, confidence}]` plus an optional `speaker_name`
-  field alongside `speaker` (absent or `null` when unset; old files load fine).
+  `[{start, end, speaker, text, confidence}]` plus optional `speaker_name` and
+  `speaker_id` fields alongside `speaker` (`null` when unset; old files load fine).
   Draft saves use the compatible wrapper `{"draft": true, "segments": [...]}`;
   loaders accept both shapes and expose `draft` in the loaded meeting.
 - `write_both` writes both, then (optionally, only after both succeed) deletes
@@ -541,11 +558,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    validated loader and formats the timestamped text entirely on the Python side.
 - `export_markdown` and `WebApi.export_meeting` create `<stem>.export.md` with
   transcript metadata, speakers, and only the non-empty summary/decisions/tasks/
-  questions/chapters sections. Meeting deletion removes the export alongside
-  the other output files.
-- The `done` events (transcription-complete, load-meeting, remap) carry
-  `speaker_name` on each segment; `remap_speakers` clears `speaker_name` after
-  re-mapping so stale names do not survive a role reassignment.
+  questions/chapters sections. For the current workspace, the bridge passes a
+  deep-copied in-memory analysis override so a newly generated summary is
+  exported before `save_analysis`; history exports continue to use the saved
+  `.analysis.json`. Meeting deletion removes the export alongside the other
+  output files.
+- The `done` events carry both `speaker_id` and `speaker_name`. Room/import
+  custom names follow `speaker_id` across retry and legacy role remapping.
 
 ## Logging (`logger.py`)
 - Rotating handler to `logs/app.log` (5 MB × 3). Use `logging.getLogger(__name__)`.

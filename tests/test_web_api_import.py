@@ -35,6 +35,8 @@ def _import_api(monkeypatch, tmp_path):
     api._last_stem = ""
     api._last_mode = "call"
     api._last_with_diarization = True
+    api._last_max_speakers = None
+    api._transcription_warning = ""
     # Recording import points the importer at a temp directory so the test does
     # not write into the real project recordings folder.
     monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
@@ -174,11 +176,14 @@ def test_transcribe_imported_file_copies_and_starts(monkeypatch, tmp_path):
         captured["stem"] = stem
         captured["mode_key"] = mode_key
         captured["with_diarization"] = with_diarization
+        captured["max_speakers"] = kw.get("max_speakers")
         return True
 
     api._start_transcription = fake_start
 
-    result = api.transcribe_imported_file(str(src), with_diarization=False)
+    result = api.transcribe_imported_file(
+        str(src), with_diarization=False, max_speakers=3
+    )
 
     assert result["ok"] is True
     # The source was copied into recordings/ with an import_<ts>_me.wav stem.
@@ -189,6 +194,7 @@ def test_transcribe_imported_file_copies_and_starts(monkeypatch, tmp_path):
     assert captured["stem"].startswith("import_")
     assert captured["mode_key"] == "room"
     assert captured["with_diarization"] is False
+    assert captured["max_speakers"] is None
     # The in-session flag and last-mode are tracked for consistent retry.
     assert api._last_mode == "room"
     assert api._last_with_diarization is False
@@ -201,13 +207,20 @@ def test_transcribe_imported_file_passes_diarization_flag_when_split(monkeypatch
     src.write_bytes(b"fLaC")
     captured = {}
     api._start_transcription = lambda wavs, stem, mode_key=None, with_diarization=True, **kw: (
-        captured.update(with_diarization=with_diarization) or True
+        captured.update(
+            with_diarization=with_diarization,
+            max_speakers=kw.get("max_speakers"),
+        ) or True
     )
 
-    api.transcribe_imported_file(str(src), with_diarization=True)
+    api.transcribe_imported_file(
+        str(src), with_diarization=True, max_speakers=2
+    )
 
     assert captured["with_diarization"] is True
+    assert captured["max_speakers"] == 2
     assert api._last_with_diarization is True
+    assert api._last_max_speakers == 2
 
 
 def test_transcribe_imported_file_rejects_missing_path(monkeypatch, tmp_path):
@@ -247,6 +260,8 @@ def test_transcribe_imported_file_emits_has_wav_and_meeting_context(monkeypatch,
     src = tmp_path / "clip.ogg"
     src.write_bytes(b"OggS")
     api._start_transcription = lambda *a, **k: True
+    api._them_name = "Guest"
+    api._meeting_glossary = ["Project Atlas"]
 
     api.transcribe_imported_file(str(src), with_diarization=False)
 
@@ -255,6 +270,11 @@ def test_transcribe_imported_file_emits_has_wav_and_meeting_context(monkeypatch,
     assert "has_wav" in kinds
     assert "meeting_context" in kinds
     assert "storage" in kinds
+    context = next(e["payload"] for e in events if e["kind"] == "meeting_context")
+    assert context == {
+        "meeting_glossary": ["Project Atlas"],
+        "them_name": "Guest",
+    }
 
 
 def test_transcribe_imported_file_restores_prior_state_when_start_fails(monkeypatch, tmp_path):

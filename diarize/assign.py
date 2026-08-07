@@ -41,6 +41,37 @@ def assign_me_them(segments: list[Segment]) -> list[Segment]:
     return segments
 
 
+def assign_speaker_ids(segments: list[Segment]) -> list[Segment]:
+    """Give every detected Room voice a stable first-appearance identity.
+
+    Raw diarization labels are engine-specific and are not suitable for the UI
+    or saved files. They are mapped to ``speaker_1``, ``speaker_2``, and so on.
+    A transcript without diarization labels is one unsplit stream, so all of its
+    segments receive ``speaker_1`` instead of pretending multiple voices were
+    detected. Segments explicitly marked ``unknown`` (speech diarization could
+    not attribute) never receive an identity, so they stay visibly unattributed.
+    """
+    labels: list[str] = []
+    for segment in segments:
+        label = segment.speaker
+        if label and label != "unknown" and label not in labels:
+            labels.append(label)
+
+    if not labels:
+        for segment in segments:
+            if segment.speaker != "unknown":
+                segment.speaker_id = "speaker_1"
+        return segments
+
+    identities = {
+        label: f"speaker_{index}"
+        for index, label in enumerate(labels, start=1)
+    }
+    for segment in segments:
+        segment.speaker_id = identities.get(segment.speaker)
+    return segments
+
+
 def apply_mapping(
     segments: list[Segment],
     mapping: dict[str, str],

@@ -20,7 +20,7 @@ from audio.capture import Chunk, SessionState
 from conftest import DeferredThread, ImmediateThread, captured_stream
 from settings import Settings
 from transcribe.params import default_params
-from transcribe.types import Segment
+from transcribe.types import DiarizationFailure, Segment
 
 
 # -- helpers ---------------------------------------------------------------
@@ -514,7 +514,13 @@ def test_plain_local_final_uses_prewarmed_engine(monkeypatch, mode):
 
     def transcribe(*args, **kwargs):
         seen["engine"] = kwargs["engine"]
-        return [Segment(0.0, 1.0, "final", speaker="SPEAKER_00")]
+        if mode == "room":
+            return [
+                Segment(0.0, 1.0, "first", speaker="SPEAKER_00"),
+                Segment(1.0, 2.0, "second", speaker="SPEAKER_01"),
+                Segment(2.0, 3.0, "third", speaker="SPEAKER_02"),
+            ]
+        return [Segment(0.0, 1.0, "final", speaker="me")]
 
     monkeypatch.setattr(f"transcribe.pipeline.transcribe_{mode}", transcribe)
 
@@ -527,6 +533,17 @@ def test_plain_local_final_uses_prewarmed_engine(monkeypatch, mode):
 
     assert seen["engine"] is warmed_engine
     assert api._transcription_state == "ready"
+    if mode == "room":
+        assert [segment.speaker_id for segment in api._last_segments] == [
+            "speaker_1", "speaker_2", "speaker_3",
+        ]
+        assert [segment.speaker for segment in api._last_segments] == [
+            "me", "them", "them",
+        ]
+        done = next(event for event in api.poll() if event["kind"] == "done")
+        assert [item["speaker_id"] for item in done["payload"][1]] == [
+            "speaker_1", "speaker_2", "speaker_3",
+        ]
 
 
 def test_final_failure_keeps_live_draft(monkeypatch):
@@ -561,6 +578,42 @@ def test_final_failure_keeps_live_draft(monkeypatch):
     assert api._last_transcript_is_draft is True
     assert api._has_transcript is True
     assert api._transcription_state == "error"
+
+
+def test_diarization_failure_keeps_plain_transcript_and_warns(monkeypatch):
+    api = _make_api(monkeypatch)
+    api.settings.engine = "groq"
+    api.settings.mode = "room"
+    api.settings.auto_save_transcript = False
+    plain = [Segment(0.0, 1.0, "plain", speaker=None)]
+
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
+    monkeypatch.setattr(
+        "transcribe.fallback.probe_cloud",
+        lambda engine: SimpleNamespace(ok=True, reason=""),
+    )
+
+    def fail_diarization(*args, **kwargs):
+        raise DiarizationFailure("pyannote failed", plain)
+
+    monkeypatch.setattr("transcribe.pipeline.transcribe_room", fail_diarization)
+
+    assert api._start_transcription(
+        {"me": "room.wav"},
+        "meeting",
+        mode_key="room",
+        with_diarization=True,
+        max_speakers=2,
+    ) is True
+
+    assert api._transcription_state == "ready"
+    assert api._last_segments[0].text == "plain"
+    assert api._last_segments[0].speaker_id == "speaker_1"
+    assert api._transcription_warning["key"] == "warn.diarizationFailed"
+    events = api.poll()
+    assert any(event["kind"] == "transcription_warning" for event in events)
+    assert any(event["kind"] == "warn" for event in events)
 
 
 def test_retry_keeps_draft_visible_until_new_result(monkeypatch, tmp_path):

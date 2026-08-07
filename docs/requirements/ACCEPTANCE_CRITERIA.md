@@ -41,15 +41,26 @@ manual or automated tests without changing their meaning.
 - **And** retrying does not clear the visible draft before a replacement result
   succeeds.
 
-### AC-REC-004 — Room speaker assignment
+### AC-REC-004 — Room/import detected speaker names
 
 **Covers:** REC-002.
 
-- **Given** a Room transcript contains diarization labels
-- **When** the user assigns or remaps speakers
-- **Then** the displayed roles become `me` and `them`, while internal role keys
-  remain stable.
-- **And** saving the meeting preserves the chosen display labels.
+- **Given** diarization finds three or more voices in a Room/import transcript
+- **And** before transcription the user leaves the maximum on Auto or chooses
+  a value from 2 through 10
+- **When** final transcription completes
+- **Then** every raw voice has a distinct stable identity shown by default as
+  `Speaker 1`, `Speaker 2`, `Speaker 3`, and so on.
+- **And** the selected maximum is passed to both Room and imported-audio
+  diarization and retained for retry of the same source.
+- **And** one naming editor exposes one independent custom-name field per
+  detected identity; no separate role-remapping control is shown.
+- **And** when diarization is absent or finds no distinct voices, the editor
+  exposes one speaker and says that its name applies to the whole transcript.
+- **And** the chosen display names are persisted for an already-saved transcript
+  and survive history reload and later saves.
+- **And** if speaker separation fails, the usable plain transcript remains
+  available with a persistent warning instead of a false successful split.
 
 ### AC-CAP-001 — Capture health warning
 
@@ -139,6 +150,17 @@ manual or automated tests without changing their meaning.
 - **And** cleanup is rejected while recording, transcription, analysis, or Q&A
   is active.
 
+### AC-OUT-004 — Current summary is included in Markdown export
+
+**Covers:** OUT-004.
+
+- **Given** the current meeting has a completed summary that has not been saved
+  as separate analysis files
+- **When** the user exports the meeting to Markdown
+- **Then** the `.export.md` contains the current summary and transcript.
+- **And** exporting a different history item continues to use that meeting's
+  saved analysis without borrowing the current workspace analysis.
+
 ## Analysis, settings, and application lifecycle
 
 ### AC-ANA-001 — Analysis and grounded Q&A
@@ -194,4 +216,3 @@ manual or automated tests without changing their meaning.
 - **And** installation is blocked while protected work is active.
 - **And** cancelling or interrupting the download leaves no falsely verified
   installer.
-

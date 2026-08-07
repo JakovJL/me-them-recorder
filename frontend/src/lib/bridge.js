@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import {
   settings, status, transcript, level, channelHealth, captureWarning,
   recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
-  transcriptionError, transcriptionProgress, transcriptMode,
+  transcriptionError, transcriptionWarning, transcriptionProgress, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
   meetings, currentMeeting, meetingGlossary, themName,
   analysis, analysisState, analysisError, analysisProgress,
@@ -59,6 +59,7 @@ function installDevApi() {
     has_transcript: false,
     transcript_is_draft: false,
     transcription_state: 'idle',
+    transcription_warning: '',
     analysis_state: 'idle',
     analysis_error: '',
     analysis: null,
@@ -238,7 +239,7 @@ function installDevApi() {
         openrouter: { ok: true, message: 'dev' },
       }),
       delete_credential: ok,
-      start_recording: ok,
+      start_recording: async (maxSpeakers) => ({ ok: true, max_speakers: maxSpeakers }),
       pause_recording: ok,
       stop_recording: ok,
       transcribe_last: ok,
@@ -298,6 +299,10 @@ function installDevApi() {
       set_glossary: async (values) => ({ ok: true, glossary: Array.isArray(values) ? values : [] }),
       set_meeting_glossary: async (values) => ({ ok: true, meeting_glossary: Array.isArray(values) ? values : [] }),
       set_them_name: async (name) => ({ ok: true, them_name: String(name || '') }),
+      set_speaker_names: async (names) => ({
+        ok: true,
+        names: names && typeof names === 'object' ? names : {},
+      }),
       set_me_name: async (name) => ({ ok: true, me_name: String(name || '') }),
       minimize_window: async () => {},
       close_window: async () => {},
@@ -364,6 +369,9 @@ export function applyEvent(ev) {
       showToast(ev.payload, 'error');
       break;
     }
+    case 'transcription_warning':
+      transcriptionWarning.set(ev.payload || '');
+      break;
     case 'has_wav': hasWav.set(ev.payload); break;
     case 'has_transcript':
       hasTranscript.set(ev.payload);
@@ -385,6 +393,7 @@ export function applyEvent(ev) {
           view.set('recorder');
         }
         transcriptionError.set('');
+        transcriptionWarning.set('');
         analysis.set(null);
         analysisState.set('idle');
         analysisError.set('');
@@ -562,6 +571,7 @@ export async function init() {
   hasTranscript.set(Boolean(s.has_transcript));
   transcriptDraft.set(Boolean(s.transcript_is_draft));
   transcriptionState.set(s.transcription_state || 'idle');
+  transcriptionWarning.set(s.transcription_warning || '');
   analysis.set(s.analysis || null);
   analysisState.set(s.analysis_state || 'idle');
   analysisError.set(s.analysis_error || '');

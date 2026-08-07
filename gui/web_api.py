@@ -57,7 +57,9 @@ MISSING_CALLBACK_GRACE_SECONDS = 3.0
 QUIET_SIGNAL_GRACE_SECONDS = 15.0
 QUIET_SIGNAL_DBFS = -50.0
 EMPTY_SIGNAL_DBFS = -80.0
-MAX_THEM_NAME_CHARS = 60
+MAX_SPEAKER_NAME_CHARS = 60
+MIN_SPEAKER_LIMIT = 2
+MAX_SPEAKER_LIMIT = 10
 # Audio extensions accepted by the "transcribe a chosen audio file" importer.
 # Decoding stays engine-owned: WhisperX/Groq load the path themselves, so the
 # list is the dialog filter rather than a soundfile capability claim. A file
@@ -357,6 +359,10 @@ class WebApi:
         self._last_segments_raw: list = []
         self._meeting_glossary: list[str] = []
         self._them_name: str = ""
+        # Custom names for stable Room/import speaker ids are keyed by stem.
+        # This keeps every diarized voice distinct across retry without
+        # leaking names into the next recording.
+        self._meeting_speaker_names: dict[str, dict[str, str]] = {}
         self._last_transcript_is_draft = False
         self._last_stem: str = ""
         self._last_mode: str = "call"
@@ -368,6 +374,11 @@ class WebApi:
         # reloaded no-split import retries with diarization and surfaces the
         # usual missing-pyannote error if the model is absent.
         self._last_with_diarization: bool = True
+        # Optional per-transcription hint selected before Room capture/import.
+        # None means pyannote Auto; an integer caps the number of clusters.
+        self._last_max_speakers: Optional[int] = None
+        self._recording_max_speakers: Optional[int] = None
+        self._transcription_warning: str | dict = ""
         self._input_choices: list[DeviceChoice] = []
         self._loopback_choices: list[DeviceChoice] = []
         self._gen = 0
@@ -509,6 +520,7 @@ class WebApi:
                 self, "_last_transcript_is_draft", False
             ),
             "transcription_state": self._transcription_state,
+            "transcription_warning": getattr(self, "_transcription_warning", ""),
             "openrouter_model": self.settings.openrouter_model,
             "analysis_provider": self.settings.analysis_provider,
             "custom_api_base_url": self.settings.custom_api_base_url,
@@ -1601,10 +1613,138 @@ class WebApi:
         if self._reject_locked_configuration():
             return {"ok": False, "error": _msg("warn.settingsLocked")}
         clean_name = str(name or "").strip()
-        if len(clean_name) > MAX_THEM_NAME_CHARS:
+        if len(clean_name) > MAX_SPEAKER_NAME_CHARS:
             return {"ok": False, "error": _msg("error.themNameTooLong")}
         self._them_name = clean_name
         return {"ok": True, "them_name": self._them_name}
+
+    @staticmethod
+    def _ensure_speaker_ids(segments: list) -> None:
+        """Backfill stable ids for a Room/import transcript when necessary."""
+        if any(getattr(segment, "speaker_id", None) for segment in segments):
+            return
+        named = [
+            segment.speaker_name
+            for segment in segments
+            if getattr(segment, "speaker_name", None)
+        ]
+        if named:
+            identities: dict[str, str] = {}
+            for segment in segments:
+                name = getattr(segment, "speaker_name", None)
+                if name and name not in identities:
+                    identities[name] = f"speaker_{len(identities) + 1}"
+                segment.speaker_id = identities.get(name)
+            return
+        from diarize.assign import assign_speaker_ids
+
+        assign_speaker_ids(segments)
+
+    @staticmethod
+    def _speaker_name_map(segments: list) -> dict[str, str]:
+        names: dict[str, str] = {}
+        for segment in segments:
+            speaker_id = getattr(segment, "speaker_id", None)
+            if speaker_id and speaker_id not in names:
+                names[speaker_id] = str(segment.speaker_name or "")
+        return names
+
+    @staticmethod
+    def _apply_speaker_name_map(segments: list, names: dict[str, str]) -> None:
+        for segment in segments:
+            speaker_id = getattr(segment, "speaker_id", None)
+            if speaker_id:
+                segment.speaker_name = names.get(speaker_id, "") or None
+
+    def _apply_role_display_names(self, segments: list, *, preserve_existing=False) -> None:
+        """Apply Call-mode me/them names without touching Room speaker ids."""
+        from diarize.assign import apply_display_names
+
+        role_segments = [
+            segment for segment in segments
+            if not getattr(segment, "speaker_id", None)
+        ]
+        apply_display_names(
+            role_segments,
+            self.settings.me_name,
+            getattr(self, "_them_name", ""),
+            preserve_existing=preserve_existing,
+        )
+
+    @staticmethod
+    def _segment_payload(segments: list) -> list[dict]:
+        return [
+            {
+                "start": segment.start,
+                "speaker": segment.speaker,
+                "speaker_name": segment.speaker_name,
+                "speaker_id": getattr(segment, "speaker_id", None),
+                "text": segment.text,
+            }
+            for segment in segments
+        ]
+
+    def set_speaker_names(self, names: object) -> dict:
+        """Apply one custom name per detected Room/import speaker identity."""
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": _msg("error.draftNotFinal")}
+        if not getattr(self, "_last_segments", None):
+            return {"ok": False, "error": _msg("error.noDataToSave")}
+
+        if not isinstance(names, dict):
+            return {"ok": False, "error": _msg("error.invalidSpeakerNames")}
+
+        # The transcription worker swaps ``_last_segments`` under this same
+        # lock; hold it for the whole read-modify-write so a save landing on a
+        # just-replaced list cannot drop the names (or persist a stale
+        # transcript over the fresh one).
+        with self._transcribe_state_lock:
+            self._ensure_speaker_ids(self._last_segments)
+            speaker_ids = list(self._speaker_name_map(self._last_segments))
+            if not speaker_ids:
+                return {"ok": False, "error": _msg("error.noSegmentsRemap")}
+            clean_names = {
+                speaker_id: str(names.get(speaker_id) or "").strip()
+                for speaker_id in speaker_ids
+            }
+            if any(
+                len(name) > MAX_SPEAKER_NAME_CHARS for name in clean_names.values()
+            ):
+                return {"ok": False, "error": _msg("error.speakerNameTooLong")}
+
+            stem = self._last_stem or "meeting"
+            previous_names = [segment.speaker_name for segment in self._last_segments]
+            if not hasattr(self, "_meeting_speaker_names"):
+                self._meeting_speaker_names = {}
+            previous_override = self._meeting_speaker_names.get(stem)
+            self._apply_speaker_name_map(self._last_segments, clean_names)
+            self._meeting_speaker_names[stem] = clean_names
+            try:
+                from config import OUTPUT_DIR
+                from output import write_both
+
+                transcript_path = OUTPUT_DIR / f"{stem}.json"
+                if transcript_path.is_file():
+                    with self._output_guard():
+                        write_both(self._last_segments, stem=stem, out_dir=OUTPUT_DIR)
+            except Exception as exc:  # noqa: BLE001
+                for segment, previous_name in zip(self._last_segments, previous_names):
+                    segment.speaker_name = previous_name
+                if previous_override is None:
+                    self._meeting_speaker_names.pop(stem, None)
+                else:
+                    self._meeting_speaker_names[stem] = previous_override
+                return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+
+            self._content_gen += 1
+        self._emit_meeting_history()
+        return {
+            "ok": True,
+            "names": clean_names,
+            "segments": self._segment_payload(self._last_segments),
+        }
 
     def set_me_name(self, value: object) -> dict:
         """Persist the global display name for the local user ("me")."""
@@ -2116,7 +2256,24 @@ class WebApi:
         return {"ok": True}
 
     # ---------------------------------------------------------- recording
-    def start_recording(self) -> dict:
+    @staticmethod
+    def _normalize_max_speakers(value: object) -> Optional[int]:
+        """Validate the optional pyannote cluster cap from the frontend."""
+        if value is None or value == "" or value == "auto":
+            return None
+        if isinstance(value, bool):
+            raise ValueError("boolean is not a speaker limit")
+        if isinstance(value, float) and not value.is_integer():
+            raise ValueError("speaker limit is not an integer")
+        try:
+            limit = int(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("speaker limit is not an integer") from exc
+        if not MIN_SPEAKER_LIMIT <= limit <= MAX_SPEAKER_LIMIT:
+            raise ValueError("speaker limit is outside the supported range")
+        return limit
+
+    def start_recording(self, max_speakers: object = None) -> dict:
         if getattr(self, "_saving_recording", False):
             return {"ok": False, "error": _msg("error.waitSavePrevious")}
         if self.session is not None:
@@ -2141,9 +2298,15 @@ class WebApi:
         model_error = self._check_required_models_ready()
         if model_error is not None:
             return {"ok": False, "error": model_error}
+        try:
+            normalized_max_speakers = self._normalize_max_speakers(max_speakers)
+        except ValueError:
+            return {"ok": False, "error": _msg("error.invalidSpeakerLimit")}
         from audio.capture import CaptureError, RecordingSession
 
         mode_key = self.settings.mode
+        if mode_key != "room":
+            normalized_max_speakers = None
         # Auto mode follows the Windows output at recording time, not merely
         # the endpoint that was default when the app started.
         if mode_key == "call" and self.settings.loopback_auto:
@@ -2174,11 +2337,13 @@ class WebApi:
             self._last_segments_raw = []
             self._last_transcript_is_draft = False
             self._last_stem = ""
-            self._them_name = ""
-            self._meeting_glossary = []
+            self._meeting_speaker_names = {}
         self._last_wavs = {}
         self._last_mode = mode_key
         self._last_with_diarization = True
+        self._last_max_speakers = normalized_max_speakers
+        self._recording_max_speakers = normalized_max_speakers
+        self._transcription_warning = ""
         self._has_transcript = False
         self._transcription_state = "idle"
         self._clear_analysis()
@@ -2189,7 +2354,13 @@ class WebApi:
         self._put("has_wav", False)
         self._put("has_transcript", False)
         self._put("transcription_state", "idle")
-        self._put("meeting_context", {"meeting_glossary": [], "them_name": ""})
+        self._put(
+            "meeting_context",
+            {
+                "meeting_glossary": list(getattr(self, "_meeting_glossary", [])),
+                "them_name": getattr(self, "_them_name", ""),
+            },
+        )
         self._put("status", _msg("status.recording"))
         self._set_capture_warning("")
         self._put("channel_health", self._channel_health(self.session))
@@ -2314,6 +2485,11 @@ class WebApi:
                 "meeting_%Y-%m-%d_%H-%M-%S", time.localtime()
             )
             mode_key = "call" if session.loopback is not None else "room"
+            max_speakers = (
+                getattr(self, "_recording_max_speakers", None)
+                if mode_key == "room"
+                else None
+            )
             self._saving_recording = True
             live_attempted = bool(getattr(self, "_live_attempted", False))
             # Publish the transition before any potentially slow device close,
@@ -2385,9 +2561,15 @@ class WebApi:
                     mode_key=mode_key,
                     draft_segments=live_draft,
                     reuse_cached_engine=True,
+                    max_speakers=max_speakers,
                 )
             else:
-                self._start_transcription(paths, stem, mode_key=mode_key)
+                self._start_transcription(
+                    paths,
+                    stem,
+                    mode_key=mode_key,
+                    max_speakers=max_speakers,
+                )
         if not paths:
             error = (
                 _msg("error.saveFailed", message=save_error)
@@ -2624,6 +2806,7 @@ class WebApi:
             draft_segments=draft_segments,
             reuse_cached_engine=draft_segments is not None,
             with_diarization=getattr(self, "_last_with_diarization", True),
+            max_speakers=getattr(self, "_last_max_speakers", None),
         )
         if not started:
             return {
@@ -2676,7 +2859,12 @@ class WebApi:
             "diarization_available": diarization_available,
         }
 
-    def transcribe_imported_file(self, path: str, with_diarization: bool) -> dict:
+    def transcribe_imported_file(
+        self,
+        path: str,
+        with_diarization: bool,
+        max_speakers: object = None,
+    ) -> dict:
         """Transcribe a user-chosen audio file as a single-channel Room input.
 
         The source is copied into ``recordings/<stem>_me.<ext>`` so retry, save,
@@ -2699,6 +2887,12 @@ class WebApi:
             return {"ok": False, "error": _msg("error.importMissingFile")}
         if src.suffix.lower() not in _IMPORT_AUDIO_EXTS:
             return {"ok": False, "error": _msg("error.importUnsupportedFormat")}
+        try:
+            normalized_max_speakers = self._normalize_max_speakers(max_speakers)
+        except ValueError:
+            return {"ok": False, "error": _msg("error.invalidSpeakerLimit")}
+        if not with_diarization:
+            normalized_max_speakers = None
         ext = src.suffix.lower()
         stem = f"import_{int(time.time())}"
         try:
@@ -2726,11 +2920,12 @@ class WebApi:
         prev_stem = self._last_stem
         prev_mode = self._last_mode
         prev_diarization = getattr(self, "_last_with_diarization", True)
-        # Reset the per-meeting context so the imported transcript does not
-        # inherit the previous workspace's glossary/them_name, mirroring how a
-        # new recording clears the ephemeral state before publishing its stem.
-        self._them_name = ""
-        self._meeting_glossary = []
+        prev_max_speakers = getattr(self, "_last_max_speakers", None)
+        prev_speaker_names = dict(getattr(self, "_meeting_speaker_names", {}))
+        # The idle Recorder owns the pending per-meeting context. Keep the name
+        # and glossary the user entered for this import, while discarding any
+        # stem-bound names from the previous completed transcript.
+        self._meeting_speaker_names = {}
         # No manual ``_gen``/``_content_gen`` bump here: ``_begin_transcription``
         # performs the atomic generation reset under ``_transcribe_state_lock``.
         # A redundant pre-bump would double-increment the worker's generation and
@@ -2739,17 +2934,31 @@ class WebApi:
         self._last_stem = stem
         self._last_mode = "room"
         self._last_with_diarization = with_diarization
+        self._last_max_speakers = normalized_max_speakers
+        self._transcription_warning = ""
         self._put("has_wav", True)
         self._put("storage", _recordings_storage_state())
-        self._put("meeting_context", {"meeting_glossary": [], "them_name": ""})
+        self._put(
+            "meeting_context",
+            {
+                "meeting_glossary": list(getattr(self, "_meeting_glossary", [])),
+                "them_name": getattr(self, "_them_name", ""),
+            },
+        )
         started = self._start_transcription(
-            {"me": str(dest)}, stem, mode_key="room", with_diarization=with_diarization
+            {"me": str(dest)},
+            stem,
+            mode_key="room",
+            with_diarization=with_diarization,
+            max_speakers=normalized_max_speakers,
         )
         if not started:
             self._last_wavs = prev_wavs
             self._last_stem = prev_stem
             self._last_mode = prev_mode
             self._last_with_diarization = prev_diarization
+            self._last_max_speakers = prev_max_speakers
+            self._meeting_speaker_names = prev_speaker_names
             self._put("has_wav", bool(prev_wavs))
             try:
                 dest.unlink()
@@ -2768,6 +2977,7 @@ class WebApi:
                 return False
             self._transcribing = True
             self._transcription_state = "running"
+            self._transcription_warning = ""
             self._has_transcript = preserve_transcript
             self._content_gen += 1
             self._analysis_state = "idle"
@@ -2843,6 +3053,7 @@ class WebApi:
         draft_segments=None,
         reuse_cached_engine: bool = False,
         with_diarization: bool = True,
+        max_speakers: Optional[int] = None,
     ) -> bool:
         from credentials import activate_tokens
         engine_key = self.settings.engine
@@ -2881,6 +3092,7 @@ class WebApi:
             self._last_transcript_is_draft = has_draft
             self._last_stem = stem
             self._last_mode = mode_key
+            self._last_max_speakers = max_speakers if mode_key == "room" else None
             gen = self._gen
 
         def put(kind, payload):
@@ -2922,9 +3134,11 @@ class WebApi:
                 if has_draft else "status.transcriptionStarted"
             ),
         )
+        put("transcription_warning", "")
 
         def worker():
             try:
+                diarization_warning = None
                 from transcribe.fallback import probe_cloud
                 probe = probe_cloud(engine_key)
                 if not probe.ok:
@@ -2984,14 +3198,37 @@ class WebApi:
                     if engine_key == "local":
                         from transcribe.engine_pool import get_engine
                         cached_engine = get_engine(engine_key, engine_model)
-                    segments = pipeline.transcribe_room(
-                        *args,
-                        params=params,
-                        progress=progress,
-                        engine_model=engine_model,
-                        engine=cached_engine,
-                        with_diarization=with_diarization,
-                    )
+                    try:
+                        segments = pipeline.transcribe_room(
+                            *args,
+                            params=params,
+                            progress=progress,
+                            engine_model=engine_model,
+                            engine=cached_engine,
+                            with_diarization=with_diarization,
+                            max_speakers=max_speakers,
+                        )
+                    except pipeline.DiarizationFailure as exc:
+                        segments = list(exc.segments)
+                        diarization_warning = _msg(
+                            "warn.diarizationFailed",
+                            message=str(exc),
+                        )
+                    if (
+                        with_diarization
+                        and segments
+                        and not any(
+                            segment.speaker
+                            and segment.speaker != "unknown"
+                            for segment in segments
+                        )
+                        and diarization_warning is None
+                    ):
+                        diarization_warning = _msg("warn.diarizationNoSpeakers")
+                if mode_key == "room":
+                    from diarize.assign import assign_speaker_ids
+
+                    assign_speaker_ids(segments)
                 with self._transcribe_state_lock:
                     if not self._transcription_generation_current(gen):
                         return
@@ -3004,13 +3241,44 @@ class WebApi:
                     self._last_segments = segments
                     self._last_stem = stem
                     self._last_transcript_is_draft = False
+                    self._transcription_warning = diarization_warning or ""
                 if mode_key == "room" and with_diarization:
                     from diarize.assign import assign_me_them
                     assign_me_them(segments)
-                put("done", (stem, [
-                    {"start": s.start, "speaker": s.speaker,
-                     "speaker_name": s.speaker_name, "text": s.text} for s in segments
-                ], mode_key, {"draft": False, "finalizing": False}))
+                if mode_key == "room":
+                    speaker_names = dict(
+                        getattr(self, "_meeting_speaker_names", {}).get(stem, {})
+                    )
+                    self._apply_speaker_name_map(segments, speaker_names)
+                else:
+                    self._apply_role_display_names(segments)
+                with self._transcribe_state_lock:
+                    if not self._transcription_generation_current(gen):
+                        return
+                    self._meeting_speaker_names = {
+                        stem: self._speaker_name_map(segments)
+                    }
+                    # The names are now frozen on this transcript. Clear the
+                    # pending Recorder context so a hotkey-started next meeting
+                    # cannot inherit the previous participant or glossary.
+                    self._them_name = ""
+                    self._meeting_glossary = []
+                put("done", (
+                    stem,
+                    self._segment_payload(segments),
+                    mode_key,
+                    {"draft": False, "finalizing": False},
+                ))
+                if diarization_warning:
+                    put("transcription_warning", diarization_warning)
+                    put("warn", diarization_warning)
+                put(
+                    "meeting_context",
+                    {
+                        "meeting_glossary": [],
+                        "them_name": "",
+                    },
+                )
                 # A persisted draft must be replaced by the final transcript
                 # even when the user disabled ordinary automatic saves; leaving
                 # the old draft on disk would make the next app launch reopen
@@ -3058,11 +3326,8 @@ class WebApi:
             return {"ok": False, "error": _msg("error.noDataToSave")}
         # Analysis and Q&A use deep-copied transcript snapshots, so persisting
         # the completed transcript is independent of either background worker.
-        from diarize.assign import apply_display_names
-        apply_display_names(
+        self._apply_role_display_names(
             self._last_segments,
-            self.settings.me_name,
-            self._them_name,
             preserve_existing=True,
         )
         try:
@@ -3112,13 +3377,7 @@ class WebApi:
         source_wavs = wavs if wavs is not None else getattr(self, "_last_wavs", {})
         try:
             delete_wav = self.settings.delete_wav_after
-            from diarize.assign import apply_display_names
-            apply_display_names(
-                segments,
-                self.settings.me_name,
-                self._them_name,
-                preserve_existing=True,
-            )
+            self._apply_role_display_names(segments, preserve_existing=True)
             with self._output_guard():
                 paths = write_both(
                     segments, stem=stem,
@@ -3157,14 +3416,7 @@ class WebApi:
         stem = stem or getattr(self, "_last_stem", None) or "meeting"
         source_wavs = wavs if wavs is not None else getattr(self, "_last_wavs", {})
         try:
-            from diarize.assign import apply_display_names
-
-            apply_display_names(
-                segments,
-                self.settings.me_name,
-                getattr(self, "_them_name", ""),
-                preserve_existing=True,
-            )
+            self._apply_role_display_names(segments, preserve_existing=True)
             from output import write_both
 
             # Keep source audio for the retry path.  Cleanup is only safe after
@@ -3232,6 +3484,11 @@ class WebApi:
             self._last_transcript_is_draft = bool(loaded.get("draft", False))
             self._last_stem = loaded_stem
             self._them_name = ""
+            self._last_max_speakers = None
+            self._transcription_warning = ""
+            self._meeting_speaker_names = {
+                loaded_stem: self._speaker_name_map(segments)
+            }
             self._meeting_glossary = []
             analysis_running_here = (
                 self._analyzing and self._analysis_job_stem == loaded_stem
@@ -3286,6 +3543,13 @@ class WebApi:
             self._last_mode = "call"
         elif "me" in self._last_wavs:
             self._last_mode = "room"
+        if self._last_mode == "room" or any(
+            getattr(segment, "speaker_id", None) for segment in segments
+        ):
+            self._ensure_speaker_ids(segments)
+            self._meeting_speaker_names = {
+                loaded_stem: self._speaker_name_map(segments)
+            }
         # Reloaded meetings default to diarization-on retry; the imported-audio
         # no-split choice is not persisted to the transcript schema.
         self._last_with_diarization = True
@@ -3304,14 +3568,15 @@ class WebApi:
                 "has_analysis": self._last_analysis is not None,
             },
         )
-        self._put("done", (self._last_stem, [
-            {"start": s.start, "speaker": s.speaker,
-             "speaker_name": s.speaker_name, "text": s.text}
-            for s in segments
-        ], "saved"))
+        self._put("done", (
+            self._last_stem,
+            self._segment_payload(segments),
+            "saved",
+        ))
         self._put("transcript_draft", bool(loaded.get("draft", False)))
         self._put("has_wav", bool(self._last_wavs))
         self._put("capture_warning", "")
+        self._put("transcription_warning", "")
         self._put("meeting_loaded", meeting)
         self._put("status", _msg("status.openedMeeting", stem=self._last_stem))
         return {"ok": True, "meeting": meeting}
@@ -3333,6 +3598,7 @@ class WebApi:
                         self._gen += 1
                     self._last_segments = []
                     self._last_segments_raw = []
+                    self._meeting_speaker_names = {}
                     self._last_transcript_is_draft = False
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
@@ -3370,8 +3636,17 @@ class WebApi:
         try:
             from output import export_markdown
 
+            analysis_override = (
+                copy.deepcopy(self._last_analysis)
+                if stem == getattr(self, "_last_stem", "")
+                and isinstance(getattr(self, "_last_analysis", None), dict)
+                else None
+            )
             with self._output_guard():
-                path = export_markdown(stem)
+                path = export_markdown(
+                    stem,
+                    analysis_override=analysis_override,
+                )
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
         return {"ok": True, "path": str(path)}
@@ -3923,6 +4198,7 @@ class WebApi:
         """Copy a saved transcript without sending its full text over the bridge."""
         try:
             from output import load_saved_meeting
+            from transcribe.types import segment_speaker_label
 
             segments = load_saved_meeting(stem)["segments"]
             lines = []
@@ -3930,7 +4206,7 @@ class WebApi:
                 seconds = max(0, int(segment.start))
                 hours, remainder = divmod(seconds, 3600)
                 minutes, seconds = divmod(remainder, 60)
-                label = segment.speaker_name or segment.speaker or "unknown"
+                label = segment_speaker_label(segment)
                 lines.append(
                     f"[{hours:02d}:{minutes:02d}:{seconds:02d}] "
                     f"{label}: {segment.text}"
@@ -3950,18 +4226,21 @@ class WebApi:
         from diarize.assign import apply_mapping
         fresh = copy.deepcopy(self._last_segments_raw)
         apply_mapping(fresh, mapping)
-        for seg in fresh:
-            seg.speaker_name = None
+        speaker_names = dict(
+            getattr(self, "_meeting_speaker_names", {}).get(self._last_stem, {})
+        )
+        self._apply_speaker_name_map(fresh, speaker_names)
         with self._transcribe_state_lock:
             self._content_gen += 1
             self._last_segments = fresh
             self._last_transcript_is_draft = False
         self._clear_analysis()
         self._clear_questions()
-        self._put("done", (self._last_stem, [
-            {"start": s.start, "speaker": s.speaker,
-             "speaker_name": s.speaker_name, "text": s.text} for s in fresh
-        ], self._last_mode))
+        self._put("done", (
+            self._last_stem,
+            self._segment_payload(fresh),
+            self._last_mode,
+        ))
         self._put("status", _msg("status.remapDone"))
         return {"ok": True}
 

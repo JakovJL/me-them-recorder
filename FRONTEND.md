@@ -77,15 +77,17 @@ Two directions, both thread-safe:
 - **JS → Python (user actions):** Svelte calls `await api.<method>(...)`.
   Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`, `set_glossary`, `set_meeting_glossary`,
    `set_me_name`, `set_them_name` (returns a localized validation/lock error or
-   `{ok, them_name}`),
+   `{ok, them_name}`), `set_speaker_names` (accepts a
+   `{speaker_id: custom_name}` mapping for finalized Room/import voices),
    `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
   `set_analysis_provider`, `set_language`, `set_local_device`,
   `set_theme`, `set_recording_audio_format`, `set_delete_wav`,
   `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
-  `delete_credential`, `start_recording`, `pause_recording`, `stop_recording`,
-  `transcribe_last`, `pick_audio_file`, `transcribe_imported_file`,
+  `delete_credential`, `start_recording(max_speakers?)`, `pause_recording`,
+  `stop_recording`, `transcribe_last`, `pick_audio_file`,
+  `transcribe_imported_file(path, with_diarization, max_speakers?)`,
    `save_outputs`, `analyze_transcript`,
   `get_analysis_estimate`, `save_analysis`, `ask_transcript`,
   `list_meetings`, `load_meeting`, `copy_saved_meeting`, `export_meeting`,
@@ -185,9 +187,9 @@ initial state also returns the configured global hotkeys
 action), the global `glossary` list and the ephemeral,
 non-persisted per-meeting `meeting_glossary` list; the bridge mirrors any change
 to the latter through `set_meeting_glossary` so the transcription prompt always
-reflects the current chips. Meeting transitions emit `meeting_context` and
-atomically clear the glossary and `themName` stores before the next workspace
-can edit them.
+reflects the current chips. Pending glossary and `themName` values survive the
+start of recording/import and are cleared by `meeting_context` after successful
+final transcription or when a different saved meeting is loaded.
 
 User-facing events (`status`, `warn`, `error`, `capture_warning`) and method-error
 returns (`{"ok": False, "error": ...}`) carry **locale-agnostic message payloads**
@@ -248,11 +250,10 @@ string lives in the frontend dictionary.
     backend via `set_meeting_glossary` — keeping the prompt in sync without a
     store→bridge import cycle or a readiness race. The `settings` default
     includes `me_name: ''` (global "me" display name).
- - `src/lib/speaker.js` — pure `speakerLabel(seg, meName, themName)` resolver:
-   a frozen `speaker_name` on the segment wins; otherwise the live `meName` /
-   `themName` (trimmed, falling back to the role) is used for `me` / `them`
-   roles; anything else resolves to `"unknown"`. The internal role key
-   (`speaker`) is never renamed — this is a display layer only.
+ - `src/lib/speaker.js` — pure speaker resolver: a custom `speaker_name` wins;
+   Room/import `speaker_id` values fall back to `Speaker N` (localized by the
+   transcript component), and Call segments retain the live `meName` /
+   `themName` fallback. Internal role keys are never renamed.
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
   `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
   `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
@@ -326,24 +327,32 @@ string lives in the frontend dictionary.
   The record button's idle breathing animation runs only before a session
   starts; once recording, the expanding rings are the single motion anchor and
   the button (and the paused state) stay still.
-  When live transcription is active (`liveActive`), the
-  centered record UI morphs into a compact horizontal status bar at the top
-  (small static dot + timer + two mini meters) with a smooth transition, and
-  the `LivePanel` drawer (in normal flex flow, `flex: 1`) fills the remaining
-  space below it.
+   When live transcription is active (`liveActive`), the
+   centered record UI morphs into a compact horizontal status bar at the top
+   (small static dot + timer + two mini meters) with a smooth transition, and
+   the `LivePanel` drawer (in normal flex flow, `flex: 1`) fills the remaining
+   space below it. Outside that live layout the recorder owns vertical overflow
+   and uses safe flex centering: normal windows keep the controls centered, while
+   short windows align an oversized form to the top and make every control in the
+   import card reachable by scrolling.
    In the idle state the recorder also shows a per-meeting glossary chip input
    (`ChipInput`) under the meeting name; editing it updates `meetingGlossary`,
    which the bridge mirrors to the backend for the next transcription. A
-   per-meeting "them" display-name text input (visible while idle) mirrors its
+   per-meeting "them" display-name text input (visible for an idle Call, not
+   Room/import) mirrors its
    value to the bridge via `set_them_name` on every change and reset; a
-`meeting_context` event from Python clears both values when a different
-    meeting or a fresh recording becomes current.
+   `meeting_context` event from Python clears both values after their
+   transcription succeeds or when a different saved meeting becomes current.
+   An idle Room instead shows a preflight **Maximum speakers** selector with
+   Auto and 2–10 options. Its ephemeral `roomMaxSpeakers` store is read by
+   button, Space-key, and global-hotkey starts, so the visible choice is frozen
+   on the recording before capture begins.
    The idle state also exposes a "Transcribe audio file" action under the glossary
    field. It opens a native file picker (`pick_audio_file`); on a successful pick
    an inline card shows the chosen filename and (when a downloaded pyannote model
-   and a non-CPU runtime make speaker diarization available) a "Split speakers
-   into me/them" toggle, then starts transcription via
-   `transcribe_imported_file(path, with_diarization)`. When diarization is
+   and a non-CPU runtime make speaker diarization available) a "Separate
+   speakers" toggle plus the same Auto/maximum selector, then starts via
+   `transcribe_imported_file(path, with_diarization, max_speakers)`. When diarization is
    unavailable the card notes a plain-text transcript and the toggle is hidden.
    The chosen file is copied into `recordings/` as `import_<unix_ts>_me.<ext>`,
    so retry, save, and cleanup stay compatible with the normal recording flow.
@@ -388,10 +397,17 @@ string lives in the frontend dictionary.
   - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
     transcript, summary, and question views; tab badges expose analysis progress,
     summary readiness, and question count. Workspace actions export the saved
-    meeting as one Markdown file and open the results folder containing the
+    meeting as one Markdown file (including the current generated analysis even
+    before its separate save) and open the results folder containing the
     generated `.export.md` file.
- - `src/components/TranscriptView.svelte` — focused me/them transcript with
-   search, copy, explicitly enabled native text selection, speaker remapping (Room mode only),
+ - `src/components/TranscriptView.svelte` — focused transcript with search,
+   copy, explicitly enabled native text selection, and one unified Room/import
+   naming editor. It lists every detected `speaker_id` separately as localized
+   `Speaker 1`, `Speaker 2`, ... with a sample turn and optional custom name.
+   When diarization is absent it shows one field plus an explicit whole-
+   transcript warning; the separate "Who is who" control has been removed.
+   It also renders `transcriptionWarning` persistently when text succeeded but
+   the requested speaker-separation pass failed or returned no labeled turns.
    a **New recording** action that clears the workspace draft, persistent
    incomplete-capture warning, a persistent Draft badge, live-draft banners
    for finalizing and final-pass failure, and temporary source
@@ -516,9 +532,6 @@ string lives in the frontend dictionary.
   label, and the streaming text already convey liveness without a pulsing
   indicator.
 
- - `src/components/RemapDialog.svelte` — speaker me/them mapping (Room mode);
-   role labels are resolved via `speakerLabel` while the mapping operates on
-   the stable role keys.
 - `src/components/ChipInput.svelte` — reusable tag input (chips plus a text
   field; Enter or comma adds a term, Backspace on an empty field removes the
   last one, blur commits). It is controlled through a `values` prop and emits

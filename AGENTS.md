@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.104** (standalone Windows
+- Current release: **v0.1.0-alpha.108** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -59,7 +59,14 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   advertises the matching capability, so a preserved pre-glossary worker still
   transcribes after reinstall. Stage 1 also adds draft transcript recovery after
   final-pass failure, metadata-rich history search, one-file Markdown export, and
-  configurable global start/stop recording hotkeys with live tray status.
+  configurable global start/stop recording hotkeys with live tray status,
+  stable numbered identities for every diarized Room/import speaker, a
+  pre-transcription Auto/maximum-speaker control shared by Room and imported
+  audio, an explicit warning that preserves the plain transcript when speaker
+  separation fails, one
+  unified per-speaker naming editor (with an honest one-speaker state when
+  diarization is absent), and Markdown exports that include the current generated summary
+  even before its separate analysis files are saved.
   Stage 2 begins with a "Transcribe a chosen audio file" importer
   (`pick_audio_file` + `transcribe_imported_file`) that transcribes any selected
   audio file via the Room pipeline, with an optional `me`/`them` speaker split
@@ -182,8 +189,8 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 469 tests; external APIs are mocked; Custom has a local mock-server smoke
-node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs
+pytest tests/ -v      # 478 tests; external APIs are mocked; Custom has a local mock-server smoke
+node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs frontend/tests/exit-dialog.test.mjs
 ```
 
 `pytest` needs the project virtualenv: activate `.venv` first, or on Windows call
@@ -221,7 +228,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (469 tests); `frontend/tests/` has 8 Node test files |
+| `tests/` | pytest suite (478 tests); `frontend/tests/` has 8 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, and traceability |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized |

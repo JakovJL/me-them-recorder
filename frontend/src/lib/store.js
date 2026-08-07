@@ -52,6 +52,7 @@ export const transcriptDraft = writable(false);
 export const transcriptSaveState = writable('idle');
 export const transcriptionState = writable('idle');
 export const transcriptionError = writable('');
+export const transcriptionWarning = writable('');
 export const transcriptionProgress = writable([0, 0]);
 export const analysis = writable(null);
 export const analysisState = writable('idle');
@@ -82,9 +83,13 @@ export const meetingGlossary = writable([]);
 export const themName = writable('');
 // Ephemeral inline-card state for the "transcribe a chosen audio file" flow:
 // after the native picker returns, Recorder shows a compact card with the
-// selected filename and (when available) a "split speakers" toggle + Transcribe
-// button. Cleared on cancel, on starting transcription, and on New recording.
+// selected filename and (when available) a "split speakers" toggle, maximum-
+// speaker selector, and Transcribe button. Cleared on cancel, start, and New.
 export const importChoice = writable(null);
+// Ephemeral Room preflight hint. Null lets pyannote decide automatically;
+// 2..10 caps its speaker clusters for the next Room recording (including
+// keyboard/global-hotkey starts while this selection is visible).
+export const roomMaxSpeakers = writable(null);
 export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);
@@ -182,6 +187,7 @@ export function resetRecordingUi() {
   transcriptSaveState.set('idle');
   transcriptionState.set('idle');
   transcriptionError.set('');
+  transcriptionWarning.set('');
   analysis.set(null);
   analysisState.set('idle');
   analysisError.set('');

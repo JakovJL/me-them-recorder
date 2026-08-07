@@ -20,6 +20,15 @@ test('live them falls back to session then role', () => {
 test('unknown stays unknown', () => {
   assert.equal(speakerLabel({ speaker: 'unknown' }, 'Alice', 'Bob'), 'unknown');
   assert.equal(speakerLabel({}, 'Alice', 'Bob'), 'unknown');
+  assert.equal(speakerLabel({ speaker: 'Speaker 3' }, 'Alice', 'Bob'), 'Speaker 3');
+});
+
+test('detected speaker id gets a stable numbered fallback', () => {
+  assert.equal(speakerLabel({ speaker: 'them', speaker_id: 'speaker_3' }), 'Speaker 3');
+  assert.equal(
+    speakerLabel({ speaker: 'them', speaker_id: 'speaker_3' }, '', '', 'Спикер 3'),
+    'Спикер 3',
+  );
 });
 
 test('buildTranscriptText uses names when provided', () => {

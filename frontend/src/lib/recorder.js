@@ -3,7 +3,7 @@ import { call, showToast } from './bridge.js';
 import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
   meetingTitle, settingsOpen, desiredSettingsSection,
-  modelDownload,
+  modelDownload, roomMaxSpeakers,
   showLocalSetup,
 } from './store.js';
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
@@ -19,7 +19,8 @@ export async function start() {
     showToast(t('error.modelPreparing'), 'warn');
     return;
   }
-  const r = await call('start_recording');
+  const selected = get(settings).mode === 'room' ? get(roomMaxSpeakers) : null;
+  const r = await call('start_recording', selected);
   if (!r.ok) {
     if (r.needs_local_setup) {
       showLocalSetup(r.local_setup, 'selection');
@@ -78,7 +79,7 @@ export async function transcribeFile() {
   return r;
 }
 
-export async function transcribeImportedFile(path, withDiarization) {
+export async function transcribeImportedFile(path, withDiarization, maxSpeakers = null) {
   const previous = get(transcriptionState);
   // Reflect an immediate intent locally so the idle section (and its import
   // card) collapses before the backend confirms. Roll back to the previous
@@ -88,7 +89,12 @@ export async function transcribeImportedFile(path, withDiarization) {
   // when the bridge call returns ``{ok: false}`` without spawning a worker.
   transcriptionState.set('running');
   try {
-    const r = await call('transcribe_imported_file', path, withDiarization);
+    const r = await call(
+      'transcribe_imported_file',
+      path,
+      withDiarization,
+      withDiarization ? maxSpeakers : null,
+    );
     if (!r.ok) {
       transcriptionState.set(previous);
       showToast(r.error, 'error');

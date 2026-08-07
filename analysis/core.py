@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from transcribe.types import Segment
+from transcribe.types import Segment, segment_speaker_label
 
 log = logging.getLogger(__name__)
 
@@ -179,7 +179,7 @@ def _format_timestamp(seconds: float) -> str:
 
 
 def _format_segment(segment: Segment) -> str:
-    speaker = segment.speaker or "unknown"
+    speaker = segment_speaker_label(segment)
     return f"[{_format_timestamp(segment.start)}] {speaker}: {segment.text.strip()}"
 
 
@@ -720,7 +720,7 @@ def _validated_evidence(
         for segment in segments:
             if timestamp and timestamp != _format_timestamp(segment.start):
                 continue
-            actual_speaker = segment.speaker or "unknown"
+            actual_speaker = segment_speaker_label(segment)
             if speaker and str(speaker).lower() != actual_speaker.lower():
                 continue
             segment_text = " ".join(segment.text.lower().split())

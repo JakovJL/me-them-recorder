@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Iterable
 
 from config import OUTPUT_DIR
-from transcribe.types import Segment
+from transcribe.types import Segment, segment_speaker_label
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +61,7 @@ def _segments_from_payload(payload: object) -> list[Segment]:
             raise ValueError("Файл транскрипта содержит некорректные числа.")
         speaker = item.get("speaker")
         speaker_name = item.get("speaker_name")
+        speaker_id = item.get("speaker_id")
         segments.append(Segment(
             start=start,
             end=end,
@@ -68,6 +69,7 @@ def _segments_from_payload(payload: object) -> list[Segment]:
             speaker=str(speaker) if speaker else "unknown",
             confidence=confidence,
             speaker_name=(str(speaker_name) if speaker_name else None),
+            speaker_id=(str(speaker_id) if speaker_id else None),
         ))
     return segments
 
@@ -137,7 +139,7 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
             seen_speakers: set[str] = set()
             speakers: list[str] = []
             for segment in segments:
-                speaker = segment.speaker_name or segment.speaker or "unknown"
+                speaker = segment_speaker_label(segment)
                 if speaker not in seen_speakers:
                     seen_speakers.add(speaker)
                     speakers.append(speaker)
@@ -229,7 +231,7 @@ def write_text(
     path.parent.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
     for index, seg in enumerate(segments):
-        label = seg.speaker_name or seg.speaker or "unknown"
+        label = segment_speaker_label(seg)
         prefix = "[DRAFT] " if draft and index == 0 else ""
         lines.append(f"{prefix}{_hhmmss(seg.start)} {label}: {seg.text}")
     path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
@@ -244,7 +246,8 @@ def write_json(
 
     Schema (plan item 17):
       [{ "start": float, "end": float, "speaker": str,
-          "speaker_name": str|null, "text": str, "confidence": float|null }, ...]
+          "speaker_name": str|null, "speaker_id": str|null,
+          "text": str, "confidence": float|null }, ...]
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = [
@@ -253,6 +256,7 @@ def write_json(
             "end": float(seg.end),
             "speaker": seg.speaker or "unknown",
             "speaker_name": seg.speaker_name,
+            "speaker_id": seg.speaker_id,
             "text": seg.text,
             "confidence": (None if seg.confidence is None else float(seg.confidence)),
         }
@@ -352,12 +356,22 @@ def write_analysis(
     return {"summary": markdown_path, "analysis": json_path}
 
 
-def export_markdown(stem: str, out_dir: Path = OUTPUT_DIR) -> Path:
-    """Export a saved meeting as one readable Markdown document."""
+def export_markdown(
+    stem: str,
+    out_dir: Path = OUTPUT_DIR,
+    *,
+    analysis_override: dict | None = None,
+) -> Path:
+    """Export a saved meeting as one readable Markdown document.
+
+    ``analysis_override`` lets the workspace include a freshly generated
+    in-memory summary before the user has saved the separate analysis files.
+    Direct/history exports continue to read the saved ``.analysis.json``.
+    """
     safe_stem = _safe_stem(stem)
     loaded = load_saved_meeting(safe_stem, out_dir=out_dir)
     segments = loaded["segments"]
-    analysis = loaded["analysis"]
+    analysis = analysis_override if analysis_override is not None else loaded["analysis"]
     title = load_meeting_title(safe_stem, out_dir=out_dir) or safe_stem
 
     lines: list[str] = [f"# {title}", ""]
@@ -367,7 +381,7 @@ def export_markdown(stem: str, out_dir: Path = OUTPUT_DIR) -> Path:
     speakers: list[str] = []
     seen_speakers: set[str] = set()
     for segment in segments:
-        speaker = segment.speaker_name or segment.speaker or "unknown"
+        speaker = segment_speaker_label(segment)
         if speaker not in seen_speakers:
             seen_speakers.add(speaker)
             speakers.append(speaker)
@@ -382,7 +396,7 @@ def export_markdown(stem: str, out_dir: Path = OUTPUT_DIR) -> Path:
         lines.extend([" · ".join(metadata), ""])
     lines.extend(["---", "", "## Transcript", ""])
     for segment in segments:
-        label = segment.speaker_name or segment.speaker or "unknown"
+        label = segment_speaker_label(segment)
         lines.append(f"{_hhmmss(segment.start)} **{label}:** {segment.text}")
     lines.append("")
 

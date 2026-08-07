@@ -31,7 +31,7 @@ The test suite must protect the main user journey and the data-safety rules:
 | NVIDIA/CUDA Local Runtime | Call and Room, Local transcription, prewarm, language changes, runtime protocol. |
 | CPU Local Runtime | Call Local transcription, Room guard, device selection and persistence. |
 | Groq/mock cloud | Explicit upload flow, retries, VAD chunking, credentials, error states. |
-| Room with pyannote | Diarization, `me`/`them` assignment, manual remap, retry. |
+| Room with pyannote | Diarization, stable numbered identities for 1/2/3+ voices, custom names, retry. |
 | Opus, FLAC, WAV | New recording, retry, history load, cleanup, mixed-format history. |
 | English plus one non-English locale | Initial language, runtime switch, all critical warnings and errors. Full locale coverage is a release regression pass. |
 
@@ -46,10 +46,10 @@ Run backend tests inside the project virtual environment:
 Run the frontend Node suites without the virtual environment:
 
 ```powershell
-node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs
+node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs frontend/tests/exit-dialog.test.mjs
 ```
 
-The current repository baseline is 422 pytest tests and 8 frontend Node test
+The current repository baseline is 474 pytest tests and 8 frontend Node test
 files. Update the counts in `README.md` and `AGENTS.md` whenever tests are
 added or removed.
 
@@ -59,11 +59,14 @@ Every release candidate must cover these groups:
 
 - Start / pause / resume / immediate Stop / repeated Stop.
 - Call channel health and source-audio persistence.
-- Room diarization, assignment, and remapping.
+- Room/import preflight Auto/maximum-speaker selection, propagation through
+  retry, distinct 1/2/3+ identities, editable custom names, and the warned
+  plain-transcript fallback after a failed separation pass.
 - Local setup consent, missing model, model prewarm, CPU Room guard.
 - Local and Groq transcription, including final-pass retry.
 - Opus, FLAC, WAV, mixed-format history, and cleanup protection.
-- Transcript save failure and history corruption tolerance.
+- Transcript save failure, Markdown export of current analysis, and history
+  corruption tolerance.
 - Summary, Q&A evidence, preflight estimate, privacy errors, and Custom API.
 - Settings persistence, 15-locale message rendering, and tray lifecycle.
 - Resumable downloads, hash/size validation, update installation guards, and
@@ -99,4 +102,3 @@ Each manual case should record: date, app version, environment, result,
 evidence, and defect ID if it fails. Add a regression case for every fixed S0,
 S1, or recurring S2 defect. Keep the requirement-to-test links in
 [`TRACEABILITY.md`](TRACEABILITY.md) current.
-

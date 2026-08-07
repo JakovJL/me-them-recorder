@@ -8,7 +8,7 @@ expanded.
 | Requirement | Acceptance criteria | Manual cases | Automation status |
 |---|---|---|---|
 | REC-001, TRN-001, TRN-002 | AC-REC-001 | TC-REC-001 | Automated: bridge/engine tests; manual device coverage required |
-| REC-002 | AC-REC-004 | TC-REC-006 | Automated: diarization/assignment tests; manual Room flow required |
+| REC-002 | AC-REC-004 | TC-REC-006 | Automated: Room/import maximum-speaker propagation, WhisperX result-shape regression, warned diarization fallback, and 3+ identity/name persistence; manual audio-quality flow required |
 | REC-003 | — | TC-REC-002 | Automated: recording state tests |
 | REC-004 | AC-REC-002 | TC-REC-001 | Automated: Stop state tests; manual device coverage required |
 | REC-005 | AC-REC-003 | TC-REC-005 | Automated: transcription failure/retry tests |
@@ -20,6 +20,7 @@ expanded.
 | OUT-001 | AC-OUT-001 | TC-OUT-001 | Automated: output/WebApi tests |
 | OUT-002 | AC-OUT-002 | TC-OUT-002 | Automated: history/output tests |
 | OUT-003 | AC-OUT-003 | TC-OUT-003 | Automated: cleanup blocking tests |
+| OUT-004 | AC-OUT-004 | TC-OUT-004 | Automated: output/WebApi current-analysis override tests |
 | ANA-001, ANA-002 | AC-ANA-001 | TC-ANA-001, TC-ANA-002 | Automated: analysis/custom-provider tests; manual provider UX required |
 | ANA-003, ANA-004 | AC-ANA-002 | TC-ANA-003, TC-ANA-004 | Automated: estimate/retry/privacy tests |
 | SET-001 | AC-SET-001 | TC-SET-001 | Automated: settings/WebApi tests |
@@ -39,4 +40,3 @@ expanded.
 2. Add a native tray smoke test that records while the window is hidden.
 3. Add a frozen-build mixed-format history test.
 4. Add a full 15-locale UI smoke pass to the release checklist.
-

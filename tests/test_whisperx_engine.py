@@ -230,3 +230,58 @@ def test_diarizer_load_uses_managed_cache_explicitly(monkeypatch, tmp_path):
     assert captured["cache_dir"] == tmp_path / "hub"
     assert captured["use_auth_token"] == "hf_test"
     assert captured["device"] == "device:cpu"
+
+
+def test_align_and_diarize_passes_full_result_to_whisperx(monkeypatch, tmp_path):
+    """WhisperX expects a result dict, not the nested segment list."""
+    import audio.io
+
+    aligned = {
+        "segments": [
+            {"start": 0.0, "end": 1.0, "text": " hello ", "avg_logprob": -0.2}
+        ]
+    }
+    seen = {}
+
+    def assign_word_speakers(diarized, transcript_result):
+        seen["diarized"] = diarized
+        seen["result"] = transcript_result
+        transcript_result["segments"][0]["speaker"] = "SPEAKER_01"
+        return transcript_result
+
+    fake_whisperx = SimpleNamespace(
+        align=lambda *args, **kwargs: aligned,
+        assign_word_speakers=assign_word_speakers,
+    )
+    monkeypatch.setitem(sys.modules, "whisperx", fake_whisperx)
+    monkeypatch.setattr(
+        audio.io,
+        "load_audio_mono",
+        lambda path: np.zeros(160, dtype=np.float32),
+    )
+
+    class FakeDiarizer:
+        def __call__(self, audio, **kwargs):
+            seen["max_speakers"] = kwargs.get("max_speakers")
+            return "diarized-frame"
+
+    engine = WhisperXEngine(models_cache=tmp_path)
+    engine._device_choice = DeviceChoice("cpu", "int8", "test")
+    engine._ensure_model = lambda params: None
+    engine._transcribe_model = lambda audio, params: {
+        "language": "en",
+        "segments": [{"start": 0.0, "end": 1.0, "text": "hello"}],
+    }
+    engine._get_align_model = lambda language: (object(), {})
+    engine._get_diarizer = lambda: FakeDiarizer()
+
+    segments = engine.align_and_diarize(
+        tmp_path / "call.wav",
+        default_params("en"),
+        max_speakers=2,
+    )
+
+    assert seen["result"] is aligned
+    assert seen["diarized"] == "diarized-frame"
+    assert seen["max_speakers"] == 2
+    assert segments[0].speaker == "SPEAKER_01"

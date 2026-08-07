@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from transcribe import pipeline
 from transcribe.params import default_params
 from transcribe.types import Segment
@@ -51,10 +53,15 @@ def test_room_uses_injected_or_created_local_engine(monkeypatch):
     class FakeEngine:
         def __init__(self):
             self.calls = []
+            self.transcribe_calls = []
 
         def align_and_diarize(self, path, params, progress=None, max_speakers=None):
             self.calls.append((path, max_speakers))
             return [Segment(0.0, 1.0, "room", speaker="SPEAKER_00")]
+
+        def transcribe(self, path, params, progress=None):
+            self.transcribe_calls.append(path)
+            return [Segment(0.0, 1.0, "runtime room")]
 
     engine = FakeEngine()
 
@@ -83,8 +90,30 @@ def test_room_uses_injected_or_created_local_engine(monkeypatch):
 
     import local_runtime_client
     import runtime_manager
+    from diarize.merge import SpeakerTurn
 
     monkeypatch.setattr(runtime_manager, "use_external_runtime", lambda: True)
+    runtime_hints = {}
+    monkeypatch.setattr(
+        local_runtime_client,
+        "runtime_diarize",
+        lambda path, **kwargs: (
+            runtime_hints.update(kwargs)
+            or [SpeakerTurn(0.0, 1.0, "SPEAKER_01")]
+        ),
+    )
+    runtime_engine = FakeEngine()
+    runtime_result = pipeline.transcribe_room(
+        Path("room-runtime.wav"),
+        "local",
+        default_params("en"),
+        max_speakers=2,
+        engine=runtime_engine,
+    )
+    assert runtime_engine.transcribe_calls == [Path("room-runtime.wav")]
+    assert runtime_hints["max_speakers"] == 2
+    assert runtime_result[0].speaker == "SPEAKER_01"
+
     monkeypatch.setattr(
         local_runtime_client,
         "runtime_diarize",
@@ -98,7 +127,8 @@ def test_room_uses_injected_or_created_local_engine(monkeypatch):
         lambda *_args, **_kwargs: [Segment(0.0, 1.0, "groq")],
     )
 
-    fallback = pipeline.transcribe_room(
-        Path("room-groq.wav"), "groq", default_params("en")
-    )
-    assert [segment.text for segment in fallback] == ["groq"]
+    with pytest.raises(pipeline.DiarizationFailure) as failure:
+        pipeline.transcribe_room(
+            Path("room-groq.wav"), "groq", default_params("en")
+        )
+    assert [segment.text for segment in failure.value.segments] == ["groq"]

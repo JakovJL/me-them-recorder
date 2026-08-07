@@ -101,11 +101,17 @@ def test_room_mode_starts_without_loopback(monkeypatch):
     api._start_clock = lambda: None
     monkeypatch.setattr(capture_mod, "RecordingSession", FakeSession)
 
-    result = api.start_recording()
+    invalid = api.start_recording(11)
+    assert invalid["ok"] is False
+    assert invalid["error"]["key"] == "error.invalidSpeakerLimit"
+
+    result = api.start_recording(3)
 
     assert result["ok"] is True
     assert selected == {"mic": mic, "loopback": None}
     assert api._last_wavs == {}
+    assert api._recording_max_speakers == 3
+    assert api._last_max_speakers == 3
     assert any(
         event["kind"] == "has_wav" and event["payload"] is False
         for event in api.poll()
@@ -198,14 +204,18 @@ def test_empty_channel_warning_does_not_block_automatic_transcription(monkeypatc
         lambda streams, stem, audio_format: saved,
     )
     started = {}
-    api._start_transcription = lambda paths, stem, mode_key: started.update(
-        paths=paths, stem=stem, mode=mode_key,
+    api._start_transcription = lambda paths, stem, mode_key, **kwargs: started.update(
+        paths=paths,
+        stem=stem,
+        mode=mode_key,
+        max_speakers=kwargs.get("max_speakers"),
     )
 
     result = api.stop_recording()
 
     assert result["ok"] is True
     assert started["mode"] == "call"
+    assert started["max_speakers"] is None
     assert started["paths"]["them"].endswith("them.wav")
     assert {"key": "warn.themNotRecorded", "params": {}} in api._capture_warning
 

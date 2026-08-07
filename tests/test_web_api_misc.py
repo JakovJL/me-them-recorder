@@ -278,10 +278,41 @@ def test_export_meeting_delegates_to_output(monkeypatch, tmp_path):
     import output as output_module
 
     exported = tmp_path / "meeting.export.md"
-    monkeypatch.setattr(output_module, "export_markdown", lambda stem: exported)
+    captured = {}
+
+    def fake_export(stem, **kwargs):
+        captured.update(stem=stem, **kwargs)
+        return exported
+
+    monkeypatch.setattr(output_module, "export_markdown", fake_export)
     api = WebApi.__new__(WebApi)
+    api._last_stem = "different-current-meeting"
+    api._last_analysis = {"summary": "Must not leak"}
 
     assert api.export_meeting("meeting") == {"ok": True, "path": str(exported)}
+    assert captured == {"stem": "meeting", "analysis_override": None}
+
+
+def test_export_meeting_passes_current_unsaved_analysis(monkeypatch, tmp_path):
+    import output as output_module
+
+    captured = {}
+    exported = tmp_path / "meeting.export.md"
+
+    def fake_export(stem, **kwargs):
+        captured.update(stem=stem, **kwargs)
+        return exported
+
+    monkeypatch.setattr(output_module, "export_markdown", fake_export)
+    api = WebApi.__new__(WebApi)
+    api._last_stem = "meeting"
+    api._last_analysis = {"summary": "Fresh summary"}
+
+    assert api.export_meeting("meeting")["ok"] is True
+    assert captured == {
+        "stem": "meeting",
+        "analysis_override": {"summary": "Fresh summary"},
+    }
 
 
 def test_export_meeting_is_blocked_during_active_work():
@@ -650,8 +681,8 @@ def test_start_recording_allowed_during_background_analysis(monkeypatch):
     assert result["ok"] is True
     assert api._content_gen == 1  # in-flight analysis is now stale
     assert api._analysis_state == "idle"  # analysis panel reset for new meeting
-    assert api._them_name == ""
-    assert api._meeting_glossary == []
+    assert api._them_name == "Old meeting"
+    assert api._meeting_glossary == ["old-term"]
 
 
 def test_set_them_name_validates_length_and_locked_state():

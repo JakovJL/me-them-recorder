@@ -1,20 +1,22 @@
 <script>
-  import { Copy, Plus, Search, UsersRound } from 'lucide-svelte';
+  import { Copy, Pencil, Plus, Search } from 'lucide-svelte';
   import { onDestroy, tick } from 'svelte';
   import {
     transcript, analysis, captureWarning, transcriptMode, transcriptFocus,
-    transcriptDraft, transcriptionState, settings, themName,
+    transcriptDraft, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
     resetRecordingUi,
   } from '../lib/store.js';
-  import { speakerLabel } from '../lib/speaker.js';
+  import { speakerLabel, speakerNumber } from '../lib/speaker.js';
   import { _hhmmss } from '../lib/format.js';
   import { buildTranscriptText } from '../lib/clipboard.js';
   import { itemTimestamp } from '../lib/meeting.js';
   import { call, showToast } from '../lib/bridge.js';
-  import RemapDialog from './RemapDialog.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
 
-  let remapOpen = false;
+  let namesOpen = false;
+  let namesSaving = false;
+  let namesStem = '';
+  let speakerNameDrafts = {};
   let search = '';
   let highlighted = '';
   let highlightTimer;
@@ -22,12 +24,18 @@
   $: query = search.trim().toLocaleLowerCase();
   $: filtered = query
     ? $transcript.filter((segment) => (
-      `${segment.speaker || ''} ${segment.text || ''} ${_hhmmss(segment.start)}`
+      `${displaySpeaker(segment)} ${segment.speaker || ''} ${segment.text || ''} ${_hhmmss(segment.start)}`
         .toLocaleLowerCase()
         .includes(query)
     ))
     : $transcript;
   $: if ($transcriptFocus) revealTimestamp($transcriptFocus);
+  $: speakerGroups = collectSpeakerGroups($transcript);
+  $: canNameSpeakers = speakerGroups.length > 0;
+  $: if (
+    namesOpen
+    && ($transcript.length === 0 || namesStem !== ($currentMeeting?.stem || ''))
+  ) namesOpen = false;
 
   // --- Inline Decision/Task Highlights -----------------------------------
   // Match transcript segments to analysis items by exact HH:MM:SS string,
@@ -56,6 +64,37 @@
     return speaker === 'me' ? 'me' : speaker === 'them' ? 'them' : 'unknown';
   }
 
+  function displaySpeaker(segment) {
+    const number = speakerNumber(segment?.speaker_id);
+    const detectedLabel = number
+      ? $t('transcript.defaultSpeaker', { number })
+      : '';
+    return speakerLabel(
+      segment,
+      $settings.me_name,
+      $themName,
+      detectedLabel,
+    );
+  }
+
+  function collectSpeakerGroups(segments) {
+    const groups = new Map();
+    for (const segment of segments) {
+      if (!segment.speaker_id) continue;
+      if (!groups.has(segment.speaker_id)) {
+        groups.set(segment.speaker_id, {
+          id: segment.speaker_id,
+          number: speakerNumber(segment.speaker_id) || groups.size + 1,
+          name: segment.speaker_name || '',
+          sample: segment.text || '',
+        });
+      } else if (!groups.get(segment.speaker_id).name && segment.speaker_name) {
+        groups.get(segment.speaker_id).name = segment.speaker_name;
+      }
+    }
+    return [...groups.values()];
+  }
+
   async function revealTimestamp(timestamp) {
     transcriptFocus.set(null);
     search = '';
@@ -75,6 +114,7 @@
       withTimestamp: true,
       meName: $settings.me_name,
       themName: $themName,
+      labelFor: displaySpeaker,
     });
     try {
       const result = await call('copy_transcript', text);
@@ -90,22 +130,86 @@
       showToast($t('transcript.copyError', { error }), 'error');
     }
   }
+
+  function openSpeakerNames() {
+    namesStem = $currentMeeting?.stem || '';
+    speakerNameDrafts = Object.fromEntries(
+      speakerGroups.map((speaker) => [speaker.id, speaker.name]),
+    );
+    namesOpen = true;
+  }
+
+  async function applySpeakerNames() {
+    if (namesSaving) return;
+    namesSaving = true;
+    try {
+      const result = await call('set_speaker_names', speakerNameDrafts);
+      if (!result?.ok) {
+        showToast($msg(result?.error, 'recorder.unknownError'), 'error');
+        return;
+      }
+      if (Array.isArray(result.segments)) transcript.set(result.segments);
+      namesOpen = false;
+      showToast($t('transcript.speakerNamesSaved'), 'ok');
+    } catch (error) {
+      showToast(
+        $t('transcript.speakerNamesFailed', { error: error?.message || error }),
+        'error',
+      );
+    } finally {
+      namesSaving = false;
+    }
+  }
 </script>
 
 <section class="transcript-view">
   <div class="actions">
     <button class="subtle" on:click={resetRecordingUi}><Plus size={15} />{$t('transcript.newRecording')}</button>
     <button class="primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{$t('transcript.copy')}</button>
-    {#if $transcriptMode === 'room'}
+    {#if canNameSpeakers}
       <button
         class="subtle"
-        on:click={() => (remapOpen = true)}
-        disabled={$transcript.length === 0}
-      ><UsersRound size={15} />{$t('transcript.whoIsWho')}</button>
+        on:click={openSpeakerNames}
+        disabled={$transcriptDraft || $transcriptionState === 'running'}
+      ><Pencil size={15} />{$t('transcript.speakerNames')}</button>
     {/if}
   </div>
 
+  {#if namesOpen}
+    <div class="speaker-names" role="group" aria-label={$t('transcript.speakerNames')}>
+      <div class="speaker-names-head">
+        <strong>{$t('transcript.speakerNames')}</strong>
+        <span>{$t('transcript.speakerNamesHint')}</span>
+        {#if speakerGroups.length === 1}
+          <span class="single-speaker-warning">{$t('transcript.singleSpeakerHint')}</span>
+        {/if}
+      </div>
+      <div class="speaker-name-fields">
+        {#each speakerGroups as speaker}
+          <label>
+            <span>{$t('transcript.defaultSpeaker', { number: speaker.number })}</span>
+            <input
+              bind:value={speakerNameDrafts[speaker.id]}
+              placeholder={$t('transcript.defaultSpeaker', { number: speaker.number })}
+              maxlength="60"
+            />
+            <small>{speaker.sample}</small>
+          </label>
+        {/each}
+      </div>
+      <div class="speaker-name-actions">
+        <button class="subtle" on:click={() => (namesOpen = false)} disabled={namesSaving}>
+          {$t('import.cancel')}
+        </button>
+        <button class="primary" on:click={applySpeakerNames} disabled={namesSaving}>
+          {$t('transcript.applySpeakerNames')}
+        </button>
+      </div>
+    </div>
+  {/if}
+
   {#if $captureWarning}<div class="capture-warning" role="alert">{$msg($captureWarning)}</div>{/if}
+  {#if $transcriptionWarning}<div class="transcription-warning" role="alert">{$msg($transcriptionWarning)}</div>{/if}
   {#if $transcriptDraft}
     <span class="draft-badge" title={$t('workspace.draftTooltip')}>
       {$t('workspace.draft')}
@@ -136,7 +240,7 @@
         data-transcript-timestamp={_hhmmss(segment.start)}
       >
         <span class="timestamp">[{_hhmmss(segment.start)}]</span>
-        <span class="speaker">{speakerLabel(segment, $settings.me_name, $themName)}:</span>
+        <span class="speaker">{displaySpeaker(segment)}:</span>
         <span class="text">{segment.text}</span>
       </article>
     {:else}
@@ -145,8 +249,6 @@
   </div>
 </section>
 
-<RemapDialog open={remapOpen} />
-
 <style>
   .transcript-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
   .actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex-wrap: wrap; }
@@ -154,7 +256,19 @@
   .primary { background: var(--accent); color: #fff; }
   .primary:hover:not(:disabled) { background: var(--accent-hover); }
   .subtle { background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); }
+  .speaker-names { margin-top: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-bg); }
+  .speaker-names-head { display: flex; flex-direction: column; gap: 2px; }
+  .speaker-names-head strong { font-size: var(--font-size-body); }
+  .speaker-names-head span { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .speaker-names-head .single-speaker-warning { color: var(--warn-fg, #f59e0b); }
+  .speaker-name-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .speaker-name-fields label { display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .speaker-name-fields input { min-width: 0; height: 34px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; outline: none; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
+  .speaker-name-fields input:focus { border-color: var(--accent); }
+  .speaker-name-fields small { overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; white-space: nowrap; }
+  .speaker-name-actions { display: flex; justify-content: flex-end; gap: 7px; }
   .capture-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--danger-border); border-radius: 8px; background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-control); }
+  .transcription-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--warning-text) 45%, var(--border)); border-radius: 8px; background: color-mix(in srgb, var(--warning-text) 10%, transparent); color: var(--warning-text); font-size: var(--font-size-control); }
   .draft-badge { align-self: flex-start; margin-top: 12px; padding: 2px 8px; border: 1px solid var(--warn-border, #f59e0b40); border-radius: 4px; background: var(--warn-bg, #f59e0b20); color: var(--warn-fg, #f59e0b); font-size: 0.75rem; font-weight: 600; }
   .draft-notice { margin-top: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: var(--font-size-control); }
   .draft-notice span { color: var(--text-dim); }
@@ -181,6 +295,9 @@
   @media (max-width: 980px) {
     .actions { justify-content: flex-start; }
     .line { grid-template-columns: 72px max-content 1fr; }
+  }
+  @media (max-width: 640px) {
+    .speaker-name-fields { grid-template-columns: 1fr; }
   }
   @media (prefers-reduced-motion: reduce) {
     .line { transition: none; }

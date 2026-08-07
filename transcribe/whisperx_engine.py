@@ -23,7 +23,7 @@ from typing import Callable, Optional
 
 from config import DEFAULT_COMPUTE_TYPE, DEFAULT_WHISPER_MODEL, MODELS_CACHE
 from transcribe.params import TranscribeParams
-from transcribe.types import Segment
+from transcribe.types import DiarizationFailure, Segment
 
 log = logging.getLogger(__name__)
 
@@ -318,17 +318,25 @@ class WhisperXEngine:
         # Diarization uses only the managed local cache. The token is needed
         # for the explicit download, not for later offline inference.
         diarize_pipeline = self._get_diarizer()
+        diarization_error: Exception | None = None
         if diarize_pipeline is not None:
             try:
                 diar_kwargs = {}
                 if max_speakers is not None:
                     diar_kwargs["max_speakers"] = max_speakers
                 diar_segments = diarize_pipeline(audio, **diar_kwargs)
-                merged = whisperx.assign_word_speakers(diar_segments, aligned["segments"])
+                assigned = whisperx.assign_word_speakers(diar_segments, aligned)
+                merged = assigned["segments"]
             except Exception as exc:
-                log.warning("whisperx: diarize failed (%s), leaving speakers unlabeled", exc)
+                log.warning(
+                    "whisperx: diarize failed (%s), keeping the transcript unlabeled",
+                    exc,
+                    exc_info=True,
+                )
+                diarization_error = exc
                 merged = aligned["segments"]
         else:
+            diarization_error = RuntimeError("managed pyannote pipeline is unavailable")
             merged = aligned["segments"]
 
         segments: list[Segment] = []
@@ -346,6 +354,8 @@ class WhisperXEngine:
             ))
         if progress is not None:
             progress(len(segments), 0)
+        if diarization_error is not None:
+            raise DiarizationFailure(str(diarization_error), segments) from diarization_error
         return segments
 
     def _get_align_model(self, lang: str):

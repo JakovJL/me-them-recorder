@@ -51,6 +51,14 @@ explicitly ask for a cloud summary.
   `me`/`them`; otherwise it transcribes as plain text, so even a Groq/Call setup
   with no local models can import audio. The chosen file is copied into the
   recordings folder so retry, save, and cleanup work just like a real recording.
+  After Room/import transcription, every detected voice is shown separately as
+  **Speaker 1**, **Speaker 2**, **Speaker 3**, and so on, and can be renamed in
+  one editor. An unsplit import honestly shows one speaker because it contains
+  no diarization boundaries. Before a Room recording or split import, **Maximum
+  speakers** can stay on Auto or cap pyannote at 2–10 voices; short phone calls
+  usually benefit from a cap of 2. A failed speaker-separation pass keeps the
+  plain transcript and shows an explicit warning instead of silently pretending
+  that diarization succeeded. Names remain attached to that meeting.
 - **Meeting analysis & Q&A** via OpenRouter or any compatible Custom API
   (opt-in), with adaptive recovery from truncated or incompatible model
   responses.
@@ -65,7 +73,8 @@ explicitly ask for a cloud summary.
   or missing, so an incomplete recording never looks successful.
 - **Output** — `.txt` and `.json` transcripts, draft-aware recovery files,
   optional `.summary.md` / `.analysis.json`, and one-file `.export.md` Markdown
-  exports.
+  exports. Exporting the current meeting includes its generated summary even if
+  the separate analysis files have not yet been saved.
 - **Local model management** — download, activate, and delete Whisper and
   pyannote models from Settings → Local models, with progress, cancel, and
   a Compute device selector (Auto / NVIDIA GPU / CPU), plus a detected-device
@@ -156,12 +165,14 @@ processing job is active. Source/dev runs do not contact the update service.
    immediately while the recording saves and transcribes automatically. With
    live transcription enabled, its draft stays visible while the app creates
    the final version from the saved source tracks.
-6. **Save transcript** to write `.txt` + `.json`.
+6. For a finished Room or imported transcript, use **Speaker names** to rename
+   each detected numbered speaker, then **Save transcript** to write `.txt` + `.json`.
 7. *(Optional)* Configure OpenRouter or an OpenAI-compatible Custom API in
    **Settings → AI models**, then **Create meeting summary** and **Ask a
    question** about the transcript.
 8. Open **Meeting history** to search, copy, and reopen past meetings. Use
-   **Export Markdown** in the meeting workspace to create a combined export.
+   **Export Markdown** in the meeting workspace to create a combined export;
+   the current generated summary is included without a separate analysis save.
 
 Global recording shortcuts default to **Alt+R** (start) and **Alt+S** (stop).
 They work while the app is minimized to the tray and can be changed in
@@ -247,10 +258,10 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 469 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 478 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
-node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs
+node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs frontend/tests/exit-dialog.test.mjs
                      # 8 frontend test files: i18n, Stop state, progress, control dedupe, local models, glossary, speaker labels, exit dialog (no venv needed)
 tools/review.sh      # review the staged diff before committing
 ```
@@ -302,6 +313,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.104** (the single source of truth is
+Current release: **v0.1.0-alpha.108** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

@@ -11,7 +11,12 @@ from types import SimpleNamespace
 import numpy as np
 
 import diarize.pyannote_diar as pyannote_diar
-from diarize.assign import apply_mapping, assign_me_them, first_speaker
+from diarize.assign import (
+    apply_mapping,
+    assign_me_them,
+    assign_speaker_ids,
+    first_speaker,
+)
 from diarize.merge import SpeakerTurn, assign_dominant_speaker, merge
 from transcribe.types import Segment
 
@@ -82,13 +87,23 @@ def test_assign_me_them_first_is_me():
         Segment(0.0, 1.0, "я начал", speaker="A"),
         Segment(1.0, 2.0, "ответ", speaker="B"),
         Segment(2.0, 3.0, "снова я", speaker="A"),
-        Segment(3.0, 4.0, "тишина", speaker="unknown"),
+        Segment(3.0, 4.0, "третий", speaker="C"),
+        Segment(4.0, 5.0, "тишина", speaker="unknown"),
     ]
+    assign_speaker_ids(segs)
     assign_me_them(segs)
     assert segs[0].speaker == "me"
     assert segs[1].speaker == "them"
     assert segs[2].speaker == "me"
-    assert segs[3].speaker == "unknown"  # unchanged
+    assert segs[3].speaker == "them"
+    assert segs[4].speaker == "unknown"  # unchanged
+    assert [segment.speaker_id for segment in segs] == [
+        "speaker_1",
+        "speaker_2",
+        "speaker_1",
+        "speaker_3",
+        None,
+    ]
 
 
 def test_apply_mapping_user_override():
@@ -108,6 +123,24 @@ def test_assign_no_labels_is_noop():
     segs = [Segment(0.0, 1.0, "a", speaker=None)]
     assign_me_them(segs)
     assert segs[0].speaker is None
+
+
+def test_assign_speaker_ids_unlabeled_stream_is_speaker_1():
+    segs = [
+        Segment(0.0, 1.0, "a", speaker=None),
+        Segment(1.0, 2.0, "b", speaker=None),
+    ]
+    assign_speaker_ids(segs)
+    assert [segment.speaker_id for segment in segs] == ["speaker_1", "speaker_1"]
+
+
+def test_assign_speaker_ids_unknown_stays_unattributed():
+    segs = [
+        Segment(0.0, 1.0, "a", speaker="unknown"),
+        Segment(1.0, 2.0, "b", speaker="unknown"),
+    ]
+    assign_speaker_ids(segs)
+    assert [segment.speaker_id for segment in segs] == [None, None]
 
 
 def test_pyannote_receives_in_process_decoded_waveform(monkeypatch, tmp_path):

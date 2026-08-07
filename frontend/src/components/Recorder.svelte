@@ -1,7 +1,7 @@
 <script>
   import { onDestroy } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, meetingGlossary, modelDownload, settings, themName, importChoice } from '../lib/store.js';
+  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, meetingGlossary, modelDownload, settings, themName, importChoice, roomMaxSpeakers } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
   import { start, stop, pause, transcribeFile, transcribeImportedFile } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
@@ -35,11 +35,14 @@
   // speakers" toggle. ``importSplit`` is local card state reset each time a
   // new file is picked; the default mirrors the most common case (split).
   let importSplit = true;
+  let importMaxSpeakers = null;
+  const speakerLimits = Array.from({ length: 9 }, (_, index) => index + 2);
 
   async function pickAudioFile() {
     const result = await transcribeFile();
     if (!result) return;
     importSplit = true;
+    importMaxSpeakers = null;
     importChoice.set(result);
   }
 
@@ -55,7 +58,11 @@
     // The optimistic ``transcription_state=running`` + rollback lives in the
     // ``transcribeImportedFile`` wrapper (mirroring ``stop``), so the idle
     // section collapses immediately while a synchronous rejection restores it.
-    await transcribeImportedFile(choice.path, withDiarization);
+    await transcribeImportedFile(
+      choice.path,
+      withDiarization,
+      withDiarization ? importMaxSpeakers : null,
+    );
   }
 
   function stateLabel(channel, translate, translateMessage) {
@@ -200,13 +207,27 @@
       aria-label={$t('recorder.titlePlaceholder')}
       maxlength="120"
     />
-    <input
-      class="them-name"
-      bind:value={$themName}
-      placeholder={$t('recorder.themNamePlaceholder')}
-      aria-label={$t('recorder.themNamePlaceholder')}
-      maxlength="60"
-    />
+    {#if $settings.mode === 'call' && !$importChoice}
+      <input
+        class="them-name"
+        bind:value={$themName}
+        placeholder={$t('recorder.themNamePlaceholder')}
+        aria-label={$t('recorder.themNamePlaceholder')}
+        maxlength="60"
+      />
+    {/if}
+    {#if $settings.mode === 'room' && !$importChoice}
+      <label class="speaker-limit">
+        <span>{$t('diarization.maxSpeakers')}</span>
+        <select bind:value={$roomMaxSpeakers} aria-label={$t('diarization.maxSpeakers')}>
+          <option value={null}>{$t('diarization.auto')}</option>
+          {#each speakerLimits as count}
+            <option value={count}>{$t('diarization.atMost', { count })}</option>
+          {/each}
+        </select>
+        <small>{$t('diarization.limitHint')}</small>
+      </label>
+    {/if}
     <div class="meeting-glossary">
       <span class="meeting-glossary-label">{$t('recorder.glossaryTitle')}</span>
       <ChipInput
@@ -233,6 +254,18 @@
               <small>{$t('import.splitHint')}</small>
             </span>
           </label>
+          {#if importSplit}
+            <label class="speaker-limit import-speaker-limit">
+              <span>{$t('diarization.maxSpeakers')}</span>
+              <select bind:value={importMaxSpeakers} aria-label={$t('diarization.maxSpeakers')}>
+                <option value={null}>{$t('diarization.auto')}</option>
+                {#each speakerLimits as count}
+                  <option value={count}>{$t('diarization.atMost', { count })}</option>
+                {/each}
+              </select>
+              <small>{$t('diarization.limitHint')}</small>
+            </label>
+          {/if}
         {:else}
           <p class="import-nosplit">{$t('import.noSplitHint')}</p>
         {/if}
@@ -270,7 +303,11 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding-block: 14px;
+    box-sizing: border-box;
     gap: 18px;
     user-select: none;
     position: relative;
@@ -282,7 +319,8 @@
      via size/axis transitions; flex-direction reflows to a row. */
   .recorder.live {
     justify-content: flex-start;
-    padding-top: 14px;
+    overflow: hidden;
+    padding: 14px 0 0;
     gap: 12px;
   }
   .topbar { display: contents; }
@@ -392,6 +430,12 @@
   .them-name { width: min(320px, 80%); padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); text-align: center; outline: none; }
   .them-name:focus { border-color: var(--accent); }
   .them-name::placeholder { color: var(--text-dim); }
+  .speaker-limit { width: min(320px, 80%); display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); text-align: center; }
+  .speaker-limit > span { color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
+  .speaker-limit select { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; outline: none; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
+  .speaker-limit select:focus { border-color: var(--accent); }
+  .speaker-limit small { line-height: 1.35; }
+  .import-speaker-limit { width: 100%; text-align: left; }
   .meeting-glossary { width: min(360px, 86%); display: flex; flex-direction: column; gap: 6px; }
   .meeting-glossary-label { font-size: var(--font-size-control); color: var(--text-dim); font-weight: var(--font-weight-semibold); text-align: center; }
   .meeting-glossary-hint { font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }

@@ -30,7 +30,7 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
                   └────► list[Segment] ──────────────────────┤
                                                             ▼
                   ┌──────────── Assign / Output ────────────┐
-  Room: diarize/assign.assign_me_them (or manual remap)    │
+  Room: assign_speaker_ids + internal assign_me_them      │
   output.write_both ─► output/<stem>.txt + .json           │
                  (or draft wrapper after final-pass failure)
                  └──────────────────┬──────────────────────┘
@@ -60,14 +60,19 @@ class Segment:
     text: str
     speaker: Optional[str]  # None until diarization; one of me / them / unknown
     confidence: Optional[float]
-    speaker_name: Optional[str]  # display name frozen at save time; None until then
+    speaker_name: Optional[str]  # custom display name; None uses numbered fallback
+    speaker_id: Optional[str]    # stable Room voice: speaker_1, speaker_2, ...
 ```
 
 Engines emit `Segment`s with `speaker = None`; diarization/assignment sets it.
 Downstream code is engine-agnostic because everything normalizes to `Segment`.
-`speaker` is the stable role key used for all processing; `speaker_name` is an
-optional display-only name frozen when a meeting is saved (the UI and saved
-output show `speaker_name or speaker`, so history keeps its recorded names).
+`speaker` remains the compatible `me`/`them` role key used by existing
+processing. Room/import diarization additionally assigns a stable `speaker_id`
+to every distinct raw voice in first-appearance order. The UI renders localized
+`Speaker 1`, `Speaker 2`, ... fallbacks and stores only an optional custom
+`speaker_name`; saved human-readable output uses the numbered identity in
+English when no custom name exists. This prevents third and later voices from
+being visually collapsed into the shared internal `them` role.
 When a saved meeting is reopened and written again, its existing display names
 remain authoritative; the current meeting's ephemeral name is never inferred
 from another meeting's segments.
@@ -82,10 +87,15 @@ from another meeting's segments.
 - **Call:** `transcribe_call` transcribes each source track independently and tags by
   source channel. No diarization.
 - **Room:** `transcribe_room` transcribes, then runs pyannote and
-  `merge.merge` the turns into segments. Speakers stay as **raw** `SPEAKER_xx`
-  / `unknown` labels — the caller applies `diarize/assign.assign_me_them`
-  (first speaker on the timeline = `me`, rest = `them`). Raw labels are kept so
-  the GUI's manual remap dialog can re-map from scratch (idempotent).
+  `merge.merge` the turns into segments. The caller maps raw `SPEAKER_xx`
+  labels to stable first-appearance `speaker_N` identities before applying the
+  compatible internal roles (first voice = `me`, rest = `them`). Raw labels are
+  retained for compatibility, but user-facing names are edited per
+  `speaker_id`; the old separate remap control is no longer shown.
+  Before capture, Room exposes an ephemeral `Auto` / `maximum 2..10` speaker
+  hint. The selected cap is frozen on that recording, passed as
+  `max_speakers` to pyannote after Stop, and reused by Retry. The imported-file
+  card exposes the same control when speaker splitting is enabled.
   `transcribe_room(with_diarization=False)` skips pyannote entirely and emits a
   plain transcript with `speaker=None` segments; the "Transcribe a chosen audio
   file" importer (`pick_audio_file` + `transcribe_imported_file`) uses this so a
@@ -93,15 +103,15 @@ from another meeting's segments.
   no local models — and reports `diarization_available` so the UI only offers a
   speaker split when pyannote and a non-CPU runtime are present. The chosen file
   is copied into `recordings/import_<unix_ts>_me.<ext>` so retry, save, and
-  cleanup stay compatible with the normal recording flow; the no-split choice is
-  kept in-memory only (`_last_with_diarization`), so the transcript JSON schema
-  is unchanged.
+  cleanup stay compatible with the normal recording flow. The no-split choice
+  itself remains in-memory only (`_last_with_diarization`); the compatible JSON
+  schema persists only the resulting optional `speaker_id` per segment.
 
 ## Two engines
 
 | Engine | Key | Notes |
 |---|---|---|
-| WhisperX (local) | `local` | Offline; source runs use it in-process, while installed builds call the persistent CUDA or CPU Local Runtime worker; CPU runtime is Call-only; `align_and_diarize` does transcription + alignment + diarization in one pass |
+| WhisperX (local) | `local` | Offline; source runs use the corrected in-process aligned diarization path. Installed builds reuse Local Runtime v3's existing `transcribe` + `diarize(max_speakers)` methods and merge by timestamp, avoiding a runtime rebuild; CPU runtime is Call-only. |
 | Groq API | `groq` | Cloud; audio leaves the machine; VAD-based chunking in `groq_engine.py` |
 
 Both are created via `transcribe/pipeline._create_engine` and share the
@@ -111,8 +121,11 @@ protocol to `MeThemLocalRuntime.exe`; live arrays travel through short-lived
 `.npy` files, while source-audio paths and progress events travel directly.
 The persistent worker keeps the selected WhisperX engine hot. Its client uses
 a bounded five-minute no-response wait and terminates protocol-desynchronized
-workers before a later request can reuse them. Groq + Room sends only the local
-diarization pass through the same worker. The immutable `cu121-v1` runtime was
+workers before a later request can reuse them. Installed Local + Room and Groq
++ Room send the local diarization pass through that worker. A diarization
+failure preserves the plain transcript, publishes a persistent localized
+warning, and never masquerades as a successful one-speaker split. The immutable
+`cu121-v1` runtime was
 published before the optional glossary field existed, so optional request
 fields are sent only when the selected runtime manifest advertises the matching
 capability. This preserves its original wire shape across app reinstalls.
@@ -242,9 +255,12 @@ additionally prevents stale transcription events or output writes from leaking
 into a newer recording. The
 explicit New-recording UI action clears the previous timer, channel health,
 warning, transcript, analysis, Q&A, and current-meeting flags without deleting
-files. Meeting transitions also clear the ephemeral glossary and `them_name`
-through a `meeting_context` event, so a new or loaded meeting cannot inherit
-terms or display names from the previous workspace. Once capture starts
+files. The idle Recorder's ephemeral glossary and `them_name` survive the start
+of a recording or imported-file transcription so that transcription can use
+them. Successful final transcription freezes display names on that meeting and
+clears the pending context through a `meeting_context` event; loading another
+meeting also clears it, so a new workspace cannot inherit terms or display names.
+Once capture starts
 successfully, the backend also clears its previous retryable-source handle
 before publishing the new session state.
 
@@ -295,9 +311,11 @@ including unique recorded speaker names, and skips malformed files, while
 plus optional saved analysis. The frontend searches title, date, transcript text,
 and speakers. Draft wrappers remain compatible with legacy segment arrays and
 are marked in the loaded UI. `output.export_markdown` writes an explicit
-`<stem>.export.md` workspace export, and cleanup removes that sidecar with the
-meeting. Loading is rejected during recording or processing and does not alter
-the existing output schemas.
+`<stem>.export.md` workspace export. A current workspace export receives the
+fresh in-memory analysis so its summary is included even before separate
+analysis files are saved; history-only exports use saved analysis. Cleanup
+removes the sidecar with the meeting. Loading is rejected during recording or
+processing and does not alter the existing output schemas.
 The history copy action loads that validated file on the Python side, formats
 the full timestamped transcript, and writes it directly to the Windows clipboard
 without sending long transcript text over the JS bridge.
