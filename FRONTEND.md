@@ -78,7 +78,7 @@ Two directions, both thread-safe:
   Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`, `set_glossary`, `set_meeting_glossary`,
    `set_me_name`, `set_them_name` (returns a localized validation/lock error or
    `{ok, them_name}`), `set_speaker_names` (accepts a
-   `{speaker_id: custom_name}` mapping for finalized Room/import voices),
+   `{speaker_id: custom_name}` mapping for finalized Room/import/Online-room voices),
    `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
   `set_analysis_provider`, `set_language`, `set_local_device`,
@@ -145,7 +145,7 @@ Two directions, both thread-safe:
    so the frontend cannot pass an arbitrary value.
    The legacy `has_wav` event/key means “retryable source audio exists” and
    remains unchanged for bridge compatibility; it covers WAV, FLAC, and Opus.
-   `partial` carries the live (in-recording) transcript during Call-mode
+   `partial` carries the live (in-recording) transcript during Call/Online-room
    live transcription: `(stem, [segments], "call")` — the same three base
    items as `done`, written to the `liveTranscript` store so the `LivePanel` drawer
    can show it without touching the final `transcript` store. `done` accepts an
@@ -166,7 +166,7 @@ refreshes the selectors when Auto resolves a new Windows output.
 ### Initial state & payload shapes
 
 `get_initial_state()` returns the full UI state. Mode and engine are returned as
-**keys** (`mode` = `"call"`/`"room"`, `engine` = `"local"`/`"groq"`), and the
+**keys** (`mode` = `"call"`/`"room"`/`"online"`, `engine` = `"local"`/`"groq"`), and the
 selectable options are **key lists** (`mode_values`, `engine_values`). Device
 lists are arrays of objects `{name, automatic}` (`mic_values` / `loopback_values`),
 with the currently chosen device name in `mic` / `loopback` and an Auto flag in
@@ -283,7 +283,7 @@ string lives in the frontend dictionary.
   `modelDownloadRelevant(download, settings)` predicate that decides whether an
   active download/prewarm should block recording and model controls for the
   *currently selected* flow: a Whisper download or prewarm matters only on the
-  Local engine, a pyannote download only in Room mode. This is what lets the
+   Local engine, a pyannote download only in Room/Online room modes. This is what lets the
   user flip to Groq/Call and record at once while a local model keeps warming.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
   (logo, title, and compact version), persistent available-update badge, native
@@ -311,7 +311,7 @@ string lives in the frontend dictionary.
   It starts directly with controls instead of repeating app branding. The
   gauge fill interpolates hue indigo → amber → red as usage approaches and
   crosses the 5 GiB warning, and the card border gently pulses once over
-  the limit. The Room option is disabled with a localized hint when the active
+   the limit. The Room and Online room options are disabled with a localized hint when the active
   runtime reports the CPU variant.
 - `src/components/Recorder.svelte` — concentric record button (level ring +
   pulse rings), timer, separate mic/system meters with a slow-decaying peak
@@ -320,8 +320,8 @@ string lives in the frontend dictionary.
   progress and transcription error + Retry live in the right stage panel).
   The record button is disabled and shows its loader only while a model
   download/prewarm is relevant to the selected flow (`modelDownloadRelevant`):
-  a Whisper download/prewarm blocks only on Local, a pyannote download only in
-  Room, so Groq/Call unlocks recording immediately even if a local model is
+   a Whisper download/prewarm blocks only on Local, a pyannote download only in
+   Room/Online room, so Groq/Call unlocks recording immediately even if a local model is
   still warming in the background. `recorder.start()` applies the same
   relevance guard to direct calls.
   The record button's idle breathing animation runs only before a session
@@ -343,7 +343,7 @@ string lives in the frontend dictionary.
    value to the bridge via `set_them_name` on every change and reset; a
    `meeting_context` event from Python clears both values after their
    transcription succeeds or when a different saved meeting becomes current.
-   An idle Room instead shows a preflight **Maximum speakers** selector with
+    An idle Room or Online room instead shows a preflight **Maximum speakers** selector with
    Auto and 2–10 options. Its ephemeral `roomMaxSpeakers` store is read by
    button, Space-key, and global-hotkey starts, so the visible choice is frozen
    on the recording before capture begins.
@@ -509,7 +509,7 @@ string lives in the frontend dictionary.
   cancellation, and restoration of focus to the element that opened it.
 - `src/components/LocalSetupDialog.svelte` — mandatory first-run choice for an
   installed build whose local components are absent, and a repeat prompt when
-  Local or Room is selected later. It lists the missing runtime/model/pyannote
+   Local, Room, or Online room is selected later. It lists the missing runtime/model/pyannote
   components, combined download and installed sizes, local-privacy and Groq
   upload disclosures, HF-token/Room notes, stage progress, cancellation, and
   localized errors. **Later** on first run calls `defer_local_setup`, switches
@@ -517,8 +517,8 @@ string lives in the frontend dictionary.
   a repeat prompt preserves the current working selection. If the completed
   setup cannot persist its settings, the previous engine/mode is restored and
   the dialog reports an error instead of claiming success.
-- `src/components/LivePanel.svelte` — bottom drawer that slides up over the
-  Recorder during a Call-mode recording when live transcription is enabled;
+ - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
+   Recorder during a Call/Online-room recording when live transcription is enabled;
   shows the accumulating me/them transcript (indigo/amber speaker colors,
   labels resolved via `speakerLabel`) from
   the `liveTranscript` store and auto-scrolls to the newest segment. It is only
@@ -591,7 +591,7 @@ development diagnostics only.
 - The timer uses `RecordingSession.elapsed()` delivered by backend `timer`
   events, so paused time is excluded. `level` drives the SVG ring,
   `channel_health` drives both channel meters, and the `recording` state
-  triggers the expanding pulse rings. Room mode hides the system meter.
+   triggers the expanding pulse rings. Room mode hides the system meter; Online room shows it.
 - Recording, source-audio saving, transcription, analysis, and Q&A are explicit,
   separate UI states.
   Transcription is exclusive, but analysis and Q&A run in the background: the

@@ -33,12 +33,13 @@ explicitly ask for a cloud summary.
 
 ## What it can do
 
-- **Two capture modes** — *Call* (mic + system sound, perfect me/them split) and
-  *Room* (single mic, speakers separated by pyannote diarization).
+- **Three capture modes** — *Call* (mic + system sound, perfect me/them split),
+  *Room* (single mic, speakers separated by pyannote), and *Online room* (your
+  mic plus system sound, with remote participants separated by pyannote).
 - **Two transcription engines** — *Local* (WhisperX, offline) or *Groq*
   (cloud, very fast). Local Runtime offers CUDA/NVIDIA GPU and CPU variants;
   CPU uses an efficient int8 path and supports Call mode only.
-- **Live semi-streaming transcription** in Call mode (tunable window size),
+- **Live semi-streaming transcription** in Call and Online room modes (tunable window size),
   followed after Stop by a separate high-quality pass over the continuous source
   tracks. Stop immediately freezes capture, the timer, and controls before the
   final live drain; the draft stays visible until the final text replaces it.
@@ -51,10 +52,10 @@ explicitly ask for a cloud summary.
   `me`/`them`; otherwise it transcribes as plain text, so even a Groq/Call setup
   with no local models can import audio. The chosen file is copied into the
   recordings folder so retry, save, and cleanup work just like a real recording.
-  After Room/import transcription, every detected voice is shown separately as
+  After Room/Online-room/import transcription, every detected voice is shown separately as
   **Speaker 1**, **Speaker 2**, **Speaker 3**, and so on, and can be renamed in
   one editor. An unsplit import honestly shows one speaker because it contains
-  no diarization boundaries. Before a Room recording or split import, **Maximum
+   no diarization boundaries. Before a Room or Online-room recording or split import, **Maximum
   speakers** can stay on Auto or cap pyannote at 2–10 voices; short phone calls
   usually benefit from a cap of 2. A failed speaker-separation pass keeps the
   plain transcript and shows an explicit warning instead of silently pretending
@@ -78,7 +79,7 @@ explicitly ask for a cloud summary.
 - **Local model management** — download, activate, and delete Whisper and
   pyannote models from Settings → Local models, with progress, cancel, and
   a Compute device selector (Auto / NVIDIA GPU / CPU), plus a detected-device
-  hint and an explicit Room-mode guard for CPU runtime,
+  hint and an explicit Room/Online-room guard for CPU runtime,
   an explicit `start_recording` gate that refuses to record when the active
   model is not on disk (no silent GB-scale auto-download during
   transcription). Completed downloads are size-validated before use. A model
@@ -131,7 +132,7 @@ supported NVIDIA GPU/driver or the CPU Local Runtime; Auto detects NVIDIA from
 Windows, while explicit device choice is available in Settings → Local models.
 CPU runtime is slower and supports Call only. Groq transcription works without
 a local GPU. The Local Runtime, Whisper, and diarization models are downloaded
-explicitly into your user profile. Room mode needs the CUDA runtime and pyannote
+ explicitly into your user profile. Room and Online room modes need the CUDA runtime and pyannote
 even when Groq does the transcription. No separate CUDA Toolkit or `ffmpeg`
 installation is required. Runtime releases may be split into several
 sub-2-GiB assets; the app downloads, resumes, verifies, and installs the chosen
@@ -151,13 +152,13 @@ processing job is active. Source/dev runs do not contact the update service.
 
 ## How to use it
 
-1. Pick a **mode** (Call / Room) and **engine** (Local / Groq). If local
+1. Pick a **mode** (Call / Room / Online room) and **engine** (Local / Groq). If local
    components are missing, confirm the component-and-size-aware setup dialog.
    **Later** keeps the current selection on repeat prompts; on first launch it
    explicitly selects Call + Groq.
 2. Additional Whisper sizes and the pyannote bundle remain manageable in
    **Settings → Local models**.
-3. Choose your **microphone**. In Call mode, system sound defaults to **Auto**
+3. Choose your **microphone**. In Call and Online room modes, system sound defaults to **Auto**
    (follows the current Windows output).
 4. Optionally choose **Settings → Application → Recording format**: Opus for
    small files, FLAC for lossless compression, or WAV for compatibility.
@@ -182,7 +183,7 @@ Cloud keys (Groq / Hugging Face / OpenRouter) are entered in **Settings → API
 keys** and stored in a private, git-ignored `.env`. A Custom API key is entered
 in its AI-model panel and stored as `CUSTOM_API_KEY` in the same private file;
 it is optional for local servers. Hugging Face is only needed to download the
-gated Room-mode diarization bundle; later inference is offline. Groq is only
+  gated Room/Online-room diarization bundle; later inference is offline. Groq is only
 needed for the Groq engine; OpenRouter and Custom API are only
 used for summaries and Q&A. A Custom base URL must point at the API root (for
 example `http://localhost:1234/v1`); the app calls `/models` and
@@ -227,8 +228,8 @@ without changing the transcript files.
 - **Meeting analysis and Q&A need a Chat Completions server.** OpenRouter is
   cloud-only, while Custom API can point to a local OpenAI-compatible server.
   Only `GET /models` and `POST /chat/completions` are supported in this release.
-- **Live transcription** is Call-mode only; realtime streaming for Room mode is
-  not implemented. Shorter live chunks update sooner but have less speech
+- **Live transcription** is available for Call and Online room modes; realtime
+  diarization for Room mode is not implemented. Shorter live chunks update sooner but have less speech
   context and therefore usually produce a lower-quality draft; 30–60 seconds is
   recommended. Saving, source-audio cleanup, analysis, and Q&A remain unavailable
   until the final source-track transcription succeeds.
@@ -258,7 +259,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 478 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 484 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs frontend/tests/exit-dialog.test.mjs
@@ -313,6 +314,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.108** (the single source of truth is
+Current release: **v0.1.0-alpha.109** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

@@ -44,7 +44,7 @@ function installDevApi() {
     global_hotkey_stop: 'alt+s',
     automatic_update_checks: true,
     local_device: 'auto',
-    mode_values: ['call', 'room'],
+    mode_values: ['call', 'room', 'online'],
     engine_values: ['local', 'groq'],
     model_values: ['small', 'medium', 'large-v3'],
     language_values: ['auto', 'ru', 'en'],
@@ -494,7 +494,8 @@ export function applyEvent(ev) {
       break;
     }
     case 'partial':
-      // Live (in-recording) transcript for Call mode: (stem, [segments], "call").
+      // Live (in-recording) transcript for Call/Online room:
+      // (stem, [segments], "call"). The payload role remains compatible.
       liveTranscript.set(ev.payload[1]);
       break;
     case 'models_state': {

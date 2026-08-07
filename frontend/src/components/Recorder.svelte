@@ -216,7 +216,7 @@
         maxlength="60"
       />
     {/if}
-    {#if $settings.mode === 'room' && !$importChoice}
+    {#if ['room', 'online'].includes($settings.mode) && !$importChoice}
       <label class="speaker-limit">
         <span>{$t('diarization.maxSpeakers')}</span>
         <select bind:value={$roomMaxSpeakers} aria-label={$t('diarization.maxSpeakers')}>

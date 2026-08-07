@@ -19,7 +19,9 @@ class Segment:
 
     start/end: seconds relative to the session t0.
     text: cleaned, stripped transcript.
-    speaker: None until diarization assigns it; one of {"me","them","unknown"}.
+    speaker: None until transcription/diarization assigns it; a compatible
+        role ("me", "them", "unknown") or a raw diarization label in the
+        intermediate pipeline.
     confidence: average log-prob or model confidence in [0,1], if available.
     speaker_name: optional custom display name frozen at save time.
     speaker_id: stable per-voice identity (``speaker_1``, ``speaker_2``, ...)

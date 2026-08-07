@@ -16,7 +16,7 @@ export const settings = writable({
   global_hotkey_stop: 'alt+s',
   automatic_update_checks: true,
   local_device: 'auto',
-  mode_values: ['call', 'room'],
+  mode_values: ['call', 'room', 'online'],
   engine_values: ['local', 'groq'],
   model_values: [],
   language_values: ['auto', 'ru', 'en'],
@@ -86,9 +86,10 @@ export const themName = writable('');
 // selected filename and (when available) a "split speakers" toggle, maximum-
 // speaker selector, and Transcribe button. Cleared on cancel, start, and New.
 export const importChoice = writable(null);
-// Ephemeral Room preflight hint. Null lets pyannote decide automatically;
-// 2..10 caps its speaker clusters for the next Room recording (including
-// keyboard/global-hotkey starts while this selection is visible).
+// Ephemeral Room/Online preflight hint. Null lets pyannote decide
+// automatically; 2..10 caps its speaker clusters for the next diarized
+// recording (including keyboard/global-hotkey starts while this selection is
+// visible).
 export const roomMaxSpeakers = writable(null);
 export const toasts = writable([]);
 export const view = writable('recorder');
@@ -209,13 +210,15 @@ export function resetRecordingUi() {
 }
 
 // True only while the live transcript drawer should be shown: live transcription
-// enabled, actively recording, and a Call-mode capture (mic + system audio).
+// enabled, actively recording, and a Call/Online capture (mic + system audio).
 // Single source of truth shared by Recorder (compact controls) and LivePanel
 // (expanded drawer) so they stay in sync.
 export const liveActive = derived(
   [settings, recState],
   ([$settings, $recState]) => {
-    const isCall = $settings.mode === 'call';
-    return Boolean($settings.live_transcription) && $recState === 'recording' && isCall;
+    const capturesTwoChannels = ['call', 'online'].includes($settings.mode);
+    return Boolean($settings.live_transcription)
+      && $recState === 'recording'
+      && capturesTwoChannels;
   }
 );

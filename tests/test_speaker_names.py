@@ -241,7 +241,9 @@ def test_set_speaker_names_rejects_overlong_name():
     api._analyzing = False
     api._asking_question = False
     api._last_transcript_is_draft = False
-    api._last_segments = [_seg("me")]
+    # A raw diarization label so ``_ensure_speaker_ids`` backfills speaker_1;
+    # role labels (me/them) intentionally never receive numbered identities.
+    api._last_segments = [_seg("SPEAKER_00")]
     api._transcribe_state_lock = threading.Lock()
     api._output_lock = threading.Lock()
 

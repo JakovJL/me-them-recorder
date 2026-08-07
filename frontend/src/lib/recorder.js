@@ -19,7 +19,9 @@ export async function start() {
     showToast(t('error.modelPreparing'), 'warn');
     return;
   }
-  const selected = get(settings).mode === 'room' ? get(roomMaxSpeakers) : null;
+  const selected = ['room', 'online'].includes(get(settings).mode)
+    ? get(roomMaxSpeakers)
+    : null;
   const r = await call('start_recording', selected);
   if (!r.ok) {
     if (r.needs_local_setup) {

@@ -41,6 +41,12 @@ def assign_me_them(segments: list[Segment]) -> list[Segment]:
     return segments
 
 
+# Role labels that are never turned into numbered identities: ``unknown`` is
+# speech diarization could not attribute; ``me``/``them`` are channel roles
+# (Call, and the local user in Online mode) that keep their own display path.
+_NON_IDENTITY_LABELS = frozenset({"unknown", "me", "them"})
+
+
 def assign_speaker_ids(segments: list[Segment]) -> list[Segment]:
     """Give every detected Room voice a stable first-appearance identity.
 
@@ -48,18 +54,19 @@ def assign_speaker_ids(segments: list[Segment]) -> list[Segment]:
     or saved files. They are mapped to ``speaker_1``, ``speaker_2``, and so on.
     A transcript without diarization labels is one unsplit stream, so all of its
     segments receive ``speaker_1`` instead of pretending multiple voices were
-    detected. Segments explicitly marked ``unknown`` (speech diarization could
-    not attribute) never receive an identity, so they stay visibly unattributed.
+    detected. Segments carrying a non-identity label (``unknown``, or the
+    ``me``/``them`` channel roles of Call/Online transcripts) never receive an
+    identity, so they stay on their own display path.
     """
     labels: list[str] = []
     for segment in segments:
         label = segment.speaker
-        if label and label != "unknown" and label not in labels:
+        if label and label not in _NON_IDENTITY_LABELS and label not in labels:
             labels.append(label)
 
     if not labels:
         for segment in segments:
-            if segment.speaker != "unknown":
+            if segment.speaker not in _NON_IDENTITY_LABELS:
                 segment.speaker_id = "speaker_1"
         return segments
 

@@ -378,6 +378,9 @@ class WebApi:
         # None means pyannote Auto; an integer caps the number of clusters.
         self._last_max_speakers: Optional[int] = None
         self._recording_max_speakers: Optional[int] = None
+        # Mode chosen at Start; Call and Online share the mic+loopback stream
+        # pair, so Stop cannot infer the mode from the captured channels.
+        self._recording_mode: Optional[str] = None
         self._transcription_warning: str | dict = ""
         self._input_choices: list[DeviceChoice] = []
         self._loopback_choices: list[DeviceChoice] = []
@@ -438,7 +441,7 @@ class WebApi:
         # prewarm is running.
         self._prewarm_thread: Optional[threading.Thread] = None
         # --- live (semi-streaming) transcription -------------------------
-        # Drained/accumulated during an active Call-mode recording when
+        # Drained/accumulated during an active Call/Online recording when
         # settings.live_transcription is on. The worker thread owns the
         # loop; the bridge harvests the buffer on stop.
         self._live_running: bool = False
@@ -599,7 +602,7 @@ class WebApi:
         download_bytes = 0
         disk_bytes = 0
 
-        if external and (engine_key == "local" or mode_key == "room"):
+        if external and (engine_key == "local" or mode_key in ("room", "online")):
             runtime = runtime_manager.runtime_snapshot()
             if not runtime["installed"]:
                 component = {
@@ -638,7 +641,7 @@ class WebApi:
 
         if (
             external
-            and mode_key == "room"
+            and mode_key in ("room", "online")
             and not model_manager.is_pyannote_downloaded(MODELS_CACHE)
         ):
             info = model_manager.find_model("pyannote-3.1")
@@ -717,7 +720,7 @@ class WebApi:
             item.key for item in MODES
         }:
             return {"ok": False, "error": _msg("error.localSetupInvalidTarget")}
-        if mode == "room" and self._room_blocked_by_device():
+        if mode in ("room", "online") and self._room_blocked_by_device():
             return {"ok": False, "error": _msg("error.roomNeedsGpu")}
         plan = self.get_local_setup_plan(engine, mode)
         if any(item.get("needs_hf_token") for item in plan["components"]):
@@ -1133,13 +1136,13 @@ class WebApi:
         mode_key = mode_key or self.settings.mode
         if (
             with_diarization
-            and mode_key == "room"
+            and mode_key in ("room", "online")
             and self._room_blocked_by_device()
         ):
             return _msg("error.roomNeedsGpu")
         if (
             runtime_manager.use_external_runtime()
-            and (engine_key == "local" or mode_key == "room")
+            and (engine_key == "local" or mode_key in ("room", "online"))
             and not runtime_manager.validate_runtime()
         ):
             return _msg("error.localRuntimeNotInstalled")
@@ -1151,7 +1154,7 @@ class WebApi:
                 return _msg("error.localModelNotDownloaded", name=name)
         if (
             with_diarization
-            and mode_key == "room"
+            and mode_key in ("room", "online")
             and not model_manager.is_pyannote_downloaded(MODELS_CACHE)
         ):
             info = model_manager.find_model("pyannote-3.1")
@@ -1461,7 +1464,7 @@ class WebApi:
         if value not in {m.key for m in MODES}:
             self._put("error", _msg("error.unknownMode", value=repr(value)))
             return {"ok": False, "error": _msg("error.unknownMode", value=repr(value))}
-        if value == "room" and self._room_blocked_by_device():
+        if value in ("room", "online") and self._room_blocked_by_device():
             return {"ok": False, "error": _msg("error.roomNeedsGpu")}
         plan = self.get_local_setup_plan(self.settings.engine, value)
         if plan["supported"] and not plan["ready"]:
@@ -1485,7 +1488,7 @@ class WebApi:
         self.settings.local_device = value
         runtime_manager.set_preferred_device(value)
         mode = self.settings.mode
-        if mode == "room" and self._room_blocked_by_device():
+        if mode in ("room", "online") and self._room_blocked_by_device():
             mode = "call"
             self.settings.mode = mode
         if not self._persist_settings():
@@ -1495,7 +1498,7 @@ class WebApi:
             return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
 
         resolved = self._effective_runtime_device()
-        if previous_mode == "room" and mode == "call":
+        if previous_mode in ("room", "online") and mode == "call":
             self._put("warn", _msg("warn.roomDisabledOnCpu"))
         self._put("settings", {
             "local_device": value,
@@ -2305,11 +2308,11 @@ class WebApi:
         from audio.capture import CaptureError, RecordingSession
 
         mode_key = self.settings.mode
-        if mode_key != "room":
+        if mode_key not in ("room", "online"):
             normalized_max_speakers = None
         # Auto mode follows the Windows output at recording time, not merely
         # the endpoint that was default when the app started.
-        if mode_key == "call" and self.settings.loopback_auto:
+        if mode_key in ("call", "online") and self.settings.loopback_auto:
             self._populate_devices()
             self._put("devices", self._device_state())
 
@@ -2317,7 +2320,7 @@ class WebApi:
         if mic is None:
             return {"ok": False, "error": _msg("error.selectMic")}
         loopback = None
-        if mode_key == "call":
+        if mode_key in ("call", "online"):
             loopback = self._choice_info("loopback", self._current_device_label("loopback"))
             if loopback is None:
                 return {"ok": False, "error": _msg("error.needLoopback")}
@@ -2343,6 +2346,9 @@ class WebApi:
         self._last_with_diarization = True
         self._last_max_speakers = normalized_max_speakers
         self._recording_max_speakers = normalized_max_speakers
+        # Call and Online both capture mic + loopback, so the stream pair alone
+        # cannot tell them apart at Stop; remember the mode chosen at Start.
+        self._recording_mode = mode_key
         self._transcription_warning = ""
         self._has_transcript = False
         self._transcription_state = "idle"
@@ -2367,14 +2373,14 @@ class WebApi:
         self._recording_stem = time.strftime(
             "meeting_%Y-%m-%d_%H-%M-%S", time.localtime()
         )
-        # Reset live-transcription state and, for opted-in Call mode,
+        # Reset live-transcription state and, for opted-in Call/Online capture,
         # start the worker that drains/transcribes audio during recording.
         self._live_running = False
         self._live_attempted = False
         self._live_thread = None
         self._live_stop_event = None
         self._live_segments = []
-        if self.settings.live_transcription and mode_key == "call" \
+        if self.settings.live_transcription and mode_key in ("call", "online") \
                 and self.session.loopback is not None:
             self._start_live_worker(self._recording_stem)
         self._start_clock()
@@ -2484,10 +2490,15 @@ class WebApi:
             stem = getattr(self, "_recording_stem", "") or time.strftime(
                 "meeting_%Y-%m-%d_%H-%M-%S", time.localtime()
             )
-            mode_key = "call" if session.loopback is not None else "room"
+            # Prefer the mode chosen at Start (Call and Online share the same
+            # mic+loopback stream pair); fall back to stream inference only for
+            # a session whose Start did not record one.
+            mode_key = getattr(self, "_recording_mode", None) or (
+                "call" if session.loopback is not None else "room"
+            )
             max_speakers = (
                 getattr(self, "_recording_max_speakers", None)
-                if mode_key == "room"
+                if mode_key in ("room", "online")
                 else None
             )
             self._saving_recording = True
@@ -2585,7 +2596,7 @@ class WebApi:
 
     # ---------------------------------------------------------- live transcription
     def _start_live_worker(self, stem: str) -> None:
-        """Spawn the per-chunk live worker for an active Call-mode recording.
+        """Spawn the per-chunk live worker for an active Call/Online recording.
 
         The worker drains newly captured audio every ``live_chunk_seconds``,
         transcribes it through the hot engine from ``engine_pool``, and emits
@@ -3060,7 +3071,7 @@ class WebApi:
         language = self.settings.language
         engine_model = self._current_model_value()
         mode_key = mode_key or self.settings.mode
-        if mode_key == "call":
+        if mode_key in ("call", "online"):
             if "me" not in wavs or "them" not in wavs:
                 self._put("error", _msg("error.noChannelsCall"))
                 return False
@@ -3092,7 +3103,9 @@ class WebApi:
             self._last_transcript_is_draft = has_draft
             self._last_stem = stem
             self._last_mode = mode_key
-            self._last_max_speakers = max_speakers if mode_key == "room" else None
+            self._last_max_speakers = (
+                max_speakers if mode_key in ("room", "online") else None
+            )
             gen = self._gen
 
         def put(kind, payload):
@@ -3193,6 +3206,26 @@ class WebApi:
                         engine_model=engine_model,
                         engine=cached_engine,
                     )
+                elif mode_key == "online":
+                    cached_engine = None
+                    if reuse_cached_engine or engine_key == "local":
+                        from transcribe.engine_pool import get_engine
+                        cached_engine = get_engine(engine_key, engine_model)
+                    try:
+                        segments = pipeline.transcribe_online(
+                            *args,
+                            params=params,
+                            progress=progress,
+                            engine_model=engine_model,
+                            engine=cached_engine,
+                            max_speakers=max_speakers,
+                        )
+                    except pipeline.DiarizationFailure as exc:
+                        segments = list(exc.segments)
+                        diarization_warning = _msg(
+                            "warn.diarizationFailed",
+                            message=str(exc),
+                        )
                 else:
                     cached_engine = None
                     if engine_key == "local":
@@ -3214,25 +3247,30 @@ class WebApi:
                             "warn.diarizationFailed",
                             message=str(exc),
                         )
-                    if (
-                        with_diarization
-                        and segments
-                        and not any(
-                            segment.speaker
-                            and segment.speaker != "unknown"
-                            for segment in segments
+                if (
+                    with_diarization
+                    and mode_key in ("room", "online")
+                    and segments
+                    and not any(
+                        segment.speaker
+                        and (
+                            segment.speaker not in {"unknown", "me", "them"}
+                            if mode_key == "online"
+                            else segment.speaker != "unknown"
                         )
-                        and diarization_warning is None
-                    ):
-                        diarization_warning = _msg("warn.diarizationNoSpeakers")
-                if mode_key == "room":
+                        for segment in segments
+                    )
+                    and diarization_warning is None
+                ):
+                    diarization_warning = _msg("warn.diarizationNoSpeakers")
+                if mode_key in ("room", "online"):
                     from diarize.assign import assign_speaker_ids
 
                     assign_speaker_ids(segments)
                 with self._transcribe_state_lock:
                     if not self._transcription_generation_current(gen):
                         return
-                    if mode_key == "room":
+                    if mode_key in ("room", "online"):
                         self._last_segments_raw = copy.deepcopy(segments)
                     else:
                         self._last_segments_raw = []
@@ -3245,11 +3283,20 @@ class WebApi:
                 if mode_key == "room" and with_diarization:
                     from diarize.assign import assign_me_them
                     assign_me_them(segments)
-                if mode_key == "room":
+                if mode_key == "online":
+                    # Keep the compatible role key for styling/output while
+                    # retaining the stable numbered identity for each remote
+                    # voice. The mic segments already carry the "me" role.
+                    for segment in segments:
+                        if segment.speaker_id:
+                            segment.speaker = "them"
+                if mode_key in ("room", "online"):
                     speaker_names = dict(
                         getattr(self, "_meeting_speaker_names", {}).get(stem, {})
                     )
                     self._apply_speaker_name_map(segments, speaker_names)
+                    if mode_key == "online":
+                        self._apply_role_display_names(segments)
                 else:
                     self._apply_role_display_names(segments)
                 with self._transcribe_state_lock:
@@ -3540,7 +3587,15 @@ class WebApi:
         if them_path is not None:
             self._last_wavs["them"] = str(them_path)
         if "me" in self._last_wavs and "them" in self._last_wavs:
-            self._last_mode = "call"
+            # Online meetings have the same two source tracks as Call, but
+            # their remote turns retain speaker_id values. Use that persisted
+            # shape when reopening a meeting because mode itself is not stored
+            # in the transcript JSON schema.
+            self._last_mode = (
+                "online"
+                if any(getattr(segment, "speaker_id", None) for segment in segments)
+                else "call"
+            )
         elif "me" in self._last_wavs:
             self._last_mode = "room"
         if self._last_mode == "room" or any(

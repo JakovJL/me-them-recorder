@@ -19,7 +19,7 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
                   └────► list[Segment] (speaker = me/them) ─┐
                                                             │
    single audio ─► transcribe/pipeline.transcribe_room ────┤
-                  │   + pyannote diarization (Room only)    │
+                   │   + pyannote diarization                │
                   └────► list[Segment] (raw SPEAKER_xx) ─────┤
                                                             │
    chosen file ─► pick_audio_file → transcribe_imported_file│
@@ -61,13 +61,13 @@ class Segment:
     speaker: Optional[str]  # None until diarization; one of me / them / unknown
     confidence: Optional[float]
     speaker_name: Optional[str]  # custom display name; None uses numbered fallback
-    speaker_id: Optional[str]    # stable Room voice: speaker_1, speaker_2, ...
+    speaker_id: Optional[str]    # stable diarized voice: speaker_1, speaker_2, ...
 ```
 
 Engines emit `Segment`s with `speaker = None`; diarization/assignment sets it.
 Downstream code is engine-agnostic because everything normalizes to `Segment`.
 `speaker` remains the compatible `me`/`them` role key used by existing
-processing. Room/import diarization additionally assigns a stable `speaker_id`
+processing. Room/import/Online-room diarization additionally assigns a stable `speaker_id`
 to every distinct raw voice in first-appearance order. The UI renders localized
 `Speaker 1`, `Speaker 2`, ... fallbacks and stores only an optional custom
 `speaker_name`; saved human-readable output uses the numbered identity in
@@ -77,12 +77,13 @@ When a saved meeting is reopened and written again, its existing display names
 remain authoritative; the current meeting's ephemeral name is never inferred
 from another meeting's segments.
 
-## Two modes
+## Three modes
 
 | Mode | Input | Speaker split | Diarization |
 |---|---|---|---|
 | `call` | mic (`me`) + loopback (`them`) | By device channel — 100% accurate | Not needed |
 | `room` | single mic | pyannote `SPEAKER_xx` → me/them | Required |
+| `online` | mic (`me`) + loopback | mic stays `me`; loopback voices become `Speaker 1..N` | Required on loopback |
 
 - **Call:** `transcribe_call` transcribes each source track independently and tags by
   source channel. No diarization.
@@ -96,6 +97,11 @@ from another meeting's segments.
   hint. The selected cap is frozen on that recording, passed as
   `max_speakers` to pyannote after Stop, and reused by Retry. The imported-file
   card exposes the same control when speaker splitting is enabled.
+ - **Online room:** `transcribe_online` keeps the microphone as `me`, runs the
+   Room diarization path on the system-audio track, and gives remote voices
+   stable `speaker_N` identities. If separation fails, remote segments fall
+   back to the compatible `them` role with a persistent warning. It uses the
+   same Auto / maximum 2..10 hint and captures both tracks like Call mode.
   `transcribe_room(with_diarization=False)` skips pyannote entirely and emits a
   plain transcript with `speaker=None` segments; the "Transcribe a chosen audio
   file" importer (`pick_audio_file` + `transcribe_imported_file`) uses this so a
@@ -130,8 +136,8 @@ published before the optional glossary field existed, so optional request
 fields are sent only when the selected runtime manifest advertises the matching
 capability. This preserves its original wire shape across app reinstalls.
 
-Before capture, the bridge verifies the optional runtime, selected local
-Whisper model, and (for Room) managed pyannote bundle. A missing installed-build
+  Before capture, the bridge verifies the optional runtime, selected local
+  Whisper model, and (for Room/Online room) managed pyannote bundle. A missing installed-build
 dependency returns a structured setup plan with the exact component list and
 combined sizes; the frontend opens the same consent dialog on first launch,
 Local/Room selection, or Start. **Later** on first launch explicitly persists
@@ -153,12 +159,12 @@ small tokenizer so WhisperX can rebuild it without reloading the model; Auto
 mode starts fresh for each independent input so one channel or live window does
 not pin the language of the next one.
 
-Call-mode live transcription is intentionally a two-result flow. During capture,
+Call/Online-room live transcription is intentionally a two-result flow. During capture,
 the cached engine transcribes configurable short windows and emits a fast draft.
 Stop first freezes the session timeline and closes capture, then performs one
 last drain from the stable in-memory chunks and saves the uninterrupted
 `_me` and `_them` tracks in the selected source format,
-then always runs `transcribe_call` over those full tracks. That final pass reuses
+then always runs `transcribe_call` or `transcribe_online` over those full tracks. That final pass reuses
 the warmed live engine (avoiding a second WhisperX model in VRAM), and its result
 atomically replaces the draft. If it fails, the draft is persisted as a
 draft-marked transcript and remains available for viewing, searching, and copying
@@ -196,7 +202,7 @@ does not accept `initial_prompt` as a public `transcribe` keyword.
 
 ## Capture health and automatic output
 
-In Call mode, `loopback_auto` resolves the current default Windows loopback
+In Call and Online room modes, `loopback_auto` resolves the current default Windows loopback
 again immediately before recording starts. `CapturedStream` tracks per-block
 RMS and a session peak while capture callbacks append chunks. The bridge turns
 that metadata into `channel_health` events without rescanning the recorded source audio.
@@ -422,7 +428,7 @@ the stable `LOCAL_RUNTIME_RELEASE_TAG` and survive app upgrades.
 from the Windows PCI registry first (including Optimus laptops), then uses the
 display-device API as a fallback. Installed versions prefer a matching device
 and retain an older compatible variant as a fallback. CPU uses CTranslate2 /
-WhisperX int8 and blocks Room mode because this release requires a GPU for
+WhisperX int8 and blocks Room/Online room modes because this release requires a GPU for
 pyannote speaker separation. Protocol capabilities gate optional request
 fields, and a protocol/runtime change still requires a new immutable version.
 Inno installs per-user under `%LOCALAPPDATA%/Programs/MeThemRecorder`, registers
@@ -450,7 +456,7 @@ network, and the separate writable data root survives the upgrade unchanged.
 - **Groq overlap:** a 2 s overlap is used when a continuous speech span crosses
   a 600 s boundary; seam duplicates are removed heuristically by
   `_dedupe_overlap` (not perfect).
-- **Live transcription is Call-mode only:** it transcribes the mic + loopback
+- **Live transcription is Call/Online-room only:** it transcribes the mic + loopback
   channels in independent windows during the recording; Room mode stays
   sequential because per-chunk diarization would drift. The live text is a draft;
   the final transcript always comes from a separate pass over the saved continuous

@@ -1,8 +1,10 @@
-"""Pipeline orchestration: tie mode (Call/Room) to engine (local/groq).
+"""Pipeline orchestration: tie mode (Call/Room/Online) to engine (local/groq).
 
-For Stage 2 only the transcription half runs; diarization (Room mode) lands
-in Stage 3. In Call mode the channel identity *is* the speaker, so the
-pipeline emits finalized me/them Segments immediately.
+In Call mode the channel identity *is* the speaker, so the pipeline emits
+finalized me/them Segments immediately. Room mode transcribes one stream and
+fuses pyannote speaker labels. Online mode is a hybrid: the mic channel is the
+local user ("me") while the system-audio channel is diarized so each remote
+participant gets a numbered identity.
 """
 from __future__ import annotations
 
@@ -108,47 +110,150 @@ def transcribe_room(
             engine_model=engine_model,
         )
 
+    shared_engine = engine
+    if engine_key == "local":
+        engine = engine or _create_engine(engine_key, engine_model)
+    if shared_engine is not None:
+        from transcribe.engine_pool import engine_operation
+        operation = engine_operation(engine)
+    else:
+        operation = nullcontext()
+    with operation:
+        return _room_segments(
+            mono_wav, engine_key, params, progress, max_speakers, engine,
+            engine_model=engine_model,
+        )
+
+
+def transcribe_online(
+    me_wav: Path,
+    them_wav: Path,
+    engine_key: str,
+    params: TranscribeParams,
+    progress: Optional[Callable[[int, int], None]] = None,
+    max_speakers: Optional[int] = None,
+    engine_model: Optional[str] = None,
+    engine: Optional[object] = None,
+) -> list[Segment]:
+    """Online meeting: mic = local user, system audio = diarized remote voices.
+
+    The mic channel is transcribed and tagged ``me`` unchanged (the user's own
+    voice is not played back through the system output, so the mic is its only
+    source). The system channel runs the Room machinery, so remote participants
+    come back with RAW pyannote labels that the caller numbers via
+    ``diarize.assign.assign_speaker_ids`` — ``me`` keeps its role and is never
+    numbered.
+
+    When the system channel cannot be split (diarization error, or pyannote
+    found no usable speaker boundaries), its segments degrade to the plain
+    ``them`` role — the classic Call output. A hard error additionally raises
+    ``DiarizationFailure`` carrying the merged transcript so the UI can warn
+    without losing any text; the silent no-boundaries case is left for the
+    caller's ``warn.diarizationNoSpeakers`` check.
+    """
+    shared_engine = engine
+    engine = engine if engine is not None else _create_engine(engine_key, engine_model)
+
+    phase = 0
+
+    def phase_progress() -> Optional[Callable[[int, int], None]]:
+        if progress is None:
+            return None
+        phase_index = phase
+
+        def cb(done: int, total: int) -> None:
+            progress(phase_index * 1000 + done, (phase_index + 1) * 1000 + total)
+
+        return cb
+
+    if shared_engine is not None:
+        from transcribe.engine_pool import engine_operation
+        operation = engine_operation(engine)
+    else:
+        operation = nullcontext()
+
+    with operation:
+        me_segments = engine.transcribe(me_wav, params, progress=phase_progress())
+        for segment in me_segments:
+            segment.speaker = "me"
+        phase += 1
+        try:
+            them_segments = _room_segments(
+                them_wav, engine_key, params, phase_progress(), max_speakers, engine,
+                engine_model=engine_model,
+            )
+        except DiarizationFailure as exc:
+            for segment in exc.segments:
+                if not segment.speaker or segment.speaker == "unknown":
+                    segment.speaker = "them"
+            merged = me_segments + list(exc.segments)
+            merged.sort(key=lambda s: s.start)
+            raise DiarizationFailure(str(exc), merged) from exc
+
+    if them_segments and not any(
+        segment.speaker and segment.speaker != "unknown"
+        for segment in them_segments
+    ):
+        for segment in them_segments:
+            segment.speaker = "them"
+
+    merged = me_segments + them_segments
+    merged.sort(key=lambda s: s.start)
+    return merged
+
+
+def _room_segments(
+    mono_wav: Path,
+    engine_key: str,
+    params: TranscribeParams,
+    progress: Optional[Callable[[int, int], None]],
+    max_speakers: Optional[int],
+    engine: Optional[object],
+    engine_model: Optional[str] = None,
+) -> list[Segment]:
+    """Room core: transcribe one stream and fuse diarization labels.
+
+    Assumes the engine is already created and, when it is a shared pool
+    engine, that the caller already holds its operation lease. Raises
+    ``DiarizationFailure`` with the unlabeled transcript when speaker
+    separation cannot run.
+    """
     if engine_key == "local":
         # Source/dev runs use WhisperX's combined aligned path. Published
         # Local Runtime v3 predates the corrected WhisperX assignment call, so
         # reuse its already-supported ``transcribe`` + ``diarize`` protocol
         # methods and merge by timestamp instead of requiring a runtime rebuild.
-        shared_engine = engine
-        engine = engine or _create_engine("local", engine_model)
-        if shared_engine is not None:
-            from transcribe.engine_pool import engine_operation
-            operation = engine_operation(engine)
-        else:
-            operation = nullcontext()
-        with operation:
-            from runtime_manager import use_external_runtime
+        from runtime_manager import use_external_runtime
 
-            if use_external_runtime():
-                segments = engine.transcribe(mono_wav, params, progress=progress)
-                from local_runtime_client import (
-                    LocalRuntimeWorkerError,
-                    runtime_diarize,
-                )
-                from diarize import merge as merge_mod
-
-                try:
-                    turns = runtime_diarize(
-                        mono_wav,
-                        max_speakers=max_speakers,
-                    )
-                except LocalRuntimeWorkerError as exc:
-                    raise DiarizationFailure(str(exc), segments) from exc
-                merge_mod.merge(segments, turns)
-                return segments
-            return engine.align_and_diarize(
-                mono_wav, params, progress=progress, max_speakers=max_speakers,
+        if use_external_runtime():
+            segments = engine.transcribe(mono_wav, params, progress=progress)
+            from local_runtime_client import (
+                LocalRuntimeWorkerError,
+                runtime_diarize,
             )
+            from diarize import merge as merge_mod
+
+            try:
+                turns = runtime_diarize(
+                    mono_wav,
+                    max_speakers=max_speakers,
+                )
+            except LocalRuntimeWorkerError as exc:
+                raise DiarizationFailure(str(exc), segments) from exc
+            merge_mod.merge(segments, turns)
+            return segments
+        return engine.align_and_diarize(
+            mono_wav, params, progress=progress, max_speakers=max_speakers,
+        )
 
     # Groq: transcribe first, then fuse with a separate pyannote pass.
-    segments = _run_engine(
-        engine_key, mono_wav, params, progress,
-        engine_model=engine_model,
-    )
+    if engine is None:
+        segments = _run_engine(
+            engine_key, mono_wav, params, progress,
+            engine_model=engine_model,
+        )
+    else:
+        segments = engine.transcribe(mono_wav, params, progress=progress)
     from diarize import pyannote_diar, merge as merge_mod
     from local_runtime_client import LocalRuntimeWorkerError
     try:

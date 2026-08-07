@@ -134,9 +134,11 @@ describe('modelDownloadRelevant', () => {
     assert.equal(modelDownloadRelevant(dlWhisper, { engine: 'groq', mode: 'room' }), false);
   });
 
-  test('pyannote download blocks only in room mode', () => {
+  test('pyannote download blocks only in diarized modes', () => {
     assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'groq', mode: 'room' }), true);
     assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'local', mode: 'room' }), true);
+    assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'groq', mode: 'online' }), true);
+    assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'local', mode: 'online' }), true);
     assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'groq', mode: 'call' }), false);
     assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'local', mode: 'call' }), false);
   });

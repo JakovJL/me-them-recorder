@@ -49,6 +49,103 @@ def test_call_reuses_one_engine_for_both_channels(monkeypatch):
     assert injected.calls == [Path("me-2.wav"), Path("them-2.wav")]
 
 
+def test_online_transcribes_mic_and_diarizes_system_channel(monkeypatch):
+    class FakeEngine:
+        def __init__(self):
+            self.calls = []
+
+        def transcribe(self, path, params, progress=None):
+            self.calls.append(path)
+            return [Segment(0.0, 1.0, path.stem)]
+
+    engine = FakeEngine()
+    captured = {}
+
+    def fake_room(path, engine_key, params, progress, max_speakers, shared, **kwargs):
+        captured.update(
+            path=path,
+            engine_key=engine_key,
+            max_speakers=max_speakers,
+            engine=shared,
+        )
+        return [Segment(1.0, 2.0, "remote", speaker="SPEAKER_00")]
+
+    monkeypatch.setattr(pipeline, "_room_segments", fake_room)
+    result = pipeline.transcribe_online(
+        Path("me.wav"),
+        Path("them.wav"),
+        "groq",
+        default_params("en"),
+        max_speakers=10,
+        engine=engine,
+    )
+
+    assert engine.calls == [Path("me.wav")]
+    assert captured == {
+        "path": Path("them.wav"),
+        "engine_key": "groq",
+        "max_speakers": 10,
+        "engine": engine,
+    }
+    assert [(segment.text, segment.speaker) for segment in result] == [
+        ("me", "me"),
+        ("remote", "SPEAKER_00"),
+    ]
+
+
+def test_online_diarization_failure_keeps_remote_text_as_them(monkeypatch):
+    class FakeEngine:
+        def transcribe(self, path, params, progress=None):
+            return [Segment(0.0, 1.0, "me")]
+
+    def fail_room(*_args, **_kwargs):
+        raise pipeline.DiarizationFailure(
+            "worker failed",
+            [Segment(1.0, 2.0, "remote")],
+        )
+
+    monkeypatch.setattr(pipeline, "_room_segments", fail_room)
+    with pytest.raises(pipeline.DiarizationFailure) as failure:
+        pipeline.transcribe_online(
+            Path("me.wav"),
+            Path("them.wav"),
+            "local",
+            default_params("en"),
+            engine=FakeEngine(),
+        )
+
+    assert [(segment.text, segment.speaker) for segment in failure.value.segments] == [
+        ("me", "me"),
+        ("remote", "them"),
+    ]
+
+
+def test_online_no_remote_boundaries_falls_back_to_them(monkeypatch):
+    class FakeEngine:
+        def transcribe(self, path, params, progress=None):
+            return [Segment(0.0, 1.0, "me")]
+
+    monkeypatch.setattr(
+        pipeline,
+        "_room_segments",
+        lambda *_args, **_kwargs: [
+            Segment(1.0, 2.0, "remote", speaker="unknown"),
+        ],
+    )
+    result = pipeline.transcribe_online(
+        Path("me.wav"),
+        Path("them.wav"),
+        "local",
+        default_params("en"),
+        engine=FakeEngine(),
+    )
+
+    assert [(segment.text, segment.speaker) for segment in result] == [
+        ("me", "me"),
+        ("remote", "them"),
+    ]
+
+
 def test_room_uses_injected_or_created_local_engine(monkeypatch):
     class FakeEngine:
         def __init__(self):

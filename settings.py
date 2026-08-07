@@ -43,7 +43,7 @@ class Settings:
     still load.
     """
 
-    # Recording mode: "call" | "room" (see config.MODES)
+    # Recording mode: "call" | "room" | "online" (see config.MODES)
     mode: str = "call"
     # Transcription engine: "local" | "groq" (see config.ENGINES)
     engine: str = "local"
@@ -86,7 +86,7 @@ class Settings:
     theme: str = "dark"
     # Output directory override; None = config.OUTPUT_DIR.
     output_dir: Any = None
-    # Live (semi-streaming) transcription: transcribe Call-mode audio in
+    # Live (semi-streaming) transcription: transcribe Call/Online audio in
     # ~live chunks during the recording instead of only after stopping.
     live_transcription: bool = False
     # Window length / cadence (seconds) for the live worker. Each pass

@@ -95,15 +95,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   console worker `MeThemLocalRuntime.exe`; `ME_THEM_RUNTIME_WORKER=1` prevents
   proxy recursion inside that worker.
 - `get_local_setup_plan(engine, mode)` reports only missing requirements:
-  runtime for Local or Room, the active Whisper model for Local, and pyannote
-  for Room. It includes combined download/on-disk estimates and credential
+  runtime for Local, Room, or Online room, the active Whisper model for Local,
+  and pyannote for Room/Online room. It includes combined download/on-disk estimates and credential
   gates. The runtime component is labeled and sized for the resolved CUDA or
   CPU variant. `set_engine`, `set_mode`, and `start_recording` return
   `needs_local_setup` without mutating the selected setting when that plan is
   incomplete.
 - CPU Local Runtime uses the CPU Torch wheels and CTranslate2/WhisperX int8.
-  Room mode is rejected on a CPU runtime for both Local and Groq transcription;
-  changing the device to CPU while Room is selected switches the saved mode to
+  Room and Online room modes are rejected on a CPU runtime for both Local and Groq transcription;
+  changing the device to CPU while either is selected switches the saved mode to
   Call and emits a warning. The worker ping advertises protocol capabilities
   only; `device:*` remains manifest metadata used by runtime selection.
 - `download_local_setup` owns one cancellable background job. It resolves the
@@ -213,7 +213,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 - In source runs, `start_recording` **refuses** with
   `error.localModelNotDownloaded` when the
-  active local Whisper model is not on disk, or when Room mode lacks the
+  active local Whisper model is not on disk, or when Room/Online room lacks the
   managed pyannote bundle (for either transcription engine). The user is told
   via a localized message. For a missing active Whisper model, the frontend
   shows a name/size-aware confirmation and starts the explicit download after
@@ -237,7 +237,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    loading into the pooled cache and a later return to Local is instant. The
    frontend mirrors this with the pure `modelDownloadRelevant` predicate, gating
    the record button, the right stage panel, and the model selector by the
-   current engine/mode (Whisper / prewarm → Local only; pyannote → Room only).
+  current engine/mode (Whisper / prewarm → Local only; pyannote → Room/Online room only).
 - `WhisperXEngine._ensure_model` uses a `Lock` + double-checked locking so
   concurrent first callers invoke `whisperx.load_model` exactly once.
   `engine_pool.engine_operation` separately serializes each complete live
@@ -260,7 +260,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   already stored by `CapturedStream`; callback writes and live health reads use
   the same stream lock.
 - `io.py`: `save_session(session, stem, audio_format)` writes
-  `recordings/<stem>_me|them.(opus|flac|wav)` (Call) or one `me` track (Room).
+  `recordings/<stem>_me|them.(opus|flac|wav)` (Call/Online room) or one `me` track (Room).
   Ogg Opus is compact/lossy, FLAC is lossless/compressed, and WAV is PCM-16.
   Writes close through a `.part` file and publish with an atomic replace. Opus
   capture rates outside 8/12/16/24/48 kHz (notably 44.1 kHz) are resampled to
@@ -280,7 +280,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   so its int16 round-trip remains deterministic.
 - Loopback uses **PyAudioWPatch** (WASAPI) — required for system-audio capture
   on Windows. `settings.json` key `loopback_auto` defaults to `true`; the
-  current Windows default loopback is resolved again before each Call recording.
+  current Windows default loopback is resolved again before each Call or Online room recording.
   Selecting a concrete endpoint sets it to `false` and preserves the existing
   `loopback_device` identity.
 - The GUI health monitor marks a channel `missing` after 3 seconds without any
@@ -301,15 +301,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   values safely fall back to `dark`.
 
 ## Transcription (`transcribe/`)
-- `pipeline.py`: `transcribe_call` / `transcribe_room` orchestrate mode →
+- `pipeline.py`: `transcribe_call` / `transcribe_room` / `transcribe_online` orchestrate mode →
   engine. `transcribe_call` tags by channel; `transcribe_room` + pyannote
   (source Local: corrected one-pass `WhisperXEngine.align_and_diarize`;
   installed Local Runtime v3 and Groq: transcribe, run the existing standalone
   diarization method, then `merge.merge` by timestamp). `_create_engine` is the factory;
-  `transcribe_call` also accepts an already warmed engine for live-to-final
+   `transcribe_online` transcribes the mic as `me` and runs the Room diarization
+   path on loopback so remote voices receive `speaker_N` identities; a failure
+   falls back to the compatible `them` role with a warning. `transcribe_call` also accepts an already warmed engine for live-to-final
   handoff without loading another local model into VRAM. In frozen main-app
-  processes `_create_engine("local")` returns `LocalRuntimeEngine`; Local/Room
-  and Groq/Room delegate the separate speaker pass to `runtime_diarize`, so the
+  processes `_create_engine("local")` returns `LocalRuntimeEngine`; Local/Room,
+  Local/Online room, Groq/Room, and Groq/Online room delegate the separate
+  speaker pass to `runtime_diarize`, so the
   published v3 runtime needs no rebuild for the integration repair or
   `max_speakers` hint. The worker itself uses the normal in-process
   `WhisperXEngine` and `pyannote_diar` paths.
@@ -371,19 +374,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `fallback.py`: `probe_cloud(engine_key)` — readiness check (network/token).
 - `types.py`: `Segment` dataclass (engine-agnostic transcript unit). The
   `speaker` field is the stable internal role key (`me` / `them` / `unknown`);
-  Room/import segments additionally carry an optional stable `speaker_id`
+  Room/import/Online-room diarized segments additionally carry an optional stable `speaker_id`
   (`speaker_1`, `speaker_2`, ...), while `speaker_name` is the optional custom
   display name. The role key still drives compatibility behavior; `speaker_id`
   keeps third and later diarized voices distinct in the UI and saved files.
-- `live.py`: `transcribe_live_chunk` — Call-mode live (semi-streaming)
+ - `live.py`: `transcribe_live_chunk` — Call/Online-room live (semi-streaming)
   transcription. `gui.web_api` runs a per-chunk worker during an active
-  Call recording when `settings.live_transcription` is on: every
+   Call or Online-room recording when `settings.live_transcription` is on: every
   `live_chunk_seconds` it drains new audio via `audio.io.collect_chunk_samples`,
   transcribes it through the hot engine from `engine_pool`, and emits `partial`
   events. On Stop the bridge first freezes/closes capture; the worker then
   performs a final drain from the stable chunk snapshot, the bridge publishes
   the accumulated segments as a visible draft, saves the continuous source tracks,
-  and always runs the normal `transcribe_call` pipeline over those files. The
+   and always runs the normal full-source pipeline (`transcribe_call` or
+   `transcribe_online`) over those files. The
   warmed pool engine is injected into that final pass. A successful result
   atomically replaces the draft; this final replacement is persisted even when
   ordinary automatic transcript saving is disabled. A failure retains the draft

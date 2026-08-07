@@ -1,6 +1,6 @@
-"""Live (semi-streaming) transcription for Call mode.
+"""Live (semi-streaming) transcription for Call/Online mode.
 
-Every ~``chunk_seconds`` during an active Call-mode recording, the live
+Every ~``chunk_seconds`` during an active Call/Online recording, the live
 worker drains new audio from the capture buffers and calls
 ``transcribe_live_chunk`` to turn it into finalized me/them ``Segment``s.
 This is *not* true streaming inference — each window is transcribed
@@ -9,7 +9,7 @@ independently and concatenated. The trick is keeping the engine hot
 inference, not the model load.
 
 Constraints:
-  - Call mode only. Room mode's per-chunk pyannote label drift makes live
+  - Call/Online capture only. Room mode's per-chunk pyannote label drift makes live
     diarization unreliable; the regular post-stop pipeline covers it.
   - Both local (WhisperX) and Groq engines are supported.
   - The worker thread is the sole producer of ``partial`` events; the
@@ -55,7 +55,7 @@ def transcribe_live_chunk(
     we fall back to ``engine_pool.get_engine`` so even an ad-hoc caller gets
     the cached instance.
 
-    No diarization — Call mode identifies speakers by device. Returned
+    No diarization — the live draft identifies speakers by device. Returned
     segments are tagged ``"me"`` / ``"them"`` directly.
     """
     resolved_engine = engine if engine is not None else get_engine(engine_key, engine_model)

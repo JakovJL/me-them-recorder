@@ -138,7 +138,7 @@
           <span>{$t('localSetup.hfTokenNeeded')}</span>
         </div>
       {/if}
-      {#if $localSetupDialog.targetMode === 'room'}
+      {#if ['room', 'online'].includes($localSetupDialog.targetMode)}
         <div class="warning" role="note">
           <AlertTriangle size={18} />
           <span>{$t('localSetup.roomNotice')}</span>

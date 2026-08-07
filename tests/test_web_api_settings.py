@@ -176,6 +176,18 @@ def test_room_configuration_is_rejected_on_cpu_runtime(monkeypatch):
     assert api.settings.mode == "call"
 
 
+def test_online_room_configuration_is_rejected_on_cpu_runtime(monkeypatch):
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr("runtime_manager.active_runtime_device", lambda: "cpu")
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    result = api.set_mode("online")
+
+    assert result == {"ok": False, "error": {"key": "error.roomNeedsGpu", "params": {}}}
+    assert api.settings.mode == "call"
+
+
 def test_start_readiness_reports_room_cpu_guard(monkeypatch):
     monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
     monkeypatch.setattr("runtime_manager.active_runtime_device", lambda: "cpu")

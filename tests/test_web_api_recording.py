@@ -118,6 +118,55 @@ def test_room_mode_starts_without_loopback(monkeypatch):
     )
 
 
+def test_online_room_starts_with_loopback_and_speaker_limit(monkeypatch):
+    import audio.capture as capture_mod
+    from audio.devices import DeviceInfo
+    from settings import Settings
+
+    mic = DeviceInfo(1, "Mic", "WASAPI", 1, 0, 48000.0)
+    loopback = DeviceInfo(2, "Headphones", "PyAudioWPatch", 2, 0, 48000.0, True)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(
+        mode="online",
+        input_device={"name": mic.name, "hostapi": mic.hostapi},
+        loopback_device={"name": loopback.name, "hostapi": loopback.hostapi},
+        loopback_auto=False,
+        live_transcription=True,
+    )
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._gen_lock = threading.Lock()
+    api._gen = 0
+    api._content_gen = 0
+    api._capture_warning = ""
+    api._last_wavs = {}
+    api._input_choices = [DeviceChoice(mic.label, mic)]
+    api._loopback_choices = [DeviceChoice(loopback.label, loopback)]
+    api._check_required_models_ready = lambda *args, **kwargs: None
+    api._channel_health = lambda session: {"me": {"level": 0.0}, "them": {"level": 0.0}}
+    api._set_capture_warning = lambda warning: None
+    api._start_clock = lambda: None
+    live_started = []
+    api._start_live_worker = lambda stem: live_started.append(stem)
+
+    class FakeSession:
+        def __init__(self, mic_device, loopback_device):
+            self.loopback = loopback_device
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(capture_mod, "RecordingSession", FakeSession)
+
+    result = api.start_recording(10)
+
+    assert result["ok"] is True
+    assert api._recording_mode == "online"
+    assert api._recording_max_speakers == 10
+    assert live_started == [api._recording_stem]
+
+
 def test_channel_health_marks_missing_then_recovers():
     stream = SimpleNamespace(
         chunks=[],

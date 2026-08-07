@@ -123,6 +123,21 @@ describe('recorder', () => {
     assert.deepEqual(calls, [3]);
   });
 
+  test('Online room start passes the selected maximum speaker count', async () => {
+    const calls = [];
+    window.pywebview.api.start_recording = async (maxSpeakers) => {
+      calls.push(maxSpeakers);
+      return { ok: true };
+    };
+    recState.set('idle');
+    settings.update((state) => ({ ...state, mode: 'online', engine: 'groq' }));
+    roomMaxSpeakers.set(10);
+
+    await start();
+
+    assert.deepEqual(calls, [10]);
+  });
+
   test('oversized recorder content remains reachable in a short window', async () => {
     const source = await readFile(
       new URL('../src/components/Recorder.svelte', import.meta.url),

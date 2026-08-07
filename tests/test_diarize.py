@@ -143,6 +143,26 @@ def test_assign_speaker_ids_unknown_stays_unattributed():
     assert [segment.speaker_id for segment in segs] == [None, None]
 
 
+def test_assign_speaker_ids_online_me_role_not_numbered():
+    # Online mode: the mic channel keeps its "me" role while the diarized
+    # system channel is numbered by first appearance.
+    segs = [
+        Segment(0.0, 1.0, "я", speaker="me"),
+        Segment(1.0, 2.0, "remote a", speaker="SPEAKER_00"),
+        Segment(2.0, 3.0, "remote b", speaker="SPEAKER_01"),
+        Segment(3.0, 4.0, "я снова", speaker="me"),
+        Segment(4.0, 5.0, "remote a again", speaker="SPEAKER_00"),
+    ]
+    assign_speaker_ids(segs)
+    assert [segment.speaker_id for segment in segs] == [
+        None,
+        "speaker_1",
+        "speaker_2",
+        None,
+        "speaker_1",
+    ]
+
+
 def test_pyannote_receives_in_process_decoded_waveform(monkeypatch, tmp_path):
     captured = {}
 
