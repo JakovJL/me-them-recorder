@@ -308,6 +308,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   processes `_create_engine("local")` returns `LocalRuntimeEngine`; Groq + Room
   delegates pyannote to `runtime_diarize`. The worker itself uses the normal
   in-process `WhisperXEngine` and `pyannote_diar` paths.
+  `transcribe_room(with_diarization=False)` skips pyannote and returns segments
+  with `speaker=None` — the path the "Transcribe a chosen audio file" importer
+  uses for a Groq/Call setup with no local models. `_start_transcription` and
+  `_check_required_models_ready` thread this flag: the Room-only pyannote and
+  GPU checks are relaxed when it is `False`, while the Local-engine Whisper
+  model and the external runtime are still validated.
 - `whisperx_engine.py`: `WhisperXEngine` — local GPU inference, `int8_float16`
   compute type with VRAM-aware fallback. App-owned WAV/FLAC/Ogg Opus files are
   decoded in-process with `soundfile` and the shared preprocessor, so standalone builds

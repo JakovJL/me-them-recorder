@@ -13,6 +13,7 @@ from contextlib import nullcontext
 import logging
 import math
 import queue
+import shutil
 import subprocess
 import threading
 import time
@@ -57,6 +58,17 @@ QUIET_SIGNAL_GRACE_SECONDS = 15.0
 QUIET_SIGNAL_DBFS = -50.0
 EMPTY_SIGNAL_DBFS = -80.0
 MAX_THEM_NAME_CHARS = 60
+# Audio extensions accepted by the "transcribe a chosen audio file" importer.
+# Decoding stays engine-owned: WhisperX/Groq load the path themselves, so the
+# list is the dialog filter rather than a soundfile capability claim. A file
+# that fails to decode surfaces through the normal transcription-error stage.
+_IMPORT_AUDIO_EXTS = (
+    ".wav", ".flac", ".ogg", ".opus", ".mp3", ".m4a", ".aac", ".wma", ".aiff",
+)
+_IMPORT_DIALOG_FILTER = (
+    "Audio files (*.wav;*.flac;*.ogg;*.opus;*.mp3;*.m4a;*.aac;*.wma;*.aiff)",
+    "All files (*.*)",
+)
 # How long "wait and save" on exit gives an in-flight analysis to finish and
 # persist before the app exits anyway. Bounds the shutdown so a wedged request
 # cannot hang the exit forever; one full provider request fits comfortably.
@@ -348,6 +360,14 @@ class WebApi:
         self._last_transcript_is_draft = False
         self._last_stem: str = ""
         self._last_mode: str = "call"
+        # In-session flag for imported-audio transcription: ``False`` skips
+        # pyannote diarization so a single source file transcribes as a plain
+        # transcript on any engine/device, even without pyannote or a GPU.
+        # Normal recordings and reloaded meetings set it back to ``True``; it is
+        # not persisted to the transcript JSON (the schema stays untouched), so a
+        # reloaded no-split import retries with diarization and surfaces the
+        # usual missing-pyannote error if the model is absent.
+        self._last_with_diarization: bool = True
         self._input_choices: list[DeviceChoice] = []
         self._loopback_choices: list[DeviceChoice] = []
         self._gen = 0
@@ -1081,6 +1101,7 @@ class WebApi:
         self,
         engine_key: Optional[str] = None,
         mode_key: Optional[str] = None,
+        with_diarization: bool = True,
     ) -> Optional[dict]:
         """Return a localized error when the selected flow lacks a model.
 
@@ -1089,10 +1110,20 @@ class WebApi:
         can offer an explicit download confirmation; Room mode may instead
         guide the user to Local models when pyannote or credentials are needed.
         Downloads never hide behind recording or transcription progress.
+
+        ``with_diarization=False`` (used by the imported-audio flow) relaxes the
+        Room-only checks: a single imported file transcribes as plain text on
+        any engine/device, so neither the GPU device nor a downloaded pyannote
+        model is required for it. The Whisper model (Local engine) and the
+        external runtime are still checked.
         """
         engine_key = engine_key or self.settings.engine
         mode_key = mode_key or self.settings.mode
-        if mode_key == "room" and self._room_blocked_by_device():
+        if (
+            with_diarization
+            and mode_key == "room"
+            and self._room_blocked_by_device()
+        ):
             return _msg("error.roomNeedsGpu")
         if (
             runtime_manager.use_external_runtime()
@@ -1106,8 +1137,10 @@ class WebApi:
                 info = model_manager.find_model(f"whisper-{size}")
                 name = info.name if info is not None else size
                 return _msg("error.localModelNotDownloaded", name=name)
-        if mode_key == "room" and not model_manager.is_pyannote_downloaded(
-            MODELS_CACHE
+        if (
+            with_diarization
+            and mode_key == "room"
+            and not model_manager.is_pyannote_downloaded(MODELS_CACHE)
         ):
             info = model_manager.find_model("pyannote-3.1")
             name = info.name if info is not None else "pyannote 3.1"
@@ -2145,6 +2178,7 @@ class WebApi:
             self._meeting_glossary = []
         self._last_wavs = {}
         self._last_mode = mode_key
+        self._last_with_diarization = True
         self._has_transcript = False
         self._transcription_state = "idle"
         self._clear_analysis()
@@ -2589,12 +2623,139 @@ class WebApi:
             mode_key=self._last_mode,
             draft_segments=draft_segments,
             reuse_cached_engine=draft_segments is not None,
+            with_diarization=getattr(self, "_last_with_diarization", True),
         )
         if not started:
             return {
                 "ok": False,
                 "error": _msg("error.transcriptionStartFailed"),
             }
+        return {"ok": True}
+
+    def pick_audio_file(self) -> dict:
+        """Open a native file picker and report whether diarization is available.
+
+        Returns ``{ok, cancelled, path, name, diarization_available}``. When the
+        user cancels, ``cancelled`` is ``True`` and ``path`` is empty. The
+        ``diarization_available`` flag isolates the Room-speaker-split
+        prerequisites (a downloaded pyannote model and a non-CPU runtime) so the
+        frontend can show a "split speakers" toggle only when it can succeed; it
+        deliberately does not gate on the Whisper model, which surfaces later as a
+        normal transcription error.
+        """
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+        if getattr(self, "_transcribing", False):
+            return {"ok": False, "error": _msg("error.waitTranscription")}
+        if getattr(self, "_saving_recording", False):
+            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+        try:
+            selected = webview.windows[0].create_file_dialog(
+                webview.OPEN_DIALOG, "", False, "", _IMPORT_DIALOG_FILTER
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("audio file picker failed: %s", exc)
+            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+        if not selected:
+            return {"ok": True, "cancelled": True, "path": "", "name": ""}
+        path_str = selected[0] if isinstance(selected, (list, tuple)) else selected
+        path = Path(path_str)
+        diarization_available = (
+            not self._room_blocked_by_device()
+            and model_manager.is_pyannote_downloaded(MODELS_CACHE)
+            and not (
+                runtime_manager.use_external_runtime()
+                and not runtime_manager.validate_runtime()
+            )
+        )
+        return {
+            "ok": True,
+            "cancelled": False,
+            "path": str(path),
+            "name": path.name,
+            "diarization_available": diarization_available,
+        }
+
+    def transcribe_imported_file(self, path: str, with_diarization: bool) -> dict:
+        """Transcribe a user-chosen audio file as a single-channel Room input.
+
+        The source is copied into ``recordings/<stem>_me.<ext>`` so retry, save,
+        and cleanup stay compatible with the normal recording flow. ``stem`` is
+        ``import_<unix_ts>``. When ``with_diarization`` is ``False`` the Room
+        pipeline runs without pyannote, producing a plain transcript with
+        ``speaker=None`` segments (no ``me``/``them`` split) that works on any
+        engine/device, including a Groq/Call setup without local models.
+        """
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+        if getattr(self, "_transcribing", False):
+            return {"ok": False, "error": _msg("error.waitTranscription")}
+        if getattr(self, "_saving_recording", False):
+            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+        if not path:
+            return {"ok": False, "error": _msg("error.noDataToSave")}
+        src = Path(path)
+        if not src.exists() or not src.is_file():
+            return {"ok": False, "error": _msg("error.importMissingFile")}
+        if src.suffix.lower() not in _IMPORT_AUDIO_EXTS:
+            return {"ok": False, "error": _msg("error.importUnsupportedFormat")}
+        ext = src.suffix.lower()
+        stem = f"import_{int(time.time())}"
+        try:
+            RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+            dest = RECORDINGS_DIR / f"{stem}_me{ext}"
+            # Stream the copy so a multi-GB import never loads the whole file
+            # into RAM (a full read_bytes/write_bytes can hang or OOM on a low
+            # memory box or an oversized WAV).
+            shutil.copyfile(src, dest)
+        except OSError as exc:
+            # Remove a partial destination so a same-second retry or a later
+            # ``find_recording_audio`` scan never picks up a truncated file.
+            try:
+                if "dest" in locals() and Path(dest).exists():
+                    Path(dest).unlink()
+            except OSError:
+                pass
+            log.warning("audio import copy failed: %s", exc)
+            return {"ok": False, "error": _msg("error.importCopyFailed", message=str(exc))}
+        # Snapshot the prior retryable-source and meeting identity so a
+        # synchronous ``_start_transcription`` refusal (e.g. a transcription
+        # that started between the guard above and here) restores them instead
+        # of leaving the import copy orphaned and the previous workspace lost.
+        prev_wavs = dict(self._last_wavs)
+        prev_stem = self._last_stem
+        prev_mode = self._last_mode
+        prev_diarization = getattr(self, "_last_with_diarization", True)
+        # Reset the per-meeting context so the imported transcript does not
+        # inherit the previous workspace's glossary/them_name, mirroring how a
+        # new recording clears the ephemeral state before publishing its stem.
+        self._them_name = ""
+        self._meeting_glossary = []
+        # No manual ``_gen``/``_content_gen`` bump here: ``_begin_transcription``
+        # performs the atomic generation reset under ``_transcribe_state_lock``.
+        # A redundant pre-bump would double-increment the worker's generation and
+        # silently drop an in-flight live/retry transcription's final commit.
+        self._last_wavs = {"me": str(dest)}
+        self._last_stem = stem
+        self._last_mode = "room"
+        self._last_with_diarization = with_diarization
+        self._put("has_wav", True)
+        self._put("storage", _recordings_storage_state())
+        self._put("meeting_context", {"meeting_glossary": [], "them_name": ""})
+        started = self._start_transcription(
+            {"me": str(dest)}, stem, mode_key="room", with_diarization=with_diarization
+        )
+        if not started:
+            self._last_wavs = prev_wavs
+            self._last_stem = prev_stem
+            self._last_mode = prev_mode
+            self._last_with_diarization = prev_diarization
+            self._put("has_wav", bool(prev_wavs))
+            try:
+                dest.unlink()
+            except OSError:
+                pass
+            return {"ok": False, "error": _msg("error.transcriptionStartFailed")}
         return {"ok": True}
 
     def _begin_transcription(self, preserve_transcript: bool = False) -> bool:
@@ -2681,6 +2842,7 @@ class WebApi:
         mode_key=None,
         draft_segments=None,
         reuse_cached_engine: bool = False,
+        with_diarization: bool = True,
     ) -> bool:
         from credentials import activate_tokens
         engine_key = self.settings.engine
@@ -2782,6 +2944,7 @@ class WebApi:
                 model_error = self._check_required_models_ready(
                     engine_key=engine_key,
                     mode_key=mode_key,
+                    with_diarization=with_diarization,
                 )
                 if model_error is not None:
                     put("error", model_error)
@@ -2827,6 +2990,7 @@ class WebApi:
                         progress=progress,
                         engine_model=engine_model,
                         engine=cached_engine,
+                        with_diarization=with_diarization,
                     )
                 with self._transcribe_state_lock:
                     if not self._transcription_generation_current(gen):
@@ -2836,10 +3000,11 @@ class WebApi:
                     else:
                         self._last_segments_raw = []
                     self._last_mode = mode_key
+                    self._last_with_diarization = with_diarization
                     self._last_segments = segments
                     self._last_stem = stem
                     self._last_transcript_is_draft = False
-                if mode_key == "room":
+                if mode_key == "room" and with_diarization:
                     from diarize.assign import assign_me_them
                     assign_me_them(segments)
                 put("done", (stem, [
@@ -3121,6 +3286,9 @@ class WebApi:
             self._last_mode = "call"
         elif "me" in self._last_wavs:
             self._last_mode = "room"
+        # Reloaded meetings default to diarization-on retry; the imported-audio
+        # no-split choice is not persisted to the transcript schema.
+        self._last_with_diarization = True
 
         meeting = next(
             (

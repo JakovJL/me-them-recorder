@@ -85,7 +85,8 @@ Two directions, both thread-safe:
   `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
   `delete_credential`, `start_recording`, `pause_recording`, `stop_recording`,
-  `transcribe_last`, `save_outputs`, `analyze_transcript`,
+  `transcribe_last`, `pick_audio_file`, `transcribe_imported_file`,
+   `save_outputs`, `analyze_transcript`,
   `get_analysis_estimate`, `save_analysis`, `ask_transcript`,
   `list_meetings`, `load_meeting`, `copy_saved_meeting`, `export_meeting`,
   `clear_recordings`, `open_folder`, `open_openrouter_privacy`,
@@ -335,8 +336,17 @@ string lives in the frontend dictionary.
    which the bridge mirrors to the backend for the next transcription. A
    per-meeting "them" display-name text input (visible while idle) mirrors its
    value to the bridge via `set_them_name` on every change and reset; a
-   `meeting_context` event from Python clears both values when a different
-   meeting or a fresh recording becomes current.
+`meeting_context` event from Python clears both values when a different
+    meeting or a fresh recording becomes current.
+   The idle state also exposes a "Transcribe audio file" action under the glossary
+   field. It opens a native file picker (`pick_audio_file`); on a successful pick
+   an inline card shows the chosen filename and (when a downloaded pyannote model
+   and a non-CPU runtime make speaker diarization available) a "Split speakers
+   into me/them" toggle, then starts transcription via
+   `transcribe_imported_file(path, with_diarization)`. When diarization is
+   unavailable the card notes a plain-text transcript and the toggle is hidden.
+   The chosen file is copied into `recordings/` as `import_<unix_ts>_me.<ext>`,
+   so retry, save, and cleanup stay compatible with the normal recording flow.
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
   transcript JSON files with title/date/text/speaker search, date, duration,
   segment count, excerpt, summary badge, and a direct copy action. Copy loads

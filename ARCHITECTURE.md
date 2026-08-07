@@ -12,17 +12,24 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
                  │ audio/io.save_session                  │
                  └────► recordings/<stem>_me.<audio>  ─┐
                         recordings/<stem>_them.<audio> ─┤
-                                                    ▼
-                 ┌────────────── Transcribe ──────────────┐
-  _me.<audio> ──►│ transcribe/pipeline.transcribe_call    │
-  _them.<audio> ─►│   + engine (local | groq)              │
-                 └────► list[Segment] (speaker = me/them) ─┐
-                                                           │
-  single audio ─► transcribe/pipeline.transcribe_room ────┤
-                 │   + pyannote diarization (Room only)    │
-                 └────► list[Segment] (raw SPEAKER_xx) ─────┤
-                                                           ▼
-                 ┌──────────── Assign / Output ────────────┐
+▼
+                  ┌────────────── Transcribe ──────────────┐
+   _me.<audio> ──►│ transcribe/pipeline.transcribe_call    │
+   _them.<audio> ─►│   + engine (local | groq)              │
+                  └────► list[Segment] (speaker = me/them) ─┐
+                                                            │
+   single audio ─► transcribe/pipeline.transcribe_room ────┤
+                  │   + pyannote diarization (Room only)    │
+                  └────► list[Segment] (raw SPEAKER_xx) ─────┤
+                                                            │
+   chosen file ─► pick_audio_file → transcribe_imported_file│
+                  │   copy to recordings/import_<ts>_me.ext │
+                  │   transcribe_room(with_diarization=…)    ┤
+                  │   • split when pyannote+GPU available   │
+                  │   • plain transcript otherwise           │
+                  └────► list[Segment] ──────────────────────┤
+                                                            ▼
+                  ┌──────────── Assign / Output ────────────┐
   Room: diarize/assign.assign_me_them (or manual remap)    │
   output.write_both ─► output/<stem>.txt + .json           │
                  (or draft wrapper after final-pass failure)
@@ -79,6 +86,16 @@ from another meeting's segments.
   / `unknown` labels — the caller applies `diarize/assign.assign_me_them`
   (first speaker on the timeline = `me`, rest = `them`). Raw labels are kept so
   the GUI's manual remap dialog can re-map from scratch (idempotent).
+  `transcribe_room(with_diarization=False)` skips pyannote entirely and emits a
+  plain transcript with `speaker=None` segments; the "Transcribe a chosen audio
+  file" importer (`pick_audio_file` + `transcribe_imported_file`) uses this so a
+  single file transcribes on any engine/device — including a Groq/Call setup with
+  no local models — and reports `diarization_available` so the UI only offers a
+  speaker split when pyannote and a non-CPU runtime are present. The chosen file
+  is copied into `recordings/import_<unix_ts>_me.<ext>` so retry, save, and
+  cleanup stay compatible with the normal recording flow; the no-split choice is
+  kept in-memory only (`_last_with_diarization`), so the transcript JSON schema
+  is unchanged.
 
 ## Two engines
 

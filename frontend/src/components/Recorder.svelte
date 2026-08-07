@@ -1,10 +1,11 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, meetingGlossary, modelDownload, settings, themName } from '../lib/store.js';
+  import { get } from 'svelte/store';
+  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, meetingGlossary, modelDownload, settings, themName, importChoice } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
-  import { start, stop, pause } from '../lib/recorder.js';
+  import { start, stop, pause, transcribeFile, transcribeImportedFile } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
-  import { Loader2, Pause, Square, Play } from 'lucide-svelte';
+  import { Loader2, Pause, Square, Play, FileAudio } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
@@ -27,6 +28,34 @@
   $: if ($themName !== lastThemSent) {
     lastThemSent = $themName;
     try { call('set_them_name', $themName || ''); } catch { /* bridge not ready */ }
+  }
+
+  // Imported-audio flow: after the native picker returns, an inline card shows
+  // the chosen filename and, when speaker diarization is available, a "split
+  // speakers" toggle. ``importSplit`` is local card state reset each time a
+  // new file is picked; the default mirrors the most common case (split).
+  let importSplit = true;
+
+  async function pickAudioFile() {
+    const result = await transcribeFile();
+    if (!result) return;
+    importSplit = true;
+    importChoice.set(result);
+  }
+
+  function cancelImport() {
+    importChoice.set(null);
+  }
+
+  async function startImportTranscription() {
+    const choice = get(importChoice);
+    if (!choice) return;
+    const withDiarization = choice.diarization_available ? importSplit : false;
+    importChoice.set(null);
+    // The optimistic ``transcription_state=running`` + rollback lives in the
+    // ``transcribeImportedFile`` wrapper (mirroring ``stop``), so the idle
+    // section collapses immediately while a synchronous rejection restores it.
+    await transcribeImportedFile(choice.path, withDiarization);
   }
 
   function stateLabel(channel, translate, translateMessage) {
@@ -188,6 +217,47 @@
       />
       <span class="meeting-glossary-hint">{$t('recorder.glossaryHint')}</span>
     </div>
+
+    {#if $importChoice}
+      <div class="import-card" role="group" aria-label={$t('import.title')}>
+        <div class="import-head">
+          <FileAudio size={16} />
+          <strong>{$t('import.title')}</strong>
+        </div>
+        <p class="import-file">{$t('import.selectedFile', { name: $importChoice.name })}</p>
+        {#if $importChoice.diarization_available}
+          <label class="import-split">
+            <input type="checkbox" bind:checked={importSplit} />
+            <span>
+              <span class="import-split-label">{$t('import.splitSpeakers')}</span>
+              <small>{$t('import.splitHint')}</small>
+            </span>
+          </label>
+        {:else}
+          <p class="import-nosplit">{$t('import.noSplitHint')}</p>
+        {/if}
+        <div class="import-actions">
+          <button class="import-cancel" type="button" on:click={cancelImport}>
+            {$t('import.cancel')}
+          </button>
+          <button class="import-go" type="button" on:click={startImportTranscription}>
+            {$t('import.transcribe')}
+          </button>
+        </div>
+      </div>
+    {:else}
+      <button
+        class="import-btn"
+        type="button"
+        on:click={pickAudioFile}
+        aria-label={$t('recorder.transcribeFileAria')}
+        title={$t('recorder.transcribeFile')}
+      >
+        <FileAudio size={16} />
+        <span>{$t('recorder.transcribeFile')}</span>
+      </button>
+      <span class="import-hint">{$t('recorder.importHint')}</span>
+    {/if}
   {/if}
 
   <LivePanel />
@@ -296,6 +366,7 @@
     0% { transform: scale(1); opacity: 0.6; }
     100% { transform: scale(1.9); opacity: 0; }
   }
+  @keyframes stageIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   .timer { font-size: var(--font-size-display); font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; transition: font-size 0.28s ease; }
   .channels { width: min(420px, 90%); display: flex; flex-direction: column; gap: 9px; transition: width 0.28s ease; }
   .channel { display: flex; flex-direction: column; gap: 5px; }
@@ -324,6 +395,49 @@
   .meeting-glossary { width: min(360px, 86%); display: flex; flex-direction: column; gap: 6px; }
   .meeting-glossary-label { font-size: var(--font-size-control); color: var(--text-dim); font-weight: var(--font-weight-semibold); text-align: center; }
   .meeting-glossary-hint { font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }
+  .import-btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    min-height: 38px; padding: 0 16px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--bg-elev-2);
+    color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold);
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+  .import-btn:hover { border-color: var(--accent); color: var(--accent-hover); }
+  .import-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .import-hint { font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; margin-top: -6px; }
+  .import-card {
+    width: min(360px, 86%);
+    display: flex; flex-direction: column; gap: 9px;
+    padding: 14px; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--card-bg); box-shadow: var(--shadow-soft);
+    animation: stageIn 0.16s ease;
+  }
+  .import-head { display: flex; align-items: center; gap: 8px; color: var(--accent-hover); }
+  .import-head strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); color: var(--text); }
+  .import-file {
+    margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--bg-elev-2);
+    color: var(--text); font-size: var(--font-size-control);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .import-split { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+  .import-split input { margin-top: 3px; accent-color: var(--accent); }
+  .import-split span { display: flex; flex-direction: column; gap: 2px; }
+  .import-split-label { font-size: var(--font-size-control); color: var(--text); font-weight: var(--font-weight-semibold); }
+  .import-split small { font-size: var(--font-size-caption); color: var(--text-dim); line-height: 1.4; }
+  .import-nosplit { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--bg-elev-2); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .import-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 2px; }
+  .import-cancel {
+    padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--bg-elev-2); color: var(--text-dim);
+    font-size: var(--font-size-control); font-weight: var(--font-weight-semibold);
+  }
+  .import-cancel:hover { color: var(--text); border-color: var(--text-dim); }
+  .import-go {
+    padding: 8px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff;
+    font-size: var(--font-size-control); font-weight: var(--font-weight-semibold);
+  }
+  .import-go:hover { background: var(--accent-hover); }
   .transport { display: flex; gap: 10px; margin-top: 2px; }
   .transport-pause {
     display: inline-flex; align-items: center; gap: 7px;

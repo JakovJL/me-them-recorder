@@ -45,6 +45,12 @@ explicitly ask for a cloud summary.
 - **Selectable source-audio storage** — Settings → Application offers compact
   Ogg Opus (recommended/default), lossless FLAC, or uncompressed WAV. Existing
   recordings remain readable and are never converted automatically.
+- **Transcribe an existing audio file** — pick any WAV/FLAC/OGG/Opus/MP3/M4A/AAC/WMA/AIFF
+  file from the idle recorder and transcribe it directly. When a downloaded
+  pyannote model and a GPU runtime are available, a toggle splits speakers into
+  `me`/`them`; otherwise it transcribes as plain text, so even a Groq/Call setup
+  with no local models can import audio. The chosen file is copied into the
+  recordings folder so retry, save, and cleanup work just like a real recording.
 - **Meeting analysis & Q&A** via OpenRouter or any compatible Custom API
   (opt-in), with adaptive recovery from truncated or incompatible model
   responses.
@@ -241,7 +247,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 453 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 469 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs
@@ -296,6 +302,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.103** (the single source of truth is
+Current release: **v0.1.0-alpha.104** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

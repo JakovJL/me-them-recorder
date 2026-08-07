@@ -65,6 +65,40 @@ export async function transcribe() {
   if (!r.ok) showToast(r.error, 'error');
 }
 
+export async function transcribeFile() {
+  const st = get(recState);
+  if (['recording', 'paused', 'saving'].includes(st)) return null;
+  if (get(transcriptionState) === 'running') return null;
+  const r = await call('pick_audio_file');
+  if (!r.ok) {
+    showToast(r.error, 'error');
+    return null;
+  }
+  if (r.cancelled) return null;
+  return r;
+}
+
+export async function transcribeImportedFile(path, withDiarization) {
+  const previous = get(transcriptionState);
+  // Reflect an immediate intent locally so the idle section (and its import
+  // card) collapses before the backend confirms. Roll back to the previous
+  // state on any synchronous rejection — the backend's own ``transcription_state``
+  // event drives the accepted case, and its worker-driven ``error`` event drives
+  // the async failure case, so the store must never stay pinned at ``running``
+  // when the bridge call returns ``{ok: false}`` without spawning a worker.
+  transcriptionState.set('running');
+  try {
+    const r = await call('transcribe_imported_file', path, withDiarization);
+    if (!r.ok) {
+      transcriptionState.set(previous);
+      showToast(r.error, 'error');
+    }
+  } catch (error) {
+    transcriptionState.set(previous);
+    showToast(t('error.unexpected', { message: error?.message || error }), 'error');
+  }
+}
+
 export async function save() {
   if (get(transcriptSaveState) === 'saving') return false;
   const transcriptAtStart = get(transcript);

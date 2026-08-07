@@ -80,6 +80,11 @@ export const meetingGlossary = writable([]);
 // Per-meeting display name for the "them" speaker; always starts blank and is
 // reset on New recording. Mirrored to the bridge via set_them_name.
 export const themName = writable('');
+// Ephemeral inline-card state for the "transcribe a chosen audio file" flow:
+// after the native picker returns, Recorder shows a compact card with the
+// selected filename and (when available) a "split speakers" toggle + Transcribe
+// button. Cleared on cancel, on starting transcription, and on New recording.
+export const importChoice = writable(null);
 export const toasts = writable([]);
 export const view = writable('recorder');
 export const settingsOpen = writable(false);
@@ -191,6 +196,7 @@ export function resetRecordingUi() {
   recordingElapsed.set(0);
   meetingGlossary.set([]);
   themName.set('');
+  importChoice.set(null);
   currentMeeting.set(null);
   view.set('recorder');
   return true;
