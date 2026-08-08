@@ -67,3 +67,41 @@ describe('transcriptionLabelKey', () => {
     }
   });
 });
+
+describe('analysis/search titlebar status keys', () => {
+  // The titlebar line shows an overall percent for background analysis/Q&A
+  // (status.analyzingProgress / status.searchingAnswerProgress), so every
+  // locale must carry the interpolated {{percent}} form of its base label.
+  const locales = ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi'];
+  const bases = ['status.analyzing', 'status.searchingAnswer'];
+  const progress = ['status.analyzingProgress', 'status.searchingAnswerProgress'];
+
+  test('progress keys exist and interpolate {{percent}} in all 15 locales', () => {
+    for (const locale of locales) {
+      for (const key of progress) {
+        const out = translate(locale, key, { percent: 42 });
+        assert.notEqual(out, '', `${locale}: ${key} must not be empty`);
+        assert.ok(out.includes('42%'), `${locale}: ${key} must interpolate the percent, got '${out}'`);
+      }
+    }
+  });
+
+  test('progress keys stay in the locale language, not an English placeholder', () => {
+    for (const locale of locales) {
+      if (locale === 'en') continue;
+      for (const key of progress) {
+        const out = translate(locale, key, { percent: 42 });
+        assert.ok(!/Analyzing|Searching|Answer/.test(out), `${locale}: ${key} must be translated, got '${out}'`);
+      }
+    }
+  });
+
+  test('a progress key composes from its base label plus the percent', () => {
+    // The pattern this feature relies on: base label + ' {{percent}}%'.
+    for (const locale of locales) {
+      const base = translate(locale, bases[0]);
+      const out = translate(locale, progress[0], { percent: 7 });
+      assert.equal(out, `${base} 7%`, `${locale}: analyzingProgress should extend analyzing`);
+    }
+  });
+});

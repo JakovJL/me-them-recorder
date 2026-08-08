@@ -63,6 +63,7 @@ def _segments_from_payload(payload: object) -> list[Segment]:
         speaker = item.get("speaker")
         speaker_name = item.get("speaker_name")
         speaker_id = item.get("speaker_id")
+        language = item.get("language")
         segments.append(Segment(
             start=start,
             end=end,
@@ -71,6 +72,7 @@ def _segments_from_payload(payload: object) -> list[Segment]:
             confidence=confidence,
             speaker_name=(str(speaker_name) if speaker_name else None),
             speaker_id=(str(speaker_id) if speaker_id else None),
+            language=(str(language) if language else None),
         ))
     return segments
 
@@ -290,6 +292,7 @@ def write_json(
             "speaker_id": seg.speaker_id,
             "text": seg.text,
             "confidence": (None if seg.confidence is None else float(seg.confidence)),
+            "language": seg.language,
         }
         for seg in segments
     ]

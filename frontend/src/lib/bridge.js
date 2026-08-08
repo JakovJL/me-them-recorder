@@ -24,6 +24,11 @@ const POLL_MS = 120;
 // first-paint cache kept in sync by applyTheme().
 const THEME_STORAGE_KEY = 'me-them-theme';
 
+// Overall percent for the titlebar status line from a (done, total) pair.
+function pctOf([done, total]) {
+  return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+}
+
 // Apply the theme attribute and remember it for the next launch.
 export function applyTheme(theme) {
   const value = theme === 'light' ? 'light' : 'dark';
@@ -436,7 +441,21 @@ export function applyEvent(ev) {
       analysisState.set(ev.payload);
       if (ev.payload === 'running') meetingTab.set('summary');
       break;
-    case 'analysis_progress': analysisProgress.set(ev.payload); break;
+    case 'analysis_progress': {
+      analysisProgress.set(ev.payload);
+      // Surface the analysis percent in the titlebar line, but never fight
+      // the recording/transcription status — those matter more mid-flow and
+      // analysis runs in the background (it may overlap a fresh recording).
+      // A single-request analysis (total <= 1) has no meaningful progress:
+      // the percent would sit at 0% for the whole model call, then jump.
+      if (get(recState) === 'idle' && get(transcriptionState) !== 'running') {
+        const total = Number(ev.payload[1]) || 0;
+        status.set(total > 1
+          ? { key: 'status.analyzingProgress', params: { percent: pctOf(ev.payload) } }
+          : { key: 'status.analyzing', params: {} });
+      }
+      break;
+    }
     case 'analysis_error': {
       analysisError.set(ev.payload || '');
       if (ev.payload) showToast(ev.payload, 'error');
@@ -453,7 +472,16 @@ export function applyEvent(ev) {
       questionState.set(ev.payload);
       if (ev.payload === 'running') meetingTab.set('questions');
       break;
-    case 'question_progress': questionProgress.set(ev.payload); break;
+    case 'question_progress': {
+      questionProgress.set(ev.payload);
+      if (get(recState) === 'idle' && get(transcriptionState) !== 'running') {
+        const total = Number(ev.payload[1]) || 0;
+        status.set(total > 1
+          ? { key: 'status.searchingAnswerProgress', params: { percent: pctOf(ev.payload) } }
+          : { key: 'status.searchingAnswer', params: {} });
+      }
+      break;
+    }
     case 'question_error': {
       questionError.set(ev.payload || '');
       if (ev.payload) showToast(ev.payload, 'error');

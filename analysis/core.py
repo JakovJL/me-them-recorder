@@ -166,6 +166,31 @@ Use null when an owner, deadline, or source timestamp is not explicit.
 Keep the summary concise and merge duplicates. Extract no more than 12 decisions,
 20 tasks, 12 unanswered questions, and 16 chapters. Keep every item compact."""
 
+# Language code -> human-readable name for the analysis prompt. The base
+# prompt already asks for the transcript's predominant language, but some
+# models ignore that and pick an unrelated language, so the app pins the
+# output language explicitly from what the recognizer actually produced.
+UI_LANGUAGE_NAMES = {
+    "en": "English", "ru": "Russian", "de": "German", "es": "Spanish",
+    "fr": "French", "pt": "Portuguese", "zh": "Chinese", "ja": "Japanese",
+    "ko": "Korean", "tr": "Turkish", "it": "Italian", "pl": "Polish",
+    "uk": "Ukrainian", "id": "Indonesian", "vi": "Vietnamese",
+}
+
+
+def _analysis_system_prompt(output_language: str | None) -> str:
+    """The base analysis prompt, pinned to the transcript's own language."""
+    if not output_language:
+        return _SYSTEM_PROMPT
+    name = UI_LANGUAGE_NAMES.get(output_language)
+    if not name:
+        return _SYSTEM_PROMPT
+    return (
+        f"{_SYSTEM_PROMPT}\n"
+        f"Write the analysis in {name} ({output_language}), the language of the "
+        f"transcript. Respond in {name}."
+    )
+
 _QUESTION_SYSTEM_PROMPT = """You answer questions about a meeting transcript.
 Return only the requested JSON and answer in the language of the user's question.
 Use the transcript as the only source of factual claims. Conversation history is
@@ -779,6 +804,7 @@ def _analyze_part(
     structured_output: bool,
     request_json: Callable[[dict[str, Any], str], dict[str, Any]],
     provider_name: str,
+    system_prompt: str = _SYSTEM_PROMPT,
 ) -> tuple[dict[str, Any], str]:
     prompt = (
         f"Analyze transcript part {index} of {total}. Extract a concise summary, "
@@ -790,6 +816,7 @@ def _analyze_part(
         _payload(
             model,
             prompt,
+            system_prompt=system_prompt,
             provider_options=provider_options,
             structured_output=structured_output,
         ),
@@ -814,8 +841,16 @@ def analyze_transcript(
     model_validator: Callable[[str], str],
     provider_name: str = "Analysis provider",
     cancel: threading.Event | None = None,
+    output_language: str | None = None,
 ) -> dict[str, Any]:
-    """Analyze a completed transcript and return the stable UI/output shape."""
+    """Analyze a completed transcript and return the stable UI/output shape.
+
+    ``output_language`` is an ISO 639-1 code (``en``, ``ru``, ...) the result
+    should be written in — the language the recognizer detected for this
+    transcript. The base prompt already prefers the transcript's own language;
+    pinning it explicitly is the reliable fallback some models need (they may
+    otherwise pick an unrelated language).
+    """
     if require_api_key and (not api_key or not api_key.strip()):
         raise AnalysisError(f"Не указан ключ {provider_name}")
     if not segments:
@@ -830,6 +865,7 @@ def analyze_transcript(
     total_requests = len(chunks) + (1 if len(chunks) > 1 else 0)
     part_results: list[dict[str, Any]] = []
     actual_models: list[str] = []
+    system_prompt = _analysis_system_prompt(output_language)
     for index, chunk in enumerate(chunks, start=1):
         _raise_if_cancelled(cancel)
         part, actual_model = _analyze_part(
@@ -842,6 +878,7 @@ def analyze_transcript(
             structured_output,
             request_json,
             provider_name,
+            system_prompt=system_prompt,
         )
         part_results.append(part)
         if actual_model:
@@ -863,6 +900,7 @@ def analyze_transcript(
             _payload(
                 selected_model,
                 prompt,
+                system_prompt=system_prompt,
                 provider_options=provider_options,
                 structured_output=structured_output,
             ),

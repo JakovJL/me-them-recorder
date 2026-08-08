@@ -26,6 +26,10 @@ class Segment:
     speaker_name: optional custom display name frozen at save time.
     speaker_id: stable per-voice identity (``speaker_1``, ``speaker_2``, ...)
         assigned after Room/import diarization; None for Call channels.
+    language: ISO 639-1 code the engine detected or was told to use for this
+        transcript ("en", "ru", ...). Set from the recognizer result so
+        downstream consumers (analysis) can pin the output language without
+        trusting a model's guess.
     """
 
     start: float
@@ -35,6 +39,7 @@ class Segment:
     confidence: Optional[float] = None
     speaker_name: Optional[str] = None
     speaker_id: Optional[str] = None
+    language: Optional[str] = None
 
 
 class DiarizationFailure(RuntimeError):

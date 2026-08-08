@@ -9,7 +9,7 @@
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
     transcriptionStage, channelHealth, recordingElapsed, currentMeeting, analysisState,
-    questionState, modelsState, modelDownload, settings,
+    analysisProgress, questionState, questionProgress, modelsState, modelDownload, settings,
   } from '../lib/store.js';
   import { transcribe, save, openFolder } from '../lib/recorder.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
@@ -24,6 +24,12 @@
   $: wavReady = $hasWav && !$hasTranscript && !transcribing && !transcribeError;
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
+  // The background-job chip shows the same (done, total) progress the tabs
+  // do, so an analysis running under the Transcript tab is not a mystery.
+  // A single-request analysis (total <= 1) has no meaningful percent — it
+  // would read as a stuck 0% for the whole model call.
+  $: bgProgress = analyzing ? $analysisProgress : $questionProgress;
+  $: bgPct = bgProgress[1] > 1 ? Math.min(100, Math.round((bgProgress[0] / bgProgress[1]) * 100)) : null;
   $: savingTranscript = $transcriptSaveState === 'saving';
   $: transcriptSaved = $transcriptSaveState === 'saved';
 
@@ -178,7 +184,7 @@
   {#if analyzing || asking}
     <div class="background-job">
       <Loader2 class="spin" size={15} />
-      <span>{$t(analyzing ? 'rightbar.analysisInSummary' : 'rightbar.answerInQuestions')}</span>
+      <span>{$t(analyzing ? 'rightbar.analysisInSummary' : 'rightbar.answerInQuestions')} {#if bgPct !== null}· {bgPct}%{/if}</span>
     </div>
   {/if}
 </aside>

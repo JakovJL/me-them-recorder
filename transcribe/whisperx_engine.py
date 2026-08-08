@@ -197,6 +197,10 @@ class WhisperXEngine:
         """
         result = self._transcribe_model(audio, params)
 
+        # The recognizer reports the detected language (or the forced one);
+        # keep it on the segments so analysis can pin its output language
+        # instead of trusting the LLM's guess.
+        language = result.get("language") or params.language_for("local")
         segments: list[Segment] = []
         for seg in result.get("segments", []):
             text = (seg.get("text") or "").strip()
@@ -208,6 +212,7 @@ class WhisperXEngine:
                     end=float(seg["end"]),
                     text=text,
                     confidence=_avg_logprob_as_conf(seg.get("avg_logprob")),
+                    language=language,
                 )
             )
         if progress is not None:
@@ -351,6 +356,7 @@ class WhisperXEngine:
                 text=text,
                 speaker=speaker,
                 confidence=_avg_logprob_as_conf(seg.get("avg_logprob")),
+                language=lang,
             ))
         if progress is not None:
             progress(len(segments), 0)

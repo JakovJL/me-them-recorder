@@ -587,3 +587,56 @@ def test_data_policy_404_has_actionable_privacy_message(monkeypatch):
 
     assert len(calls) == 1
     assert calls[0]["model"] == "chosen/model:free"
+
+
+def test_ui_language_names_cover_every_ui_locale():
+    from analysis.core import UI_LANGUAGE_NAMES
+
+    for code in (
+        "en", "ru", "de", "es", "fr", "pt", "zh", "ja", "ko",
+        "tr", "it", "pl", "uk", "id", "vi",
+    ):
+        assert UI_LANGUAGE_NAMES[code], f"missing language name for {code}"
+
+
+def test_analysis_system_prompt_pins_the_transcript_language():
+    from analysis.core import _SYSTEM_PROMPT, _analysis_system_prompt
+
+    prompt = _analysis_system_prompt("ru")
+    assert prompt.startswith(_SYSTEM_PROMPT)
+    assert "Russian (ru)" in prompt
+    assert "the language of the transcript" in prompt
+    assert "interface language" not in prompt
+
+
+def test_analysis_system_prompt_without_language_keeps_base_prompt():
+    from analysis.core import _SYSTEM_PROMPT, _analysis_system_prompt
+
+    assert _analysis_system_prompt(None) == _SYSTEM_PROMPT
+    assert _analysis_system_prompt("xx") == _SYSTEM_PROMPT
+
+
+def test_output_language_reaches_the_system_message(monkeypatch):
+    seen = {}
+
+    def fake_request(payload, key):
+        seen.update(payload=payload)
+        return _response()
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    analyze_transcript(
+        [Segment(0, 2, "Обсудим релиз", speaker="me")],
+        "secret",
+        output_language="ru",
+    )
+
+    system = seen["payload"]["messages"][0]["content"]
+    assert "Russian (ru)" in system
+
+    analyze_transcript(
+        [Segment(0, 2, "Обсудим релиз", speaker="me")],
+        "secret",
+        output_language=None,
+    )
+    system = seen["payload"]["messages"][0]["content"]
+    assert "Russian (ru)" not in system

@@ -373,6 +373,7 @@ class GroqEngine:
 
     def _parse(self, resp, fallback_duration: float = 0.0) -> list[Segment]:
         """Convert Groq verbose_json response into Segments (chunk-local times)."""
+        language = _response_field(resp, "language", None)
         segs = []
         raw_segments = _response_field(resp, "segments", []) or []
         for s in raw_segments:
@@ -387,6 +388,7 @@ class GroqEngine:
                 end=float(_response_field(s, "end", 0.0)),
                 text=text,
                 confidence=None,  # Groq doesn't expose per-segment confidence
+                language=language,
             ))
         if not segs:
             # Older SDK/API combinations may expose only the aggregate text
@@ -394,7 +396,7 @@ class GroqEngine:
             # than incorrectly telling the user that nothing was recognized.
             text = (_response_field(resp, "text", "") or "").strip()
             if text:
-                segs.append(Segment(0.0, fallback_duration, text, confidence=None))
+                segs.append(Segment(0.0, fallback_duration, text, confidence=None, language=language))
         return segs
 
 

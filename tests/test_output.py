@@ -71,8 +71,8 @@ def test_write_text_draft_marks_only_first_line(tmp_path):
 def test_write_json_schema(tmp_path):
     """Item 17: fixed schema includes optional speaker display metadata."""
     segs = [
-        Segment(3.0, 5.4, "x", speaker="me", confidence=0.9),
-        Segment(7.0, 9.0, "y", speaker="them", confidence=None),
+        Segment(3.0, 5.4, "x", speaker="me", confidence=0.9, language="en"),
+        Segment(7.0, 9.0, "y", speaker="them", confidence=None, language=None),
     ]
     path = tmp_path / "t.json"
     write_json(segs, path)
@@ -83,13 +83,35 @@ def test_write_json_schema(tmp_path):
     keys = set(data[0].keys())
     assert keys == {
         "start", "end", "speaker", "speaker_name", "speaker_id", "text",
-        "confidence",
+        "confidence", "language",
     }
     assert data[0]["speaker_name"] is None
     assert data[0]["speaker_id"] is None
     assert data[0]["confidence"] == 0.9
+    assert data[0]["language"] == "en"
     assert data[1]["confidence"] is None
+    assert data[1]["language"] is None
     assert data[1]["speaker"] == "them"
+
+
+def test_language_survives_save_and_load_round_trip(tmp_path):
+    """The recognized language is persisted so re-opened meetings keep it."""
+    write_both(
+        [Segment(0.0, 1.0, "hello", speaker="me", language="en")],
+        "lang_meeting",
+        out_dir=tmp_path,
+    )
+    loaded = load_saved_meeting("lang_meeting", out_dir=tmp_path)
+    assert loaded["segments"][0].language == "en"
+
+
+def test_load_saved_meeting_tolerates_legacy_files_without_language(tmp_path):
+    path = tmp_path / "legacy.json"
+    path.write_text(json.dumps([{
+        "start": 0.0, "end": 1.0, "speaker": "me", "text": "old",
+    }]), encoding="utf-8")
+    loaded = load_saved_meeting("legacy", out_dir=tmp_path)
+    assert loaded["segments"][0].language is None
 
 
 def test_write_json_speaker_unknown_when_none(tmp_path):

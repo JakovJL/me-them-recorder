@@ -222,6 +222,7 @@ def analyze_transcript(
     structured_output: bool = True,
     *,
     cancel: threading.Event | None = None,
+    output_language: str | None = None,
 ) -> dict[str, Any]:
     return core.analyze_transcript(
         segments,
@@ -235,6 +236,7 @@ def analyze_transcript(
         model_validator=_selected_model,
         provider_name="OpenRouter",
         cancel=cancel,
+        output_language=output_language,
     )
 
 

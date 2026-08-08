@@ -243,6 +243,7 @@ def analyze_transcript(
     model: str,
     progress: Callable[[int, int], None] | None = None,
     cancel: threading.Event | None = None,
+    output_language: str | None = None,
 ) -> dict[str, Any]:
     request_json = lambda payload, key: _request_json(  # noqa: E731
         payload, key, base_url=base_url
@@ -259,6 +260,7 @@ def analyze_transcript(
         model_validator=_selected_model,
         provider_name="Custom API",
         cancel=cancel,
+        output_language=output_language,
     )
 
 

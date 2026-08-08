@@ -1965,6 +1965,20 @@ class WebApi:
                 return str(name) if isinstance(name, str) and name.strip() else model_id
         return model_id
 
+    def _analysis_output_language(self, segments: list) -> Optional[str]:
+        """The language analysis results must be written in: the transcript's
+        own language (forced by the user's recognition setting, else the
+        language the recognizer detected). ``None`` falls back to the base
+        prompt, which asks for the transcript's predominant language."""
+        setting = (self.settings.language or "").strip().lower()
+        if setting and setting != "auto":
+            return setting
+        for seg in segments:
+            lang = getattr(seg, "language", None)
+            if lang:
+                return str(lang)
+        return None
+
     def _resolve_analysis_model_name(self, provider: str, model_id: str) -> str:
         if provider == "openrouter":
             return self._resolve_model_name(model_id)
@@ -3884,6 +3898,7 @@ class WebApi:
                         model=model,
                         progress=progress,
                         cancel=cancel,
+                        output_language=self._analysis_output_language(segments),
                     )
                 else:
                     from analysis import analyze_transcript as run_analysis
@@ -3900,6 +3915,7 @@ class WebApi:
                             self._openrouter_supports_structured_output(model)
                         ),
                         cancel=cancel,
+                        output_language=self._analysis_output_language(segments),
                     )
                 # Decorate with a human-friendly model name so the UI can show
                 # "Cohere: North Mini Code (free)" instead of the raw id. The
