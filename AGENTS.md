@@ -183,6 +183,14 @@ code.
   machine, reason about ordering and edge cases before the first edit — e.g.
   "does the cancel check need to precede the autosave branch?". Catching it in
   design is cheaper than catching it in a review-gate finding.
+- **Renamed/repurposed a symbol? Grep every use before running tests.** When you
+  rename a variable, change a function's return shape (tuple arity, dict keys),
+  or repurpose an existing name to a new meaning, `grep` ALL call/test sites
+  upfront and fix them in one pass. Do NOT run the suite, read a failure, fix
+  one site, re-run, read the next failure — that per-failure loop burns a test
+  run + file read per broken site. Same for a contract change that breaks N
+  tests: `grep` the shared setup pattern (e.g. `api._analysis_state = "idle"`)
+  and patch all matches at once.
 - **One review-gate run per diff.** See the "Review gate" section: exit 2 is
   advisory. Do not loop the gate to chase LGTM.
 
