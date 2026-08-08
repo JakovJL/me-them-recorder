@@ -252,6 +252,8 @@
   .loading-copy span { color: var(--text-dim); font-size: var(--font-size-control); }
   .loading-copy small { margin-top: 2px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .loading-copy b { margin-left: auto; color: var(--text-dim); font-size: var(--font-size-control); }
+  .loading-copy .cancel { margin-left: auto; align-self: center; border-color: var(--danger-border); color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 10%, var(--bg-elev-2)); }
+  .loading-copy .cancel:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-border) 20%, var(--bg-elev-2)); }
   .progress { height: 4px; margin: 14px 0 16px; overflow: hidden; border-radius: 999px; background: var(--bg-elev-2); }
   .progress span { display: block; height: 100%; min-width: 12%; border-radius: inherit; background: var(--accent); transition: width 0.25s; }
   .skeleton-lines { display: flex; flex-direction: column; gap: 11px; }

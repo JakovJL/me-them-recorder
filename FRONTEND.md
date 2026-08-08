@@ -421,9 +421,12 @@ string lives in the frontend dictionary.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
   states plus a preflight card showing estimated parts/requests, token range,
   ordinary latency range, and selected-model cost. The loading state exposes a
-  **Cancel** button that calls `cancel_analysis` (the backend resets to `idle`
-  at the next cooperative checkpoint and emits a `status.analysisCancelled`
-  toast; a previously ready summary, if any, re-renders). Ready output is one
+  **Cancel** button that calls `cancel_analysis` (the backend releases the slot
+  immediately and emits `analysis_state=idle` + a `status.analysisCancelled`
+  toast, so the UI returns to its input-ready state at once and a new summary
+  can be started right away; a previously ready summary, if any, re-renders).
+  The button is styled with the danger palette (`--danger-border`/text) and a
+  hover so it reads as an active action, not an inert label. Ready output is one
   continuous document for the overview, decisions, tasks, questions, and
   chapters; inline timestamp links navigate to the corresponding transcript
   fragment. The footer shows the model's human-friendly name (`model_name`,
@@ -434,8 +437,9 @@ string lives in the frontend dictionary.
    `model_name` over the raw id), retry state, and clickable evidence excerpts
    (speaker labels resolved via `speakerLabel`).
    Its send action uses an unambiguous upward arrow. The loading-answer row has
-   a **Cancel** button that calls `cancel_question` (pending answer discarded,
-   state returns to `idle`, `status.questionCancelled` toast).
+   a **Cancel** button that calls `cancel_question` (the backend frees the slot
+   at once, the pending answer is discarded, state returns to `idle`, and a
+   `status.questionCancelled` toast is shown; styled with the danger palette).
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
    verification status (Groq + HF + OpenRouter, plus optional Custom API key),
    organized into five focused

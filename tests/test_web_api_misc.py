@@ -461,6 +461,8 @@ def test_transcription_runs_alongside_background_analysis_and_question():
     api._question_state = "idle"
     api._question_error = ""
     api._question_history = []
+    api._analysis_job_gen = 0
+    api._question_job_gen = 0
     api._content_gen = 0
     api._last_segments = [Segment(0, 1, "x", speaker="me")]
     api._last_transcript_is_draft = False
@@ -469,7 +471,8 @@ def test_transcription_runs_alongside_background_analysis_and_question():
     # Analysis claims the slot and snapshots the workspace it belongs to.
     snapshot = api._begin_analysis()
     assert snapshot is not None
-    assert snapshot[0] == 0 and snapshot[1] == "meeting" and snapshot[2]
+    # (job_gen, content_gen, stem, segments)
+    assert snapshot[0] == 1 and snapshot[1] == 0 and snapshot[2] == "meeting" and snapshot[3]
 
     # Transcription no longer waits for a background analysis…
     assert api._begin_transcription() is True

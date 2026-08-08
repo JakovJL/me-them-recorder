@@ -559,15 +559,21 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `exit_wait_and_save` marks shutdown before joining active workers for up to
   120 seconds and lets analysis persist its result before destroying the
   window. A Q&A worker is joined without analysis autosave; `exit_now`
-  explicitly abandons the request. `cancel_analysis` / `cancel_question` set a
-  per-job `threading.Event` (recreated on each run, like the download cancels)
-  that the worker observes cooperatively — between chunk parts, between
-  adaptive retries (whose backoff becomes `cancel.wait`), in the progress
-  callback, and right before publishing — and then discards the result and
-  resets to `idle` without autosave. A single in-flight `urlopen` (transport
-  `timeout=120`) cannot be interrupted, so the cancel takes effect as soon as
-  that call returns. `prepare_close` sets the same events so closing aborts at
-  the next checkpoint instead of waiting out the full operation.
+  explicitly abandons the request. `cancel_analysis` / `cancel_question`
+  release the admission slot **immediately** (the UI returns to idle at once and
+  a new summary/question can start right away) and set a per-job
+  `threading.Event` plus bump a per-slot `_analysis_job_gen` /
+  `_question_job_gen`. The still-running worker observes the event
+  cooperatively — between chunk parts, between adaptive retries (whose backoff
+  becomes `cancel.wait`), in the progress callback, and right before publishing
+  — and then discards the result. Because the cancel bumped the generation, a
+  worker that returns *after* the slot was freed or reused sees its gen no
+  longer matches and exits silently, so a late result can never clobber the
+  now-idle or newer slot. A single in-flight `urlopen` (transport `timeout=120`)
+  cannot be interrupted, so the worker keeps running until that call returns —
+  but the user never waits on it: the slot and UI are already free.
+  `prepare_close` sets the same events so closing aborts at the next checkpoint
+  instead of waiting out the full operation.
 - `write_analysis` separately writes `<stem>.summary.md` for people and
   `<stem>.analysis.json` for integrations. Existing transcript schemas stay
   unchanged.

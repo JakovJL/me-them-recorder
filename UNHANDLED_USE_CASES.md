@@ -374,19 +374,26 @@
 - **Было:** отменить зависший анализ/вопрос было нельзя — только ждать до 120 с
   или убивать приложение.
 - **Стало:** добавлены `cancel_analysis`/`cancel_question` (bridge) и пер-
-  job-овые `threading.Event` по образцу `_local_setup_cancel`. Событие
-  проверяется кооперативно — между чанк-частями в `core.analyze_transcript`/
-  `answer_question`, между адаптивными ретраями (спящий backoff заменён на
-  `cancel.wait`), в `progress`-колбэке воркера и прямо перед публикацией.
-  После отмены результат выбрасывается, состояние сбрасывается в `idle`,
-  предыдущий готовый анализ (если был) остаётся. Проверка отмены в воркере
-  **предшествует** ветке close/stale-autosave, так что явная отмена никогда не
-  сохраняет результат на диск — даже если пользователь успел уйти на другую
-  встречу. Кнопки Cancel в `SummaryView`/`QuestionsView` + тосты
+  job-овые `threading.Event` по образцу `_local_setup_cancel`. **Слот
+  освобождается немедленно** при отмене (сразу `analysis_state`/`question_state`
+  = `idle` + тост), так что UI мгновенно возвращается в исходное состояние и
+  можно сразу запустить новое резюме/вопрос — не дожидаясь воркера. Чтобы
+  поздно вернувшийся воркер старой job не перетёр новое состояние, введено
+  поколение слота (`_analysis_job_gen`/`_question_job_gen`), инкрементируемое
+  при cancel и при новом `_begin_*`; воркер сверяет свой gen и при несовпадении
+  тихо выходит. Событие проверяется кооперативно — между чанк-частями в
+  `core.analyze_transcript`/`answer_question`, между адаптивными ретраями
+  (спящий backoff заменён на `cancel.wait`), в `progress`-колбэке и прямо перед
+  публикацией. После отмены результат выбрасывается, предыдущий готовый анализ
+  (если был) остаётся. Кнопки Cancel в `SummaryView`/`QuestionsView` оформлены в
+  danger-палитре с hover (видны как активное действие, а не заглушка) + тосты
   `status.analysisCancelled`/`status.questionCancelled` во всех 15 языках.
 - **Оговорка:** одиночный in-flight `urlopen(timeout=120)` прервать нельзя —
-  отмена срабатывает, как только этот вызов вернётся. Тесты:
-  `test_cancel_analysis_sets_event_and_drops_result`,
+  воркер продолжает до возврата вызова, но пользователь этого не ждёт: слот и UI
+  уже свободны, а поздний результат отбрасывается по guard поколения. Тесты:
+  `test_cancel_analysis_releases_slot_immediately`,
+  `test_cancel_then_restart_analysis_passes_admission`,
+  `test_stale_worker_does_not_override_new_job`,
   `test_cancel_question_drops_answer_and_resets_to_idle`,
   `test_cancel_analysis_fresh_event_per_job`,
   `test_prepare_close_sets_analysis_and_question_cancel`,

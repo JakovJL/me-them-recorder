@@ -241,6 +241,7 @@ def test_analyze_transcript_routes_to_custom_provider_without_key(monkeypatch):
     api._analysis_state = "idle"
     api._analysis_error = ""
     api._last_analysis = None
+    api._analysis_job_gen = 0
     api._last_segments = [Segment(0, 1, "Text", speaker="me")]
     api._last_stem = "meeting"
     api._custom_api_key = ""
@@ -301,6 +302,7 @@ def test_ask_transcript_routes_to_custom_provider(monkeypatch):
     api._question_state = "idle"
     api._question_error = ""
     api._question_history = []
+    api._question_job_gen = 0
     api._last_segments = [Segment(0, 1, "We ship on Friday", speaker="them")]
     api._last_stem = "meeting"
     api._custom_api_key = "optional-secret"
@@ -367,6 +369,7 @@ def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
     api._analysis_state = "idle"
     api._analysis_error = ""
     api._last_analysis = None
+    api._analysis_job_gen = 0
     api._last_segments = [Segment(0, 1, "Текст", speaker="me")]
     api._last_stem = "meeting"
     api._openrouter_key = "sk-or-key"
@@ -455,6 +458,7 @@ def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
     api._question_state = "idle"
     api._question_error = ""
     api._question_history = [{"question": "Раньше?", "answer": {"answer": "Да"}}]
+    api._question_job_gen = 0
     api._last_segments = [Segment(5, 7, "В пятницу", speaker="them")]
     api._last_stem = "meeting"
     api._openrouter_key = "sk-or-key"
@@ -498,9 +502,11 @@ def _stale_api(monkeypatch, tmp_path, stem="meeting_left"):
     api._analysis_state = "idle"
     api._analysis_error = ""
     api._last_analysis = None
+    api._analysis_job_gen = 0
     api._question_state = "idle"
     api._question_error = ""
     api._question_history = []
+    api._question_job_gen = 0
     api._last_segments = [Segment(0, 1, "Текст", speaker="me")]
     api._last_stem = stem
     api._openrouter_key = "sk-or-key"
@@ -877,12 +883,14 @@ def _cancel_api(monkeypatch):
     api._last_analysis = None
     api._analysis_thread = None
     api._analysis_cancel = threading.Event()
+    api._analysis_job_gen = 0
     api._closing = False
     api._question_state = "idle"
     api._question_error = ""
     api._question_history = []
     api._question_thread = None
     api._question_cancel = threading.Event()
+    api._question_job_gen = 0
     api._last_segments = [Segment(0, 1, "Текст встречи", speaker="me")]
     api._last_stem = "meeting"
     api._openrouter_key = "sk-or-key"
@@ -890,8 +898,13 @@ def _cancel_api(monkeypatch):
     return api
 
 
-def test_cancel_analysis_sets_event_and_drops_result(monkeypatch):
-    """cancel_analysis() aborts an in-flight analysis: no published result."""
+def test_cancel_analysis_releases_slot_immediately(monkeypatch):
+    """cancel_analysis() frees the slot at once, without waiting for the worker.
+
+    The UI gets analysis_state=idle immediately and the slot reopens so a new
+    summary can start right away. The still-running worker is told (via the
+    cancel event + a job-gen bump) to discard its result later.
+    """
     import analysis as analysis_module
     import gui.web_api as web_api
     from tests.conftest import DeferredThread
@@ -900,11 +913,8 @@ def test_cancel_analysis_sets_event_and_drops_result(monkeypatch):
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
                       structured_output, cancel=None):
-        # Simulate the cooperative cancel: the worker observes the event after
-        # the first progress tick (between chunk parts / in the progress cb).
-        cancel.set()
-        if cancel.is_set():
-            raise analysis_module.core.AnalysisCancelled()
+        # The worker would normally block on a provider request here; it is
+        # deferred, so this body runs only when replayed below.
         return {"summary": "не должно дойти", "model": model}
 
     monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
@@ -912,28 +922,110 @@ def test_cancel_analysis_sets_event_and_drops_result(monkeypatch):
 
     assert api.analyze_transcript() == {"ok": True}
     assert api._analyzing is True
-    # User presses Cancel: the event is set and the worker (run inline below)
-    # takes the cancel path.
-    assert api.cancel_analysis() == {"ok": True}
-    # Drain the "running" events emitted before cancel.
-    api.poll()
-    # Replay the deferred worker inline.
-    api._analysis_thread.target()
-    events = api.poll()
+    api.poll()  # drain the "running" events
 
-    assert api._analysis_state == "idle"
+    # Cancel: the slot must release synchronously, before the worker returns.
+    assert api.cancel_analysis() == {"ok": True}
     assert api._analyzing is False
-    # No analysis_done was published (the result was discarded on cancel).
-    assert not any(e["kind"] == "analysis_done" and e["payload"] for e in events)
-    # A cancel status was emitted.
+    assert api._analysis_state == "idle"
+    events = api.poll()
+    assert any(e["kind"] == "analysis_state" and e["payload"] == "idle" for e in events)
     assert any(
         e["kind"] == "status" and e["payload"].get("key") == "status.analysisCancelled"
         for e in events
     )
 
+    # Later the deferred worker finally returns its result. It must detect it is
+    # no longer the active generation and discard silently — no publish, no
+    # state change, no second "cancelled" status.
+    api._analysis_thread.target()
+    late_events = api.poll()
+    assert api._analysis_state == "idle"
+    assert not any(e["kind"] == "analysis_done" and e["payload"] for e in late_events)
+
+
+def test_cancel_then_restart_analysis_passes_admission(monkeypatch):
+    """After an immediate cancel a new analyze_transcript() starts right away."""
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from settings import Settings
+    from tests.conftest import DeferredThread, ImmediateThread
+
+    api = _cancel_api(monkeypatch)
+    api.settings = Settings()
+    api._openrouter_key = "sk-or-key"
+
+    # First job: deferred (worker never runs yet), then cancelled immediately.
+    monkeypatch.setattr(analysis_module, "analyze_transcript", lambda *a, **k: {})
+    monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+    assert api.analyze_transcript() == {"ok": True}
+    assert api.cancel_analysis() == {"ok": True}
+    api.poll()
+
+    # A brand-new job must be admitted (slot is free) and publish its result.
+    payload = {"summary": "новое", "model": "openrouter/free"}
+    monkeypatch.setattr(
+        analysis_module, "analyze_transcript",
+        lambda segments, key, model, progress, allow_data_collection,
+        structured_output, cancel=None: payload,
+    )
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    assert api.analyze_transcript() == {"ok": True}
+    assert api._analysis_state == "ready"
+    assert api._last_analysis == payload
+
+
+def test_stale_worker_does_not_override_new_job(monkeypatch):
+    """A late-returning worker from a cancelled job must not clobber a newer one.
+
+    Regression guard for the core race: job A starts (deferred), is cancelled;
+    job B starts and publishes; then A's worker finally returns. A must see its
+    generation is stale and stay silent — B's 'ready' state survives.
+    """
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from tests.conftest import DeferredThread, ImmediateThread
+
+    api = _cancel_api(monkeypatch)
+
+    # Job A: deferred. Capture its thread so we can replay it after B finishes.
+    monkeypatch.setattr(
+        analysis_module, "analyze_transcript",
+        lambda *a, **k: {"summary": "A", "model": "m"},
+    )
+    monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+    assert api.analyze_transcript() == {"ok": True}
+    worker_a = api._analysis_thread
+    assert api.cancel_analysis() == {"ok": True}
+    api.poll()
+
+    # Job B: runs inline and publishes 'ready'.
+    monkeypatch.setattr(
+        analysis_module, "analyze_transcript",
+        lambda segments, key, model, progress, allow_data_collection,
+        structured_output, cancel=None: {"summary": "B", "model": "m"},
+    )
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    assert api.analyze_transcript() == {"ok": True}
+    assert api._analysis_state == "ready"
+    assert api._last_analysis["summary"] == "B"
+
+    # Now A's worker finally returns. It must NOT overwrite B's result/state.
+    api.poll()
+    worker_a.target()
+    late_events = api.poll()
+
+    assert api._analysis_state == "ready"
+    assert api._last_analysis["summary"] == "B"
+    assert not any(
+        e["kind"] == "analysis_done" and e["payload"]
+        and e["payload"].get("summary") == "A"
+        for e in late_events
+    )
+
 
 def test_cancel_question_drops_answer_and_resets_to_idle(monkeypatch):
-    """cancel_question() discards the pending answer; no history append."""
+    """cancel_question() frees the slot at once and discards the pending answer."""
     import analysis as analysis_module
     import gui.web_api as web_api
     from tests.conftest import DeferredThread
@@ -942,9 +1034,6 @@ def test_cancel_question_drops_answer_and_resets_to_idle(monkeypatch):
 
     def fake_answer(segments, key, question, model, history, progress,
                     allow_data_collection, structured_output, cancel=None):
-        cancel.set()
-        if cancel.is_set():
-            raise analysis_module.core.AnalysisCancelled()
         return {"answer": "не должно дойти", "model": model}
 
     monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
@@ -952,19 +1041,26 @@ def test_cancel_question_drops_answer_and_resets_to_idle(monkeypatch):
 
     assert api.ask_transcript("Когда?") == {"ok": True}
     assert api._asking_question is True
-    assert api.cancel_question() == {"ok": True}
     api.poll()
-    api._question_thread.target()
-    events = api.poll()
+    # Capture the deferred worker BEFORE cancel (cancel_question clears the ref).
+    worker = api._question_thread
 
-    assert api._question_state == "idle"
+    assert api.cancel_question() == {"ok": True}
     assert api._asking_question is False
-    assert api._question_history == []  # answer discarded
-    assert not any(e["kind"] == "question_done" for e in events)
+    assert api._question_state == "idle"
+    events = api.poll()
+    assert any(e["kind"] == "question_state" and e["payload"] == "idle" for e in events)
     assert any(
         e["kind"] == "status" and e["payload"].get("key") == "status.questionCancelled"
         for e in events
     )
+
+    # The deferred worker returns later and must discard silently (gen stale).
+    worker.target()
+    late_events = api.poll()
+    assert api._question_state == "idle"
+    assert api._question_history == []  # answer discarded
+    assert not any(e["kind"] == "question_done" for e in late_events)
 
 
 def test_cancel_analysis_fresh_event_per_job(monkeypatch):

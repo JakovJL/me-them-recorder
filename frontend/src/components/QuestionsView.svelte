@@ -155,6 +155,8 @@
   .typing span:nth-child(2) { animation-delay: 0.15s; }
   .typing span:nth-child(3) { animation-delay: 0.3s; }
   .question-progress { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .cancel-question { align-self: flex-start; margin-top: 8px; padding: 4px 9px; min-height: 26px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--danger-border); border-radius: 7px; color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 10%, var(--bg-elev-2)); font-size: var(--font-size-caption); }
+  .cancel-question:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-border) 20%, var(--bg-elev-2)); }
   .question-error { margin: 10px 0; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--danger-border); border-radius: 9px; background: color-mix(in srgb, var(--danger-border) 10%, transparent); color: var(--danger-text); font-size: var(--font-size-control); }
   .question-error div { display: flex; flex-direction: column; gap: 2px; }
   .question-error button { padding: 7px 9px; display: inline-flex; align-items: center; gap: 5px; background: var(--bg-elev-2); color: var(--text); white-space: nowrap; }

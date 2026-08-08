@@ -401,6 +401,13 @@ class WebApi:
         self._question_job_stem: Optional[str] = None
         self._analysis_cancel = threading.Event()
         self._question_cancel = threading.Event()
+        # Monotonic generation of the *analysis/question* slot. Bumped on every
+        # _begin_* and on cancel_*, so a worker that returns after its slot was
+        # freed (cancel) or re-used (a new job) can tell it is stale and discard
+        # its result instead of clobbering the newer state. Distinct from
+        # _content_gen (which tracks the transcript content, not the slot).
+        self._analysis_job_gen = 0
+        self._question_job_gen = 0
         self._capture_warning: str | list[dict] = ""
         # --- application updates ----------------------------------------
         self._update_state_lock = threading.Lock()
@@ -3727,14 +3734,15 @@ class WebApi:
         self._put("question_state", "idle")
         self._put("question_error", "")
 
-    def _begin_analysis(self) -> Optional[tuple[int, str, list]]:
+    def _begin_analysis(self) -> Optional[tuple[int, int, str, list]]:
         """Atomically claim the analysis slot and snapshot the workspace.
 
-        Returns ``(content_gen, stem, segments)`` on success, ``None`` when
-        another job is running or the transcript disappeared. The snapshot lets
-        the worker decide on completion whether to publish live (the user is
-        still on the same transcript) or persist for its meeting (see
-        ``_autosave_stale_analysis``).
+        Returns ``(job_gen, content_gen, stem, segments)`` on success, ``None``
+        when another job is running or the transcript disappeared. ``job_gen``
+        is the generation of this analysis slot; a worker whose result returns
+        after the slot was freed or reused (cancel / newer job) sees a mismatched
+        gen and discards. ``content_gen``+``stem`` let the worker decide whether
+        to publish live or persist for its meeting (``_autosave_stale_analysis``).
         """
         with self._transcribe_state_lock:
             if (
@@ -3752,7 +3760,9 @@ class WebApi:
             self._analysis_error = ""
             self._last_analysis = None
             self._analysis_job_stem = self._last_stem
+            self._analysis_job_gen += 1
             return (
+                self._analysis_job_gen,
                 self._content_gen,
                 self._last_stem,
                 copy.deepcopy(self._last_segments),
@@ -3829,7 +3839,7 @@ class WebApi:
         snapshot = self._begin_analysis()
         if snapshot is None:
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        job_gen, job_stem, segments = snapshot
+        job_gen, content_gen, job_stem, segments = snapshot
         key = self._openrouter_key if provider == "openrouter" else self._custom_api_key
         model = (
             self.settings.openrouter_model
@@ -3849,7 +3859,7 @@ class WebApi:
                     if cancel.is_set():
                         raise _AnalysisCancelled()
                     with self._transcribe_state_lock:
-                        if self._job_still_current(job_gen, job_stem):
+                        if self._job_still_current(content_gen, job_stem):
                             self._put("analysis_progress", (done, total))
                 if provider == "custom":
                     from analysis.custom_api import analyze_transcript as run_analysis
@@ -3886,12 +3896,22 @@ class WebApi:
                     str(result.get("model") or model)
                 )
                 with self._transcribe_state_lock:
+                    # Still the slot's active worker? A cancel or a newer job
+                    # bumps _analysis_job_gen past ours; if so, the slot is
+                    # already idle/reused and we must not touch it (no publish,
+                    # no autosave, no _finish_analysis).
+                    active = (
+                        self._analysis_job_gen == job_gen
+                        and getattr(self, "_analyzing", False)
+                    )
+                    if not active:
+                        return
                     # On shutdown the UI is going away, so persist to disk even
                     # when the user is still on this meeting (publishing would
                     # be lost with the window).
                     publish = (
                         not getattr(self, "_closing", False)
-                        and self._job_still_current(job_gen, job_stem)
+                        and self._job_still_current(content_gen, job_stem)
                     )
                     if not publish:
                         # Release the admission slot atomically with the
@@ -3923,23 +3943,30 @@ class WebApi:
                 self._put("status", _msg("status.analysisReady"))
                 self._finish_analysis("ready")
             except _AnalysisCancelled:
-                # Explicit user cancel: no autosave, no error UI. Reset to idle
-                # so the "Create summary" button is available again; if a
-                # previous analysis exists it stays in the store and re-renders.
+                # Explicit user cancel observed at a checkpoint: the cancel
+                # handler may have already released the slot and bumped the gen
+                # (cancel_analysis runs from the UI thread). If we are still the
+                # active worker, finish as idle; otherwise the slot is already
+                # handled and we just drop the result.
                 with self._transcribe_state_lock:
-                    current = self._job_still_current(job_gen, job_stem)
-                    if not current:
-                        self._analyzing = False
-                        self._analysis_job_stem = None
-                if current:
-                    self._finish_analysis("idle")
-                    self._put("status", _msg("status.analysisCancelled"))
+                    if self._analysis_job_gen != job_gen or not getattr(
+                        self, "_analyzing", False
+                    ):
+                        return
+                self._finish_analysis("idle")
+                self._put("status", _msg("status.analysisCancelled"))
             except Exception as exc:  # noqa: BLE001
                 log.exception("meeting analysis failed")
                 with self._transcribe_state_lock:
+                    # Not the active worker anymore (cancel / newer job)? Drop
+                    # silently — the slot is already idle/reused.
+                    if self._analysis_job_gen != job_gen or not getattr(
+                        self, "_analyzing", False
+                    ):
+                        return
                     publish = (
                         not getattr(self, "_closing", False)
-                        and self._job_still_current(job_gen, job_stem)
+                        and self._job_still_current(content_gen, job_stem)
                     )
                     if not publish:
                         self._analyzing = False
@@ -4020,13 +4047,16 @@ class WebApi:
         self._emit_meeting_history()
         return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
 
-    def _begin_question(self) -> Optional[tuple[int, str, list, list]]:
+    def _begin_question(self) -> Optional[tuple[int, int, str, list, list]]:
         """Atomically claim the question slot and snapshot the workspace.
 
-        Returns ``(content_gen, stem, segments, history)`` on success, ``None``
-        when another job is running or the transcript disappeared. A question
-        whose transcript the user has left is dropped on completion; if the user
-        browsed away and back to the same meeting it is published live.
+        Returns ``(job_gen, content_gen, stem, segments, history)`` on success,
+        ``None`` when another job is running or the transcript disappeared.
+        ``job_gen`` is the generation of this question slot; a worker whose
+        result returns after the slot was freed or reused sees a mismatched gen
+        and discards. A question whose transcript the user has left is dropped
+        on completion; if the user browsed away and back to the same meeting it
+        is published live.
         """
         with self._transcribe_state_lock:
             if (
@@ -4043,7 +4073,9 @@ class WebApi:
             self._question_state = "running"
             self._question_error = ""
             self._question_job_stem = self._last_stem
+            self._question_job_gen += 1
             return (
+                self._question_job_gen,
                 self._content_gen,
                 self._last_stem,
                 copy.deepcopy(self._last_segments),
@@ -4083,7 +4115,7 @@ class WebApi:
         snapshot = self._begin_question()
         if snapshot is None:
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        job_gen, job_stem, segments, history = snapshot
+        job_gen, content_gen, job_stem, segments, history = snapshot
         key = self._openrouter_key if provider == "openrouter" else self._custom_api_key
         model = (
             self.settings.openrouter_model
@@ -4102,7 +4134,7 @@ class WebApi:
                     if cancel.is_set():
                         raise _AnalysisCancelled()
                     with self._transcribe_state_lock:
-                        if self._job_still_current(job_gen, job_stem):
+                        if self._job_still_current(content_gen, job_stem):
                             self._put("question_progress", (done, total))
                 if provider == "custom":
                     from analysis.custom_api import answer_question
@@ -4141,9 +4173,18 @@ class WebApi:
                 )
                 entry = {"question": clean_question, "answer": answer}
                 with self._transcribe_state_lock:
+                    # Still the slot's active worker? A cancel or a newer job
+                    # bumps _question_job_gen past ours; if so, the slot is
+                    # already idle/reused and we must not touch it.
+                    active = (
+                        self._question_job_gen == job_gen
+                        and getattr(self, "_asking_question", False)
+                    )
+                    if not active:
+                        return
                     publish = (
                         not getattr(self, "_closing", False)
-                        and self._job_still_current(job_gen, job_stem)
+                        and self._job_still_current(content_gen, job_stem)
                     )
                     if not publish:
                         self._asking_question = False
@@ -4166,23 +4207,27 @@ class WebApi:
                 self._put("status", _msg("status.questionReady"))
                 self._finish_question("ready")
             except _AnalysisCancelled:
-                # Explicit user cancel: discard the answer, reset to idle. The
-                # ask UI returns to its input-ready state.
+                # Explicit user cancel observed at a checkpoint: the cancel
+                # handler may have already released the slot and bumped the gen
+                # (cancel_question runs from the UI thread). If we are still the
+                # active worker, finish as idle; otherwise drop silently.
                 with self._transcribe_state_lock:
-                    current = self._job_still_current(job_gen, job_stem)
-                    if not current:
-                        self._asking_question = False
-                        self._question_job_stem = None
-                        self._question_thread = None
-                if current:
-                    self._finish_question("idle")
-                    self._put("status", _msg("status.questionCancelled"))
+                    if self._question_job_gen != job_gen or not getattr(
+                        self, "_asking_question", False
+                    ):
+                        return
+                self._finish_question("idle")
+                self._put("status", _msg("status.questionCancelled"))
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcript question failed")
                 with self._transcribe_state_lock:
+                    if self._question_job_gen != job_gen or not getattr(
+                        self, "_asking_question", False
+                    ):
+                        return
                     publish = (
                         not getattr(self, "_closing", False)
-                        and self._job_still_current(job_gen, job_stem)
+                        and self._job_still_current(content_gen, job_stem)
                     )
                     if not publish:
                         self._asking_question = False
@@ -4203,23 +4248,48 @@ class WebApi:
         return {"ok": True}
 
     def cancel_analysis(self) -> dict:
-        """Cooperatively cancel an in-flight summary (analysis) generation.
+        """Cancel an in-flight summary (analysis) generation immediately.
 
-        Observed at the next checkpoint: between chunk parts, between adaptive
-        retries, in the progress callback, or right before publishing. A single
-        in-flight ``urlopen`` (up to the transport's 120 s timeout) cannot be
-        interrupted, so the cancel takes effect as soon as that call returns.
+        Releases the admission slot right away (so the user can start a new
+        summary without waiting for the old worker) and emits ``analysis_state
+        = idle`` so the UI returns to its input-ready state at once. The cancel
+        ``Event`` and the ``_analysis_job_gen`` bump tell the still-running
+        worker — which may be blocked inside a single ``urlopen`` (up to the
+        transport's 120 s timeout) — to discard its result at the next
+        checkpoint and, even if it returns afterwards, the gen guard prevents
+        it from clobbering the now-idle/newer slot.
         """
+        with self._transcribe_state_lock:
+            active = getattr(self, "_analyzing", False)
+            if active:
+                self._analyzing = False
+                self._analysis_job_stem = None
+                self._analysis_state = "idle"
+                self._analysis_job_gen += 1
         self._analysis_cancel.set()
+        if active:
+            self._put("analysis_state", "idle")
+            self._put("status", _msg("status.analysisCancelled"))
         return {"ok": True}
 
     def cancel_question(self) -> dict:
-        """Cooperatively cancel an in-flight transcript Q&A request.
+        """Cancel an in-flight transcript Q&A request immediately.
 
-        See ``cancel_analysis`` for the cooperative-cancel semantics. The
-        pending answer is discarded; no history entry is appended.
+        See ``cancel_analysis`` for the semantics. The pending answer is
+        discarded; no history entry is appended, and the slot frees at once.
         """
+        with self._transcribe_state_lock:
+            active = getattr(self, "_asking_question", False)
+            if active:
+                self._asking_question = False
+                self._question_job_stem = None
+                self._question_thread = None
+                self._question_state = "idle"
+                self._question_job_gen += 1
         self._question_cancel.set()
+        if active:
+            self._put("question_state", "idle")
+            self._put("status", _msg("status.questionCancelled"))
         return {"ok": True}
 
     def clear_recordings(self) -> dict:
