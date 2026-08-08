@@ -3205,6 +3205,13 @@ class WebApi:
                     if total:
                         put("progress", (done, total))
 
+                # The pipeline reports coarse stages (transcribing vs. speaker
+                # separation) that granular (done, total) progress cannot
+                # express — pyannote/runtime diarization emits no progress of
+                # its own, so the UI needs the stage to stay truthful.
+                def stage(key: str) -> None:
+                    put("transcription_stage", key)
+
                 if mode_key == "call":
                     cached_engine = None
                     if reuse_cached_engine or engine_key == "local":
@@ -3214,6 +3221,7 @@ class WebApi:
                         *args,
                         params=params,
                         progress=progress,
+                        stage=stage,
                         engine_model=engine_model,
                         engine=cached_engine,
                     )
@@ -3227,6 +3235,7 @@ class WebApi:
                             *args,
                             params=params,
                             progress=progress,
+                            stage=stage,
                             engine_model=engine_model,
                             engine=cached_engine,
                             max_speakers=max_speakers,
@@ -3247,6 +3256,7 @@ class WebApi:
                             *args,
                             params=params,
                             progress=progress,
+                            stage=stage,
                             engine_model=engine_model,
                             engine=cached_engine,
                             with_diarization=with_diarization,

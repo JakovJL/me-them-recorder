@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import {
   settings, status, transcript, level, channelHealth, captureWarning,
   recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
-  transcriptionError, transcriptionWarning, transcriptionProgress, transcriptMode,
+  transcriptionError, transcriptionWarning, transcriptionProgress, transcriptionStage, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
   meetings, currentMeeting, meetingGlossary, themName,
   analysis, analysisState, analysisError, analysisProgress,
@@ -16,6 +16,7 @@ import {
 } from './store.js';
 
 import { tNow, initLocale } from './i18n.svelte.js';
+import { decodeTranscriptionProgress } from './transcription.js';
 
 const POLL_MS = 120;
 // localStorage cache of the last theme so index.html can set data-theme before
@@ -375,11 +376,17 @@ export function applyEvent(ev) {
       }
       break;
     case 'timer': recordingElapsed.set(ev.payload); break;
+    case 'transcription_stage':
+      transcriptionStage.set(ev.payload || 'transcribing');
+      if (ev.payload === 'diarizing') status.set({ key: 'status.diarizing', params: {} });
+      break;
     case 'progress':
       transcriptionProgress.set(ev.payload);
+      // The titlebar line shows an overall percent, never the raw phase-encoded
+      // chunk counts (which read as noise like "1/1000").
       status.set({
         key: 'status.transcribingProgress',
-        params: { done: ev.payload[0], total: ev.payload[1] },
+        params: { percent: decodeTranscriptionProgress(ev.payload[0], ev.payload[1]).percent },
       });
       break;
     case 'warn': showToast(ev.payload, 'warn'); break;
@@ -405,6 +412,7 @@ export function applyEvent(ev) {
       transcriptionState.set(ev.payload);
       if (ev.payload === 'running') {
         transcriptionProgress.set([0, 0]);
+        transcriptionStage.set('transcribing');
         transcriptSaveState.set('idle');
         if (!get(transcriptDraft)) {
           transcript.set([]);

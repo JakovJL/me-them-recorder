@@ -1,7 +1,7 @@
 <script>
   import { call } from '../lib/bridge.js';
-  import { settings, updateDialogOpen, updateStatus } from '../lib/store.js';
-  import { t } from '../lib/i18n.svelte.js';
+  import { settings, status, updateDialogOpen, updateStatus } from '../lib/store.js';
+  import { t, msg } from '../lib/i18n.svelte.js';
   import logoUrl from '../assets/logo.svg';
   import { Download } from 'lucide-svelte';
 
@@ -30,6 +30,9 @@
       </button>
     {/if}
   </div>
+  {#if $status}
+    <span class="status">{$msg($status)}</span>
+  {/if}
   <div class="btns">
     <button class="tb" on:mousedown|stopPropagation on:click={minimize} title={$t('topbar.minimize')} aria-label={$t('topbar.minimize')}>–</button>
     <button class="tb close" on:mousedown|stopPropagation on:click={close} title={$t('topbar.close')} aria-label={$t('topbar.close')}>✕</button>
@@ -58,6 +61,21 @@
   .version { color: var(--text-dim); font-size: var(--font-size-micro); }
   .update { display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-full); color: var(--accent-hover); background: color-mix(in srgb, var(--accent) 12%, transparent); font-size: var(--font-size-micro); }
   .update:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  /* Transient status breadcrumb (backend + bridge publish into the ``status``
+     store): finalizing transcript, saved segments, transcription progress.
+     Subtle by design — the stage card in the right sidebar carries the
+     prominent state; this is the at-a-glance line. */
+  .status {
+    flex: 1;
+    min-width: 0;
+    margin: 0 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: center;
+    color: var(--text-dim);
+    font-size: var(--font-size-caption);
+  }
   .btns { display: flex; gap: 4px; }
   .tb {
     width: 30px;

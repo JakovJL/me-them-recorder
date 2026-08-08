@@ -25,6 +25,7 @@ def transcribe_call(
     engine_key: str,
     params: TranscribeParams,
     progress: Optional[Callable[[int, int], None]] = None,
+    stage: Optional[Callable[[str], None]] = None,
     engine_model: Optional[str] = None,
     engine: Optional[object] = None,
 ) -> list[Segment]:
@@ -58,6 +59,8 @@ def transcribe_call(
                     (phase_index + 1) * 1000 + total,
                 )
 
+        if stage is not None:
+            stage("transcribing")
         segs = engine.transcribe(path, params, progress=cb)
         for segment in segs:
             segment.speaker = label
@@ -83,6 +86,7 @@ def transcribe_room(
     engine_key: str,
     params: TranscribeParams,
     progress: Optional[Callable[[int, int], None]] = None,
+    stage: Optional[Callable[[str], None]] = None,
     with_diarization: bool = True,
     max_speakers: Optional[int] = None,
     engine_model: Optional[str] = None,
@@ -122,6 +126,7 @@ def transcribe_room(
         return _room_segments(
             mono_wav, engine_key, params, progress, max_speakers, engine,
             engine_model=engine_model,
+            stage=stage,
         )
 
 
@@ -131,6 +136,7 @@ def transcribe_online(
     engine_key: str,
     params: TranscribeParams,
     progress: Optional[Callable[[int, int], None]] = None,
+    stage: Optional[Callable[[str], None]] = None,
     max_speakers: Optional[int] = None,
     engine_model: Optional[str] = None,
     engine: Optional[object] = None,
@@ -173,6 +179,8 @@ def transcribe_online(
         operation = nullcontext()
 
     with operation:
+        if stage is not None:
+            stage("transcribing")
         me_segments = engine.transcribe(me_wav, params, progress=phase_progress())
         for segment in me_segments:
             segment.speaker = "me"
@@ -181,6 +189,7 @@ def transcribe_online(
             them_segments = _room_segments(
                 them_wav, engine_key, params, phase_progress(), max_speakers, engine,
                 engine_model=engine_model,
+                stage=stage,
             )
         except DiarizationFailure as exc:
             for segment in exc.segments:
@@ -210,6 +219,7 @@ def _room_segments(
     max_speakers: Optional[int],
     engine: Optional[object],
     engine_model: Optional[str] = None,
+    stage: Optional[Callable[[str], None]] = None,
 ) -> list[Segment]:
     """Room core: transcribe one stream and fuse diarization labels.
 
@@ -226,6 +236,8 @@ def _room_segments(
         from runtime_manager import use_external_runtime
 
         if use_external_runtime():
+            if stage is not None:
+                stage("transcribing")
             segments = engine.transcribe(mono_wav, params, progress=progress)
             from local_runtime_client import (
                 LocalRuntimeWorkerError,
@@ -234,6 +246,8 @@ def _room_segments(
             from diarize import merge as merge_mod
 
             try:
+                if stage is not None:
+                    stage("diarizing")
                 turns = runtime_diarize(
                     mono_wav,
                     max_speakers=max_speakers,
@@ -242,11 +256,18 @@ def _room_segments(
                 raise DiarizationFailure(str(exc), segments) from exc
             merge_mod.merge(segments, turns)
             return segments
+        # WhisperX's fused path both aligns and separates speakers in one pass;
+        # there is no granular diarization progress to report, so flip to the
+        # diarizing stage before it starts.
+        if stage is not None:
+            stage("diarizing")
         return engine.align_and_diarize(
             mono_wav, params, progress=progress, max_speakers=max_speakers,
         )
 
     # Groq: transcribe first, then fuse with a separate pyannote pass.
+    if stage is not None:
+        stage("transcribing")
     if engine is None:
         segments = _run_engine(
             engine_key, mono_wav, params, progress,
@@ -259,6 +280,8 @@ def _room_segments(
     try:
         from runtime_manager import use_external_runtime
 
+        if stage is not None:
+            stage("diarizing")
         if use_external_runtime():
             from local_runtime_client import runtime_diarize
 

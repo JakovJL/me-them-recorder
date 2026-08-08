@@ -53,7 +53,7 @@ describe('translate', () => {
     assert.equal(translate('en', 'status.openedMeeting', { stem: 'abc' }), 'Opened meeting abc');
   });
   test('translate ru interpolates {{params}}', () => {
-    assert.equal(translate('ru', 'status.openedMeeting', { stem: 'abc' }), 'Статус: открыта встреча abc');
+    assert.equal(translate('ru', 'status.openedMeeting', { stem: 'abc' }), 'Открыта встреча abc');
   });
   test('translate falls back to the key when missing', () => {
     assert.equal(translate('en', 'does.not.exist'), 'does.not.exist');

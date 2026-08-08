@@ -54,6 +54,10 @@ export const transcriptionState = writable('idle');
 export const transcriptionError = writable('');
 export const transcriptionWarning = writable('');
 export const transcriptionProgress = writable([0, 0]);
+// Coarse pipeline stage ('transcribing' | 'diarizing') driven by the backend;
+// the (done, total) pair cannot express speaker separation, which reports no
+// granular progress of its own.
+export const transcriptionStage = writable('transcribing');
 export const analysis = writable(null);
 export const analysisState = writable('idle');
 export const analysisError = writable('');

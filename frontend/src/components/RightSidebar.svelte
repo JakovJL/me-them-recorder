@@ -8,10 +8,11 @@
   import {
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
-    channelHealth, recordingElapsed, currentMeeting, analysisState, questionState,
-    modelsState, modelDownload, settings,
+    transcriptionStage, channelHealth, recordingElapsed, currentMeeting, analysisState,
+    questionState, modelsState, modelDownload, settings,
   } from '../lib/store.js';
   import { transcribe, save, openFolder } from '../lib/recorder.js';
+  import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
 
   $: recording = $recState === 'recording';
@@ -65,9 +66,13 @@
     // recording timer is only meaningful right after a fresh capture.
     duration: formatDuration($currentMeeting?.duration ?? $recordingElapsed),
   });
-  $: progressPct = $transcriptionProgress[1]
-    ? Math.min(100, Math.round(($transcriptionProgress[0] / $transcriptionProgress[1]) * 100))
-    : 0;
+  // The backend phase-encodes (done, total) — raw counts read as noise like
+  // "1/1000" — so decode the phase and show an overall percent instead.
+  $: decoded = decodeTranscriptionProgress($transcriptionProgress[0], $transcriptionProgress[1]);
+  $: transcribingLabel = transcriptionLabelKey($transcriptionStage, decoded.phase, decoded.phaseTotal);
+  // Unknown totals (just started) and the diarizing stage (no granular
+  // progress exists) render an indeterminate shimmer, not a stuck empty bar.
+  $: transcribingIndeterminate = $transcriptionStage === 'diarizing' || !decoded.known;
 
   async function cancelModelDownload() {
     await call('cancel_model_download');
@@ -115,9 +120,9 @@
         {:else if transcribing}
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
           <span class="button-copy grow">
-            <strong>{$t('rightbar.transcribing')}</strong>
-            <div class="meter"><span style="width: {progressPct}%"></span></div>
-            <small>{$t('rightbar.transcribeProgress', { done: $transcriptionProgress[0], total: $transcriptionProgress[1] })}</small>
+            <strong>{$t('rightbar.' + transcribingLabel)}</strong>
+            <div class="meter" class:indeterminate={transcribingIndeterminate}><span style="width: {decoded.percent}%"></span></div>
+            {#if !transcribingIndeterminate}<small>{decoded.percent}%</small>{/if}
           </span>
         {:else if transcribeError}
           <span class="action-icon danger"><AlertTriangle size={18} /></span>
@@ -211,6 +216,17 @@
 
   .meter { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: rgba(200, 205, 212, 0.16); }
   .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-hover); transition: width 0.12s linear; }
+  .meter.indeterminate > span {
+    width: 40% !important;
+    animation: indeterminate 1.1s ease-in-out infinite;
+  }
+  @keyframes indeterminate {
+    from { transform: translateX(-130%); }
+    to { transform: translateX(330%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .meter.indeterminate > span { animation: none; width: 35% !important; }
+  }
 
   .result-meta { color: var(--text-dim); font-size: var(--font-size-caption); }
   .result-meta::first-line { color: var(--text); font-weight: var(--font-weight-semibold); }
