@@ -169,6 +169,22 @@ components, stores, styles, or `lib/` modules, always run
 task done. The app loads `frontend/dist/`; stale output means the user sees old
 code.
 
+**Token discipline (agent efficiency):**
+
+- **Read before you edit, not after.** Do **NOT** re-read a file you just edited
+  to "verify" it — `Edit`/`Write` already error if the change fails. Re-reading
+  burns tokens for zero new information.
+- **Explore with a scalpel, not a shotgun.** Prefer targeted `grep` + `Read` of
+  the 2-3 files you actually need. Do **NOT** launch "very thorough" broad-fanout
+  Explore agents when the answer is in a known file or a few `file:line` refs.
+  Reserve broad agents for genuinely uncertain "where is this even handled"
+  questions.
+- **Think harder up front, debug less later.** When writing a worker / state
+  machine, reason about ordering and edge cases before the first edit — e.g.
+  "does the cancel check need to precede the autosave branch?". Catching it in
+  design is cheaper than catching it in a review-gate finding.
+- **One review-gate run per diff.** See the "Review gate" section: exit 2 is
+  advisory. Do not loop the gate to chase LGTM.
 
 ## Stack
 
@@ -279,6 +295,21 @@ Exit codes from `tools/review.sh` (act on them honestly):
 | `0` | `cmdc` returned `LGTM` — safe to commit |
 | `1` | tool failure (`cmdc` not authed / network / server) — see the environment-failure rule below |
 | `2` | `cmdc` returned findings — read them and decide whether to fix before committing |
+
+**Exit 2 is advisory, not a gate you must pass.** Run the gate **once** per
+diff, then commit. Do **NOT** re-run it hoping for exit 0 / LGTM — that treats
+an advisory reviewer as a must-pass CI and burns tokens and time on each full
+diff re-review with nothing gained. Concretely:
+
+- Fix only findings you judge to be **real** (a bug, data loss, a regression,
+  a contradiction with the code/tests you can point at).
+- For a finding you judge **false**, do **not** "fix" it to appease the gate.
+  Either ignore it and commit, or — if non-obvious — leave a one-line note in
+  the commit message saying which findings were reviewed and rejected and why.
+  A finding is false when the code or an existing test already prevents the
+  scenario it describes; verify that against the actual code before deciding.
+- Do not loop: one gate run → act on real findings → commit. Re-running on the
+  same diff after cosmetic changes just re-sends the whole diff to `cmdc`.
 
 **Environment / tool failures are not diff findings — do not loop on them.**
 Exit `1` has two very different causes, and conflating them is what wastes time
