@@ -100,18 +100,24 @@ def load_saved_meeting(
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             log.warning("saved analysis read failed for %s: %s", safe_stem, exc)
     try:
-        saved_at = datetime.strptime(
+        saved_dt = datetime.strptime(
             safe_stem, "meeting_%Y-%m-%d_%H-%M-%S"
-        ).astimezone().isoformat()
+        ).astimezone()
     except ValueError:
-        saved_at = datetime.fromtimestamp(
+        saved_dt = datetime.fromtimestamp(
             transcript_path.stat().st_mtime, tz=timezone.utc
-        ).isoformat()
+        )
+    saved_at = saved_dt.isoformat()
+    # The local calendar day (YYYY-MM-DD) is derived from the same instant as
+    # ``saved_at`` so the history calendar never re-parses timestamps or does
+    # timezone math on the client.
+    day = saved_dt.strftime("%Y-%m-%d")
     return {
         "stem": safe_stem,
         "segments": segments,
         "analysis": analysis,
         "saved_at": saved_at,
+        "day": day,
         "draft": is_draft,
     }
 
@@ -147,6 +153,7 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
             meetings.append({
                 "stem": path.stem,
                 "saved_at": saved_at,
+                "day": str(loaded["day"]),
                 "segment_count": len(segments),
                 "duration": round(max(0.0, duration), 3),
                 "excerpt": excerpt[:180],

@@ -1,9 +1,10 @@
 <script>
   import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState, desiredSettingsSection } from '../lib/store.js';
-  import { call, showToast, setUiLanguage as callSetUiLanguage } from '../lib/bridge.js';
+  import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme } from '../lib/bridge.js';
   import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask, formatBytes } from '../lib/format.js';
   import ChipInput from './ChipInput.svelte';
+  import Dialog from './Dialog.svelte';
   import { normalizeGlossary } from '../lib/glossary.js';
   import {
     Check,
@@ -534,7 +535,7 @@
 
   function setTheme(theme) {
     settings.update((s) => ({ ...s, theme }));
-    document.documentElement.setAttribute('data-theme', theme);
+    applyTheme(theme);
     call('set_theme', theme);
   }
 
@@ -650,26 +651,18 @@
   }
 
   function close() { settingsOpen.set(false); }
-  function handleKeydown(event) {
-    if (event.key === 'Escape') close();
-  }
 </script>
 
-<svelte:window on:keydown={handleKeydown} />
-
 {#if $settingsOpen}
-  <div class="overlay">
-    <button class="backdrop" on:click={close} aria-label={$t('settings.close')}></button>
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-      <div class="head">
-        <div>
-          <h2 id="settings-title">{$t('settings.title')}</h2>
-          <p>{$t('settings.subtitle')}</p>
-        </div>
-        <button class="icon close" on:click={close} aria-label={$t('settings.close')}><X size={18} /></button>
-      </div>
-
-      <div class="settings-layout">
+  <Dialog
+    size="xl"
+    headBordered
+    title={$t('settings.title')}
+    subtitle={$t('settings.subtitle')}
+    onClose={close}
+    closeAriaLabel={$t('settings.close')}
+  >
+    <div class="settings-layout">
         <nav class="settings-nav" aria-label={$t('sidebar.nav')}>
           <button
             class:active={activeSection === 'models'}
@@ -905,7 +898,7 @@
               </div>
               <div class="actions">
                 <button
-                  class="save"
+                  class="btn btn-primary save"
                   disabled={$settings.analysis_provider === 'openrouter'}
                   on:click={useOpenrouter}
                 >
@@ -999,7 +992,7 @@
 
               <div class="actions">
                 <button
-                  class="save"
+                  class="btn btn-primary save"
                   on:click={saveCustomApi}
                   disabled={customSaving || !customModelsLoaded || !customApiModel}
                 >
@@ -1033,7 +1026,7 @@
                   <span class="saved-badge" class:ready={Boolean(openrouterReal)}>{openrouterReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
-                  <input id="openrouter" type={showOpenrouter ? 'text' : 'password'} bind:value={openrouter} placeholder={openrouterReal ? mask(openrouterReal) : 'sk-or-v1-…'} />
+                  <input id="openrouter" class="input" type={showOpenrouter ? 'text' : 'password'} bind:value={openrouter} placeholder={openrouterReal ? mask(openrouterReal) : 'sk-or-v1-…'} />
                   <button class="icon" on:click={revealOpenrouter} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showOpenrouter}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
@@ -1053,7 +1046,7 @@
                   <span class="saved-badge" class:ready={Boolean(groqReal)}>{groqReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
-                  <input id="groq" type={showGroq ? 'text' : 'password'} bind:value={groq} placeholder={groqReal ? mask(groqReal) : 'gsk_…'} />
+                  <input id="groq" class="input" type={showGroq ? 'text' : 'password'} bind:value={groq} placeholder={groqReal ? mask(groqReal) : 'gsk_…'} />
                   <button class="icon" on:click={revealGroq} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showGroq}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
@@ -1073,7 +1066,7 @@
                   <span class="saved-badge" class:ready={Boolean(hfReal)}>{hfReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
-                  <input id="hf" type={showHf ? 'text' : 'password'} bind:value={hf} placeholder={hfReal ? mask(hfReal) : 'hf_…'} />
+                  <input id="hf" class="input" type={showHf ? 'text' : 'password'} bind:value={hf} placeholder={hfReal ? mask(hfReal) : 'hf_…'} />
                   <button class="icon" on:click={revealHf} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showHf}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
@@ -1088,8 +1081,8 @@
               </div>
 
               <div class="actions">
-                <button class="save" on:click={saveKeys} disabled={saving}><Save size={16} /> {saving ? $t('settings.verifying') : $t('settings.saveAndVerify')}</button>
-                <button class="check" on:click={checkOnly} disabled={saving}>{$t('settings.verifyOnly')}</button>
+                <button class="btn btn-primary save" on:click={saveKeys} disabled={saving}><Save size={16} /> {saving ? $t('settings.verifying') : $t('settings.saveAndVerify')}</button>
+                <button class="btn btn-ghost check" on:click={checkOnly} disabled={saving}>{$t('settings.verifyOnly')}</button>
               </div>
             </section>
             {:else if activeSection === 'localmodels'}
@@ -1116,7 +1109,7 @@
                 <div class="device-control">
                   <Cpu size={17} aria-hidden="true" />
                   <select
-                    class="text-input"
+                    class="input text-input"
                     value={$settings.local_device || 'auto'}
                     on:change={(event) => setLocalDevice(event.currentTarget.value)}
                     disabled={modelsLocked}
@@ -1169,13 +1162,13 @@
                         {#if isActive && m.downloaded}
                           <span class="model-badge">{$t('settings.localModelsActive')}</span>
                         {:else if m.downloaded}
-                          <button class="check" on:click={() => activateLocalModel(m)} disabled={modelsLocked}>{$t('settings.localModelsActivate')}</button>
+                          <button class="btn btn-ghost check" on:click={() => activateLocalModel(m)} disabled={modelsLocked}>{$t('settings.localModelsActivate')}</button>
                         {:else}
-                          <button class="save" on:click={() => downloadLocalModel(m.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
+                          <button class="btn btn-primary save" on:click={() => downloadLocalModel(m.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
                         {/if}
                         {#if m.downloaded}
                           <button
-                            class="danger"
+                            class="btn btn-danger"
                             on:click={() => deleteLocalModel(m)}
                             disabled={isActive || modelsLocked}
                             title={isActive ? $t('settings.localModelsDeleteActiveTip') : undefined}
@@ -1223,9 +1216,9 @@
                     {:else}
                       <div class="model-actions">
                         {#if m.downloaded}
-                          <button class="danger" on:click={() => deleteLocalModel(m)} disabled={modelsLocked}><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
+                          <button class="btn btn-danger" on:click={() => deleteLocalModel(m)} disabled={modelsLocked}><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
                         {:else}
-                          <button class="save" on:click={() => downloadLocalModel(m.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
+                          <button class="btn btn-primary save" on:click={() => downloadLocalModel(m.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
                         {/if}
                       </div>
                     {/if}
@@ -1235,7 +1228,7 @@
 
               <p class="hint">{$t('settings.localModelsAutoNote')}</p>
               <div class="actions">
-                <button class="danger" on:click={clearAllLocalModels} disabled={modelsLocked}>{$t('settings.localModelsClearAll')}</button>
+                <button class="btn btn-danger" on:click={clearAllLocalModels} disabled={modelsLocked}>{$t('settings.localModelsClearAll')}</button>
               </div>
             </section>
           {:else if activeSection === 'transcription'}
@@ -1255,7 +1248,7 @@
                     <span>{$t('settings.meNameDesc')}</span>
                   </div>
                   <input
-                    class="text-input"
+                    class="input text-input"
                     value={$settings.me_name || ''}
                     on:change={(e) => setMeName(e.target.value)}
                     placeholder={$t('settings.meNamePlaceholder')}
@@ -1481,7 +1474,7 @@
                       <input type="checkbox" checked={$settings.automatic_update_checks} on:change={setAutomaticUpdateChecks} />
                       {$t('settings.updateAutomatically')}
                     </label>
-                    <button class="check" on:click={checkForUpdates} disabled={['checking', 'downloading'].includes($updateStatus.state) || $updateStatus.state === 'unsupported'}>
+                    <button class="btn btn-ghost check" on:click={checkForUpdates} disabled={['checking', 'downloading'].includes($updateStatus.state) || $updateStatus.state === 'unsupported'}>
                       {#if $updateStatus.state === 'checking'}<span class="spin"><Loader size={14} /></span>{:else}<RefreshCw size={14} />{/if}
                       {$updateStatus.state === 'checking' ? $t('update.checking') : $t('update.checkNow')}
                     </button>
@@ -1521,37 +1514,18 @@
             </section>
           {/if}
         </div>
-      </div>
     </div>
-  </div>
+  </Dialog>
 {/if}
 
 <style>
-  .overlay {
-    position: fixed; inset: 0;
-    display: flex; align-items: center; justify-content: center; z-index: 100;
-  }
-  .backdrop { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: rgba(0,0,0,0.5); }
-  .modal {
-    width: 780px; max-width: 94vw; height: min(620px, 90vh); background: var(--bg-elev);
-    border: 1px solid var(--border); border-radius: 16px;
-    display: flex; flex-direction: column; position: relative; overflow: hidden;
-    box-shadow: var(--shadow-soft);
-  }
-  .head {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 17px 20px; border-bottom: 1px solid var(--border);
-  }
-  .head h2 { margin: 0; font-size: var(--font-size-heading); line-height: var(--line-height-tight); }
-  .head p { margin: 3px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
   .icon {
     display: inline-flex; align-items: center; justify-content: center;
-    background: transparent; color: var(--text-dim); padding: 6px; border-radius: 7px;
+    background: transparent; color: var(--text-dim); padding: 6px; border-radius: var(--radius-sm);
   }
   .icon:hover { background: var(--bg-elev-2); color: var(--text); }
   .icon:disabled { opacity: 0.35; cursor: default; }
   .icon.danger:hover { color: #c0392b; }
-  .icon.close { align-self: flex-start; }
 
   .settings-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); flex: 1; min-height: 0; }
   .settings-nav {
@@ -1560,13 +1534,13 @@
   }
   .settings-nav button {
     display: flex; align-items: center; gap: 11px; width: 100%; padding: 10px;
-    color: var(--text-dim); background: transparent; text-align: left; border-radius: 9px;
+    color: var(--text-dim); background: transparent; text-align: left; border-radius: var(--radius-sm);
   }
   .settings-nav button:hover { background: var(--surface-chip); color: var(--text); }
   .settings-nav button.active { color: var(--text); background: var(--bg-elev); box-shadow: inset 3px 0 0 var(--accent); }
   .settings-nav .nav-icon {
     display: inline-flex; align-items: center; justify-content: center;
-    width: 32px; height: 32px; flex: 0 0 32px; border-radius: 9px;
+    width: 32px; height: 32px; flex: 0 0 32px; border-radius: var(--radius-sm);
     color: var(--text-dim); background: var(--surface-chip);
   }
   .settings-nav button:hover .nav-icon { color: var(--text); }
@@ -1581,7 +1555,7 @@
   .provider-item { display: flex; flex-direction: column; }
   .provider-btn {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    width: 100%; padding: 10px 14px; border-radius: 8px; text-align: left;
+    width: 100%; padding: 10px 14px; border-radius: var(--radius-sm); text-align: left;
     color: var(--text-dim); background: var(--bg-elev-2);
     border: 1px solid var(--border); font-size: var(--font-size-control);
     cursor: pointer;
@@ -1590,7 +1564,7 @@
   .provider-btn:hover { color: var(--text); border-color: var(--accent); }
   .provider-btn.open { color: #fff; background: var(--accent); border-color: var(--accent); }
   .active-provider {
-    flex: 0 0 auto; padding: 3px 7px; border-radius: 999px;
+    flex: 0 0 auto; padding: 3px 7px; border-radius: var(--radius-full);
     color: var(--success-text); background: var(--surface-chip);
     font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold);
   }
@@ -1599,7 +1573,7 @@
     margin: 8px 0 4px; padding-left: 14px; border-left: 2px solid var(--border);
   }
   .coming-soon {
-    padding: 14px 16px; border: 1px dashed var(--border); border-radius: 10px;
+    padding: 14px 16px; border: 1px dashed var(--border); border-radius: var(--radius-md);
     background: var(--surface-subtle); color: var(--text-dim);
     font-size: var(--font-size-body); line-height: 1.5;
   }
@@ -1619,28 +1593,28 @@
   .setup-banner {
     display: flex; align-items: center; justify-content: space-between; gap: 14px;
     padding: 11px 12px; border: 1px solid rgba(99, 102, 241, 0.34);
-    border-radius: 10px; background: rgba(99, 102, 241, 0.09);
+    border-radius: var(--radius-md); background: rgba(99, 102, 241, 0.09);
   }
   .setup-banner div { display: flex; flex-direction: column; gap: 2px; }
   .setup-banner strong { font-size: var(--font-size-body); }
   .setup-banner span { color: var(--text-dim); font-size: var(--font-size-caption); }
-  .setup-banner button { flex: 0 0 auto; padding: 7px 10px; color: #fff; background: var(--accent); border-radius: 8px; font-size: var(--font-size-control); }
+  .setup-banner button { flex: 0 0 auto; padding: 7px 10px; color: #fff; background: var(--accent); border-radius: var(--radius-sm); font-size: var(--font-size-control); }
 
   .current-model {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 11px 12px; border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
     background: var(--surface-subtle);
   }
   .current-model > div { display: flex; flex-direction: column; min-width: 0; }
   .current-model div > span { color: var(--text-dim); font-size: var(--font-size-micro); text-transform: uppercase; letter-spacing: 0.06em; }
   .current-model strong { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-body); }
   .current-model small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font-size: var(--font-size-micro); }
-  .model-type { flex: 0 0 auto; padding: 4px 7px; border-radius: 999px; color: var(--success-text); background: var(--surface-chip); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); }
+  .model-type { flex: 0 0 auto; padding: 4px 7px; border-radius: var(--radius-full); color: var(--success-text); background: var(--surface-chip); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); }
   .model-type.paid { color: var(--warning-text); }
 
   .model-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-  .kind-filter { display: flex; padding: 3px; border-radius: 9px; background: var(--bg-elev-2); }
-  .kind-filter button { padding: 6px 9px; color: var(--text-dim); background: transparent; border-radius: 7px; font-size: var(--font-size-control); }
+  .kind-filter { display: flex; padding: 3px; border-radius: var(--radius-sm); background: var(--bg-elev-2); }
+  .kind-filter button { padding: 6px 9px; color: var(--text-dim); background: transparent; border-radius: var(--radius-sm); font-size: var(--font-size-control); }
   .kind-filter button:hover { color: var(--text); }
   .kind-filter button.active { color: #fff; background: var(--accent); }
   .sort-control { display: flex; flex-direction: column; gap: 3px; min-width: 150px; }
@@ -1649,7 +1623,7 @@
   .search-row, .model-row, .row { display: flex; gap: 7px; align-items: center; }
   .search-row input, .model-row select, .row input, .model-input, .sort-control select {
     min-width: 0; height: 36px; padding: 7px 9px; color: var(--text);
-    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: 8px;
+    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
     outline: none;
   }
   .search-row input:focus, .model-row select:focus, .row input:focus, .model-input:focus, .sort-control select:focus { border-color: var(--accent); }
@@ -1659,18 +1633,18 @@
   .model-input { width: 100%; }
   .model-error { color: var(--warning-text); }
   .catalog-hint { display: flex; flex-wrap: wrap; gap: 6px; color: var(--text-dim); font-size: var(--font-size-caption); }
-  .catalog-hint span { padding: 3px 7px; border-radius: 999px; background: var(--surface-chip); }
+  .catalog-hint span { padding: 3px 7px; border-radius: var(--radius-full); background: var(--surface-chip); }
 
   .notice {
     display: flex; flex-direction: column; gap: 2px; padding: 9px 10px;
-    border: 1px solid var(--border); border-radius: 9px; background: var(--surface-subtle);
+    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-subtle);
     color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4;
   }
   .notice strong { color: var(--text); }
   .notice.warning { border-color: rgba(224, 164, 88, 0.45); background: rgba(224, 164, 88, 0.09); color: var(--warning-text); }
   .notice.warning strong { color: var(--warning-text); }
 
-  .privacy-card, .key-card, .preference-card { padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle); }
+  .privacy-card, .key-card, .preference-card { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
   .privacy-card { display: grid; grid-template-columns: 1fr auto; gap: 9px 14px; align-items: center; }
   .privacy-card > div, .preference-card > div:first-child { display: flex; flex-direction: column; gap: 2px; }
   .privacy-card strong, .preference-card strong { font-size: var(--font-size-body); }
@@ -1684,15 +1658,14 @@
   .key-head > div { display: flex; flex-direction: column; gap: 1px; }
   .key-head strong { font-size: var(--font-size-body); }
   .key-head div span { color: var(--text-dim); font-size: var(--font-size-caption); }
-  .saved-badge { flex: 0 0 auto; padding: 3px 7px; color: var(--text-dim); background: var(--surface-chip); border-radius: 999px; font-size: var(--font-size-micro); }
+  .saved-badge { flex: 0 0 auto; padding: 3px 7px; color: var(--text-dim); background: var(--surface-chip); border-radius: var(--radius-full); font-size: var(--font-size-micro); }
   .saved-badge.ready { color: var(--success-text); }
   .row .icon { flex: 0 0 34px; height: 34px; border: 1px solid var(--border); background: var(--bg-elev-2); }
 
   .preference-card { display: flex; flex-direction: column; gap: 12px; }
   .preference-card.horizontal { flex-direction: row; align-items: center; justify-content: space-between; gap: 20px; }
-  .text-input { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); outline: none; }
+  .text-input { width: 100%; padding: 8px 12px; }
   .hotkey-input { width: 140px; flex: 0 0 140px; }
-  .text-input:focus { border-color: var(--accent); }
   .update-card { align-items: stretch; }
   .update-actions {
     display: flex; align-items: center; justify-content: space-between;
@@ -1705,8 +1678,8 @@
   .update-result { display: block; margin-top: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .update-result.ok { color: var(--success-text); }
   .update-result.bad { color: var(--danger-text); }
-  .seg { display: flex; gap: 5px; padding: 3px; border-radius: 9px; background: var(--bg-elev-2); }
-  .seg button { flex: 1; padding: 7px 12px; color: var(--text-dim); background: transparent; border-radius: 7px; }
+  .seg { display: flex; gap: 5px; padding: 3px; border-radius: var(--radius-sm); background: var(--bg-elev-2); }
+  .seg button { flex: 1; padding: 7px 12px; color: var(--text-dim); background: transparent; border-radius: var(--radius-sm); }
   .seg button.active { color: #fff; background: var(--accent); }
   .lang-grid {
     display: grid;
@@ -1721,7 +1694,7 @@
     min-height: 46px;
     padding: 10px 13px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius-md);
     background: var(--surface-subtle);
     color: var(--text-dim);
     text-align: left;
@@ -1753,7 +1726,7 @@
   .contact-link {
     display: flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 10px;
     color: var(--text); background: var(--bg-elev-2); border: 1px solid var(--border);
-    border-radius: 9px; text-align: left;
+    border-radius: var(--radius-sm); text-align: left;
   }
   .contact-link:hover { color: var(--accent-hover); border-color: var(--accent); }
   .contact-link > span { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
@@ -1764,7 +1737,7 @@
   .hint { font-size: var(--font-size-caption); color: var(--text-dim); }
   .device-card {
     display: flex; flex-direction: column; gap: 8px; padding: 11px 13px;
-    border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle);
+    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle);
   }
   .device-copy { display: flex; flex-direction: column; gap: 2px; }
   .device-copy span { color: var(--text-dim); font-size: var(--font-size-caption); }
@@ -1779,7 +1752,7 @@
   .live-interval input[type="range"] { flex: 1; accent-color: var(--accent); }
   .live-interval-num {
     width: 72px; height: 36px; padding: 7px 9px; color: var(--text);
-    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: 8px; outline: none;
+    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm); outline: none;
   }
   .live-interval-num:focus { border-color: var(--accent); }
   .live-interval-unit { color: var(--text-dim); font-size: var(--font-size-control); }
@@ -1787,9 +1760,8 @@
   .actions { display: flex; gap: 8px; padding-top: 2px; }
   .custom-model-actions { padding-top: 0; }
   .custom-model-actions .check { gap: 7px; }
-  .save { display: flex; gap: 7px; align-items: center; justify-content: center; background: var(--accent); color: #fff; padding: 8px 12px; border-radius: 8px; }
-  .save:hover { background: var(--accent-hover); }
-  .check { display: flex; align-items: center; color: var(--text); font-size: var(--font-size-control); background: var(--bg-elev-2); padding: 8px 12px; border-radius: 8px; }
+  .save { padding: 8px 12px; }
+  .check { padding: 8px 12px; }
   .save:disabled, .check:disabled { opacity: 0.55; cursor: default; }
   .status { display: flex; align-items: center; gap: 6px; min-height: 16px; font-size: var(--font-size-control); }
   .status.ok { color: var(--success-text); }
@@ -1797,7 +1769,6 @@
   .spin { display: inline-flex; }
 
   @media (max-width: 680px) {
-    .modal { height: 92vh; }
     .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
     .settings-nav { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--border); }
     .settings-nav button { justify-content: center; padding: 8px; }
@@ -1814,7 +1785,7 @@
   .models-total {
     flex: none; font-size: var(--font-size-caption); color: var(--text-dim);
     background: var(--surface-chip); border: 1px solid var(--border);
-    border-radius: 8px; padding: 6px 10px; font-variant-numeric: tabular-nums;
+    border-radius: var(--radius-sm); padding: 6px 10px; font-variant-numeric: tabular-nums;
   }
   .model-group { display: flex; flex-direction: column; gap: 8px; }
   .model-group-label {
@@ -1825,7 +1796,7 @@
   .model-group-label em { font-style: normal; font-weight: var(--font-weight-medium); letter-spacing: 0; text-transform: none; color: var(--text-dim); opacity: 0.75; }
   .model-card {
     display: flex; flex-direction: column; gap: 6px;
-    border: 1px solid var(--border); border-radius: 10px;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
     background: var(--surface-subtle); padding: 11px 13px;
     transition: border-color 0.15s ease, transform 0.15s ease;
   }
@@ -1845,19 +1816,13 @@
   .model-badge {
     font-size: var(--font-size-micro); font-weight: var(--font-weight-bold); letter-spacing: 0.05em;
     color: var(--accent-hover); background: rgba(99, 102, 241, 0.14);
-    border: 1px solid rgba(99, 102, 241, 0.4); border-radius: 20px; padding: 2px 9px;
+    border: 1px solid rgba(99, 102, 241, 0.4); border-radius: var(--radius-lg); padding: 2px 9px;
   }
   .model-progress { display: flex; flex-direction: column; gap: 5px; }
-  .meter { height: 6px; overflow: hidden; border-radius: 999px; background: rgba(200, 205, 212, 0.16); }
+  .meter { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: rgba(200, 205, 212, 0.16); }
   .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-hover); transition: width 0.2s linear; }
   .model-progress-meta { display: flex; justify-content: space-between; font-size: var(--font-size-caption); color: var(--text-dim); font-variant-numeric: tabular-nums; }
   button.linkish { background: none; border: 0; padding: 0; color: var(--accent-hover); font-size: var(--font-size-caption); cursor: pointer; text-decoration: underline dotted; }
   button.linkish:hover { color: var(--accent); }
-  button.danger {
-    display: inline-flex; align-items: center; gap: 6px;
-    color: var(--text-dim); background: transparent; border: 1px solid var(--border);
-    border-radius: 8px; padding: 6px 12px; font-size: var(--font-size-control); cursor: pointer;
-  }
-  button.danger:hover:not(:disabled) { color: var(--error-text, #f0a5a5); border-color: rgba(240, 120, 120, 0.45); background: rgba(240, 90, 90, 0.07); }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
 </style>

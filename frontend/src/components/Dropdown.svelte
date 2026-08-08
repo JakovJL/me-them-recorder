@@ -148,7 +148,7 @@
     background: var(--bg-elev-2);
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     padding: 8px;
     font-size: var(--font-size-control);
     text-align: left;
@@ -175,7 +175,7 @@
     list-style: none;
     background: var(--bg-elev);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     box-shadow: var(--shadow);
     max-height: 240px;
     overflow-y: auto;
@@ -189,7 +189,7 @@
     justify-content: space-between;
     gap: 8px;
     padding: 7px 8px;
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
     font-size: var(--font-size-control);
     color: var(--text);
     cursor: pointer;

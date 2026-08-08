@@ -55,7 +55,7 @@
       <span class="live-dot"></span>
       <span class="live-label">LIVE</span>
       <span class="live-sub">{$t('live.title')}</span>
-      <button class="live-copy" on:click={copyLive} title={$t('live.copy')} aria-label={$t('live.copy')}>
+      <button class="btn btn-icon btn-sm live-copy" on:click={copyLive} title={$t('live.copy')} aria-label={$t('live.copy')}>
         <Copy size={14} />
       </button>
     </div>
@@ -93,10 +93,7 @@
   .live-sub { color: var(--text-dim); font-size: var(--font-size-caption); }
   .live-copy {
     margin-left: auto;
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 28px; height: 28px; border-radius: 7px;
-    color: var(--text-dim); background: transparent; cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
+    color: var(--text-dim);
   }
   .live-copy:hover { background: var(--bg-elev-2); color: var(--text); }
   /* The list owns the scroll: it fills the remaining drawer height and scrolls

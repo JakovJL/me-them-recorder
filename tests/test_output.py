@@ -333,9 +333,11 @@ def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
     ]
     assert loaded["analysis"] == analysis
     assert str(loaded["saved_at"]).startswith("2026-07-17T10:00:00")
+    assert loaded["day"] == "2026-07-17"
     assert history == [{
         "stem": "meeting_2026-07-17_10-00-00",
         "saved_at": loaded["saved_at"],
+        "day": "2026-07-17",
         "segment_count": 2,
         "duration": 8.0,
         "excerpt": "Обсудили релиз",

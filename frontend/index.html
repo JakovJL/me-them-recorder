@@ -4,6 +4,21 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Me/Them Recorder</title>
+    <script>
+      // Apply the last-used theme before the first paint so the window never
+      // flashes in the wrong colors (the theme attributes are only known to
+      // the backend, which arrives asynchronously). Defaults to dark, the
+      // backend default; bridge.js syncs this cache whenever the real theme
+      // is known or changed.
+      (function () {
+        try {
+          var theme = localStorage.getItem('me-them-theme');
+          document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

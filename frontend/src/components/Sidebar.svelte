@@ -237,7 +237,7 @@
     {#if $storage.over_limit}
       <p class="storage-warning" role="alert">{$t('sidebar.storageWarning', { path: $storage.path })}</p>
     {/if}
-    <button class="cleanup" on:click={clearWavs} disabled={locked || $transcriptDraft || $storage.count === 0}>{$t('sidebar.cleanupWav')}</button>
+    <button class="btn btn-ghost btn-block cleanup" on:click={clearWavs} disabled={locked || $transcriptDraft || $storage.count === 0}>{$t('sidebar.cleanupWav')}</button>
   </section>
 
 </aside>
@@ -256,7 +256,7 @@
   }
   .sidebar.collapsed { display: none; }
   .card { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
-  .primary-nav { padding: 4px; display: grid; grid-template-columns: 34px 1fr 1fr; gap: 4px; border-radius: 10px; background: var(--bg-elev-2); }
+  .primary-nav { padding: 4px; display: grid; grid-template-columns: 34px 1fr 1fr; gap: 4px; border-radius: var(--radius-md); background: var(--bg-elev-2); }
   .primary-nav button { min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; color: var(--text-dim); font-size: var(--font-size-control); }
   .primary-nav button.active { background: var(--bg-elev); color: var(--text); box-shadow: var(--shadow-soft); }
   .primary-nav .settings-toggle { width: 34px; }
@@ -270,12 +270,12 @@
   .storage.over { border-color: #c94b4b; background: rgba(201,75,75,0.08); animation: storagePulse 1.6s ease-in-out infinite; }
   .storage-value { color: var(--text-dim); font-size: var(--font-size-control); font-variant-numeric: tabular-nums; }
   .storage.over .storage-value { color: var(--danger-text); }
-  .storage-track { height: 9px; overflow: hidden; border-radius: 999px; background: var(--bg-elev-2); }
+  .storage-track { height: 9px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-elev-2); }
   .storage-track span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.25s ease, background 0.3s ease; }
   .storage-meta { color: var(--text-dim); font-size: var(--font-size-caption); }
   .storage-warning { margin: 2px 0; color: var(--danger-text); font-size: var(--font-size-caption); overflow-wrap: anywhere; }
-  .cleanup { margin-top: 2px; padding: 7px 9px; border-radius: 7px; background: var(--bg-elev-2); color: var(--text); transition: background 0.3s ease, color 0.3s ease; }
-  .storage.over .cleanup { background: #b83f3f; color: #fff; }
+  .cleanup { margin-top: 2px; }
+  .storage.over .cleanup { background: #b83f3f; border-color: transparent; color: #fff; }
   @keyframes storagePulse {
     0%, 100% { box-shadow: 0 0 0 0 rgba(216, 74, 74, 0); }
     50% { box-shadow: 0 0 0 2px rgba(216, 74, 74, 0.45); }

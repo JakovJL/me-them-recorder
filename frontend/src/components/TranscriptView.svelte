@@ -164,11 +164,11 @@
 
 <section class="transcript-view">
   <div class="actions">
-    <button class="subtle" on:click={resetRecordingUi}><Plus size={15} />{$t('transcript.newRecording')}</button>
-    <button class="primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{$t('transcript.copy')}</button>
+    <button class="btn btn-ghost" on:click={resetRecordingUi}><Plus size={15} />{$t('transcript.newRecording')}</button>
+    <button class="btn btn-primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{$t('transcript.copy')}</button>
     {#if canNameSpeakers}
       <button
-        class="subtle"
+        class="btn btn-ghost"
         on:click={openSpeakerNames}
         disabled={$transcriptDraft || $transcriptionState === 'running'}
       ><Pencil size={15} />{$t('transcript.speakerNames')}</button>
@@ -189,6 +189,7 @@
           <label>
             <span>{$t('transcript.defaultSpeaker', { number: speaker.number })}</span>
             <input
+              class="input"
               bind:value={speakerNameDrafts[speaker.id]}
               placeholder={$t('transcript.defaultSpeaker', { number: speaker.number })}
               maxlength="60"
@@ -198,10 +199,10 @@
         {/each}
       </div>
       <div class="speaker-name-actions">
-        <button class="subtle" on:click={() => (namesOpen = false)} disabled={namesSaving}>
+        <button class="btn btn-ghost" on:click={() => (namesOpen = false)} disabled={namesSaving}>
           {$t('import.cancel')}
         </button>
-        <button class="primary" on:click={applySpeakerNames} disabled={namesSaving}>
+        <button class="btn btn-primary" on:click={applySpeakerNames} disabled={namesSaving}>
           {$t('transcript.applySpeakerNames')}
         </button>
       </div>
@@ -211,11 +212,9 @@
   {#if $captureWarning}<div class="capture-warning" role="alert">{$msg($captureWarning)}</div>{/if}
   {#if $transcriptionWarning}<div class="transcription-warning" role="alert">{$msg($transcriptionWarning)}</div>{/if}
   {#if $transcriptDraft}
-    <span class="draft-badge" title={$t('workspace.draftTooltip')}>
-      {$t('workspace.draft')}
-    </span>
-  {/if}
-  {#if $transcriptDraft}
+    <!-- One draft indicator only: the notice below already says the transcript
+         is a draft and explains what is happening (finalizing vs. failed). The
+         former separate "Draft" badge duplicated that message. -->
     <div class="draft-notice" class:error={$transcriptionState === 'error'} role="status">
       <strong>{$t($transcriptionState === 'running' ? 'transcript.draftFinalizingTitle' : 'transcript.draftFailedTitle')}</strong>
       <span>{$t($transcriptionState === 'running' ? 'transcript.draftFinalizingDesc' : 'transcript.draftFailedDesc')}</span>
@@ -252,36 +251,29 @@
 <style>
   .transcript-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
   .actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex-wrap: wrap; }
-  button { min-height: 32px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-control); }
-  .primary { background: var(--accent); color: #fff; }
-  .primary:hover:not(:disabled) { background: var(--accent-hover); }
-  .subtle { background: var(--bg-elev-2); color: var(--text); border: 1px solid var(--border); }
-  .speaker-names { margin-top: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-bg); }
+  .speaker-names { margin-top: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card-bg); }
   .speaker-names-head { display: flex; flex-direction: column; gap: 2px; }
   .speaker-names-head strong { font-size: var(--font-size-body); }
   .speaker-names-head span { color: var(--text-dim); font-size: var(--font-size-caption); }
   .speaker-names-head .single-speaker-warning { color: var(--warn-fg, #f59e0b); }
   .speaker-name-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
   .speaker-name-fields label { display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
-  .speaker-name-fields input { min-width: 0; height: 34px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; outline: none; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
-  .speaker-name-fields input:focus { border-color: var(--accent); }
   .speaker-name-fields small { overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; white-space: nowrap; }
   .speaker-name-actions { display: flex; justify-content: flex-end; gap: 7px; }
-  .capture-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--danger-border); border-radius: 8px; background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-control); }
-  .transcription-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--warning-text) 45%, var(--border)); border-radius: 8px; background: color-mix(in srgb, var(--warning-text) 10%, transparent); color: var(--warning-text); font-size: var(--font-size-control); }
-  .draft-badge { align-self: flex-start; margin-top: 12px; padding: 2px 8px; border: 1px solid var(--warn-border, #f59e0b40); border-radius: 4px; background: var(--warn-bg, #f59e0b20); color: var(--warn-fg, #f59e0b); font-size: 0.75rem; font-weight: 600; }
-  .draft-notice { margin-top: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: var(--font-size-control); }
+  .capture-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-control); }
+  .transcription-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--warning-text) 45%, var(--border)); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--warning-text) 10%, transparent); color: var(--warning-text); font-size: var(--font-size-control); }
+  .draft-notice { margin-top: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: var(--font-size-control); }
   .draft-notice span { color: var(--text-dim); }
   .draft-notice.error { border-color: var(--danger-border); background: color-mix(in srgb, var(--danger-border) 10%, transparent); }
   .draft-notice.error strong { color: var(--danger-text); }
   .toolbar { margin: 14px 0 12px; display: flex; align-items: center; }
-  .search { width: min(440px, 100%); height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text-dim); }
+  .search { width: min(440px, 100%); height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev-2); color: var(--text-dim); }
   .search:focus-within { border-color: var(--accent); }
   .search input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-control); }
   .search span { font-size: var(--font-size-caption); white-space: nowrap; }
 
   .transcript-body { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding-right: 7px; display: flex; flex-direction: column; gap: 5px; -webkit-user-select: text; -moz-user-select: text; user-select: text; cursor: text; }
-  .line { padding: 7px 9px; display: grid; grid-template-columns: 72px max-content 1fr; gap: 7px; border-radius: 8px; font-size: var(--font-size-body); line-height: var(--line-height-body); transition: background 0.2s, box-shadow 0.2s; }
+  .line { padding: 7px 9px; display: grid; grid-template-columns: 72px max-content 1fr; gap: 7px; border-radius: var(--radius-sm); font-size: var(--font-size-body); line-height: var(--line-height-body); transition: background 0.2s, box-shadow 0.2s; }
   .line:hover { background: var(--surface-subtle); }
   .line.highlighted { background: rgba(99, 102, 241, 0.18); box-shadow: inset 3px 0 var(--accent) !important; }
   .line.decision { box-shadow: inset 3px 0 var(--decision-color); background: rgba(129, 140, 248, 0.06); }

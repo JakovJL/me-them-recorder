@@ -1,5 +1,6 @@
 <script>
-  import { AlertTriangle, Cloud, Cpu, Download, HardDrive, Loader, ShieldCheck, X } from 'lucide-svelte';
+  import { AlertTriangle, Cloud, Cpu, Download, HardDrive, Loader, ShieldCheck } from 'lucide-svelte';
+  import Dialog from './Dialog.svelte';
   import { call, showToast } from '../lib/bridge.js';
   import {
     desiredSettingsSection,
@@ -69,10 +70,6 @@
     await call('cancel_local_setup');
   }
 
-  function handleKeydown(event) {
-    if (event.key === 'Escape') close();
-  }
-
   function componentName(component) {
     return $t(component.name_key, { name: component.name || '' });
   }
@@ -82,28 +79,19 @@
   }
 </script>
 
-<svelte:window on:keydown={handleKeydown} />
-
 {#if $localSetupDialog.open}
-  <div class="overlay">
-    {#if initial || running}
-      <div class="backdrop" aria-hidden="true"></div>
-    {:else}
-      <button class="backdrop" on:click={close} aria-label={$t('localSetup.close')}></button>
-    {/if}
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="local-setup-title">
-      <header>
-        <div class="icon"><Cpu size={22} /></div>
-        <div>
-          <h2 id="local-setup-title">
-            {$t(initial ? 'localSetup.titleInitial' : 'localSetup.titleRepeat')}
-          </h2>
-          <p>{$t('localSetup.intro')}</p>
-        </div>
-        {#if !initial && !running}
-          <button class="close" on:click={close} aria-label={$t('localSetup.close')}><X size={18} /></button>
-        {/if}
-      </header>
+  <Dialog
+    title={$t(initial ? 'localSetup.titleInitial' : 'localSetup.titleRepeat')}
+    subtitle={$t('localSetup.intro')}
+    onClose={close}
+    size="lg"
+    zIndex={160}
+    closeHidden={initial || running}
+    backdropClickable={!(initial || running)}
+    closeAriaLabel={$t('localSetup.close')}
+    backdropAriaLabel={$t('localSetup.close')}
+  >
+    <svelte:fragment slot="icon"><Cpu size={22} /></svelte:fragment>
 
       <section class="components" aria-label={$t('localSetup.components')}>
         {#each $localSetup.components as component}
@@ -157,58 +145,40 @@
         <div class="error">{$msg(job.error)}</div>
       {/if}
 
-      <footer>
-        {#if running}
-          <button class="secondary" on:click={cancel}>{$t('localSetup.cancel')}</button>
-        {:else}
-          <button class="secondary" on:click={later}>
-            {$t(initial ? 'localSetup.laterGroq' : ($settings.engine === 'groq' ? 'localSetup.stayGroq' : 'localSetup.stayCurrent'))}
-          </button>
-          <button class="primary" on:click={download}>
-            <Download size={16} />
-            {$t(initial ? 'localSetup.downloadEnable' : 'localSetup.downloadSwitch', {
-              size: formatBytes($localSetup.download_bytes, $t),
-            })}
-          </button>
-        {/if}
-      </footer>
-    </div>
-  </div>
+    <svelte:fragment slot="footer">
+      {#if running}
+        <button class="btn btn-ghost" on:click={cancel}>{$t('localSetup.cancel')}</button>
+      {:else}
+        <button class="btn btn-ghost" on:click={later}>
+          {$t(initial ? 'localSetup.laterGroq' : ($settings.engine === 'groq' ? 'localSetup.stayGroq' : 'localSetup.stayCurrent'))}
+        </button>
+        <button class="btn btn-primary" on:click={download}>
+          <Download size={16} />
+          {$t(initial ? 'localSetup.downloadEnable' : 'localSetup.downloadSwitch', {
+            size: formatBytes($localSetup.download_bytes, $t),
+          })}
+        </button>
+      {/if}
+    </svelte:fragment>
+  </Dialog>
 {/if}
 
 <style>
-  .overlay { position: fixed; inset: 0; z-index: 160; display: grid; place-items: center; }
-  .backdrop { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; background: rgba(0,0,0,.66); }
-  .modal { position: relative; width: min(610px, calc(100vw - 40px)); max-height: calc(100vh - 48px); overflow: auto; padding: 22px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-elev); box-shadow: var(--shadow); }
-  header { display: flex; align-items: flex-start; gap: 12px; }
-  header .icon { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 42px; border-radius: 12px; color: var(--accent-hover); background: color-mix(in srgb, var(--accent) 15%, transparent); }
-  h2 { margin: 0; color: var(--text); font-size: var(--font-size-heading); }
-  header p { margin: 4px 0 0; color: var(--text-dim); }
-  .close { margin-left: auto; padding: 6px; color: var(--text-dim); background: transparent; }
   .components { display: grid; gap: 8px; margin-top: 18px; }
-  .component { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-subtle); }
+  .component { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
   .component-icon { display: grid; place-items: center; color: var(--accent-hover); }
   .component > div:last-child { flex: 1; display: flex; justify-content: space-between; gap: 12px; }
   .component span { color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .totals { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-  .totals span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; color: var(--text-dim); background: var(--surface-chip); font-size: var(--font-size-caption); }
-  .privacy, .cloud, .warning { display: flex; align-items: flex-start; gap: 9px; margin-top: 9px; padding: 10px 12px; border-radius: 10px; font-size: var(--font-size-control); }
+  .totals span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: var(--radius-full); color: var(--text-dim); background: var(--surface-chip); font-size: var(--font-size-caption); }
+  .privacy, .cloud, .warning { display: flex; align-items: flex-start; gap: 9px; margin-top: 9px; padding: 10px 12px; border-radius: var(--radius-md); font-size: var(--font-size-control); }
   .privacy { color: var(--success-text); background: color-mix(in srgb, var(--success-text) 10%, transparent); }
   .cloud { color: var(--text-dim); background: var(--bg-elev-2); }
   .warning { color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 10%, transparent); }
   .download-progress { margin-top: 16px; }
   .download-progress > div:first-child { display: flex; justify-content: space-between; gap: 12px; }
-  .track { height: 7px; margin: 7px 0 5px; overflow: hidden; border-radius: 999px; background: var(--bg-elev-2); }
+  .track { height: 7px; margin: 7px 0 5px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-elev-2); }
   .fill { height: 100%; border-radius: inherit; background: var(--accent); transition: width .2s ease; }
   .download-progress small { color: var(--text-dim); }
-  .error { margin-top: 12px; padding: 10px; border: 1px solid var(--danger-border); border-radius: 9px; color: var(--danger-text); }
-  footer { display: flex; justify-content: flex-end; gap: 9px; margin-top: 18px; }
-  footer button { display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; }
-  .secondary { color: var(--text); background: var(--bg-elev-2); }
-  .primary { color: #fff; background: var(--accent-active); }
-  @media (max-width: 640px) {
-    .modal { width: calc(100vw - 24px); padding: 18px; }
-    footer { flex-direction: column-reverse; }
-    footer button { justify-content: center; }
-  }
+  .error { margin-top: 12px; padding: 10px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); color: var(--danger-text); }
 </style>

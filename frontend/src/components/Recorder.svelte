@@ -15,6 +15,12 @@
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
   $: saving = $recState === 'saving';
+  // Capture is only "live" while recording (or paused mid-recording). After
+  // Stop the backend publishes one frozen channel-health snapshot and stops
+  // emitting levels, so showing the meters/ring any longer would look like the
+  // recording is still running (the final transcription can take a while).
+  $: capturing = recording || paused;
+  $: levelPct = capturing ? Math.min(1, $level) : 0;
   $: live = $liveActive;
   // The explicit bridge state keeps progress/error/ready UI independent from
   // localized status-message wording.
@@ -132,7 +138,7 @@
         class="lvl-fg"
         cx="60" cy="60" r="54"
         stroke-dasharray="339.29"
-        stroke-dashoffset={339.29 * (1 - Math.min(1, $level))}
+        stroke-dashoffset={339.29 * (1 - levelPct)}
       />
     </svg>
 
@@ -168,7 +174,7 @@
    </div>
 
   <div class="channels">
-    {#if $channelHealth.me}
+    {#if capturing && $channelHealth.me}
       <div class="channel {$channelHealth.me.state}">
         <div class="channel-head">
           <span>{$t('recorder.mic')}</span>
@@ -180,7 +186,7 @@
         </div>
       </div>
     {/if}
-    {#if $channelHealth.mode === 'call' && $channelHealth.them}
+    {#if capturing && $channelHealth.mode === 'call' && $channelHealth.them}
       <div class="channel {$channelHealth.them.state}">
         <div class="channel-head">
           <span>{$t('recorder.systemSound')}</span>
@@ -201,7 +207,7 @@
 
   {#if idle}
     <input
-      class="meeting-title"
+      class="input meeting-title"
       bind:value={$meetingTitle}
       placeholder={$t('recorder.titlePlaceholder')}
       aria-label={$t('recorder.titlePlaceholder')}
@@ -209,7 +215,7 @@
     />
     {#if $settings.mode === 'call' && !$importChoice}
       <input
-        class="them-name"
+        class="input them-name"
         bind:value={$themName}
         placeholder={$t('recorder.themNamePlaceholder')}
         aria-label={$t('recorder.themNamePlaceholder')}
@@ -270,17 +276,17 @@
           <p class="import-nosplit">{$t('import.noSplitHint')}</p>
         {/if}
         <div class="import-actions">
-          <button class="import-cancel" type="button" on:click={cancelImport}>
+          <button class="btn btn-ghost import-cancel" type="button" on:click={cancelImport}>
             {$t('import.cancel')}
           </button>
-          <button class="import-go" type="button" on:click={startImportTranscription}>
+          <button class="btn btn-primary import-go" type="button" on:click={startImportTranscription}>
             {$t('import.transcribe')}
           </button>
         </div>
       </div>
     {:else}
       <button
-        class="import-btn"
+        class="btn btn-ghost import-btn"
         type="button"
         on:click={pickAudioFile}
         aria-label={$t('recorder.transcribeFileAria')}
@@ -410,7 +416,7 @@
   .channel { display: flex; flex-direction: column; gap: 5px; }
   .channel-head { display: flex; justify-content: space-between; gap: 12px; font-size: var(--font-size-control); color: var(--text-dim); }
   .channel-head span:first-child { color: var(--text); font-weight: var(--font-weight-semibold); }
-  .meter { height: 8px; overflow: hidden; border-radius: 999px; background: rgba(200,205,212,0.16); position: relative; }
+  .meter { height: 8px; overflow: hidden; border-radius: var(--radius-full); background: rgba(200,205,212,0.16); position: relative; }
   .meter > span:not(.peak) { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: #4caf78; transition: width 0.12s linear; }
   .meter .peak {
     position: absolute; top: -1px; bottom: -1px; width: 2px;
@@ -423,16 +429,12 @@
   .channel.missing .meter > span:not(.peak) { background: #d84a4a; }
   .channel.silent .channel-head span:last-child { color: var(--warning-text); }
   .channel.missing .channel-head span:last-child { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
-  .capture-warning { width: min(520px, 90%); padding: 10px 12px; border: 1px solid var(--danger-border); border-radius: 8px; background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
-  .meeting-title { width: min(320px, 80%); padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); text-align: center; outline: none; }
-  .meeting-title:focus { border-color: var(--accent); }
-  .meeting-title::placeholder { color: var(--text-dim); }
-  .them-name { width: min(320px, 80%); padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); text-align: center; outline: none; }
-  .them-name:focus { border-color: var(--accent); }
-  .them-name::placeholder { color: var(--text-dim); }
+  .capture-warning { width: min(520px, 90%); padding: 10px 12px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
+  .meeting-title { width: min(320px, 80%); text-align: center; }
+  .them-name { width: min(320px, 80%); text-align: center; }
   .speaker-limit { width: min(320px, 80%); display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); text-align: center; }
   .speaker-limit > span { color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
-  .speaker-limit select { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; outline: none; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
+  .speaker-limit select { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); outline: none; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
   .speaker-limit select:focus { border-color: var(--accent); }
   .speaker-limit small { line-height: 1.35; }
   .import-speaker-limit { width: 100%; text-align: left; }
@@ -440,11 +442,8 @@
   .meeting-glossary-label { font-size: var(--font-size-control); color: var(--text-dim); font-weight: var(--font-weight-semibold); text-align: center; }
   .meeting-glossary-hint { font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }
   .import-btn {
-    display: inline-flex; align-items: center; gap: 8px;
-    min-height: 38px; padding: 0 16px; border-radius: 999px;
-    border: 1px solid var(--border); background: var(--bg-elev-2);
-    color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold);
-    transition: border-color 0.15s ease, color 0.15s ease;
+    min-height: 38px; padding: 0 16px; border-radius: var(--radius-full);
+    color: var(--text); font-weight: var(--font-weight-semibold);
   }
   .import-btn:hover { border-color: var(--accent); color: var(--accent-hover); }
   .import-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -452,14 +451,14 @@
   .import-card {
     width: min(360px, 86%);
     display: flex; flex-direction: column; gap: 9px;
-    padding: 14px; border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md);
     background: var(--card-bg); box-shadow: var(--shadow-soft);
     animation: stageIn 0.16s ease;
   }
   .import-head { display: flex; align-items: center; gap: 8px; color: var(--accent-hover); }
   .import-head strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); color: var(--text); }
   .import-file {
-    margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--bg-elev-2);
+    margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-elev-2);
     color: var(--text); font-size: var(--font-size-control);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
@@ -468,24 +467,19 @@
   .import-split span { display: flex; flex-direction: column; gap: 2px; }
   .import-split-label { font-size: var(--font-size-control); color: var(--text); font-weight: var(--font-weight-semibold); }
   .import-split small { font-size: var(--font-size-caption); color: var(--text-dim); line-height: 1.4; }
-  .import-nosplit { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--bg-elev-2); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .import-nosplit { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-elev-2); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
   .import-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 2px; }
   .import-cancel {
-    padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--bg-elev-2); color: var(--text-dim);
-    font-size: var(--font-size-control); font-weight: var(--font-weight-semibold);
+    padding: 8px 14px; color: var(--text-dim); font-weight: var(--font-weight-semibold);
   }
   .import-cancel:hover { color: var(--text); border-color: var(--text-dim); }
   .import-go {
-    padding: 8px 16px; border-radius: 8px; border: 1px solid var(--accent);
-    background: var(--accent); color: #fff;
-    font-size: var(--font-size-control); font-weight: var(--font-weight-semibold);
+    padding: 8px 16px; font-weight: var(--font-weight-semibold);
   }
-  .import-go:hover { background: var(--accent-hover); }
   .transport { display: flex; gap: 10px; margin-top: 2px; }
   .transport-pause {
     display: inline-flex; align-items: center; gap: 7px;
-    padding: 9px 16px; border-radius: 999px;
+    padding: 9px 16px; border-radius: var(--radius-full);
     border: 1px solid var(--border); background: var(--bg-elev-2);
     color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold);
   }

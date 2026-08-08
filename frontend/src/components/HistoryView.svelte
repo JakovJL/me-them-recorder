@@ -1,8 +1,11 @@
 <script>
   import { onMount } from 'svelte';
   import {
-    ChevronRight, Clock3, Copy, FileText, Pencil, RefreshCw, Search, Sparkles, Trash2,
+    Calendar as CalendarIcon, ChevronRight, Clock3, Copy, FileText, Pencil, RefreshCw, Search, Sparkles, Trash2,
   } from 'lucide-svelte';
+  import MeetingsCalendar from './MeetingsCalendar.svelte';
+  import EmptyState from './EmptyState.svelte';
+  import { meetingDay, dateLabel } from '../lib/calendar.js';
   import {
     meetings, recState, transcriptionState, analysisState, questionState,
   } from '../lib/store.js';
@@ -13,6 +16,9 @@
   let search = '';
   let refreshing = false;
   let opening = '';
+  // YYYY-MM-DD chosen in the calendar panel; null shows all meetings. Combined
+  // with the text search as AND (search runs inside the selected day).
+  let selectedDate = null;
 
   // Opening a meeting stays available while an analysis/Q&A runs in the
   // background (the job saves its result for the meeting it belongs to);
@@ -21,7 +27,10 @@
     || $transcriptionState === 'running';
   $: locked = busy || $analysisState === 'running' || $questionState === 'running';
   $: query = search.trim().toLocaleLowerCase();
-  $: filtered = $meetings.filter((meeting) => {
+  $: dayMeetings = selectedDate
+    ? $meetings.filter((meeting) => meetingDay(meeting) === selectedDate)
+    : $meetings;
+  $: filtered = dayMeetings.filter((meeting) => {
     if (!query) return true;
     const haystack = [
       meeting.stem || '',
@@ -33,6 +42,11 @@
     ].join(' ').toLocaleLowerCase();
     return haystack.includes(query);
   });
+
+  // Clicking the already-selected day toggles the filter back off.
+  function onSelectDay(key) {
+    selectedDate = selectedDate === key ? null : key;
+  }
 
   async function refreshMeetings() {
     refreshing = true;
@@ -119,10 +133,12 @@
       <h2>{$t('history.title')}</h2>
       <p>{$t('history.subtitle')}</p>
     </div>
-    <button class="refresh" on:click={refreshMeetings} disabled={refreshing} aria-label={$t('history.refresh')}>
+    <button class="btn btn-ghost" on:click={refreshMeetings} disabled={refreshing} aria-label={$t('history.refresh')}>
       <RefreshCw size={16} class={refreshing ? 'spin' : ''} />{$t('history.refresh')}
     </button>
   </header>
+
+  <MeetingsCalendar {selectedDate} on:select={(e) => onSelectDay(e.detail)} />
 
   <div class="toolbar">
     <Search size={16} />
@@ -130,18 +146,25 @@
     <span>{$t('history.savedCount', { count: $meetings.length })}</span>
   </div>
 
+  {#if selectedDate}
+    <div class="date-filter">
+      <span class="date-filter-label"><CalendarIcon size={13} />{$t('history.calendarFilter', { date: dateLabel(selectedDate, $locale) })}</span>
+      <button class="btn btn-ghost btn-sm date-filter-clear" on:click={() => (selectedDate = null)}>{$t('history.calendarClear')}</button>
+    </div>
+  {/if}
+
   {#if !$meetings.length && !refreshing}
-    <div class="empty card">
-      <span><FileText size={28} /></span>
-      <h3>{$t('history.emptyTitle')}</h3>
-      <p>{$t('history.emptyDesc')}</p>
-    </div>
+    <EmptyState variant="card" title={$t('history.emptyTitle')} description={$t('history.emptyDesc')}>
+      <span slot="icon"><FileText size={28} /></span>
+    </EmptyState>
+  {:else if selectedDate && !dayMeetings.length}
+    <EmptyState variant="card" title={$t('history.calendarNoMeetingsDay')}>
+      <span slot="icon"><CalendarIcon size={26} /></span>
+    </EmptyState>
   {:else if !filtered.length}
-    <div class="empty card">
-      <span><Search size={26} /></span>
-      <h3>{$t('history.noResultsTitle')}</h3>
-      <p>{$t('history.noResultsDesc')}</p>
-    </div>
+    <EmptyState variant="card" title={$t('history.noResultsTitle')} description={$t('history.noResultsDesc')}>
+      <span slot="icon"><Search size={26} /></span>
+    </EmptyState>
   {:else}
     <div class="meeting-list">
       {#each filtered as meeting (meeting.stem)}
@@ -173,20 +196,20 @@
             {#if opening === meeting.stem}<RefreshCw size={17} class="spin" />{:else}<ChevronRight size={19} />{/if}
           </span>
           <button
-            class="copy-btn"
+            class="btn btn-icon copy-btn"
             on:click={(e) => copyMeeting(meeting, e)}
             aria-label={$t('transcript.copy')}
             title={$t('transcript.copy')}
           ><Copy size={14} /></button>
           <button
-            class="rename-btn"
+            class="btn btn-icon rename-btn"
             on:click={(e) => renameMeeting(meeting, e)}
             disabled={locked}
             aria-label={$t('history.rename')}
             title={$t('history.rename')}
           ><Pencil size={14} /></button>
           <button
-            class="delete-btn"
+            class="btn btn-icon delete-btn"
             on:click={(e) => deleteMeeting(meeting, e)}
             disabled={locked}
             aria-label={$t('history.delete')}
@@ -203,14 +226,22 @@
   header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
   h2 { margin: 0; font-size: var(--font-size-page-title); }
   header p { margin: 4px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
-  .refresh { min-height: 34px; padding: 0 11px; display: flex; align-items: center; gap: 7px; border: 1px solid var(--border); background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
-  .toolbar { height: 42px; margin: 18px 0 12px; padding: 0 12px; display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elev); color: var(--text-dim); }
+
+  .toolbar { height: 42px; margin: 18px 0 12px; padding: 0 12px; display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev); color: var(--text-dim); }
   .toolbar input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); }
   .toolbar > span { font-size: var(--font-size-caption); white-space: nowrap; }
+  .date-filter {
+    height: 36px; margin: -4px 0 12px; padding: 0 6px 0 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 9px;
+    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev);
+  }
+  .date-filter-label { display: inline-flex; align-items: center; gap: 7px; color: var(--text); font-size: var(--font-size-control); }
+  .date-filter-clear { color: var(--text-dim); }
+  .date-filter-clear:hover { color: var(--text); }
   .meeting-list { min-height: 0; padding: 2px 5px 6px 2px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; }
   .meeting { width: 100%; padding: 14px; display: flex; align-items: center; gap: 13px; color: var(--text); text-align: left; box-shadow: var(--shadow-soft); }
   .meeting:hover:not(:disabled) { border-color: rgba(99, 102, 241, 0.55); transform: translateY(-1px); }
-  .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: 11px; background: rgba(99, 102, 241, 0.13); color: var(--accent-hover); }
+  .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(99, 102, 241, 0.13); color: var(--accent-hover); }
   .meeting-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
   .meeting-copy strong { font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
   .meta { display: flex; align-items: center; gap: 11px; color: var(--text-dim); font-size: var(--font-size-caption); }
@@ -218,14 +249,10 @@
   .meta .summary { color: var(--accent-hover); }
   .excerpt { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-control); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
   .open-state { color: var(--text-dim); }
-  .copy-btn, .rename-btn, .delete-btn { width: 32px; height: 32px; flex: 0 0 32px; display: grid; place-items: center; border-radius: 8px; background: transparent; color: var(--text-dim); transition: opacity 0.15s, color 0.15s, background 0.15s; }
+  .copy-btn, .rename-btn, .delete-btn { color: var(--text-dim); transition: opacity 0.15s, color 0.15s, background 0.15s; }
   .rename-btn, .delete-btn { opacity: 0; }
   .meeting:hover .rename-btn, .meeting:hover .delete-btn,
   .rename-btn:focus-visible, .delete-btn:focus-visible { opacity: 1; }
   .copy-btn:hover:not(:disabled), .rename-btn:hover:not(:disabled) { color: var(--accent-hover); background: rgba(99, 102, 241, 0.1); }
   .delete-btn:hover:not(:disabled) { color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 14%, transparent); }
-  .empty { width: min(480px, 92%); margin: auto; padding: 30px; display: flex; flex-direction: column; align-items: center; text-align: center; box-shadow: var(--shadow-soft); }
-  .empty > span { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 15px; background: rgba(99, 102, 241, 0.13); color: var(--accent-hover); }
-  .empty h3 { margin: 15px 0 6px; font-size: var(--font-size-heading); }
-  .empty p { margin: 0; color: var(--text-dim); font-size: var(--font-size-body); }
 </style>

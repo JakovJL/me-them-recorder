@@ -55,9 +55,13 @@ Thumbs.db
 frontend/node_modules/
 frontend/dist/
 frontend/.vite.err
+frontend/tests/.compiled/
 
 # --- Brainstorm scratch (design specs / plans) ---
 .superpowers/
+
+# --- Freebuff agent workspace ---
+.freebuff/
 
 .zcode/
 

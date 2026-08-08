@@ -12,7 +12,13 @@
   /* Shared danger accent for warning/error boxes. Theme-independent so the
      tinted alert boxes render identically to the former hardcoded #b94949. */
   --danger-border: #b94949;
-  --radius: 12px;
+  /* Unified corner-radius scale: sm for controls, md for cards (legacy
+     --radius alias), lg for large surfaces, full for pills/dots/meters. */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius: var(--radius-md);
+  --radius-lg: 16px;
+  --radius-full: 999px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-size-micro: 10px;
   --font-size-caption: 11px;
@@ -98,6 +104,62 @@ button {
 }
 
 button:disabled, select:disabled { opacity: 0.45; cursor: default; }
+
+/* --- Base controls: unified button and input language --------------------
+   Components combine these: .btn (base) + one variant (.btn-primary / .btn-ghost /
+   .btn-danger) + optional modifiers (.btn-icon, .btn-sm, .btn-block). Keep
+   component-specific sizing/positioning as local overrides. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--font-size-control);
+  font-weight: var(--font-weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+.btn:hover:not(:disabled) { background: var(--surface-subtle); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: var(--accent-hover); color: #fff; }
+
+.btn-ghost { background: var(--bg-elev-2); border-color: var(--border); color: var(--text); }
+.btn-ghost:hover:not(:disabled) { border-color: var(--accent); }
+
+.btn-danger {
+  background: color-mix(in srgb, var(--danger-border) 12%, var(--bg-elev-2));
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+.btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-border) 24%, var(--bg-elev-2)); }
+
+.btn-icon { width: 32px; height: 32px; flex: 0 0 32px; padding: 0; }
+.btn-sm { min-height: 26px; padding: 0 9px; font-size: var(--font-size-caption); }
+.btn-icon.btn-sm { width: 26px; height: 26px; flex-basis: 26px; }
+.btn-block { width: 100%; }
+
+.input {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-size: var(--font-size-control);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+.input::placeholder { color: var(--text-dim); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 .spin { animation: spin 1s linear infinite; }

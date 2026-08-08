@@ -18,6 +18,21 @@ import {
 import { tNow, initLocale } from './i18n.svelte.js';
 
 const POLL_MS = 120;
+// localStorage cache of the last theme so index.html can set data-theme before
+// the first paint. The backend settings remain authoritative; this is only a
+// first-paint cache kept in sync by applyTheme().
+const THEME_STORAGE_KEY = 'me-them-theme';
+
+// Apply the theme attribute and remember it for the next launch.
+export function applyTheme(theme) {
+  const value = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', value);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, value);
+  } catch {
+    /* storage may be unavailable in some embedded contexts; the attribute is what matters */
+  }
+}
 
 let unsubMeetingGlossary = null;
 
@@ -71,6 +86,7 @@ function installDevApi() {
       {
         stem: 'meeting_2026-07-17_10-30-00',
         saved_at: '2026-07-17T07:30:00+00:00',
+        day: '2026-07-17',
         segment_count: 24,
         duration: 1860,
         excerpt: 'Обсудили план следующего релиза и распределили задачи.',
@@ -79,6 +95,7 @@ function installDevApi() {
       {
         stem: 'meeting_2026-07-16_15-10-00',
         saved_at: '2026-07-16T12:10:00+00:00',
+        day: '2026-07-16',
         segment_count: 18,
         duration: 1240,
         excerpt: 'Сверили сроки, риски и следующие шаги по проекту.',
@@ -276,7 +293,7 @@ function installDevApi() {
             payload: [stem, [
               { start: 0, speaker: 'me', text: 'Обсудили цели и текущий статус.' },
               { start: 45, speaker: 'them', text: 'Сверили сроки и следующие шаги.' },
-            ], 'saved'],
+            ], 'call'],
           },
           { kind: 'analysis_done', payload: meeting.has_analysis ? {
             summary: 'Команда сверила план релиза.',
@@ -463,7 +480,7 @@ export function applyEvent(ev) {
       exitConfirmOpen.set(true);
       break;
     case 'theme':
-      document.documentElement.setAttribute('data-theme', ev.payload);
+      applyTheme(ev.payload);
       break;
     case 'settings': settings.update((s) => ({ ...s, ...ev.payload })); break;
     case 'update': {
@@ -609,7 +626,7 @@ export async function init() {
     localSetup.set(s.local_setup);
     if (s.local_setup.prompt_on_start) showLocalSetup(s.local_setup, 'initial');
   }
-  document.documentElement.setAttribute('data-theme', initialTheme);
+  applyTheme(initialTheme);
   pollLoop();
 }
 

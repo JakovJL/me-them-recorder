@@ -3634,10 +3634,13 @@ class WebApi:
                 "has_analysis": self._last_analysis is not None,
             },
         )
+        # Send the real capture mode (call/room/online), inferred just above
+        # from the saved source tracks, so the right-sidebar meta never renders
+        # a literal "mode.saved" i18n key.
         self._put("done", (
             self._last_stem,
             self._segment_payload(segments),
-            "saved",
+            self._last_mode,
         ))
         self._put("transcript_draft", bool(loaded.get("draft", False)))
         self._put("has_wav", bool(self._last_wavs))

@@ -47,11 +47,11 @@
     </div>
     {#if $currentMeeting?.stem && $transcript.length > 0}
       <div class="workspace-actions">
-        <button class="export-btn" on:click={exportMeeting} disabled={exporting}>
+        <button class="btn btn-ghost export-btn" on:click={exportMeeting} disabled={exporting}>
           {$t('workspace.export')}
         </button>
         <button
-          class="folder-btn"
+          class="btn btn-icon btn-ghost folder-btn"
           type="button"
           aria-label={$t('rightbar.openFolder')}
           title={$t('rightbar.openFolder')}
@@ -126,10 +126,9 @@
   .workspace-actions { display: inline-flex; align-items: center; gap: 6px; }
   h2 { margin: 0; font-size: var(--font-size-page-title); }
   p { margin: 3px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
-  .export-btn { min-height: 32px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
-  .export-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-hover); }
-  .folder-btn { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elev-2); color: var(--text-dim); }
-  .folder-btn:hover { border-color: var(--accent); color: var(--accent-hover); }
+  .export-btn:hover:not(:disabled) { color: var(--accent-hover); }
+  .folder-btn { color: var(--text-dim); }
+  .folder-btn:hover { color: var(--accent-hover); }
   .tabs { display: flex; gap: 4px; margin: 0 4px -1px; position: relative; z-index: 1; }
   .tabs button {
     min-height: 41px;
@@ -139,7 +138,7 @@
     gap: 7px;
     border: 1px solid transparent;
     border-bottom: none;
-    border-radius: 10px 10px 0 0;
+    border-radius: var(--radius-md) 10px 0 0;
     background: transparent;
     color: var(--text-dim);
     font-size: var(--font-size-body);
@@ -154,7 +153,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     background: var(--bg-elev-2);
     color: var(--text-dim);
     font-size: var(--font-size-micro);

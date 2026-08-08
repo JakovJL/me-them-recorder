@@ -1,3 +1,17 @@
+// Single source of truth for mapping the app's ui_language codes to the Intl
+// locales used by every date/number formatter (history list, calendar labels,
+// update dialog). Keeping it here means a date is always rendered in the
+// interface language, not an English fallback for locales outside en/ru.
+const INTL_LOCALES = {
+  en: 'en-US', ru: 'ru-RU', de: 'de-DE', es: 'es-ES', fr: 'fr-FR',
+  pt: 'pt-BR', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', tr: 'tr-TR',
+  it: 'it-IT', pl: 'pl-PL', uk: 'uk-UA', id: 'id-ID', vi: 'vi-VN',
+};
+
+export function intlLocale(locale) {
+  return INTL_LOCALES[locale] || 'en-US';
+}
+
 export function _hhmmss(seconds) {
   const s = Math.floor(seconds);
   return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
@@ -7,7 +21,7 @@ export function formatDateTime(value, activeLocale) {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(activeLocale === 'ru' ? 'ru-RU' : 'en-US', {
+  return new Intl.DateTimeFormat(intlLocale(activeLocale), {
     day: 'numeric', month: 'long', year: 'numeric',
     hour: '2-digit', minute: '2-digit',
   }).format(date);

@@ -8,8 +8,8 @@
   import {
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
-    channelHealth, recordingElapsed, analysisState, questionState, modelsState, modelDownload,
-    settings,
+    channelHealth, recordingElapsed, currentMeeting, analysisState, questionState,
+    modelsState, modelDownload, settings,
   } from '../lib/store.js';
   import { transcribe, save, openFolder } from '../lib/recorder.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
@@ -52,11 +52,18 @@
     : wavReady ? 'wav'
     : 'empty';
 
-  $: resultMode = $transcriptMode || $channelHealth?.mode || 'call';
+  // Never render a raw i18n key: only known capture modes are translated, any
+  // stale/unknown value (e.g. legacy "saved") falls back to the channel mode.
+  const KNOWN_MODES = ['call', 'room', 'online'];
+  $: resultMode = KNOWN_MODES.includes($transcriptMode)
+    ? $transcriptMode
+    : ($channelHealth?.mode || 'call');
   $: resultMeta = $t('rightbar.resultMeta', {
     count: $transcript.length,
     mode: $t('mode.' + resultMode),
-    duration: formatDuration($recordingElapsed),
+    // An opened saved meeting carries its real transcript duration; the
+    // recording timer is only meaningful right after a fresh capture.
+    duration: formatDuration($currentMeeting?.duration ?? $recordingElapsed),
   });
   $: progressPct = $transcriptionProgress[1]
     ? Math.min(100, Math.round(($transcriptionProgress[0] / $transcriptionProgress[1]) * 100))
@@ -91,14 +98,14 @@
             <strong>{$t('rightbar.modelDownloading', { name: modelDlName })}</strong>
             <div class="meter"><span style="width: {modelDlPct}%"></span></div>
             <small>{$t('rightbar.modelDownloadProgress', { percent: modelDlPct, done: formatBytes(modelDl.done_bytes, $t), total: formatBytes(modelDl.total_bytes, $t), speed: `${formatBytes(Math.round(modelDl.speed_bps), $t)}${$t('unit.perSecond')}` })}</small>
-            <button class="retry" on:click={cancelModelDownload}>{$t('settings.localModelsCancel')}</button>
+            <button class="btn btn-danger btn-sm retry" on:click={cancelModelDownload}>{$t('settings.localModelsCancel')}</button>
           </span>
         {:else if modelDlError}
           <span class="action-icon danger"><AlertTriangle size={18} /></span>
           <span class="button-copy grow">
             <strong>{$t('rightbar.modelDownloadError', { name: modelDlName })}</strong>
             <small>{$msg(modelDl.error, 'error.modelDownloadFailed')}</small>
-            <button class="retry" on:click={() => retryModelDownload(modelDl.model_id)}>{$t('recorder.retry')}</button>
+            <button class="btn btn-danger btn-sm retry" on:click={() => retryModelDownload(modelDl.model_id)}>{$t('recorder.retry')}</button>
           </span>
         {:else if prewarmingModel}
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
@@ -141,7 +148,7 @@
               <small>{$t('rightbar.transcribeAgainHint')}</small>
             </span>
           </button>
-          <button class="folder" on:click={openFolder}>
+          <button class="btn btn-ghost folder" on:click={openFolder}>
             <FolderOpen size={16} /><span>{$t('rightbar.openFolder')}</span>
           </button>
         {:else if wavReady}
@@ -179,7 +186,7 @@
     background: linear-gradient(180deg, var(--bg-elev), var(--panel-gradient-end));
   }
   .stage-card {
-    padding: 12px; border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
     background: var(--card-bg); box-shadow: var(--shadow-soft);
   }
   .stage-body { display: flex; align-items: center; gap: 9px; animation: stageIn 0.16s ease; }
@@ -188,7 +195,7 @@
 
   .action-icon {
     width: 33px; height: 33px; flex: 0 0 33px; display: grid; place-items: center;
-    border-radius: 9px; background: rgba(99, 102, 241, 0.17); color: var(--accent-hover);
+    border-radius: var(--radius-sm); background: rgba(99, 102, 241, 0.17); color: var(--accent-hover);
   }
   .action-icon.idle { background: rgba(200, 205, 212, 0.12); color: var(--text-dim); }
   .action-icon.danger { background: color-mix(in srgb, var(--danger-border) 22%, transparent); color: var(--danger-text); }
@@ -202,7 +209,7 @@
   .button-copy strong { font-size: var(--font-size-body); line-height: var(--line-height-tight); font-weight: var(--font-weight-semibold); color: var(--text); }
   .button-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
 
-  .meter { height: 6px; overflow: hidden; border-radius: 999px; background: rgba(200, 205, 212, 0.16); }
+  .meter { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: rgba(200, 205, 212, 0.16); }
   .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-hover); transition: width 0.12s linear; }
 
   .result-meta { color: var(--text-dim); font-size: var(--font-size-caption); }
@@ -210,7 +217,7 @@
 
   .action-row {
     width: 100%; min-height: 48px; padding: 8px; display: flex; align-items: center; gap: 9px;
-    text-align: left; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text);
+    text-align: left; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--text);
   }
   .action-row.primary { border-color: var(--border); background: var(--bg-elev-2); }
   .action-row.primary:hover:not(:disabled) { border-color: var(--accent); }
@@ -221,12 +228,11 @@
   .action-row.secondary:hover:not(:disabled) { color: var(--text); background: var(--surface-subtle); }
   .action-row:disabled { opacity: 0.5; cursor: not-allowed; }
 
-  .retry { align-self: flex-start; margin-top: 2px; padding: 6px 12px; border-radius: 8px; background: var(--bg-elev-2); border: 1px solid var(--danger-border); color: var(--danger-text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
-  .retry:hover { background: color-mix(in srgb, var(--danger-border) 18%, transparent); }
+  .retry { align-self: flex-start; margin-top: 2px; }
 
-  .folder { width: 100%; min-height: 36px; padding: 0 9px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev-2); color: var(--text-dim); font-size: var(--font-size-control); text-align: left; }
+  .folder { width: 100%; min-height: 36px; padding: 0 9px; justify-content: flex-start; color: var(--text-dim); text-align: left; }
   .folder:hover { border-color: var(--accent); color: var(--text); }
 
-  .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(99, 102, 241, 0.25); border-radius: 9px; background: rgba(99, 102, 241, 0.08); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(99, 102, 241, 0.25); border-radius: var(--radius-sm); background: rgba(99, 102, 241, 0.08); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
   @media (max-height: 700px) { .right { gap: 8px; padding-top: 12px; } .stage-card { padding: 9px; } }
 </style>

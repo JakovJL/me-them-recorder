@@ -68,13 +68,13 @@
   .chip-input {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
     padding: 7px 9px; min-height: 38px;
-    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: 8px;
+    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
   }
   .chip-input:focus-within { border-color: var(--accent); }
   .chip-input.disabled { opacity: 0.6; }
   .chip {
     display: inline-flex; align-items: center; gap: 4px;
-    padding: 3px 4px 3px 9px; border-radius: 999px;
+    padding: 3px 4px 3px 9px; border-radius: var(--radius-full);
     background: var(--surface-chip); color: var(--text);
     font-size: var(--font-size-control);
   }

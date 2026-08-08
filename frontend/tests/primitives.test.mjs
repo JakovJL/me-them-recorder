@@ -1,0 +1,352 @@
+import { test, describe, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { get } from 'svelte/store';
+import { mount, unmount, tick } from './svelte-client.mjs';
+import { setupJsdom, loadComponents } from './svelte-components.mjs';
+import {
+  firstActionableIndex,
+  focusCycleIndex,
+  restoreFocus,
+} from '../src/lib/focus-trap.js';
+
+// --- DOM environment -------------------------------------------------------
+
+const dom = setupJsdom();
+
+// ExitConfirmDialog calls bridge.call('cancel_exit_confirm') on cancel.
+// The mock must be installed before bridge.js is imported (it reads
+// window.pywebview.api lazily at call time, so a pre-set object is enough).
+dom.window.pywebview = {
+  api: {
+    cancel_exit_confirm: async () => ({ ok: true }),
+  },
+};
+
+const { exitConfirmOpen } = await import('../src/lib/store.js');
+
+let components;
+before(async () => {
+  components = await loadComponents([
+    'components/Dialog.svelte',
+    'components/EmptyState.svelte',
+    'components/ExitConfirmDialog.svelte',
+  ]);
+});
+
+function render(Component, props = {}) {
+  const instance = mount(Component, { target: document.body, props });
+  return {
+    instance,
+    cleanup() {
+      unmount(instance);
+      document.body.innerHTML = '';
+    },
+  };
+}
+
+function keydown(key, { shiftKey = false } = {}) {
+  // The focus-trap Tab handler lives on the modal element, so dispatch from
+  // the focused node and let the event bubble; the Dialog Escape handler is on
+  // <svelte:window>, which the bubbling event also reaches.
+  const target = document.activeElement || window;
+  target.dispatchEvent(new window.KeyboardEvent('keydown', {
+    key, bubbles: true, cancelable: true, shiftKey,
+  }));
+}
+
+// --- focus-trap.js (pure logic, no DOM) ------------------------------------
+
+describe('focus-trap.js', () => {
+  test('firstActionableIndex returns the first enabled control', () => {
+    assert.equal(firstActionableIndex([{ disabled: true }, { disabled: false }, {}]), 1);
+  });
+  test('firstActionableIndex returns 0 when everything is disabled', () => {
+    assert.equal(firstActionableIndex([{ disabled: true }, { disabled: true }]), 0);
+  });
+  test('firstActionableIndex returns 0 for an empty list', () => {
+    assert.equal(firstActionableIndex([]), 0);
+  });
+  test('firstActionableIndex ignores controls without a disabled flag', () => {
+    assert.equal(firstActionableIndex([{}, { disabled: true }]), 0);
+  });
+
+  test('focusCycleIndex advances forward and wraps', () => {
+    assert.equal(focusCycleIndex(0, 3), 1);
+    assert.equal(focusCycleIndex(1, 3), 2);
+    assert.equal(focusCycleIndex(2, 3), 0);
+  });
+  test('focusCycleIndex moves backward with shift and wraps', () => {
+    assert.equal(focusCycleIndex(0, 3, true), 2);
+    assert.equal(focusCycleIndex(2, 3, true), 1);
+  });
+  test('focusCycleIndex treats an out-of-range current index as 0', () => {
+    assert.equal(focusCycleIndex(-1, 3), 0);
+    assert.equal(focusCycleIndex(5, 3), 0);
+  });
+  test('focusCycleIndex returns -1 when there are no controls', () => {
+    assert.equal(focusCycleIndex(0, 0), -1);
+  });
+
+  test('restoreFocus focuses an element with focus()', () => {
+    let focused = false;
+    restoreFocus({ focus: () => { focused = true; } });
+    assert.equal(focused, true);
+  });
+  test('restoreFocus ignores null/undefined safely', () => {
+    assert.doesNotThrow(() => restoreFocus(null));
+    assert.doesNotThrow(() => restoreFocus(undefined));
+  });
+});
+
+// --- Dialog -----------------------------------------------------------------
+
+describe('Dialog', () => {
+  test('renders title, subtitle, close button and a labelled dialog', async () => {
+    const { cleanup } = render(components.Dialog, {
+      title: 'Confirm exit',
+      subtitle: 'A recording is in progress.',
+      onClose: () => {},
+    });
+    await tick();
+
+    const modal = document.querySelector('.modal');
+    assert.ok(modal, 'modal element renders');
+    assert.equal(modal.getAttribute('role'), 'dialog');
+    assert.equal(modal.getAttribute('aria-modal'), 'true');
+
+    const titleId = modal.getAttribute('aria-labelledby');
+    assert.ok(titleId);
+    assert.equal(document.getElementById(titleId)?.textContent, 'Confirm exit');
+    assert.equal(document.querySelector('.head p')?.textContent, 'A recording is in progress.');
+    assert.ok(document.querySelector('.close'), 'close button renders');
+
+    cleanup();
+  });
+
+  test('close button fires onClose', async () => {
+    let closed = 0;
+    const { cleanup } = render(components.Dialog, {
+      title: 'T', onClose: () => closed++,
+    });
+    await tick();
+    document.querySelector('.close').click();
+    assert.equal(closed, 1);
+    cleanup();
+  });
+
+  test('backdrop click fires onClose', async () => {
+    let closed = 0;
+    const { cleanup } = render(components.Dialog, {
+      title: 'T', onClose: () => closed++,
+    });
+    await tick();
+    document.querySelector('.backdrop').click();
+    assert.equal(closed, 1);
+    cleanup();
+  });
+
+  test('Escape fires onClose; other keys do not', async () => {
+    let closed = 0;
+    const { cleanup } = render(components.Dialog, {
+      title: 'T', onClose: () => closed++,
+    });
+    await tick();
+    keydown('Enter');
+    assert.equal(closed, 0, 'non-Escape key must not close');
+    keydown('Escape');
+    assert.equal(closed, 1);
+    cleanup();
+  });
+
+  test('Escape without onClose is a no-op', async () => {
+    const { cleanup } = render(components.Dialog, { title: 'T' });
+    await tick();
+    assert.doesNotThrow(() => keydown('Escape'));
+    assert.ok(document.querySelector('.modal'), 'dialog stays mounted');
+    cleanup();
+  });
+
+  test('closeHidden removes the close button', async () => {
+    const { cleanup } = render(components.Dialog, {
+      title: 'T', onClose: () => {}, closeHidden: true,
+    });
+    await tick();
+    assert.equal(document.querySelector('.close'), null);
+    cleanup();
+  });
+
+  test('closeDisabled blocks the close button', async () => {
+    let closed = 0;
+    const { cleanup } = render(components.Dialog, {
+      title: 'T', onClose: () => closed++, closeDisabled: true,
+    });
+    await tick();
+    document.querySelector('.close').click();
+    assert.equal(closed, 0);
+    assert.equal(document.querySelector('.close').disabled, true);
+    cleanup();
+  });
+
+  test('backdropClickable=false does not close on backdrop click', async () => {
+    let closed = 0;
+    const { cleanup } = render(components.Dialog, {
+      title: 'T', onClose: () => closed++, backdropClickable: false,
+    });
+    await tick();
+    document.querySelector('.backdrop').click();
+    assert.equal(closed, 0);
+    cleanup();
+  });
+
+  test('zIndex is applied to the overlay', async () => {
+    const { cleanup } = render(components.Dialog, {
+      title: 'T', onClose: () => {}, zIndex: 160,
+    });
+    await tick();
+    assert.equal(document.querySelector('.overlay').style.zIndex, '160');
+    cleanup();
+  });
+
+  test('headBordered adds the bordered variant', async () => {
+    const { cleanup } = render(components.Dialog, {
+      title: 'T', onClose: () => {}, headBordered: true,
+    });
+    await tick();
+    assert.ok(document.querySelector('.modal.head-bordered'));
+    cleanup();
+  });
+
+  test('modalTabindex is forwarded to the modal element', async () => {
+    const { cleanup } = render(components.Dialog, {
+      title: 'T', onClose: () => {}, modalTabindex: -1,
+    });
+    await tick();
+    assert.equal(document.querySelector('.modal').tabIndex, -1);
+    cleanup();
+  });
+});
+
+// --- EmptyState --------------------------------------------------------------
+
+describe('EmptyState', () => {
+  test('renders title and description; no icon box without an icon slot', async () => {
+    const { cleanup } = render(components.EmptyState, {
+      title: 'Nothing found',
+      description: 'Try another query.',
+    });
+    await tick();
+
+    const el = document.querySelector('.empty-state');
+    assert.ok(el);
+    assert.equal(el.querySelector('h3').textContent, 'Nothing found');
+    assert.equal(el.querySelector('p').textContent, 'Try another query.');
+    assert.equal(el.querySelector('.empty-icon'), null, 'no icon slot -> no icon box');
+    cleanup();
+  });
+
+  test('card variant applies the card class, plain does not', async () => {
+    const { cleanup } = render(components.EmptyState, { title: 'T', variant: 'card' });
+    await tick();
+    assert.ok(document.querySelector('.empty-state.card'));
+    cleanup();
+
+    const { cleanup: c2 } = render(components.EmptyState, { title: 'T', variant: 'plain' });
+    await tick();
+    assert.equal(document.querySelector('.empty-state.card'), null);
+    c2();
+  });
+
+  test('iconVariant danger sets danger-icon, plain sets plain-icon', async () => {
+    const { cleanup } = render(components.EmptyState, { title: 'T', iconVariant: 'danger' });
+    await tick();
+    assert.ok(document.querySelector('.empty-state.danger-icon'));
+    cleanup();
+
+    const { cleanup: c2 } = render(components.EmptyState, { title: 'T', iconVariant: 'plain' });
+    await tick();
+    assert.ok(document.querySelector('.empty-state.plain-icon'));
+    c2();
+  });
+
+  test('fill stretches to fill the parent', async () => {
+    const { cleanup } = render(components.EmptyState, { title: 'T', fill: true });
+    await tick();
+    assert.ok(document.querySelector('.empty-state.fill'));
+    cleanup();
+  });
+
+  test('width prop sets the inline width', async () => {
+    const { cleanup } = render(components.EmptyState, {
+      title: 'T', width: '420px',
+    });
+    await tick();
+    // A simple length so jsdom's CSSOM (which rejects min()) can parse it.
+    assert.equal(document.querySelector('.empty-state').style.width, '420px');
+    cleanup();
+  });
+
+});
+
+// --- ExitConfirmDialog (Dialog + focus trap integration) ----------------------
+
+describe('ExitConfirmDialog focus trap', () => {
+  test('focuses the first control on open and cycles with Tab / Shift+Tab', async () => {
+    exitConfirmOpen.set(false);
+    await tick();
+    render(components.ExitConfirmDialog, {});
+    await tick();
+
+    exitConfirmOpen.set(true);
+    await tick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Dialog slot wiring: icon slot renders in the header, footer slot holds the actions.
+    assert.ok(document.querySelector('.modal .head-icon'), 'icon slot renders in the header');
+    assert.ok(document.querySelector('.modal .foot'), 'footer slot renders');
+
+    // controls[0] is the header close (icon) button; the dialog focuses the
+    // "keep working" footer button on open.
+    const controls = [...document.querySelectorAll('.modal button:not([disabled])')];
+    assert.ok(controls.length >= 3, `expected >=3 buttons, got ${controls.length}`);
+    const keepWorking = controls.find((b) => b.textContent.trim() === 'Keep working');
+    assert.ok(keepWorking, 'keep working button exists');
+    assert.equal(
+      document.activeElement,
+      keepWorking,
+      'focus lands on the keep working button',
+    );
+
+    const startIndex = controls.indexOf(keepWorking);
+    keydown('Tab');
+    assert.equal(document.activeElement, controls[startIndex + 1], 'Tab moves to the next control');
+    keydown('Tab');
+    assert.equal(document.activeElement, controls[startIndex + 2], 'Tab moves again');
+    keydown('Tab');
+    assert.equal(document.activeElement, controls[0], 'Tab wraps to the first control');
+
+    keydown('Tab', { shiftKey: true });
+    assert.equal(document.activeElement, controls[controls.length - 1], 'Shift+Tab wraps backward');
+
+    exitConfirmOpen.set(false);
+    await tick();
+    document.body.innerHTML = '';
+  });
+
+  test('Escape closes the dialog via the Dialog shell', async () => {
+    exitConfirmOpen.set(false);
+    await tick();
+    render(components.ExitConfirmDialog, {});
+    await tick();
+
+    exitConfirmOpen.set(true);
+    await tick();
+    assert.ok(document.querySelector('.modal'), 'dialog opens');
+
+    keydown('Escape');
+    await tick();
+    assert.equal(get(exitConfirmOpen), false, 'Escape cancels the exit confirm');
+    assert.equal(document.querySelector('.modal'), null, 'dialog unmounts');
+
+    document.body.innerHTML = '';
+  });
+});

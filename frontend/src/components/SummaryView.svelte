@@ -7,6 +7,7 @@
   import { call } from '../lib/bridge.js';
   import { analyze, cancelAnalysis, saveAnalysis } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
+  import EmptyState from './EmptyState.svelte';
   import { t, nt, msg } from '../lib/i18n.svelte.js';
   import { displayModel } from '../lib/format.js';
 
@@ -75,8 +76,8 @@
 <section class="summary-view" aria-live="polite">
   {#if $analysis}
     <div class="actions">
-      <button class="subtle" on:click={analyze} disabled={analyzing || asking || $transcriptDraft}><RefreshCw size={15} />{$t('summary.refresh')}</button>
-      <button class="primary" on:click={saveAnalysis} disabled={analyzing || asking}><Save size={15} />{$t('summary.save')}</button>
+      <button class="btn btn-ghost" on:click={analyze} disabled={analyzing || asking || $transcriptDraft}><RefreshCw size={15} />{$t('summary.refresh')}</button>
+      <button class="btn btn-primary" on:click={saveAnalysis} disabled={analyzing || asking}><Save size={15} />{$t('summary.save')}</button>
     </div>
   {/if}
 
@@ -90,7 +91,7 @@
           {#if estimate}<small>{$t('summary.usual')} {timeRange(estimate.seconds)} · {$nt('summary.request', estimate.requests)}</small>{/if}
         </div>
         {#if $analysisProgress[1]}<b>{$analysisProgress[0]}/{$analysisProgress[1]}</b>{/if}
-        <button class="subtle cancel" on:click={cancelAnalysis} title={$t('summary.cancel')}><X size={15} />{$t('summary.cancel')}</button>
+        <button class="btn btn-danger cancel" on:click={cancelAnalysis} title={$t('summary.cancel')}><X size={15} />{$t('summary.cancel')}</button>
       </div>
       <div class="progress"><span style={`width: ${$analysisProgress[1] ? ($analysisProgress[0] / $analysisProgress[1]) * 100 : 18}%`}></span></div>
       <div class="skeleton-lines" aria-hidden="true">
@@ -101,20 +102,16 @@
       </div>
     </div>
   {:else if $analysisError}
-    <div class="empty-state error-state">
-      <div class="empty-icon">!</div>
-      <h4>{$t('summary.failed')}</h4>
-      <p>{$msg($analysisError)}</p>
+    <EmptyState iconVariant="danger" width="min(560px, 94%)" title={$t('summary.failed')} description={$msg($analysisError)}>
+      <span slot="icon">!</span>
       <div class="empty-actions">
-        <button class="primary" on:click={analyze} disabled={asking}><RefreshCw size={15} />{$t('summary.retry')}</button>
-        {#if showSettings}<button class="subtle" on:click={() => settingsOpen.set(true)}><Settings2 size={15} />{$t('summary.settings')}</button>{/if}
+        <button class="btn btn-primary" on:click={analyze} disabled={asking}><RefreshCw size={15} />{$t('summary.retry')}</button>
+        {#if showSettings}<button class="btn btn-ghost" on:click={() => settingsOpen.set(true)}><Settings2 size={15} />{$t('summary.settings')}</button>{/if}
       </div>
-    </div>
+    </EmptyState>
   {:else if !$analysis}
-    <div class="empty-state">
-      <span class="empty-spark"><Sparkles size={28} /></span>
-      <h4>{$t($transcriptDraft ? 'summary.draftTitle' : 'summary.emptyTitle')}</h4>
-      <p>{$t($transcriptDraft ? 'summary.draftDesc' : 'summary.emptyDesc')}</p>
+    <EmptyState width="min(560px, 94%)" title={$t($transcriptDraft ? 'summary.draftTitle' : 'summary.emptyTitle')} description={$t($transcriptDraft ? 'summary.draftDesc' : 'summary.emptyDesc')}>
+      <span slot="icon"><Sparkles size={28} /></span>
       {#if !$transcriptDraft}<div class="estimate-card" aria-busy={estimating}>
         {#if estimating && !estimate}
           <span class="estimate-loading"><RefreshCw class="spin" size={15} />{$t('summary.estimating')}</span>
@@ -136,9 +133,9 @@
           <span class="estimate-loading">{$t('summary.estimateUnavailable')}</span>
         {/if}
       </div>{/if}
-      <button class="primary create" on:click={analyze} disabled={asking || $transcriptDraft}><Sparkles size={16} />{$t('summary.createSummary')}</button>
-      <small>{$t('summary.sentToCloud')}</small>
-    </div>
+      <button class="btn btn-primary create" on:click={analyze} disabled={asking || $transcriptDraft}><Sparkles size={16} />{$t('summary.createSummary')}</button>
+      <small class="sent-note">{$t('summary.sentToCloud')}</small>
+    </EmptyState>
   {:else}
     <div class="summary-content">
       <article class="summary-document">
@@ -226,38 +223,29 @@
   .summary-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
   .actions, .empty-actions { display: flex; gap: 7px; }
   .actions { justify-self: end; }
-  button { min-height: 32px; padding: 0 11px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--font-size-control); }
-  .primary { background: var(--accent); color: #fff; }
-  .primary:hover:not(:disabled) { background: var(--accent-hover); }
-  .subtle { border: 1px solid var(--border); background: var(--bg-elev-2); color: var(--text); }
-  .empty-state { width: min(560px, 94%); margin: auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
-  .empty-spark, .spark { width: 54px; height: 54px; display: inline-flex; align-items: center; justify-content: center; border-radius: 16px; background: rgba(99, 102, 241, 0.14); color: var(--accent-hover); }
-  .empty-state h4 { margin: 16px 0 7px; font-size: var(--font-size-heading); line-height: var(--line-height-tight); }
-  .empty-state p { margin: 0; color: var(--text-dim); font-size: var(--font-size-body); line-height: var(--line-height-body); }
-  .empty-state .create { margin-top: 18px; min-height: 38px; padding: 0 15px; }
-  .empty-state small { margin-top: 10px; color: var(--text-dim); font-size: var(--font-size-caption); }
-  .estimate-card { width: 100%; min-height: 88px; margin-top: 18px; padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-subtle); text-align: left; }
+  .empty-actions { margin-top: 17px; }
+  .spark { width: 54px; height: 54px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-lg); background: rgba(99, 102, 241, 0.14); color: var(--accent-hover); }
+  .create { margin-top: 18px; min-height: 38px; padding: 0 15px; }
+  .sent-note { margin-top: 10px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .estimate-card { width: 100%; min-height: 88px; margin-top: 18px; padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); text-align: left; }
   .estimate-card > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .estimate-card > div > span { display: flex; align-items: center; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .estimate-card strong { font-size: var(--font-size-control); line-height: var(--line-height-tight); }
   .estimate-card > small { grid-column: 1 / -1; margin: 0; line-height: 1.4; }
   .estimate-loading { grid-column: 1 / -1; align-self: center; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--text-dim); font-size: var(--font-size-control); }
-  .error-state .empty-icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--danger-border) 14%, transparent); color: var(--danger-text); font-size: var(--font-size-page-title); font-weight: var(--font-weight-bold); }
-  .error-state .empty-actions { margin-top: 17px; }
   .loading-state { margin-top: 18px; overflow: hidden; }
   .loading-copy { display: flex; align-items: center; gap: 12px; }
-  .loading-copy .spark { width: 42px; height: 42px; border-radius: 12px; }
+  .loading-copy .spark { width: 42px; height: 42px; border-radius: var(--radius-md); }
   .loading-copy div { display: flex; flex-direction: column; gap: 3px; }
   .loading-copy strong { font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
   .loading-copy span { color: var(--text-dim); font-size: var(--font-size-control); }
   .loading-copy small { margin-top: 2px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .loading-copy b { margin-left: auto; color: var(--text-dim); font-size: var(--font-size-control); }
-  .loading-copy .cancel { margin-left: auto; align-self: center; border-color: var(--danger-border); color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 10%, var(--bg-elev-2)); }
-  .loading-copy .cancel:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-border) 20%, var(--bg-elev-2)); }
-  .progress { height: 4px; margin: 14px 0 16px; overflow: hidden; border-radius: 999px; background: var(--bg-elev-2); }
+  .loading-copy .cancel { margin-left: auto; align-self: center; }
+  .progress { height: 4px; margin: 14px 0 16px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-elev-2); }
   .progress span { display: block; height: 100%; min-width: 12%; border-radius: inherit; background: var(--accent); transition: width 0.25s; }
   .skeleton-lines { display: flex; flex-direction: column; gap: 11px; }
-  .skeleton-lines div { height: 13px; border-radius: 999px; background: linear-gradient(100deg, var(--bg-elev-2) 25%, rgba(99, 102, 241, 0.09) 42%, var(--bg-elev-2) 58%); background-size: 220% 100%; animation: shimmer 1.4s infinite; }
+  .skeleton-lines div { height: 13px; border-radius: var(--radius-full); background: linear-gradient(100deg, var(--bg-elev-2) 25%, rgba(99, 102, 241, 0.09) 42%, var(--bg-elev-2) 58%); background-size: 220% 100%; animation: shimmer 1.4s infinite; }
   .skeleton-lines div:nth-child(1) { width: 42%; }
   .skeleton-lines div:nth-child(2) { width: 94%; }
   .skeleton-lines div:nth-child(3) { width: 86%; }

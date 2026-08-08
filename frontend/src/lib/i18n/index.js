@@ -37,6 +37,7 @@ export const UI_LANGUAGES = [
 const PLURAL_ALIASES = [
   ['summary.part', 'summary.partOne', 'summary.partFew', 'summary.partMany'],
   ['summary.request', 'summary.requestOne', 'summary.requestFew', 'summary.requestMany'],
+  ['history.calendarDayMeetings', 'history.calendarDayMeetingsOne', 'history.calendarDayMeetingsFew', 'history.calendarDayMeetingsMany'],
 ];
 
 const allTables = [en, ru, de, es, fr, pt, zh, ja, ko, tr, it, pl, uk, id, vi];

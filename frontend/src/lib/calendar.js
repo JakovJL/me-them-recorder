@@ -1,0 +1,106 @@
+// Pure calendar helpers for the meeting-history calendar (History view).
+// Kept free of Svelte/store imports so they are unit-testable in isolation.
+import { intlLocale } from './format.js';
+
+export { intlLocale };
+
+const PAD = (n) => String(n).padStart(2, '0');
+
+/** Local calendar day (YYYY-MM-DD) for a saved_at value, or null. */
+export function dayKey(value) {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${date.getFullYear()}-${PAD(date.getMonth() + 1)}-${PAD(date.getDate())}`;
+}
+
+/**
+ * The local calendar day for a meeting record. Prefers the backend-provided
+ * ``day`` field (YYYY-MM-DD, derived from the stem timestamp server-side) and
+ * only falls back to parsing ``saved_at`` for records that predate the field.
+ */
+export function meetingDay(meeting) {
+  if (meeting && typeof meeting.day === 'string' && meeting.day) return meeting.day;
+  return dayKey(meeting && meeting.saved_at);
+}
+
+/** Count meetings per local day: { 'YYYY-MM-DD': count, ... }. */
+export function meetingsByDay(meetings) {
+  const counts = {};
+  for (const meeting of meetings || []) {
+    const key = meetingDay(meeting);
+    if (key) counts[key] = (counts[key] || 0) + 1;
+  }
+  return counts;
+}
+
+/**
+ * Build the visible month grid as 7-column cells. Each cell is
+ * { day, key, inMonth }; leading/trailing padding cells have day/key null.
+ * Weeks start on Monday (the convention for ru/uk and most supported locales).
+ */
+export function monthGrid(year, month, weekStart = 1) {
+  const leading = (new Date(year, month, 1).getDay() - weekStart + 7) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < leading; i++) cells.push({ day: null, key: null, inMonth: false });
+  for (let d = 1; d <= daysInMonth; d++) {
+    const key = `${year}-${PAD(month + 1)}-${PAD(d)}`;
+    cells.push({ day: d, key, inMonth: true });
+  }
+  while (cells.length % 7 !== 0) cells.push({ day: null, key: null, inMonth: false });
+  return cells;
+}
+
+/** Shift a (year, month) by a signed number of months. */
+export function shiftMonth(year, month, delta) {
+  const date = new Date(year, month + delta, 1);
+  return { year: date.getFullYear(), month: date.getMonth() };
+}
+
+/**
+ * Fixed, month-independent heat buckets: a given day count always renders the
+ * same intensity no matter which month is visible (1 → 4, 0 = no meetings).
+ */
+export function dayHeat(count) {
+  const n = Number(count) || 0;
+  if (n <= 0) return 0;
+  if (n === 1) return 1;
+  if (n <= 3) return 2;
+  if (n <= 5) return 3;
+  return 4;
+}
+
+// Monday..Sunday day indexes for the weekday header row (monthGrid is Monday-start).
+const WEEKDAY_INDEXES = [1, 2, 3, 4, 5, 6, 0];
+
+/** Narrow weekday labels (M, T, ...) localized for the header row. */
+export function weekdayLabels(locale) {
+  const fmt = new Intl.DateTimeFormat(intlLocale(locale), { weekday: 'narrow' });
+  // 2026-01-04 is a Sunday; adding the index yields Mon..Sun.
+  return WEEKDAY_INDEXES.map((index) => fmt.format(new Date(2026, 0, 4 + index)));
+}
+
+/** Localized month + year heading, e.g. "August 2026". */
+export function monthLabel(year, month, locale) {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
+    month: 'long', year: 'numeric',
+  }).format(new Date(year, month, 1));
+}
+
+/** Localized full date for a YYYY-MM-DD key, e.g. "Saturday, August 8, 2026". */
+export function dateLabel(key, locale) {
+  if (!key) return '';
+  const parts = key.split('-');
+  if (parts.length !== 3) return '';
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return '';
+  const date = new Date(year, month - 1, day);
+  // Reject out-of-range values that Date would silently roll over (e.g. month 13).
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return '';
+  return new Intl.DateTimeFormat(intlLocale(locale), {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  }).format(date);
+}
