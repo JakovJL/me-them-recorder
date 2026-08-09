@@ -12,6 +12,7 @@ from ctypes import wintypes
 from contextlib import nullcontext
 import logging
 import math
+import os
 import queue
 import shutil
 import subprocess
@@ -1418,14 +1419,26 @@ class WebApi:
             try:
                 if not updater.verify_download(path, release):
                     raise updater.UpdateError("error.updateChecksumMismatch")
+                # Hand the Setup launch to a detached waiter that first waits
+                # for this process to exit, so Windows has released the lock
+                # on MeThemRecorder.exe before Inno Setup tries to replace it.
+                # The PID is captured here, before any shutdown begins, so the
+                # waiter observes the real lifetime of the running app.
+                app_pid = os.getpid()
+                cmd = updater.build_update_launcher(path, app_pid)
+                # DETACHED_PROCESS + CREATE_NEW_PROCESS_GROUP + CREATE_BREAKAWAY_FROM_JOB
+                # keep the waiter alive after this process exits even when the
+                # app was launched from a job/shortcut that would otherwise pull
+                # children down with it.
+                creationflags = 0x00000008 | 0x00000200 | 0x01000000
                 subprocess.Popen(
-                    [
-                        str(path),
-                        "/SILENT",
-                        "/NORESTART",
-                        "/UPDATEFROMAPP=1",
-                    ],
+                    cmd,
                     cwd=str(path.parent),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                    creationflags=creationflags,
                 )
             except Exception as exc:  # noqa: BLE001
                 log.exception("could not launch update installer")
@@ -1435,11 +1448,19 @@ class WebApi:
                 self._release_update_job()
                 return
             self._release_update_job()
-            self.prepare_close()
+            # Full shutdown: stop the tray + hotkeys, persist settings, destroy
+            # the window, and exit the event loop so the process dies promptly
+            # and the detached waiter can proceed to the Setup.
             try:
-                webview.windows[0].destroy()
+                self._finish_exit()
             except Exception:  # noqa: BLE001
-                log.exception("window destroy after update launch failed")
+                log.exception("exit after update launch failed")
+                # Fall back to destroying the window so the process still dies
+                # and the detached Setup can run.
+                try:
+                    webview.windows[0].destroy()
+                except Exception:  # noqa: BLE001
+                    log.exception("window destroy after update launch failed")
 
         self._update_thread = threading.Thread(
             target=worker, name="update-install", daemon=True

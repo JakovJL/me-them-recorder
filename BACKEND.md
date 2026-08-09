@@ -185,8 +185,19 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   remove installers that are no newer than the running version.
 - `WebApi` owns one update job at a time. Installation re-verifies the file and
   is rejected while recording, saving, transcription, analysis, or Q&A is
-  active. The verified Setup runs with `/UPDATEFROMAPP=1`; user data and model
-  caches remain outside the install directory.
+  active. The verified Setup is launched by a **detached waiter**
+  (`updater.build_update_launcher`), not directly: the app captures its own
+  PID, spawns a hidden, detached PowerShell process
+  (`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`),
+  then performs the full `_finish_exit` shutdown. The waiter holds on
+  `Wait-Process -Id <pid>` (bounded by `LAUNCHER_WAIT_SECONDS`) so the OS has
+  released the exclusive lock on `MeThemRecorder.exe` before Inno Setup
+  replaces it — this is the fix for the `DeleteFile failed; code 5`
+  (access-denied) race the previous launch-then-destroy sequence hit. Once the
+  app PID is gone the waiter runs the Setup with `/SILENT /NORESTART
+  /UPDATEFROMAPP=1` and, after it exits, relaunches the new
+  `MeThemRecorder.exe`. User data and model caches remain outside the install
+  directory.
 
 ## Local model management (`model_manager.py`)
 - `MODEL_CATALOG` is a frozen tuple of `ModelInfo` dataclasses (four Whisper

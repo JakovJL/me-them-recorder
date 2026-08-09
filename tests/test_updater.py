@@ -332,3 +332,71 @@ def test_cleanup_removes_only_versions_not_newer_than_current(tmp_path):
     assert not current.exists()
     assert future.exists()
     assert unrelated.exists()
+
+
+def test_update_launcher_rejects_unfrozen_build(monkeypatch):
+    # A source/development run has no detached Windows waiter to build.
+    monkeypatch.setattr(updater, "IS_FROZEN", False, raising=False)
+
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.build_update_launcher(Path("setup.exe"), 12345)
+
+    assert exc.value.message_key == "error.updateUnsupported"
+
+
+def test_update_launcher_rejects_invalid_pid(monkeypatch):
+    monkeypatch.setattr(updater, "IS_FROZEN", True, raising=False)
+    monkeypatch.setattr(updater.os, "name", "nt", raising=False)
+
+    with pytest.raises(ValueError):
+        updater.build_update_launcher(Path("setup.exe"), 0)
+
+
+def test_update_launcher_builds_wait_then_setup_then_relaunch(monkeypatch, tmp_path):
+    """The launcher must wait for the app PID, run Setup, then relaunch the app.
+
+    This is the fix for the ``DeleteFile failed; code 5`` access-denied race:
+    instead of spawning Setup while the app is still alive, the waiter holds
+    back until the PID is gone, so the OS has released the lock on the .exe.
+    """
+    monkeypatch.setattr(updater, "IS_FROZEN", True, raising=False)
+    monkeypatch.setattr(updater.os, "name", "nt", raising=False)
+    monkeypatch.setattr(
+        updater.sys, "executable", str(tmp_path / "MeThemRecorder.exe")
+    )
+
+    setup = tmp_path / "MeThemRecorder-0.1.0-alpha.123-Setup.exe"
+    cmd = updater.build_update_launcher(setup, 4242)
+
+    # Detached PowerShell, hidden, non-interactive.
+    assert cmd[0] == "powershell.exe"
+    assert "-NoProfile" in cmd
+    assert "-WindowStyle" in cmd and "Hidden" in cmd
+
+    script = cmd[-1]
+    # 1) It waits for the running app PID before touching Setup.
+    assert "Wait-Process -Id 4242" in script
+    assert f"-Timeout {updater.LAUNCHER_WAIT_SECONDS}" in script
+    # 2) It gates on the Setup file still existing (handles cleanup-while-waiting).
+    assert "Test-Path -LiteralPath" in script
+    assert str(setup) in script
+    # 3) It runs the Setup with the in-app-update flags, then relaunches the app.
+    assert "/UPDATEFROMAPP=1" in script
+    assert "Start-Process -FilePath" in script
+    assert str(tmp_path / "MeThemRecorder.exe") in script
+
+
+def test_update_launcher_escapes_single_quotes_in_paths(monkeypatch, tmp_path):
+    """A quote in a path must be doubled so PowerShell keeps it literal."""
+    monkeypatch.setattr(updater, "IS_FROZEN", True, raising=False)
+    monkeypatch.setattr(updater.os, "name", "nt", raising=False)
+    monkeypatch.setattr(
+        updater.sys, "executable", str(tmp_path / "MeThemRecorder.exe")
+    )
+
+    quoted = tmp_path / "bob's setup.exe"
+    cmd = updater.build_update_launcher(quoted, 99)
+
+    # The doubled-quote escape appears, the bare single quote in the middle of
+    # the path does not (it was replaced by two quotes inside the literal).
+    assert "bob''s setup.exe" in cmd[-1]
