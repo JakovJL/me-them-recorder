@@ -1203,3 +1203,93 @@ def test_set_analysis_focus_default_persists_and_emits(monkeypatch):
         and e["payload"]["analysis_focus"] == api.settings.analysis_focus
         for e in api.poll()
     )
+
+
+# --------------------------------------------------------------------------
+# Cancel/publish ordering regression (cancel sets the event inside the lock
+# so a worker passing its own lock block can never then publish a 'ready'
+# result that clobbers the 'idle' state the cancel just emitted).
+# --------------------------------------------------------------------------
+
+class _CancelOrderLock:
+    """A wrapper around an RLock that records whether the protected critical
+    section released the lock before setting a watched event.
+
+    Used to verify the cancel/publish happens-before invariant: a cancel must
+    set its event BEFORE releasing the state lock, so any worker that acquired
+    the same lock afterwards (or is already past it and reaches its
+    ``cancel.is_set()`` checkpoint) observes a set event and takes the cancel
+    path instead of publishing.
+    """
+
+    def __init__(self, inner, event):
+        self._inner = inner
+        self._event = event
+        self.released_before_event = False
+
+    def __enter__(self):
+        self._inner.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        if not self._event.is_set():
+            self.released_before_event = True
+        self._inner.release()
+        return False
+
+
+def test_cancel_analysis_sets_event_before_releasing_lock(monkeypatch):
+    """cancel_analysis() must set the cancel event while the lock is held.
+
+    Regression for the cancel/publish race: the worker reaches its
+    ``cancel.is_set()`` checkpoint right after releasing the lock, so if the
+    cancel set the event only AFTER releasing its lock, the worker could slip
+    through the window and publish a 'ready' result that clobbers the emitted
+    'idle'. Setting the event under the same lock makes the order
+    happens-before and closes the window.
+    """
+    api = _cancel_api(monkeypatch)
+    api._analyzing = True  # pretend a worker is mid-flight
+    api._analysis_job_stem = "meeting"
+
+    watched = _CancelOrderLock(threading.RLock(), api._analysis_cancel)
+    api._transcribe_state_lock = watched
+
+    assert api.cancel_analysis() == {"ok": True}
+
+    assert api._analyzing is False
+    assert api._analysis_state == "idle"
+    assert api._analysis_cancel.is_set()
+    # The critical section must not have released the lock before the event
+    # was set — that is the invariant the fix enforces.
+    assert watched.released_before_event is False, (
+        "cancel_analysis() released the state lock before setting the cancel "
+        "event; a worker passing its own lock block could then publish a "
+        "'ready' result that clobbers the emitted 'idle'."
+    )
+
+
+def test_cancel_question_sets_event_before_releasing_lock(monkeypatch):
+    """cancel_question() must set the cancel event while the lock is held.
+
+    Symmetric regression guard to ``cancel_analysis`` for the Q&A path.
+    """
+    api = _cancel_api(monkeypatch)
+    api._asking_question = True
+    api._question_job_stem = "meeting"
+    api._question_thread = object()
+
+    watched = _CancelOrderLock(threading.RLock(), api._question_cancel)
+    api._transcribe_state_lock = watched
+
+    assert api.cancel_question() == {"ok": True}
+
+    assert api._asking_question is False
+    assert api._question_state == "idle"
+    assert api._question_cancel.is_set()
+    assert watched.released_before_event is False, (
+        "cancel_question() released the state lock before setting the cancel "
+        "event; a worker passing its own lock block could then publish a "
+        "'ready' answer that clobbers the emitted 'idle'."
+    )
+

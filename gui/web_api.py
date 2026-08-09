@@ -4353,6 +4353,13 @@ class WebApi:
         transport's 120 s timeout) — to discard its result at the next
         checkpoint and, even if it returns afterwards, the gen guard prevents
         it from clobbering the now-idle/newer slot.
+
+        The cancel event is set INSIDE the same lock that frees the slot and
+        bumps the gen. A worker that already passed its own lock block (it saw
+        ``active`` and computed ``publish``) but has not yet reached its
+        ``cancel.is_set()`` checkpoint must observe the set event when it does,
+        so it cannot slip through that window and publish a 'ready' result that
+        clobbers the 'idle' state emitted here.
         """
         with self._transcribe_state_lock:
             active = getattr(self, "_analyzing", False)
@@ -4361,7 +4368,7 @@ class WebApi:
                 self._analysis_job_stem = None
                 self._analysis_state = "idle"
                 self._analysis_job_gen += 1
-        self._analysis_cancel.set()
+            self._analysis_cancel.set()
         if active:
             self._put("analysis_state", "idle")
             self._put("status", _msg("status.analysisCancelled"))
@@ -4372,6 +4379,11 @@ class WebApi:
 
         See ``cancel_analysis`` for the semantics. The pending answer is
         discarded; no history entry is appended, and the slot frees at once.
+
+        The cancel event is set inside the same lock that frees the slot and
+        bumps the gen, so a worker that passed its own lock block but has not
+        yet reached its ``cancel.is_set()`` checkpoint observes the set event
+        and cannot publish a 'ready' answer that clobbers the emitted 'idle'.
         """
         with self._transcribe_state_lock:
             active = getattr(self, "_asking_question", False)
@@ -4381,7 +4393,7 @@ class WebApi:
                 self._question_thread = None
                 self._question_state = "idle"
                 self._question_job_gen += 1
-        self._question_cancel.set()
+            self._question_cancel.set()
         if active:
             self._put("question_state", "idle")
             self._put("status", _msg("status.questionCancelled"))

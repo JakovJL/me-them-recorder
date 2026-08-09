@@ -300,6 +300,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - The validated `theme` value is `dark` or `light`; old files and invalid
   values safely fall back to `dark`. The visual style `theme_style` is
   `studio` (default) or `indigo`; invalid values fall back to `studio`.
+- `analysis_focus` is the persisted default for summary customization: a dict
+  with `sections` (list of section ids to include) and `emphasis`
+  (`"concise"` | `"standard"` | `"detailed"`). Old files and missing keys fill
+  from the default
+  (`{"sections": ["decisions", "tasks", "questions", "chapters"], "emphasis": "standard"}`);
+  a non-dict value is reported by `validate()`. Per-meeting free-text
+  instructions are ephemeral and are never stored here.
 
 ## Transcription (`transcribe/`)
 - `pipeline.py`: `transcribe_call` / `transcribe_room` / `transcribe_online` orchestrate mode →
