@@ -1,5 +1,5 @@
 <script>
-  import { liveTranscript, liveActive, settings, themName, transcriptionStage, liveState } from '../lib/store.js';
+  import { liveTranscript, liveActive, settings, liveThemName, transcriptionStage, liveState } from '../lib/store.js';
   import { speakerLabel } from '../lib/speaker.js';
   import { t } from '../lib/i18n.svelte.js';
   import { buildTranscriptText, copyText } from '../lib/clipboard.js';
@@ -54,7 +54,7 @@
     const text = buildTranscriptText($liveTranscript, {
       withTimestamp: false,
       meName: $settings.me_name,
-      themName: $themName,
+      themName: $liveThemName,
     });
     const ok = await copyText(text);
     if (!ok && listEl) {
@@ -88,7 +88,7 @@
     <div class="live-list" bind:this={listEl} on:scroll={onScroll}>
       {#each $liveTranscript as seg, i (i)}
         <div class="line {seg.speaker === 'me' ? 'me' : seg.speaker === 'them' ? 'them' : 'unknown'}">
-          <span class="speaker">{speakerLabel(seg, $settings.me_name, $themName)}:</span>
+          <span class="speaker">{speakerLabel(seg, $settings.me_name, $liveThemName)}:</span>
           <span class="text">{seg.text}</span>
         </div>
       {/each}

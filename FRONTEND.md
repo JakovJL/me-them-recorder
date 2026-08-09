@@ -76,8 +76,10 @@ Two directions, both thread-safe:
 
 - **JS → Python (user actions):** Svelte calls `await api.<method>(...)`.
   Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`, `set_glossary`, `set_meeting_glossary`,
-   `set_me_name`, `set_them_name` (returns a localized validation/lock error or
-   `{ok, them_name}`), `set_speaker_names` (accepts a
+   `set_me_name`, `set_them_name` (returns a localized validation error or
+   `{ok, them_name}`; meeting context, so it is accepted even while recording),
+   `set_meeting_title` (same lifecycle, returns `{ok, meeting_title}`),
+   `set_speaker_names` (accepts a
    `{speaker_id: custom_name}` mapping for finalized Room/import/Online-room voices),
    `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
@@ -88,6 +90,8 @@ Two directions, both thread-safe:
   `delete_credential`, `start_recording(max_speakers?)`, `pause_recording`,
   `stop_recording`, `transcribe_last`, `pick_audio_file`,
   `transcribe_imported_file(path, with_diarization, max_speakers?)`,
+  `pick_audio_files`, `transcribe_imported_batch(paths, with_diarization, max_speakers?)`,
+  `cancel_batch`,
    `save_outputs`, `analyze_transcript`, `cancel_analysis`,
   `get_analysis_estimate`, `save_analysis`, `set_analysis_focus_default`,
   `ask_transcript`, `cancel_question`,
@@ -111,7 +115,7 @@ Two directions, both thread-safe:
   `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,
   `channel_health`, `capture_warning`, `devices`, `state`, `progress`, `warn`,
   `error`, `has_wav`, `has_transcript`, `transcription_state`, `transcription_stage`,
-  `transcription_warning`, `storage`,
+  `transcription_warning`, `storage`, `batch`, `batch_progress`,
   `theme`, `settings`, `done`, `partial`, `live_state`, `analysis_state`,
   `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
@@ -199,9 +203,16 @@ initial state also returns the configured global hotkeys
 action), the global `glossary` list and the ephemeral,
 non-persisted per-meeting `meeting_glossary` list; the bridge mirrors any change
 to the latter through `set_meeting_glossary` so the transcription prompt always
-reflects the current chips. Pending glossary and `themName` values survive the
+reflects the current chips. Pending glossary, `themName`, and `meetingTitle` values survive the
 start of recording/import and are cleared by `meeting_context` after successful
-final transcription or when a different saved meeting is loaded.
+final transcription or when a different saved meeting is loaded; the event
+payload carries the three values (`meeting_glossary`, `them_name`,
+`meeting_title`) plus `loaded` (bool) and `mode` (`call`/`room`/`online`), so
+`meetingMetaLoaded` / `meetingMetaMode` let the sidebar tell "editing pending
+context for the next recording" from "editing the saved meeting that is open":
+for a loaded meeting the fields are prefilled from the saved files and each
+change is persisted straight into that meeting (`set_them_name` rewrites the
+Call "them" role segments; `set_meeting_title` writes the `.meta.json`).
 
 User-facing events (`status`, `warn`, `error`, `capture_warning`) and method-error
 returns (`{"ok": False, "error": ...}`) carry **locale-agnostic message payloads**
@@ -398,19 +409,18 @@ string lives in the frontend dictionary.
    short windows align an oversized form to the top and make every control in the
    import card reachable by scrolling.
    In the idle state the recorder also shows a per-meeting glossary chip input
-   (`ChipInput`) under the meeting name; editing it updates `meetingGlossary`,
-   which the bridge mirrors to the backend for the next transcription. A
-   per-meeting "them" display-name text input (visible for an idle Call, not
-   Room/import) mirrors its
-   value to the bridge via `set_them_name` on every change and reset; a
-   `meeting_context` event from Python clears both values after their
-   transcription succeeds or when a different saved meeting becomes current.
+   (`ChipInput`); editing it updates `meetingGlossary`, which the bridge
+   mirrors to the backend for the next transcription. The meeting title and
+   "them" display-name inputs now live in the right sidebar (see below); a
+   `meeting_context` event from Python clears the glossary, name, and title
+   after transcription succeeds or when a different saved meeting becomes
+   current.
     An idle Room or Online room instead shows a preflight **Maximum speakers** selector with
    Auto and 2–10 options. Its ephemeral `roomMaxSpeakers` store is read by
    button, Space-key, and global-hotkey starts, so the visible choice is frozen
    on the recording before capture begins.
-   The idle state also exposes a "Transcribe audio file" action under the glossary
-   field. It opens a native file picker (`pick_audio_file`); on a successful pick
+   The idle state also exposes a "Transcribe audio files" action under the glossary
+   field. It opens a native multi-select file picker (`pick_audio_files`); on a successful pick
    an inline card shows the chosen filename and (when a downloaded pyannote model
    and a non-CPU runtime make speaker diarization available) a "Separate
    speakers" toggle plus the same Auto/maximum selector, then starts via
@@ -418,20 +428,63 @@ string lives in the frontend dictionary.
    unavailable the card notes a plain-text transcript and the toggle is hidden.
    The chosen file is copied into `recordings/` as `import_<unix_ts>_me.<ext>`,
    so retry, save, and cleanup stay compatible with the normal recording flow.
+   The same button opens the picker with multi-select: picking several files
+   (`pick_audio_files`) shows a **batch card** (`batchChoice` store) with the
+   file list and the same split/max-speaker controls applied to the whole
+   batch, then starts via `transcribe_imported_batch(paths, with_diarization,
+   max_speakers)`. The batch runs as a background job that never touches the
+   current workspace; a progress panel (`batch` store) shows the overall bar,
+   a per-file status list (pending/running/done/failed/cancelled, live percent
+   on the running row, translated error on failed rows), a "Stop batch" button
+   (`cancel_batch`), and — once `ready` — a summary plus an "Open" link per
+   saved result that loads that meeting via `load_meeting(stem)`. Each result
+   is auto-saved to `output/` under a filename-derived stem and appears in the
+   meeting history immediately.
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
   transcript JSON files with title/date/text/speaker search, date, duration,
   segment count, excerpt, summary badge, a direct copy action, plus delete,
-  rename, and refresh controls. A per-day heat **calendar panel**
+  rename, and refresh controls. Delete and rename go through themed
+  `ConfirmDialog` instances (state-driven targets) instead of the OS-drawn
+  `window.confirm` / `window.prompt`, which ignored the app's CSS theme. A
+  per-day heat **calendar panel**
   (`MeetingsCalendar.svelte`, driven by `calendar.js`) filters the list to the
   selected day (combined with text search as AND). Copy loads
   and formats the full saved transcript in Python, avoiding a large text payload
   over the JS bridge. Opening an item restores its transcript and optional
   saved analysis; malformed files are omitted without breaking the list.
+- `src/components/ConfirmDialog.svelte` — reusable themed replacement for
+  `window.confirm` / `window.prompt`: the shared `Dialog` shell (so it follows
+  the studio/indigo style and dark/light theme via CSS variables), a message,
+  an optional single-line input (prompt mode), Cancel + Confirm footer buttons
+  with a `danger` red variant, focus trapping, and Escape-to-close. Used by the
+  history view for rename (prompt) and delete (danger confirm).
+- `src/lib/confirm.js` + `src/components/ConfirmHost.svelte` — the programmatic
+  side of the same dialog: `confirmDialog(options)` stores a request and
+  returns a promise; the global `ConfirmHost` (mounted in App.svelte above
+  every other modal) renders it and `resolveConfirm(value)` settles the
+  promise. This replaced every remaining `window.confirm` — the sidebar
+  model-download suggestion (`selectWhisperModel` in `lib/local-models.js`),
+  the sidebar source-audio cleanup, and Settings' delete-model /
+  clear-all-models / paid-model / data-training consents. Generic `dialog.*`
+  i18n keys supply the labels.
 - `src/components/MeetingsCalendar.svelte` — month heat calendar in the history
   view; each day's intensity reflects the number of meetings saved that day
   (fixed month-independent buckets), with month navigation and localized
   weekday/month labels.
-- `src/components/RightSidebar.svelte` — a single context **stage panel**: one
+- `src/components/RightSidebar.svelte` — a **Meeting details** block plus a
+  single context **stage panel**. The meeting block holds the meeting-name
+  input and (Call mode only) the interlocutor-name input; both are editable
+  while idle, recording, or paused, hidden during saving and the final
+  transcription pass (the Stop freeze), and cleared via `meeting_context` for
+  the next meeting. Each keystroke mirrors to the bridge via `set_meeting_title`
+  and `set_them_name`; the title is persisted with the auto-saved or manually
+  saved meeting. While a **saved meeting is open** (`meetingMetaLoaded` from
+  the `meeting_context` payload) the fields edit that meeting instead: they are
+  prefilled with its persisted title and (Call mode, from `meetingMetaMode`)
+  frozen "them" name, and changes persist on a short debounce — the backend
+  rewrites the transcript / `.meta.json`, emits `meeting_history`, and returns
+  the updated segments which the sidebar applies to the workspace transcript;
+  on a failed write the field is restored to the backend's value. The stage panel is one
   card whose body cross-fades between the session stage (idle prompt → live
   recording status → saving → model download progress → model download error →
   model prewarming ("Loading … into memory…" while the WhisperX engine
@@ -600,11 +653,11 @@ string lives in the frontend dictionary.
   to Call + Groq, and opens API-key settings when no Groq key exists; dismissing
   a repeat prompt preserves the current working selection. If the completed
   setup cannot persist its settings, the previous engine/mode is restored and
-  the dialog reports an error instead of claiming success.
- - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
+  the dialog reports an error instead of claiming success.  - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
    Recorder during a Call/Online-room recording when live transcription is enabled;
   shows the accumulating me/them transcript (indigo/amber speaker colors,
-  labels resolved via `speakerLabel`) from
+  labels resolved via `speakerLabel` against the `liveThemName` snapshot frozen
+  at recording start, so a name typed mid-call never rewrites shown lines) from
   the `liveTranscript` store and auto-scrolls to the newest segment. It is only
   ever rendered while `liveActive`, sits in normal flex flow with `flex: 1`, and
   fills all space below the compact top controls (no fixed reserve, so it cannot

@@ -2,9 +2,9 @@ import { get } from 'svelte/store';
 import { call, showToast } from './bridge.js';
 import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
-  meetingTitle, settingsOpen, desiredSettingsSection,
+  meetingTitle, meetingMetaLoaded, settingsOpen, desiredSettingsSection,
   modelDownload, roomMaxSpeakers, analysisFocus,
-  showLocalSetup,
+  showLocalSetup, batch, batchChoice,
 } from './store.js';
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
 import { modelDownloadRelevant, offerActiveWhisperDownload } from './local-models.js';
@@ -72,6 +72,7 @@ export async function transcribeFile() {
   const st = get(recState);
   if (['recording', 'paused', 'saving'].includes(st)) return null;
   if (get(transcriptionState) === 'running') return null;
+  if (get(batch).state === 'running') return null;
   const r = await call('pick_audio_file');
   if (!r.ok) {
     showToast(r.error, 'error');
@@ -79,6 +80,71 @@ export async function transcribeFile() {
   }
   if (r.cancelled) return null;
   return r;
+}
+
+// Multi-file variant used by the batch flow: opens the same native picker with
+// allow_multiple=True and returns {files, diarization_available}.
+export async function transcribeFiles() {
+  const st = get(recState);
+  if (['recording', 'paused', 'saving'].includes(st)) return null;
+  if (get(transcriptionState) === 'running') return null;
+  if (get(batch).state === 'running') return null;
+  const r = await call('pick_audio_files');
+  if (!r.ok) {
+    showToast(r.error, 'error');
+    return null;
+  }
+  if (r.cancelled) return null;
+  return r;
+}
+
+export async function transcribeImportedBatch(paths, withDiarization, maxSpeakers = null) {
+  const names = paths.map((p) => String(p).split(/[\\/]/).pop() || '');
+  // Reflect an immediate intent locally (mirroring the single-import wrapper):
+  // the idle section collapses and the batch panel appears before the backend
+  // confirms. The backend's own ``batch`` event replaces this snapshot with
+  // the authoritative queue, so rollback on synchronous rejection is exact.
+  batch.set({
+    state: 'running',
+    total: paths.length,
+    done: 0,
+    failed: 0,
+    cancelled: 0,
+    current: null,
+    current_name: names[0] || '',
+    jobs: names.map((name) => ({
+      name, status: 'pending', error: null, progress: null,
+    })),
+  });
+  batchChoice.set(null);
+  try {
+    const r = await call(
+      'transcribe_imported_batch',
+      paths,
+      withDiarization,
+      withDiarization ? maxSpeakers : null,
+    );
+    if (!r.ok) {
+      batch.set({
+        state: 'idle', total: 0, done: 0, failed: 0, cancelled: 0,
+        current: null, current_name: '', jobs: [],
+      });
+      showToast(r.error, 'error');
+      return false;
+    }
+    return true;
+  } catch (error) {
+    batch.set({
+      state: 'idle', total: 0, done: 0, failed: 0, cancelled: 0,
+      current: null, current_name: '', jobs: [],
+    });
+    showToast(t('error.unexpected', { message: error?.message || error }), 'error');
+    return false;
+  }
+}
+
+export function cancelBatch() {
+  call('cancel_batch').catch(() => {});
 }
 
 export async function transcribeImportedFile(path, withDiarization, maxSpeakers = null) {
@@ -117,6 +183,11 @@ export async function save() {
     const r = await call('save_outputs', deleteWav, title);
     const isCurrentTranscript = get(transcript) === transcriptAtStart;
     if (isCurrentTranscript) transcriptSaveState.set(r.ok ? 'saved' : 'idle');
+    // A successful save consumes the pending meeting title (auto-save already
+    // did the same on the backend), so the next meeting starts fresh. An open
+    // saved meeting is the exception: its title is that meeting's persisted
+    // value (edited via the sidebar), so the field must stay in sync with it.
+    if (r.ok && !get(meetingMetaLoaded)) meetingTitle.set('');
     const message = r.ok
       ? (isCurrentTranscript ? t('recorder.saved') : t('recorder.savedPrevious'))
       : t('error.unexpected', { message: msg(r.error) });

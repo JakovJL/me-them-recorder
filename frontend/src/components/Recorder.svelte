@@ -1,11 +1,11 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, meetingGlossary, modelDownload, settings, themName, importChoice, roomMaxSpeakers } from '../lib/store.js';
-  import { call } from '../lib/bridge.js';
-  import { start, stop, pause, transcribeFile, transcribeImportedFile } from '../lib/recorder.js';
+  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingGlossary, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers } from '../lib/store.js';
+  import { call, showToast } from '../lib/bridge.js';
+  import { start, stop, pause, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
-  import { Loader2, Pause, Square, Play, FileAudio } from 'lucide-svelte';
+  import { Loader2, Pause, Square, Play, FileAudio, Files, Check, X } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
   import Expandable from './Expandable.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
@@ -38,12 +38,6 @@
   $: processing = transcribing && !recording && !paused && !saving;
   $: idle = !recording && !paused && !saving && !transcribing && !modelPreparing;
 
-  let lastThemSent = '';
-  $: if ($themName !== lastThemSent) {
-    lastThemSent = $themName;
-    try { call('set_them_name', $themName || ''); } catch { /* bridge not ready */ }
-  }
-
   // Imported-audio flow: after the native picker returns, an inline card shows
   // the chosen filename and, when speaker diarization is available, a "split
   // speakers" toggle. ``importSplit`` is local card state reset each time a
@@ -53,16 +47,68 @@
   const speakerLimits = Array.from({ length: 9 }, (_, index) => index + 2);
 
   async function pickAudioFile() {
-    const result = await transcribeFile();
+    // One button opens the multi-select picker: a single file keeps the exact
+    // existing single-card flow, two or more route to the batch card.
+    const result = await transcribeFiles();
     if (!result) return;
     importSplit = true;
     importMaxSpeakers = null;
-    importChoice.set(result);
+    const files = result.files || [];
+    if (files.length > 1) {
+      batchChoice.set(result);
+    } else if (files.length === 1) {
+      importChoice.set({
+        path: files[0].path,
+        name: files[0].name,
+        diarization_available: result.diarization_available,
+      });
+    }
   }
 
   function cancelImport() {
     importChoice.set(null);
   }
+
+  function cancelBatchChoice() {
+    batchChoice.set(null);
+  }
+
+  async function startBatchTranscription() {
+    const choice = get(batchChoice);
+    if (!choice) return;
+    const withDiarization = choice.diarization_available ? importSplit : false;
+    // The optimistic ``batch=running`` snapshot + rollback lives in the
+    // ``transcribeImportedBatch`` wrapper, so the batch panel appears
+    // immediately while a synchronous rejection restores the idle section.
+    await transcribeImportedBatch(
+      choice.files.map((f) => f.path),
+      withDiarization,
+      withDiarization ? importMaxSpeakers : null,
+    );
+  }
+
+  async function openBatchResult(stem) {
+    const r = await call('load_meeting', stem);
+    if (!r.ok) showToast(r.error, 'error');
+  }
+
+  function dismissBatch() {
+    batch.set({
+      state: 'idle', total: 0, done: 0, failed: 0, cancelled: 0,
+      current: null, current_name: '', jobs: [],
+    });
+    batchChoice.set(null);
+  }
+
+  // Overall completion for the batch progress bar (done+failed+cancelled).
+  $: batchCompleted = $batch.total ? $batch.done + $batch.failed + $batch.cancelled : 0;
+  $: batchPercent = $batch.total
+    ? Math.min(100, Math.round((batchCompleted / $batch.total) * 100))
+    : 0;
+  // "File N of M" position: completed + the one currently running.
+  $: batchPosition = $batch.total
+    ? Math.min($batch.total, batchCompleted + ($batch.state === 'running' ? 1 : 0))
+    : 0;
 
   async function startImportTranscription() {
     const choice = get(importChoice);
@@ -502,22 +548,6 @@
   {/if}
 
   {#if idle}
-    <input
-      class="input meeting-title"
-      bind:value={$meetingTitle}
-      placeholder={$t('recorder.titlePlaceholder')}
-      aria-label={$t('recorder.titlePlaceholder')}
-      maxlength="120"
-    />
-    {#if $settings.mode === 'call' && !$importChoice}
-      <input
-        class="input them-name"
-        bind:value={$themName}
-        placeholder={$t('recorder.themNamePlaceholder')}
-        aria-label={$t('recorder.themNamePlaceholder')}
-        maxlength="60"
-      />
-    {/if}
     {#if ['room', 'online'].includes($settings.mode) && !$importChoice}
       <label class="speaker-limit">
         <span>{$t('diarization.maxSpeakers')}</span>
@@ -542,7 +572,7 @@
     </div>
 
     <div class="import-block">
-      <Expandable open={!$importChoice}>
+      <Expandable open={!$importChoice && !$batchChoice && $batch.state === 'idle'}>
         <div class="import-pick">
           <button
             class="btn btn-ghost import-btn"
@@ -597,6 +627,109 @@
             </button>
           </div>
           {/if}
+        </div>
+      </Expandable>
+      <Expandable open={!!$batchChoice}>
+        <div class="import-card" role="group" aria-label={$t('batch.title', { count: $batchChoice?.files?.length || 0 })}>
+          {#if $batchChoice}
+          <div class="import-head">
+            <Files size={16} />
+            <strong>{$t('batch.title', { count: $batchChoice.files.length })}</strong>
+          </div>
+          <ul class="batch-list">
+            {#each $batchChoice.files as file}
+              <li title={file.name}><FileAudio size={14} /><span>{file.name}</span></li>
+            {/each}
+          </ul>
+          {#if $batchChoice.diarization_available}
+            <label class="import-split">
+              <input type="checkbox" bind:checked={importSplit} />
+              <span>
+                <span class="import-split-label">{$t('import.splitSpeakers')}</span>
+                <small>{$t('import.splitHint')}</small>
+              </span>
+            </label>
+            {#if importSplit}
+              <label class="speaker-limit import-speaker-limit">
+                <span>{$t('diarization.maxSpeakers')}</span>
+                <select bind:value={importMaxSpeakers} aria-label={$t('diarization.maxSpeakers')}>
+                  <option value={null}>{$t('diarization.auto')}</option>
+                  {#each speakerLimits as count}
+                    <option value={count}>{$t('diarization.atMost', { count })}</option>
+                  {/each}
+                </select>
+                <small>{$t('diarization.limitHint')}</small>
+              </label>
+            {/if}
+          {:else}
+            <p class="import-nosplit">{$t('import.noSplitHint')}</p>
+          {/if}
+          <div class="import-actions">
+            <button class="btn btn-ghost import-cancel" type="button" on:click={cancelBatchChoice}>
+              {$t('import.cancel')}
+            </button>
+            <button class="btn btn-primary import-go" type="button" on:click={startBatchTranscription}>
+              {$t('batch.transcribeAll')}
+            </button>
+          </div>
+          {/if}
+        </div>
+      </Expandable>
+      <Expandable open={!$importChoice && !$batchChoice && $batch.state !== 'idle'}>
+        <div class="import-card" role="group" aria-label={$t('batch.progressTitle')}>
+          <div class="import-head">
+            {#if $batch.state === 'running'}
+              <Loader2 size={16} class="spin" />
+              <strong>{$t('batch.transcribing', { name: $batch.current_name })}</strong>
+            {:else}
+              <Files size={16} />
+              <strong>{$t('batch.completeTitle')}</strong>
+            {/if}
+          </div>
+          {#if $batch.state === 'running'}
+            <div class="batch-bar" role="progressbar" aria-valuenow={batchPercent} aria-valuemin="0" aria-valuemax="100">
+              <div class="batch-bar-fill" style={`width: ${batchPercent}%`}></div>
+            </div>
+            <p class="batch-summary">{$t('batch.progress', { done: batchPosition, total: $batch.total })}</p>
+          {:else}
+            <p class="batch-summary">{$t('batch.complete', { done: $batch.done, failed: $batch.failed })}</p>
+          {/if}
+          <ul class="batch-list batch-results">
+            {#each $batch.jobs as job, i}
+              <li class:current={$batch.state === 'running' && $batch.current === i}>
+                {#if job.status === 'done'}
+                  <Check class="batch-status-ok" size={14} />
+                {:else if job.status === 'failed'}
+                  <X class="batch-status-bad" size={14} />
+                {:else if job.status === 'cancelled'}
+                  <X class="batch-status-dim" size={14} />
+                {:else}
+                  <Loader2 size={14} class="spin" />
+                {/if}
+                <span class="batch-name" title={job.name}>{job.name}</span>
+                {#if job.status === 'running' && job.progress && job.progress[1]}
+                  <span class="batch-pct">{Math.round((job.progress[0] / job.progress[1]) * 100)}%</span>
+                {:else if job.status === 'done' && job.stem}
+                  <button class="batch-open" type="button" on:click={() => openBatchResult(job.stem)}>
+                    {$t('batch.openResult')}
+                  </button>
+                {:else if job.status === 'failed' && job.error}
+                  <span class="batch-error" title={$msg(job.error)}>{$msg(job.error)}</span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          <div class="import-actions">
+            {#if $batch.state === 'running'}
+              <button class="btn btn-ghost import-cancel" type="button" on:click={cancelBatch}>
+                {$t('batch.cancel')}
+              </button>
+            {:else}
+              <button class="btn btn-primary import-go" type="button" on:click={dismissBatch}>
+                {$t('batch.dismiss')}
+              </button>
+            {/if}
+          </div>
         </div>
       </Expandable>
     </div>
@@ -900,13 +1033,6 @@
   }
 
   .capture-warning { width: min(520px, 90%); padding: 10px 12px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
-  .meeting-title, .them-name {
-    width: min(320px, 80%);
-    text-align: center;
-    font-family: var(--font-mono);
-    font-size: var(--font-size-body);
-    height: 38px;
-  }
   .speaker-limit { width: min(320px, 80%); display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); text-align: center; }
   .speaker-limit > span { color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
   .speaker-limit select { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); outline: none; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
@@ -958,6 +1084,48 @@
   .import-go {
     padding: 8px 16px; font-weight: var(--font-weight-semibold);
   }
+  .batch-list {
+    margin: 0; padding: 0; list-style: none;
+    display: flex; flex-direction: column; gap: 4px;
+    max-height: 168px; overflow-y: auto;
+  }
+  .batch-list li {
+    display: flex; align-items: center; gap: 8px;
+    padding: 5px 9px; border-radius: var(--radius-sm);
+    background: var(--bg-elev-2); color: var(--text-dim);
+    font-size: var(--font-size-caption); min-width: 0;
+  }
+  .batch-list li svg { flex-shrink: 0; }
+  .batch-list li.current { outline: 1px solid var(--accent); color: var(--text); }
+  .batch-list li .batch-name {
+    flex: 1; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: var(--font-mono);
+  }
+  .batch-status-ok { color: var(--ok-color, #4ade80); flex-shrink: 0; }
+  .batch-status-bad { color: var(--danger-color, #f87171); flex-shrink: 0; }
+  .batch-status-dim { color: var(--text-dim); flex-shrink: 0; }
+  .batch-pct { color: var(--accent-ink); font-family: var(--font-mono); flex-shrink: 0; }
+  .batch-open {
+    border: none; background: none; padding: 0;
+    color: var(--accent-ink); font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-semibold); cursor: pointer; flex-shrink: 0;
+  }
+  .batch-open:hover { text-decoration: underline; }
+  .batch-error {
+    flex-shrink: 0; max-width: 45%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--danger-color, #f87171);
+  }
+  .batch-bar {
+    height: 6px; border-radius: var(--radius-full);
+    background: var(--bg-elev-2); overflow: hidden;
+  }
+  .batch-bar-fill {
+    height: 100%; border-radius: var(--radius-full);
+    background: var(--accent); transition: width 0.25s ease;
+  }
+  .batch-summary { margin: 0; font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }
   .transport { display: flex; gap: 10px; margin-top: 2px; }
   .transport-pause {
     display: inline-flex; align-items: center; gap: 7px;

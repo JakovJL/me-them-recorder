@@ -523,6 +523,7 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
             "draft": True,
         },
     )
+    monkeypatch.setattr(output_module, "load_meeting_title", lambda stem: "")
     api = WebApi.__new__(WebApi)
     api.session = None
     api._saving_recording = False
@@ -542,6 +543,7 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
     assert result == {"ok": True, "meeting": meeting}
     assert api._last_segments == segments
     assert api._last_transcript_is_draft is True
+    assert api._loaded_stem == "meeting_saved"
     assert api._last_wavs == {
         "me": str(tmp_path / "meeting_saved_me.opus"),
         "them": str(tmp_path / "meeting_saved_them.opus"),
@@ -562,13 +564,188 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
     )
     assert any(
         event["kind"] == "meeting_context"
-        and event["payload"] == {"meeting_glossary": [], "them_name": ""}
+        and event["payload"]
+        == {
+            "meeting_glossary": [],
+            "them_name": "",
+            "meeting_title": "",
+            "loaded": True,
+            "mode": "call",
+        }
         for event in events
     )
     assert any(
         event["kind"] == "transcript_draft" and event["payload"] is True
         for event in events
     )
+
+
+def test_load_meeting_context_carries_saved_title_and_them_name(monkeypatch, tmp_path):
+    """The sidebar prefills the open saved Call meeting's real meta values."""
+    import gui.web_api as web_api
+    import output as output_module
+    from transcribe.types import Segment
+
+    segments = [
+        Segment(0, 5, "Привет", speaker="me", speaker_name="Я"),
+        Segment(5, 10, "Здравствуйте", speaker="them", speaker_name="Анна"),
+    ]
+    meeting = {"stem": "meeting_saved", "saved_at": "2026-07-17T10:00:00+00:00"}
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    (tmp_path / "meeting_saved_me.opus").write_bytes(b"OggS")
+    (tmp_path / "meeting_saved_them.opus").write_bytes(b"OggS")
+    monkeypatch.setattr(
+        output_module,
+        "load_saved_meeting",
+        lambda stem: {
+            "stem": stem, "segments": segments, "analysis": None,
+            "saved_at": meeting["saved_at"],
+        },
+    )
+    monkeypatch.setattr(output_module, "load_meeting_title", lambda stem: "План")
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._saving_recording = False
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._them_name = ""
+    api._meeting_glossary = []
+    api._transcribe_state_lock = threading.Lock()
+    api._content_gen = 0
+    api._events = queue.Queue()
+    api._meeting_history = lambda: [meeting]
+
+    api.load_meeting("meeting_saved")
+    events = api.poll()
+
+    context = next(
+        event["payload"] for event in events if event["kind"] == "meeting_context"
+    )
+    assert context == {
+        "meeting_glossary": [],
+        "them_name": "Анна",
+        "meeting_title": "План",
+        "loaded": True,
+        "mode": "call",
+    }
+
+
+def test_set_meeting_title_persists_to_open_saved_meeting(monkeypatch):
+    """Edits to a loaded meeting's title write its .meta.json, not pending ctx."""
+    import output as output_module
+
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = False
+    api._loaded_stem = "meeting_saved"
+    api._last_stem = "meeting_saved"
+    api._events = queue.Queue()
+    api._meeting_history = lambda: []
+    saved: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        output_module,
+        "save_meeting_title",
+        lambda stem, title: saved.append((stem, title)),
+    )
+    monkeypatch.setattr(
+        output_module,
+        "load_meeting_title",
+        lambda stem: saved[-1][1] if saved else "",
+    )
+
+    result = api.set_meeting_title("План на квартал")
+
+    assert result == {"ok": True, "meeting_title": "План на квартал"}
+    assert saved == [("meeting_saved", "План на квартал")]
+    assert any(e["kind"] == "meeting_history" for e in api.poll())
+
+    # Idempotent echo (the sidebar re-sends the value it just received) must
+    # not rewrite the file or emit history again.
+    api.set_meeting_title("План на квартал")
+    assert saved == [("meeting_saved", "План на квартал")]
+    assert api.poll() == []
+
+    # While no saved meeting is open the title stays pending (no file I/O).
+    api._loaded_stem = None
+    api.set_meeting_title("Следующая встреча")
+    assert api._meeting_title == "Следующая встреча"
+    assert saved == [("meeting_saved", "План на квартал")]
+
+
+def test_set_them_name_persists_to_open_saved_call_meeting(monkeypatch):
+    """Renaming "them" on a loaded Call meeting rewrites its transcript."""
+    import output as output_module
+    from transcribe.types import Segment
+
+    segments = [
+        Segment(0, 1, "Привет", speaker="me", speaker_name="Я"),
+        Segment(1, 2, "Здравствуйте", speaker="them", speaker_name="Боб"),
+    ]
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = False
+    api._loaded_stem = "meeting_saved"
+    api._last_stem = "meeting_saved"
+    api._last_segments = segments
+    api._transcribe_state_lock = threading.Lock()
+    api._content_gen = 0
+    api._events = queue.Queue()
+    api._meeting_history = lambda: []
+    written: list[tuple] = []
+    monkeypatch.setattr(
+        output_module,
+        "write_both",
+        lambda segs, stem, out_dir: written.append((segs, stem)),
+    )
+
+    result = api.set_them_name("Анна")
+
+    assert result["ok"] is True
+    assert result["them_name"] == "Анна"
+    assert written == [(segments, "meeting_saved")]
+    assert segments[1].speaker_name == "Анна"
+    # The local user's name is global settings; role "me" segments stay put.
+    assert segments[0].speaker_name == "Я"
+    assert api._content_gen == 1
+    assert any(e["kind"] == "meeting_history" for e in api.poll())
+
+    # Idempotent echo must not rewrite the transcript again.
+    api.set_them_name("Анна")
+    assert len(written) == 1
+
+    # Clearing the name falls back to the raw "them" role label.
+    api.set_them_name("")
+    assert segments[1].speaker_name is None
+    assert len(written) == 2
+
+
+def test_set_them_name_is_noop_when_open_meeting_has_no_them_role(monkeypatch):
+    """A loaded meeting without a "them" identity accepts the rename silently.
+
+    Room/Online loaded meetings carry speaker ids and one-sided Call meetings
+    have no "them" role segments; renaming must be a no-op with the honest
+    empty value (the sidebar restores the field) instead of an error toast on
+    every keystroke.
+    """
+    from transcribe.types import Segment
+
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = False
+    api._loaded_stem = "meeting_room"
+    api._last_stem = "meeting_room"
+    api._last_segments = [
+        Segment(0, 1, "a", speaker="me", speaker_id="speaker_1"),
+    ]
+    api._transcribe_state_lock = threading.Lock()
+    api._events = queue.Queue()
+    api._meeting_history = lambda: []
+
+    result = api.set_them_name("Имя")
+
+    assert result == {"ok": True, "them_name": ""}
+    assert api.poll() == []
 
 
 def test_load_meeting_allowed_during_background_analysis(monkeypatch, tmp_path):
@@ -690,7 +867,11 @@ def test_start_recording_allowed_during_background_analysis(monkeypatch):
     assert api._meeting_glossary == ["old-term"]
 
 
-def test_set_them_name_validates_length_and_locked_state():
+def test_set_them_name_validates_length_and_ignores_config_lock():
+    """Meeting context is editable while a job runs: the name is typed during
+    the call and applied by the final transcription pass, so it must not be
+    rejected by the configuration lock (unlike real settings).
+    """
     from settings import Settings
 
     api = WebApi.__new__(WebApi)
@@ -710,12 +891,89 @@ def test_set_them_name_validates_length_and_locked_state():
     }
     assert api._them_name == "Carol"
 
+    # A locked configuration (here: an in-flight question) no longer blocks
+    # the ephemeral per-meeting name.
     api._asking_question = True
-    locked = api.set_them_name("Dave")
-    assert locked == {
-        "ok": False,
-        "error": {"key": "warn.settingsLocked", "params": {}},
+    api.session = object()
+    assert api.set_them_name("Dave") == {"ok": True, "them_name": "Dave"}
+
+
+def test_set_meeting_title_stores_and_validates():
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._meeting_title = ""
+
+    assert api.set_meeting_title("  План на квартал  ") == {
+        "ok": True,
+        "meeting_title": "План на квартал",
     }
+    assert api._meeting_title == "План на квартал"
+
+    too_long = api.set_meeting_title("x" * 121)
+    assert too_long == {
+        "ok": False,
+        "error": {"key": "error.meetingTitleTooLong", "params": {}},
+    }
+    assert api._meeting_title == "План на квартал"
+
+
+def test_auto_save_transcript_persists_pending_title(monkeypatch, tmp_path):
+    """A meeting named before/during recording keeps its title on auto-save."""
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+    from output import write_both as real_write_both
+    from output import save_meeting_title as real_save_title
+
+    out_dir = tmp_path / "out"
+    monkeypatch.setattr(web_api, "OUTPUT_DIR", out_dir)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {"bytes": 0})
+
+    def fake_write_both(segments, stem, _out_dir=None, wav_paths=None, delete_wav=False, *, draft=False):
+        return real_write_both(
+            segments, stem, out_dir=out_dir,
+            wav_paths=wav_paths, delete_wav=delete_wav, draft=draft,
+        )
+
+    def fake_save_title(stem, title, _out_dir=None):
+        return real_save_title(stem, title, out_dir=out_dir)
+
+    monkeypatch.setattr("output.write_both", fake_write_both)
+    monkeypatch.setattr("output.save_meeting_title", fake_save_title)
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._gen_lock = threading.Lock()
+    api._gen = 0
+    api._content_gen = 0
+    api._output_lock = threading.Lock()
+    api._meeting_title = "План на квартал"
+    api._last_wavs = {}
+    api._them_name = ""
+    api._meeting_glossary = []
+    api._apply_role_display_names = lambda segments, preserve_existing=True: None
+    api._emit_meeting_history = lambda: None
+
+    events = queue.Queue()
+    ok = api._auto_save_transcript(
+        lambda kind, payload: events.put((kind, payload)),
+        segments=[Segment(0, 1, "hi", speaker="me")],
+        stem="meeting",
+    )
+
+    assert ok is True
+    assert (out_dir / "meeting.txt").exists()
+    assert (out_dir / "meeting.json").exists()
+    # The pending title was written into the meeting's meta sidecar.
+    assert (out_dir / "meeting.meta.json").exists()
+    assert "План на квартал" in (out_dir / "meeting.meta.json").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_set_ui_language_returns_success_payload(monkeypatch):

@@ -60,6 +60,11 @@ explicitly ask for a cloud summary.
   usually benefit from a cap of 2. A failed speaker-separation pass keeps the
   plain transcript and shows an explicit warning instead of silently pretending
   that diarization succeeded. Names remain attached to that meeting.
+  The same picker also supports **multi-select batch transcription**: choose
+  several audio files at once and each is transcribed in turn through its own
+  background job that never touches the current workspace — with an overall
+  progress bar, per-file status, Stop, and failure isolation — then auto-saved
+  to the output folder under the source filename and listed in meeting history.
 - **Meeting analysis & Q&A** via OpenRouter or any compatible Custom API
   (opt-in), with adaptive recovery from truncated or incompatible model
   responses. A **Cancel** button aborts an in-flight summary or question at the
@@ -70,12 +75,27 @@ explicitly ask for a cloud summary.
 - **Meeting history** — searchable list of saved transcripts with title/date/text/
   speaker search, one-click restore, direct full-transcript copy, and Markdown
   export. Saved speaker names remain attached when an older meeting is saved again.
+  Rename and delete use themed in-app dialogs that follow the visual style and
+  theme (instead of the OS-drawn prompt/confirm windows). The same themed
+  dialog backs every other confirmation in the app — downloading a missing
+  local model from the sidebar, clearing source audio, deleting models, and
+  the paid-model / data-training consents in Settings.
 - **System tray and hotkeys** — the title-bar × hides the window and removes its
   taskbar button while recording and background work continue. `Alt+R` starts
   recording and `Alt+S` stops it by default; both can be changed or disabled in
   Settings. The tray tooltip shows Recording, Saving, or the idle version.
 - **Live audio health meters** and a persistent warning if a channel is silent
   or missing, so an incomplete recording never looks successful.
+- **Meeting meta during recording** — set the meeting name and the
+  interlocutor's name in the right sidebar before or during the call
+  (paused included). The name applies to the final transcript, the title is
+  saved with the auto-saved or manually saved meeting, and both are frozen at
+  Stop. The live draft keeps its
+  default labels while you type. Opening a saved meeting from history prefills
+  the same fields with its stored title and (Call mode) interlocutor name, and
+  edits there persist straight into that meeting — renaming the "them" speaker
+  rewrites the transcript, the title updates its `.meta.json` — so history
+  stays editable too.
 - **Output** — `.txt` and `.json` transcripts, draft-aware recovery files,
   optional `.summary.md` / `.analysis.json`, and one-file `.export.md` Markdown
   exports. Exporting the current meeting includes its generated summary even if
@@ -263,7 +283,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 523 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 544 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -318,6 +338,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.116** (the single source of truth is
+Current release: **v0.1.0-alpha.122** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

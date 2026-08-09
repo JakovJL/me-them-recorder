@@ -8,10 +8,13 @@ setupPywebviewMock();
 
 const {
   recState, settings, modelsState, settingsOpen, meetingGlossary, themName,
-  roomMaxSpeakers, analysisFocus,
+  roomMaxSpeakers, analysisFocus, batch, batchChoice, meetingTitle, liveThemName,
+  meetingMetaLoaded, meetingMetaMode, transcript,
 } = await import('../src/lib/store.js');
-const { start, stop, analyze } = await import('../src/lib/recorder.js');
+const { start, stop, analyze, save, transcribeImportedBatch, cancelBatch } = await import('../src/lib/recorder.js');
+const { resetRecordingUi } = await import('../src/lib/store.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
+const { resolveConfirm } = await import('../src/lib/confirm.js');
 
 describe('recorder', () => {
   let originalSetTimeout;
@@ -77,7 +80,6 @@ describe('recorder', () => {
 
   test('missing whisper downloads directly instead of opening settings', async () => {
     const modelCalls = [];
-    window.confirm = () => true;
     window.pywebview.api.start_recording = async () => ({
       ok: false,
       error: {
@@ -103,7 +105,14 @@ describe('recorder', () => {
       download: null,
     });
 
-    await start();
+    // The download suggestion is the themed confirmDialog (not window.confirm);
+    // accept it so start() proceeds to download the missing Whisper model.
+    // ``start()`` reaches the dialog only after the bridge round-trip, so let
+    // the microtask queue drain before resolving it.
+    const pending = start();
+    await new Promise((resolve) => setImmediate(resolve));
+    resolveConfirm(true);
+    await pending;
 
     assert.deepEqual(modelCalls, [
       ['set_model', 'medium'],
@@ -167,5 +176,156 @@ describe('recorder', () => {
 
     assert.match(source, /\.recorder\s*\{[\s\S]*?justify-content:\s*safe center;/);
     assert.match(source, /\.recorder\s*\{[\s\S]*?overflow-y:\s*auto;/);
+  });
+
+  test('transcribeImportedBatch reflects intent and rolls back on rejection', async () => {
+    window.pywebview.api.transcribe_imported_batch = async () => ({
+      ok: false,
+      error: { key: 'error.batchRunning', params: {} },
+    });
+    batchChoice.set({
+      files: [{ path: '/tmp/a.wav' }, { path: '/tmp/b.wav' }],
+      diarization_available: false,
+    });
+
+    const ok = await transcribeImportedBatch(['/tmp/a.wav', '/tmp/b.wav'], false);
+
+    assert.equal(ok, false);
+    // The optimistic running snapshot is rolled back on a synchronous refusal.
+    assert.equal(get(batch).state, 'idle');
+    assert.equal(get(batchChoice), null);
+  });
+
+  test('transcribeImportedBatch keeps the running snapshot while the batch runs', async () => {
+    window.pywebview.api.transcribe_imported_batch = async () => ({ ok: true });
+
+    const ok = await transcribeImportedBatch(['/tmp/a.wav', '/tmp/b.wav'], false);
+
+    assert.equal(ok, true);
+    const b = get(batch);
+    assert.equal(b.state, 'running');
+    assert.equal(b.total, 2);
+    assert.equal(b.jobs[0].name, 'a.wav');
+  });
+
+  test('batch events drive the batch store, including per-file progress', () => {
+    applyEvent({
+      kind: 'batch',
+      payload: {
+        state: 'running', total: 2, done: 1, failed: 0, cancelled: 0,
+        current: 1, current_name: 'b.wav',
+        jobs: [
+          { name: 'a.wav', stem: 'a', status: 'done', error: null, progress: null },
+          { name: 'b.wav', stem: 'b', status: 'running', error: null, progress: [3, 10] },
+        ],
+      },
+    });
+    assert.equal(get(batch).state, 'running');
+    assert.equal(get(batch).current_name, 'b.wav');
+    assert.equal(get(batch).done, 1);
+
+    applyEvent({ kind: 'batch_progress', payload: [1, 5, 10] });
+    assert.deepEqual(get(batch).jobs[1].progress, [5, 10]);
+    // The done row is untouched by the progress event.
+    assert.equal(get(batch).jobs[0].status, 'done');
+  });
+
+  test('meeting_context syncs the pending meeting title', () => {
+    applyEvent({
+      kind: 'meeting_context',
+      payload: { meeting_glossary: [], them_name: '', meeting_title: 'План на квартал' },
+    });
+    assert.equal(get(meetingTitle), 'План на квартал');
+
+    applyEvent({
+      kind: 'meeting_context',
+      payload: { meeting_glossary: [], them_name: '', meeting_title: '' },
+    });
+    assert.equal(get(meetingTitle), '');
+  });
+
+  test('meeting_context loaded flag drives saved-meeting meta editing', () => {
+    applyEvent({
+      kind: 'meeting_context',
+      payload: {
+        meeting_glossary: [], them_name: 'Анна', meeting_title: 'План',
+        loaded: true, mode: 'call',
+      },
+    });
+    assert.equal(get(meetingTitle), 'План');
+    assert.equal(get(themName), 'Анна');
+    assert.equal(get(meetingMetaLoaded), true);
+    assert.equal(get(meetingMetaMode), 'call');
+
+    // A recording start returns to pending context (no ``loaded`` key).
+    applyEvent({
+      kind: 'meeting_context',
+      payload: { meeting_glossary: [], them_name: '', meeting_title: '', mode: 'call' },
+    });
+    assert.equal(get(meetingMetaLoaded), false);
+    assert.equal(get(meetingTitle), '');
+  });
+
+  test('resetRecordingUi clears the meeting title and saved-meta flags', () => {
+    meetingTitle.set('Старое название');
+    meetingMetaLoaded.set(true);
+    meetingMetaMode.set('call');
+    themName.set('Анна');
+
+    resetRecordingUi();
+
+    assert.equal(get(meetingTitle), '');
+    assert.equal(get(themName), '');
+    assert.equal(get(meetingMetaLoaded), false);
+    assert.equal(get(meetingMetaMode), '');
+  });
+
+  test('recording start freezes the name used by live-draft labels', () => {
+    themName.set('Alice');
+    applyEvent({ kind: 'state', payload: 'recording' });
+    assert.equal(get(liveThemName), 'Alice');
+    // A name typed mid-call must not rewrite already-displayed live lines.
+    themName.set('Bob');
+    assert.equal(get(liveThemName), 'Alice');
+  });
+
+  test('a successful save consumes the pending meeting title', async () => {
+    window.pywebview.api.save_outputs = async () => ({ ok: true });
+    settings.update((state) => ({ ...state, delete_wav_after: false }));
+    meetingTitle.set('План на квартал');
+    transcript.set([]);
+
+    await save();
+
+    assert.equal(get(meetingTitle), '');
+  });
+
+  test('a successful save keeps an open saved meeting title in the field', async () => {
+    window.pywebview.api.save_outputs = async () => ({ ok: true });
+    settings.update((state) => ({ ...state, delete_wav_after: false }));
+    meetingTitle.set('План на квартал');
+    meetingMetaLoaded.set(true);
+    transcript.set([]);
+
+    await save();
+
+    // The open meeting's title is a persisted value, not pending context, so
+    // a manual save must not wipe the field (backend already owns it).
+    assert.equal(get(meetingTitle), 'План на квартал');
+    meetingMetaLoaded.set(false);
+  });
+
+  test('cancelBatch forwards to the bridge', () => {
+    let called = false;
+    window.pywebview.api.cancel_batch = async () => {
+      called = true;
+      return { ok: true };
+    };
+    cancelBatch();
+    // The bridge call is fire-and-forget; flush the microtask queue.
+    return new Promise((resolve) => setImmediate(() => {
+      assert.equal(called, true);
+      resolve();
+    }));
   });
 });

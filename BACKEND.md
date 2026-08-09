@@ -74,12 +74,32 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - Frozen settings and the private `.env` credential file live under the user
   data root rather than the installation directory. Source behavior stays
   project-local for compatibility.
-- The per-meeting `them_name` and `meeting_glossary` values are ephemeral.
-  `set_them_name` trims and accepts at most 60 characters and rejects locked
-  workspaces with `warn.settingsLocked`. Pending values survive recording or
-  imported-file start, feed that transcription, and clear through a
-  `meeting_context` event after successful final transcription or when another
-  saved meeting is loaded.
+- The per-meeting `them_name`, `meeting_title`, and `meeting_glossary` values
+  are ephemeral meeting context, not configuration: `set_them_name` (max 60
+  characters) and `set_meeting_title` (max 120, new with the in-recording meta
+  feature) are accepted even while recording, so the name/title can be typed
+  mid-call and applied by the final transcription pass. Pending values survive
+  recording or imported-file start, feed that transcription, and clear through
+  a `meeting_context` event (payload `{meeting_glossary, them_name,
+  meeting_title, loaded, mode}`) after successful final transcription or when
+  another saved meeting is loaded. The pending title is persisted with the
+  transcript when it is actually saved: `_auto_save_transcript` writes it via
+  `save_meeting_title` (returning success so the worker clears the pending
+  value only then), and `save_outputs` falls back to it when the frontend
+  passes an empty title.
+- While a **saved meeting is open** in the workspace (`_loaded_stem`, set by
+  `load_meeting` and cleared by any new capture, import, or deletion of the
+  current meeting) the same two setters persist into that meeting instead of
+  pending context: `set_meeting_title` writes the meeting's `.meta.json` (the
+  same store `rename_meeting` uses) and `set_them_name` renames every Call-mode
+  "them" role segment (no `speaker_id`) and rewrites the `.txt`/`.json` pair
+  under the meeting's own stem, returning the updated segment payload so the
+  workspace labels refresh live; both emit `meeting_history` and treat an
+  unchanged value as an idempotent no-op (the sidebar echoes the values it just
+  received from `meeting_context`). `load_meeting` prefills the `meeting_context`
+  payload with the saved title (`load_meeting_title`) and the frozen Call "them"
+  name (`_call_them_name`), with `loaded: True` and the resolved `mode` so the
+  frontend shows the right fields and routes edits back to the open meeting.
  - `hotkey.py` owns the Windows `RegisterHotKey` message-window loop. `Alt+R` and
    `Alt+S` start/stop recording by default; invalid or occupied combinations are
    skipped with a warning. `WebApi` persists both values immediately and
@@ -330,6 +350,19 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `_check_required_models_ready` thread this flag: the Room-only pyannote and
   GPU checks are relaxed when it is `False`, while the Local-engine Whisper
   model and the external runtime are still validated.
+  **Batch transcription** (`pick_audio_files` + `transcribe_imported_batch`)
+  reuses the same Room pipeline for many files at once via a dedicated
+  `_transcribe_imported_audio` helper that mirrors the single-file worker's
+  room branch (credential activation, cloud probe, readiness checks, glossary
+  params, pooled engine, pyannote fallback). The driver (`_run_batch_jobs`)
+  copies every source into `recordings/<stem>_me.<ext>` up front, transcribes
+  each file, and auto-saves it directly to `output/` under a deduplicated,
+  filename-derived stem — the current workspace (`_last_*`, generations) is
+  never touched, so results land in meeting history without a workspace swap.
+  Per-file failures are isolated; `cancel_batch` and `prepare_close` stop after
+  the current file. Batch is exclusive with recording/transcription
+  (`_batch_running` joins `_configuration_locked`, `_begin_transcription`, and
+  `start_recording` guards) and publishes `batch` / `batch_progress` events.
   Room recording and import freeze an optional pre-transcription limit from 2
   through 10 and pass it as `max_speakers`; `None` remains pyannote Auto. A
   `DiarizationFailure` carries the already-produced transcript back to the
@@ -415,6 +448,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   configuration changes are blocked while transcription is running. Closing
   during Stop saves the source tracks but deliberately skips the background final
   pass so they can be retried after the next launch.
+  A batch transcription is exclusive with recording and ordinary transcription
+  the same way, but runs in its own background job (`transcribe_imported_batch`)
+  that never mutates the current workspace; its `batch` state and per-file
+  results are published through `poll()` alongside the transcription events.
 
 ## Meeting analysis (`analysis/`)
 - `core.py` owns the provider-neutral prompts, 24,000-character chunking,
@@ -531,6 +568,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   resave. `WebApi.set_speaker_names` accepts a
   `{speaker_id: custom_name}` mapping, updates every matching Room/import turn,
   and rewrites an already-saved transcript without changing compatible roles.
+  For a loaded Call meeting the "them" name is edited through `set_them_name`
+  (no `speaker_id` identities exist): it rewrites the role segments' frozen
+  `speaker_name` directly and resaves the pair.
   An unsplit import receives only `speaker_1`, because no speaker boundaries
   exist without diarization.
 

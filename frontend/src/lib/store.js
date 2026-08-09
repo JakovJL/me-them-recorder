@@ -100,15 +100,46 @@ export const storage = writable({
 export const meetings = writable([]);
 export const currentMeeting = writable(null);
 export const meetingTitle = writable('');
+// Whether the sidebar's Meeting details fields currently edit a *saved*
+// meeting opened from history (each change is persisted) instead of the
+// pending context for the next recording. Driven by the ``meeting_context``
+// event, which also carries the open meeting's capture mode.
+export const meetingMetaLoaded = writable(false);
+// Capture mode (call/room/online) of the open saved meeting; drives whether
+// the "their name" field makes sense (Call only). Ignored while pending.
+export const meetingMetaMode = writable('');
 export const meetingGlossary = writable([]);
 // Per-meeting display name for the "them" speaker; always starts blank and is
 // reset on New recording. Mirrored to the bridge via set_them_name.
 export const themName = writable('');
+// The "them" name frozen at recording start, used for live-draft labels so a
+// name typed mid-call does not rewrite already-displayed lines; the final
+// transcript applies the current name instead.
+export const liveThemName = writable('');
 // Ephemeral inline-card state for the "transcribe a chosen audio file" flow:
 // after the native picker returns, Recorder shows a compact card with the
 // selected filename and (when available) a "split speakers" toggle, maximum-
 // speaker selector, and Transcribe button. Cleared on cancel, start, and New.
 export const importChoice = writable(null);
+// Background batch transcription of multiple imported audio files. Runs in its
+// own backend job that never touches the current workspace: every result is
+// auto-saved to output/ and appears in meeting history. The payload mirrors
+// the backend ``batch`` event: state idle|running|ready|error, per-file jobs
+// with status pending|running|done|failed|cancelled, and aggregate counters.
+export const batch = writable({
+  state: 'idle',
+  total: 0,
+  done: 0,
+  failed: 0,
+  cancelled: 0,
+  current: null,
+  current_name: '',
+  jobs: [],
+});
+// Ephemeral inline-card state for the multi-file import flow: after the native
+// multi-picker returns with more than one file, Recorder shows a batch card
+// with the file list and the shared split/max-speaker controls.
+export const batchChoice = writable(null);
 // Ephemeral Room/Online preflight hint. Null lets pyannote decide
 // automatically; 2..10 caps its speaker clusters for the next diarized
 // recording (including keyboard/global-hotkey starts while this selection is
@@ -231,7 +262,10 @@ export function resetRecordingUi() {
   recordingElapsed.set(0);
   liveState.set({ phase: 'streaming', at: 0 });
   meetingGlossary.set([]);
+  meetingTitle.set('');
   themName.set('');
+  meetingMetaLoaded.set(false);
+  meetingMetaMode.set('');
   importChoice.set(null);
   currentMeeting.set(null);
   view.set('recorder');

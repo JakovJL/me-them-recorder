@@ -8,6 +8,7 @@ setupPywebviewMock();
 const { modelsState, modelDownload, settings } = await import('../src/lib/store.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 const { selectWhisperModel } = await import('../src/lib/local-models.js');
+const { confirmRequest, resolveConfirm } = await import('../src/lib/confirm.js');
 
 describe('local models', () => {
   describe('applyEvent', () => {
@@ -70,8 +71,12 @@ describe('local models', () => {
         download: null,
       });
 
-      window.confirm = () => false;
-      await selectWhisperModel('medium');
+      const pending = selectWhisperModel('medium');
+      // The themed download suggestion must open instead of window.confirm.
+      assert.ok(get(confirmRequest), 'undownloaded model opens the themed dialog');
+      assert.equal(get(confirmRequest).title, 'Download model');
+      resolveConfirm(false);
+      await pending;
       assert.equal(get(settings).model, 'small', 'cancel keeps the previous model');
       assert.deepEqual(calls, [], 'cancel must not call the bridge');
     });
@@ -94,8 +99,9 @@ describe('local models', () => {
         download: null,
       });
 
-      window.confirm = () => true;
-      await selectWhisperModel('medium');
+      const pending = selectWhisperModel('medium');
+      resolveConfirm(true);
+      await pending;
       assert.equal(get(settings).model, 'medium', 'confirmed model becomes active');
       assert.deepEqual(calls, [
         ['set_model', 'medium'],

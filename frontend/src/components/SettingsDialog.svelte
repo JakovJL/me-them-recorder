@@ -1,6 +1,7 @@
 <script>
   import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState, desiredSettingsSection } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle } from '../lib/bridge.js';
+  import { confirmDialog } from '../lib/confirm.js';
   import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask, formatBytes } from '../lib/format.js';
   import ChipInput from './ChipInput.svelte';
@@ -206,9 +207,13 @@
   }
 
   async function deleteLocalModel(m) {
-    const confirmed = window.confirm(
-      $t('settings.localModelsConfirmDelete', { name: m.name, bytes: formatBytes(m.disk_bytes, $t) }),
-    );
+    const confirmed = await confirmDialog({
+      title: $t('dialog.titleDeleteModel'),
+      message: $t('settings.localModelsConfirmDelete', { name: m.name, bytes: formatBytes(m.disk_bytes, $t) }),
+      confirmLabel: $t('dialog.delete'),
+      cancelLabel: $t('dialog.cancel'),
+      danger: true,
+    });
     if (!confirmed) return;
     const r = await call('delete_model', m.id);
     if (r.ok) {
@@ -219,7 +224,13 @@
   }
 
   async function clearAllLocalModels() {
-    const confirmed = window.confirm($t('settings.localModelsConfirmClear'));
+    const confirmed = await confirmDialog({
+      title: $t('dialog.titleClearModels'),
+      message: $t('settings.localModelsConfirmClear'),
+      confirmLabel: $t('dialog.delete'),
+      cancelLabel: $t('dialog.cancel'),
+      danger: true,
+    });
     if (!confirmed) return;
     const r = await call('clear_all_models');
     if (r.ok) {
@@ -468,12 +479,18 @@
     return $t('settings.checkActualPrice');
   }
 
-  function confirmPaidModel(modelId) {
+  async function confirmPaidModel(modelId) {
     const model = openrouterModels.find((item) => item.id === modelId) || null;
     const isPaid = model
       ? !model.is_free
       : modelId !== RANDOM_MODEL && !modelId.endsWith(':free');
-    return !isPaid || window.confirm(paidModelMessage(model));
+    if (!isPaid) return true;
+    return confirmDialog({
+      title: $t('settings.confirmPaidTitle'),
+      message: paidModelMessage(model),
+      confirmLabel: $t('dialog.continue'),
+      cancelLabel: $t('dialog.cancel'),
+    });
   }
 
   async function loadOpenrouterModels(forceRefresh) {
@@ -497,7 +514,7 @@
 
   async function saveOpenrouterModel(requirePaidConfirmation = false) {
     openrouterModel = openrouterModel.trim();
-    if (requirePaidConfirmation && !confirmPaidModel(openrouterModel)) {
+    if (requirePaidConfirmation && !(await confirmPaidModel(openrouterModel))) {
       openrouterModel = $settings.openrouter_model || RANDOM_MODEL;
       syncOpenrouterModelChoice();
       return;
@@ -517,7 +534,12 @@
   async function setOpenrouterDataCollection(event) {
     const enabled = event.currentTarget.checked;
     if (enabled) {
-      const confirmed = window.confirm($t('settings.confirmDataTraining'));
+      const confirmed = await confirmDialog({
+        title: $t('dialog.titleDataTraining'),
+        message: $t('settings.confirmDataTraining'),
+        confirmLabel: $t('dialog.allow'),
+        cancelLabel: $t('dialog.cancel'),
+      });
       if (!confirmed) {
         event.currentTarget.checked = false;
         return;

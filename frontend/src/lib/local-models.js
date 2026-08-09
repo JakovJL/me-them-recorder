@@ -1,6 +1,7 @@
 import { get } from 'svelte/store';
 
 import { call, showToast } from './bridge.js';
+import { confirmDialog } from './confirm.js';
 import { formatBytes } from './format.js';
 import { tNow as t } from './i18n.svelte.js';
 import { modelDownload, modelsState, settings } from './store.js';
@@ -18,12 +19,15 @@ export async function selectWhisperModel(value) {
   const needsDownload = !!entry && !entry.downloaded;
 
   if (needsDownload) {
-    const confirmed = window.confirm(
-      t('sidebar.confirmModelDownload', {
+    const confirmed = await confirmDialog({
+      title: t('dialog.titleDownloadModel'),
+      message: t('sidebar.confirmModelDownload', {
         name: entry.name,
         size: formatBytes(entry.approx_bytes, t),
       }),
-    );
+      confirmLabel: t('dialog.download'),
+      cancelLabel: t('dialog.cancel'),
+    });
     if (!confirmed) return { ok: false, handled: true, cancelled: true };
   }
 

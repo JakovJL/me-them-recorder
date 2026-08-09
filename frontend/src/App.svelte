@@ -13,6 +13,7 @@
   import UpdateDialog from './components/UpdateDialog.svelte';
   import LocalSetupDialog from './components/LocalSetupDialog.svelte';
   import ExitConfirmDialog from './components/ExitConfirmDialog.svelte';
+  import ConfirmHost from './components/ConfirmHost.svelte';
   import Toasts from './components/Toasts.svelte';
 
   onMount(() => init());
@@ -56,6 +57,7 @@
   <UpdateDialog />
   <LocalSetupDialog />
   <ExitConfirmDialog />
+  <ConfirmHost />
   <Toasts />
 </div>
 

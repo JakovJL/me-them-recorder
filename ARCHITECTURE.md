@@ -28,6 +28,11 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
                   │   • split when pyannote+GPU available   │
                   │   • plain transcript otherwise           │
                   └────► list[Segment] ──────────────────────┤
+   chosen files ─► pick_audio_files → transcribe_imported_batch
+                  │   copy each to recordings/<stem>_me.ext
+                  │   transcribe_room(with_diarization=…) per file
+                  │   auto-save each to output/<stem>.txt + .json
+                  └────► meeting history (workspace untouched)
                                                             ▼
                   ┌──────────── Assign / Output ────────────┐
   Room: assign_speaker_ids + internal assign_me_them      │
@@ -113,6 +118,18 @@ from another meeting's segments.
   cleanup stay compatible with the normal recording flow. The no-split choice
   itself remains in-memory only (`_last_with_diarization`); the compatible JSON
   schema persists only the resulting optional `speaker_id` per segment.
+  **Batch transcription** (`pick_audio_files` + `transcribe_imported_batch`)
+  extends the same importer to many files at once. It runs as its own
+  background job that never touches the current workspace: every file is copied
+  to `recordings/<stem>_me.<ext>` and transcribed through the identical Room
+  path (same engine readiness checks, glossary, pooled local engine, and
+  pyannote fallback), then auto-saved directly to `output/<stem>.txt/.json`
+  under a stem derived from the sanitized source filename (deduplicated against
+  existing meetings). Results appear in meeting history immediately; a failing
+  file is isolated and the batch continues; `cancel_batch` (or closing the app)
+  stops after the current file with already-saved results intact. Progress is
+  published as `batch` / `batch_progress` events, and the batch is exclusive
+  with recording and ordinary transcription (they share the engine pool).
 
 ## Two engines
 
@@ -262,11 +279,34 @@ additionally prevents stale transcription events or output writes from leaking
 into a newer recording. The
 explicit New-recording UI action clears the previous timer, channel health,
 warning, transcript, analysis, Q&A, and current-meeting flags without deleting
-files. The idle Recorder's ephemeral glossary and `them_name` survive the start
-of a recording or imported-file transcription so that transcription can use
-them. Successful final transcription freezes display names on that meeting and
-clears the pending context through a `meeting_context` event; loading another
-meeting also clears it, so a new workspace cannot inherit terms or display names.
+files. The idle Recorder's ephemeral glossary, `them_name`, and `meeting_title`
+survive the start of a recording or imported-file transcription so that
+transcription can use them. The title and interlocutor name are editable in the
+right sidebar while idle, recording, or paused — `set_meeting_title` and
+`set_them_name` are meeting context, so they are accepted during capture and
+the name applies to the final transcript. At Stop the frontend hides the
+fields, freezing the meeting's meta (later edits happen in the meeting
+history); the pending title is persisted with the transcript when it is
+actually saved (`_auto_save_transcript` / `save_outputs`), so a meeting named
+before or during recording keeps its name in history. Live-draft labels use the
+interlocutor name frozen at recording start (`liveThemName`), so typing a new
+name mid-call never rewrites already-shown lines. Successful final
+transcription freezes display names on that meeting and — once the transcript
+is actually saved — clears the pending context through a `meeting_context`
+event (now carrying `meeting_title` too); with auto-save disabled the pending
+title deliberately survives for the manual Save. Loading another
+meeting also clears it, so a new workspace cannot inherit terms, titles, or
+display names.
+
+An **open saved meeting** is the one exception to "pending context":
+`load_meeting` records `_loaded_stem` and prefills the `meeting_context` event
+(`loaded: True`, the resolved `mode`, the saved title, and the frozen Call-mode
+"them" name), so the sidebar edits that meeting's persisted values — the title
+via `save_meeting_title`, the "them" name by rewriting the role segments and
+resaving the transcript — until any new capture, import, or deletion clears the
+open meeting. History and the workspace therefore stay consistent: renaming an
+opened meeting from the sidebar behaves like `rename_meeting` plus a speaker
+rename.
 Once capture starts
 successfully, the backend also clears its previous retryable-source handle
 before publishing the new session state.

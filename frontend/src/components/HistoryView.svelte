@@ -5,6 +5,7 @@
   } from 'lucide-svelte';
   import MeetingsCalendar from './MeetingsCalendar.svelte';
   import EmptyState from './EmptyState.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
   import { meetingDay, dateLabel } from '../lib/calendar.js';
   import {
     meetings, recState, transcriptionState, analysisState, questionState,
@@ -16,6 +17,12 @@
   let search = '';
   let refreshing = false;
   let opening = '';
+  // Native window.confirm / window.prompt draw outside the app's CSS theme, so
+  // delete and rename go through themed ConfirmDialog instances instead. The
+  // target meeting is kept in state; null closes the dialog.
+  let deleteTarget = null;
+  let renameTarget = null;
+  let metaBusy = false;
   // YYYY-MM-DD chosen in the calendar panel; null shows all meetings. Combined
   // with the text search as AND (search runs inside the selected day).
   let selectedDate = null;
@@ -74,21 +81,29 @@
     }
   }
 
-  async function deleteMeeting(meeting, event) {
+  function deleteMeeting(meeting, event) {
     event.stopPropagation();
     if (locked) return;
-    const label = meeting.title || formatDateTime(meeting.saved_at, $locale) || meeting.stem;
-    if (!window.confirm($t('history.confirmDelete', { name: label }))) return;
+    deleteTarget = meeting;
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget || metaBusy) return;
+    const meeting = deleteTarget;
+    metaBusy = true;
     try {
       const result = await call('delete_meeting', meeting.stem);
       if (result.ok) {
         meetings.update((list) => list.filter((m) => m.stem !== meeting.stem));
         showToast($t('history.deleted'), 'ok');
+        deleteTarget = null;
       } else {
         showToast($t('history.deleteFailed', { error: $msg(result.error) }), 'error');
       }
     } catch (error) {
       showToast($t('history.deleteFailed', { error: error?.message || error }), 'error');
+    } finally {
+      metaBusy = false;
     }
   }
 
@@ -107,24 +122,36 @@
     }
   }
 
-  async function renameMeeting(meeting, event) {
+  function renameMeeting(meeting, event) {
     event.stopPropagation();
     if (locked) return;
-    const title = window.prompt($t('history.renamePrompt'), meeting.title || '');
-    if (title === null) return;
+    renameTarget = meeting;
+  }
+
+  async function confirmRename(value) {
+    if (!renameTarget || metaBusy) return;
+    const meeting = renameTarget;
+    metaBusy = true;
     try {
-      const result = await call('rename_meeting', meeting.stem, title);
+      const result = await call('rename_meeting', meeting.stem, value);
       if (result.ok) {
         meetings.update((list) => list.map((m) => m.stem === meeting.stem ? { ...m, title: result.title } : m));
+        renameTarget = null;
       } else {
-        showToast($t('history.deleteFailed', { error: $msg(result.error) }), 'error');
+        showToast($t('history.renameFailed', { error: $msg(result.error) }), 'error');
       }
     } catch (error) {
-      showToast($t('history.deleteFailed', { error: error?.message || error }), 'error');
+      showToast($t('history.renameFailed', { error: error?.message || error }), 'error');
+    } finally {
+      metaBusy = false;
     }
   }
 
   onMount(refreshMeetings);
+
+  function meetingLabel(meeting) {
+    return meeting.title || formatDateTime(meeting.saved_at, $locale) || meeting.stem;
+  }
 </script>
 
 <section class="history-view">
@@ -220,6 +247,33 @@
     </div>
   {/if}
 </section>
+
+<ConfirmDialog
+  open={Boolean(deleteTarget)}
+  title={$t('history.delete')}
+  message={deleteTarget ? $t('history.confirmDelete', { name: meetingLabel(deleteTarget) }) : ''}
+  confirmLabel={$t('history.delete')}
+  cancelLabel={$t('history.cancel')}
+  danger
+  busy={metaBusy}
+  onConfirm={confirmDelete}
+  onCancel={() => (deleteTarget = null)}
+/>
+
+<ConfirmDialog
+  open={Boolean(renameTarget)}
+  title={$t('history.rename')}
+  message={$t('history.renamePrompt')}
+  confirmLabel={$t('history.rename')}
+  cancelLabel={$t('history.cancel')}
+  prompt
+  placeholder={renameTarget ? meetingLabel(renameTarget) : ''}
+  initialValue={renameTarget ? (renameTarget.title || '') : ''}
+  maxlength="120"
+  busy={metaBusy}
+  onConfirm={confirmRename}
+  onCancel={() => (renameTarget = null)}
+/>
 
 <style>
   .history-view { flex: 1; min-width: 0; min-height: 0; padding: 22px; display: flex; flex-direction: column; }

@@ -4,7 +4,9 @@ import {
   recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
   transcriptionError, transcriptionWarning, transcriptionProgress, transcriptionStage, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
-  meetings, currentMeeting, meetingGlossary, themName,
+  meetings, currentMeeting, meetingGlossary, themName, liveThemName, meetingTitle,
+  meetingMetaLoaded, meetingMetaMode,
+  importChoice, batchChoice, batch,
   analysis, analysisState, analysisError, analysisProgress, analysisFocus,
   questionState, questionError, questionProgress, questionHistory,
   meetingTab, transcriptFocus,
@@ -102,6 +104,10 @@ function installDevApi() {
     transcript_is_draft: false,
     transcription_state: 'idle',
     transcription_warning: '',
+    batch: {
+      state: 'idle', total: 0, done: 0, failed: 0, cancelled: 0,
+      current: null, current_name: '', jobs: [],
+    },
     analysis_state: 'idle',
     analysis_error: '',
     analysis: null,
@@ -351,6 +357,10 @@ function installDevApi() {
         names: names && typeof names === 'object' ? names : {},
       }),
       set_me_name: async (name) => ({ ok: true, me_name: String(name || '') }),
+      set_meeting_title: async (title) => ({ ok: true, meeting_title: String(title || '') }),
+      pick_audio_files: async () => ({ ok: true, cancelled: true, files: [] }),
+      transcribe_imported_batch: async () => ({ ok: true }),
+      cancel_batch: async () => ({ ok: true }),
       minimize_window: async () => {},
       close_window: async () => {},
       exit_wait_and_save: async () => {},
@@ -386,6 +396,9 @@ export function applyEvent(ev) {
     case 'state':
       recState.set(ev.payload);
       if (ev.payload === 'recording') {
+        // Freeze the interlocutor name for live-draft labels: a name typed
+        // mid-call applies to the final transcript, not to already-shown lines.
+        liveThemName.set(get(themName));
         transcriptSaveState.set('idle');
         transcriptionError.set('');
         analysis.set(null);
@@ -464,6 +477,23 @@ export function applyEvent(ev) {
       }
       if (ev.payload === 'idle') transcriptionProgress.set([0, 0]);
       break;
+    case 'batch':
+      batch.set(ev.payload || {
+        state: 'idle', total: 0, done: 0, failed: 0, cancelled: 0,
+        current: null, current_name: '', jobs: [],
+      });
+      break;
+    case 'batch_progress': {
+      const [index, done, total] = ev.payload || [];
+      if (typeof index !== 'number') break;
+      batch.update((b) => {
+        const jobs = b.jobs.map((job, i) => (
+          i === index ? { ...job, progress: [done, total] } : job
+        ));
+        return { ...b, jobs };
+      });
+      break;
+    }
     case 'analysis_state':
       analysisState.set(ev.payload);
       if (ev.payload === 'running') meetingTab.set('summary');
@@ -540,6 +570,11 @@ export function applyEvent(ev) {
     case 'meeting_context':
       meetingGlossary.set(ev.payload?.meeting_glossary || []);
       themName.set(ev.payload?.them_name || '');
+      meetingTitle.set(ev.payload?.meeting_title || '');
+      // ``loaded`` marks a saved meeting open in the workspace: the sidebar
+      // fields then edit that meeting (persisted) instead of pending context.
+      meetingMetaLoaded.set(ev.payload?.loaded === true);
+      meetingMetaMode.set(ev.payload?.mode || '');
       break;
     case 'exit_confirm':
       exitConfirmOpen.set(true);
@@ -666,6 +701,10 @@ export async function init() {
   transcriptDraft.set(Boolean(s.transcript_is_draft));
   transcriptionState.set(s.transcription_state || 'idle');
   transcriptionWarning.set(s.transcription_warning || '');
+  batch.set(s.batch || {
+    state: 'idle', total: 0, done: 0, failed: 0, cancelled: 0,
+    current: null, current_name: '', jobs: [],
+  });
   analysis.set(s.analysis || null);
   analysisState.set(s.analysis_state || 'idle');
   analysisError.set(s.analysis_error || '');

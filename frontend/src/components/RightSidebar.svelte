@@ -2,6 +2,7 @@
   import {
     AlertTriangle, CheckCircle2, FileAudio, FolderOpen, Loader2, Mic, Save,
   } from 'lucide-svelte';
+  import { get } from 'svelte/store';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { formatDuration, formatBytes } from '../lib/format.js';
   import { call, showToast } from '../lib/bridge.js';
@@ -10,6 +11,7 @@
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
     transcriptionStage, channelHealth, recordingElapsed, currentMeeting, analysisState,
     analysisProgress, questionState, questionProgress, modelsState, modelDownload, settings,
+    meetingTitle, themName, meetingMetaLoaded, meetingMetaMode,
   } from '../lib/store.js';
   import { transcribe, save, openFolder } from '../lib/recorder.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
@@ -46,6 +48,82 @@
     ? Math.min(100, Math.round((modelDl.done_bytes / modelDl.total_bytes) * 100))
     : 0;
   $: modelDlName = ($modelsState.models || []).find((m) => m.id === (modelDl ? modelDl.model_id : ''))?.name || '';
+
+  // Meeting context (title + them name) is editable while idle, recording, or
+  // paused and freezes at Stop: the fields hide during saving and the final
+  // transcription pass. With a saved meeting open (``meetingMetaLoaded``) the
+  // fields edit that meeting's persisted values instead of pending context.
+  $: metaLocked = saving || transcribing;
+  // The "their name" field only makes sense for Call: pending context follows
+  // the selected mode, a loaded meeting its own capture mode.
+  $: showThemField = $meetingMetaLoaded
+    ? $meetingMetaMode === 'call'
+    : $settings.mode === 'call';
+
+  let lastThemSent = '';
+  let themTimer;
+  async function sendThemName(value) {
+    try {
+      const result = await call('set_them_name', value);
+      // Apply a response only while the field still holds the value we sent:
+      // a newer keystroke supersedes it, and the stale result could revert
+      // the field (or the workspace labels) to an older name.
+      const current = get(themName) === value;
+      if (result?.ok) {
+        // A renamed "them" on a loaded Call meeting rewrites the transcript;
+        // apply the returned segments so the workspace labels update live.
+        if (current && Array.isArray(result.segments)) transcript.set(result.segments);
+        // ``them_name`` is authoritative on the backend: it restores the field
+        // when there is no "them" identity to rename (one-sided call), and is
+        // a no-op otherwise (the field already holds the confirmed value).
+        if (current && typeof result?.them_name === 'string') themName.set(result.them_name);
+        return;
+      }
+      // Loaded-meeting writes are authoritative on the backend; restore the
+      // field when the persist failed so it cannot drift from disk.
+      if (current && typeof result?.them_name === 'string') themName.set(result.them_name);
+      if (result?.error) showToast($msg(result.error), 'error');
+    } catch { /* bridge not ready */ }
+  }
+  $: if ($themName !== lastThemSent) {
+    lastThemSent = $themName;
+    const value = $themName || '';
+    // Editing a loaded meeting rewrites transcript files on every change, so
+    // wait for the user to pause typing before persisting.
+    if ($meetingMetaLoaded) {
+      clearTimeout(themTimer);
+      themTimer = setTimeout(() => { sendThemName(value); }, 350);
+    } else {
+      sendThemName(value);
+    }
+  }
+  let lastTitleSent = '';
+  let titleTimer;
+  async function sendMeetingTitle(value) {
+    try {
+      const result = await call('set_meeting_title', value);
+      if (result?.ok) return;
+      // Only restore while the field still holds the failed value, so a stale
+      // response cannot clobber a newer keystroke.
+      if (
+        get(meetingTitle) === value
+        && typeof result?.meeting_title === 'string'
+      ) {
+        meetingTitle.set(result.meeting_title);
+      }
+      if (result?.error) showToast($msg(result.error), 'error');
+    } catch { /* bridge not ready */ }
+  }
+  $: if ($meetingTitle !== lastTitleSent) {
+    lastTitleSent = $meetingTitle;
+    const value = $meetingTitle || '';
+    if ($meetingMetaLoaded) {
+      clearTimeout(titleTimer);
+      titleTimer = setTimeout(() => { sendMeetingTitle(value); }, 350);
+    } else {
+      sendMeetingTitle(value);
+    }
+  }
 
   $: stage = recording ? 'recording'
     : paused ? 'paused'
@@ -94,6 +172,27 @@
 </script>
 
 <aside class="right">
+  {#if !metaLocked}
+    <section class="meeting-meta">
+      <span class="meta-label">{$t('rightbar.meetingDetails')}</span>
+      <input
+        class="input meta-input"
+        bind:value={$meetingTitle}
+        placeholder={$t('recorder.titlePlaceholder')}
+        aria-label={$t('recorder.titlePlaceholder')}
+        maxlength="120"
+      />
+      {#if showThemField}
+        <input
+          class="input meta-input"
+          bind:value={$themName}
+          placeholder={$t('recorder.themNamePlaceholder')}
+          aria-label={$t('recorder.themNamePlaceholder')}
+          maxlength="60"
+        />
+      {/if}
+    </section>
+  {/if}
   <section class="stage-card" aria-live="polite">
     {#key stage}
       <div class="stage-body">
@@ -211,6 +310,13 @@
     padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
     background: var(--card-bg); box-shadow: var(--shadow-soft);
   }
+  .meeting-meta {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--card-bg); box-shadow: var(--shadow-soft);
+  }
+  .meta-label { font-size: var(--font-size-caption); color: var(--text-dim); font-weight: var(--font-weight-semibold); }
+  .meta-input { width: 100%; box-sizing: border-box; }
   .stage-body { display: flex; align-items: center; gap: 9px; animation: stageIn 0.16s ease; }
   .stage-body:has(.result-meta) { flex-direction: column; align-items: stretch; gap: 8px; }
   @keyframes stageIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

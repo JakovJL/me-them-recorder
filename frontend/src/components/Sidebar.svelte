@@ -8,6 +8,7 @@
     showLocalSetup,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
+  import { confirmDialog } from '../lib/confirm.js';
   import { t } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import { modelDownloadRelevant, selectWhisperModel } from '../lib/local-models.js';
@@ -108,9 +109,13 @@
 
   async function clearWavs() {
     const current = $storage;
-    const confirmed = window.confirm(
-      $t('sidebar.confirmClear', { count: current.count, bytes: formatBytes(current.bytes, $t), path: current.path })
-    );
+    const confirmed = await confirmDialog({
+      title: $t('dialog.titleClearAudio'),
+      message: $t('sidebar.confirmClear', { count: current.count, bytes: formatBytes(current.bytes, $t), path: current.path }),
+      confirmLabel: $t('dialog.delete'),
+      cancelLabel: $t('dialog.cancel'),
+      danger: true,
+    });
     if (!confirmed) return;
     const result = await call('clear_recordings');
     if (result.storage) storage.set(result.storage);

@@ -40,6 +40,7 @@ from config import (
     LOCAL_DEVICES,
     MODELS_CACHE,
     MODES,
+    OUTPUT_DIR,
     RECORDING_AUDIO_FORMATS,
     RECORDINGS_DIR,
     RECORDINGS_STORAGE_LIMIT_BYTES,
@@ -60,6 +61,8 @@ QUIET_SIGNAL_GRACE_SECONDS = 15.0
 QUIET_SIGNAL_DBFS = -50.0
 EMPTY_SIGNAL_DBFS = -80.0
 MAX_SPEAKER_NAME_CHARS = 60
+# Matches the frontend meeting-name input maxlength.
+MAX_MEETING_TITLE_CHARS = 120
 MIN_SPEAKER_LIMIT = 2
 MAX_SPEAKER_LIMIT = 10
 # Audio extensions accepted by the "transcribe a chosen audio file" importer.
@@ -73,6 +76,9 @@ _IMPORT_DIALOG_FILTER = (
     "Audio files (*.wav;*.flac;*.ogg;*.opus;*.mp3;*.m4a;*.aac;*.wma;*.aiff)",
     "All files (*.*)",
 )
+# Upper bound on files accepted by one batch-transcription job. Keeps the
+# queue list usable and bounds the recordings/ copies created up front.
+MAX_BATCH_FILES = 200
 # How long "wait and save" on exit gives an in-flight analysis to finish and
 # persist before the app exits anyway. Bounds the shutdown so a wedged request
 # cannot hang the exit forever; one full provider request fits comfortably.
@@ -183,6 +189,42 @@ def _msg(key: str, **params) -> dict:
     every human-readable string.
     """
     return {"key": key, "params": params}
+
+
+class _BatchFileError(Exception):
+    """Carry a locale-agnostic message payload for one failed batch file."""
+
+    def __init__(self, payload: dict) -> None:
+        super().__init__(payload.get("key", "error.unexpected"))
+        self.payload = payload
+
+
+# Windows device names that are invalid as any filename component even with
+# an extension (CON, PRN, AUX, NUL, COM1-9, LPT1-9). Batch stems come from
+# user filenames, so unlike ``meeting_<timestamp>`` stems they can collide.
+_WINDOWS_RESERVED_STEMS = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)}
+)
+
+
+def _sanitize_batch_stem(name: str) -> str:
+    """Turn a source filename stem into a safe, readable output stem.
+
+    Keeps letters/digits/dash/underscore (Unicode-aware, so Cyrillic names
+    survive) and collapses everything else into dashes. The result must pass
+    ``output._safe_stem``: no path separators, not empty, not ``.``/``..``, and
+    must not be a Windows-reserved device name (``CON.wav`` would otherwise
+    fail to write ``CON.json`` with a cryptic error).
+    """
+    value = "".join(
+        ch if (ch.isalnum() or ch in "-_") else "-" for ch in str(name or "").strip()
+    )
+    value = "-".join(part for part in value.split("-") if part)
+    if not value or value.lower() in _WINDOWS_RESERVED_STEMS:
+        value = f"import_{int(time.time())}"
+    return value[:80].strip("-")
 
 
 _MODEL_ERROR_KEYS = {
@@ -339,6 +381,17 @@ class WebApi:
         # transcript must not be re-created by a stale analysis landing a moment
         # later, and vice versa).
         self._output_lock = threading.Lock()
+        # Batch transcription of multiple imported audio files. Runs as its own
+        # background job that never touches the current workspace: every result
+        # is auto-saved directly into ``output/`` under a stem derived from the
+        # source filename and appears in meeting history. Exclusive with
+        # recording and ordinary transcription (they share the engine pool).
+        self._batch_lock = threading.Lock()
+        self._batch_running = False
+        self._batch_state = "idle"  # idle | running | ready | error
+        self._batch_jobs: list[dict] = []
+        self._batch_current: Optional[int] = None
+        self._batch_cancel = threading.Event()
         self._transcribing = False
         self._transcription_state = "idle"
         self._analyzing = False
@@ -361,6 +414,17 @@ class WebApi:
         self._last_segments_raw: list = []
         self._meeting_glossary: list[str] = []
         self._them_name: str = ""
+        # Pending per-meeting title. Ephemeral like ``them_name``/glossary: it
+        # survives into the next transcription, is persisted with the final
+        # transcript (auto-save or manual save), and clears through the
+        # ``meeting_context`` event once the meeting has actually been saved.
+        self._meeting_title: str = ""
+        # Stem of a saved meeting currently open in the workspace, or None.
+        # ``load_meeting`` records it so the sidebar's Meeting details fields
+        # persist straight into that meeting (rename + re-save); any new
+        # capture, import, or deletion clears it so the fields go back to
+        # editing the pending context for the next recording.
+        self._loaded_stem: Optional[str] = None
         # Custom names for stable Room/import speaker ids are keyed by stem.
         # This keeps every diarized voice distinct across retry without
         # leaking names into the next recording.
@@ -536,6 +600,7 @@ class WebApi:
             ),
             "transcription_state": self._transcription_state,
             "transcription_warning": getattr(self, "_transcription_warning", ""),
+            "batch": self._batch_snapshot(),
             "openrouter_model": self.settings.openrouter_model,
             "analysis_provider": self.settings.analysis_provider,
             "analysis_focus": self.settings.analysis_focus,
@@ -1423,6 +1488,8 @@ class WebApi:
             self, "session", None
         ) is not None or bool(
             getattr(self, "_transcribing", False)
+        ) or bool(
+            getattr(self, "_batch_running", False)
         ) or bool(getattr(self, "_analyzing", False)) or bool(
             getattr(self, "_asking_question", False)
         ) or bool(local_setup_thread is not None and local_setup_thread.is_alive())
@@ -1625,14 +1692,149 @@ class WebApi:
         return {"ok": True, "glossary": list(terms)}
 
     def set_them_name(self, name: object) -> dict:
-        """Store the per-meeting display name for the "them" speaker."""
-        if self._reject_locked_configuration():
-            return {"ok": False, "error": _msg("warn.settingsLocked")}
+        """Store the per-meeting display name for the "them" speaker.
+
+        Like ``set_meeting_glossary`` this is ephemeral meeting context, not
+        configuration: it is intentionally accepted while recording so the
+        name can be typed mid-call and applied by the final transcription
+        pass. The frontend freezes the fields at Stop, so nothing after that
+        changes the finished meeting.
+
+        While a saved meeting is open in the workspace (``_loaded_stem``) the
+        name is persisted into that meeting instead: every Call-mode "them"
+        role segment is renamed and the .txt/.json pair is rewritten, so the
+        change survives and shows up in meeting history.
+        """
         clean_name = str(name or "").strip()
         if len(clean_name) > MAX_SPEAKER_NAME_CHARS:
             return {"ok": False, "error": _msg("error.themNameTooLong")}
+        if self._loaded_meeting_active():
+            return self._apply_loaded_them_name(self._loaded_stem, clean_name)
         self._them_name = clean_name
         return {"ok": True, "them_name": self._them_name}
+
+    def set_meeting_title(self, value: object) -> dict:
+        """Store the pending per-meeting title.
+
+        Ephemeral meeting context, same lifecycle as ``them_name``: editable
+        before and during recording, persisted with the final transcript
+        (auto-save and manual save), and cleared once the meeting is saved.
+
+        While a saved meeting is open in the workspace the title is persisted
+        straight to that meeting's ``.meta.json`` (the same store
+        ``rename_meeting`` writes), so the sidebar stays the single place to
+        edit both title and speaker name for the open meeting.
+        """
+        title = str(value or "").strip()
+        if len(title) > MAX_MEETING_TITLE_CHARS:
+            return {"ok": False, "error": _msg("error.meetingTitleTooLong")}
+        if self._loaded_meeting_active():
+            return self._save_loaded_meeting_title(self._loaded_stem, title)
+        self._meeting_title = title
+        return {"ok": True, "meeting_title": self._meeting_title}
+
+    def _loaded_meeting_active(self) -> bool:
+        """True while a saved meeting is open and editable in the workspace.
+
+        ``load_meeting`` records the open stem; any new capture, import, or
+        deletion clears it, so the sidebar's title/them fields only persist
+        into the open saved meeting while it is actually the workspace.
+        """
+        return bool(
+            getattr(self, "_loaded_stem", None)
+            and getattr(self, "_loaded_stem", None)
+            == getattr(self, "_last_stem", None)
+            and getattr(self, "session", None) is None
+            and not getattr(self, "_transcribing", False)
+        )
+
+    @staticmethod
+    def _call_them_name(segments: list) -> str:
+        """Return the frozen display name of the Call-mode "them" speaker.
+
+        Call meetings have no ``speaker_id``; the name lives on the role
+        segments as ``speaker_name``. Room/Online/import transcripts carry
+        stable speaker ids and have no single "them" identity, so they
+        return empty and the sidebar hides the field.
+        """
+        for segment in segments:
+            if (
+                getattr(segment, "speaker", None) == "them"
+                and not getattr(segment, "speaker_id", None)
+            ):
+                return str(getattr(segment, "speaker_name", "") or "")
+        return ""
+
+    def _apply_loaded_them_name(self, stem: str, name: str) -> dict:
+        """Persist a renamed "them" speaker into the open saved Call meeting.
+
+        Rewrites the .txt/.json pair under the meeting's own stem so the
+        rename survives and is reflected in history. ``me`` role segments are
+        left untouched (the local name is global settings, not per-meeting).
+        """
+        with self._transcribe_state_lock:
+            segments = getattr(self, "_last_segments", None)
+            if not segments:
+                return {"ok": False, "error": _msg("error.noDataToSave")}
+            them_segments = [
+                segment for segment in segments
+                if getattr(segment, "speaker", None) == "them"
+                and not getattr(segment, "speaker_id", None)
+            ]
+            if not them_segments:
+                # No "them" identity to rename (one-sided call, or Room/Online
+                # speaker-id segments): a no-op success with the honest empty
+                # value so the sidebar restores the field instead of erroring
+                # on every keystroke.
+                return {"ok": True, "them_name": ""}
+            current = str(them_segments[0].speaker_name or "")
+            if current == name:
+                # Idempotent echo: the sidebar re-sends the value it just
+                # received from ``meeting_context``; nothing changed.
+                return {"ok": True, "them_name": name}
+            for segment in them_segments:
+                segment.speaker_name = name or None
+            try:
+                from config import OUTPUT_DIR
+                from output import write_both
+
+                with self._output_guard():
+                    write_both(segments, stem=stem, out_dir=OUTPUT_DIR)
+            except Exception as exc:  # noqa: BLE001
+                for segment in them_segments:
+                    segment.speaker_name = current or None
+                return {
+                    "ok": False,
+                    "error": _msg("error.unexpected", message=str(exc)),
+                    "them_name": current,
+                }
+            self._content_gen += 1
+        self._emit_meeting_history()
+        return {
+            "ok": True,
+            "them_name": name,
+            "segments": self._segment_payload(segments),
+        }
+
+    def _save_loaded_meeting_title(self, stem: str, title: str) -> dict:
+        """Persist a renamed title into the open saved meeting's meta file."""
+        current = ""
+        try:
+            from output import load_meeting_title, save_meeting_title
+
+            current = load_meeting_title(stem)
+            if current == title:
+                # Idempotent echo from the sidebar's meeting_context sync.
+                return {"ok": True, "meeting_title": title}
+            save_meeting_title(stem, title)
+        except (OSError, ValueError) as exc:
+            return {
+                "ok": False,
+                "error": _msg("error.unexpected", message=str(exc)),
+                "meeting_title": current,
+            }
+        self._emit_meeting_history()
+        return {"ok": True, "meeting_title": title}
 
     @staticmethod
     def _ensure_speaker_ids(segments: list) -> None:
@@ -2338,6 +2540,8 @@ class WebApi:
             return {"ok": False, "error": _msg("error.recordingInProgress")}
         if getattr(self, "_transcribing", False):
             return {"ok": False, "error": _msg("error.waitTranscription")}
+        if getattr(self, "_batch_running", False):
+            return {"ok": False, "error": _msg("error.batchRunning")}
         # Analysis and Q&A no longer block a new recording: they continue in the
         # background and persist their result for the meeting they belong to
         # (see ``_autosave_stale_analysis``) instead of holding the UI hostage.
@@ -2395,6 +2599,7 @@ class WebApi:
             self._last_segments_raw = []
             self._last_transcript_is_draft = False
             self._last_stem = ""
+            self._loaded_stem = None
             self._meeting_speaker_names = {}
         self._last_wavs = {}
         self._last_mode = mode_key
@@ -2420,6 +2625,9 @@ class WebApi:
             {
                 "meeting_glossary": list(getattr(self, "_meeting_glossary", [])),
                 "them_name": getattr(self, "_them_name", ""),
+                "meeting_title": getattr(self, "_meeting_title", ""),
+                "loaded": False,
+                "mode": mode_key,
             },
         )
         self._put("status", _msg("status.recording"))
@@ -2923,6 +3131,8 @@ class WebApi:
             return {"ok": False, "error": _msg("error.waitTranscription")}
         if getattr(self, "_saving_recording", False):
             return {"ok": False, "error": _msg("error.waitSavePrevious")}
+        if getattr(self, "_batch_running", False):
+            return {"ok": False, "error": _msg("error.batchRunning")}
         try:
             selected = webview.windows[0].create_file_dialog(
                 webview.OPEN_DIALOG, "", False, "", _IMPORT_DIALOG_FILTER
@@ -2934,7 +3144,22 @@ class WebApi:
             return {"ok": True, "cancelled": True, "path": "", "name": ""}
         path_str = selected[0] if isinstance(selected, (list, tuple)) else selected
         path = Path(path_str)
-        diarization_available = (
+        return {
+            "ok": True,
+            "cancelled": False,
+            "path": str(path),
+            "name": path.name,
+            "diarization_available": self._import_diarization_available(),
+        }
+
+    def _import_diarization_available(self) -> bool:
+        """Whether speaker splitting can run: pyannote + a non-CPU runtime.
+
+        Deliberately does not gate on the Whisper model, which surfaces later
+        as a normal transcription error, and deliberately does not consult the
+        current mode: imported audio always runs through the Room pipeline.
+        """
+        return (
             not self._room_blocked_by_device()
             and model_manager.is_pyannote_downloaded(MODELS_CACHE)
             and not (
@@ -2942,12 +3167,43 @@ class WebApi:
                 and not runtime_manager.validate_runtime()
             )
         )
+
+    def pick_audio_files(self) -> dict:
+        """Open a native multi-file picker for batch transcription.
+
+        Returns ``{ok, cancelled, files, diarization_available}`` where
+        ``files`` is a list of ``{path, name}``. Shares the guards and the
+        diarization gate of ``pick_audio_file``; the single-file method stays
+        for the one-file card flow.
+        """
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+        if getattr(self, "_transcribing", False):
+            return {"ok": False, "error": _msg("error.waitTranscription")}
+        if getattr(self, "_saving_recording", False):
+            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+        if getattr(self, "_batch_running", False):
+            return {"ok": False, "error": _msg("error.batchRunning")}
+        try:
+            selected = webview.windows[0].create_file_dialog(
+                webview.OPEN_DIALOG, "", True, "", _IMPORT_DIALOG_FILTER
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("audio files picker failed: %s", exc)
+            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+        if not selected:
+            return {"ok": True, "cancelled": True, "files": []}
+        if isinstance(selected, str):
+            selected = [selected]
+        files = [
+            {"path": str(Path(path_str)), "name": Path(path_str).name}
+            for path_str in selected
+        ]
         return {
             "ok": True,
             "cancelled": False,
-            "path": str(path),
-            "name": path.name,
-            "diarization_available": diarization_available,
+            "files": files,
+            "diarization_available": self._import_diarization_available(),
         }
 
     def transcribe_imported_file(
@@ -2971,6 +3227,8 @@ class WebApi:
             return {"ok": False, "error": _msg("error.waitTranscription")}
         if getattr(self, "_saving_recording", False):
             return {"ok": False, "error": _msg("error.waitSavePrevious")}
+        if getattr(self, "_batch_running", False):
+            return {"ok": False, "error": _msg("error.batchRunning")}
         if not path:
             return {"ok": False, "error": _msg("error.noDataToSave")}
         src = Path(path)
@@ -3015,8 +3273,10 @@ class WebApi:
         prev_speaker_names = dict(getattr(self, "_meeting_speaker_names", {}))
         # The idle Recorder owns the pending per-meeting context. Keep the name
         # and glossary the user entered for this import, while discarding any
-        # stem-bound names from the previous completed transcript.
+        # stem-bound names from the previous completed transcript. A new import
+        # also closes whatever saved meeting was open in the workspace.
         self._meeting_speaker_names = {}
+        self._loaded_stem = None
         # No manual ``_gen``/``_content_gen`` bump here: ``_begin_transcription``
         # performs the atomic generation reset under ``_transcribe_state_lock``.
         # A redundant pre-bump would double-increment the worker's generation and
@@ -3034,6 +3294,9 @@ class WebApi:
             {
                 "meeting_glossary": list(getattr(self, "_meeting_glossary", [])),
                 "them_name": getattr(self, "_them_name", ""),
+                "meeting_title": getattr(self, "_meeting_title", ""),
+                "loaded": False,
+                "mode": "room",
             },
         )
         started = self._start_transcription(
@@ -3058,13 +3321,402 @@ class WebApi:
             return {"ok": False, "error": _msg("error.transcriptionStartFailed")}
         return {"ok": True}
 
+    # ---------------------------------------------------------- batch import
+    def transcribe_imported_batch(
+        self,
+        paths: object,
+        with_diarization: bool,
+        max_speakers: object = None,
+    ) -> dict:
+        """Transcribe many user-chosen audio files as a background batch job.
+
+        Every file goes through the same Room pipeline as
+        ``transcribe_imported_file`` (engine readiness, glossary, pooled local
+        engine, pyannote fallback), but the batch never touches the current
+        workspace: each result is auto-saved directly into ``output/`` under a
+        stem derived from the source filename (deduplicated against existing
+        meetings) and appears in meeting history. A failing file is isolated
+        and the batch continues. Progress is published as ``batch`` events
+        drained by the same ``poll()`` loop.
+        """
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+        if getattr(self, "_transcribing", False):
+            return {"ok": False, "error": _msg("error.waitTranscription")}
+        if getattr(self, "_saving_recording", False):
+            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+        if getattr(self, "_batch_running", False):
+            return {"ok": False, "error": _msg("error.batchRunning")}
+        if not isinstance(paths, (list, tuple)) or not paths:
+            return {"ok": False, "error": _msg("error.noDataToSave")}
+        try:
+            normalized_max_speakers = self._normalize_max_speakers(max_speakers)
+        except ValueError:
+            return {"ok": False, "error": _msg("error.invalidSpeakerLimit")}
+        if not with_diarization:
+            normalized_max_speakers = None
+        jobs: list[dict] = []
+        used_stems: set[str] = set()
+        for raw in paths:
+            src = Path(str(raw))
+            if not src.exists() or not src.is_file():
+                continue
+            if src.suffix.lower() not in _IMPORT_AUDIO_EXTS:
+                continue
+            stem = self._next_batch_stem(src.stem, used_stems)
+            used_stems.add(stem)
+            jobs.append({
+                "name": src.name,
+                "source": str(src),
+                "dest": str(RECORDINGS_DIR / f"{stem}_me{src.suffix.lower()}"),
+                "stem": stem,
+                "status": "pending",  # pending | running | done | failed | cancelled
+                "error": None,
+                "diarization_warning": None,
+                "progress": None,
+            })
+        if not jobs:
+            return {"ok": False, "error": _msg("error.importUnsupportedFormat")}
+        if len(jobs) > MAX_BATCH_FILES:
+            return {"ok": False, "error": _msg("error.batchTooLarge", count=MAX_BATCH_FILES)}
+        # Preflight the whole batch like the single-file flow preflights its
+        # one file: refuse before starting when the engine/model cannot run at
+        # all, so the user gets one clear error instead of N per-file failures.
+        from transcribe.fallback import probe_cloud
+
+        probe = probe_cloud(self.settings.engine)
+        if not probe.ok:
+            return {"ok": False, "error": _msg("error.unexpected", message=probe.reason)}
+        model_error = self._check_required_models_ready(
+            engine_key=self.settings.engine,
+            mode_key="room",
+            with_diarization=with_diarization,
+        )
+        if model_error is not None:
+            return {"ok": False, "error": model_error}
+        # Copy every source up front (streamed, like the single import) so a
+        # mid-batch copy failure cannot orphan a half-built queue; the engine
+        # decodes from the recordings/ copy, keeping retry/cleanup semantics
+        # consistent with the normal recording flow.
+        copied: list[Path] = []
+        try:
+            RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+            for job in jobs:
+                dest = Path(job["dest"])
+                shutil.copyfile(job["source"], dest)
+                copied.append(dest)
+        except OSError as exc:
+            for dest in copied:
+                try:
+                    dest.unlink()
+                except OSError:
+                    pass
+            log.warning("batch import copy failed: %s", exc)
+            return {"ok": False, "error": _msg("error.importCopyFailed", message=str(exc))}
+        with self._batch_lock:
+            self._batch_jobs = jobs
+            self._batch_current = None
+            self._batch_state = "running"
+            self._batch_running = True
+            self._batch_cancel.clear()
+        self._put("batch", self._batch_snapshot())
+        threading.Thread(
+            target=self._run_batch_jobs,
+            kwargs={
+                "with_diarization": with_diarization,
+                "max_speakers": normalized_max_speakers,
+            },
+            name="import-batch",
+            daemon=True,
+        ).start()
+        return {"ok": True}
+
+    def cancel_batch(self) -> dict:
+        """Request a stop for the running batch after the current file.
+
+        Already-saved results stay in history; the remaining queue is marked
+        ``cancelled``. Idempotent, so an extra call (or a late event) is safe.
+        """
+        self._batch_cancel.set()
+        return {"ok": True}
+
+    def _next_batch_stem(self, base_name: str, used: set[str]) -> str:
+        """Pick a unique output stem for one batch file.
+
+        Derives from the sanitized source filename and appends ``-2``, ``-3``…
+        until it collides neither with an existing saved meeting (``output/*.json``
+        is the history source of truth) nor with an earlier file in this batch.
+        """
+        sanitized = _sanitize_batch_stem(base_name)
+        stem = sanitized
+        suffix = 2
+        while (OUTPUT_DIR / f"{stem}.json").exists() or stem in used:
+            stem = f"{sanitized}-{suffix}"
+            suffix += 1
+        return stem
+
+    def _batch_snapshot(self) -> dict:
+        """Deep-copied batch state for a ``batch`` event or initial state."""
+        lock = getattr(self, "_batch_lock", None)
+        if lock is None:
+            # A WebApi built without ``__init__`` (common in tests) has no
+            # batch plumbing; report the idle default like ``_output_guard``
+            # does with its missing lock.
+            return {
+                "state": getattr(self, "_batch_state", "idle"),
+                "total": 0,
+                "done": 0,
+                "failed": 0,
+                "cancelled": 0,
+                "current": None,
+                "current_name": "",
+                "jobs": [],
+            }
+        with lock:
+            state = self._batch_state
+            current = self._batch_current
+            jobs = copy.deepcopy(self._batch_jobs)
+        current_name = ""
+        if current is not None and 0 <= current < len(jobs):
+            current_name = jobs[current].get("name", "")
+        return {
+            "state": state,
+            "total": len(jobs),
+            "done": sum(1 for job in jobs if job["status"] == "done"),
+            "failed": sum(1 for job in jobs if job["status"] == "failed"),
+            "cancelled": sum(1 for job in jobs if job["status"] == "cancelled"),
+            "current": current,
+            "current_name": current_name,
+            "jobs": jobs,
+        }
+
+    def _run_batch_jobs(
+        self,
+        *,
+        with_diarization: bool,
+        max_speakers: Optional[int],
+    ) -> None:
+        """Drive one batch queue to completion (runs on the batch thread).
+
+        Pure engine/output work with no workspace mutation: per-file failures
+        are recorded on the job and never abort the queue. Kept as a plain
+        method so tests can invoke it synchronously.
+        """
+        from output import write_both
+
+        try:
+            while True:
+                if self._batch_cancel.is_set():
+                    self._mark_remaining_cancelled()
+                    break
+                with self._batch_lock:
+                    pending = next(
+                        (
+                            index
+                            for index, job in enumerate(self._batch_jobs)
+                            if job["status"] == "pending"
+                        ),
+                        None,
+                    )
+                if pending is None:
+                    break
+                with self._batch_lock:
+                    self._batch_current = pending
+                    self._batch_jobs[pending]["status"] = "running"
+                    job = self._batch_jobs[pending]
+                self._put("batch", self._batch_snapshot())
+                try:
+                    segments, diarization_warning = self._transcribe_imported_audio(
+                        job["dest"],
+                        with_diarization=with_diarization,
+                        max_speakers=max_speakers,
+                        progress_cb=self._batch_progress_cb(pending),
+                    )
+                except _BatchFileError as exc:
+                    job["status"] = "failed"
+                    job["error"] = exc.payload
+                except Exception as exc:  # noqa: BLE001
+                    log.exception("batch transcription failed for %s", job["name"])
+                    job["status"] = "failed"
+                    job["error"] = _msg(
+                        "error.unexpected",
+                        message=f"{type(exc).__name__}: {exc}",
+                    )
+                else:
+                    if not segments:
+                        job["status"] = "failed"
+                        job["error"] = _msg("error.noDataToSave")
+                    else:
+                        try:
+                            if with_diarization:
+                                # Mirror the single-file worker's Room branch:
+                                # raw pyannote SPEAKER_XX labels become stable
+                                # numbered identities and the earliest voice
+                                # maps to the internal "me" role, so a diarized
+                                # batch result carries the same me/them split
+                                # as a single imported file.
+                                from diarize.assign import (
+                                    assign_me_them,
+                                    assign_speaker_ids,
+                                )
+                                assign_speaker_ids(segments)
+                                assign_me_them(segments)
+                            else:
+                                # One unsplit stream gets a single identity.
+                                from diarize.assign import assign_speaker_ids
+                                assign_speaker_ids(segments)
+                            self._apply_role_display_names(
+                                segments, preserve_existing=True
+                            )
+                            with self._output_guard():
+                                write_both(
+                                    segments,
+                                    stem=job["stem"],
+                                    wav_paths={"me": Path(job["dest"])},
+                                    delete_wav=self.settings.delete_wav_after,
+                                )
+                        except Exception as exc:  # noqa: BLE001
+                            log.exception("batch save failed for %s", job["name"])
+                            job["status"] = "failed"
+                            job["error"] = _msg(
+                                "error.unexpected",
+                                message=f"{type(exc).__name__}: {exc}",
+                            )
+                        else:
+                            job["status"] = "done"
+                            if diarization_warning:
+                                job["diarization_warning"] = diarization_warning
+                            # Saved meetings are filesystem truth: each result
+                            # lands in history immediately, like auto-save.
+                            self._emit_meeting_history()
+                            self._put("storage", _recordings_storage_state())
+                with self._batch_lock:
+                    self._batch_current = None
+                self._put("batch", self._batch_snapshot())
+            # Failed/cancelled files leave no orphaned recordings/ copies: the
+            # batch queue has no per-file retry, so the copy is pure disk waste
+            # (successful files keep theirs, per ``delete_wav_after``).
+            for job in self._batch_jobs:
+                if job["status"] in ("failed", "cancelled"):
+                    try:
+                        Path(job["dest"]).unlink(missing_ok=True)
+                    except OSError as exc:
+                        log.warning(
+                            "batch cleanup failed for %s: %s", job["dest"], exc
+                        )
+            self._put("storage", _recordings_storage_state())
+            with self._batch_lock:
+                self._batch_state = "ready"
+        except Exception as exc:  # noqa: BLE001
+            log.exception("batch driver failed")
+            with self._batch_lock:
+                self._batch_state = "error"
+                for job in self._batch_jobs:
+                    if job["status"] == "running":
+                        job["status"] = "failed"
+                        job["error"] = _msg(
+                            "error.unexpected",
+                            message=f"{type(exc).__name__}: {exc}",
+                        )
+        finally:
+            with self._batch_lock:
+                self._batch_running = False
+            self._put("batch", self._batch_snapshot())
+
+    def _mark_remaining_cancelled(self) -> None:
+        with self._batch_lock:
+            for job in self._batch_jobs:
+                if job["status"] == "pending":
+                    job["status"] = "cancelled"
+
+    def _batch_progress_cb(self, index: int) -> Callable[[int, int], None]:
+        """Per-file transcription progress, published as a light event."""
+
+        def progress(done: int, total: int) -> None:
+            if not total:
+                return
+            self._put("batch_progress", (index, done, total))
+
+        return progress
+
+    def _transcribe_imported_audio(
+        self,
+        audio_path: str,
+        *,
+        with_diarization: bool,
+        max_speakers: Optional[int],
+        progress_cb: Optional[Callable[[int, int], None]] = None,
+        stage_cb: Optional[Callable[[str], None]] = None,
+    ) -> tuple[list, Optional[dict]]:
+        """Transcribe one imported audio file as a Room input (batch path).
+
+        Mirrors the room branch of the single-file ``_start_transcription``
+        worker so the two flows cannot drift: credential activation, cloud
+        probe, engine-readiness checks, glossary params, the pooled local
+        engine, and the pyannote-failure fallback are identical. Returns
+        ``(segments, diarization_warning)`` and raises ``_BatchFileError``
+        (carrying a locale-agnostic payload) when the engine cannot be reached
+        or a required model is missing, letting the batch driver isolate the
+        failure to one file.
+        """
+        from credentials import activate_tokens
+        from transcribe.fallback import probe_cloud
+        from transcribe.params import default_params
+        from transcribe import pipeline
+
+        engine_key = self.settings.engine
+        language = self.settings.language
+        engine_model = self._current_model_value()
+        try:
+            activate_tokens(self._groq_key, self._hf_key, self._openrouter_key)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("credential activation failed")
+            raise _BatchFileError(_msg("error.keysFailed", message=str(exc))) from exc
+        probe = probe_cloud(engine_key)
+        if not probe.ok:
+            raise _BatchFileError(_msg("error.unexpected", message=probe.reason))
+        model_error = self._check_required_models_ready(
+            engine_key=engine_key,
+            mode_key="room",
+            with_diarization=with_diarization,
+        )
+        if model_error is not None:
+            raise _BatchFileError(model_error)
+        params = default_params(language, self._glossary_prompt())
+        cached_engine = None
+        if engine_key == "local":
+            from transcribe.engine_pool import get_engine
+
+            cached_engine = get_engine(engine_key, engine_model)
+        diarization_warning = None
+        try:
+            segments = pipeline.transcribe_room(
+                audio_path,
+                engine_key,
+                params=params,
+                progress=progress_cb,
+                stage=stage_cb,
+                engine_model=engine_model,
+                engine=cached_engine,
+                with_diarization=with_diarization,
+                max_speakers=max_speakers,
+            )
+        except pipeline.DiarizationFailure as exc:
+            segments = list(exc.segments)
+            diarization_warning = _msg("warn.diarizationFailed", message=str(exc))
+        return segments, diarization_warning
+
     def _begin_transcription(self, preserve_transcript: bool = False) -> bool:
         with self._transcribe_state_lock:
             # Transcription only conflicts with another transcription. A running
             # analysis/Q&A continues in the background: it snapshots its own
             # segments and persists its result for the meeting it belongs to, so
             # a fresh transcription never has to wait for an HTTP request.
-            if getattr(self, "_transcribing", False):
+            # A batch transcription is also exclusive: it drives the same
+            # engine pool, so recording/live/retry must not interleave with it.
+            if getattr(self, "_transcribing", False) or getattr(
+                self, "_batch_running", False
+            ):
                 return False
             self._transcribing = True
             self._transcription_state = "running"
@@ -3146,6 +3798,9 @@ class WebApi:
         with_diarization: bool = True,
         max_speakers: Optional[int] = None,
     ) -> bool:
+        if getattr(self, "_batch_running", False):
+            self._put("error", _msg("error.batchRunning"))
+            return False
         from credentials import activate_tokens
         engine_key = self.settings.engine
         language = self.settings.language
@@ -3166,6 +3821,10 @@ class WebApi:
         if not self._begin_transcription(preserve_transcript=has_draft):
             self._put("error", _msg("error.transcriptionRunning"))
             return False
+        # Any fresh transcription replaces the workspace, so it also closes the
+        # loaded-meeting edit mode (covers ``transcribe_last`` retries, where
+        # ``start_recording``/import did not run to clear ``_loaded_stem``).
+        self._loaded_stem = None
         with self._gen_lock:
             with self._events.mutex:
                 # Drop stale streaming events (partial/progress/done) from a previous
@@ -3409,25 +4068,39 @@ class WebApi:
                 if diarization_warning:
                     put("transcription_warning", diarization_warning)
                     put("warn", diarization_warning)
+                # A persisted draft must be replaced by the final transcript
+                # even when the user disabled ordinary automatic saves; leaving
+                # the old draft on disk would make the next app launch reopen
+                # stale content.
+                title_saved = False
+                if segments and (self.settings.auto_save_transcript or has_draft):
+                    title_saved = bool(
+                        self._auto_save_transcript(
+                            put,
+                            segments=segments,
+                            stem=stem,
+                            wavs=wav_snapshot,
+                            generation=gen,
+                        )
+                    )
+                # The pending title is consumed only when a save actually
+                # persisted it. With auto-save disabled it stays pending so a
+                # later manual Save (``save_outputs``) still writes it; the
+                # ``meeting_context`` payload mirrors whatever remains so the
+                # frontend keeps the field in sync.
+                with self._transcribe_state_lock:
+                    if title_saved:
+                        self._meeting_title = ""
                 put(
                     "meeting_context",
                     {
                         "meeting_glossary": [],
                         "them_name": "",
+                        "meeting_title": getattr(self, "_meeting_title", ""),
+                        "loaded": False,
+                        "mode": getattr(self, "_last_mode", "call"),
                     },
                 )
-                # A persisted draft must be replaced by the final transcript
-                # even when the user disabled ordinary automatic saves; leaving
-                # the old draft on disk would make the next app launch reopen
-                # stale content.
-                if segments and (self.settings.auto_save_transcript or has_draft):
-                    self._auto_save_transcript(
-                        put,
-                        segments=segments,
-                        stem=stem,
-                        wavs=wav_snapshot,
-                        generation=gen,
-                    )
                 self._finish_transcription(
                     "ready", bool(segments), put,
                     generation=gen,
@@ -3474,14 +4147,18 @@ class WebApi:
                     wav_paths={k: Path(v) for k, v in self._last_wavs.items()},
                     delete_wav=bool(delete_wav),
                 )
-                if title and title.strip():
+                effective_title = (title or getattr(self, "_meeting_title", "")).strip()
+                if effective_title:
                     try:
                         from output import save_meeting_title
-                        save_meeting_title(self._last_stem or "meeting", title.strip())
+                        save_meeting_title(self._last_stem or "meeting", effective_title)
                     except (OSError, ValueError):
                         pass
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+        # The pending title is consumed by this save (auto-save consumed it at
+        # final completion otherwise); the next meeting starts fresh.
+        self._meeting_title = ""
         self._put("status", _msg("status.savedFile", name=paths["txt"].name))
         if delete_wav:
             self._last_wavs = {
@@ -3530,8 +4207,20 @@ class WebApi:
                 put("has_wav", bool(self._last_wavs))
                 put("storage", _recordings_storage_state())
             self._emit_meeting_history()
+            # The pending title lands on the transcript together with the
+            # auto-save, so a meeting named before/during recording keeps its
+            # name in history without a separate manual save.
+            pending_title = getattr(self, "_meeting_title", "")
+            if pending_title:
+                try:
+                    from output import save_meeting_title
+                    save_meeting_title(stem, pending_title)
+                except (OSError, ValueError) as exc:
+                    log.warning("auto-save meeting title failed: %s", exc)
         except Exception as exc:  # noqa: BLE001
             log.warning("auto-save transcript failed: %s", exc)
+            return False
+        return True
 
     def _auto_save_draft(
         self,
@@ -3620,7 +4309,9 @@ class WebApi:
             self._last_segments_raw = []
             self._last_transcript_is_draft = bool(loaded.get("draft", False))
             self._last_stem = loaded_stem
+            self._loaded_stem = loaded_stem
             self._them_name = ""
+            self._meeting_title = ""
             self._last_max_speakers = None
             self._transcription_warning = ""
             self._meeting_speaker_names = {
@@ -3653,10 +4344,6 @@ class WebApi:
             self._put("analysis_error", "")
             self._put("question_reset", None)
             self._put("question_state", self._question_state)
-            self._put(
-                "meeting_context",
-                {"meeting_glossary": [], "them_name": ""},
-            )
         self._last_mode = "saved"
         self._has_transcript = bool(segments)
         self._transcription_state = "ready" if segments else "idle"
@@ -3694,10 +4381,25 @@ class WebApi:
             self._ensure_speaker_ids(segments)
             self._meeting_speaker_names = {
                 loaded_stem: self._speaker_name_map(segments)
-            }
-        # Reloaded meetings default to diarization-on retry; the imported-audio
+            }        # Reloaded meetings default to diarization-on retry; the imported-audio
         # no-split choice is not persisted to the transcript schema.
         self._last_with_diarization = True
+        # The sidebar's Meeting details fields now edit the *saved* meeting:
+        # prefill them with the persisted title and (Call mode only) the frozen
+        # "them" display name, and mark the context as loaded so the frontend
+        # routes changes straight back into this meeting.
+        from output import load_meeting_title
+
+        self._put(
+            "meeting_context",
+            {
+                "meeting_glossary": [],
+                "them_name": self._call_them_name(segments),
+                "meeting_title": load_meeting_title(loaded_stem),
+                "loaded": True,
+                "mode": self._last_mode,
+            },
+        )
 
         meeting = next(
             (
@@ -3747,6 +4449,7 @@ class WebApi:
                     self._last_segments = []
                     self._last_segments_raw = []
                     self._meeting_speaker_names = {}
+                    self._loaded_stem = None
                     self._last_transcript_is_draft = False
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
@@ -4678,6 +5381,11 @@ class WebApi:
         if self.session is not None and self.session.state.name in ("RECORDING", "PAUSED"):
             self.stop_recording()
         self._local_setup_cancel.set()
+        # A batch finishes its current file, then stops; already-saved results
+        # stay in history, so a close mid-batch never loses completed work.
+        batch_cancel = getattr(self, "_batch_cancel", None)
+        if batch_cancel is not None:
+            batch_cancel.set()
         # Signal any in-flight analysis/question to take its cancel path. The
         # _closing flag already routes a returning result to autosave/discard,
         # but setting the cancel event makes the worker abort at the next
