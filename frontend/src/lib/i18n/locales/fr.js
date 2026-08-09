@@ -431,6 +431,8 @@ export default {
   'sidebar.clearedWav': 'Fichiers audio supprimés : {{deleted}}, {{freed}} libérés',
   'sidebar.clearFailed': 'Impossible de nettoyer le dossier des enregistrements.',
   'sidebar.liveRoomWarning': 'La transcription en direct n’est disponible qu’en mode Appel. Elle ne fonctionnera pas pendant les enregistrements en mode Salle.',
+  'topbar.rec': 'Enregistrement en cours',
+  'topbar.idle': 'Aucun enregistrement',
   'topbar.minimize': 'Réduire',
   'topbar.close': 'Fermer',
   'tray.open': 'Ouvrir Me/Them Recorder',

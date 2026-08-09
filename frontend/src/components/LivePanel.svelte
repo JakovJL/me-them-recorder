@@ -71,8 +71,6 @@
 {#if visible}
   <div class="live-drawer" aria-live="polite">
     <div class="live-head">
-      <span class="live-dot"></span>
-      <span class="live-label">LIVE</span>
       <span class="live-sub">{$t('live.title')}</span>
       <button class="btn btn-icon btn-sm live-copy" on:click={copyLive} title={$t('live.copy')} aria-label={$t('live.copy')}>
         <Copy size={14} />
@@ -117,8 +115,6 @@
     animation: slideUp 0.22s ease-out; z-index: 5;
   }
   .live-head { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--border); }
-  .live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger-text); }
-  .live-label { font-size: var(--font-size-control); font-weight: var(--font-weight-bold); letter-spacing: 0.08em; color: var(--danger-text); }
   .live-sub { color: var(--text-dim); font-size: var(--font-size-caption); }
   .live-copy {
     margin-left: auto;
@@ -151,7 +147,7 @@
     border-bottom: 1px solid var(--border); color: var(--text-dim);
     font-size: var(--font-size-caption);
   }
-  .live-status .spin { color: var(--accent-hover); }
+  .live-status .spin { color: var(--accent-ink); }
   .live-slow { color: var(--danger-text); }
   @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
 </style>

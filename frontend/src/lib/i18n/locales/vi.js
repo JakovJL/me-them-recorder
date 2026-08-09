@@ -431,6 +431,8 @@ export default {
   'sidebar.clearedWav': 'Đã xóa tệp âm thanh: {{deleted}}, giải phóng {{freed}}',
   'sidebar.clearFailed': 'Không thể dọn dẹp thư mục bản ghi.',
   'sidebar.liveRoomWarning': 'Phiên âm trực tiếp chỉ khả dụng trong chế độ Call. Nó sẽ không chạy trong khi ghi Room.',
+  'topbar.rec': 'Đang ghi âm',
+  'topbar.idle': 'Không ghi âm',
   'topbar.minimize': 'Thu nhỏ',
   'topbar.close': 'Đóng',
   'tray.open': 'Mở Me/Them Recorder',

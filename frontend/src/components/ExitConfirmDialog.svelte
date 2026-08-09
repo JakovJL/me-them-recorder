@@ -98,6 +98,6 @@
 
 <style>
   .notice { margin-top: 16px; padding: 12px 14px; border-radius: var(--radius-md); color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 10%, transparent); }
-  .danger { color: #fff; background: var(--danger-text); }
-  .danger:hover:not(:disabled) { background: #c0392b; }
+  .danger { color: #fff; background: var(--danger-fill); }
+  .danger:hover:not(:disabled) { background: var(--record-deep); }
 </style>

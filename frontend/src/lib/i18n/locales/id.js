@@ -431,6 +431,8 @@ export default {
   'sidebar.clearedWav': 'File audio dihapus: {{deleted}}, membebaskan {{freed}}',
   'sidebar.clearFailed': 'Tidak dapat membersihkan folder rekaman.',
   'sidebar.liveRoomWarning': 'Transkripsi langsung hanya tersedia dalam mode Call. Ini tidak akan berjalan selama perekaman Room.',
+  'topbar.rec': 'Sedang merekam',
+  'topbar.idle': 'Tidak merekam',
   'topbar.minimize': 'Minimalkan',
   'topbar.close': 'Tutup',
   'tray.open': 'Buka Me/Them Recorder',

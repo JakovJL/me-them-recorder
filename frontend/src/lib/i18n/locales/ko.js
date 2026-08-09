@@ -431,6 +431,8 @@ export default {
   'sidebar.clearedWav': '오디오 파일 삭제됨: {{deleted}}, {{freed}} 확보',
   'sidebar.clearFailed': '녹음 폴더를 정리할 수 없습니다.',
   'sidebar.liveRoomWarning': '실시간 전사는 Call 모드에서만 사용할 수 있습니다. Room 녹음 중에는 실행되지 않습니다.',
+  'topbar.rec': '녹음 중',
+  'topbar.idle': '녹음 중 아님',
   'topbar.minimize': '최소화',
   'topbar.close': '닫기',
   'tray.open': 'Me/Them Recorder 열기',

@@ -1,5 +1,5 @@
 <script>
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingTitle, meetingGlossary, modelDownload, settings, themName, importChoice, roomMaxSpeakers } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
@@ -29,6 +29,13 @@
   // A download/prewarm only blocks recording when it is relevant to the
   // selected engine/mode, so Groq/Call can start while a local model warms.
   $: modelPreparing = modelDownloadRelevant($modelDownload, $settings);
+  // The transport is lit red only while actually capturing (or the brief
+  // saving moment after Stop). Model prewarm and the post-stop final pass
+  // are busy, not recording: they keep the dark standby lens with a spinner.
+  // ``transcribing`` is also true during live recording, so both derived
+  // states explicitly exclude recording/paused.
+  $: preparing = modelPreparing && !recording && !paused;
+  $: processing = transcribing && !recording && !paused && !saving;
   $: idle = !recording && !paused && !saving && !transcribing && !modelPreparing;
 
   let lastThemSent = '';
@@ -118,88 +125,321 @@
     }, 100);
   }
 
+  onMount(() => {
+    // Seed the ring so it never flashes a full circle before the first frame
+    // (stroke-dashoffset defaults to 0), then let the rAF loop own it.
+    if (lvlFgEl) lvlFgEl.style.strokeDashoffset = String(339.29 * (1 - levelPct));
+    dialRaf = requestAnimationFrame(dialFrame);
+  });
+
   onDestroy(() => {
     if (peakDecayTimer) clearInterval(peakDecayTimer);
+    if (dialRaf) cancelAnimationFrame(dialRaf);
   });
+
+  // --- Console VU meters --------------------------------------------------
+  // Segmented LED arrays, bottom-up on the vertical strips, left-to-right on
+  // the live mini meters. Zones encode the signal honestly: green healthy,
+  // amber weak, red hot/missing — the classic VU banding.
+  const VU_SEGMENTS = 22;
+  const VU_GREEN = Math.floor(VU_SEGMENTS * 0.64);    // 14
+  const VU_AMBER = Math.floor(VU_SEGMENTS * 0.85);    // 18
+  const MINI_SEGMENTS = 12;
+  const MINI_GREEN = Math.floor(MINI_SEGMENTS * 0.6); // 7
+  const MINI_AMBER = Math.floor(MINI_SEGMENTS * 0.85); // 10
+  const vuSegments = Array.from({ length: VU_SEGMENTS });
+  const miniSegments = Array.from({ length: MINI_SEGMENTS });
+  function litCount(level, total) {
+    if (!level || level <= 0) return 0;
+    return Math.max(1, Math.min(total, Math.ceil(level * total)));
+  }
+
+  // --- Tape-transport capstan (recording arc) -------------------------------
+  // A thin arc sweeps the bezel while capture is live, like tape passing a
+  // capstan. It slows to a crawl in silence (no signal, no hurry — honest)
+  // and freezes while paused. Both the capstan reel and the level ring are
+  // driven by the rAF loop below from one smoothed level, so the arcs glide
+  // instead of stepping with each raw meter tick.
+
+  // --- Mechanical latch -----------------------------------------------------
+  // Start/Stop trigger a one-shot two-phase press: a deep dip → a snap with a
+  // pronounced overshoot (latch-in), and a release when capture closes
+  // (latch-out). On top of that, the lens physically sinks under the pointer
+  // on every press (``pressed``), so the control reads as a real switch even
+  // before the recording state arrives. Latch classes are cleared on
+  // animationend so the same direction can re-trigger on the next transition.
+  let latchDir = null;
+  let pressed = false;
+  let prevRecState = null;
+  $: if (prevRecState !== $recState) {
+    const from = prevRecState;
+    prevRecState = $recState;
+    if ($recState === 'recording' && from !== 'recording') latchDir = 'in';
+    else if (from === 'recording' && $recState !== 'recording') latchDir = 'out';
+  }
+  function onLatchEnd(event) {
+    if (event.animationName === 'latch-in' || event.animationName === 'latch-out') {
+      latchDir = null;
+    }
+  }
+  function onPressStart() {
+    if (!recording && !paused && (saving || transcribing || modelPreparing)) return;
+    pressed = true;
+  }
+  function onPressEnd() {
+    pressed = false;
+  }
+
+  // --- Engraved dial ticks --------------------------------------------------
+  // 60 short lines inside the level ring so the transport reads as a machined
+  // bezel rather than a plain circle. Static decoration, level-independent.
+  const TICK_COUNT = 60;
+  const tickLines = Array.from({ length: TICK_COUNT }, (_, i) => {
+    const angle = (i / TICK_COUNT) * Math.PI * 2;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    return {
+      x1: 60 + cos * 47, y1: 60 + sin * 47,
+      x2: 60 + cos * 52.5, y2: 60 + sin * 52.5,
+    };
+  });
+
+  // --- Rotating dial + smoothed meters (rAF machinery) ----------------------
+  // One rAF loop owns every eased motion on the transport:
+  //  • the tick ring stays perfectly still until the pointer enters the
+  //    button, then spools up smoothly (exponential velocity approach,
+  //    frame-rate independent, clamped dt) and spins down with inertia;
+  //  • the level ring and the capstan reel both follow one low-pass-filtered
+  //    level, so the arcs glide instead of stepping with each raw meter tick;
+  //  • the capstan reel's angular speed eases toward a level-driven target
+  //    (loud ≈ fast, silent ≈ near-still, paused → frozen).
+  // The decorative rotations (ticks, capstan) are skipped under
+  // prefers-reduced-motion; the level ring is essential feedback and always
+  // follows the signal.
+  let dialTickGroup;
+  let lvlFgEl;
+  let capFgEl;
+  let dialHovered = false;
+  let dialAngle = 0;
+  let dialSpeed = 0;
+  let dialLastT = null;
+  let dialRaf = 0;
+  const DIAL_SPIN_SPEED = 360 / 4;    // deg/s → one revolution ≈ 4 s at full spin
+  const DIAL_ACCEL_TAU = 1.0;         // seconds; ~95% of full speed after ~3 s of hover
+  const DIAL_DECEL_TAU = 1.35;        // seconds; full stop after ~10 s of spin-down
+  const LEVEL_TAU = 0.18;             // seconds; low-pass for the level arcs
+  const CAP_BASE_SPEED = 34;          // deg/s at silence (≈ 10.6 s per turn)
+  const CAP_RANGE_SPEED = 191;        // deg/s added at full signal (≈ 1.6 s per turn)
+  const CAP_TAU = 0.4;                // seconds; reel accelerates/decelerates naturally
+  const reducedMotion = typeof matchMedia === 'function'
+    && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Smoothed level shared by the level ring and the capstan reel.
+  let ringPct = 0;
+  let capAngle = 0;
+  let capSpeed = 0;
+
+  function dialFrame(now) {
+    if (dialLastT === null) dialLastT = now;
+    const dt = Math.min(0.05, (now - dialLastT) / 1000);
+    dialLastT = now;
+    // Low-pass the level: fast enough to feel live, slow enough to kill the
+    // stepwise jitter of the ~10 Hz bridge ticks.
+    ringPct += (levelPct - ringPct) * (1 - Math.exp(-dt / LEVEL_TAU));
+    if (lvlFgEl) lvlFgEl.style.strokeDashoffset = String(339.29 * (1 - ringPct));
+    if (!reducedMotion) {
+      // Tick ring: asymmetric spool-up on hover, inertial spin-down on leave.
+      const target = dialHovered ? DIAL_SPIN_SPEED : 0;
+      const tau = dialHovered ? DIAL_ACCEL_TAU : DIAL_DECEL_TAU;
+      dialSpeed += (target - dialSpeed) * (1 - Math.exp(-dt / tau));
+      // Snap to a true standstill once the residual creep is imperceptible.
+      if (!dialHovered && Math.abs(dialSpeed) < 0.05) dialSpeed = 0;
+      dialAngle = (dialAngle + dialSpeed * dt) % 360;
+      if (dialTickGroup) dialTickGroup.style.transform = `rotate(${dialAngle}deg)`;
+      // Capstan reel: the speed eases toward its level-driven target, so the
+      // arc never jumps — it spools up and down like a real tape transport.
+      const capTarget = capturing && !paused ? CAP_BASE_SPEED + CAP_RANGE_SPEED * ringPct : 0;
+      capSpeed += (capTarget - capSpeed) * (1 - Math.exp(-dt / CAP_TAU));
+      if (Math.abs(capSpeed) < 0.05) capSpeed = 0;
+      capAngle = (capAngle + capSpeed * dt) % 360;
+      if (capFgEl) capFgEl.style.transform = `rotate(${capAngle}deg)`;
+    }
+    dialRaf = requestAnimationFrame(dialFrame);
+  }
 </script>
 
 <section class="recorder" class:live>
   <div class="topbar">
   <div class="recbar">
-  <div class="stage">
-    <div class="rings" class:recording>
-      <span class="ring r1"></span>
-      <span class="ring r2"></span>
-      <span class="ring r3"></span>
+  <div class="console">
+    {#if !live && capturing && $channelHealth.me}
+      <div class="vu-strip me" class:silent={$channelHealth.me.state === 'silent'} class:missing={$channelHealth.me.state === 'missing'}>
+        <span class="vu-silk silkscreen">ME</span>
+        <div
+          class="vu-track"
+          role="meter"
+          aria-label={$t('recorder.mic')}
+          aria-valuemin="0"
+          aria-valuemax="1"
+          aria-valuenow={$channelHealth.me.level || 0}
+        >
+          {#each vuSegments as _, i}
+            <span
+              class="seg"
+              class:on={i < litCount($channelHealth.me.level, VU_SEGMENTS)}
+              class:zone-green={i < VU_GREEN}
+              class:zone-amber={i >= VU_GREEN && i < VU_AMBER}
+              class:zone-red={i >= VU_AMBER}
+            ></span>
+          {/each}
+          <span class="peak" style={`bottom: ${peakMe * 100}%`} aria-hidden="true"></span>
+        </div>
+        <span class="vu-state">{stateLabel($channelHealth.me, $t, $msg)}</span>
+      </div>
+    {/if}
+
+    <div class="stage">
+      <svg class="level" viewBox="0 0 120 120">
+        <g class="tick-ring" bind:this={dialTickGroup}>
+          {#each tickLines as tick}
+            <line class="tick" x1={tick.x1} y1={tick.y1} x2={tick.x2} y2={tick.y2} />
+          {/each}
+        </g>
+        <circle class="lvl-bg" cx="60" cy="60" r="54" />
+        <circle
+          class="lvl-fg"
+          bind:this={lvlFgEl}
+          cx="60" cy="60" r="54"
+          stroke-dasharray="339.29"
+        />
+      </svg>
+
+      <svg
+        class="capstan"
+        class:active={capturing}
+        viewBox="0 0 150 150"
+        aria-hidden="true"
+      >
+        <circle class="cap-bg" cx="75" cy="75" r="68" />
+        <circle
+          class="cap-fg"
+          bind:this={capFgEl}
+          cx="75" cy="75" r="68"
+        />
+      </svg>
+
+      <button
+        class="record"
+        class:recording
+        class:idle
+        class:preparing
+        class:processing
+        class:pressed
+        class:latch-in={latchDir === 'in'}
+        class:latch-out={latchDir === 'out'}
+        on:pointerenter={() => (dialHovered = true)}
+        on:pointerleave={() => (dialHovered = false)}
+        on:pointerdown={onPressStart}
+        on:pointerup={onPressEnd}
+        on:pointerleave={onPressEnd}
+        on:animationend={onLatchEnd}
+        disabled={!recording && !paused && (saving || transcribing || modelPreparing)}
+        on:click={recording || paused ? stop : start}
+        aria-label={$t(recording || paused ? 'rightbar.stop' : 'recorder.ariaRecord')}
+      >
+        {#if recording || paused}<Square size={40} color="#fff" />
+        {:else if saving || modelPreparing || transcribing}<Loader2 class="spin" size={38} />
+        {:else}<span class="dot"></span>{/if}
+      </button>
     </div>
 
-    <svg class="level" viewBox="0 0 120 120">
-      <circle class="lvl-bg" cx="60" cy="60" r="54" />
-      <circle
-        class="lvl-fg"
-        cx="60" cy="60" r="54"
-        stroke-dasharray="339.29"
-        stroke-dashoffset={339.29 * (1 - levelPct)}
-      />
-    </svg>
-
-     <button
-       class="record"
-       class:recording
-       class:idle
-       disabled={!recording && !paused && (saving || transcribing || modelPreparing)}
-       on:click={recording || paused ? stop : start}
-       aria-label={$t(recording || paused ? 'rightbar.stop' : 'recorder.ariaRecord')}
-     >
-       {#if recording || paused}<Square size={40} color="#fff" />
-       {:else if saving || modelPreparing}<Loader2 class="spin" size={38} color="#fff" />
-       {:else}<span class="dot"></span>{/if}
-     </button>
-   </div>
-
-   <div class="timer">{_hhmmss($recordingElapsed)}</div>
-
-   {#if recording || paused}
-     <div class="transport">
-       <button
-         class="transport-pause"
-         class:resume={paused}
-         on:click={pause}
-         aria-label={$t(paused ? 'rightbar.resume' : 'rightbar.pause')}
-       >
-         {#if paused}<Play size={16} color="#fff" />{:else}<Pause size={16} color="#fff" />{/if}
-         {$t(paused ? 'rightbar.resume' : 'rightbar.pause')}
-       </button>
-     </div>
-   {/if}
-   </div>
-
-  <div class="channels">
-    {#if capturing && $channelHealth.me}
-      <div class="channel {$channelHealth.me.state}">
-        <div class="channel-head">
-          <span>{$t('recorder.mic')}</span>
-          <span>{stateLabel($channelHealth.me, $t, $msg)}</span>
+    {#if !live && capturing && $channelHealth.mode === 'call' && $channelHealth.them}
+      <div class="vu-strip them" class:silent={$channelHealth.them.state === 'silent'} class:missing={$channelHealth.them.state === 'missing'}>
+        <span class="vu-silk silkscreen">THEM</span>
+        <div
+          class="vu-track"
+          role="meter"
+          aria-label={$t('recorder.systemSound')}
+          aria-valuemin="0"
+          aria-valuemax="1"
+          aria-valuenow={$channelHealth.them.level || 0}
+        >
+          {#each vuSegments as _, i}
+            <span
+              class="seg"
+              class:on={i < litCount($channelHealth.them.level, VU_SEGMENTS)}
+              class:zone-green={i < VU_GREEN}
+              class:zone-amber={i >= VU_GREEN && i < VU_AMBER}
+              class:zone-red={i >= VU_AMBER}
+            ></span>
+          {/each}
+          <span class="peak" style={`bottom: ${peakThem * 100}%`} aria-hidden="true"></span>
         </div>
-        <div class="meter">
-          <span style={`width: ${$channelHealth.me.level * 100}%`}></span>
-          <span class="peak" style={`left: ${peakMe * 100}%`} aria-hidden="true"></span>
-        </div>
+        <span class="vu-state">{stateLabel($channelHealth.them, $t, $msg)}</span>
       </div>
     {/if}
-    {#if capturing && $channelHealth.mode === 'call' && $channelHealth.them}
-      <div class="channel {$channelHealth.them.state}">
-        <div class="channel-head">
-          <span>{$t('recorder.systemSound')}</span>
-          <span>{stateLabel($channelHealth.them, $t, $msg)}</span>
-        </div>
-        <div class="meter">
-          <span style={`width: ${$channelHealth.them.level * 100}%`}></span>
-          <span class="peak" style={`left: ${peakThem * 100}%`} aria-hidden="true"></span>
-        </div>
-      </div>
+    {#if !live && capturing && $channelHealth.me && !$channelHealth.them}
+      <!-- Room/online-room captures have a single mic channel: the lone ME
+           strip would push the transport off-center, so mirror it with an
+           invisible twin on the right to keep the button dead-center. -->
+      <div class="vu-strip vu-balance" aria-hidden="true"></div>
     {/if}
   </div>
+
+  <div class="timer">{_hhmmss($recordingElapsed)}</div>
+
+  {#if recording || paused}
+    <div class="transport">
+      <button
+        class="transport-pause"
+        class:resume={paused}
+        on:click={pause}
+        aria-label={$t(paused ? 'rightbar.resume' : 'rightbar.pause')}
+      >
+        {#if paused}<Play size={16} color="#fff" />{:else}<Pause size={16} color="#fff" />{/if}
+        {$t(paused ? 'rightbar.resume' : 'rightbar.pause')}
+      </button>
+    </div>
+  {/if}
+  </div>
+
+  {#if live && capturing}
+    <div class="live-channels">
+      {#if $channelHealth.me}
+        <div class="mini-channel">
+          <span class="mini-label silkscreen me">ME</span>
+          <div class="mini-meter">
+            {#each miniSegments as _, i}
+              <span
+                class="seg"
+                class:on={i < litCount($channelHealth.me.level, MINI_SEGMENTS)}
+                class:zone-green={i < MINI_GREEN}
+                class:zone-amber={i >= MINI_GREEN && i < MINI_AMBER}
+                class:zone-red={i >= MINI_AMBER}
+              ></span>
+            {/each}
+            <span class="peak" style={`left: ${peakMe * 100}%`} aria-hidden="true"></span>
+          </div>
+        </div>
+      {/if}
+      {#if $channelHealth.mode === 'call' && $channelHealth.them}
+        <div class="mini-channel">
+          <span class="mini-label silkscreen them">THEM</span>
+          <div class="mini-meter">
+            {#each miniSegments as _, i}
+              <span
+                class="seg"
+                class:on={i < litCount($channelHealth.them.level, MINI_SEGMENTS)}
+                class:zone-green={i < MINI_GREEN}
+                class:zone-amber={i >= MINI_GREEN && i < MINI_AMBER}
+                class:zone-red={i >= MINI_AMBER}
+              ></span>
+            {/each}
+            <span class="peak" style={`left: ${peakThem * 100}%`} aria-hidden="true"></span>
+          </div>
+        </div>
+      {/if}
+    </div>
+  {/if}
   </div>
 
   {#if $captureWarning}
@@ -328,9 +568,9 @@
     transition: gap 0.28s ease, padding 0.28s ease, justify-content 0.28s ease;
   }
   /* When the live transcript drawer is open, the centered record UI morphs into
-     a compact horizontal status bar at the top (pulsing dot + timer + two mini
-     meters) so the transcript can use the rest of the panel. The morph animates
-     via size/axis transitions; flex-direction reflows to a row. */
+     a compact horizontal status bar at the top (lit transport button + timer +
+     two mini meters) so the transcript can use the rest of the panel. The morph
+     animates via size/axis transitions; flex-direction reflows to a row. */
   .recorder.live {
     justify-content: flex-start;
     overflow: hidden;
@@ -348,7 +588,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 18px;
+    gap: 16px;
     transition: gap 0.28s ease;
   }
   .recorder.live .recbar {
@@ -356,26 +596,87 @@
     align-items: center;
     gap: 16px;
   }
+  /* The console: the two channel strips flank the transport so the recorder
+     literally reads as a two-channel desk. When live, the strips leave and
+     the stage alone morphs into the compact transport. */
+  .console { display: flex; align-items: center; gap: 26px; }
+  .recorder.live .console { gap: 0; }
+  /* Compact live transport: every piece of the stage shrinks to a small
+     status strip so the row fits above the transcript drawer. Without these
+     the 200px stage overflows narrow panels and clips to the left edge. */
   .recorder.live .stage { width: 44px; height: 44px; }
   .recorder.live .level { display: none; }
-  .recorder.live .rings { width: 34px; height: 34px; }
+  /* Live fallback: at 38px the capstan arc cannot read, so the compact
+     transport keeps just the lit button (and the mini meters carry signal). */
+  .recorder.live .capstan { display: none; }
   .recorder.live .record { width: 38px; height: 38px; }
   .recorder.live .record .dot { width: 12px; height: 12px; }
   .recorder.live .record :global(svg) { width: 18px; height: 18px; }
-  .recorder.live .timer { font-size: 18px; }
-  .recorder.live .channels {
-    flex-direction: row;
-    width: auto;
-    gap: 16px;
-    align-items: center;
-  }
-  .recorder.live .channel { width: 92px; }
-  .recorder.live .channel-head { display: none; }
-  .recorder.live .meter { height: 6px; }
-  .recorder.live .hint,
   .recorder.live .capture-warning { display: none; }
+
+  /* --- Vertical VU channel strips --------------------------------------- */
+  .vu-strip {
+    width: 60px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+  }
+  .vu-silk { font-size: var(--font-size-caption); }
+  .vu-strip.me .vu-silk { color: var(--me-color); }
+  .vu-strip.them .vu-silk { color: var(--them-color); }
+  .vu-track {
+    position: relative;
+    width: 14px;
+    height: 150px;
+    padding: 3px;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 2px;
+    border-radius: 4px;
+    border: 1px solid rgba(var(--track-rgb), 0.14);
+    background: rgba(var(--track-rgb), 0.07);
+  }
+  .vu-track .seg {
+    flex: 1;
+    border-radius: 2px;
+    background: rgba(var(--track-rgb), 0.09);
+    transition: background 0.1s linear, box-shadow 0.1s linear;
+  }
+  .vu-track .seg.on.zone-green { background: var(--vu-green); box-shadow: 0 0 5px rgba(87, 201, 141, 0.4); }
+  .vu-track .seg.on.zone-amber { background: var(--vu-amber); }
+  .vu-track .seg.on.zone-red { background: var(--vu-red); }
+  /* Weak signal shifts the whole lit column to amber; no signal to red. */
+  .vu-strip.silent .vu-track .seg.on { background: var(--vu-amber); box-shadow: none; }
+  .vu-strip.missing .vu-track .seg.on { background: var(--vu-red); box-shadow: none; }
+  .vu-track .peak {
+    position: absolute;
+    left: 1px; right: 1px;
+    height: 2px;
+    background: var(--text);
+    box-shadow: 0 0 5px rgba(var(--accent-rgb), 0.55);
+    pointer-events: none;
+    transform: translateY(50%);
+  }
+  .vu-state {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-micro);
+    letter-spacing: 0.04em;
+    color: var(--text-dim);
+    text-align: center;
+    line-height: 1.3;
+    max-width: 60px;
+  }
+  /* Single-channel captures (Room / online-room without a system loopback)
+     render only the ME strip; the invisible twin keeps the transport centered
+     so the console reads symmetric. Height is irrelevant — centering only
+     needs the 60px strip width. */
+  .vu-balance { visibility: hidden; }
+  .vu-strip.silent .vu-state { color: var(--warning-text); }
+  .vu-strip.missing .vu-state { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
+
   /* Concentric "stage": a fixed square that absolutely centers every child so
-     the red button, the level ring, and the pulse rings all share one center. */
+     the button, the level ring, and the capstan arc share one center. */
   .stage {
     position: relative;
     width: 200px;
@@ -385,60 +686,169 @@
     justify-content: center;
     transition: width 0.28s ease, height 0.28s ease;
   }
-  .rings { position: absolute; z-index: 1; width: 120px; height: 120px; transition: width 0.28s ease, height 0.28s ease; }
-  .ring {
-    position: absolute; inset: 0; border-radius: 50%;
-    border: 2px solid rgba(192,57,43,0.25);
-    opacity: 0;
-  }
-  .rings.recording .ring { animation: expand 1.8s ease-out infinite; }
-  .rings.recording .r2 { animation-delay: 0.6s; }
-  .rings.recording .r3 { animation-delay: 1.2s; }
-  /* level ring sits between the rings (z1) and the button (z2) */
+  /* level ring doubles as the engraved dial bezel; ticks sit just inside it */
   .level { position: absolute; z-index: 1; width: 200px; height: 200px; transform: rotate(-90deg); opacity: 0.5; pointer-events: none; transition: width 0.28s ease, height 0.28s ease; }
-  .lvl-bg { fill: none; stroke: rgba(200,205,212,0.16); stroke-width: 6; }
-  .lvl-fg { fill: none; stroke: #e74c3c; stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset 0.1s linear; }
+  /* The tick ring rotates around the dial center; the angle is driven by the
+     rAF loop (slow standby spin, smooth 2× spool-up on hover). */
+  .tick-ring {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .tick { stroke: rgba(var(--track-rgb), 0.45); stroke-width: 1; }
+  .lvl-bg { fill: none; stroke: rgba(var(--track-rgb), 0.18); stroke-width: 6; }
+  /* dashoffset is written every rAF frame from the smoothed level, so no CSS
+     transition here — one would lag or fight the per-frame update. */
+  .lvl-fg { fill: none; stroke: var(--record-color); stroke-width: 6; stroke-linecap: round; }
+  /* Capstan arc: a thin red arc sweeps the bezel while capture is live, like
+     tape passing a capstan. It is the single motion anchor while recording:
+     it slows to a crawl in silence and freezes while paused. The sweep angle
+     is driven per rAF frame from the smoothed level (see the dial loop), so
+     the arc spools up and down instead of restarting on every meter tick. */
+  .capstan {
+    position: absolute;
+    z-index: 1;
+    width: 150px; height: 150px;
+    transform: rotate(-90deg);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.24s ease;
+  }
+  .capstan.active { opacity: 1; }
+  .cap-bg { fill: none; stroke: rgba(var(--track-rgb), 0.14); stroke-width: 5; }
+  .cap-fg {
+    fill: none;
+    stroke: var(--record-color);
+    stroke-width: 5;
+    stroke-linecap: round;
+    stroke-dasharray: 128.2;                 /* 0.30 × 2π×68 */
+    transform-box: fill-box;
+    transform-origin: center;
+    opacity: 0.9;
+    filter: drop-shadow(0 0 4px rgba(var(--record-rgb), 0.45));
+  }
   .record {
     position: relative;
     z-index: 2;
     width: 120px; height: 120px; border-radius: 50%;
-    background: #c0392b; color: #fff;
+    background: var(--record-color); color: #fff;
     display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 0 0 10px rgba(192,57,43,0.15);
-    transition: width 0.28s ease, height 0.28s ease;
+    box-shadow: 0 0 0 10px rgba(var(--record-rgb), 0.16), 0 0 26px rgba(var(--record-rgb), 0.35);
+    transition: width 0.28s ease, height 0.28s ease, transform 0.09s ease-out;
   }
-  .record.paused { background: #d98000; box-shadow: 0 0 0 10px rgba(217,128,0,0.15); }
+  /* Idle: the lens goes dark with a dim amber standby dot, so flipping to the
+     lit red transport at Start reads as a real state change, not a tint. The
+     1px ``border`` is the bezel edge; the inset shadow gives the recessed
+     lens depth (the faint 10px halo is intentionally gone from idle). */
+  .record.idle {
+    background: var(--bg-elev-2);
+    border: 1px solid var(--border);
+    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
+  }
+  .record.idle:hover { border-color: rgba(var(--accent-rgb), 0.55); }
+  /* The standby dot uses accent-ink: physically the same amber in dark mode,
+     but a darkened amber that stays visible on the daylight lens. */
+  .record.idle .dot { background: var(--accent-ink); opacity: 0.55; box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.5); }
+  /* Spinner: white while saving on the hot red transport, accent-ink on the
+     standby lens (prewarm / final pass) — the same amber the stage panel uses
+     for its busy icons, so the button and the stage speak one language. */
+  .record :global(.spin) { color: #fff; }
+  .record.preparing :global(.spin), .record.processing :global(.spin) { color: var(--accent-ink); }
+  .record.paused { background: var(--pause-color); box-shadow: 0 0 0 10px rgba(232, 163, 61, 0.16), 0 0 26px rgba(232, 163, 61, 0.35); }
+  /* Busy but NOT recording: model prewarm and the post-stop final pass keep
+     the dark standby lens with a spinner, so red strictly means capturing.
+     Disabled is the busy signal here, so the transport must not wash out at
+     the global 0.45 disabled opacity. */
+  .record.preparing, .record.processing {
+    background: var(--bg-elev-2);
+    border: 1px solid var(--border);
+    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
+  }
+  .record:disabled { opacity: 1; }
+  /* Daylight adjustments: the hard black inset would read as a dirty vignette
+     on the light lens, so soften it and lift the standby dot to full opacity. */
+  :global(html[data-theme="light"]) .record.idle .dot { opacity: 1; }
+  :global(html[data-theme="light"]) .record.idle,
+  :global(html[data-theme="light"]) .record.preparing,
+  :global(html[data-theme="light"]) .record.processing {
+    box-shadow: inset 0 2px 8px rgba(38, 34, 27, 0.16);
+  }
+  /* Latch rules come after the idle breathing and the pressed sink so the
+     one-shot press wins while both classes are present; animationend clears
+     the latch class. The pointer sink uses a fast transform transition; the
+     latch animation overrides it while it runs. */
   .record.idle { animation: breathe 2.4s ease-in-out infinite; }
+  .record.pressed { transform: scale(0.94); animation: none; }
+  .record.latch-in { animation: latch-in 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
+  .record.latch-out { animation: latch-out 0.28s ease-in; }
   .record .dot { width: 26px; height: 26px; border-radius: 50%; background: #fff; }
   @keyframes breathe {
     0%, 100% { transform: scale(1); }
     50% { transform: scale(1.04); }
   }
-  @keyframes expand {
-    0% { transform: scale(1); opacity: 0.6; }
-    100% { transform: scale(1.9); opacity: 0; }
+  /* The dip sells the mechanical press (glow tightens), the overshoot sells
+     the latch engaging (glow flares), then it settles. */
+  @keyframes latch-in {
+    0% { transform: scale(1); box-shadow: 0 0 0 10px rgba(var(--record-rgb), 0.16), 0 0 26px rgba(var(--record-rgb), 0.35); }
+    30% { transform: scale(0.88); box-shadow: 0 0 0 5px rgba(var(--record-rgb), 0.28), 0 0 10px rgba(var(--record-rgb), 0.25); }
+    65% { transform: scale(1.09); box-shadow: 0 0 0 13px rgba(var(--record-rgb), 0.22), 0 0 40px rgba(var(--record-rgb), 0.55); }
+    100% { transform: scale(1); box-shadow: 0 0 0 10px rgba(var(--record-rgb), 0.16), 0 0 26px rgba(var(--record-rgb), 0.35); }
   }
-  .timer { font-size: var(--font-size-display); font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; transition: font-size 0.28s ease; }
-  .channels { width: min(420px, 90%); display: flex; flex-direction: column; gap: 9px; transition: width 0.28s ease; }
-  .channel { display: flex; flex-direction: column; gap: 5px; }
-  .channel-head { display: flex; justify-content: space-between; gap: 12px; font-size: var(--font-size-control); color: var(--text-dim); }
-  .channel-head span:first-child { color: var(--text); font-weight: var(--font-weight-semibold); }
-  .meter { height: 8px; overflow: hidden; border-radius: var(--radius-full); background: rgba(200,205,212,0.16); position: relative; }
-  .meter > span:not(.peak) { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: #4caf78; transition: width 0.12s linear; }
-  .meter .peak {
-    position: absolute; top: -1px; bottom: -1px; width: 2px;
-    background: rgba(255, 255, 255, 0.85);
-    box-shadow: 0 0 4px rgba(255, 255, 255, 0.5);
+  @keyframes latch-out {
+    0% { transform: scale(1); }
+    40% { transform: scale(0.9); box-shadow: 0 0 0 5px rgba(var(--record-rgb), 0.2); }
+    100% { transform: scale(1); box-shadow: 0 0 0 10px rgba(var(--record-rgb), 0.16), 0 0 26px rgba(var(--record-rgb), 0.35); }
+  }
+  /* The timecode is the console's readout: mono, tabular, steady. */
+  .timer {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-display);
+    font-weight: var(--font-weight-medium);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    transition: font-size 0.28s ease;
+  }
+  .recorder.live .timer { font-size: 18px; }
+
+  /* --- Live-mode mini segmented meters ----------------------------------- */
+  .live-channels { display: none; flex-direction: row; align-items: center; gap: 16px; }
+  .recorder.live .live-channels { display: flex; }
+  .mini-channel { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .mini-label { font-size: 9px; }
+  .mini-label.me { color: var(--me-color); }
+  .mini-label.them { color: var(--them-color); }
+  .mini-meter {
+    position: relative;
+    width: 92px;
+    height: 7px;
+    padding: 1px;
+    display: flex;
+    gap: 2px;
+    border-radius: 3px;
+    border: 1px solid rgba(var(--track-rgb), 0.14);
+    background: rgba(var(--track-rgb), 0.07);
+  }
+  .mini-meter .seg { flex: 1; border-radius: 2px; background: rgba(var(--track-rgb), 0.09); transition: background 0.1s linear; }
+  .mini-meter .seg.on.zone-green { background: var(--vu-green); }
+  .mini-meter .seg.on.zone-amber { background: var(--vu-amber); }
+  .mini-meter .seg.on.zone-red { background: var(--vu-red); }
+  .mini-meter .peak {
+    position: absolute;
+    top: 1px; bottom: 1px;
+    width: 2px;
+    background: var(--text);
+    box-shadow: 0 0 4px rgba(var(--accent-rgb), 0.5);
     pointer-events: none;
-    transform: translateX(-1px);
+    transform: translateX(-50%);
   }
-  .channel.silent .meter > span:not(.peak) { background: #d69a28; }
-  .channel.missing .meter > span:not(.peak) { background: #d84a4a; }
-  .channel.silent .channel-head span:last-child { color: var(--warning-text); }
-  .channel.missing .channel-head span:last-child { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
+
   .capture-warning { width: min(520px, 90%); padding: 10px 12px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
-  .meeting-title { width: min(320px, 80%); text-align: center; }
-  .them-name { width: min(320px, 80%); text-align: center; }
+  .meeting-title, .them-name {
+    width: min(320px, 80%);
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: var(--font-size-body);
+    height: 38px;
+  }
   .speaker-limit { width: min(320px, 80%); display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); text-align: center; }
   .speaker-limit > span { color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
   .speaker-limit select { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); outline: none; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
@@ -452,7 +862,7 @@
     min-height: 38px; padding: 0 16px; border-radius: var(--radius-full);
     color: var(--text); font-weight: var(--font-weight-semibold);
   }
-  .import-btn:hover { border-color: var(--accent); color: var(--accent-hover); }
+  .import-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
   .import-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .import-hint { font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; margin-top: -6px; }
   /* The recorder column is centered with a flex gap, so the pick button and
@@ -468,11 +878,12 @@
     padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md);
     background: var(--card-bg); box-shadow: var(--shadow-soft);
   }
-  .import-head { display: flex; align-items: center; gap: 8px; color: var(--accent-hover); }
+  .import-head { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); }
   .import-head strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); color: var(--text); }
   .import-file {
     margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-elev-2);
     color: var(--text); font-size: var(--font-size-control);
+    font-family: var(--font-mono);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .import-split { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
@@ -497,6 +908,12 @@
     color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold);
   }
   .transport-pause:hover { border-color: var(--accent); }
-  .transport-pause.resume { color: var(--warning-text); border-color: rgba(224, 164, 88, 0.35); }
+  .transport-pause.resume { color: var(--pause-color); border-color: rgba(232, 163, 61, 0.4); }
   .recorder.live .transport { margin-left: 6px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .record.idle { animation: none; }
+    .record.latch-in, .record.latch-out { animation: none; }
+    .capstan .cap-fg { animation: none; }
+  }
 </style>

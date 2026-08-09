@@ -191,7 +191,6 @@
     </EmptyState>
   {:else if !$analysis}
     <EmptyState width="min(560px, 94%)" title={$t($transcriptDraft ? 'summary.draftTitle' : 'summary.emptyTitle')} description={$t($transcriptDraft ? 'summary.draftDesc' : 'summary.emptyDesc')}>
-      <span slot="icon"><Sparkles size={28} /></span>
       {#if !$transcriptDraft}<div class="estimate-card" aria-busy={estimating}>
         {#if estimating && !estimate}
           <span class="estimate-loading"><RefreshCw class="spin" size={15} />{$t('summary.estimating')}</span>
@@ -331,7 +330,7 @@
     background: transparent; color: var(--text-dim); font-size: var(--font-size-control);
   }
   .chip:hover, .focus-seg button:hover { border-color: var(--accent); color: var(--text); }
-  .chip.on, .focus-seg button.on { border-color: var(--accent); background: rgba(99, 102, 241, 0.14); color: var(--accent-hover); font-weight: var(--font-weight-semibold); }
+  .chip.on, .focus-seg button.on { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
   .focus-hint { width: 100%; color: var(--text-dim); font-size: var(--font-size-micro); }
   .focus-input {
     flex: 1 1 240px; min-width: 0; min-height: 32px; padding: 0 10px;
@@ -345,7 +344,7 @@
   .actions, .empty-actions { display: flex; gap: 7px; }
   .actions { justify-self: end; }
   .empty-actions { margin-top: 17px; }
-  .spark { width: 54px; height: 54px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-lg); background: rgba(99, 102, 241, 0.14); color: var(--accent-hover); }
+  .spark { width: 54px; height: 54px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-lg); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); }
   .create { margin-top: 18px; min-height: 38px; padding: 0 15px; }
   .sent-note { margin-top: 10px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .estimate-card { width: 100%; min-height: 88px; margin-top: 18px; padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); text-align: left; }
@@ -366,7 +365,7 @@
   .progress { height: 4px; margin: 14px 0 16px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-elev-2); }
   .progress span { display: block; height: 100%; min-width: 12%; border-radius: inherit; background: var(--accent); transition: width 0.25s; }
   .skeleton-lines { display: flex; flex-direction: column; gap: 11px; }
-  .skeleton-lines div { height: 13px; border-radius: var(--radius-full); background: linear-gradient(100deg, var(--bg-elev-2) 25%, rgba(99, 102, 241, 0.09) 42%, var(--bg-elev-2) 58%); background-size: 220% 100%; animation: shimmer 1.4s infinite; }
+  .skeleton-lines div { height: 13px; border-radius: var(--radius-full); background: linear-gradient(100deg, var(--bg-elev-2) 25%, rgba(var(--accent-rgb), 0.09) 42%, var(--bg-elev-2) 58%); background-size: 220% 100%; animation: shimmer 1.4s infinite; }
   .skeleton-lines div:nth-child(1) { width: 42%; }
   .skeleton-lines div:nth-child(2) { width: 94%; }
   .skeleton-lines div:nth-child(3) { width: 86%; }
@@ -381,7 +380,7 @@
   .summary-section li { margin: 7px 0; padding-left: 3px; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .summary-section li:first-child { margin-top: 0; }
   .summary-section li:last-child { margin-bottom: 0; }
-  .timestamp { min-height: auto; margin: 0 4px 0 0; padding: 0; border: none; background: transparent; color: var(--accent-hover); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; vertical-align: baseline; }
+  .timestamp { min-height: auto; margin: 0 4px 0 0; padding: 0; border: none; background: transparent; color: var(--accent-ink); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; vertical-align: baseline; }
   .timestamp:hover { text-decoration: underline; }
   .item-meta { display: block; margin-top: 2px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .chapters li + li { margin-top: 12px; }

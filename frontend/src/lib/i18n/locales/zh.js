@@ -431,6 +431,8 @@ export default {
   'sidebar.clearedWav': '已删除音频文件：{{deleted}}，释放 {{freed}}',
   'sidebar.clearFailed': '无法清理录音文件夹。',
   'sidebar.liveRoomWarning': '实时转录仅在 Call 模式下可用。Room 录音期间不会运行。',
+  'topbar.rec': '正在录音',
+  'topbar.idle': '未在录音',
   'topbar.minimize': '最小化',
   'topbar.close': '关闭',
   'tray.open': '打开 Me/Them Recorder',

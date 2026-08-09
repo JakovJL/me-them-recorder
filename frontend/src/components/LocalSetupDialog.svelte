@@ -166,7 +166,7 @@
 <style>
   .components { display: grid; gap: 8px; margin-top: 18px; }
   .component { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
-  .component-icon { display: grid; place-items: center; color: var(--accent-hover); }
+  .component-icon { display: grid; place-items: center; color: var(--accent-ink); }
   .component > div:last-child { flex: 1; display: flex; justify-content: space-between; gap: 12px; }
   .component span { color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .totals { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }

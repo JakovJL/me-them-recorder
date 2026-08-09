@@ -431,6 +431,8 @@ export default {
   'sidebar.clearedWav': '音声ファイルを削除しました：{{deleted}}、{{freed}} を解放',
   'sidebar.clearFailed': '録音フォルダーをクリーンアップできませんでした。',
   'sidebar.liveRoomWarning': 'ライブ文字起こしは Call モードでのみ利用可能です。Room 録音中は実行されません。',
+  'topbar.rec': '録音中',
+  'topbar.idle': '録音していません',
   'topbar.minimize': '最小化',
   'topbar.close': '閉じる',
   'tray.open': 'Me/Them Recorder を開く',

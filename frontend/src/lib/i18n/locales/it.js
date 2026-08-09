@@ -431,6 +431,8 @@ export default {
   'sidebar.clearedWav': 'File audio eliminati: {{deleted}}, liberati {{freed}}',
   'sidebar.clearFailed': 'Impossibile pulire la cartella registrazioni.',
   'sidebar.liveRoomWarning': 'La trascrizione live è disponibile solo in modalità Call. Non sarà attiva durante le registrazioni Room.',
+  'topbar.rec': 'Registrazione in corso',
+  'topbar.idle': 'Nessuna registrazione',
   'topbar.minimize': 'Riduci a icona',
   'topbar.close': 'Chiudi',
   'tray.open': 'Apri Me/Them Recorder',

@@ -42,14 +42,16 @@ release, and **P2** is useful but can be deferred.
 | TRN-006 | P1 | The user can configure a global glossary and a per-meeting glossary. Terms are normalized, bounded, and used only for transcription prompts. |
 | OUT-001 | P0 | Saving a completed transcript writes both a human-readable `.txt` file and a machine-readable `.json` file. |
 | OUT-002 | P1 | The user can search, reopen, and copy saved meetings from local history. Malformed history files do not break the history list. |
+| OUT-005 | P2 | In history, the user can browse saved meetings on a per-day calendar. Days with meetings show a heat intensity, and choosing a day filters the list to that day. |
 | OUT-003 | P1 | Source-audio cleanup requires confirmation, is blocked during active work, and never deletes transcript files. |
 | OUT-004 | P1 | A one-file Markdown export includes the transcript and all current non-empty analysis sections, including a generated summary that has not been saved separately yet. |
 | ANA-001 | P1 | The user can request a summary with overview, decisions, tasks, questions, and timestamped chapters. |
 | ANA-002 | P1 | The user can ask questions about a completed transcript and receive timestamped evidence, or a clear not-found result when the transcript does not support an answer. |
 | ANA-003 | P1 | Before analysis, the app shows an estimate based on the real transcript chunk plan. The estimate is clearly not a billing guarantee. |
+| ANA-005 | P2 | The user can customize summary generation: choose which sections to include, set an emphasis level, and add free-form instructions. The choice can be saved as the default for later analyses. |
 | ANA-004 | P0 | Analysis privacy settings are explicit. The app does not automatically switch providers or paid models after a failure. |
 | SET-001 | P1 | Accepted settings changes persist across restart, while invalid or partial settings safely fall back to validated defaults. |
-| SET-002 | P1 | All user-facing UI text and backend message payloads work in each supported interface language. Runtime language changes update visible messages. |
+| SET-002 | P1 | All user-facing UI text and backend message payloads work in each supported interface language. Settings exposes a dedicated Language section listing all supported locales; changing the language updates visible messages immediately. |
 | APP-001 | P1 | Closing the window hides it to the Windows tray without stopping recording or background work; an explicit Exit performs a safe shutdown. |
 | APP-002 | P1 | Updates require user approval and a size/hash verification before installation. Installation is blocked while recording or processing is active. |
 | APP-003 | P1 | A CPU local runtime supports Call mode and prevents an unsupported Room configuration. |

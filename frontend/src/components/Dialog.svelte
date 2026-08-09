@@ -94,7 +94,7 @@
     display: grid; place-items: center;
     width: 42px; height: 42px; flex: 0 0 42px;
     border-radius: var(--radius-md);
-    color: var(--accent-hover);
+    color: var(--accent-ink);
     background: color-mix(in srgb, var(--accent) 15%, transparent);
   }
   .head-copy { flex: 1; min-width: 0; }

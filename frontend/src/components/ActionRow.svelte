@@ -49,10 +49,10 @@
     width: 33px; height: 33px; flex: 0 0 33px;
     display: grid; place-items: center;
     border-radius: var(--radius-sm);
-    background: rgba(99, 102, 241, 0.17);
-    color: var(--accent-hover);
+    background: rgba(var(--accent-rgb), 0.17);
+    color: var(--accent-ink);
   }
-  .action-icon.success { background: rgba(76, 175, 120, 0.12); color: var(--success-text); }
+  .action-icon.success { background: color-mix(in srgb, var(--success-text) 14%, transparent); color: var(--success-text); }
 
   .button-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
   .button-copy strong { font-size: var(--font-size-body); line-height: var(--line-height-tight); font-weight: var(--font-weight-semibold); color: var(--text); }

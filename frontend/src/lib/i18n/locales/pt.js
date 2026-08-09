@@ -431,6 +431,8 @@ export default {
   'sidebar.clearedWav': 'Arquivos de áudio excluídos: {{deleted}}, liberados {{freed}}',
   'sidebar.clearFailed': 'Não foi possível limpar a pasta de gravações.',
   'sidebar.liveRoomWarning': 'A transcrição ao vivo está disponível apenas no modo Chamada. Ela não será executada durante gravações no modo Sala.',
+  'topbar.rec': 'Gravando',
+  'topbar.idle': 'Sem gravação',
   'topbar.minimize': 'Minimizar',
   'topbar.close': 'Fechar',
   'tray.open': 'Abrir Me/Them Recorder',

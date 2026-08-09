@@ -431,6 +431,8 @@ export default {
   'sidebar.clearedWav': 'Silinen ses dosyaları: {{deleted}}, boşaltılan {{freed}}',
   'sidebar.clearFailed': 'Kayıt klasörü temizlenemedi.',
   'sidebar.liveRoomWarning': 'Canlı transkripsiyon yalnızca Call modunda kullanılabilir. Room kayıtları sırasında çalışmaz.',
+  'topbar.rec': 'Kayıt yapılıyor',
+  'topbar.idle': 'Kayıt yapılmıyor',
   'topbar.minimize': 'Küçült',
   'topbar.close': 'Kapat',
   'tray.open': 'Me/Them Recorder\u0027ı aç',

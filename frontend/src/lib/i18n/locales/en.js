@@ -426,6 +426,8 @@ export default {
   'sidebar.clearedWav': 'Audio files deleted: {{deleted}}, freed {{freed}}',
   'sidebar.clearFailed': 'Could not clean up the recordings folder.',
   'sidebar.liveRoomWarning': 'Live transcription is only available in Call mode. It will not run during Room recordings.',
+  'topbar.rec': 'Recording',
+  'topbar.idle': 'Not recording',
   'topbar.minimize': 'Minimize',
   'topbar.close': 'Close',
   'tray.open': 'Open Me/Them Recorder',

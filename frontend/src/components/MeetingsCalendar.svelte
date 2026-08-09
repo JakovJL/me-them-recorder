@@ -121,10 +121,10 @@
 
   .calendar-toggle { align-self: flex-start; }
   .calendar-toggle:hover:not(:disabled), .calendar-toggle.open { border-color: var(--accent); }
-  .calendar-toggle.has-filter { color: var(--accent-hover); border-color: rgba(99, 102, 241, 0.55); }
+  .calendar-toggle.has-filter { color: var(--accent-ink); border-color: rgba(var(--accent-rgb), 0.55); }
   .filter-dot {
     width: 7px; height: 7px; border-radius: 50%;
-    background: var(--accent-hover);
+    background: var(--accent);
   }
 
   .calendar-panel {
@@ -169,7 +169,7 @@
   .day.blank { cursor: default; }
   .day:hover:not(.blank) { background: var(--surface-subtle); }
   .day.today { box-shadow: inset 0 0 0 1px var(--accent); }
-  .day.selected { box-shadow: inset 0 0 0 2px var(--accent-hover); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .day.selected { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
   /* Heat lives on the number only: the more meetings in a day, the warmer and
      brighter the digit, with a soft glow on the busiest days. The cell
      background stays neutral, so busy days read as golden numbers instead of

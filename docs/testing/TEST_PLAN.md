@@ -46,10 +46,10 @@ Run backend tests inside the project virtual environment:
 Run the frontend Node suites without the virtual environment:
 
 ```powershell
-node --test frontend/tests/i18n.test.mjs frontend/tests/recorder.test.mjs frontend/tests/progress.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/models.test.mjs frontend/tests/glossary.test.mjs frontend/tests/speaker.test.mjs frontend/tests/exit-dialog.test.mjs
+node --test frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
-The current repository baseline is 474 pytest tests and 8 frontend Node test
+The current repository baseline is 522 pytest tests and 12 frontend Node test
 files. Update the counts in `README.md` and `AGENTS.md` whenever tests are
 added or removed.
 
@@ -67,8 +67,13 @@ Every release candidate must cover these groups:
 - Opus, FLAC, WAV, mixed-format history, and cleanup protection.
 - Transcript save failure, Markdown export of current analysis, and history
   corruption tolerance.
-- Summary, Q&A evidence, preflight estimate, privacy errors, and Custom API.
-- Settings persistence, 15-locale message rendering, and tray lifecycle.
+- Summary, Q&A evidence, preflight estimate, privacy errors, Custom API, and
+  the customizable analysis focus (sections/emphasis/instructions and the
+  saved default).
+- Settings persistence, the dedicated Language section with 15-locale message
+  rendering, and tray lifecycle.
+- History search, reopen, copy, delete/rename, and the per-day calendar heat
+  and day filter.
 - Resumable downloads, hash/size validation, update installation guards, and
   isolated installer smoke.
 

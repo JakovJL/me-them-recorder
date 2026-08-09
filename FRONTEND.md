@@ -83,19 +83,21 @@ Two directions, both thread-safe:
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
   `set_analysis_provider`, `set_language`, `set_local_device`,
   `set_theme`, `set_recording_audio_format`, `set_delete_wav`,
-  `list_devices`, `set_devices`,
+  `set_auto_save_transcript`, `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
   `delete_credential`, `start_recording(max_speakers?)`, `pause_recording`,
   `stop_recording`, `transcribe_last`, `pick_audio_file`,
   `transcribe_imported_file(path, with_diarization, max_speakers?)`,
    `save_outputs`, `analyze_transcript`, `cancel_analysis`,
-  `get_analysis_estimate`, `save_analysis`, `ask_transcript`, `cancel_question`,
-  `list_meetings`, `load_meeting`, `copy_saved_meeting`, `export_meeting`,
+  `get_analysis_estimate`, `save_analysis`, `set_analysis_focus_default`,
+  `ask_transcript`, `cancel_question`,
+  `list_meetings`, `load_meeting`, `delete_meeting`, `rename_meeting`,
+  `copy_saved_meeting`, `export_meeting`,
   `clear_recordings`, `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact`, `copy_email_contact`, the backward-compatible
   `open_telegram_contact` / `open_email_contact` aliases, `copy_transcript`,
   `remap_speakers`, `minimize_window`, `close_window`, `configure_tray`,
-  `prepare_close`,
+  `cancel_exit_confirm`, `exit_now`, `exit_wait_and_save`, `prepare_close`,
    `set_live_transcription`, `set_live_chunk_seconds`, `set_global_hotkey_start`,
    `set_global_hotkey_stop`, `set_ui_language`,
    `check_for_updates`, `download_update`, `cancel_update_download`,
@@ -108,16 +110,25 @@ Two directions, both thread-safe:
   timer, which drains the queue and returns a list of
   `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,
   `channel_health`, `capture_warning`, `devices`, `state`, `progress`, `warn`,
-  `error`, `has_wav`, `has_transcript`, `transcription_state`, `storage`,
-  `theme`, `settings`, `done`, `partial`, `analysis_state`, `analysis_progress`,
+  `error`, `has_wav`, `has_transcript`, `transcription_state`, `transcription_stage`,
+  `transcription_warning`, `storage`,
+  `theme`, `settings`, `done`, `partial`, `live_state`, `analysis_state`,
+  `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
   `question_error`, `question_done`, `question_reset`, `meeting_history`,
    `meeting_loaded`, `meeting_context`, `transcript_draft`, `draft_saved`, `update`,
-   `models_state`, `model_download`, and `local_setup`. The frontend
+   `models_state`, `model_download`, `local_setup`, and `exit_confirm`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`). The dispatcher
    is exported as `applyEvent` for
   Node tests; `progress` updates both the localized `status` and the dedicated
   `transcriptionProgress` store.
+   `transcription_stage` carries the coarse pipeline phase (`loading_model` /
+   `transcribing` / `diarizing`) that granular progress cannot express;
+   `transcription_warning` is the persistent payload published when text
+   succeeded but the requested speaker-separation pass failed (also part of
+   initial state). `live_state` toggles `streaming` / `processing` so the live
+   drawer can time a window's inference. `exit_confirm` asks the frontend to
+   open the exit-confirm modal while analysis or Q&A is running.
    `update` is a single structured state with `idle` / `checking` /
    `up_to_date` / `available` / `downloading` / `ready` / `error` /
    `unsupported`, release metadata, byte progress, localized error payload,
@@ -175,8 +186,9 @@ with the currently chosen device name in `mic` / `loopback` and an Auto flag in
 `"tr"`, `"it"`, `"pl"`, `"uk"`, `"id"`, or `"vi"`); both the initial client
 state and document language default to English until the backend supplies an
 explicitly saved choice. Analysis state
-includes `analysis_provider`, `openrouter_model`, `custom_api_base_url`, and
-`custom_api_model`; `local_setup` describes optional local requirements, and
+includes `analysis_provider`, `openrouter_model`, `custom_api_base_url`,
+`custom_api_model`, and `analysis_focus` (the saved section/emphasis default);
+`local_setup` describes optional local requirements, and
 `get_credentials()` separately returns the masked-field
 sources including optional `CUSTOM_API_KEY`. `set_mode` / `set_engine` take a
 **key**. In installed builds they may return
@@ -271,6 +283,14 @@ string lives in the frontend dictionary.
   `copyText(text)` (clipboard write with a hidden-textarea fallback).
 - `src/lib/meeting.js` — shared timestamp normalization and navigation from a
   summary item or Q&A evidence back to the highlighted transcript segment.
+- `src/lib/calendar.js` — pure calendar helpers for the history view:
+  `meetingDay` / `meetingsByDay` (per-day heat counts), `monthGrid` (Monday-start
+  grid), `dayHeat` (fixed month-independent heat buckets), and localized
+  `weekdayLabels` / `monthLabel` / `dateLabel`.
+- `src/lib/transcription.js` — pure helpers for the processing UI:
+  `decodeTranscriptionProgress` (phase + overall percent from the backend's
+  per-phase 1000-unit progress pairs) and `transcriptionLabelKey` (i18n key for
+  the loading-model / diarizing / mic-then-system stages).
 - `src/lib/local-models.js` — direct missing-Whisper selection flow: resolves
   the catalog entry, asks a localized name/size-aware confirmation, preserves
   the previous selection on cancel/failure, and starts the explicit bridge
@@ -289,9 +309,22 @@ string lives in the frontend dictionary.
   (logo, title, and compact version), persistent available-update badge, native
   window drag, minimize, and × buttons. The × action hides to the system tray;
   it does not stop an active recording or background operation.
+- `src/components/Dialog.svelte` — shared modal shell (title/subtitle, icon,
+  footer slots, backdrop/close wiring, focus handling); the exit-confirm,
+  settings, update, and local-setup dialogs build on it.
+- `src/components/ActionRow.svelte` — row-style action button (icon + title +
+  subtitle, primary/secondary/wav variants) used by the right sidebar's stage
+  card for its primary actions.
+- `src/components/EmptyState.svelte` — shared tinted-icon empty state with
+  title/description and optional extra content; used by history, summary, and
+  questions views.
+- `src/components/Expandable.svelte` — smooth grid-rows collapsible block
+  (with `prefers-reduced-motion` support) used by the analysis-focus panel and
+  the questions welcome state.
 - `src/components/Sidebar.svelte` — primary nav (icon-only Settings toggle on
-  the left, then `Запись` / `История встреч`), mode/engine/model/language and
-  mic/loopback selectors (all themed `Dropdown` listboxes), an explicit `Авто`
+  the left, then recording / history items via `sidebar.recording` /
+  `sidebar.history`), mode/engine/model/language and
+  mic/loopback selectors (all themed `Dropdown` listboxes), an explicit Auto
   system-output option, and a source-audio storage meter with confirmed
   cleanup. Selecting a local Whisper size shows an inline "not downloaded"
   badge under the selector when the file is missing from `MODELS_CACHE`;
@@ -313,8 +346,26 @@ string lives in the frontend dictionary.
   crosses the 5 GiB warning, and the card border gently pulses once over
    the limit. The Room and Online room options are disabled with a localized hint when the active
   runtime reports the CPU variant.
-- `src/components/Recorder.svelte` — concentric record button (level ring +
-  pulse rings), timer, separate mic/system meters with a slow-decaying peak
+- `src/components/Recorder.svelte` — tape-transport record button: a dark
+  standby lens with a dim amber dot when idle, a lit red transport with the
+  stop square while capturing (and briefly while saving), a mechanical
+  two-phase latch snap on start/stop (dip → overshoot, one-shot) plus a
+  pointer-down sink on every press, an engraved 60-tick dial bezel inside the
+  level ring that is still at rest and smoothly "spools up" (reaching ~95% of
+  full speed after ~3 s of hover) to a lively spin (~4 s/revolution) only
+  while the pointer is over the button, decelerating back to a complete stop
+  over ~10 s when it leaves (a rAF loop integrates the angle with asymmetric
+  easing), and
+  a capstan arc that sweeps the
+  bezel while recording, slows to a crawl in silence and freezes while
+  paused. The capstan sweep and the level ring are driven by one rAF loop
+  from a low-pass-filtered mic level (LEVEL_TAU 0.18 s), and the reel's
+  angular speed eases toward its level target (CAP_TAU 0.4 s) — the arcs
+  glide and spool up/down naturally instead of restarting a CSS animation
+  on every meter tick. Red strictly means capturing: model prewarm and the
+  post-stop final pass keep the dark standby lens with a spinner (never red),
+  and the busy transport stays at full opacity instead of the global disabled
+  dimming. Plus timer, separate mic/system meters with a slow-decaying peak
   marker per channel (broadcast-style peak hold), persistent capture warning,
   and a one-word stage hint under the button (detailed saving/transcription
   progress and transcription error + Retry live in the right stage panel).
@@ -324,9 +375,12 @@ string lives in the frontend dictionary.
    Room/Online room, so Groq/Call unlocks recording immediately even if a local model is
   still warming in the background. `recorder.start()` applies the same
   relevance guard to direct calls.
-  The record button's idle breathing animation runs only before a session
-  starts; once recording, the expanding rings are the single motion anchor and
-  the button (and the paused state) stay still.
+  The record button's idle breathing runs only before a session starts; once
+  recording, the capstan arc is the single motion anchor and the button (and
+  the paused state) stay still. In the compact live transport the capstan and
+  the dial are hidden (they cannot read at 38 px) and the plain lit button
+  remains. Under `prefers-reduced-motion` the latch snap, breathing, and
+  capstan sweep are disabled — states stay color- and shape-only.
    When live transcription is active (`liveActive`), the
    centered record UI morphs into a compact horizontal status bar at the top
    (small static dot + timer + two mini meters) with a smooth transition, and
@@ -358,11 +412,17 @@ string lives in the frontend dictionary.
    so retry, save, and cleanup stay compatible with the normal recording flow.
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
   transcript JSON files with title/date/text/speaker search, date, duration,
-  segment count, excerpt, summary badge, and a direct copy action. Copy loads
+  segment count, excerpt, summary badge, a direct copy action, plus delete,
+  rename, and refresh controls. A per-day heat **calendar panel**
+  (`MeetingsCalendar.svelte`, driven by `calendar.js`) filters the list to the
+  selected day (combined with text search as AND). Copy loads
   and formats the full saved transcript in Python, avoiding a large text payload
-  over the JS bridge.
-  Opening an item restores its transcript and optional saved analysis; malformed
-  files are omitted without breaking the list.
+  over the JS bridge. Opening an item restores its transcript and optional
+  saved analysis; malformed files are omitted without breaking the list.
+- `src/components/MeetingsCalendar.svelte` — month heat calendar in the history
+  view; each day's intensity reflects the number of meetings saved that day
+  (fixed month-independent buckets), with month navigation and localized
+  weekday/month labels.
 - `src/components/RightSidebar.svelte` — a single context **stage panel**: one
   card whose body cross-fades between the session stage (idle prompt → live
   recording status → saving → model download progress → model download error →
@@ -393,7 +453,7 @@ string lives in the frontend dictionary.
   inside the stage card, avoiding a redundant nested card frame while retaining
   hover and keyboard-focus feedback. The live-recording indicator dot is static
   (color alone signals capture; paused turns amber) so the recording screen keeps
-  a single motion anchor — the expanding rings around the center button.
+  a single motion anchor — the capstan arc around the center button.
   - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
     transcript, summary, and question views; tab badges expose analysis progress,
     summary readiness, and question count. Workspace actions export the saved
@@ -429,9 +489,12 @@ string lives in the frontend dictionary.
   hover so it reads as an active action, not an inert label. Ready output is one
   continuous document for the overview, decisions, tasks, questions, and
   chapters; inline timestamp links navigate to the corresponding transcript
-  fragment. The footer shows the model's human-friendly name (`model_name`,
-  e.g. "Cohere: North Mini Code (free)") and falls back to the raw `model` id
-  when the name is missing.
+  fragment. A focus panel (via `Expandable`) lets the user choose which
+  sections to generate, an emphasis level, and free-form instructions; the
+  choice can be saved as the default through `set_analysis_focus_default` and
+  is persisted as `settings.analysis_focus`. The footer shows the model's
+  human-friendly name (`model_name`, e.g. "Cohere: North Mini Code (free)")
+  and falls back to the raw `model` id when the name is missing.
  - `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
    prompts, a fixed composer, per-answer model metadata (preferring the friendly
    `model_name` over the raw id), retry state, and clickable evidence excerpts
@@ -442,9 +505,9 @@ string lives in the frontend dictionary.
    `status.questionCancelled` toast is shown; styled with the danger palette).
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
    verification status (Groq + HF + OpenRouter, plus optional Custom API key),
-   organized into five focused
-    navigation sections: AI models, Local models, Transcription, API keys, and
-    application preferences. The Transcription section holds the global glossary
+   organized into six focused
+    navigation sections: AI models, Local models, Transcription, Language, API
+    keys, and application preferences. The Transcription section holds the global glossary
      (a ``ChipInput`` of names and terms to recognise exactly), a **Speakers**
      preference group with a "me" display-name input persisted via `set_me_name`
      (empty shows the default "me"), and points at the
@@ -461,7 +524,7 @@ string lives in the frontend dictionary.
     model operations. Each
     navigation icon uses a fixed, non-shrinking 32 px badge with consistent
     stroke weight, so long localized descriptions cannot compress the SVG. The
-   application section also holds the **interface-language selector**
+   dedicated **Language** section holds the **interface-language selector**
    (`ui_language`: one of the 15 supported locales) — bound to
    `$settings.ui_language`, it is rendered as a responsive chip grid and calls
    `bridge.setUiLanguage(lang.key)`, which invokes `api.set_ui_language`
@@ -488,7 +551,7 @@ string lives in the frontend dictionary.
   Q&A together without deleting the other provider's configuration. API keys
   use provider cards that explain each
    key's purpose. The application section is organized into six labeled
-  subsections — Interface (language, theme), Recording (source-audio format,
+  subsections — Interface (theme), Recording (source-audio format,
    deletion, auto-save), Live transcription (toggle and chunk interval),
   Hotkeys (global start/stop shortcuts), Updates, and Support — each headed by
   a small uppercase group label so the
@@ -536,11 +599,12 @@ string lives in the frontend dictionary.
   fills all space below the compact top controls (no fixed reserve, so it cannot
   collapse). The list scrolls internally (`overflow-y: auto`, text selection
   re-enabled) and follows the latest line until the user scrolls up to read;
-  scrolling back to the bottom resumes following. A header "Копировать" button
-  copies the full accumulating transcript. Hidden on stop. Mounted by
-  `Recorder.svelte`. The header LIVE dot is static: the open drawer, the LIVE
-  label, and the streaming text already convey liveness without a pulsing
-  indicator.
+  scrolling back to the bottom resumes following. A header copy button
+  (localized) copies the full accumulating transcript. The header carries no
+  recording indicator (no dot, no LIVE label): the drawer itself is only
+  visible while recording, and the streaming text is its own proof of
+  liveness — the compact transport, timer and tally lamp already say the
+  session is live. Hidden on stop. Mounted by `Recorder.svelte`.
 
 - `src/components/ChipInput.svelte` — reusable tag input (chips plus a text
   field; Enter or comma adds a term, Backspace on an empty field removes the
@@ -564,17 +628,28 @@ string lives in the frontend dictionary.
 - Default theme is **dark**; toggle in the sidebar switches `data-theme` on
   `<html>` and calls `api.set_theme`. The selected `dark` / `light` value is
   persisted in `settings.json` and restored on the next launch. All colors are
-  CSS variables in `theme.css`. Accent is indigo `#6366f1`.
-- Theme variables also cover panel gradients, translucent cards, subtle hover
-  and chip surfaces, shadows, and semantic success/warning/error/info text.
+  CSS variables in `theme.css`.
+- The design language is a **studio console**: warm instrument panels, a lit
+  phosphor-amber action color (`--accent: #f2b34a` with dark ink `--on-accent`),
+  record-red transport (`--record-color`), VU-green levels, and cool blue for
+  "them". The speaker identities are `--me-color` (warm amber) vs
+  `--them-color` (cool blue); decisions reuse the me hue, tasks the VU green.
   Components must use these roles instead of dark-only translucent white/black
   fills so disabled and secondary content keeps sufficient contrast in both
   themes.
-- Typography also comes from `theme.css`: micro metadata `10px`, captions
-  `11px`, controls `12px`, body copy `13px`, subheadings `15px`, headings
-  `18px`, page titles `20px`, and the recorder timer `34px`. Components use
-  these semantic variables instead of local one-off sizes; body copy shares a
-  `1.5` line height and standard medium/semibold/bold weights.
+- Typography comes from `theme.css`: **IBM Plex Sans** for display/body and
+  **IBM Plex Mono** for silk-screen utility (`--font-mono`), bundled from
+  `@fontsource` in `main.js` with full 15-locale coverage. The semantic scale
+  is micro metadata `10px`, captions `11px`, controls `12px`, body copy `13px`,
+  subheadings `15px`, headings `18px`, page titles `20px`, and the recorder
+  timecode `34px`. Components use these variables instead of local one-off
+  sizes; body copy shares a `1.5` line height and medium/semibold/bold weights.
+- The recorder is a two-channel console: vertical segmented VU strips for ME
+  and THEM flank the transport, the timecode is mono, and the top rail carries
+  a tally lamp (``topbar.rec`` / ``topbar.idle``) that stays lit while
+  recording in any view. The ``eyebrow``/``silkscreen`` utility classes in
+  `theme.css` are the shared mono-label language for section heads and
+  console markings.
 
 ## Build & run
 
@@ -601,7 +676,8 @@ development diagnostics only.
 - The timer uses `RecordingSession.elapsed()` delivered by backend `timer`
   events, so paused time is excluded. `level` drives the SVG ring,
   `channel_health` drives both channel meters, and the `recording` state
-   triggers the expanding pulse rings. Room mode hides the system meter; Online room shows it.
+  starts the capstan arc sweep (slowed by silence, frozen by pause). Room
+  mode hides the system meter; Online room shows it.
 - Recording, source-audio saving, transcription, analysis, and Q&A are explicit,
   separate UI states.
   Transcription is exclusive, but analysis and Q&A run in the background: the

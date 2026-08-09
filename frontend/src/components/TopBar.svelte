@@ -1,9 +1,17 @@
 <script>
   import { call } from '../lib/bridge.js';
-  import { settings, status, updateDialogOpen, updateStatus } from '../lib/store.js';
+  import { settings, status, updateDialogOpen, updateStatus, recState } from '../lib/store.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import logoUrl from '../assets/logo.svg';
   import { Download } from 'lucide-svelte';
+
+  // Tally lamp: like a camera's REC light, it stays lit for the whole
+  // session wherever the user navigates (history, workspace, settings).
+  $: tallyOn = ['recording', 'paused', 'saving'].includes($recState);
+  // While actively recording the red transport, the timer and the tally lamp
+  // already say it — a "Recording…" breadcrumb would be a fifth repetition.
+  // The status line still carries pause, saving, transcription and errors.
+  $: recording = $recState === 'recording';
 
   // Window drag is handled natively by pywebview: the titlebar carries the
   // `.pywebview-drag-region` class and `easy_drag=False` makes only that
@@ -24,13 +32,16 @@
     <img src={logoUrl} alt="" class="logo" />
     <span class="title">Me/Them Recorder</span>
     <span class="version">v{$settings.version}</span>
+    <span class="tally" class:on={tallyOn} title={$t(tallyOn ? 'topbar.rec' : 'topbar.idle')} aria-hidden="true">
+      <span class="tally-dot"></span><span class="tally-text">REC</span>
+    </span>
     {#if ['available', 'downloading', 'ready', 'error'].includes($updateStatus.state) && $updateStatus.available_version}
       <button class="update" on:mousedown|stopPropagation on:click={() => updateDialogOpen.set(true)} title={$t('update.open')}>
         <Download size={11} /> v{$updateStatus.available_version}
       </button>
     {/if}
   </div>
-  {#if $status}
+  {#if $status && !recording}
     <span class="status" class:indeterminate={$status.indeterminate}>{$msg($status)}</span>
   {/if}
   <div class="btns">
@@ -58,8 +69,25 @@
     font-weight: var(--font-weight-semibold);
     color: var(--text);
   }
-  .version { color: var(--text-dim); font-size: var(--font-size-micro); }
-  .update { display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-full); color: var(--accent-hover); background: color-mix(in srgb, var(--accent) 12%, transparent); font-size: var(--font-size-micro); }
+  .version { color: var(--text-dim); font-size: var(--font-size-micro); font-family: var(--font-mono); }
+  /* Tally lamp — the always-on recording indicator. Unlit it is a dim
+     dead lamp; lit it is record-red like a broadcast monitor. */
+  .tally {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: var(--radius-full);
+    background: var(--surface-subtle);
+    color: var(--text-dim);
+    font-size: var(--font-size-micro);
+    line-height: 1;
+  }
+  .tally-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); }
+  .tally-text { font-family: var(--font-mono); font-weight: var(--font-weight-semibold); letter-spacing: 0.08em; }
+  .tally.on { background: rgba(var(--record-rgb), 0.14); color: var(--danger-text); }
+  .tally.on .tally-dot { background: var(--record-color); box-shadow: 0 0 6px rgba(var(--record-rgb), 0.8); }
+  .update { display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-full); color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 12%, transparent); font-size: var(--font-size-micro); font-family: var(--font-mono); }
   .update:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
   /* Transient status breadcrumb (backend + bridge publish into the ``status``
      store): finalizing transcript, saved segments, transcription progress.
@@ -98,5 +126,5 @@
     border-radius: var(--radius-sm);
   }
   .tb:hover { background: var(--bg-elev-2); color: var(--text); }
-  .tb.close:hover { background: #c0392b; color: #fff; }
+  .tb.close:hover { background: var(--record-deep); color: #fff; }
 </style>

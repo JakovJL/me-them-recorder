@@ -431,6 +431,8 @@ export default {
   'sidebar.clearedWav': 'Audiodateien gelöscht: {{deleted}}, {{freed}} freigegeben',
   'sidebar.clearFailed': 'Der Aufnahmeordner konnte nicht bereinigt werden.',
   'sidebar.liveRoomWarning': 'Live-Transkription ist nur im Call-Modus verfügbar. Sie läuft nicht während Room-Aufnahmen.',
+  'topbar.rec': 'Aufnahme läuft',
+  'topbar.idle': 'Keine Aufnahme',
   'topbar.minimize': 'Minimieren',
   'topbar.close': 'Schließen',
   'tray.open': 'Me/Them Recorder öffnen',

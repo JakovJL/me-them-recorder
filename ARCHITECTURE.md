@@ -62,6 +62,7 @@ class Segment:
     confidence: Optional[float]
     speaker_name: Optional[str]  # custom display name; None uses numbered fallback
     speaker_id: Optional[str]    # stable diarized voice: speaker_1, speaker_2, ...
+    language: Optional[str]      # ISO 639-1 code detected/forced for the transcript
 ```
 
 Engines emit `Segment`s with `speaker = None`; diarization/assignment sets it.

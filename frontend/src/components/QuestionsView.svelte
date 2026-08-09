@@ -49,7 +49,6 @@
   <div class="conversation">
     <Expandable open={$questionHistory.length === 0 && !asking && !$questionError} stretch>
       <EmptyState fill title={$t('questions.welcome')} description={$t($transcriptDraft ? 'questions.draftDesc' : 'questions.welcomeDesc')}>
-        <span slot="icon"><MessageCircle size={28} /></span>
         <div class="suggestions">
           {#each suggestionKeys as suggestionKey}
             <button class="btn btn-ghost" on:click={() => useSuggestion($t(suggestionKey))} disabled={$transcriptDraft}>{$t(suggestionKey)}</button>
@@ -131,18 +130,18 @@
   .suggestions button:hover { color: var(--text); }
   .exchange { margin-bottom: 17px; }
   .user-row { display: flex; justify-content: flex-end; }
-  .user-bubble { max-width: min(620px, 82%); padding: 9px 12px; border-radius: var(--radius-md) var(--radius-md) 3px var(--radius-md); background: var(--accent); color: #fff; font-size: var(--font-size-body); line-height: var(--line-height-body); }
+  .user-bubble { max-width: min(620px, 82%); padding: 9px 12px; border-radius: var(--radius-md) var(--radius-md) 3px var(--radius-md); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .assistant-row { max-width: min(720px, 92%); margin-top: 9px; display: flex; align-items: flex-start; gap: 8px; }
-  .assistant-mark { width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center; border-radius: var(--radius-sm); background: rgba(99, 102, 241, 0.14); color: var(--accent-hover); }
+  .assistant-mark { width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center; border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); }
   .answer-card { min-width: 0; flex: 1; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm) 12px 12px 12px; background: var(--bg-elev-2); }
   .answer-card.not-found .answer-text { color: var(--text-dim); }
-  .answer-label { color: var(--accent-hover); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: 0.04em; }
+  .answer-label { color: var(--accent-ink); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: 0.04em; }
   .answer-text { margin-top: 6px; white-space: pre-wrap; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .evidence { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--border); }
   .evidence-title { margin-bottom: 6px; color: var(--text-dim); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); }
   .source { width: 100%; margin-top: 5px; padding: 7px 8px; display: flex; align-items: flex-start; gap: 8px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--text); text-align: left; }
-  .source:hover { border-color: rgba(99, 102, 241, 0.35); background: rgba(99, 102, 241, 0.08); }
-  .source-time { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; color: var(--accent-hover); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
+  .source:hover { border-color: rgba(var(--accent-rgb), 0.35); background: rgba(var(--accent-rgb), 0.08); }
+  .source-time { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; color: var(--accent-ink); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
   .source-text { min-width: 0; color: var(--text-dim); font-size: var(--font-size-control); line-height: var(--line-height-body); }
   .source-text strong { color: var(--text); }
   .model { margin-top: 9px; color: var(--text-dim); font-size: var(--font-size-micro); }

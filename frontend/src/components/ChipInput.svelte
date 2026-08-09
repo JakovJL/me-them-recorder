@@ -84,7 +84,7 @@
     width: 16px; height: 16px; border-radius: 50%;
     color: var(--text-dim); background: transparent;
   }
-  .chip-remove:hover:not(:disabled) { color: var(--text); background: rgba(200,205,212,0.18); }
+  .chip-remove:hover:not(:disabled) { color: var(--text); background: rgba(var(--track-rgb), 0.18); }
   .chip-field {
     flex: 1; min-width: 8ch; height: 24px; padding: 0;
     color: var(--text); background: transparent; border: 0; outline: none;

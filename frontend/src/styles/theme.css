@@ -1,25 +1,61 @@
 :root {
-  --accent: #6366f1;
-  --accent-hover: #818cf8;
-  --accent-active: #4f46e5;
-  /* Speaker / analysis color language. me = indigo, them = warm amber so the
-     two are clearly distinct in the scrubber and the transcript labels.
-     decision reuses the me hue; task reuses the success-green. */
-  --me-color: #818cf8;
-  --them-color: #e0a458;
-  --decision-color: #818cf8;
-  --task-color: #67c48a;
+  /* ------------------------------------------------------------------
+     Studio-console design language.
+     The product is a two-channel meeting recorder: its UI is a recording
+     desk. Surfaces are warm instrument panels; the action color is a lit
+     phosphor-amber lamp; the transport is record-red; levels are VU green;
+     "them" is the cool caller on the line. Silk-screened mono labels
+     (ME / THEM / REC) carry the identity; everything else stays quiet.
+  ------------------------------------------------------------------ */
+
+  /* Action — a lit lamp, not a flat tint. Ink sits on the lamp; on
+     surfaces the accent is spoken through --accent-ink (per theme). */
+  --accent: #f2b34a;
+  --accent-hover: #f7c46c;
+  --accent-active: #d89430;
+  --accent-rgb: 242, 179, 74;
+  --accent-ink: #f2b34a;   /* accent as text on this theme's surface */
+  --on-accent: #26221b;    /* text placed on the lit lamp */
+
+  /* Instrument colors — the console's own language. */
+  --record-color: #e5533d;    /* record / stop transport */
+  --record-deep: #c0392b;     /* pressed / ring tint */
+  --record-rgb: 229, 83, 61;
+  --pause-color: #e8a33d;     /* pause / resume transport */
+  --vu-green: #57c98d;        /* healthy signal */
+  --vu-amber: #f0a544;        /* weak signal */
+  --vu-red: #e5533d;          /* no signal / clip */
+
+  /* Speaker / analysis color language. me = warm amber (your channel),
+     them = cool blue (the caller on the line). decision reuses the me hue;
+     task reuses the VU green. */
+  --me-color: #f0a544;
+  --me-rgb: 240, 165, 68;
+  --them-color: #5eb0e5;
+  --them-rgb: 94, 176, 229;
+  --decision-color: #f0a544;
+  --task-color: #57c98d;
+
   /* Shared danger accent for warning/error boxes. Theme-independent so the
      tinted alert boxes render identically to the former hardcoded #b94949. */
   --danger-border: #b94949;
+  --danger-fill: #b94949;
+
   /* Unified corner-radius scale: sm for controls, md for cards (legacy
-     --radius alias), lg for large surfaces, full for pills/dots/meters. */
-  --radius-sm: 8px;
-  --radius-md: 12px;
+     --radius alias), lg for large surfaces, full for pills/dots. Consoles
+     are squared off — keep the radii small and hard. */
+  --radius-sm: 6px;
+  --radius-md: 8px;
   --radius: var(--radius-md);
-  --radius-lg: 16px;
+  --radius-lg: 12px;
   --radius-full: 999px;
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Type: IBM Plex Sans (industrial grotesk, full 15-locale coverage) for
+     display + body; IBM Plex Mono for timecode, silk-screened labels and
+     data readouts. */
+  --font: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", "Segoe UI Mono", Consolas, monospace;
+
   --font-size-micro: 10px;
   --font-size-caption: 11px;
   --font-size-control: 12px;
@@ -33,50 +69,58 @@
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
+  --tracking-label: 0.1em;   /* silk-screen letter spacing for mono labels */
 }
 
 :root[data-theme="dark"] {
-  --bg: #0f1115;
-  --bg-elev: #161a21;
-  --bg-elev-2: #1a1d24;
-  --text: #e6e9ef;
-  --text-dim: #9aa3b2;
-  --border: #262b36;
-  --panel-gradient-end: #151920;
-  --card-bg: rgba(26, 29, 36, 0.72);
-  --surface-subtle: rgba(255, 255, 255, 0.035);
-  --surface-chip: rgba(255, 255, 255, 0.05);
-  --success-text: #67c48a;
-  --warning-text: #e0a458;
-  --danger-text: #ef9a9a;
-  --info-text: #6eb2ea;
-  --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-  --shadow-soft: 0 8px 22px rgba(0, 0, 0, 0.12);
+  --bg: #17140f;              /* desk surface */
+  --bg-elev: #201c16;         /* instrument panel */
+  --bg-elev-2: #29241c;       /* raised surface / recessed field */
+  --text: #efe8da;            /* warm paper ink */
+  --text-dim: #a79c8a;
+  --border: #3a342a;          /* hairline between panels */
+  --panel-gradient-end: #1c1915;
+  --card-bg: rgba(32, 28, 22, 0.72);
+  --surface-subtle: rgba(239, 232, 218, 0.045);
+  --surface-chip: rgba(239, 232, 218, 0.06);
+  --track-rgb: 239, 232, 218; /* neutral meter/field track */
+  --success-text: #6fd49a;
+  --warning-text: #f0b45a;
+  --danger-text: #f08b7e;
+  --info-text: #7cb8e5;
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  --shadow-soft: 0 8px 22px rgba(0, 0, 0, 0.18);
 }
 
 :root[data-theme="light"] {
-  --accent-hover: #4f46e5;
-  --accent-active: #4338ca;
-  --me-color: #4f46e5;
-  --them-color: #915a08;
-  --decision-color: #4f46e5;
-  --task-color: #237a4b;
-  --bg: #f5f6f8;
-  --bg-elev: #ffffff;
-  --bg-elev-2: #eef0f4;
-  --text: #1a1d24;
-  --text-dim: #5b6472;
-  --border: #d7dbe3;
-  --panel-gradient-end: #eef1f5;
+  --accent-hover: #f7c46c;
+  --accent-active: #d89430;
+  /* Ink colors are darkened for WCAG AA on the daylight surfaces; the lamp
+     fill itself stays the same physical amber in both themes. */
+  --accent-ink: #8a5a10;
+  --me-color: #8a5a10;
+  --me-rgb: 138, 90, 16;
+  --them-color: #26639a;
+  --them-rgb: 38, 99, 154;
+  --decision-color: #8a5a10;
+  --task-color: #1e6b41;
+  --bg: #e9e6df;              /* studio in daylight */
+  --bg-elev: #f6f4ee;
+  --bg-elev-2: #e2ded4;
+  --text: #26221b;
+  --text-dim: #6e665a;
+  --border: #d3cdc0;
+  --panel-gradient-end: #e6e2d8;
   --card-bg: rgba(255, 255, 255, 0.92);
-  --surface-subtle: rgba(26, 29, 36, 0.045);
-  --surface-chip: rgba(26, 29, 36, 0.06);
-  --success-text: #237a4b;
+  --surface-subtle: rgba(38, 34, 27, 0.05);
+  --surface-chip: rgba(38, 34, 27, 0.07);
+  --track-rgb: 38, 34, 27;
+  --success-text: #1e6b41;
   --warning-text: #915a08;
   --danger-text: #b42318;
   --info-text: #23679f;
-  --shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
-  --shadow-soft: 0 8px 22px rgba(15, 23, 42, 0.08);
+  --shadow: 0 4px 16px rgba(38, 34, 27, 0.14);
+  --shadow-soft: 0 8px 22px rgba(38, 34, 27, 0.09);
 }
 
 * { box-sizing: border-box; }
@@ -105,6 +149,31 @@ button {
 
 button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 
+/* Visible keyboard focus everywhere; components with bespoke focus states
+   (dropdown, action rows, inputs) override this in their own scope. */
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+}
+
+/* --- Silk-screen utilities -------------------------------------------------
+   .eyebrow — mono, uppercase, tracked micro-label (section heads, row heads).
+   .silkscreen — mono uppercase label for console markings (ME/THEM/REC). */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-micro);
+  font-weight: var(--font-weight-medium);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+  color: var(--text-dim);
+}
+.silkscreen {
+  font-family: var(--font-mono);
+  font-weight: var(--font-weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+}
+
 /* --- Base controls: unified button and input language --------------------
    Components combine these: .btn (base) + one variant (.btn-primary / .btn-ghost /
    .btn-danger) + optional modifiers (.btn-icon, .btn-sm, .btn-block). Keep
@@ -129,8 +198,9 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 .btn:hover:not(:disabled) { background: var(--surface-subtle); }
 .btn:disabled { opacity: 0.45; cursor: default; }
 
-.btn-primary { background: var(--accent); color: #fff; }
-.btn-primary:hover:not(:disabled) { background: var(--accent-hover); color: #fff; }
+/* Primary = a lit lamp: bright amber with dark ink, in both themes. */
+.btn-primary { background: var(--accent); color: var(--on-accent); font-weight: var(--font-weight-semibold); }
+.btn-primary:hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); }
 
 .btn-ghost { background: var(--bg-elev-2); border-color: var(--border); color: var(--text); }
 .btn-ghost:hover:not(:disabled) { border-color: var(--accent); }
@@ -173,3 +243,4 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }

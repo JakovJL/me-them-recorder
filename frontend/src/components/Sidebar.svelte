@@ -76,15 +76,17 @@
       (m) => m.id === `whisper-${$settings.whisper_model}` && !m.downloaded,
     );
 
-  // Continuous hue interpolation for the storage gauge: indigo at empty,
-  // amber near the limit, red over the limit. Replaces the former binary
-  // "flip to red at 5 GB" for a smoother perception of approach.
+  // Continuous hue interpolation for the storage gauge: VU green while
+  // comfortable, warning amber as it fills, record red at and past the limit.
   const GAUGE_STOPS = [
-    { at: 0.0, color: [99, 102, 241] },    // indigo (--accent)
-    { at: 0.7, color: [224, 164, 88] },    // amber (--warning-text dark)
-    { at: 1.0, color: [216, 74, 74] },     // red
-    { at: 1.3, color: [192, 60, 60] },     // deeper red past the limit
+    { at: 0.0, color: [87, 201, 141] },    // --vu-green
+    { at: 0.7, color: [240, 181, 90] },    // warning amber
+    { at: 1.0, color: [229, 83, 61] },     // --record-color
+    { at: 1.3, color: [192, 57, 43] },     // deeper red past the limit
   ];
+  const STORAGE_SEGMENTS = 10;
+  const storageSegments = Array.from({ length: STORAGE_SEGMENTS });
+  $: storageLit = Math.min(STORAGE_SEGMENTS, Math.max(0, Math.round($storage.ratio * STORAGE_SEGMENTS)));
   function ratioColor(ratio) {
     const clamped = Math.max(0, Math.min(1.3, ratio));
     for (let i = 1; i < GAUGE_STOPS.length; i++) {
@@ -231,7 +233,9 @@
       aria-valuemax={$storage.limit_bytes}
       aria-valuenow={$storage.bytes}
     >
-      <span style={`width: ${Math.min(100, Math.max(0, $storage.ratio * 100))}%; background: ${gaugeColor};`}></span>
+      {#each storageSegments as _, i}
+        <span class="seg" class:on={i < storageLit} style={i < storageLit ? `background: ${gaugeColor}` : ''}></span>
+      {/each}
     </div>
     <div class="storage-meta">{$t('sidebar.storageMeta', { count: $storage.count, limit: formatBytes($storage.limit_bytes, $t) })}</div>
     {#if $storage.over_limit}
@@ -258,27 +262,44 @@
   .card { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
   .primary-nav { padding: 4px; display: grid; grid-template-columns: 34px 1fr 1fr; gap: 4px; border-radius: var(--radius-md); background: var(--bg-elev-2); }
   .primary-nav button { min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; color: var(--text-dim); font-size: var(--font-size-control); }
-  .primary-nav button.active { background: var(--bg-elev); color: var(--text); box-shadow: var(--shadow-soft); }
+  .primary-nav button.active { background: rgba(var(--accent-rgb), 0.16); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
   .primary-nav .settings-toggle { width: 34px; }
   .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
-  label { font-size: var(--font-size-control); color: var(--text-dim); }
+  label {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-caption);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-dim);
+  }
   .model-missing { margin: 0; color: var(--danger-text); font-size: var(--font-size-caption); }
   .mode-device-hint { margin: 0; color: var(--warning-text); font-size: var(--font-size-caption); line-height: 1.35; }
-  .link { background: none; color: var(--accent); padding: 0; }
-  .row-head { display: flex; justify-content: space-between; align-items: center; font-weight: var(--font-weight-semibold); }
+  .link { background: none; color: var(--accent-ink); padding: 0; }
+  .row-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: var(--font-size-micro);
+    font-weight: var(--font-weight-medium);
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-label);
+    color: var(--text-dim);
+  }
   .storage { border: 1px solid var(--border); transition: border-color 0.3s ease, background 0.3s ease; }
-  .storage.over { border-color: #c94b4b; background: rgba(201,75,75,0.08); animation: storagePulse 1.6s ease-in-out infinite; }
-  .storage-value { color: var(--text-dim); font-size: var(--font-size-control); font-variant-numeric: tabular-nums; }
+  .storage.over { border-color: var(--record-color); background: rgba(var(--record-rgb), 0.08); animation: storagePulse 1.6s ease-in-out infinite; }
+  .storage-value { color: var(--text-dim); font-size: var(--font-size-control); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .storage.over .storage-value { color: var(--danger-text); }
-  .storage-track { height: 9px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-elev-2); }
-  .storage-track span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.25s ease, background 0.3s ease; }
-  .storage-meta { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .storage-track { height: 12px; display: flex; gap: 3px; padding: 2px; border-radius: var(--radius-sm); background: var(--bg-elev-2); }
+  .storage-track .seg { flex: 1; border-radius: 2px; background: rgba(var(--track-rgb), 0.1); transition: background 0.25s ease; }
+  .storage-track .seg.on { background: var(--accent); }
+  .storage-meta { color: var(--text-dim); font-size: var(--font-size-caption); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .storage-warning { margin: 2px 0; color: var(--danger-text); font-size: var(--font-size-caption); overflow-wrap: anywhere; }
   .cleanup { margin-top: 2px; }
-  .storage.over .cleanup { background: #b83f3f; border-color: transparent; color: #fff; }
+  .storage.over .cleanup { background: var(--record-color); border-color: transparent; color: #fff; }
   @keyframes storagePulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(216, 74, 74, 0); }
-    50% { box-shadow: 0 0 0 2px rgba(216, 74, 74, 0.45); }
+    0%, 100% { box-shadow: 0 0 0 0 rgba(var(--record-rgb), 0); }
+    50% { box-shadow: 0 0 0 2px rgba(var(--record-rgb), 0.45); }
   }
   @media (prefers-reduced-motion: reduce) {
     .storage.over { animation: none; }

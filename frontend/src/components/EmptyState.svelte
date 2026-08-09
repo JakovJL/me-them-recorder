@@ -42,8 +42,8 @@
     width: 54px; height: 54px;
     display: grid; place-items: center;
     border-radius: var(--radius-lg);
-    background: rgba(99, 102, 241, 0.14);
-    color: var(--accent-hover);
+    background: rgba(var(--accent-rgb), 0.14);
+    color: var(--accent-ink);
   }
   .empty-state.plain-icon .empty-icon { background: transparent; }
   .empty-state.danger-icon .empty-icon {

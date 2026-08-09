@@ -161,6 +161,19 @@ manual or automated tests without changing their meaning.
 - **And** exporting a different history item continues to use that meeting's
   saved analysis without borrowing the current workspace analysis.
 
+### AC-OUT-005 — History calendar
+
+**Covers:** OUT-005.
+
+- **Given** saved meetings exist on several different days
+- **When** the user opens Meeting history
+- **Then** a per-day calendar shows each day's heat intensity according to how
+  many meetings were saved that day.
+- **And** selecting a calendar day filters the meeting list to that day; the
+  text search still applies within the selected day.
+- **And** selecting the already-chosen day again (or navigating away) restores
+  the full list.
+
 ## Analysis, settings, and application lifecycle
 
 ### AC-ANA-001 — Analysis and grounded Q&A
@@ -184,6 +197,21 @@ manual or automated tests without changing their meaning.
 - **And** the app does not silently switch to another model or provider after a
   privacy, authentication, or permanent client error.
 
+### AC-ANA-003 — Customizable summary focus
+
+**Covers:** ANA-005.
+
+- **Given** a completed transcript exists
+- **When** the user customizes the summary focus (which sections to include, an
+  emphasis level, optional free-form instructions) and starts a summary
+- **Then** the generated result follows the chosen focus: unselected sections
+  are absent from the result, and the free-form instructions reach the
+  provider prompt.
+- **And** saving the choice as the default persists it and the next summary
+  opens with that default pre-applied.
+- **And** a summary started without any customization keeps all sections, as
+  before.
+
 ### AC-SET-001 — Settings persistence and language switching
 
 **Covers:** SET-001, SET-002, NFR-005.
@@ -192,6 +220,8 @@ manual or automated tests without changing their meaning.
 - **When** the change is accepted
 - **Then** it is persisted and visible immediately.
 - **And** restarting the app restores it.
+- **And** the interface language is chosen in a dedicated Language section of
+  Settings that lists all supported locales.
 - **And** visible status, warning, and error messages use the newly selected
   language without changing their stable backend message keys.
 

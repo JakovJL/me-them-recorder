@@ -240,19 +240,19 @@
   .date-filter-clear:hover { color: var(--text); }
   .meeting-list { min-height: 0; padding: 2px 5px 6px 2px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; }
   .meeting { width: 100%; padding: 14px; display: flex; align-items: center; gap: 13px; color: var(--text); text-align: left; box-shadow: var(--shadow-soft); }
-  .meeting:hover:not(:disabled) { border-color: rgba(99, 102, 241, 0.55); transform: translateY(-1px); }
-  .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(99, 102, 241, 0.13); color: var(--accent-hover); }
+  .meeting:hover:not(:disabled) { border-color: rgba(var(--accent-rgb), 0.55); transform: translateY(-1px); }
+  .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(var(--accent-rgb), 0.13); color: var(--accent-ink); }
   .meeting-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
   .meeting-copy strong { font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
   .meta { display: flex; align-items: center; gap: 11px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .meta span { display: inline-flex; align-items: center; gap: 4px; }
-  .meta .summary { color: var(--accent-hover); }
+  .meta .summary { color: var(--accent-ink); }
   .excerpt { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-control); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
   .open-state { color: var(--text-dim); }
   .copy-btn, .rename-btn, .delete-btn { color: var(--text-dim); transition: opacity 0.15s, color 0.15s, background 0.15s; }
   .rename-btn, .delete-btn { opacity: 0; }
   .meeting:hover .rename-btn, .meeting:hover .delete-btn,
   .rename-btn:focus-visible, .delete-btn:focus-visible { opacity: 1; }
-  .copy-btn:hover:not(:disabled), .rename-btn:hover:not(:disabled) { color: var(--accent-hover); background: rgba(99, 102, 241, 0.1); }
+  .copy-btn:hover:not(:disabled), .rename-btn:hover:not(:disabled) { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
   .delete-btn:hover:not(:disabled) { color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 14%, transparent); }
 </style>

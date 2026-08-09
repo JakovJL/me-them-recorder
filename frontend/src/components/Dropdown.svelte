@@ -155,7 +155,7 @@
     transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
   }
   .trigger:hover:not(:disabled) { border-color: var(--accent); }
-  .trigger:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25); }
+  .trigger:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.25); }
   .open .trigger { border-color: var(--accent); }
 
   .trigger-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

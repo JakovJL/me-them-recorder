@@ -426,6 +426,8 @@ export default {
   'sidebar.clearedWav': 'Удалено аудиофайлов: {{deleted}}, освобождено {{freed}}',
   'sidebar.clearFailed': 'Не удалось очистить папку записей.',
   'sidebar.liveRoomWarning': 'Живая транскрипция доступна только в режиме «Звонок». В режиме «Комната» она не работает.',
+  'topbar.rec': 'Идёт запись',
+  'topbar.idle': 'Запись не идёт',
   'topbar.minimize': 'Свернуть',
   'topbar.close': 'Закрыть',
   'tray.open': 'Открыть Me/Them Recorder',

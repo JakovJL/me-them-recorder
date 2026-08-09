@@ -431,6 +431,8 @@ export default {
   'sidebar.clearedWav': 'Usunięto plików audio: {{deleted}}, zwolniono {{freed}}',
   'sidebar.clearFailed': 'Nie udało się wyczyścić folderu nagrań.',
   'sidebar.liveRoomWarning': 'Transkrypcja na żywo jest dostępna tylko w trybie Call. Nie działa podczas nagrań w trybie Room.',
+  'topbar.rec': 'Trwa nagrywanie',
+  'topbar.idle': 'Brak nagrywania',
   'topbar.minimize': 'Minimalizuj',
   'topbar.close': 'Zamknij',
   'tray.open': 'Otwórz Me/Them Recorder',

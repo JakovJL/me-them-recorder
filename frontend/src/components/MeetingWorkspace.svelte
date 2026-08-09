@@ -126,9 +126,9 @@
   .workspace-actions { display: inline-flex; align-items: center; gap: 6px; }
   h2 { margin: 0; font-size: var(--font-size-page-title); }
   p { margin: 3px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
-  .export-btn:hover:not(:disabled) { color: var(--accent-hover); }
+  .export-btn:hover:not(:disabled) { color: var(--accent-ink); }
   .folder-btn { color: var(--text-dim); }
-  .folder-btn:hover { color: var(--accent-hover); }
+  .folder-btn:hover { color: var(--accent-ink); }
   .tabs { display: flex; gap: 4px; margin: 0 4px -1px; position: relative; z-index: 1; }
   .tabs button {
     min-height: 41px;
@@ -144,7 +144,7 @@
     font-size: var(--font-size-body);
     font-weight: var(--font-weight-semibold);
   }
-  .tabs button:hover { color: var(--text); background: rgba(99, 102, 241, 0.07); }
+  .tabs button:hover { color: var(--text); background: rgba(var(--accent-rgb), 0.07); }
   .tabs button.active { color: var(--text); background: var(--bg-elev); border-color: var(--border); }
   .count, .ready {
     min-width: 18px;
