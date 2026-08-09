@@ -8,7 +8,6 @@ import os
 import re
 import shutil
 import ssl
-import sys
 from dataclasses import dataclass
 from functools import total_ordering
 from pathlib import Path
@@ -17,7 +16,7 @@ from typing import Callable, Iterable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from config import APP_DIR, APP_VERSION, IS_FROZEN, UPDATE_REPOSITORY, UPDATES_DIR
+from config import APP_VERSION, IS_FROZEN, UPDATE_REPOSITORY, UPDATES_DIR
 
 log = logging.getLogger(__name__)
 
@@ -145,20 +144,6 @@ def automatic_check_due(last_check_at: float, now: float) -> bool:
 
 def updates_supported() -> bool:
     return IS_FROZEN
-
-
-def _app_executable() -> Path:
-    """Resolve the application .exe path for post-update relaunch.
-
-    In a frozen PyInstaller onedir build ``sys.executable`` is
-    ``.../MeThemRecorder/MeThemRecorder.exe`` — exactly the binary the
-    installer just replaced, so relaunching it after Setup returns is the
-    new version. The non-frozen branch is only reached from tests/source
-    runs and is never used to launch a real update.
-    """
-    if IS_FROZEN:
-        return Path(sys.executable)
-    return APP_DIR / "MeThemRecorder.exe"
 
 
 def _request(url: str, *, range_start: int | None = None) -> Request:
@@ -454,20 +439,21 @@ def build_update_launcher(setup_path: Path, app_pid: int) -> list[str]:
     # Setup arguments are fixed for every in-app update, so they are encoded
     # as one -ArgumentList token rather than threaded through env vars.
     setup_literal = str(setup_path).replace("'", "''")
-    app_exe_literal = str(_app_executable()).replace("'", "''")
     setup_args = "/SILENT /NORESTART /UPDATEFROMAPP=1"
     script = (
         "$ErrorActionPreference='SilentlyContinue';"
-        # Wait for the running app to exit so Windows releases the .exe lock
-        # before the Setup touches it. ``Wait-Process`` returns once the PID
-        # is gone; the outer timeout bounds a wedged process.
+        # Wait for the running app to exit so the old v100..v122 updater's
+        # process is gone before Setup starts. The Setup itself also force-
+        # closes any lingering MeThemRecorder.exe in PrepareToInstall, so this
+        # wait is belt-and-suspenders; either path frees the .exe lock.
         f"try{{Wait-Process -Id {int(app_pid)} -Timeout {LAUNCHER_WAIT_SECONDS}}}catch{{}};"
         # Only proceed while the Setup still exists on disk — the user may
-        # have cleaned the updates directory while we were waiting.
+        # have cleaned the updates directory while we were waiting. The Setup
+        # [Run] section relaunches the new app under IsAppUpdate, so the waiter
+        # must not start a second copy.
         f"if(Test-Path -LiteralPath '{setup_literal}'){{"
         f"Start-Process -FilePath '{setup_literal}' "
-        f"-ArgumentList '{setup_args}' -Wait;"
-        f"Start-Process -FilePath '{app_exe_literal}'"
+        f"-ArgumentList '{setup_args}' -Wait"
         "}"
     )
     return [

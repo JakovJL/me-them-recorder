@@ -353,17 +353,17 @@ def test_update_launcher_rejects_invalid_pid(monkeypatch):
 
 
 def test_update_launcher_builds_wait_then_setup_then_relaunch(monkeypatch, tmp_path):
-    """The launcher must wait for the app PID, run Setup, then relaunch the app.
+    """The launcher waits for the app PID, then runs Setup.
 
-    This is the fix for the ``DeleteFile failed; code 5`` access-denied race:
-    instead of spawning Setup while the app is still alive, the waiter holds
-    back until the PID is gone, so the OS has released the lock on the .exe.
+    The Setup [Run] section relaunches the new app under IsAppUpdate, so the
+    waiter must only wait + run Setup — it must NOT start the app itself (that
+    would race the [Run] relaunch and spawn a second instance). This is the
+    fix for the ``DeleteFile failed; code 5`` access-denied race: the PID is
+    gone before Setup starts, and Setup's PrepareToInstall force-closes any
+    lingering copy, so the OS has released the lock on the .exe.
     """
     monkeypatch.setattr(updater, "IS_FROZEN", True, raising=False)
     monkeypatch.setattr(updater.os, "name", "nt", raising=False)
-    monkeypatch.setattr(
-        updater.sys, "executable", str(tmp_path / "MeThemRecorder.exe")
-    )
 
     setup = tmp_path / "MeThemRecorder-0.1.0-alpha.123-Setup.exe"
     cmd = updater.build_update_launcher(setup, 4242)
@@ -380,19 +380,17 @@ def test_update_launcher_builds_wait_then_setup_then_relaunch(monkeypatch, tmp_p
     # 2) It gates on the Setup file still existing (handles cleanup-while-waiting).
     assert "Test-Path -LiteralPath" in script
     assert str(setup) in script
-    # 3) It runs the Setup with the in-app-update flags, then relaunches the app.
+    # 3) It runs the Setup with the in-app-update flags.
     assert "/UPDATEFROMAPP=1" in script
     assert "Start-Process -FilePath" in script
-    assert str(tmp_path / "MeThemRecorder.exe") in script
+    # 4) It must NOT relaunch the app itself — the Setup [Run] does that.
+    assert str(tmp_path / "MeThemRecorder.exe") not in script
 
 
 def test_update_launcher_escapes_single_quotes_in_paths(monkeypatch, tmp_path):
     """A quote in a path must be doubled so PowerShell keeps it literal."""
     monkeypatch.setattr(updater, "IS_FROZEN", True, raising=False)
     monkeypatch.setattr(updater.os, "name", "nt", raising=False)
-    monkeypatch.setattr(
-        updater.sys, "executable", str(tmp_path / "MeThemRecorder.exe")
-    )
 
     quoted = tmp_path / "bob's setup.exe"
     cmd = updater.build_update_launcher(quoted, 99)

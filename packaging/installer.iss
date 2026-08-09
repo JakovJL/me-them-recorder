@@ -91,3 +91,35 @@ begin
   else
     Result := '{#AppId}';
 end;
+
+// Me/Them Recorder hides in the tray on WM_CLOSE (TrayController swallows the
+// native close and hides the window), so Inno Setup's CloseApplications has no
+// way to actually end the process. That left an exclusive lock on
+// MeThemRecorder.exe and the installer hit "DeleteFile failed; code 5"
+// (Access Denied) when it tried to replace the binary. PrepareToInstall closes
+// the running app before any [Files] entry is touched, so every launch path
+// (manual double-click, the old in-app updater of v100..v122, the new detached
+// waiter) frees the .exe before the Setup copies it.
+const
+  APP_EXE = 'MeThemRecorder.exe';
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Result := '';
+  if IsReleaseSmoke then
+    Exit;
+  // Soft close first: taskkill without /F sends WM_CLOSE to every
+  // MeThemRecorder.exe. Exit code 128 means "no such process" (already gone),
+  // so the app exits cleanly and can flush settings/meetings. The smoke-test
+  // installer runs under a different name and must never be touched here.
+  ShellExec('open', 'taskkill', '/IM "' + APP_EXE + '"', '',
+    SW_HIDE, ewNoWait, ResultCode);
+  Sleep(2500);
+  // Force-kill whatever is still alive (a tray-hidden or wedged process that
+  // swallowed WM_CLOSE). /F is unconditional; harmless if nothing matches.
+  ShellExec('open', 'taskkill', '/IM "' + APP_EXE + '" /F', '',
+    SW_HIDE, ewNoWait, ResultCode);
+  Sleep(1000);
+end;

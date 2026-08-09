@@ -186,18 +186,25 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `WebApi` owns one update job at a time. Installation re-verifies the file and
   is rejected while recording, saving, transcription, analysis, or Q&A is
   active. The verified Setup is launched by a **detached waiter**
-  (`updater.build_update_launcher`), not directly: the app captures its own
-  PID, spawns a hidden, detached PowerShell process
+  (`updater.build_update_launcher`): the app captures its own PID, spawns a
+  hidden, detached PowerShell process
   (`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`),
   then performs the full `_finish_exit` shutdown. The waiter holds on
   `Wait-Process -Id <pid>` (bounded by `LAUNCHER_WAIT_SECONDS`) so the OS has
   released the exclusive lock on `MeThemRecorder.exe` before Inno Setup
-  replaces it — this is the fix for the `DeleteFile failed; code 5`
-  (access-denied) race the previous launch-then-destroy sequence hit. Once the
-  app PID is gone the waiter runs the Setup with `/SILENT /NORESTART
-  /UPDATEFROMAPP=1` and, after it exits, relaunches the new
-  `MeThemRecorder.exe`. User data and model caches remain outside the install
-  directory.
+  replaces it. Once the app PID is gone the waiter runs the Setup with
+  `/SILENT /NORESTART /UPDATEFROMAPP=1`; the Setup `[Run]` section relaunches
+  the new app under `IsAppUpdate`, so the waiter must not start a second copy.
+- The **authoritative** fix for the `DeleteFile failed; code 5` (access-denied)
+  race lives in the Setup itself (`packaging/installer.iss`, `PrepareToInstall`):
+  because Me/Them Recorder hides in the tray on `WM_CLOSE`, Inno Setup's
+  `CloseApplications=yes` can never actually end the process. `PrepareToInstall`
+  runs `taskkill` (soft `WM_CLOSE`, then `/F` force) against
+  `MeThemRecorder.exe` before any `[Files]` entry is touched, so the binary is
+  unlocked regardless of who launched the Setup — manual double-click, the old
+  built-in updater on v100..v123, or the new detached waiter. The waiter above
+  is belt-and-suspenders for the in-app-update path. User data and model caches
+  remain outside the install directory.
 
 ## Local model management (`model_manager.py`)
 - `MODEL_CATALOG` is a frozen tuple of `ModelInfo` dataclasses (four Whisper

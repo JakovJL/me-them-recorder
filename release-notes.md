@@ -1,6 +1,6 @@
-# Me/Them Recorder 0.1.0-alpha.123
+# Me/Them Recorder 0.1.0-alpha.124
 
-Cumulative alpha release from 0.1.0-alpha.100 through 0.1.0-alpha.123.
+Cumulative alpha release from 0.1.0-alpha.100 through 0.1.0-alpha.124.
 Local-first audio recorder: microphone + system/loopback capture,
 WhisperX/Groq transcription, optional pyannote speaker diarization,
 and a me/them split — all on Windows with an NVIDIA GPU.
@@ -40,11 +40,16 @@ and a me/them split — all on Windows with an NVIDIA GPU.
   analysis, meeting metadata, Markdown export, and `.env` token deletion — a
   crash or interrupted write can no longer truncate a saved meeting or wipe
   other tokens.
-- **Fixed in-app update install:** the updater now launches a detached waiter
-  that waits for the running app to exit before Inno Setup replaces
-  `MeThemRecorder.exe`, then relaunches the new version. This fixes the
-  `DeleteFile failed; code 5 (Отказано в доступе)` error that the previous
-  release hit when the installer outran the app shutdown.
+- **Fixed the update install (`код 5` / access denied):** the installer now
+  force-closes any running `MeThemRecorder.exe` in its `PrepareToInstall` step
+  before touching files, and the in-app updater launches a detached waiter
+  that waits for the running app to exit first. Me/Them Recorder hides in the
+  tray on close, so Inno Setup's own close-apps handling could never end the
+  process — that left an exclusive lock on the .exe and the install aborted
+  with `DeleteFile failed; code 5`. The Setup-side fix applies to **every**
+  update path: manual double-click, the old built-in updater on v100..v123,
+  and the new detached waiter, so a wedged/tray-hidden process can never keep
+  the binary locked again.
 
 ### UI
 - **Studio-console recorder redesign:** tape transport, VU meters, amber lamp
@@ -55,7 +60,7 @@ and a me/them split — all on Windows with an NVIDIA GPU.
 
 ## Installing
 
-Run `MeThemRecorder-0.1.0-alpha.123-Setup.exe`. The installer is per-user (no
+Run `MeThemRecorder-0.1.0-alpha.124-Setup.exe`. The installer is per-user (no
 UAC) and defaults to `%LOCALAPPDATA%\Programs\MeThemRecorder`; the destination
 page is always shown.
 
