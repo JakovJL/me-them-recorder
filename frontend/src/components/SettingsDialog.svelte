@@ -1155,7 +1155,12 @@
                   {@const failed = downloadError && downloadError.model_id === m.id ? downloadError : null}
                   <div class="model-card" class:active={isActive}>
                     <div class="model-line">
-                      <span class="model-name">{m.name}</span>
+                      <span class="model-name-wrap">
+                        <span class="model-name">{m.name}</span>
+                        {#if isActive && m.downloaded}
+                          <span class="model-active"><i class="led"></i>{$t('settings.localModelsActive')}</span>
+                        {/if}
+                      </span>
                       <span class="model-size">
                         {formatBytes(m.downloaded ? m.disk_bytes : m.approx_bytes, $t)}
                         <small>{m.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')}</small>
@@ -1181,11 +1186,9 @@
                       </div>
                     {:else}
                       <div class="model-actions">
-                        {#if isActive && m.downloaded}
-                          <span class="model-badge">{$t('settings.localModelsActive')}</span>
-                        {:else if m.downloaded}
+                        {#if m.downloaded && !isActive}
                           <button class="btn btn-ghost check" on:click={() => activateLocalModel(m)} disabled={modelsLocked}>{$t('settings.localModelsActivate')}</button>
-                        {:else}
+                        {:else if !m.downloaded}
                           <button class="btn btn-primary save" on:click={() => downloadLocalModel(m.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
                         {/if}
                         {#if m.downloaded}
@@ -1912,7 +1915,17 @@
   .model-card:hover { border-color: var(--accent); transform: translateY(-1px); }
   .model-card.active { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.07); box-shadow: inset 3px 0 0 var(--accent); }
   .model-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .model-name-wrap { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
   .model-name { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
+  .model-active {
+    display: inline-flex; align-items: center; gap: 5px;
+    color: var(--text-dim); font-size: var(--font-size-micro);
+    font-weight: var(--font-weight-medium); letter-spacing: 0.05em; text-transform: uppercase;
+  }
+  .model-active .led {
+    width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto;
+    background: var(--accent); box-shadow: 0 0 5px rgba(var(--accent-rgb), 0.8);
+  }
   .model-size { font-size: var(--font-size-control); color: var(--text-dim); font-variant-numeric: tabular-nums; text-align: right; }
   .model-size small { display: block; font-size: var(--font-size-micro); opacity: 0.7; }
   .model-desc { margin: 0; font-size: var(--font-size-caption); color: var(--text-dim); line-height: var(--line-height-body); }
@@ -1922,11 +1935,6 @@
   .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
   .dots i.filled { background: var(--accent); }
   .model-actions { display: flex; align-items: center; gap: 8px; }
-  .model-badge {
-    font-size: var(--font-size-micro); font-weight: var(--font-weight-bold); letter-spacing: 0.05em;
-    color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.14);
-    border: 1px solid rgba(var(--accent-rgb), 0.4); border-radius: var(--radius-lg); padding: 2px 9px;
-  }
   .model-progress { display: flex; flex-direction: column; gap: 5px; }
   .meter { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: rgba(var(--track-rgb), 0.16); }
   .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.2s linear; }
