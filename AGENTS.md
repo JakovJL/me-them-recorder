@@ -167,6 +167,15 @@ decision, not an automatic bump).
 (`feat:` → MINOR/prerelease, `fix:` → PATCH/prerelease, `refactor:`/`docs:`/`test:`
 → PATCH). State the version bump in the body, e.g. `Bump 0.1.0-alpha → 0.1.0-alpha.2`.
 
+## Trace the failing path before you ship a fix
+
+Walk the failing scenario from trigger to failure, step by step, and confirm
+at each step: **does the code I just changed actually execute here?** If your
+diff is nowhere on that chain, it will not fix the bug — no matter that the
+unit tests are green. "Tests pass" means the code you wrote is correct; it
+does not mean that code runs in the scenario that broke. Those are different
+claims — never treat the first as proof of the second.
+
 ## Documentation currency (strict, agent-enforced)
 
 The agent MUST keep `ARCHITECTURE.md`, `FRONTEND.md`, `BACKEND.md`, and
