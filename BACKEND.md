@@ -298,7 +298,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   the same operation, preventing continued capture, duplicate source pairs, and
   duplicate automatic transcription.
 - The validated `theme` value is `dark` or `light`; old files and invalid
-  values safely fall back to `dark`.
+  values safely fall back to `dark`. The visual style `theme_style` is
+  `studio` (default) or `indigo`; invalid values fall back to `studio`.
 
 ## Transcription (`transcribe/`)
 - `pipeline.py`: `transcribe_call` / `transcribe_room` / `transcribe_online` orchestrate mode →

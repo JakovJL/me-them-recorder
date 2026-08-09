@@ -292,11 +292,12 @@ def test_all_user_setting_changes_are_persisted_immediately(monkeypatch):
     api.set_openrouter_data_collection(True)
     api.set_language("ru")
     api.set_theme("light")
+    api.set_theme_style("indigo")
     assert api.set_recording_audio_format("flac")["ok"] is True
     api.set_delete_wav(True)
     api.set_devices("Microphone", "Speakers")
 
-    assert len(snapshots) == 10
+    assert len(snapshots) == 11
     assert snapshots[-1] == api.settings.to_dict()
     expected = {
         "mode": "room",
@@ -311,8 +312,26 @@ def test_all_user_setting_changes_are_persisted_immediately(monkeypatch):
         "recording_audio_format": "flac",
         "delete_wav_after": True,
         "theme": "light",
+        "theme_style": "indigo",
     }
     assert {key: snapshots[-1][key] for key in expected} == expected
+
+
+def test_set_theme_style_persists_and_falls_back(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    api.set_theme_style("indigo")
+    assert api.settings.theme_style == "indigo"
+    events = api.poll()
+    assert any(event == {"kind": "theme_style", "payload": "indigo"} for event in events)
+
+    # Unknown styles fall back to the studio default instead of persisting junk.
+    api.set_theme_style("sepia")
+    assert api.settings.theme_style == "studio"
+    events = api.poll()
+    assert any(event == {"kind": "theme_style", "payload": "studio"} for event in events)
 
 
 def test_setting_save_failure_does_not_break_ui_update(monkeypatch):

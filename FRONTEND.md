@@ -82,7 +82,7 @@ Two directions, both thread-safe:
    `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
   `set_analysis_provider`, `set_language`, `set_local_device`,
-  `set_theme`, `set_recording_audio_format`, `set_delete_wav`,
+  `set_theme`, `set_theme_style`, `set_recording_audio_format`, `set_delete_wav`,
   `set_auto_save_transcript`, `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
   `delete_credential`, `start_recording(max_speakers?)`, `pause_recording`,
@@ -306,8 +306,8 @@ string lives in the frontend dictionary.
    Local engine, a pyannote download only in Room/Online room modes. This is what lets the
   user flip to Groq/Call and record at once while a local model keeps warming.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
-  (logo, title, and compact version), persistent available-update badge, native
-  window drag, minimize, and × buttons. The × action hides to the system tray;
+  (inline theme-aware `Logo.svelte`, title, and compact version), persistent
+  available-update badge, native window drag, minimize, and × buttons. The × action hides to the system tray;
   it does not stop an active recording or background operation.
 - `src/components/Dialog.svelte` — shared modal shell (title/subtitle, icon,
   footer slots, backdrop/close wiring, focus handling); the exit-confirm,
@@ -505,9 +505,9 @@ string lives in the frontend dictionary.
    `status.questionCancelled` toast is shown; styled with the danger palette).
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
    verification status (Groq + HF + OpenRouter, plus optional Custom API key),
-   organized into six focused
-    navigation sections: AI models, Local models, Transcription, Language, API
-    keys, and application preferences. The Transcription section holds the global glossary
+   organized into seven focused
+    navigation sections: AI models, Local models, Transcription, Language,
+    Appearance, API keys, and application preferences. The Transcription section holds the global glossary
      (a ``ChipInput`` of names and terms to recognise exactly), a **Speakers**
      preference group with a "me" display-name input persisted via `set_me_name`
      (empty shows the default "me"), and points at the
@@ -550,8 +550,11 @@ string lives in the frontend dictionary.
   during a later outage. Active-provider badges and actions switch summary and
   Q&A together without deleting the other provider's configuration. API keys
   use provider cards that explain each
-   key's purpose. The application section is organized into six labeled
-  subsections — Interface (theme), Recording (source-audio format,
+   key's purpose. The dedicated **Appearance** section holds the visual style
+  picker (``studio`` console vs the former ``indigo`` look, persisted as
+  `settings.theme_style` via `set_theme_style`) and the dark/light toggle.
+  The application section is organized into five labeled
+  subsections — Recording (source-audio format,
    deletion, auto-save), Live transcription (toggle and chunk interval),
   Hotkeys (global start/stop shortcuts), Updates, and Support — each headed by
   a small uppercase group label so the
@@ -618,17 +621,31 @@ string lives in the frontend dictionary.
   keyboard navigation (arrows/Enter/Escape), disabled options, click-outside dismissal, and a
   reduced-motion-safe pop animation. Emits `change` with the selected value.
 - `src/components/Toasts.svelte` — transient notifications.
-- `src/styles/theme.css` — CSS variables for light/dark themes, indigo accent,
-  and the shared semantic typography scale.
-- `src/assets/logo.svg` — in-app logo; `logo.ico` is its multi-resolution
-  Windows window/shortcut variant.
+- `src/styles/theme.css` — CSS variables for light/dark themes and the shared
+  semantic typography scale. Two visual styles share the token names: the
+  default **studio console** (`:root`) and the former look
+  (`:root[data-style="indigo"]`), so components keep working under either.
+- `src/components/Logo.svelte` — the in-app brand mark, inlined so it paints
+  from live theme tokens (`--accent-ink` waveform, `--them-color` blob,
+  `--record-color` dot) on a transparent background — no tile that could
+  clash with the light/dark surface or the studio/indigo style.
+- `src/assets/logo.svg` — source art for the mark; `logo.ico` is the
+  multi-resolution Windows window/shortcut/tray variant (still generated
+  from the SVG).
 
 ## Theming
 
-- Default theme is **dark**; toggle in the sidebar switches `data-theme` on
-  `<html>` and calls `api.set_theme`. The selected `dark` / `light` value is
-  persisted in `settings.json` and restored on the next launch. All colors are
-  CSS variables in `theme.css`.
+- Default theme is **dark**; the Settings **Appearance** section switches
+  `data-theme` on `<html>` via `api.set_theme`. The selected `dark` / `light`
+  value is persisted in `settings.json` and restored on the next launch; the
+  sidebar toggle is gone — Settings is the single home for the theme.
+- Two visual **styles** are available: the default studio console (no
+  attribute) and the former indigo look (`data-style="indigo"` on `<html>`,
+  switched via `api.set_theme_style` and persisted as `settings.theme_style`).
+  The style is orthogonal to dark/light, so all four combinations exist.
+  `bridge.applyThemeStyle` keeps the `me-them-theme-style` localStorage cache
+  for the pre-paint script in `index.html`, mirroring the dark/light cache.
+  All colors are CSS variables in `theme.css`.
 - The design language is a **studio console**: warm instrument panels, a lit
   phosphor-amber action color (`--accent: #f2b34a` with dark ink `--on-accent`),
   record-red transport (`--record-color`), VU-green levels, and cool blue for

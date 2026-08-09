@@ -1,6 +1,6 @@
 <script>
   import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState, desiredSettingsSection } from '../lib/store.js';
-  import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme } from '../lib/bridge.js';
+  import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle } from '../lib/bridge.js';
   import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask, formatBytes } from '../lib/format.js';
   import ChipInput from './ChipInput.svelte';
@@ -19,6 +19,7 @@
     Loader,
     Mail,
     MessageCircle,
+    Palette,
     RefreshCw,
     Save,
     SlidersHorizontal,
@@ -40,6 +41,12 @@
     flac: 'settings.recordingFormatFlacDesc',
     wav: 'settings.recordingFormatWavDesc',
   };
+  // Visual styles offered in the Appearance section. ``studio`` is the
+  // current console look; ``indigo`` restores the pre-redesign palette.
+  const themeStyles = [
+    { key: 'studio', labelKey: 'settings.styleStudio', descKey: 'settings.styleStudioDesc' },
+    { key: 'indigo', labelKey: 'settings.styleIndigo', descKey: 'settings.styleIndigoDesc' },
+  ];
 
   let activeSection = 'models';
   let activeProvider = null;
@@ -540,6 +547,12 @@
     call('set_theme', theme);
   }
 
+  function setThemeStyle(style) {
+    settings.update((s) => ({ ...s, theme_style: style }));
+    applyThemeStyle(style);
+    call('set_theme_style', style);
+  }
+
   function setUiLanguage(value) {
     settings.update((s) => ({ ...s, ui_language: value }));
     applyLocale(value);
@@ -696,6 +709,14 @@
           >
             <span class="nav-icon" aria-hidden="true"><Languages size={18} strokeWidth={2} /></span>
             <span class="nav-copy"><strong>{$t('settings.language')}</strong><small>{$t('settings.languageSub')}</small></span>
+          </button>
+          <button
+            class:active={activeSection === 'appearance'}
+            on:click={() => activeSection = 'appearance'}
+            aria-current={activeSection === 'appearance' ? 'page' : undefined}
+          >
+            <span class="nav-icon" aria-hidden="true"><Palette size={18} strokeWidth={2} /></span>
+            <span class="nav-copy"><strong>{$t('settings.appearance')}</strong><small>{$t('settings.appearanceSub')}</small></span>
           </button>
           <button
             class:active={activeSection === 'keys'}
@@ -1298,21 +1319,43 @@
                   >
                     <span class="lang-native">{lang.label}</span>
                     <span class="lang-check" class:show={active} aria-hidden="true"><Check size={15} strokeWidth={2.5} /></span>
-                  </button>
-                {/each}
+                  </button>                {/each}
               </div>
             </section>
-          {:else}
+          {:else if activeSection === 'appearance'}
             <section>
               <div class="section-head">
                 <div>
-                  <h3>{$t('settings.application')}</h3>
-                  <p>{$t('settings.appSub')}</p>
+                  <h3>{$t('settings.appearance')}</h3>
+                  <p>{$t('settings.appearanceDesc')}</p>
                 </div>
               </div>
 
               <div class="pref-group">
-                <span class="pref-group-label">{$t('settings.sectionInterface')}</span>
+                <span class="pref-group-label">{$t('settings.themeStyle')}</span>
+                <div class="style-grid" role="radiogroup" aria-label={$t('settings.themeStyle')}>
+                  {#each themeStyles as style (style.key)}
+                    {@const active = $settings.theme_style === style.key}
+                    <button
+                      class="style-card"
+                      class:active
+                      role="radio"
+                      aria-checked={active}
+                      on:click={() => setThemeStyle(style.key)}
+                    >
+                      <span class="style-swatch" class:studio={style.key === 'studio'} class:indigo={style.key === 'indigo'} aria-hidden="true"></span>
+                      <span class="style-copy">
+                        <strong>{$t(style.labelKey)}</strong>
+                        <small>{$t(style.descKey)}</small>
+                      </span>
+                      <span class="style-check" class:show={active} aria-hidden="true"><Check size={15} strokeWidth={2.5} /></span>
+                    </button>
+                  {/each}
+                </div>
+              </div>
+
+              <div class="pref-group">
+                <span class="pref-group-label">{$t('settings.sectionBrightness')}</span>
                 <div class="preference-card">
                   <div>
                     <strong>{$t('settings.theme')}</strong>
@@ -1324,6 +1367,17 @@
                   </div>
                 </div>
               </div>
+            </section>
+          {:else}
+            <section>
+              <div class="section-head">
+                <div>
+                  <h3>{$t('settings.application')}</h3>
+                  <p>{$t('settings.appSub')}</p>
+                </div>
+              </div>
+
+
 
               <div class="pref-group">
                 <span class="pref-group-label">{$t('settings.sectionRecording')}</span>
@@ -1721,6 +1775,58 @@
   .lang-chip.active .lang-native { font-weight: var(--font-weight-semibold); }
   .lang-check { display: inline-flex; opacity: 0; transform: scale(0.5); transition: opacity .18s ease, transform .2s cubic-bezier(0.34, 1.56, 0.64, 1); }
   .lang-check.show { opacity: 1; transform: scale(1); }
+  .style-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px;
+  }
+  .style-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-subtle);
+    color: var(--text);
+    text-align: left;
+    transition: border-color .18s ease, background .18s ease, transform .12s ease, box-shadow .2s ease;
+  }
+  .style-card:hover { background: var(--surface-chip); border-color: var(--accent); transform: translateY(-1px); }
+  .style-card:active { transform: translateY(0); }
+  .style-card.active {
+    border-color: var(--accent);
+    background: rgba(var(--accent-rgb), 0.07);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  /* Swatch preview: a fixed surface chip with the style's accent lamp. The
+     colors are hardcoded brand previews, so they must not use the live CSS
+     variables (which already reflect the active style). */
+  .style-swatch {
+    width: 40px; height: 40px; flex: 0 0 40px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    position: relative; overflow: hidden;
+  }
+  .style-swatch.studio { background: #17140f; }
+  .style-swatch.indigo { background: #0f1115; }
+  .style-swatch::before {
+    content: ''; position: absolute; left: 5px; right: 5px; top: 5px; height: 12px;
+    border-radius: 3px;
+  }
+  .style-swatch.studio::before { background: #f2b34a; }
+  .style-swatch.indigo::before { background: #6366f1; }
+  .style-swatch::after {
+    content: ''; position: absolute; left: 5px; right: 5px; bottom: 5px; height: 7px;
+    border-radius: 3px;
+  }
+  .style-swatch.studio::after { background: #29241c; }
+  .style-swatch.indigo::after { background: #1a1d24; }
+  .style-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .style-copy strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); line-height: 1.2; }
+  .style-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.35; }
+  .style-check { display: inline-flex; opacity: 0; transform: scale(0.5); transition: opacity .18s ease, transform .2s cubic-bezier(0.34, 1.56, 0.64, 1); color: var(--accent-ink); }
+  .style-check.show { opacity: 1; transform: scale(1); }
   .recording-format button { min-width: 0; }
   .format-detail { color: var(--text-dim); font-size: var(--font-size-caption); }
   .contact-card { margin-top: 2px; }

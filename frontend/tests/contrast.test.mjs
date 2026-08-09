@@ -48,14 +48,27 @@ function parseBlock(regex, label) {
 }
 
 // Base tokens live in plain `:root { ... }`; theme blocks override them.
+// Two visual styles share the same token names: ``studio`` (the default,
+// plain :root) and ``indigo`` (the pre-redesign look, keyed on
+// [data-style="indigo"]). Each style has its own base + dark/light blocks.
 const base = parseBlock(/:root\s*\{([^}]+)\}/, 'base :root');
 const themes = {
   dark: parseBlock(/:root\[data-theme="dark"\]\s*\{([^}]+)\}/, 'dark'),
   light: parseBlock(/:root\[data-theme="light"\]\s*\{([^}]+)\}/, 'light'),
 };
+const indigoBase = parseBlock(/:root\[data-style="indigo"\]\s*\{([^}]+)\}/, 'indigo base');
+const indigoThemes = {
+  dark: parseBlock(/:root\[data-style="indigo"\]\[data-theme="dark"\]\s*\{([^}]+)\}/, 'indigo dark'),
+  light: parseBlock(/:root\[data-style="indigo"\]\[data-theme="light"\]\s*\{([^}]+)\}/, 'indigo light'),
+};
 
-function resolve(theme, name) {
-  return hexToRgb(themes[theme][name] || base[name]);
+const styles = {
+  studio: { base, themes },
+  indigo: { base: indigoBase, themes: indigoThemes },
+};
+
+function resolve(style, theme, name) {
+  return hexToRgb(styles[style].themes[theme][name] || styles[style].base[name]);
 }
 
 // Text color (foreground) on a surface (background). Only tokens that are
@@ -87,17 +100,20 @@ const checks = {
   ],
 };
 
-for (const theme of Object.keys(themes)) {
-  for (const [fg, bg, min] of checks[theme]) {
-    const f = resolve(theme, fg);
-    const b = resolve(theme, bg);
-    if (!f || !b) continue; // non-hex token (e.g. color-mix) — not auditable here
-    test(`${theme}: ${fg} on ${bg} >= ${min}:1`, () => {
-      const ratio = contrast(f, b);
-      assert.ok(
-        ratio >= min,
-        `${theme} ${fg} (${themes[theme][fg] || base[fg]}) on ${bg} (${themes[theme][bg] || base[bg]}) is ${ratio.toFixed(2)}:1, need ${min}:1`,
-      );
-    });
+for (const style of Object.keys(styles)) {
+  for (const theme of Object.keys(checks)) {
+    for (const [fg, bg, min] of checks[theme]) {
+      const f = resolve(style, theme, fg);
+      const b = resolve(style, theme, bg);
+      if (!f || !b) continue; // non-hex token (e.g. color-mix) — not auditable here
+      const src = styles[style];
+      test(`${style} ${theme}: ${fg} on ${bg} >= ${min}:1`, () => {
+        const ratio = contrast(f, b);
+        assert.ok(
+          ratio >= min,
+          `${style} ${theme} ${fg} (${src.themes[theme][fg] || src.base[fg]}) on ${bg} (${src.themes[theme][bg] || src.base[bg]}) is ${ratio.toFixed(2)}:1, need ${min}:1`,
+        );
+      });
+    }
   }
 }

@@ -39,6 +39,7 @@ def test_save_round_trips_all_user_preferences(tmp_path):
         recording_audio_format="flac",
         delete_wav_after=True,
         theme="light",
+        theme_style="indigo",
         output_dir="custom-output",
     )
 
@@ -83,6 +84,7 @@ def test_old_settings_get_free_openrouter_default(tmp_path):
     assert settings.custom_api_base_url == ""
     assert settings.custom_api_model == ""
     assert settings.theme == "dark"
+    assert settings.theme_style == "studio"
     assert settings.validate() == []
 
 
@@ -96,6 +98,8 @@ def test_openrouter_model_id_accepts_free_and_paid_models():
     assert Settings(openrouter_model="provider/nested/model").validate()
     assert Settings(theme="light").validate() == []
     assert Settings(theme="sepia").validate()
+    assert Settings(theme_style="indigo").validate() == []
+    assert Settings(theme_style="sepia").validate()
 
 
 def test_recording_audio_format_defaults_and_validation(tmp_path):

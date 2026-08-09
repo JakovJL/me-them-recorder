@@ -511,6 +511,7 @@ class WebApi:
             "delete_wav_after": self.settings.delete_wav_after,
             "auto_save_transcript": self.settings.auto_save_transcript,
             "theme": self.settings.theme,
+            "theme_style": self.settings.theme_style,
             "live_transcription": self.settings.live_transcription,
             "live_chunk_seconds": self.settings.live_chunk_seconds,
             "global_hotkey_start": self.settings.global_hotkey_start,
@@ -2037,6 +2038,13 @@ class WebApi:
         self.settings.theme = theme
         self._persist_settings()
         self._put("theme", theme)
+
+    def set_theme_style(self, style: str) -> None:
+        if style not in {"studio", "indigo"}:
+            style = "studio"
+        self.settings.theme_style = style
+        self._persist_settings()
+        self._put("theme_style", style)
 
     def set_delete_wav(self, value: bool) -> None:
         if self._reject_locked_configuration():

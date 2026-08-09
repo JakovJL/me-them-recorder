@@ -23,6 +23,9 @@ const POLL_MS = 120;
 // the first paint. The backend settings remain authoritative; this is only a
 // first-paint cache kept in sync by applyTheme().
 const THEME_STORAGE_KEY = 'me-them-theme';
+// First-paint cache for the visual style ("studio" | "indigo"); absence of
+// the data-style attribute means studio. Kept in sync by applyThemeStyle().
+const THEME_STYLE_STORAGE_KEY = 'me-them-theme-style';
 
 // Overall percent for the titlebar status line from a (done, total) pair.
 function pctOf([done, total]) {
@@ -35,6 +38,23 @@ export function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', value);
   try {
     localStorage.setItem(THEME_STORAGE_KEY, value);
+  } catch {
+    /* storage may be unavailable in some embedded contexts; the attribute is what matters */
+  }
+}
+
+// Apply the visual style attribute and remember it for the next launch.
+// The absence of data-style means the studio look, so switching back
+// removes the attribute entirely.
+export function applyThemeStyle(style) {
+  const value = style === 'indigo' ? 'indigo' : 'studio';
+  if (value === 'studio') {
+    document.documentElement.removeAttribute('data-style');
+  } else {
+    document.documentElement.setAttribute('data-style', value);
+  }
+  try {
+    localStorage.setItem(THEME_STYLE_STORAGE_KEY, value);
   } catch {
     /* storage may be unavailable in some embedded contexts; the attribute is what matters */
   }
@@ -54,6 +74,7 @@ function installDevApi() {
     delete_wav_after: false,
     auto_save_transcript: true,
     theme: 'dark',
+    theme_style: 'studio',
     openrouter_model: 'openrouter/free',
     openrouter_allow_data_collection: false,
     analysis_provider: 'openrouter',
@@ -147,6 +168,7 @@ function installDevApi() {
         return { ok: true, value };
       },
       set_theme: ok,
+      set_theme_style: ok,
       set_recording_audio_format: async (value) => {
         state.recording_audio_format = value;
         return { ok: true, value };
@@ -525,6 +547,9 @@ export function applyEvent(ev) {
     case 'theme':
       applyTheme(ev.payload);
       break;
+    case 'theme_style':
+      applyThemeStyle(ev.payload);
+      break;
     case 'settings': settings.update((s) => ({ ...s, ...ev.payload })); break;
     case 'update': {
       const previous = get(updateStatus);
@@ -618,7 +643,8 @@ export async function init() {
   await ready();
   const s = await api().get_initial_state();
   const initialTheme = s.theme === 'light' ? 'light' : 'dark';
-  settings.set({ ...s, theme: initialTheme });
+  const initialStyle = s.theme_style === 'indigo' ? 'indigo' : 'studio';
+  settings.set({ ...s, theme: initialTheme, theme_style: initialStyle });
   initLocale(s.ui_language);
   try {
     await api().configure_tray(tNow('tray.open'), tNow('tray.exit'));
@@ -684,6 +710,7 @@ export async function init() {
     if (s.local_setup.prompt_on_start) showLocalSetup(s.local_setup, 'initial');
   }
   applyTheme(initialTheme);
+  applyThemeStyle(initialStyle);
   pollLoop();
 }
 

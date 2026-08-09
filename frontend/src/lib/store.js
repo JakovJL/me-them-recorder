@@ -10,6 +10,7 @@ export const settings = writable({
   delete_wav_after: false,
   auto_save_transcript: true,
   theme: 'dark',
+  theme_style: 'studio',
   live_transcription: false,
   live_chunk_seconds: 30.0,
   global_hotkey_start: 'alt+r',
