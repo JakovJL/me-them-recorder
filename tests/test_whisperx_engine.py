@@ -190,6 +190,38 @@ def test_ensure_model_concurrent_loads_exactly_once(monkeypatch, tmp_path):
     )
 
 
+def test_ensure_model_emits_loading_stage_only_when_cold(monkeypatch, tmp_path):
+    """The stage callback reports loading_model → phase exactly once.
+
+    Loading medium on CPU takes tens of seconds, so the UI must be told the
+    model is loading rather than sitting on a motionless "Transcribing…".
+    A cached model must stay silent so subsequent live chunks do not flicker
+    the phase back and forth.
+    """
+    fake_whisperx = SimpleNamespace(load_model=lambda *args, **kwargs: _FakeModel())
+    monkeypatch.setitem(sys.modules, "whisperx", fake_whisperx)
+    monkeypatch.delenv("HF_HOME", raising=False)
+    monkeypatch.delenv("TORCH_HOME", raising=False)
+
+    engine = WhisperXEngine(model_size="small", models_cache=tmp_path)
+    engine._device_choice = DeviceChoice("cpu", "int8", "test")
+
+    stages: list[str] = []
+    engine._ensure_model(default_params("en"), stage=stages.append)
+    assert stages == ["loading_model", "transcribing"], stages
+
+    # Warm engine: no re-emission (no phase flicker on later chunks).
+    stages.clear()
+    engine._ensure_model(default_params("en"), stage=stages.append)
+    assert stages == []
+
+    # The fused align+diarize entry lands on the diarizing phase after load.
+    engine._model = None
+    stages.clear()
+    engine._ensure_model(default_params("en"), stage=stages.append, phase="diarizing")
+    assert stages == ["loading_model", "diarizing"], stages
+
+
 def test_diarizer_load_uses_managed_cache_explicitly(monkeypatch, tmp_path):
     import model_manager
 
@@ -267,7 +299,7 @@ def test_align_and_diarize_passes_full_result_to_whisperx(monkeypatch, tmp_path)
 
     engine = WhisperXEngine(models_cache=tmp_path)
     engine._device_choice = DeviceChoice("cpu", "int8", "test")
-    engine._ensure_model = lambda params: None
+    engine._ensure_model = lambda params, stage=None, phase="transcribing": None
     engine._transcribe_model = lambda audio, params: {
         "language": "en",
         "segments": [{"start": 0.0, "end": 1.0, "text": "hello"}],

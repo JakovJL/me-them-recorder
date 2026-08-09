@@ -3,7 +3,7 @@ import { call, showToast } from './bridge.js';
 import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
   meetingTitle, settingsOpen, desiredSettingsSection,
-  modelDownload, roomMaxSpeakers,
+  modelDownload, roomMaxSpeakers, analysisFocus,
   showLocalSetup,
 } from './store.js';
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
@@ -130,7 +130,9 @@ export async function save() {
 }
 
 export async function analyze() {
-  const r = await call('analyze_transcript');
+  // Send the current per-meeting summary customization (sections, detail
+  // level, optional free-text instructions) with the request.
+  const r = await call('analyze_transcript', get(analysisFocus));
   if (!r.ok) showToast(r.error, 'error');
 }
 

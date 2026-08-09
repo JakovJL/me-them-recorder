@@ -61,7 +61,7 @@ def transcribe_call(
 
         if stage is not None:
             stage("transcribing")
-        segs = engine.transcribe(path, params, progress=cb)
+        segs = engine.transcribe(path, params, progress=cb, stage=stage)
         for segment in segs:
             segment.speaker = label
         phase += 1
@@ -108,10 +108,13 @@ def transcribe_room(
     """
     if not with_diarization:
         if engine is not None:
-            return engine.transcribe(mono_wav, params, progress=progress)
+            return engine.transcribe(
+                mono_wav, params, progress=progress, stage=stage,
+            )
         return _run_engine(
             engine_key, mono_wav, params, progress,
             engine_model=engine_model,
+            stage=stage,
         )
 
     shared_engine = engine
@@ -181,7 +184,9 @@ def transcribe_online(
     with operation:
         if stage is not None:
             stage("transcribing")
-        me_segments = engine.transcribe(me_wav, params, progress=phase_progress())
+        me_segments = engine.transcribe(
+            me_wav, params, progress=phase_progress(), stage=stage,
+        )
         for segment in me_segments:
             segment.speaker = "me"
         phase += 1
@@ -238,7 +243,9 @@ def _room_segments(
         if use_external_runtime():
             if stage is not None:
                 stage("transcribing")
-            segments = engine.transcribe(mono_wav, params, progress=progress)
+            segments = engine.transcribe(
+                mono_wav, params, progress=progress, stage=stage,
+            )
             from local_runtime_client import (
                 LocalRuntimeWorkerError,
                 runtime_diarize,
@@ -263,6 +270,7 @@ def _room_segments(
             stage("diarizing")
         return engine.align_and_diarize(
             mono_wav, params, progress=progress, max_speakers=max_speakers,
+            stage=stage,
         )
 
     # Groq: transcribe first, then fuse with a separate pyannote pass.
@@ -272,9 +280,12 @@ def _room_segments(
         segments = _run_engine(
             engine_key, mono_wav, params, progress,
             engine_model=engine_model,
+            stage=stage,
         )
     else:
-        segments = engine.transcribe(mono_wav, params, progress=progress)
+        segments = engine.transcribe(
+            mono_wav, params, progress=progress, stage=stage,
+        )
     from diarize import pyannote_diar, merge as merge_mod
     from local_runtime_client import LocalRuntimeWorkerError
     try:
@@ -301,9 +312,10 @@ def _run_engine(
     params: TranscribeParams,
     progress: Optional[Callable[[int, int], None]],
     engine_model: Optional[str] = None,
+    stage: Optional[Callable[[str], None]] = None,
 ) -> list[Segment]:
     engine = _create_engine(engine_key, engine_model)
-    return engine.transcribe(audio_path, params, progress=progress)
+    return engine.transcribe(audio_path, params, progress=progress, stage=stage)
 
 
 def _create_engine(engine_key: str, engine_model: Optional[str] = None):

@@ -14,7 +14,7 @@ def test_call_reuses_one_engine_for_both_channels(monkeypatch):
         def __init__(self):
             self.calls = []
 
-        def transcribe(self, path, params, progress=None):
+        def transcribe(self, path, params, progress=None, stage=None):
             self.calls.append(path)
             if progress is not None:
                 progress(1, 2)
@@ -49,12 +49,47 @@ def test_call_reuses_one_engine_for_both_channels(monkeypatch):
     assert injected.calls == [Path("me-2.wav"), Path("them-2.wav")]
 
 
+def test_call_forwards_stage_to_engine(monkeypatch):
+    """A cold engine's loading_model phase flows through transcribe_call.
+
+    The pipeline announces the transcribing phase before each channel; the
+    engine reports loading_model while the cold model loads and transcribing
+    again once it is in memory. A warmed engine (second channel) stays silent
+    on the load label.
+    """
+    class FakeEngine:
+        def __init__(self):
+            self.loaded = False
+
+        def transcribe(self, path, params, progress=None, stage=None):
+            if not self.loaded:
+                self.loaded = True
+                if stage is not None:
+                    stage("loading_model")
+            if stage is not None:
+                stage("transcribing")
+            return [Segment(0.0, 1.0, path.stem)]
+
+    stages: list[str] = []
+    pipeline.transcribe_call(
+        Path("me.wav"), Path("them.wav"), "local", default_params("en"),
+        stage=stages.append, engine=FakeEngine(),
+    )
+
+    assert stages == [
+        "transcribing",  # pipeline: phase 0 (mic)
+        "loading_model", "transcribing",  # cold engine loads once
+        "transcribing",  # pipeline: phase 1 (system audio)
+        "transcribing",  # warm engine: no load label
+    ], stages
+
+
 def test_online_transcribes_mic_and_diarizes_system_channel(monkeypatch):
     class FakeEngine:
         def __init__(self):
             self.calls = []
 
-        def transcribe(self, path, params, progress=None):
+        def transcribe(self, path, params, progress=None, stage=None):
             self.calls.append(path)
             return [Segment(0.0, 1.0, path.stem)]
 
@@ -95,7 +130,7 @@ def test_online_transcribes_mic_and_diarizes_system_channel(monkeypatch):
 
 def test_online_diarization_failure_keeps_remote_text_as_them(monkeypatch):
     class FakeEngine:
-        def transcribe(self, path, params, progress=None):
+        def transcribe(self, path, params, progress=None, stage=None):
             return [Segment(0.0, 1.0, "me")]
 
     def fail_room(*_args, **_kwargs):
@@ -122,7 +157,7 @@ def test_online_diarization_failure_keeps_remote_text_as_them(monkeypatch):
 
 def test_online_no_remote_boundaries_falls_back_to_them(monkeypatch):
     class FakeEngine:
-        def transcribe(self, path, params, progress=None):
+        def transcribe(self, path, params, progress=None, stage=None):
             return [Segment(0.0, 1.0, "me")]
 
     monkeypatch.setattr(
@@ -152,11 +187,11 @@ def test_room_uses_injected_or_created_local_engine(monkeypatch):
             self.calls = []
             self.transcribe_calls = []
 
-        def align_and_diarize(self, path, params, progress=None, max_speakers=None):
+        def align_and_diarize(self, path, params, progress=None, max_speakers=None, stage=None):
             self.calls.append((path, max_speakers))
             return [Segment(0.0, 1.0, "room", speaker="SPEAKER_00")]
 
-        def transcribe(self, path, params, progress=None):
+        def transcribe(self, path, params, progress=None, stage=None):
             self.transcribe_calls.append(path)
             return [Segment(0.0, 1.0, "runtime room")]
 

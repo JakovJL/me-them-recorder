@@ -64,7 +64,11 @@ class GroqEngine:
         audio_path: Path,
         params: TranscribeParams,
         progress: Optional[Callable[[int, int], None]] = None,
+        stage: Optional[Callable[[str], None]] = None,
     ) -> list[Segment]:
+        # ``stage`` is accepted for interface parity with the local engines
+        # (which report model loading); a cloud engine has no local model to
+        # load, so the callback is intentionally unused.
         api_key = os.environ.get("GROQ_API_KEY")
         if not api_key:
             raise GroqError(
@@ -82,6 +86,7 @@ class GroqEngine:
         sample_rate: int,
         params: TranscribeParams,
         progress: Optional[Callable[[int, int], None]] = None,
+        stage: Optional[Callable[[str], None]] = None,
     ):
         """Transcribe an in-memory mono float32 buffer.
 
@@ -89,6 +94,9 @@ class GroqEngine:
         file decode (``_load_mono``) and goes straight to VAD + upload. The
         chunk's local timestamps start at 0; the caller is responsible for
         offsetting segments onto the session timeline.
+
+        ``stage`` is accepted for interface parity and unused (no local
+        model to load for a cloud engine).
         """
         import numpy as np
 

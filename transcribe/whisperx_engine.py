@@ -109,12 +109,31 @@ class WhisperXEngine:
             log.info("whisperx: %s", self._device_choice.reason)
         return self._device_choice
 
-    def _ensure_model(self, params: TranscribeParams) -> None:
+    def _ensure_model(
+        self,
+        params: TranscribeParams,
+        stage: Optional[Callable[[str], None]] = None,
+        phase: str = "transcribing",
+    ) -> None:
+        """Load the WhisperX model exactly once, reporting the load phase.
+
+        Loading medium on CPU takes tens of seconds; without an event the UI
+        would keep showing the previous phase ("Transcribing…") while the
+        user stares at a motionless shimmer. When ``stage`` is given and the
+        model is actually cold, emit ``loading_model`` before the load and
+        the caller's ``phase`` (default "transcribing"; "diarizing" for the
+        fused align+diarize entry) once it is in memory, so the UI always
+        lands on a truthful phase and never gets stuck on the load label.
+        Both emissions happen under ``_model_lock`` so a racing first-caller
+        can never interleave its own phase events between them.
+        """
         if self._model is not None:
             return
         with self._model_lock:
             if self._model is not None:
                 return
+            if stage is not None:
+                stage("loading_model")
             # Set caches before importing WhisperX: its import chain
             # initializes Transformers and may otherwise touch the
             # user-wide HF cache.
@@ -143,19 +162,24 @@ class WhisperXEngine:
                 vad_options={"vad_onset": 0.5, "vad_offset": 0.363},
                 local_files_only=True,
             )
+            if stage is not None:
+                stage(phase)
 
     def transcribe(
         self,
         audio_path: Path,
         params: TranscribeParams,
         progress: Optional[Callable[[int, int], None]] = None,
+        stage: Optional[Callable[[str], None]] = None,
     ) -> list[Segment]:
         """Transcribe a supported source-audio file into Segments.
 
         `progress(done_segments, total_segments_or_unknown)` is called as
-        segments are produced; total may be 0 if unknown.
+        segments are produced; total may be 0 if unknown. `stage` reports
+        coarse pipeline phases (``loading_model`` while a cold model loads,
+        then ``transcribing``).
         """
-        self._ensure_model(params)
+        self._ensure_model(params, stage=stage)
         from audio.io import load_audio_mono
 
         audio = load_audio_mono(audio_path)
@@ -166,6 +190,7 @@ class WhisperXEngine:
         samples: "np.ndarray",
         params: TranscribeParams,
         progress: Optional[Callable[[int, int], None]] = None,
+        stage: Optional[Callable[[str], None]] = None,
     ) -> list[Segment]:
         """Transcribe an in-memory float32 numpy buffer.
 
@@ -177,7 +202,7 @@ class WhisperXEngine:
         Robust normalization is applied here exactly as in ``transcribe`` so
         the two entry points share the same inference path and results.
         """
-        self._ensure_model(params)
+        self._ensure_model(params, stage=stage)
         import numpy as np
         from audio.preprocess import robust_normalize
 
@@ -289,6 +314,7 @@ class WhisperXEngine:
         params: TranscribeParams,
         progress: Optional[Callable[[int, int], None]] = None,
         max_speakers: Optional[int] = None,
+        stage: Optional[Callable[[str], None]] = None,
     ) -> list[Segment]:
         """Transcribe + forced-align + diarize in one pass (Room mode, local).
 
@@ -296,8 +322,12 @@ class WhisperXEngine:
         speaker label on each. The me/them mapping itself is applied later
         by diarize.assign.assign_me_them — this method only attaches the
         raw pyannote label (e.g. "SPEAKER_00").
+
+        ``stage`` reports ``loading_model`` while a cold model loads and
+        ``diarizing`` once it is ready (this call IS the speaker-separation
+        phase; WhisperX's fused path has no granular progress of its own).
         """
-        self._ensure_model(params)
+        self._ensure_model(params, stage=stage, phase="diarizing")
         import whisperx  # type: ignore
 
         from audio.io import load_audio_mono

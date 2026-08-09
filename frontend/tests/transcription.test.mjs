@@ -37,6 +37,11 @@ describe('decodeTranscriptionProgress', () => {
 });
 
 describe('transcriptionLabelKey', () => {
+  test('the loading_model stage always wins over phase labels', () => {
+    assert.equal(transcriptionLabelKey('loading_model', 0, 1), 'loadingModel');
+    assert.equal(transcriptionLabelKey('loading_model', 1, 2), 'loadingModel');
+  });
+
   test('the diarizing stage always wins over phase labels', () => {
     assert.equal(transcriptionLabelKey('diarizing', 0, 1), 'diarizing');
     assert.equal(transcriptionLabelKey('diarizing', 1, 2), 'diarizing');
@@ -55,13 +60,13 @@ describe('transcriptionLabelKey', () => {
     // No locale may still carry the English placeholder for these new keys —
     // a user in a ru/zh/ja/etc. interface must see their own language.
     const locales = ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi'];
-    const keys = ['transcribing', 'transcribingMic', 'transcribingSystem', 'diarizing'];
+    const keys = ['transcribing', 'transcribingMic', 'transcribingSystem', 'diarizing', 'loadingModel'];
     for (const locale of locales) {
       for (const key of keys) {
         const out = translate(locale, 'rightbar.' + key);
         assert.notEqual(out, '', `${locale}: rightbar.${key} must not be empty`);
         if (locale !== 'en') {
-          assert.ok(!/Recognizing|Separating/.test(out), `${locale}: rightbar.${key} must be translated, got '${out}'`);
+          assert.ok(!/Recognizing|Separating|Loading/.test(out), `${locale}: rightbar.${key} must be translated, got '${out}'`);
         }
       }
     }

@@ -21,11 +21,14 @@ export function decodeTranscriptionProgress(done, total) {
 
 /**
  * i18n key (without the ``rightbar.`` prefix) describing what is happening:
+ * - loading_model stage → cold model is loading (tens of seconds on CPU),
+ *   shown as indeterminate progress;
  * - diarizing stage → speaker separation, shown as indeterminate progress;
  * - two+ phases → the pipeline's own "mic then system audio" order;
  * - otherwise the plain transcribing label.
  */
 export function transcriptionLabelKey(stage, phase, phaseTotal) {
+  if (stage === 'loading_model') return 'loadingModel';
   if (stage === 'diarizing') return 'diarizing';
   if (phaseTotal > 1) return phase === 0 ? 'transcribingMic' : 'transcribingSystem';
   return 'transcribing';

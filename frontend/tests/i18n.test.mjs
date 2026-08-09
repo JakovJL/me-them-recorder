@@ -28,6 +28,7 @@ import {
   analysis,
   analysisState,
   analysisError,
+  analysisFocus,
   questionState,
   questionError,
   questionHistory,
@@ -221,11 +222,17 @@ describe('resetRecordingUi', () => {
     transcriptionError.set({ key: 'error.unexpected' });
     analysis.set({ summary: 'old' });
     analysisError.set({ key: 'error.unexpected' });
+    analysisFocus.set({ sections: ['tasks'], emphasis: 'detailed', instructions: 'keep' });
     questionError.set({ key: 'error.unexpected' });
     questionHistory.set([{ question: 'old' }]);
     recordingElapsed.set(8);
     currentMeeting.set({ stem: 'old' });
     view.set('transcript');
+
+    settings.update((value) => ({
+      ...value,
+      analysis_focus: { sections: ['decisions', 'chapters'], emphasis: 'concise' },
+    }));
 
     assert.equal(resetRecordingUi(), true);
     assert.equal(get(recordingElapsed), 0);
@@ -235,6 +242,13 @@ describe('resetRecordingUi', () => {
     assert.equal(get(hasWav), false);
     assert.equal(get(hasTranscript), false);
     assert.equal(get(analysis), null);
+    // A new recording restores the persisted default focus, dropping the
+    // per-meeting free-text instructions.
+    assert.deepEqual(get(analysisFocus), {
+      sections: ['decisions', 'chapters'],
+      emphasis: 'concise',
+      instructions: '',
+    });
     assert.deepEqual(get(questionHistory), []);
     assert.equal(get(currentMeeting), null);
     assert.equal(get(view), 'recorder');

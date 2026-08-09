@@ -7,6 +7,7 @@ setupPywebviewMock();
 
 const {
   transcriptionProgress, analysisProgress, questionProgress, status,
+  transcriptionStage, liveState,
 } = await import('../src/lib/store.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 
@@ -35,6 +36,42 @@ describe('transcriptionProgress', () => {
       get(transcriptionProgress), [0, 0],
       'transcription_state idle must reset the bar',
     );
+  });
+});
+
+describe('transcriptionStage', () => {
+  test('transcription_stage events drive the coarse phase store', () => {
+    applyEvent({ kind: 'transcription_stage', payload: 'loading_model' });
+    assert.equal(get(transcriptionStage), 'loading_model');
+    applyEvent({ kind: 'transcription_stage', payload: 'diarizing' });
+    assert.equal(get(transcriptionStage), 'diarizing');
+  });
+
+  test('starting a transcription resets the stage to transcribing', () => {
+    applyEvent({ kind: 'transcription_stage', payload: 'loading_model' });
+    applyEvent({ kind: 'transcription_state', payload: 'running' });
+    assert.equal(get(transcriptionStage), 'transcribing');
+    // Restore a quiet idle workspace so sibling tests see a clean state
+    // (the diarizing stage above also published a titlebar status line).
+    applyEvent({ kind: 'transcription_state', payload: 'idle' });
+    status.set('');
+  });
+});
+
+describe('liveState', () => {
+  test('live_state events drive the drawer phase store', () => {
+    applyEvent({ kind: 'live_state', payload: 'processing' });
+    assert.equal(get(liveState).phase, 'processing');
+    assert.ok(get(liveState).at > 0, 'the phase transition must be timestamped');
+    applyEvent({ kind: 'live_state', payload: 'streaming' });
+    assert.equal(get(liveState).phase, 'streaming');
+  });
+
+  test('starting a recording resets the phase to streaming', () => {
+    applyEvent({ kind: 'live_state', payload: 'processing' });
+    applyEvent({ kind: 'state', payload: 'recording' });
+    assert.equal(get(liveState).phase, 'streaming');
+    applyEvent({ kind: 'state', payload: 'idle' });
   });
 });
 
@@ -73,21 +110,34 @@ describe('analysis/question background progress', () => {
     applyEvent({ kind: 'transcription_state', payload: 'idle' });
   });
 
-  test('a single-request analysis shows no percent, not a stuck 0%', () => {
+  test('a single-request analysis shows an indeterminate state, not a stuck 0%', () => {
     // Short transcripts are one request (total 1); a percent would sit at 0%
-    // for the whole model call, then jump to 100.
+    // for the whole model call, then jump to 100. The label is marked
+    // indeterminate instead so the titlebar pulses and the sidebar shimmers.
     applyEvent({ kind: 'analysis_progress', payload: [0, 1] });
-    assert.deepEqual(get(status), { key: 'status.analyzing', params: {} });
+    assert.deepEqual(get(status), {
+      key: 'status.analyzing',
+      params: {},
+      indeterminate: true,
+    });
     applyEvent({ kind: 'question_progress', payload: [0, 1] });
-    assert.deepEqual(get(status), { key: 'status.searchingAnswer', params: {} });
+    assert.deepEqual(get(status), {
+      key: 'status.searchingAnswer',
+      params: {},
+      indeterminate: true,
+    });
   });
 
-  test('an unknown total yields the plain label, not a crash', () => {
+  test('an unknown total yields the indeterminate label, not a crash', () => {
     applyEvent({ kind: 'analysis_progress', payload: [0, 0] });
-    assert.deepEqual(get(status), { key: 'status.analyzing', params: {} });
+    assert.deepEqual(get(status), {
+      key: 'status.analyzing',
+      params: {},
+      indeterminate: true,
+    });
   });
 
-  test('a multi-request analysis shows a real percent', () => {
+  test('a multi-request analysis shows a real percent, not indeterminate', () => {
     applyEvent({ kind: 'analysis_progress', payload: [1, 4] });
     assert.deepEqual(get(status), {
       key: 'status.analyzingProgress',

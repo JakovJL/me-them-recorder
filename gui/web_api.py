@@ -19,7 +19,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import webview
 import updater
@@ -537,6 +537,7 @@ class WebApi:
             "transcription_warning": getattr(self, "_transcription_warning", ""),
             "openrouter_model": self.settings.openrouter_model,
             "analysis_provider": self.settings.analysis_provider,
+            "analysis_focus": self.settings.analysis_focus,
             "custom_api_base_url": self.settings.custom_api_base_url,
             "custom_api_model": self.settings.custom_api_model,
             "openrouter_allow_data_collection": (
@@ -1809,6 +1810,27 @@ class WebApi:
         self._put("settings", {"analysis_provider": provider})
         return {"ok": True, "provider": provider}
 
+    def set_analysis_focus_default(self, sections=None, emphasis=None) -> dict:
+        """Persist the default summary focus for future analyses.
+
+        Only the section list and detail level are stored; the free-text
+        instructions are ephemeral per-meeting input and never persisted.
+        """
+        from analysis.core import normalize_focus
+
+        normalized = normalize_focus({
+            "sections": sections if isinstance(sections, list) else [],
+            "emphasis": emphasis if isinstance(emphasis, str) else "",
+            "instructions": "",
+        })
+        self.settings.analysis_focus = {
+            "sections": normalized["sections"],
+            "emphasis": normalized["emphasis"],
+        }
+        self._persist_settings()
+        self._put("settings", {"analysis_focus": self.settings.analysis_focus})
+        return {"ok": True, "analysis_focus": self.settings.analysis_focus}
+
     def list_custom_models(
         self,
         base_url: str,
@@ -2651,6 +2673,22 @@ class WebApi:
 
         engine_key = self.settings.engine
         params = default_params(self.settings.language, self._glossary_prompt())
+        # Forward coarse pipeline phases to the drawer: a cold local engine
+        # loads its model on the first chunk, so without this the LIVE panel
+        # would sit on "Waiting for the first speech fragments…" for the
+        # whole load.
+        def stage(key: str) -> None:
+            self._put("transcription_stage", key)
+
+        # Worker-level phases for the LIVE drawer: 'streaming' while audio is
+        # being collected between windows, 'processing' while a window's
+        # inference is actually in flight. The frontend timestamps each
+        # transition and shows a live elapsed counter, so a slow CPU that
+        # takes longer than the cadence to transcribe a window does not look
+        # like a hang.
+        def live_phase(key: str) -> None:
+            self._put("live_state", key)
+
         try:
             engine = get_engine(engine_key, self._current_model_value())
         except Exception:  # noqa: BLE001
@@ -2672,6 +2710,7 @@ class WebApi:
         me_start = 0
         them_start = 0
         deadline = time.monotonic() + cadence
+        live_phase("streaming")
 
         try:
             while self._live_running and self.session is not None:
@@ -2688,8 +2727,10 @@ class WebApi:
                 if not self._live_running:
                     break
                 try:
+                    live_phase("processing")
                     me_start, them_start = self._live_drain_once(
-                        session, engine, engine_key, params, stem, me_start, them_start
+                        session, engine, engine_key, params, stem,
+                        me_start, them_start, stage=stage,
                     )
                 except Exception:  # noqa: BLE001
                     # Keep any completed draft chunks. Stop will still run the
@@ -2701,17 +2742,21 @@ class WebApi:
                     )
                     self._live_running = False
                     return
+                live_phase("streaming")
                 deadline = time.monotonic() + cadence
 
             # Final drain to capture audio recorded after the last cadence tick.
             if self.session is not None:
                 try:
+                    live_phase("processing")
                     self._live_drain_once(
                         self.session, engine, engine_key, params, stem,
-                        me_start, them_start,
+                        me_start, them_start, stage=stage,
                     )
                 except Exception:  # noqa: BLE001
                     log.exception("live: final drain failed")
+                else:
+                    live_phase("streaming")
         finally:
             # The worker thread is exiting: drop our handles so a
             # later stop_recording cannot join a stale thread.
@@ -2728,6 +2773,7 @@ class WebApi:
         stem: str,
         me_start: int,
         them_start: int,
+        stage: Optional[Callable[[str], None]] = None,
     ) -> tuple[int, int]:
         """Transcribe one window and accumulate the resulting segments."""
         from audio.io import collect_chunk_samples
@@ -2779,6 +2825,7 @@ class WebApi:
             params=params,
             engine=engine,
             context_prompt=context_prompt,
+            stage=stage,
         )
         if segments:
             # Guard the shared buffer so the harvest (which may run
@@ -3848,7 +3895,13 @@ class WebApi:
         self._put("status", _msg("status.analysisAutosaved", stem=stem))
         self._emit_meeting_history()
 
-    def analyze_transcript(self) -> dict:
+    def analyze_transcript(self, focus=None) -> dict:
+        """Generate the meeting summary for the current transcript.
+
+        ``focus`` (optional) is the user's per-meeting summary customization:
+        ``{sections, emphasis, instructions}``. It is normalized here and
+        passed to the provider; see analysis.core.analyze_transcript.
+        """
         if getattr(self, "session", None) is not None:
             return {"ok": False, "error": _msg("error.stopRecordingFirst")}
         if not self._last_segments:
@@ -3863,6 +3916,9 @@ class WebApi:
             or not self.settings.custom_api_model
         ):
             return {"ok": False, "error": _msg("error.customApiNotConfigured")}
+        from analysis.core import normalize_focus
+
+        focus = normalize_focus(focus)
         snapshot = self._begin_analysis()
         if snapshot is None:
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
@@ -3899,6 +3955,7 @@ class WebApi:
                         progress=progress,
                         cancel=cancel,
                         output_language=self._analysis_output_language(segments),
+                        focus=focus,
                     )
                 else:
                     from analysis import analyze_transcript as run_analysis
@@ -3916,6 +3973,7 @@ class WebApi:
                         ),
                         cancel=cancel,
                         output_language=self._analysis_output_language(segments),
+                        focus=focus,
                     )
                 # Decorate with a human-friendly model name so the UI can show
                 # "Cohere: North Mini Code (free)" instead of the raw id. The

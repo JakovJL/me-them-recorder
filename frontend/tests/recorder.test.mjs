@@ -8,9 +8,9 @@ setupPywebviewMock();
 
 const {
   recState, settings, modelsState, settingsOpen, meetingGlossary, themName,
-  roomMaxSpeakers,
+  roomMaxSpeakers, analysisFocus,
 } = await import('../src/lib/store.js');
-const { start, stop } = await import('../src/lib/recorder.js');
+const { start, stop, analyze } = await import('../src/lib/recorder.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 
 describe('recorder', () => {
@@ -21,6 +21,27 @@ describe('recorder', () => {
   });
   afterEach(() => {
     globalThis.setTimeout = originalSetTimeout;
+  });
+
+  test('analyze sends the current summary focus with the request', async () => {
+    let captured;
+    window.pywebview.api.analyze_transcript = (focus) => {
+      captured = focus;
+      return { ok: true };
+    };
+    analysisFocus.set({
+      sections: ['tasks'],
+      emphasis: 'detailed',
+      instructions: 'подчеркни дедлайны',
+    });
+
+    await analyze();
+
+    assert.deepEqual(captured, {
+      sections: ['tasks'],
+      emphasis: 'detailed',
+      instructions: 'подчеркни дедлайны',
+    });
   });
 
   test('stop updates the controls before the bridge call resolves', async () => {

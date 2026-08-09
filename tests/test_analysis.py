@@ -640,3 +640,98 @@ def test_output_language_reaches_the_system_message(monkeypatch):
     )
     system = seen["payload"]["messages"][0]["content"]
     assert "Russian (ru)" not in system
+
+
+def test_focus_deselected_sections_are_zeroed_and_recorded(monkeypatch):
+    """Unselected sections must vanish from the result, and the applied focus
+    must be recorded so the UI renders exactly what was generated."""
+    seen = {}
+
+    def fake_request(payload, key):
+        seen.update(payload=payload)
+        return _response()  # model returns every section filled
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    result = analyze_transcript(
+        [Segment(0, 2, "Обсудим релиз", speaker="me")],
+        "key",
+        focus={
+            "sections": ["decisions"],
+            "emphasis": "concise",
+            "instructions": "focus on budget",
+        },
+    )
+
+    assert result["decisions"] == [{"text": "Решили", "timestamp": "00:00:03"}]
+    assert result["tasks"] == []
+    assert result["questions"] == []
+    assert result["chapters"] == []
+    assert result["focus"] == {"sections": ["decisions"], "emphasis": "concise"}
+
+    system = seen["payload"]["messages"][0]["content"]
+    assert "Include only these sections: decisions." in system
+    assert "Keep every section brief and compact" in system
+    assert "Additional focus requested by the user: focus on budget" in system
+
+
+def test_focus_empty_sections_asks_for_summary_only(monkeypatch):
+    seen = {}
+
+    def fake_request(payload, key):
+        seen.update(payload=payload)
+        return _response()
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    result = analyze_transcript(
+        [Segment(0, 2, "Обсудим релиз", speaker="me")],
+        "key",
+        focus={"sections": [], "emphasis": "detailed", "instructions": ""},
+    )
+
+    assert result["decisions"] == []
+    assert result["tasks"] == []
+    assert result["questions"] == []
+    assert result["chapters"] == []
+    assert result["summary"] == "Кратко"
+    system = seen["payload"]["messages"][0]["content"]
+    assert "Only the summary section is needed" in system
+    assert "Be thorough" in system
+
+
+def test_no_focus_keeps_the_legacy_prompt_and_all_sections(monkeypatch):
+    """focus=None must behave byte-for-byte like before: no focus block in
+    the system prompt, no focus record, no section zeroing."""
+    seen = {}
+
+    def fake_request(payload, key):
+        seen.update(payload=payload)
+        return _response()
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    result = analyze_transcript(
+        [Segment(0, 2, "Обсудим релиз", speaker="me")],
+        "key",
+    )
+
+    system = seen["payload"]["messages"][0]["content"]
+    assert "Include only these sections" not in system
+    assert "focus" not in result
+    assert result["decisions"] == [{"text": "Решили", "timestamp": "00:00:03"}]
+    assert len(result["tasks"]) == 1
+
+
+def test_normalize_focus_clamps_bad_input():
+    from analysis.core import normalize_focus
+
+    assert normalize_focus(None) is None
+    assert normalize_focus("garbage") is None
+    assert normalize_focus({}) is None
+    assert normalize_focus({
+        "sections": ["decisions", "bogus", "decisions"],
+        "emphasis": "loud",
+        "instructions": "a" * 600,
+    }) == {
+        "sections": ["decisions"],
+        "emphasis": "standard",
+        "instructions": "a" * 500,
+    }

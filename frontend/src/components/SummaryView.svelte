@@ -1,18 +1,62 @@
 <script>
   import { Clock3, Coins, Layers3, RefreshCw, Save, Settings2, Sparkles, X } from 'lucide-svelte';
+  import { get } from 'svelte/store';
   import {
     analysis, analysisState, analysisError, analysisProgress,
     questionState, settingsOpen, settings, transcript, transcriptDraft,
+    analysisFocus, ALL_ANALYSIS_SECTIONS,
   } from '../lib/store.js';
-  import { call } from '../lib/bridge.js';
+  import { call, showToast } from '../lib/bridge.js';
   import { analyze, cancelAnalysis, saveAnalysis } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
   import EmptyState from './EmptyState.svelte';
+  import Expandable from './Expandable.svelte';
   import { t, nt, msg } from '../lib/i18n.svelte.js';
   import { displayModel } from '../lib/format.js';
 
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
+  // The displayed result carries the focus it was generated with (old saved
+  // analyses have none and default to showing every section).
+  $: resultSections = Array.isArray($analysis?.focus?.sections)
+    ? $analysis.focus.sections
+    : ALL_ANALYSIS_SECTIONS;
+  let focusOpen = false;
+
+  function toggleSection(key) {
+    analysisFocus.update((f) => ({
+      ...f,
+      sections: f.sections.includes(key)
+        ? f.sections.filter((section) => section !== key)
+        : [...f.sections, key],
+    }));
+  }
+
+  function setEmphasis(value) {
+    analysisFocus.update((f) => ({ ...f, emphasis: value }));
+  }
+
+  function onInstructionsInput(event) {
+    analysisFocus.update((f) => ({ ...f, instructions: event.target.value }));
+  }
+
+  function resetFocus() {
+    const focusDefault = get(settings).analysis_focus || {
+      sections: ALL_ANALYSIS_SECTIONS,
+      emphasis: 'standard',
+    };
+    analysisFocus.set({ ...focusDefault, instructions: '' });
+  }
+
+  async function saveFocusDefault() {
+    const focus = get(analysisFocus);
+    const result = await call('set_analysis_focus_default', focus.sections, focus.emphasis);
+    if (result.ok) {
+      showToast($t('summary.focusSavedDefault'), 'ok');
+    } else {
+      showToast($msg(result.error), 'error');
+    }
+  }
   $: showSettings = $analysisError && [
     'error.noOpenrouterKey',
     'error.openrouterPrivacyPolicy',
@@ -74,6 +118,42 @@
 </script>
 
 <section class="summary-view" aria-live="polite">
+  <div class="focus-bar">
+    <button class="btn btn-ghost focus-toggle" on:click={() => focusOpen = !focusOpen} aria-expanded={focusOpen}>
+      <Settings2 size={15} /> {$t('summary.focusTitle')}
+    </button>
+  </div>
+  <Expandable open={focusOpen}>
+    <div class="focus-panel-inner">
+      <div class="focus-row">
+        <span class="focus-label">{$t('summary.focusSections')}</span>
+        <div class="focus-chips">
+          <button class="chip" class:on={$analysisFocus.sections.includes('decisions')} on:click={() => toggleSection('decisions')}>{$t('summary.decisions')}</button>
+          <button class="chip" class:on={$analysisFocus.sections.includes('tasks')} on:click={() => toggleSection('tasks')}>{$t('summary.tasks')}</button>
+          <button class="chip" class:on={$analysisFocus.sections.includes('questions')} on:click={() => toggleSection('questions')}>{$t('summary.questions')}</button>
+          <button class="chip" class:on={$analysisFocus.sections.includes('chapters')} on:click={() => toggleSection('chapters')}>{$t('summary.chapters')}</button>
+        </div>
+        <small class="focus-hint">{$t('summary.focusSummaryAlways')}</small>
+      </div>
+      <div class="focus-row">
+        <span class="focus-label">{$t('summary.focusEmphasis')}</span>
+        <div class="focus-seg">
+          <button class:on={$analysisFocus.emphasis === 'concise'} on:click={() => setEmphasis('concise')}>{$t('summary.focusEmphasisConcise')}</button>
+          <button class:on={$analysisFocus.emphasis === 'standard'} on:click={() => setEmphasis('standard')}>{$t('summary.focusEmphasisStandard')}</button>
+          <button class:on={$analysisFocus.emphasis === 'detailed'} on:click={() => setEmphasis('detailed')}>{$t('summary.focusEmphasisDetailed')}</button>
+        </div>
+      </div>
+      <div class="focus-row">
+        <span class="focus-label">{$t('summary.focusInstructions')}</span>
+        <input class="focus-input" type="text" maxlength="500" placeholder={$t('summary.focusInstructionsHint')} value={$analysisFocus.instructions} on:input={onInstructionsInput} />
+      </div>
+      <div class="focus-actions">
+        <button class="btn btn-ghost" on:click={saveFocusDefault}>{$t('summary.focusSaveDefault')}</button>
+        <button class="btn btn-ghost" on:click={resetFocus}>{$t('summary.focusReset')}</button>
+      </div>
+    </div>
+  </Expandable>
+
   {#if $analysis}
     <div class="actions">
       <button class="btn btn-ghost" on:click={analyze} disabled={analyzing || asking || $transcriptDraft}><RefreshCw size={15} />{$t('summary.refresh')}</button>
@@ -144,6 +224,7 @@
           <p>{$analysis.summary || $t('summary.summaryMissing')}</p>
         </section>
 
+        {#if resultSections.includes('decisions')}
         <section class="summary-section">
           <h4>{$t('summary.decisions')}</h4>
           {#if ($analysis.decisions || []).length}
@@ -157,7 +238,9 @@
             </ul>
           {:else}<p class="nothing">{$t('summary.none')}</p>{/if}
         </section>
+        {/if}
 
+        {#if resultSections.includes('tasks')}
         <section class="summary-section">
           <h4>{$t('summary.tasks')}</h4>
           {#if ($analysis.tasks || []).length}
@@ -178,7 +261,9 @@
             </ul>
           {:else}<p class="nothing">{$t('summary.none')}</p>{/if}
         </section>
+        {/if}
 
+        {#if resultSections.includes('questions')}
         <section class="summary-section">
           <h4>{$t('summary.questions')}</h4>
           {#if ($analysis.questions || []).length}
@@ -192,7 +277,9 @@
             </ul>
           {:else}<p class="nothing">{$t('summary.none')}</p>{/if}
         </section>
+        {/if}
 
+        {#if resultSections.includes('chapters')}
         <section class="summary-section">
           <h4>{$t('summary.chapters')}</h4>
           {#if ($analysis.chapters || []).length}
@@ -209,6 +296,7 @@
             </ol>
           {:else}<p class="nothing">{$t('summary.chaptersNone')}</p>{/if}
         </section>
+        {/if}
 
         <footer class="model">{$t('summary.model', {
           model: displayModel($analysis.model_name, $analysis.model, $t),
@@ -220,7 +308,40 @@
 </section>
 
 <style>
-  .summary-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
+  /* The hosting pane clips its children (overflow: hidden), so this section
+     is the single scroll container: when the focus panel pushes content past
+     the fold, the whole view scrolls and nothing becomes unreachable. The
+     result body is a plain block (no inner overflow) with a floor height so
+     flex can never crush it to zero — on very narrow windows the view just
+     scrolls a bit further. */
+  .summary-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; }
+  .focus-bar { display: flex; margin-bottom: 10px; }
+  .focus-toggle { align-self: flex-start; color: var(--text-dim); }
+  .focus-toggle:hover { color: var(--text); border-color: var(--accent); }
+  /* The panel animates open/closed through the shared Expandable (grid-rows +
+     opacity, inert while closed, disabled under prefers-reduced-motion). The
+     inner div carries the visual chrome plus the bottom margin that keeps the
+     panel clear of the actions row / empty state below. */
+  .focus-panel-inner { margin: 0 0 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+  .focus-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .focus-label { flex: 0 0 auto; min-width: 150px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .focus-chips, .focus-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip, .focus-seg button {
+    min-height: 28px; padding: 0 11px; border: 1px solid var(--border); border-radius: var(--radius-full);
+    background: transparent; color: var(--text-dim); font-size: var(--font-size-control);
+  }
+  .chip:hover, .focus-seg button:hover { border-color: var(--accent); color: var(--text); }
+  .chip.on, .focus-seg button.on { border-color: var(--accent); background: rgba(99, 102, 241, 0.14); color: var(--accent-hover); font-weight: var(--font-weight-semibold); }
+  .focus-hint { width: 100%; color: var(--text-dim); font-size: var(--font-size-micro); }
+  .focus-input {
+    flex: 1 1 240px; min-width: 0; min-height: 32px; padding: 0 10px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev);
+    color: var(--text); font-size: var(--font-size-control);
+  }
+  .focus-input:focus { outline: none; border-color: var(--accent); }
+  .focus-actions { display: flex; gap: 7px; }
+  .focus-actions .btn { color: var(--text-dim); }
+  .focus-actions .btn:hover { color: var(--text); }
   .actions, .empty-actions { display: flex; gap: 7px; }
   .actions { justify-self: end; }
   .empty-actions { margin-top: 17px; }
@@ -250,7 +371,7 @@
   .skeleton-lines div:nth-child(2) { width: 94%; }
   .skeleton-lines div:nth-child(3) { width: 86%; }
   .skeleton-lines div:nth-child(4) { width: 68%; }
-  .summary-content { min-height: 0; margin-top: 16px; padding-right: 6px; overflow-y: auto; user-select: text; }
+  .summary-content { flex: 1; min-height: 120px; margin-top: 16px; padding-right: 6px; user-select: text; }
   .summary-document { width: min(760px, 100%); margin: 0 auto; }
   .summary-section { padding: 18px 2px; border-top: 1px solid var(--border); }
   .summary-section:first-child { padding-top: 2px; border-top: none; }

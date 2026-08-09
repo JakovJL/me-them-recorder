@@ -5,10 +5,10 @@ import {
   transcriptionError, transcriptionWarning, transcriptionProgress, transcriptionStage, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
   meetings, currentMeeting, meetingGlossary, themName,
-  analysis, analysisState, analysisError, analysisProgress,
+  analysis, analysisState, analysisError, analysisProgress, analysisFocus,
   questionState, questionError, questionProgress, questionHistory,
   meetingTab, transcriptFocus,
-  liveTranscript,
+  liveTranscript, liveState,
   updateStatus,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
@@ -377,6 +377,11 @@ export function applyEvent(ev) {
         currentMeeting.set(null);
         view.set('recorder');
         liveTranscript.set([]);
+        liveState.set({ phase: 'streaming', at: Date.now() });
+        analysisFocus.set({
+          ...(get(settings).analysis_focus || { sections: ['decisions', 'tasks', 'questions', 'chapters'], emphasis: 'standard' }),
+          instructions: '',
+        });
         transcriptDraft.set(false);
       }
       break;
@@ -446,13 +451,15 @@ export function applyEvent(ev) {
       // Surface the analysis percent in the titlebar line, but never fight
       // the recording/transcription status — those matter more mid-flow and
       // analysis runs in the background (it may overlap a fresh recording).
-      // A single-request analysis (total <= 1) has no meaningful progress:
-      // the percent would sit at 0% for the whole model call, then jump.
+      // A single-request analysis (total <= 1) has no meaningful percent:
+      // it would sit at 0% for the whole model call, then jump. Mark the
+      // label indeterminate instead so the titlebar pulses rather than
+      // looking stuck.
       if (get(recState) === 'idle' && get(transcriptionState) !== 'running') {
         const total = Number(ev.payload[1]) || 0;
         status.set(total > 1
           ? { key: 'status.analyzingProgress', params: { percent: pctOf(ev.payload) } }
-          : { key: 'status.analyzing', params: {} });
+          : { key: 'status.analyzing', params: {}, indeterminate: true });
       }
       break;
     }
@@ -478,7 +485,7 @@ export function applyEvent(ev) {
         const total = Number(ev.payload[1]) || 0;
         status.set(total > 1
           ? { key: 'status.searchingAnswerProgress', params: { percent: pctOf(ev.payload) } }
-          : { key: 'status.searchingAnswer', params: {} });
+          : { key: 'status.searchingAnswer', params: {}, indeterminate: true });
       }
       break;
     }
@@ -552,6 +559,11 @@ export function applyEvent(ev) {
       // Live (in-recording) transcript for Call/Online room:
       // (stem, [segments], "call"). The payload role remains compatible.
       liveTranscript.set(ev.payload[1]);
+      break;
+    case 'live_state':
+      // Worker-level live phase ('streaming' | 'processing'); the drawer
+      // timestamps the transition to show how long a chunk has been running.
+      liveState.set({ phase: ev.payload || 'streaming', at: Date.now() });
       break;
     case 'models_state': {
       const previousDownload = get(modelDownload);
@@ -631,6 +643,15 @@ export async function init() {
   analysis.set(s.analysis || null);
   analysisState.set(s.analysis_state || 'idle');
   analysisError.set(s.analysis_error || '');
+  if (s.analysis_focus) {
+    analysisFocus.set({
+      sections: Array.isArray(s.analysis_focus.sections)
+        ? s.analysis_focus.sections
+        : ['decisions', 'tasks', 'questions', 'chapters'],
+      emphasis: s.analysis_focus.emphasis || 'standard',
+      instructions: '',
+    });
+  }
   questionHistory.set(s.question_history || []);
   questionState.set(s.question_state || 'idle');
   questionError.set(s.question_error || '');

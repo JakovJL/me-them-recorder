@@ -41,6 +41,11 @@ export const settings = writable({
 export const status = writable('');
 export const transcript = writable([]);
 export const liveTranscript = writable([]);
+// Worker-level live-transcription phase for the LIVE drawer: 'streaming'
+// while audio is collected between windows, 'processing' while a window's
+// inference is in flight. ``at`` is the epoch-ms the phase was received, so
+// the drawer can show a live elapsed counter on a slow CPU.
+export const liveState = writable({ phase: 'streaming', at: 0 });
 export const devices = writable({ mic_values: [], loopback_values: [], mic: '', loopback: '', loopback_auto: true });
 export const level = writable(0);
 export const channelHealth = writable({ mode: 'call', me: null, them: null });
@@ -62,6 +67,19 @@ export const analysis = writable(null);
 export const analysisState = writable('idle');
 export const analysisError = writable('');
 export const analysisProgress = writable([0, 0]);
+// Per-meeting summary customization sent with the next analysis request:
+// which sections to include (summary is always produced), the detail level
+// (concise/standard/detailed), and optional free-text instructions. Initialized
+// from the persisted default (settings.analysis_focus) and reset on a new
+// recording; "Save as default" writes the section/emphasis choice back.
+export const analysisFocus = writable({
+  sections: ['decisions', 'tasks', 'questions', 'chapters'],
+  emphasis: 'standard',
+  instructions: '',
+});
+// Sections a finished analysis actually contains; old saved analyses have no
+// focus record, so they default to showing everything.
+export const ALL_ANALYSIS_SECTIONS = ['decisions', 'tasks', 'questions', 'chapters'];
 export const questionState = writable('idle');
 export const questionError = writable('');
 export const questionProgress = writable([0, 0]);
@@ -197,6 +215,11 @@ export function resetRecordingUi() {
   analysisState.set('idle');
   analysisError.set('');
   analysisProgress.set([0, 0]);
+  const focusDefault = get(settings).analysis_focus || {
+    sections: ALL_ANALYSIS_SECTIONS,
+    emphasis: 'standard',
+  };
+  analysisFocus.set({ ...focusDefault, instructions: '' });
   questionState.set('idle');
   questionError.set('');
   questionProgress.set([0, 0]);
@@ -205,6 +228,7 @@ export function resetRecordingUi() {
   transcriptFocus.set(null);
   transcriptMode.set(null);
   recordingElapsed.set(0);
+  liveState.set({ phase: 'streaming', at: 0 });
   meetingGlossary.set([]);
   themName.set('');
   importChoice.set(null);

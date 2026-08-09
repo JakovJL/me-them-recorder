@@ -362,16 +362,48 @@ class LocalRuntimeEngine:
         self.model_size = model_size
         self.compute_type = compute_type
         self.models_cache = models_cache
+        # Whether the worker has confirmed the model is in memory. Mirrors
+        # WhisperXEngine's ``_model`` guard so the loading stage fires only
+        # on the first cold call, not on every live chunk.
+        self._model_loaded = False
 
-    def _ensure_model(self, params: TranscribeParams) -> None:
+    def _ensure_model(
+        self,
+        params: TranscribeParams,
+        stage: Optional[Callable[[str], None]] = None,
+        phase: str = "transcribing",
+    ) -> None:
+        """Ask the worker to load the model, reporting the load phase.
+
+        The Popen worker start and its in-process model load happen inside
+        this request, so ``stage`` sees ``loading_model`` while the worker
+        is cold and the caller's ``phase`` once it has confirmed the model
+        is ready — mirroring WhisperXEngine so dev and frozen builds show
+        the same honest phases.
+        """
+        if self._model_loaded:
+            return
+        if stage is not None:
+            stage("loading_model")
         get_runtime_client().ensure_model(self.model_size, self.compute_type, params)
+        self._model_loaded = True
+        if stage is not None:
+            stage(phase)
 
-    def transcribe(self, audio_path: Path, params: TranscribeParams, progress=None):
+    def transcribe(
+        self, audio_path: Path, params: TranscribeParams, progress=None,
+        stage: Optional[Callable[[str], None]] = None,
+    ):
+        self._ensure_model(params, stage=stage, phase="transcribing")
         return get_runtime_client().transcribe(
             audio_path, self.model_size, self.compute_type, params, progress
         )
 
-    def transcribe_array(self, samples, params: TranscribeParams, progress=None):
+    def transcribe_array(
+        self, samples, params: TranscribeParams, progress=None,
+        stage: Optional[Callable[[str], None]] = None,
+    ):
+        self._ensure_model(params, stage=stage, phase="transcribing")
         return get_runtime_client().transcribe_array(
             samples, self.model_size, self.compute_type, params, progress
         )
@@ -379,7 +411,9 @@ class LocalRuntimeEngine:
     def align_and_diarize(
         self, audio_path: Path, params: TranscribeParams, progress=None,
         max_speakers: int | None = None,
+        stage: Optional[Callable[[str], None]] = None,
     ):
+        self._ensure_model(params, stage=stage, phase="diarizing")
         return get_runtime_client().align_and_diarize(
             audio_path,
             self.model_size,

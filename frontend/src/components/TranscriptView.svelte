@@ -12,6 +12,7 @@
   import { itemTimestamp } from '../lib/meeting.js';
   import { call, showToast } from '../lib/bridge.js';
   import { t, msg } from '../lib/i18n.svelte.js';
+  import Expandable from './Expandable.svelte';
 
   let namesOpen = false;
   let namesSaving = false;
@@ -175,7 +176,7 @@
     {/if}
   </div>
 
-  {#if namesOpen}
+  <Expandable open={namesOpen}>
     <div class="speaker-names" role="group" aria-label={$t('transcript.speakerNames')}>
       <div class="speaker-names-head">
         <strong>{$t('transcript.speakerNames')}</strong>
@@ -207,19 +208,25 @@
         </button>
       </div>
     </div>
-  {/if}
+  </Expandable>
 
-  {#if $captureWarning}<div class="capture-warning" role="alert">{$msg($captureWarning)}</div>{/if}
-  {#if $transcriptionWarning}<div class="transcription-warning" role="alert">{$msg($transcriptionWarning)}</div>{/if}
-  {#if $transcriptDraft}
+  <Expandable open={!!$captureWarning}>
+    {#if $captureWarning}<div class="capture-warning" role="alert">{$msg($captureWarning)}</div>{/if}
+  </Expandable>
+  <Expandable open={!!$transcriptionWarning}>
+    {#if $transcriptionWarning}<div class="transcription-warning" role="alert">{$msg($transcriptionWarning)}</div>{/if}
+  </Expandable>
+  <Expandable open={!!$transcriptDraft}>
     <!-- One draft indicator only: the notice below already says the transcript
          is a draft and explains what is happening (finalizing vs. failed). The
          former separate "Draft" badge duplicated that message. -->
+    {#if $transcriptDraft}
     <div class="draft-notice" class:error={$transcriptionState === 'error'} role="status">
       <strong>{$t($transcriptionState === 'running' ? 'transcript.draftFinalizingTitle' : 'transcript.draftFailedTitle')}</strong>
       <span>{$t($transcriptionState === 'running' ? 'transcript.draftFinalizingDesc' : 'transcript.draftFailedDesc')}</span>
     </div>
-  {/if}
+    {/if}
+  </Expandable>
 
   <div class="toolbar">
     <label class="search">

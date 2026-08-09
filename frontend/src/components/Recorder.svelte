@@ -7,6 +7,7 @@
   import { _hhmmss } from '../lib/format.js';
   import { Loader2, Pause, Square, Play, FileAudio } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
+  import Expandable from './Expandable.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
   import { normalizeGlossary } from '../lib/glossary.js';
@@ -245,58 +246,65 @@
       <span class="meeting-glossary-hint">{$t('recorder.glossaryHint')}</span>
     </div>
 
-    {#if $importChoice}
-      <div class="import-card" role="group" aria-label={$t('import.title')}>
-        <div class="import-head">
-          <FileAudio size={16} />
-          <strong>{$t('import.title')}</strong>
+    <div class="import-block">
+      <Expandable open={!$importChoice}>
+        <div class="import-pick">
+          <button
+            class="btn btn-ghost import-btn"
+            type="button"
+            on:click={pickAudioFile}
+            aria-label={$t('recorder.transcribeFileAria')}
+            title={$t('recorder.transcribeFile')}
+          >
+            <FileAudio size={16} />
+            <span>{$t('recorder.transcribeFile')}</span>
+          </button>
+          <span class="import-hint">{$t('recorder.importHint')}</span>
         </div>
-        <p class="import-file">{$t('import.selectedFile', { name: $importChoice.name })}</p>
-        {#if $importChoice.diarization_available}
-          <label class="import-split">
-            <input type="checkbox" bind:checked={importSplit} />
-            <span>
-              <span class="import-split-label">{$t('import.splitSpeakers')}</span>
-              <small>{$t('import.splitHint')}</small>
-            </span>
-          </label>
-          {#if importSplit}
-            <label class="speaker-limit import-speaker-limit">
-              <span>{$t('diarization.maxSpeakers')}</span>
-              <select bind:value={importMaxSpeakers} aria-label={$t('diarization.maxSpeakers')}>
-                <option value={null}>{$t('diarization.auto')}</option>
-                {#each speakerLimits as count}
-                  <option value={count}>{$t('diarization.atMost', { count })}</option>
-                {/each}
-              </select>
-              <small>{$t('diarization.limitHint')}</small>
+      </Expandable>
+      <Expandable open={!!$importChoice}>
+        <div class="import-card" role="group" aria-label={$t('import.title')}>
+          {#if $importChoice}
+          <div class="import-head">
+            <FileAudio size={16} />
+            <strong>{$t('import.title')}</strong>
+          </div>
+          <p class="import-file">{$t('import.selectedFile', { name: $importChoice.name })}</p>
+          {#if $importChoice.diarization_available}
+            <label class="import-split">
+              <input type="checkbox" bind:checked={importSplit} />
+              <span>
+                <span class="import-split-label">{$t('import.splitSpeakers')}</span>
+                <small>{$t('import.splitHint')}</small>
+              </span>
             </label>
+            {#if importSplit}
+              <label class="speaker-limit import-speaker-limit">
+                <span>{$t('diarization.maxSpeakers')}</span>
+                <select bind:value={importMaxSpeakers} aria-label={$t('diarization.maxSpeakers')}>
+                  <option value={null}>{$t('diarization.auto')}</option>
+                  {#each speakerLimits as count}
+                    <option value={count}>{$t('diarization.atMost', { count })}</option>
+                  {/each}
+                </select>
+                <small>{$t('diarization.limitHint')}</small>
+              </label>
+            {/if}
+          {:else}
+            <p class="import-nosplit">{$t('import.noSplitHint')}</p>
           {/if}
-        {:else}
-          <p class="import-nosplit">{$t('import.noSplitHint')}</p>
-        {/if}
-        <div class="import-actions">
-          <button class="btn btn-ghost import-cancel" type="button" on:click={cancelImport}>
-            {$t('import.cancel')}
-          </button>
-          <button class="btn btn-primary import-go" type="button" on:click={startImportTranscription}>
-            {$t('import.transcribe')}
-          </button>
+          <div class="import-actions">
+            <button class="btn btn-ghost import-cancel" type="button" on:click={cancelImport}>
+              {$t('import.cancel')}
+            </button>
+            <button class="btn btn-primary import-go" type="button" on:click={startImportTranscription}>
+              {$t('import.transcribe')}
+            </button>
+          </div>
+          {/if}
         </div>
-      </div>
-    {:else}
-      <button
-        class="btn btn-ghost import-btn"
-        type="button"
-        on:click={pickAudioFile}
-        aria-label={$t('recorder.transcribeFileAria')}
-        title={$t('recorder.transcribeFile')}
-      >
-        <FileAudio size={16} />
-        <span>{$t('recorder.transcribeFile')}</span>
-      </button>
-      <span class="import-hint">{$t('recorder.importHint')}</span>
-    {/if}
+      </Expandable>
+    </div>
   {/if}
 
   <LivePanel />
@@ -410,7 +418,6 @@
     0% { transform: scale(1); opacity: 0.6; }
     100% { transform: scale(1.9); opacity: 0; }
   }
-  @keyframes stageIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   .timer { font-size: var(--font-size-display); font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; transition: font-size 0.28s ease; }
   .channels { width: min(420px, 90%); display: flex; flex-direction: column; gap: 9px; transition: width 0.28s ease; }
   .channel { display: flex; flex-direction: column; gap: 5px; }
@@ -448,12 +455,18 @@
   .import-btn:hover { border-color: var(--accent); color: var(--accent-hover); }
   .import-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .import-hint { font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; margin-top: -6px; }
+  /* The recorder column is centered with a flex gap, so the pick button and
+     the import card live inside a single flex item: a collapsed Expandable
+     would otherwise add phantom gap space around itself. The Expandables
+     inside swap (pick out, card in) without any inter-gap. */
+  .import-block { width: min(360px, 86%); display: flex; flex-direction: column; align-items: center; }
+  .import-block :global(.expandable) { width: 100%; }
+  .import-pick { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 18px; }
   .import-card {
-    width: min(360px, 86%);
+    width: 100%;
     display: flex; flex-direction: column; gap: 9px;
     padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md);
     background: var(--card-bg); box-shadow: var(--shadow-soft);
-    animation: stageIn 0.16s ease;
   }
   .import-head { display: flex; align-items: center; gap: 8px; color: var(--accent-hover); }
   .import-head strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); color: var(--text); }

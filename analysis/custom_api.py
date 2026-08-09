@@ -244,6 +244,7 @@ def analyze_transcript(
     progress: Callable[[int, int], None] | None = None,
     cancel: threading.Event | None = None,
     output_language: str | None = None,
+    focus: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     request_json = lambda payload, key: _request_json(  # noqa: E731
         payload, key, base_url=base_url
@@ -261,6 +262,7 @@ def analyze_transcript(
         provider_name="Custom API",
         cancel=cancel,
         output_language=output_language,
+        focus=focus,
     )
 
 

@@ -178,18 +178,120 @@ UI_LANGUAGE_NAMES = {
 }
 
 
-def _analysis_system_prompt(output_language: str | None) -> str:
-    """The base analysis prompt, pinned to the transcript's own language."""
-    if not output_language:
-        return _SYSTEM_PROMPT
-    name = UI_LANGUAGE_NAMES.get(output_language)
-    if not name:
-        return _SYSTEM_PROMPT
-    return (
-        f"{_SYSTEM_PROMPT}\n"
-        f"Write the analysis in {name} ({output_language}), the language of the "
-        f"transcript. Respond in {name}."
-    )
+# Sections the user can include/exclude in a meeting analysis. ``summary`` is
+# always produced — it is the backbone of the result — so it is not part of the
+# toggleable set. The JSON schema keeps every section ``required`` (strict-mode
+# structured output), so deselected sections are enforced by post-processing
+# (_apply_focus) rather than by trimming the schema.
+ANALYSIS_SECTION_LABELS = {
+    "decisions": "decisions",
+    "tasks": "action items",
+    "questions": "open questions",
+    "chapters": "topic chapters",
+}
+ANALYSIS_EMPHASIS_VALUES = ("concise", "standard", "detailed")
+ANALYSIS_FOCUS_SECTIONS = tuple(ANALYSIS_SECTION_LABELS)
+
+
+def normalize_focus(focus: Any) -> dict[str, Any] | None:
+    """Coerce untrusted user focus input into a safe, plain shape.
+
+    Returns ``{"sections": [...], "emphasis": "...", "instructions": "..."}``
+    or ``None`` when the caller passed no focus at all (``None`` / a non-dict /
+    an empty dict) — meaning "no customization, behave exactly as before".
+    Unknown section names and emphasis values are dropped, the free-text
+    instructions are capped at 500 chars, and the result never raises on a
+    malformed payload from the frontend.
+
+    Note: ``{"sections": []}`` is *not* empty — it is the deliberate choice
+    "summary only", and is kept as such.
+    """
+    if not isinstance(focus, dict) or not focus:
+        return None
+    raw_sections = focus.get("sections")
+    if not isinstance(raw_sections, list):
+        raw_sections = []
+    sections: list[str] = []
+    for value in raw_sections:
+        if (
+            isinstance(value, str)
+            and value in ANALYSIS_SECTION_LABELS
+            and value not in sections
+        ):
+            sections.append(value)
+    emphasis = focus.get("emphasis")
+    if emphasis not in ANALYSIS_EMPHASIS_VALUES:
+        emphasis = "standard"
+    instructions = focus.get("instructions")
+    instructions = str(instructions).strip() if isinstance(instructions, str) else ""
+    return {
+        "sections": sections,
+        "emphasis": emphasis,
+        "instructions": instructions[:500],
+    }
+
+
+def _focus_block(focus: dict[str, Any] | None) -> str:
+    """Prompt lines steering the model toward the chosen sections/emphasis."""
+    if not focus:
+        return ""
+    lines: list[str] = []
+    sections = focus.get("sections") or []
+    if sections:
+        labels = ", ".join(ANALYSIS_SECTION_LABELS[key] for key in sections)
+        lines.append(f"Include only these sections: {labels}.")
+    else:
+        lines.append(
+            "Only the summary section is needed; return empty lists for every "
+            "other section."
+        )
+    emphasis = focus.get("emphasis")
+    if emphasis == "concise":
+        lines.append("Keep every section brief and compact; do not elaborate.")
+    elif emphasis == "detailed":
+        lines.append(
+            "Be thorough: include specifics, names, numbers, and context."
+        )
+    instructions = (focus.get("instructions") or "").strip()
+    if instructions:
+        lines.append(f"Additional focus requested by the user: {instructions}")
+    return "\n".join(lines)
+
+
+def _apply_focus(result: dict[str, Any], focus: dict[str, Any] | None) -> None:
+    """Drop unselected sections from a finished analysis result.
+
+    The strict JSON schema still asks the model for every section, so it may
+    return content for a deselected one; zeroing it here keeps the saved
+    result and the UI consistent with what the user asked for.
+    """
+    if not focus:
+        return
+    selected = set(focus.get("sections") or [])
+    for key in ("decisions", "tasks", "questions", "chapters"):
+        if key not in selected:
+            result[key] = []
+
+
+def _analysis_system_prompt(
+    output_language: str | None,
+    focus: dict[str, Any] | None = None,
+) -> str:
+    """The base analysis prompt, pinned to the transcript's own language and
+    the user's chosen focus (sections / detail level / extra instructions)."""
+    prompt = _SYSTEM_PROMPT
+    if output_language:
+        name = UI_LANGUAGE_NAMES.get(output_language)
+        if name:
+            prompt = (
+                f"{prompt}\n"
+                f"Write the analysis in {name} ({output_language}), the language "
+                f"of the transcript. Respond in {name}."
+            )
+    block = _focus_block(focus)
+    if block:
+        prompt = f"{prompt}\n{block}"
+    return prompt
 
 _QUESTION_SYSTEM_PROMPT = """You answer questions about a meeting transcript.
 Return only the requested JSON and answer in the language of the user's question.
@@ -842,6 +944,7 @@ def analyze_transcript(
     provider_name: str = "Analysis provider",
     cancel: threading.Event | None = None,
     output_language: str | None = None,
+    focus: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Analyze a completed transcript and return the stable UI/output shape.
 
@@ -850,11 +953,19 @@ def analyze_transcript(
     transcript. The base prompt already prefers the transcript's own language;
     pinning it explicitly is the reliable fallback some models need (they may
     otherwise pick an unrelated language).
+
+    ``focus`` is the user's customization: which sections to include
+    (``sections``), the detail level (``emphasis``: concise/standard/detailed),
+    and optional free-text instructions. The schema stays fixed, the prompt is
+    steered toward the selection, and deselected sections are zeroed in the
+    returned result (which also carries the applied ``focus`` so the UI can
+    render exactly what was generated).
     """
     if require_api_key and (not api_key or not api_key.strip()):
         raise AnalysisError(f"Не указан ключ {provider_name}")
     if not segments:
         raise AnalysisError("Нет транскрипта для анализа")
+    focus = normalize_focus(focus)
     selected_model = model_validator(model)
     provider_options = (
         {"data_collection": "allow" if allow_data_collection else "deny"}
@@ -865,7 +976,7 @@ def analyze_transcript(
     total_requests = len(chunks) + (1 if len(chunks) > 1 else 0)
     part_results: list[dict[str, Any]] = []
     actual_models: list[str] = []
-    system_prompt = _analysis_system_prompt(output_language)
+    system_prompt = _analysis_system_prompt(output_language, focus)
     for index, chunk in enumerate(chunks, start=1):
         _raise_if_cancelled(cancel)
         part, actual_model = _analyze_part(
@@ -919,6 +1030,15 @@ def analyze_transcript(
     result["requested_model"] = selected_model
     result["parts"] = len(chunks)
     result["provider"] = provider
+    if focus is not None:
+        _apply_focus(result, focus)
+        # Remember what was generated so the UI renders exactly the requested
+        # sections (and saved JSON stays self-describing). Instructions are
+        # deliberately not persisted — they are ephemeral per-meeting input.
+        result["focus"] = {
+            "sections": focus["sections"],
+            "emphasis": focus["emphasis"],
+        }
     return result
 
 

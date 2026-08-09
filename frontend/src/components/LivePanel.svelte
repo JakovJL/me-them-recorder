@@ -1,12 +1,31 @@
 <script>
-  import { liveTranscript, liveActive, settings, themName } from '../lib/store.js';
+  import { liveTranscript, liveActive, settings, themName, transcriptionStage, liveState } from '../lib/store.js';
   import { speakerLabel } from '../lib/speaker.js';
   import { t } from '../lib/i18n.svelte.js';
   import { buildTranscriptText, copyText } from '../lib/clipboard.js';
-  import { afterUpdate } from 'svelte';
-  import { Copy } from 'lucide-svelte';
+  import { afterUpdate, onMount, onDestroy } from 'svelte';
+  import { Copy, Loader2 } from 'lucide-svelte';
 
   $: visible = $liveActive;
+  // A cold local engine loads its model on the first chunk; the backend
+  // reports it as the loading_model stage so the drawer says what is
+  // actually happening instead of "Waiting for the first speech…".
+  $: modelLoading = $transcriptionStage === 'loading_model';
+  // Worker-level phase: a chunk's inference is in flight right now.
+  $: processing = $liveState.phase === 'processing';
+  // Live elapsed counter: ticks once a second so a chunk that takes longer
+  // than the cadence visibly counts up instead of looking like a hang.
+  let now = 0;
+  let clock;
+  onMount(() => { clock = setInterval(() => { now = Date.now(); }, 1000); });
+  onDestroy(() => clearInterval(clock));
+  $: processingElapsed = processing
+    ? Math.max(0, Math.round((now - $liveState.at) / 1000))
+    : 0;
+  // Longer than one full chunk interval means recognition is slower than
+  // real time — worth an explicit hint, not just the counting seconds.
+  $: processingSlow = processing
+    && processingElapsed >= Math.max(10, $settings.live_chunk_seconds || 30);
   // Auto-follow the newest line until the user scrolls up to read; scrolling
   // back to the bottom re-enables following.
   let following = true;
@@ -59,15 +78,25 @@
         <Copy size={14} />
       </button>
     </div>
+    {#if modelLoading}
+      <div class="live-status"><Loader2 class="spin" size={13} /> {$t('rightbar.loadingModel')}</div>
+    {:else if processing}
+      <div class="live-status">
+        <Loader2 class="spin" size={13} />
+        <span>{$t('live.processing', { seconds: processingElapsed })}</span>
+        {#if processingSlow}<span class="live-slow">{$t('live.processingSlow')}</span>{/if}
+      </div>
+    {/if}
     <div class="live-list" bind:this={listEl} on:scroll={onScroll}>
       {#each $liveTranscript as seg, i (i)}
         <div class="line {seg.speaker === 'me' ? 'me' : seg.speaker === 'them' ? 'them' : 'unknown'}">
           <span class="speaker">{speakerLabel(seg, $settings.me_name, $themName)}:</span>
           <span class="text">{seg.text}</span>
         </div>
-      {:else}
-        <div class="live-empty">{$t('live.empty')}</div>
       {/each}
+      {#if $liveTranscript.length === 0 && !modelLoading && !processing}
+        <div class="live-empty">{$t('live.empty')}</div>
+      {/if}
     </div>
   </div>
 {/if}
@@ -114,5 +143,15 @@
   .them .speaker { color: var(--them-color); }
   .unknown .speaker { color: var(--text-dim); }
   .live-empty { color: var(--text-dim); font-size: var(--font-size-caption); }
+  /* Status strip: model warmup and in-flight window processing. The live
+     elapsed counter is what tells a user on a slow CPU the app is working,
+     not hung. */
+  .live-status {
+    display: flex; align-items: center; gap: 7px; padding: 7px 14px;
+    border-bottom: 1px solid var(--border); color: var(--text-dim);
+    font-size: var(--font-size-caption);
+  }
+  .live-status .spin { color: var(--accent-hover); }
+  .live-slow { color: var(--danger-text); }
   @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
 </style>

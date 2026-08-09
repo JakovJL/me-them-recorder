@@ -238,7 +238,7 @@ def test_analyze_transcript_routes_to_custom_provider_without_key(monkeypatch):
     }
 
     def fake_analysis(segments, key, *, base_url, model, progress, cancel=None,
-                      output_language=None):
+                      output_language=None, focus=None):
         seen.update(key=key, base_url=base_url, model=model)
         progress(1, 1)
         return expected
@@ -366,6 +366,7 @@ def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
         structured_output,
         cancel=None,
         output_language=None,
+        focus=None,
     ):
         seen.update(
             segments=segments,
@@ -547,7 +548,7 @@ def test_stale_analysis_autosaves_to_original_meeting(monkeypatch, tmp_path):
     }
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None):
+                      structured_output, cancel=None, output_language=None, focus=None):
         api._content_gen += 1  # the user moved to another meeting mid-flight
         return payload
 
@@ -584,7 +585,7 @@ def test_cancelled_analysis_is_not_autosaved_even_when_job_stale(monkeypatch, tm
     (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None):
+                      structured_output, cancel=None, output_language=None, focus=None):
         api._content_gen += 1  # the user moved to another meeting mid-flight
         cancel.set()  # ...and pressed Cancel
         return {"summary": "не должно сохраниться", "model": "model:free"}
@@ -625,7 +626,7 @@ def test_stale_analysis_dropped_when_transcript_unsaved(monkeypatch, tmp_path):
     api = _stale_api(monkeypatch, tmp_path)  # no meeting_left.json on disk
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None):
+                      structured_output, cancel=None, output_language=None, focus=None):
         api._content_gen += 1
         return {"summary": "Итоги", "model": "model:free"}
 
@@ -647,7 +648,7 @@ def test_analysis_publishes_live_when_user_returns_to_same_meeting(monkeypatch, 
     payload = {"summary": "Итоги", "model": "model:free"}
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None):
+                      structured_output, cancel=None, output_language=None, focus=None):
         # The user browses to another meeting and then back to this one. That
         # changes the stem transiently but not the transcript content, so the
         # result must still publish here rather than be auto-saved.
@@ -673,7 +674,7 @@ def test_analysis_progress_suppressed_after_user_leaves(monkeypatch):
     api = _stale_api(monkeypatch, Path("."))  # _last_stem == "meeting_left"
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None):
+                      structured_output, cancel=None, output_language=None, focus=None):
         api._last_stem = "other_meeting"  # user browsed away mid-flight
         progress(1, 2)  # must be suppressed: job no longer current
         api._last_stem = "meeting_left"  # user came back
@@ -933,7 +934,7 @@ def test_cancel_analysis_releases_slot_immediately(monkeypatch):
     api = _cancel_api(monkeypatch)
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None):
+                      structured_output, cancel=None, output_language=None, focus=None):
         # The worker would normally block on a provider request here; it is
         # deferred, so this body runs only when replayed below.
         return {"summary": "не должно дойти", "model": model}
@@ -988,7 +989,7 @@ def test_cancel_then_restart_analysis_passes_admission(monkeypatch):
     monkeypatch.setattr(
         analysis_module, "analyze_transcript",
         lambda segments, key, model, progress, allow_data_collection,
-        structured_output, cancel=None, output_language=None: payload,
+        structured_output, cancel=None, output_language=None, focus=None: payload,
     )
     monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
     assert api.analyze_transcript() == {"ok": True}
@@ -1024,7 +1025,7 @@ def test_stale_worker_does_not_override_new_job(monkeypatch):
     monkeypatch.setattr(
         analysis_module, "analyze_transcript",
         lambda segments, key, model, progress, allow_data_collection,
-        structured_output, cancel=None, output_language=None: {"summary": "B", "model": "m"},
+        structured_output, cancel=None, output_language=None, focus=None: {"summary": "B", "model": "m"},
     )
     monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
     assert api.analyze_transcript() == {"ok": True}
@@ -1093,7 +1094,7 @@ def test_cancel_analysis_fresh_event_per_job(monkeypatch):
     api = _cancel_api(monkeypatch)
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None):
+                      structured_output, cancel=None, output_language=None, focus=None):
         # If the event were stale-set from a previous run, this would raise.
         assert not cancel.is_set(), "cancel event must be fresh per job"
         progress(1, 1)
@@ -1124,3 +1125,81 @@ def test_prepare_close_sets_analysis_and_question_cancel(monkeypatch):
 
     assert api._analysis_cancel.is_set()
     assert api._question_cancel.is_set()
+
+
+def test_analyze_transcript_forwards_focus_to_provider(monkeypatch):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+
+    expected = {
+        "summary": "Готово",
+        "decisions": [], "tasks": [], "questions": [], "chapters": [],
+        "model": "model:free",
+    }
+    seen = {}
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None):
+        seen.update(segments=segments, key=key, focus=focus)
+        progress(1, 1)
+        return expected
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._content_gen = 0
+    api._transcribing = False
+    api._analyzing = False
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._analysis_job_gen = 0
+    api._last_segments = [Segment(0, 1, "Текст", speaker="me")]
+    api._last_stem = "meeting"
+    api._openrouter_key = "sk-or-key"
+
+    result = api.analyze_transcript({
+        "sections": ["tasks"],
+        "emphasis": "detailed",
+        "instructions": "подчеркни дедлайны",
+    })
+
+    assert result == {"ok": True}
+    assert seen["focus"] == {
+        "sections": ["tasks"],
+        "emphasis": "detailed",
+        "instructions": "подчеркни дедлайны",
+    }
+
+    # A malformed focus is normalized instead of crashing the worker.
+    seen.clear()
+    assert api.analyze_transcript({"sections": "nope", "emphasis": None}) == {"ok": True}
+    assert seen["focus"] == {"sections": [], "emphasis": "standard", "instructions": ""}
+
+
+def test_set_analysis_focus_default_persists_and_emits(monkeypatch):
+    import gui.web_api as web_api
+    from settings import Settings
+
+    saved = {}
+    monkeypatch.setattr("gui.web_api.save", lambda settings: saved.update(focus=settings.analysis_focus))
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._events = queue.Queue()
+
+    result = api.set_analysis_focus_default(["tasks", "bogus"], "concise")
+
+    assert result["ok"] is True
+    assert api.settings.analysis_focus == {"sections": ["tasks"], "emphasis": "concise"}
+    assert saved["focus"] == api.settings.analysis_focus
+    assert any(
+        e["kind"] == "settings"
+        and e["payload"]["analysis_focus"] == api.settings.analysis_focus
+        for e in api.poll()
+    )

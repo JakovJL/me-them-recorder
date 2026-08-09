@@ -76,9 +76,12 @@
   // "1/1000" — so decode the phase and show an overall percent instead.
   $: decoded = decodeTranscriptionProgress($transcriptionProgress[0], $transcriptionProgress[1]);
   $: transcribingLabel = transcriptionLabelKey($transcriptionStage, decoded.phase, decoded.phaseTotal);
-  // Unknown totals (just started) and the diarizing stage (no granular
-  // progress exists) render an indeterminate shimmer, not a stuck empty bar.
-  $: transcribingIndeterminate = $transcriptionStage === 'diarizing' || !decoded.known;
+  // Unknown totals (just started), the diarizing stage, and a cold model
+  // load (no granular progress exists for any of them) render an
+  // indeterminate shimmer, not a stuck empty bar.
+  $: transcribingIndeterminate = $transcriptionStage === 'diarizing'
+    || $transcriptionStage === 'loading_model'
+    || !decoded.known;
 
   async function cancelModelDownload() {
     await call('cancel_model_download');
@@ -184,7 +187,15 @@
   {#if analyzing || asking}
     <div class="background-job">
       <Loader2 class="spin" size={15} />
-      <span>{$t(analyzing ? 'rightbar.analysisInSummary' : 'rightbar.answerInQuestions')} {#if bgPct !== null}· {bgPct}%{/if}</span>
+      <span class="bg-copy">
+        <span class="bg-text">{$t(analyzing ? 'rightbar.analysisInSummary' : 'rightbar.answerInQuestions')} {#if bgPct !== null}· {bgPct}%{/if}</span>
+        {#if bgPct === null}
+          <!-- A single-request job (total <= 1) has no meaningful percent; the
+               same indeterminate shimmer as the transcription card keeps it
+               visibly working instead of reading as a stuck 0%. -->
+          <span class="meter indeterminate bg-meter"><span></span></span>
+        {/if}
+      </span>
     </div>
   {/if}
 </aside>
@@ -256,5 +267,7 @@
   .folder:hover { border-color: var(--accent); color: var(--text); }
 
   .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(99, 102, 241, 0.25); border-radius: var(--radius-sm); background: rgba(99, 102, 241, 0.08); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .background-job .bg-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .background-job .bg-meter { width: 100%; }
   @media (max-height: 700px) { .right { gap: 8px; padding-top: 12px; } .stage-card { padding: 9px; } }
 </style>

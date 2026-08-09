@@ -30,6 +30,7 @@ before(async () => {
     'components/Dialog.svelte',
     'components/EmptyState.svelte',
     'components/ExitConfirmDialog.svelte',
+    'components/Expandable.svelte',
   ]);
 });
 
@@ -285,6 +286,65 @@ describe('EmptyState', () => {
     cleanup();
   });
 
+});
+
+// --- Expandable (grid-rows collapsible wrapper) -------------------------------
+
+describe('Expandable', () => {
+  // jsdom does not reflect the inert IDL attribute back to an HTML attribute
+  // (it stores the property only), so these assert on the `.inert` property,
+  // which is exactly what the component sets and what browsers reflect.
+  test('collapsed: no open class, inert content, clip wraps the slot', () => {
+    const { cleanup } = render(components.Expandable, { open: false });
+    try {
+      const wrap = document.querySelector('.expandable');
+      assert.ok(wrap, 'wrapper renders');
+      assert.ok(!wrap.classList.contains('open'), 'no open class while collapsed');
+      assert.equal(wrap.inert, true, 'collapsed content is inert (untabbable)');
+      assert.ok(wrap.querySelector('.clip'), 'clip wraps the slot content');
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('open: adds the open class and removes inert', () => {
+    const { cleanup } = render(components.Expandable, { open: true });
+    try {
+      const wrap = document.querySelector('.expandable');
+      assert.ok(wrap.classList.contains('open'), 'open class while expanded');
+      assert.equal(wrap.inert, false, 'expanded content is focusable');
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('renders slot content inside the clip', async () => {
+    // The default slot is passed programmatically as a snippet function; the
+    // interop path needs $$slots flagged so slot() resolves to the children
+    // prop (the same wiring the compiler produces for real slot usage).
+    const instance = mount(components.Expandable, {
+      target: document.body,
+      props: {
+        open: true,
+        '$$slots': { default: true },
+        children: (anchor) => {
+          const div = document.createElement('div');
+          div.className = 'slot-content';
+          div.textContent = 'hello';
+          anchor.before(div);
+        },
+      },
+    });
+    try {
+      await tick();
+      const slot = document.querySelector('.clip .slot-content');
+      assert.ok(slot, 'slot content lands inside the clip');
+      assert.equal(slot.textContent, 'hello');
+    } finally {
+      unmount(instance);
+      document.body.innerHTML = '';
+    }
+  });
 });
 
 // --- ExitConfirmDialog (Dialog + focus trap integration) ----------------------

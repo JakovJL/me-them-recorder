@@ -3,6 +3,7 @@
   import { Calendar, ChevronLeft, ChevronRight } from 'lucide-svelte';
   import { t, nt, locale } from '../lib/i18n.svelte.js';
   import { meetings } from '../lib/store.js';
+  import Expandable from './Expandable.svelte';
   import {
     dateLabel, dayHeat, dayKey, meetingsByDay, monthGrid, monthLabel, shiftMonth, weekdayLabels,
   } from '../lib/calendar.js';
@@ -61,7 +62,7 @@
     {#if selectedDate}<span class="filter-dot" aria-hidden="true"></span>{/if}
   </button>
 
-  {#if open}
+  <Expandable open={open}>
     <div id="meetings-calendar-panel" class="calendar-panel card">
       <header class="cal-head">
         <button
@@ -112,7 +113,7 @@
         {/each}
       </div>
     </div>
-  {/if}
+  </Expandable>
 </section>
 
 <style>
@@ -136,7 +137,6 @@
     width: min(340px, 100%);
     margin-top: 10px;
     padding: 10px;
-    animation: panelIn 0.16s ease;
   }
   :global(:root[data-theme="light"]) .calendar-panel {
     --heat-1: #8f6c1e;
@@ -144,8 +144,6 @@
     --heat-3: #bf8f26;
     --heat-4: #d19f2c;
   }
-  @keyframes panelIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-
   .cal-head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
   .cal-head strong { flex: 1; text-align: center; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
   .nav { color: var(--text-dim); }
@@ -180,5 +178,4 @@
   .day.heat-2 { color: var(--heat-2); }
   .day.heat-3 { color: var(--heat-3); font-weight: var(--font-weight-medium); }
   .day.heat-4 { color: var(--heat-4); font-weight: var(--font-weight-semibold); text-shadow: 0 0 7px color-mix(in srgb, var(--heat-4) 55%, transparent); }
-  @media (prefers-reduced-motion: reduce) { .calendar-panel { animation: none; } }
 </style>

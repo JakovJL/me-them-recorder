@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 
@@ -42,6 +42,7 @@ def transcribe_live_chunk(
     engine_model: Optional[str] = None,
     engine: Optional[object] = None,
     context_prompt: str = "",
+    stage: Optional[Callable[[str], None]] = None,
 ) -> list[Segment]:
     """Transcribe one ~60 s window and return segments on the global timeline.
 
@@ -64,10 +65,10 @@ def transcribe_live_chunk(
 
     with engine_operation(resolved_engine):
         me_segments = _transcribe_one_channel(
-            resolved_engine, engine_key, me_samples, chunk_params,
+            resolved_engine, engine_key, me_samples, chunk_params, stage=stage,
         )
         them_segments = _transcribe_one_channel(
-            resolved_engine, engine_key, them_samples, chunk_params,
+            resolved_engine, engine_key, them_samples, chunk_params, stage=stage,
         )
 
     for seg in me_segments:
@@ -89,6 +90,7 @@ def _transcribe_one_channel(
     engine_key: str,
     samples: np.ndarray,
     params: TranscribeParams,
+    stage: Optional[Callable[[str], None]] = None,
 ) -> list[Segment]:
     """Run the engine on one channel's int16 buffer and return Segments.
 
@@ -97,6 +99,9 @@ def _transcribe_one_channel(
     gate uses a small RMS threshold (≈ -54 dBFS for int16) so a stray DC
     offset of ±1 doesn't trigger a full inference pass on an otherwise silent
     minute.
+
+    ``stage`` is forwarded to the engine so the first (cold) chunk can
+    report ``loading_model`` while a local model loads.
     """
     arr = np.asarray(samples, dtype=np.int16).reshape(-1)
     if arr.size == 0:
@@ -113,8 +118,10 @@ def _transcribe_one_channel(
 
     if engine_key == "local":
         # WhisperXEngine.transcribe_array accepts float32 mono.
-        return engine.transcribe_array(buffer.samples, params)
+        return engine.transcribe_array(buffer.samples, params, stage=stage)
     if engine_key == "groq":
         # GroqEngine.transcribe_array accepts float32 mono + its sample rate.
-        return engine.transcribe_array(buffer.samples, buffer.sample_rate, params)
+        return engine.transcribe_array(
+            buffer.samples, buffer.sample_rate, params, stage=stage,
+        )
     raise ValueError(f"Неизвестный движок: {engine_key!r}")

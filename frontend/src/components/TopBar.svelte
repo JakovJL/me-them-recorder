@@ -31,7 +31,7 @@
     {/if}
   </div>
   {#if $status}
-    <span class="status">{$msg($status)}</span>
+    <span class="status" class:indeterminate={$status.indeterminate}>{$msg($status)}</span>
   {/if}
   <div class="btns">
     <button class="tb" on:mousedown|stopPropagation on:click={minimize} title={$t('topbar.minimize')} aria-label={$t('topbar.minimize')}>–</button>
@@ -75,6 +75,17 @@
     text-align: center;
     color: var(--text-dim);
     font-size: var(--font-size-caption);
+  }
+  /* Indeterminate jobs (single-request analysis/Q&A) have no percent to
+     count up to; a gentle pulse keeps the label visibly alive instead of
+     reading as a stuck message. */
+  .status.indeterminate { animation: statusPulse 1.3s ease-in-out infinite; }
+  @keyframes statusPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .status.indeterminate { animation: none; }
   }
   .btns { display: flex; gap: 4px; }
   .tb {

@@ -10,6 +10,7 @@
   import { t, msg } from '../lib/i18n.svelte.js';
   import { displayModel } from '../lib/format.js';
   import EmptyState from './EmptyState.svelte';
+  import Expandable from './Expandable.svelte';
 
   const suggestionKeys = [
     'questions.sugDecisions',
@@ -46,7 +47,7 @@
 
 <section class="questions-view" aria-live="polite">
   <div class="conversation">
-    {#if $questionHistory.length === 0 && !asking && !$questionError}
+    <Expandable open={$questionHistory.length === 0 && !asking && !$questionError} stretch>
       <EmptyState fill title={$t('questions.welcome')} description={$t($transcriptDraft ? 'questions.draftDesc' : 'questions.welcomeDesc')}>
         <span slot="icon"><MessageCircle size={28} /></span>
         <div class="suggestions">
@@ -55,7 +56,7 @@
           {/each}
         </div>
       </EmptyState>
-    {/if}
+    </Expandable>
 
     {#each $questionHistory as item}
       <article class="exchange">
@@ -97,12 +98,12 @@
       </div>
     {/if}
 
-    {#if $questionError}
+    <Expandable open={!!$questionError}>
       <div class="question-error" role="alert">
         <div><strong>{$t('questions.failed')}</strong><span>{$msg($questionError)}</span></div>
         {#if lastSubmitted}<button class="btn btn-ghost btn-sm" on:click={() => submitQuestion(lastSubmitted)} disabled={asking}><RotateCcw size={14} />{$t('questions.retry')}</button>{/if}
       </div>
-    {/if}
+    </Expandable>
   </div>
 
   <footer class="composer-wrap">

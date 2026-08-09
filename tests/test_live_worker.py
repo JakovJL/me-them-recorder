@@ -77,6 +77,11 @@ class _FakeEngine:
 
     def transcribe_array(self, samples, *args, **kwargs):
         self.calls += 1
+        stage = kwargs.get("stage")
+        if self.calls == 1 and stage is not None:
+            # A cold local engine reports the loading phase on the first chunk.
+            stage("loading_model")
+            stage("transcribing")
         return [Segment(0.0, 1.0, "zhivoy tekst", speaker=None, confidence=0.9)]
 
 
@@ -210,7 +215,7 @@ def test_live_and_final_calls_are_serialized_on_shared_engine(tmp_path):
             with self.lock:
                 self.active -= 1
 
-        def transcribe_array(self, samples, params, progress=None):
+        def transcribe_array(self, samples, params, progress=None, stage=None):
             self._enter()
             try:
                 self.array_calls += 1
@@ -221,7 +226,7 @@ def test_live_and_final_calls_are_serialized_on_shared_engine(tmp_path):
             finally:
                 self._leave()
 
-        def transcribe(self, path, params, progress=None):
+        def transcribe(self, path, params, progress=None, stage=None):
             self._enter()
             try:
                 final_entered.set()
@@ -341,6 +346,67 @@ def test_run_live_loops_and_stops_on_request(monkeypatch):
     assert api._live_running is False
     assert len(api._live_segments) > 0
     assert any(e["kind"] == "partial" for e in api.poll())
+
+
+def test_run_live_publishes_loading_stage_for_cold_engine(monkeypatch):
+    """A cold engine's warmup must reach the UI as transcription_stage events.
+
+    Without this the LIVE drawer would sit on "Waiting for the first speech
+    fragments…" for the whole model load on a slow CPU.
+    """
+    api = _make_api(monkeypatch)
+    session = _RecordingSession()
+    monkeypatch.setattr(
+        "transcribe.engine_pool.get_engine", lambda key, model=None: _FakeEngine()
+    )
+    api.settings.live_transcription = True
+    api.settings.live_chunk_seconds = 0.1
+    api.session = session
+
+    api._start_live_worker("meeting_live")
+    time.sleep(1.2)
+    api._live_running = False
+    api._live_stop_event.set()
+    api._live_thread.join(timeout=5)
+
+    stages = [
+        e["payload"] for e in api.poll() if e["kind"] == "transcription_stage"
+    ]
+    assert "loading_model" in stages, stages
+    assert "transcribing" in stages, stages
+
+
+def test_run_live_publishes_processing_and_streaming_phases(monkeypatch):
+    """The worker must tell the drawer when a chunk's inference is in flight.
+
+    The processing → streaming transition is the drawer's heartbeat: on a
+    slow CPU the elapsed counter counts up while a chunk transcribes, so a
+    pause between partials does not look like the app hung.
+    """
+    api = _make_api(monkeypatch)
+    session = _RecordingSession()
+    monkeypatch.setattr(
+        "transcribe.engine_pool.get_engine", lambda key, model=None: _FakeEngine()
+    )
+    api.settings.live_transcription = True
+    api.settings.live_chunk_seconds = 0.1
+    api.session = session
+
+    api._start_live_worker("meeting_live")
+    time.sleep(1.2)
+    api._live_running = False
+    api._live_stop_event.set()
+    api._live_thread.join(timeout=5)
+
+    phases = [
+        e["payload"] for e in api.poll() if e["kind"] == "live_state"
+    ]
+    assert "processing" in phases, phases
+    assert "streaming" in phases, phases
+    # Phases alternate strictly: processing before streaming, never twice in
+    # a row without the other in between.
+    for before, after in zip(phases, phases[1:]):
+        assert before != after, f"consecutive duplicate phase: {phases}"
 
 
 def test_run_live_exits_when_session_gone(monkeypatch):

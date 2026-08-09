@@ -223,6 +223,7 @@ def analyze_transcript(
     *,
     cancel: threading.Event | None = None,
     output_language: str | None = None,
+    focus: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return core.analyze_transcript(
         segments,
@@ -237,6 +238,7 @@ def analyze_transcript(
         provider_name="OpenRouter",
         cancel=cancel,
         output_language=output_language,
+        focus=focus,
     )
 
 

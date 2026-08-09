@@ -5,6 +5,7 @@
   import { mask, formatBytes } from '../lib/format.js';
   import ChipInput from './ChipInput.svelte';
   import Dialog from './Dialog.svelte';
+  import Expandable from './Expandable.svelte';
   import { normalizeGlossary } from '../lib/glossary.js';
   import {
     Check,
@@ -731,7 +732,7 @@
                       <span class="active-provider">{$t('settings.activeProvider')}</span>
                     {/if}
                   </button>
-                  {#if activeProvider === p.key}
+                  <Expandable open={activeProvider === p.key}>
                     <div class="provider-panel" id={'provider-panel-' + p.key}>
                       {#if p.key === 'openrouter'}
             <section>
@@ -1007,7 +1008,7 @@
                         </section>
                       {/if}
                     </div>
-                  {/if}
+                  </Expandable>
                 </div>
               {/each}
             </div>

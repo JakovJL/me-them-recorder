@@ -177,9 +177,13 @@ class _FakeWhisperXEngine:
             Segment(0.0, 1.0, "привет"),
         ]
 
-    def transcribe_array(self, samples, params, progress=None):
+    def transcribe_array(self, samples, params, progress=None, stage=None):
         self.calls.append(np.asarray(samples))
         self.prompts.append(params.initial_prompt)
+        if stage is not None:
+            # A cold local engine reports the loading phase on the first chunk.
+            stage("loading_model")
+            stage("transcribing")
         return [Segment(s.start, s.end, s.text, speaker=s.speaker, confidence=s.confidence)
                 for s in self._segments_per_call]
 
@@ -296,3 +300,26 @@ def test_transcribe_live_chunk_uses_pool_when_engine_none(monkeypatch):
     )
 
     assert len(engine.calls) == 1
+
+
+def test_transcribe_live_chunk_forwards_stage_to_engine():
+    """The warmup phase must reach the engine so a cold model load is visible."""
+    engine = _FakeWhisperXEngine()
+    params = default_params()
+    stages: list[str] = []
+
+    transcribe_live_chunk(
+        me_samples=_buzz_int16(48000),
+        them_samples=_buzz_int16(48000),
+        t_offset=0.0,
+        engine_key="local",
+        params=params,
+        engine=engine,
+        stage=stages.append,
+    )
+
+    # Both channels report the loading phase on this first (cold) chunk.
+    assert stages == [
+        "loading_model", "transcribing",
+        "loading_model", "transcribing",
+    ], stages

@@ -55,6 +55,17 @@ class Settings:
     openrouter_model: str = DEFAULT_OPENROUTER_MODEL
     # Provider used for explicit summary and transcript Q&A actions.
     analysis_provider: str = "openrouter"
+    # Default "summary focus": which sections a meeting analysis includes
+    # ("decisions", "tasks", "questions", "chapters"; summary is always
+    # produced) and the default detail level ("concise" | "standard" |
+    # "detailed"). The per-meeting free-text instructions are ephemeral and
+    # are never persisted here. Missing keys fill from this default.
+    analysis_focus: dict = field(
+        default_factory=lambda: {
+            "sections": ["decisions", "tasks", "questions", "chapters"],
+            "emphasis": "standard",
+        }
+    )
     # OpenAI-compatible API root (for example http://localhost:11434/v1).
     custom_api_base_url: str = ""
     # Model selected from the Custom API GET /models catalogue.
@@ -117,6 +128,8 @@ class Settings:
     def validate(self) -> list[str]:
         """Return a list of human-readable problems; empty list == OK."""
         problems: list[str] = []
+        if not isinstance(self.analysis_focus, dict):
+            problems.append("analysis_focus должно быть словарём")
         if not isinstance(self.glossary, list) or not all(
             isinstance(item, str) for item in self.glossary
         ):
