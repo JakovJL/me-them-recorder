@@ -362,7 +362,15 @@ string lives in the frontend dictionary.
   from a low-pass-filtered mic level (LEVEL_TAU 0.18 s), and the reel's
   angular speed eases toward its level target (CAP_TAU 0.4 s) — the arcs
   glide and spool up/down naturally instead of restarting a CSS animation
-  on every meter tick. Red strictly means capturing: model prewarm and the
+  on every meter tick. While the pointer (or keyboard focus) stays on the
+  lens, the 60 engraved ticks themselves wake in a growing arc: the first
+  tick starts blinking immediately, the next neighbour joins every second,
+  and so on until after 60 s of continuous attention all of them blink.
+  Each awake tick is a sharp neon square wave — saturated amber, hard on/off
+  — and the lit band sweeps around the ring, so a bright wave runs through
+  the awake arc (an ambient attention meter that decays 3× faster once you
+  leave; disabled under prefers-reduced-motion). Red strictly means
+  capturing: model prewarm and the
   post-stop final pass keep the dark standby lens with a spinner (never red),
   and the busy transport stays at full opacity instead of the global disabled
   dimming. Plus timer, separate mic/system meters with a slow-decaying peak

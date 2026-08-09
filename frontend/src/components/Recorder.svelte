@@ -204,6 +204,54 @@
     };
   });
 
+  // --- Warm-up neon (the engraved ticks themselves) --------------------------
+  // The 60 engraved ticks are the "fibers". While the pointer (or keyboard
+  // focus) stays on the lens, the warm-up grows and the ticks wake in a
+  // growing arc: the first tick starts blinking immediately, then the next
+  // neighbour joins every second, and so on around the dial until after
+  // TICK_FULL_SECONDS every one of the 60 ticks blinks. Each awake tick is a
+  // sharp neon square wave — fully saturated amber, hard on/off — and the lit
+  // band sweeps around the ring (TICK_BAND_WIDTH ticks wide), so a bright
+  // wave visibly runs through the awake arc. Leaving the lens decays the
+  // warm-up (3× faster than it accumulates), shrinking the arc back. Pure
+  // decoration; disabled under prefers-reduced-motion.
+  const TICK_FULL_SECONDS = 60;        // hover time until all 60 ticks blink
+  const TICK_DECAY_RATE = 3;           // decay is 3× faster than accumulation
+  const TICK_WAVE_TICKS_PER_SEC = 20;  // marquee: the lit band advances 20 ticks/s (full lap ≈ 3 s)
+  const TICK_BAND_WIDTH = 18;          // ≈ 1/3 of the dial lit at once (neon duty)
+  let tickEls = [];
+  let warmup = 0; // 0..1 — the whole ring blinking at 1
+  // Per-tick display state: 0 = asleep (neutral engraving), 1 = awake but in
+  // the dark half of the wave, 2 = awake and lit. Styles are written only on
+  // transitions, so the running wave costs a handful of writes per frame.
+  const tickStates = new Array(TICK_COUNT).fill(0);
+  function updateTicks(t) {
+    const awake = warmup > 0 ? Math.max(1, Math.ceil(warmup * TICK_COUNT)) : 0;
+    const bandStart = Math.floor(t * TICK_WAVE_TICKS_PER_SEC) % TICK_COUNT;
+    for (let i = 0; i < TICK_COUNT; i++) {
+      const el = tickEls[i];
+      if (!el) continue;
+      const state = i < awake
+        ? (((i - bandStart + TICK_COUNT) % TICK_COUNT) < TICK_BAND_WIDTH ? 2 : 1)
+        : 0;
+      if (state === tickStates[i]) continue;
+      tickStates[i] = state;
+      if (state === 0) {
+        el.style.opacity = '';
+        el.style.stroke = '';
+        el.style.filter = '';
+      } else if (state === 1) {
+        el.style.opacity = '0.1';
+        el.style.stroke = 'var(--accent-ink)';
+        el.style.filter = '';
+      } else {
+        el.style.opacity = '1';
+        el.style.stroke = 'var(--accent-ink)';
+        el.style.filter = 'drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.9))';
+      }
+    }
+  }
+
   // --- Rotating dial + smoothed meters (rAF machinery) ----------------------
   // One rAF loop owns every eased motion on the transport:
   //  • the tick ring stays perfectly still until the pointer enters the
@@ -247,6 +295,10 @@
     ringPct += (levelPct - ringPct) * (1 - Math.exp(-dt / LEVEL_TAU));
     if (lvlFgEl) lvlFgEl.style.strokeDashoffset = String(339.29 * (1 - ringPct));
     if (!reducedMotion) {
+      // Warm-up: attention on the lens accumulates blinking fibers.
+      warmup = Math.max(0, Math.min(1, warmup + (
+        dialHovered ? dt / TICK_FULL_SECONDS : -dt * TICK_DECAY_RATE / TICK_FULL_SECONDS
+      )));
       // Tick ring: asymmetric spool-up on hover, inertial spin-down on leave.
       const target = dialHovered ? DIAL_SPIN_SPEED : 0;
       const tau = dialHovered ? DIAL_ACCEL_TAU : DIAL_DECEL_TAU;
@@ -262,6 +314,7 @@
       if (Math.abs(capSpeed) < 0.05) capSpeed = 0;
       capAngle = (capAngle + capSpeed * dt) % 360;
       if (capFgEl) capFgEl.style.transform = `rotate(${capAngle}deg)`;
+      updateTicks(now / 1000);
     }
     dialRaf = requestAnimationFrame(dialFrame);
   }
@@ -300,8 +353,8 @@
     <div class="stage">
       <svg class="level" viewBox="0 0 120 120">
         <g class="tick-ring" bind:this={dialTickGroup}>
-          {#each tickLines as tick}
-            <line class="tick" x1={tick.x1} y1={tick.y1} x2={tick.x2} y2={tick.y2} />
+          {#each tickLines as tick, i}
+            <line class="tick" x1={tick.x1} y1={tick.y1} x2={tick.x2} y2={tick.y2} bind:this={tickEls[i]} />
           {/each}
         </g>
         <circle class="lvl-bg" cx="60" cy="60" r="54" />
@@ -338,6 +391,8 @@
         class:latch-out={latchDir === 'out'}
         on:pointerenter={() => (dialHovered = true)}
         on:pointerleave={() => (dialHovered = false)}
+        on:focus={() => (dialHovered = true)}
+        on:blur={() => (dialHovered = false)}
         on:pointerdown={onPressStart}
         on:pointerup={onPressEnd}
         on:pointerleave={onPressEnd}
@@ -694,6 +749,9 @@
     transform-box: fill-box;
     transform-origin: center;
   }
+  /* Each tick can shimmer: the rAF loop sets stroke/opacity inline per frame
+     when the warm-up wakes it, turning the neutral engraving into a breathing
+     amber fiber; asleep ticks keep this neutral engraved look. */
   .tick { stroke: rgba(var(--track-rgb), 0.45); stroke-width: 1; }
   .lvl-bg { fill: none; stroke: rgba(var(--track-rgb), 0.18); stroke-width: 6; }
   /* dashoffset is written every rAF frame from the smoothed level, so no CSS
