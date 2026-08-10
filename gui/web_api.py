@@ -4517,6 +4517,9 @@ class WebApi:
         # loaded-meeting edit mode (covers ``transcribe_last`` retries, where
         # ``start_recording``/import did not run to clear ``_loaded_stem``).
         self._loaded_stem = None
+        # Questions asked during the recording (live drawer) become the
+        # workspace thread: the auto-save below writes them into .qa.json.
+        self._adopt_live_questions()
         with self._gen_lock:
             with self._events.mutex:
                 # Drop stale streaming events (partial/progress/done) from a previous
@@ -5637,6 +5640,23 @@ class WebApi:
             self._question_error = error
         self._put("question_error", error)
         self._put("question_state", state)
+
+    def _adopt_live_questions(self) -> None:
+        """Move questions asked during the just-ended recording into the workspace.
+
+        Called from ``_start_transcription`` after ``_begin_transcription`` has
+        reset the workspace history. Entries keep their ``draft: True`` mark so
+        the UI can label them as answered against the live draft. A copy is also
+        emitted as ``question_restore`` so the Questions tab shows the thread
+        even before the final transcript finishes.
+        """
+        live_questions = list(getattr(self, "_live_question_history", []))
+        if not live_questions:
+            return
+        with self._transcribe_state_lock:
+            self._question_history = list(live_questions)
+            self._put("question_restore", list(live_questions))
+        self._live_question_history = []
 
     def ask_transcript(self, question: str) -> dict:
         if getattr(self, "session", None) is not None:
