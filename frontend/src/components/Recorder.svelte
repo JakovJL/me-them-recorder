@@ -37,6 +37,12 @@
   $: preparing = modelPreparing && !recording && !paused;
   $: processing = transcribing && !recording && !paused && !saving;
   $: idle = !recording && !paused && !saving && !transcribing && !modelPreparing;
+  // Prewarm is the no-progress half of model preparation (weights being
+  // loaded into memory); a download has real progress and keeps the plain
+  // spinner. Prewarm gets the "Spark": the lens filament breathes while an
+  // ember index orbits the dial, and a one-shot ignition fires the moment
+  // the model is ready (see the Spark section below).
+  $: prewarming = modelPreparing && $modelDownload?.state === 'prewarming';
 
   // Imported-audio flow: after the native picker returns, an inline card shows
   // the chosen filename and, when speaker diarization is available, a "split
@@ -226,6 +232,8 @@
   function onLatchEnd(event) {
     if (event.animationName === 'latch-in' || event.animationName === 'latch-out') {
       latchDir = null;
+    } else if (event.animationName === 'ignite-lens') {
+      ignite = false;
     }
   }
   function onPressStart() {
@@ -298,6 +306,203 @@
     }
   }
 
+  // --- Spark: prewarm filament + ignition ----------------------------------
+  // While a local model prewarms there is no progress to report — the
+  // backend only publishes the state — so the lens carries the wait: the
+  // standby dot becomes a breathing filament (dim ember → warm glow, ~6 s
+  // period) and a single ember index orbits the 60 dial ticks (~3 s per
+  // lap) with a short comet tail. The instant prewarm ends, a one-shot
+  // ignition fires: the lens clicks into place (dip → overshoot → settle)
+  // while a bright band sweeps the dial once and the filament flares.
+  // Purely decorative — the real status stays in the stage panel — and the
+  // motion is skipped under prefers-reduced-motion.
+  const PREWARM_TICKS_PER_SEC = 20; // ember orbit: one lap ≈ 3 s
+  const PREWARM_TRAIL_TICKS = 22;   // phosphor trail length behind the index
+  const IGNITION_SECONDS = 0.7;     // one-shot completion wave duration
+  const IGNITE_BAND = 8;            // tight bright band during the sweep
+  const IGNITE_SWEEP_FRAC = 0.6;    // timeline fraction spent sweeping the dial
+  const IGNITE_FLARE_HOLD = 0.3;    // flare phase held at full brightness
+  let ignite = false;               // lens click + dot flare (CSS one-shot)
+  let igniteStart = 0;              // rAF timestamp of the wave (0 = none)
+  let wasPrewarming = false;
+  $: if (prewarming !== wasPrewarming) {
+    const started = prewarming;
+    wasPrewarming = prewarming;
+    if (started) {
+      // A fresh warm-up cancels any leftover ignition wave.
+      ignite = false;
+      igniteStart = 0;
+    } else if (igniteStart === 0) {
+      // The lens click is pure decoration: under prefers-reduced-motion it is
+      // skipped entirely (no lingering class, no wave).
+      ignite = !reducedMotion;
+      igniteStart = reducedMotion ? 0 : performance.now();
+    }
+  }
+  // Stage-wide "spark": true while warming and through the ignition moment,
+  // so the outer capstan idle-sweep and the bezel flash share the state.
+  $: sparking = prewarming || ignite;
+
+  // --- Seconds hand: the dial as a timepiece while recording --------------
+  // The 60 engraved ticks are a real seconds scale: while capturing, the
+  // head advances one tick per second (a full revolution is exactly one
+  // minute) and drags a short phosphor afterglow behind it, in record red.
+  // Driven directly by recordingElapsed — the same store that feeds the
+  // readout — so the hand and the timecode can never disagree, and a pause
+  // freezes both mid-fade. The head ticks once per second; the previous
+  // second's tick fades out as the current second runs, keeping the
+  // direction readable. The hover warm-up and the decorative dial spin
+  // rest while the ring is the clock.
+
+  // One bright index orbits the dial with a short comet tail, like a pilot
+  // light circling a machined bezel while the engine warms. The orbit is
+  // computed in tick space, so the ring must not rotate underneath it (the
+  // rAF loop freezes the dial spin while the spark is running). Styles are
+  // written only on transitions, mirroring updateTicks.
+  function updatePrewarmTicks(t) {
+    // The index glides with a gentle breathing on its position (±2.5 ticks
+    // over an 8 s cycle) so the orbit never reads robotic, and it drags a
+    // long phosphor trail behind it — a quadratic afterglow that wraps
+    // around the dial like a CRT. Opacity is quantized so ticks that did
+    // not change are not rewritten. The position is wrapped to the dial
+    // before the trail is computed (phase grows unboundedly with time).
+    const phase = t * PREWARM_TICKS_PER_SEC + 2.5 * Math.sin((t / 8) * Math.PI * 2);
+    const wrapped = phase % TICK_COUNT;
+    for (let i = 0; i < TICK_COUNT; i++) {
+      let behind = wrapped - i;
+      if (behind < 0) behind += TICK_COUNT;
+      let key;
+      let opacity = '';
+      let filter = '';
+      if (behind < PREWARM_TRAIL_TICKS) {
+        const decay = 1 - behind / PREWARM_TRAIL_TICKS;
+        // The head is the only full-bright tick: the trail starts dim and
+        // falls off fast, so the comet reads as one spark with an afterglow
+        // — never as two bright dots running a tick apart.
+        const q = behind < 1
+          ? 1
+          : Math.round((0.06 + 0.55 * decay * decay) * 12) / 12;
+        key = 't' + q;
+        opacity = String(q);
+        filter = q > 0.8 ? 'drop-shadow(0 0 4px rgba(var(--accent-rgb), 0.95))' : '';
+      } else {
+        key = 't0';
+      }
+      if (key === tickStates[i]) continue;
+      tickStates[i] = key;
+      const el = tickEls[i];
+      if (!el) continue;
+      if (key === 't0') {
+        el.style.opacity = '';
+        el.style.stroke = '';
+        el.style.filter = '';
+      } else {
+        el.style.opacity = opacity;
+        el.style.stroke = 'var(--accent-ink)';
+        el.style.filter = filter;
+      }
+    }
+  }
+
+  // One-shot completion wave: the whole ring wakes dim and a bright band
+  // sweeps once around the dial, then everything falls back to the neutral
+  // engraving as the lens settles into idle breathing.
+  function updateIgnitionTicks(progress) {
+    for (let i = 0; i < TICK_COUNT; i++) {
+      let key;
+      let opacity = '';
+      let filter = '';
+      if (progress < IGNITE_SWEEP_FRAC) {
+        // Phase 1: a tight bright band streaks once around the dial while
+        // the rest of the ring stays dim-awake — energy building up.
+        const bandStart = Math.floor((progress / IGNITE_SWEEP_FRAC) * TICK_COUNT);
+        const ahead = (i - bandStart + TICK_COUNT) % TICK_COUNT; // 0 = band head
+        const lit = ahead < IGNITE_BAND;
+        key = lit ? 'i2' : 'i1';
+        opacity = lit ? '1' : '0.15';
+        filter = lit ? 'drop-shadow(0 0 5px rgba(var(--accent-rgb), 0.95))' : '';
+      } else {
+        // Phase 2: the engine catches — the whole ring flares to full
+        // brightness, holds a beat, then fades back to the neutral
+        // engraving as the lens settles into idle breathing.
+        const flare = (progress - IGNITE_SWEEP_FRAC) / (1 - IGNITE_SWEEP_FRAC);
+        let o = flare < IGNITE_FLARE_HOLD
+          ? 1
+          : Math.max(0, 1 - (flare - IGNITE_FLARE_HOLD) / (1 - IGNITE_FLARE_HOLD));
+        const q = Math.round(o * 10) / 10;
+        key = 'i3' + q;
+        if (q > 0) {
+          opacity = String(q);
+          filter = q >= 0.9
+            ? 'drop-shadow(0 0 5px rgba(var(--accent-rgb), 0.95))'
+            : q > 0.4 ? 'drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.5))' : '';
+        }
+      }
+      if (key === tickStates[i]) continue;
+      tickStates[i] = key;
+      const el = tickEls[i];
+      if (!el) continue;
+      if (opacity === '') {
+        el.style.opacity = '';
+        el.style.stroke = '';
+        el.style.filter = '';
+      } else {
+        el.style.opacity = opacity;
+        el.style.stroke = 'var(--accent-ink)';
+        el.style.filter = filter;
+      }
+    }
+  }
+
+  // The seconds hand: the head ticks once per second (record red — the
+  // machine is live), with the previous second's tick fading out as a
+  // phosphor echo and a dim second echo behind it. Quantized writes, same
+  // discipline as the spark trail. Purely store-driven, so it stays in
+  // lockstep with the readout by construction.
+  function updateSecondsTicks() {
+    const elapsed = Math.max(0, $recordingElapsed || 0);
+    const whole = Math.floor(elapsed);
+    const frac = elapsed - whole; // 0..1 through the current second
+    const head = whole % TICK_COUNT;
+    for (let i = 0; i < TICK_COUNT; i++) {
+      const age = (head - i + TICK_COUNT) % TICK_COUNT; // 0 = the head
+      let key;
+      let opacity = '';
+      let filter = '';
+      if (age === 0) {
+        key = 's1';
+        opacity = '1';
+        filter = 'drop-shadow(0 0 3px rgba(var(--record-rgb), 0.8))';
+      } else if (age === 1) {
+        const q = Math.round((1 - frac) * 8) / 8;
+        key = 's2' + q;
+        if (q > 0) {
+          opacity = String(q);
+          filter = q > 0.6 ? 'drop-shadow(0 0 2px rgba(var(--record-rgb), 0.5))' : '';
+        }
+      } else if (age === 2) {
+        const q = Math.round((1 - frac) * 0.4 * 8) / 8;
+        key = 's3' + q;
+        if (q > 0) opacity = String(q);
+      } else {
+        key = 's0';
+      }
+      if (key === tickStates[i]) continue;
+      tickStates[i] = key;
+      const el = tickEls[i];
+      if (!el) continue;
+      if (opacity === '') {
+        el.style.opacity = '';
+        el.style.stroke = '';
+        el.style.filter = '';
+      } else {
+        el.style.opacity = opacity;
+        el.style.stroke = 'var(--record-color)';
+        el.style.filter = filter;
+      }
+    }
+  }
+
   // --- Rotating dial + smoothed meters (rAF machinery) ----------------------
   // One rAF loop owns every eased motion on the transport:
   //  • the tick ring stays perfectly still until the pointer enters the
@@ -324,6 +529,7 @@
   const LEVEL_TAU = 0.18;             // seconds; low-pass for the level arcs
   const CAP_BASE_SPEED = 34;          // deg/s at silence (≈ 10.6 s per turn)
   const CAP_RANGE_SPEED = 191;        // deg/s added at full signal (≈ 1.6 s per turn)
+  const CAP_IDLE_SPEED = 26;          // deg/s warm-standby sweep during a spark (≈ 14 s per turn)
   const CAP_TAU = 0.4;                // seconds; reel accelerates/decelerates naturally
   const reducedMotion = typeof matchMedia === 'function'
     && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -341,26 +547,57 @@
     ringPct += (levelPct - ringPct) * (1 - Math.exp(-dt / LEVEL_TAU));
     if (lvlFgEl) lvlFgEl.style.strokeDashoffset = String(339.29 * (1 - ringPct));
     if (!reducedMotion) {
+      // Busy modes own the dial: while recording the ring is the seconds
+      // hand, and during a spark the ember orbit/ignition wave are computed
+      // in tick space — so in both, the ring must not rotate beneath them
+      // and the hover warm-up must rest.
+      const busy = recording || paused || sparking;
+      const hover = busy ? false : dialHovered;
       // Warm-up: attention on the lens accumulates blinking fibers.
-      warmup = Math.max(0, Math.min(1, warmup + (
-        dialHovered ? dt / TICK_FULL_SECONDS : -dt * TICK_DECAY_RATE / TICK_FULL_SECONDS
+      warmup = busy ? 0 : Math.max(0, Math.min(1, warmup + (
+        hover ? dt / TICK_FULL_SECONDS : -dt * TICK_DECAY_RATE / TICK_FULL_SECONDS
       )));
       // Tick ring: asymmetric spool-up on hover, inertial spin-down on leave.
-      const target = dialHovered ? DIAL_SPIN_SPEED : 0;
-      const tau = dialHovered ? DIAL_ACCEL_TAU : DIAL_DECEL_TAU;
+      const target = hover ? DIAL_SPIN_SPEED : 0;
+      const tau = hover ? DIAL_ACCEL_TAU : DIAL_DECEL_TAU;
       dialSpeed += (target - dialSpeed) * (1 - Math.exp(-dt / tau));
       // Snap to a true standstill once the residual creep is imperceptible.
-      if (!dialHovered && Math.abs(dialSpeed) < 0.05) dialSpeed = 0;
+      if (!hover && Math.abs(dialSpeed) < 0.05) dialSpeed = 0;
       dialAngle = (dialAngle + dialSpeed * dt) % 360;
       if (dialTickGroup) dialTickGroup.style.transform = `rotate(${dialAngle}deg)`;
       // Capstan reel: the speed eases toward its level-driven target, so the
       // arc never jumps — it spools up and down like a real tape transport.
-      const capTarget = capturing && !paused ? CAP_BASE_SPEED + CAP_RANGE_SPEED * ringPct : 0;
+      // During a spark the reel idles at a slow warm-standby sweep instead of
+      // standing dead still; recording takes over with the level-driven
+      // speed, and the spark's end lets it wind down.
+      const capTarget = capturing && !paused
+        ? CAP_BASE_SPEED + CAP_RANGE_SPEED * ringPct
+        : sparking ? CAP_IDLE_SPEED : 0;
       capSpeed += (capTarget - capSpeed) * (1 - Math.exp(-dt / CAP_TAU));
       if (Math.abs(capSpeed) < 0.05) capSpeed = 0;
       capAngle = (capAngle + capSpeed * dt) % 360;
       if (capFgEl) capFgEl.style.transform = `rotate(${capAngle}deg)`;
-      updateTicks(now / 1000);
+      if (recording || paused) {
+        updateSecondsTicks();
+      } else if (prewarming) {
+        updatePrewarmTicks(now / 1000);
+      } else if (igniteStart > 0) {
+        const progress = (now - igniteStart) / 1000 / IGNITION_SECONDS;
+        if (progress >= 1) {
+          igniteStart = 0;
+          // Clear the class here as well as on animationend: the wave and the
+          // CSS lens click share the same duration, so a missed event (frozen
+          // tab, reduced compositor) still settles deterministically.
+          ignite = false;
+          // Let the neutral pass settle the dial back to the engraving (or
+          // resume the hover warm-up) once the wave completes.
+          updateTicks(now / 1000);
+        } else {
+          updateIgnitionTicks(progress);
+        }
+      } else {
+        updateTicks(now / 1000);
+      }
     }
     dialRaf = requestAnimationFrame(dialFrame);
   }
@@ -396,7 +633,7 @@
       </div>
     {/if}
 
-    <div class="stage">
+    <div class="stage" class:igniting={ignite}>
       <svg class="level" viewBox="0 0 120 120">
         <g class="tick-ring" bind:this={dialTickGroup}>
           {#each tickLines as tick, i}
@@ -415,6 +652,7 @@
       <svg
         class="capstan"
         class:active={capturing}
+        class:spark={sparking}
         viewBox="0 0 150 150"
         aria-hidden="true"
       >
@@ -433,6 +671,7 @@
         class:preparing
         class:processing
         class:pressed
+        class:ignite
         class:latch-in={latchDir === 'in'}
         class:latch-out={latchDir === 'out'}
         on:pointerenter={() => (dialHovered = true)}
@@ -448,6 +687,7 @@
         aria-label={$t(recording || paused ? 'rightbar.stop' : 'recorder.ariaRecord')}
       >
         {#if recording || paused}<Square size={40} color="#fff" />
+        {:else if prewarming}<span class="dot"></span>
         {:else if saving || modelPreparing || transcribing}<Loader2 class="spin" size={38} />
         {:else}<span class="dot"></span>{/if}
       </button>
@@ -905,6 +1145,15 @@
     transition: opacity 0.24s ease;
   }
   .capstan.active { opacity: 1; }
+  /* Warm standby: while a model prewarms (and through the ignition moment)
+     the capstan idles in amber at a slow sweep — the machine is running,
+     not dead — before recording takes the arc over in red. */
+  .capstan.spark { opacity: 1; }
+  .capstan.spark .cap-fg {
+    stroke: var(--accent-ink);
+    opacity: 0.45;
+    filter: drop-shadow(0 0 4px rgba(var(--accent-rgb), 0.35));
+  }
   .cap-bg { fill: none; stroke: rgba(var(--track-rgb), 0.14); stroke-width: 5; }
   .cap-fg {
     fill: none;
@@ -971,7 +1220,50 @@
   .record.pressed { transform: scale(0.94); animation: none; }
   .record.latch-in { animation: latch-in 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
   .record.latch-out { animation: latch-out 0.28s ease-in; }
+  /* Ignition: the one-shot moment a prewarm finishes — the lens clicks into
+     place (deep dip → overshoot → settle, like the latch but in amber) while
+     the filament flares and the dial flashes a wave (rAF-driven, in the
+     script). animationend clears the class so the idle breathing resumes.
+     Placed after the latch rules and the idle breathing so it wins while it
+     runs. */
+  .record.ignite { animation: ignite-lens 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
+  .record.ignite .dot { animation: ignite-dot 0.7s ease-out; }
+  /* The double-thump: a deep dip, a pronounced overshoot as the engine
+     catches (peaking with the full-ring flare), a small spring-back dip,
+     then a settle — a real mechanical latch, not a fade. */
+  @keyframes ignite-lens {
+    0% { transform: scale(1); }
+    30% { transform: scale(0.88); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.22), 0 0 10px rgba(var(--accent-rgb), 0.25); }
+    55% { transform: scale(1.12); box-shadow: 0 0 0 14px rgba(var(--accent-rgb), 0.3), 0 0 40px rgba(var(--accent-rgb), 0.7); }
+    78% { transform: scale(0.96); box-shadow: 0 0 0 8px rgba(var(--accent-rgb), 0.25), 0 0 24px rgba(var(--accent-rgb), 0.5); }
+    100% { transform: scale(1); box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45); }
+  }
+  @keyframes ignite-dot {
+    0% { opacity: 0.25; transform: scale(0.8); box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.25); }
+    50% { opacity: 1; transform: scale(1.3); box-shadow: 0 0 30px rgba(var(--accent-rgb), 1); }
+    100% { opacity: 0.55; transform: scale(1); box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.5); }
+  }
+  /* The bezel flash: the level ring (empty while idle) briefly strokes amber
+     at the moment the dial flares, so the ignition reads across the whole
+     transport, not just the lens. */
+  .stage.igniting .lvl-fg { animation: ring-flash 0.7s ease-out; }
+  @keyframes ring-flash {
+    0%, 100% { stroke: var(--record-color); filter: none; }
+    55% { stroke: var(--accent-ink); filter: drop-shadow(0 0 6px rgba(var(--accent-rgb), 0.8)); }
+  }
   .record .dot { width: 26px; height: 26px; border-radius: 50%; background: #fff; }
+  /* Prewarm "Spark": the standby dot becomes a warm filament — a dim ember
+     that slowly breathes up to a soft glow (~6 s period) while the ember
+     index circles the dial. Purely decorative; the stage panel still owns
+     the real status. */
+  .record.preparing .dot {
+    background: var(--accent-ink);
+    animation: filament 6s ease-in-out infinite;
+  }
+  @keyframes filament {
+    0%, 100% { opacity: 0.25; transform: scale(0.8); box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.25); }
+    50% { opacity: 1; transform: scale(1.05); box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.9); }
+  }
   @keyframes breathe {
     0%, 100% { transform: scale(1); }
     50% { transform: scale(1.04); }
@@ -1140,6 +1432,8 @@
   @media (prefers-reduced-motion: reduce) {
     .record.idle { animation: none; }
     .record.latch-in, .record.latch-out { animation: none; }
+    .record.preparing .dot, .record.ignite, .record.ignite .dot { animation: none; }
+    .stage.igniting .lvl-fg { animation: none; }
     .capstan .cap-fg { animation: none; }
   }
 </style>
