@@ -4849,6 +4849,11 @@ class WebApi:
                 self._delete_stale_analysis_after_write(
                     self._last_stem or "meeting"
                 )
+                from output import write_qa_history
+                write_qa_history(
+                    list(getattr(self, "_question_history", [])),
+                    self._last_stem or "meeting",
+                )
                 effective_title = (title or getattr(self, "_meeting_title", "")).strip()
                 if effective_title:
                     try:
@@ -4912,6 +4917,11 @@ class WebApi:
                         delete_wav=delete_wav,
                     )
                     self._delete_stale_analysis_after_write(stem)
+                    from output import write_qa_history
+                    write_qa_history(
+                        list(getattr(self, "_question_history", [])),
+                        stem,
+                    )
             put("status", _msg("status.savedFile", name=paths["txt"].name))
             if delete_wav:
                 self._last_wavs = {
@@ -4969,6 +4979,11 @@ class WebApi:
                     delete_wav=False,
                     draft=True,
                 )
+                from output import write_qa_history
+                write_qa_history(
+                    list(getattr(self, "_question_history", [])),
+                    stem,
+                )
             put("status", _msg("status.draftSaved", name=paths["txt"].name))
             put("draft_saved", True)
             self._emit_meeting_history()
@@ -5005,6 +5020,7 @@ class WebApi:
         # Resolve the saved analysis (and its display model name) before taking
         # the state lock so the lock is held only briefly.
         saved_analysis = loaded["analysis"]
+        saved_qa = list(loaded.get("qa_history", []))
         if isinstance(saved_analysis, dict):
             # Analyses saved before provider selection were necessarily OpenRouter.
             saved_analysis.setdefault("provider", "openrouter")
@@ -5050,7 +5066,7 @@ class WebApi:
             self._analysis_error = ""
             self._question_state = "running" if question_running_here else "idle"
             self._question_error = ""
-            self._question_history = []
+            self._question_history = list(saved_qa)
             # Publish the analysis/question state under the lock so it is queued
             # before any concurrent background job — which must read
             # ``_last_stem`` under this same lock to decide where its result
@@ -5059,7 +5075,7 @@ class WebApi:
             self._put("analysis_done", self._last_analysis)
             self._put("analysis_state", self._analysis_state)
             self._put("analysis_error", "")
-            self._put("question_reset", None)
+            self._put("question_restore", list(self._question_history))
             self._put("question_state", self._question_state)
         self._last_mode = "saved"
         self._has_transcript = bool(segments)
