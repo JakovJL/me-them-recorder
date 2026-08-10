@@ -1,11 +1,28 @@
-# Me/Them Recorder 0.1.0-alpha.126
+# Me/Them Recorder 0.1.0-alpha.130
 
-Cumulative alpha release from 0.1.0-alpha.100 through 0.1.0-alpha.126.
+Cumulative alpha release from 0.1.0-alpha.100 through 0.1.0-alpha.130.
 Local-first audio recorder: microphone + system/loopback capture,
 WhisperX/Groq transcription, optional pyannote speaker diarization,
 and a me/them split — all on Windows with an NVIDIA GPU.
 
 ## New since alpha.124
+
+- **Stop re-transcription:** the active transcription panel now has a localized
+  Cancel button. Stopping immediately restores the previous transcript and
+  meeting context; a late WhisperX/Groq result is invalidated and cannot replace
+  it. Source audio remains available for another attempt.
+
+- **Startup blank-screen fix:** the result passport no longer treats the
+  sidebar's local transcription flag as a Svelte store, so the frontend mounts
+  normally instead of failing during its first render.
+
+- **Long-transcription progress:** an in-flight WhisperX pass or Groq upload
+  now shows an indeterminate processing pulse instead of leaving the last
+  completed-chunk percentage looking frozen (for example, at 15%).
+
+- **Re-transcription timer fix:** while a saved meeting is being
+  re-transcribed, the result passport no longer displays the previous capture
+  duration; the final transcript supplies its recalculated duration.
 
 - **Reusable glossary templates:** create named sets of canonical terms and
   alternate spellings, apply one before recording/import, preview and clean an

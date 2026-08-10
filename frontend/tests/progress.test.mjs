@@ -7,7 +7,7 @@ setupPywebviewMock();
 
 const {
   transcriptionProgress, analysisProgress, questionProgress, status,
-  transcriptionStage, liveState,
+  transcriptionStage, liveState, recordingElapsed, currentMeeting,
 } = await import('../src/lib/store.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 
@@ -29,6 +29,33 @@ describe('transcriptionProgress', () => {
     );
   });
 
+  test('transcription_state running clears the previous capture timer', () => {
+    recordingElapsed.set(187);
+    applyEvent({ kind: 'transcription_state', payload: 'running' });
+    assert.equal(
+      get(recordingElapsed), 0,
+      're-transcription must not display the previous capture duration',
+    );
+    applyEvent({ kind: 'transcription_state', payload: 'idle' });
+  });
+
+  test('final done metadata updates the loaded meeting duration', () => {
+    currentMeeting.set({ stem: 'meeting', duration: 187, saved_at: 'old' });
+    applyEvent({
+      kind: 'done',
+      payload: [
+        'meeting',
+        [{ start: 0, speaker: 'me', text: 'new' }],
+        'call',
+        { draft: false, finalizing: false, duration: 42.5 },
+      ],
+    });
+    assert.deepEqual(get(currentMeeting), {
+      stem: 'meeting', duration: 42.5, saved_at: 'old',
+    });
+    currentMeeting.set(null);
+  });
+
   test('transcription_state idle resets the bar', () => {
     applyEvent({ kind: 'progress', payload: [10, 10] });
     applyEvent({ kind: 'transcription_state', payload: 'idle' });
@@ -41,10 +68,18 @@ describe('transcriptionProgress', () => {
 
 describe('transcriptionStage', () => {
   test('transcription_stage events drive the coarse phase store', () => {
+    applyEvent({ kind: 'progress', payload: [3, 10] });
     applyEvent({ kind: 'transcription_stage', payload: 'loading_model' });
     assert.equal(get(transcriptionStage), 'loading_model');
+    assert.deepEqual(get(transcriptionProgress), [0, 0]);
+    assert.deepEqual(get(status), {
+      key: 'status.transcribing', params: {}, indeterminate: true,
+    });
     applyEvent({ kind: 'transcription_stage', payload: 'diarizing' });
     assert.equal(get(transcriptionStage), 'diarizing');
+    assert.deepEqual(get(status), {
+      key: 'status.diarizing', params: {}, indeterminate: true,
+    });
   });
 
   test('starting a transcription resets the stage to transcribing', () => {

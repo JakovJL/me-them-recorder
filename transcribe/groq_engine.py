@@ -66,9 +66,10 @@ class GroqEngine:
         progress: Optional[Callable[[int, int], None]] = None,
         stage: Optional[Callable[[str], None]] = None,
     ) -> list[Segment]:
-        # ``stage`` is accepted for interface parity with the local engines
-        # (which report model loading); a cloud engine has no local model to
-        # load, so the callback is intentionally unused.
+        # ``stage`` is accepted for interface parity with the local engines.
+        # The cloud engine has no model-loading phase, but it does report the
+        # start of each bounded upload so the UI does not leave the previous
+        # completed-chunk percentage on screen during a long request.
         api_key = os.environ.get("GROQ_API_KEY")
         if not api_key:
             raise GroqError(
@@ -78,7 +79,9 @@ class GroqEngine:
         client = self._make_client(api_key)
 
         samples, sr = self._load_mono(audio_path)
-        return self._transcribe_samples(client, samples, sr, params, progress)
+        return self._transcribe_samples(
+            client, samples, sr, params, progress, stage=stage,
+        )
 
     def transcribe_array(
         self,
@@ -110,7 +113,9 @@ class GroqEngine:
         # The pipeline's preprocess step keeps live audio at 16 kHz float32,
         # but accept any input and normalize defensively.
         arr = np.asarray(samples, dtype=np.float32)
-        return self._transcribe_samples(client, arr, int(sample_rate), params, progress)
+        return self._transcribe_samples(
+            client, arr, int(sample_rate), params, progress, stage=stage,
+        )
 
     def _transcribe_samples(
         self,
@@ -119,6 +124,7 @@ class GroqEngine:
         sr: int,
         params: TranscribeParams,
         progress: Optional[Callable[[int, int], None]] = None,
+        stage: Optional[Callable[[str], None]] = None,
     ) -> list[Segment]:
         """Shared VAD → chunk → upload → merge body for file and array input."""
         chunks = self._plan_chunks(samples, sr)
@@ -127,6 +133,12 @@ class GroqEngine:
 
         segments: list[Segment] = []
         for i, chunk in enumerate(chunks):
+            if stage is not None:
+                # A single Groq request can take minutes for a long meeting
+                # (and retries make it longer). Mark that interval as active
+                # work instead of leaving the previous chunk's percentage
+                # looking frozen.
+                stage("transcribing")
             normalized = robust_normalize(chunk.samples)
             payload, filename, mime = self._encode_audio(normalized, sr)
             chunk_segs = self._transcribe_one(

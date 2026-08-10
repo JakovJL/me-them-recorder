@@ -136,7 +136,7 @@ from another meeting's segments.
 | Engine | Key | Notes |
 |---|---|---|
 | WhisperX (local) | `local` | Offline; source runs use the corrected in-process aligned diarization path. Installed builds reuse Local Runtime v3's existing `transcribe` + `diarize(max_speakers)` methods and merge by timestamp, avoiding a runtime rebuild; CPU runtime is Call-only. |
-| Groq API | `groq` | Cloud; audio leaves the machine; VAD-based chunking in `groq_engine.py` |
+| Groq API | `groq` | Cloud; audio leaves the machine; VAD-based chunking in `groq_engine.py`; each upload reports an indeterminate in-flight stage |
 
 Both are created via `transcribe/pipeline._create_engine` and share the
 `engine.transcribe(path, params, progress=...)` interface. In an installed
@@ -203,6 +203,10 @@ itself crosses a boundary uses the configured 2-second overlap. Frame RMS is
 calculated in a vectorized pass; chunk plans retain zero-copy views and each
 window is normalized only immediately before upload, bounding extra memory to
 one upload window.
+Before each cloud upload (including a retry after a previous completed chunk),
+the engine emits a coarse transcription stage. The frontend clears the old
+numeric percentage and shows an indeterminate pulse until that request
+finishes, so a long in-flight chunk cannot look like a frozen 15%.
 
 All inference audio passes through the shared preprocessor: mono conversion,
 anti-aliased soxr HQ resampling when available, and robust 99.9th-percentile
@@ -228,6 +232,11 @@ bumps the transcript content generation, clears in-memory analysis/Q&A, marks th
 transcript dirty, and removes stale saved analysis sidecars on the next transcript
 save. Re-transcription uses retained source audio and the ordinary full-pass
 pipeline; it never creates a second transcription implementation.
+
+During a retry or template-driven re-transcription, the frontend clears the
+capture timer while the old saved meeting remains selected. The final
+transcription `done` event carries the new maximum segment end timestamp, which
+replaces the old meeting duration in the result passport after success.
 
 ## Capture health and automatic output
 
@@ -287,7 +296,11 @@ any job runs. A second analysis or question still waits for the first. Each
 worker releases its state into `ready` or `error`; a failed transcription keeps
 its source inputs for retry. A monotonic generation token (`self._gen`)
 additionally prevents stale transcription events or output writes from leaking
-into a newer recording. The
+into a newer recording. An active transcription can be cancelled from the
+right-sidebar stage panel: the bridge marks its generation stale immediately,
+restores the pre-run transcript and meeting context synchronously, and lets
+any uncancellable WhisperX or cloud request finish silently in the background.
+The source audio remains available for another attempt. The
 explicit New-recording UI action clears the previous timer, channel health,
 warning, transcript, analysis, Q&A, and current-meeting flags without deleting
 files. The idle Recorder's ephemeral glossary, `them_name`, and `meeting_title`

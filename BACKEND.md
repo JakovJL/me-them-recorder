@@ -372,6 +372,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   while recording, transcription, saving, batch work, analysis, or Q&A is active.
 
 ## Transcription (`transcribe/`)
+- `_start_transcription` emits `transcription_state=running` for retries and
+  re-transcription alike. The final `done` payload includes `duration`, the
+  maximum end timestamp of the newly produced segments, so the frontend can
+  replace a loaded meeting's previous duration after a successful pass.
 - `pipeline.py`: `transcribe_call` / `transcribe_room` / `transcribe_online` orchestrate mode →
   engine. `transcribe_call` tags by channel; `transcribe_room` + pyannote
   (source Local: corrected one-pass `WhisperXEngine.align_and_diarize`;
@@ -431,7 +435,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   retaining normalized copies of the whole recording. Retries use
   `GROQ_MAX_RETRIES` (5), and seam duplicates are removed by `_dedupe_overlap`.
   Upload windows use the shared `audio.preprocess.robust_normalize`; the old
-  private `_robust_normalize` implementation was removed.
+  private `_robust_normalize` implementation was removed. The optional stage
+  callback is emitted before every upload window, including after a previous
+  window has completed, so the UI can replace a stale completed-chunk
+  percentage with an indeterminate in-flight state during the next request.
 - `params.py`: `default_params(language, initial_prompt="")` — anti-hallucination
   thresholds plus the optional glossary prompt. `TranscribeParams.initial_prompt`
   defaults to empty; the engines forward it only when non-empty, so an empty
@@ -669,6 +676,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   now-idle or newer slot. A single in-flight `urlopen` (transport `timeout=120`)
   cannot be interrupted, so the worker keeps running until that call returns —
   but the user never waits on it: the slot and UI are already free.
+  `cancel_transcription` follows the same stale-generation rule while restoring
+  the pre-run workspace snapshot (transcript, meeting context, and Q&A history)
+  synchronously. A model/runtime call that cannot be interrupted is allowed to
+  finish, but its late `done`/progress events are discarded and never overwrite
+  the restored transcript; source audio remains available for retry.
   `prepare_close` sets the same events so closing aborts at the next checkpoint
   instead of waiting out the full operation.
 - `write_analysis` separately writes `<stem>.summary.md` for people and

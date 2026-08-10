@@ -123,6 +123,7 @@ _TRANSCRIPTION_CONTROL_EVENTS = frozenset(
         "question_error",
         "question_done",
         "question_reset",
+        "question_restore",
         "meeting_history",
         "meeting_loaded",
         "update",
@@ -213,6 +214,10 @@ class _BatchFileError(Exception):
     def __init__(self, payload: dict) -> None:
         super().__init__(payload.get("key", "error.unexpected"))
         self.payload = payload
+
+
+class _TranscriptionCancelled(Exception):
+    """Internal cooperative stop signal for a transcription worker."""
 
 
 # Windows device names that are invalid as any filename component even with
@@ -410,6 +415,8 @@ class WebApi:
         self._batch_cancel = threading.Event()
         self._transcribing = False
         self._transcription_state = "idle"
+        self._transcription_cancel: threading.Event | None = None
+        self._transcription_cancel_snapshot: dict | None = None
         self._analyzing = False
         self._analysis_state = "idle"
         self._analysis_error = ""
@@ -2418,6 +2425,14 @@ class WebApi:
             for segment in segments
         ]
 
+    @staticmethod
+    def _segments_duration(segments: list) -> float:
+        """Return the end timestamp used for the workspace duration label."""
+        return max(
+            (float(getattr(segment, "end", 0.0) or 0.0) for segment in segments),
+            default=0.0,
+        )
+
     def set_speaker_names(self, names: object) -> dict:
         """Apply one custom name per detected Room/import speaker identity."""
         if self._configuration_locked():
@@ -4224,7 +4239,13 @@ class WebApi:
             diarization_warning = _msg("warn.diarizationFailed", message=str(exc))
         return segments, diarization_warning
 
-    def _begin_transcription(self, preserve_transcript: bool = False) -> bool:
+    def _begin_transcription(
+        self,
+        preserve_transcript: bool = False,
+        *,
+        cancel_event: threading.Event | None = None,
+        cancel_snapshot: dict | None = None,
+    ) -> bool:
         with self._transcribe_state_lock:
             # Transcription only conflicts with another transcription. A running
             # analysis/Q&A continues in the background: it snapshots its own
@@ -4238,6 +4259,8 @@ class WebApi:
                 return False
             self._transcribing = True
             self._transcription_state = "running"
+            self._transcription_cancel = cancel_event
+            self._transcription_cancel_snapshot = cancel_snapshot
             self._transcription_warning = ""
             self._has_transcript = preserve_transcript
             # A fresh transcription replaces the workspace: the one-level
@@ -4261,6 +4284,131 @@ class WebApi:
         self._put("question_state", "idle")
         self._put("question_error", "")
         return True
+
+    def _transcription_snapshot(self) -> dict:
+        """Capture the workspace so an explicit stop can restore it safely."""
+        with self._transcribe_state_lock:
+            return {
+                "segments": copy.deepcopy(getattr(self, "_last_segments", []) or []),
+                "raw_segments": copy.deepcopy(
+                    getattr(self, "_last_segments_raw", []) or []
+                ),
+                "transcript_is_draft": bool(
+                    getattr(self, "_last_transcript_is_draft", False)
+                ),
+                "stem": getattr(self, "_last_stem", ""),
+                "mode": getattr(self, "_last_mode", "call"),
+                "with_diarization": bool(
+                    getattr(self, "_last_with_diarization", True)
+                ),
+                "max_speakers": getattr(self, "_last_max_speakers", None),
+                "loaded_stem": getattr(self, "_loaded_stem", None),
+                "speaker_names": copy.deepcopy(
+                    getattr(self, "_meeting_speaker_names", {})
+                ),
+                "meeting_glossary": copy.deepcopy(
+                    getattr(self, "_meeting_glossary", [])
+                ),
+                "meeting_template": copy.deepcopy(
+                    getattr(self, "_meeting_template", None)
+                ),
+                "template_apply_undo": copy.deepcopy(
+                    getattr(self, "_template_apply_undo", None)
+                ),
+                "them_name": getattr(self, "_them_name", ""),
+                "meeting_title": getattr(self, "_meeting_title", ""),
+                "warning": copy.deepcopy(
+                    getattr(self, "_transcription_warning", "")
+                ),
+                "has_transcript": bool(getattr(self, "_has_transcript", False)),
+                "analysis": copy.deepcopy(getattr(self, "_last_analysis", None)),
+                "analysis_state": getattr(self, "_analysis_state", "idle"),
+                "analysis_error": copy.deepcopy(
+                    getattr(self, "_analysis_error", "")
+                ),
+                "question_history": copy.deepcopy(
+                    getattr(self, "_question_history", [])
+                ),
+                "question_state": getattr(self, "_question_state", "idle"),
+                "question_error": copy.deepcopy(
+                    getattr(self, "_question_error", "")
+                ),
+                "content_dirty": bool(
+                    getattr(self, "_transcript_content_dirty", False)
+                ),
+            }
+
+    def _restore_transcription_snapshot(self, snapshot: dict) -> None:
+        """Restore the pre-transcription workspace and publish it to the UI."""
+        segments = copy.deepcopy(snapshot.get("segments", []))
+        with self._transcribe_state_lock:
+            self._last_segments = segments
+            self._last_segments_raw = copy.deepcopy(snapshot.get("raw_segments", []))
+            self._last_transcript_is_draft = bool(
+                snapshot.get("transcript_is_draft", False)
+            )
+            self._last_stem = snapshot.get("stem", "")
+            self._last_mode = snapshot.get("mode", "call")
+            self._last_with_diarization = bool(
+                snapshot.get("with_diarization", True)
+            )
+            self._last_max_speakers = snapshot.get("max_speakers")
+            self._loaded_stem = snapshot.get("loaded_stem")
+            self._meeting_speaker_names = copy.deepcopy(
+                snapshot.get("speaker_names", {})
+            )
+            self._meeting_glossary = copy.deepcopy(
+                snapshot.get("meeting_glossary", [])
+            )
+            self._meeting_template = copy.deepcopy(
+                snapshot.get("meeting_template")
+            )
+            self._template_apply_undo = copy.deepcopy(
+                snapshot.get("template_apply_undo")
+            )
+            self._them_name = snapshot.get("them_name", "")
+            self._meeting_title = snapshot.get("meeting_title", "")
+            self._transcription_warning = copy.deepcopy(snapshot.get("warning", ""))
+            self._has_transcript = bool(snapshot.get("has_transcript", bool(segments)))
+            self._transcript_content_dirty = bool(snapshot.get("content_dirty", False))
+            self._last_analysis = copy.deepcopy(snapshot.get("analysis"))
+            self._analysis_state = snapshot.get("analysis_state", "idle")
+            self._analysis_error = copy.deepcopy(snapshot.get("analysis_error", ""))
+            self._question_history = copy.deepcopy(snapshot.get("question_history", []))
+            self._question_state = snapshot.get("question_state", "idle")
+            self._question_error = copy.deepcopy(snapshot.get("question_error", ""))
+
+        self._put(
+            "done",
+            (
+                self._last_stem,
+                self._segment_payload(segments),
+                self._last_mode,
+                {
+                    "draft": self._last_transcript_is_draft,
+                    "finalizing": False,
+                    "duration": self._segments_duration(segments),
+                },
+            ),
+        )
+        self._put("has_transcript", self._has_transcript)
+        self._put("transcription_warning", self._transcription_warning)
+        self._put("analysis_done", self._last_analysis)
+        self._put("analysis_state", self._analysis_state)
+        self._put("analysis_error", self._analysis_error)
+        self._put("question_restore", self._question_history)
+        self._put("question_state", self._question_state)
+        self._put("question_error", self._question_error)
+        self._put(
+            "meeting_context",
+            {
+                "meeting_glossary": list(self._meeting_glossary),
+                "them_name": self._them_name,
+                "meeting_title": self._meeting_title,
+                "loaded": self._loaded_stem is not None,
+                "mode": self._last_mode,
+            },
+        )
 
     def _transcription_generation_current(self, generation: int | None) -> bool:
         if generation is None:
@@ -4305,6 +4453,8 @@ class WebApi:
             self._transcribing = False
             self._transcription_state = state
             self._has_transcript = has_transcript
+            self._transcription_cancel = None
+            self._transcription_cancel_snapshot = None
         self._update_tray_tooltip(f"Me/Them Recorder {APP_VERSION}")
         send("transcription_state", state)
         send("has_transcript", has_transcript)
@@ -4340,7 +4490,13 @@ class WebApi:
         has_draft = bool(draft_segments)
         draft_snapshot = list(draft_segments or [])
         wav_snapshot = dict(wavs)
-        if not self._begin_transcription(preserve_transcript=has_draft):
+        cancel_event = threading.Event()
+        cancel_snapshot = self._transcription_snapshot()
+        if not self._begin_transcription(
+            preserve_transcript=has_draft,
+            cancel_event=cancel_event,
+            cancel_snapshot=cancel_snapshot,
+        ):
             self._put("error", _msg("error.transcriptionRunning"))
             return False
         # Any fresh transcription replaces the workspace, so it also closes the
@@ -4452,6 +4608,8 @@ class WebApi:
                     put("status", _msg("status.transcribing"))
 
                 def progress(done, total):
+                    if cancel_event.is_set():
+                        raise _TranscriptionCancelled()
                     if total:
                         put("progress", (done, total))
 
@@ -4460,6 +4618,8 @@ class WebApi:
                 # express — pyannote/runtime diarization emits no progress of
                 # its own, so the UI needs the stage to stay truthful.
                 def stage(key: str) -> None:
+                    if cancel_event.is_set():
+                        raise _TranscriptionCancelled()
                     put("transcription_stage", key)
 
                 if mode_key == "call":
@@ -4584,11 +4744,12 @@ class WebApi:
                     self._them_name = ""
                     self._meeting_glossary = []
                     self._meeting_template = None
+                duration = self._segments_duration(segments)
                 put("done", (
                     stem,
                     self._segment_payload(segments),
                     mode_key,
-                    {"draft": False, "finalizing": False},
+                    {"draft": False, "finalizing": False, "duration": duration},
                 ))
                 if diarization_warning:
                     put("transcription_warning", diarization_warning)
@@ -4632,6 +4793,8 @@ class WebApi:
                     stem=stem,
                     wavs=wav_snapshot,
                 )
+            except _TranscriptionCancelled:
+                return
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcription failed")
                 put("error", _msg("error.unexpected", message=f"{type(exc).__name__}: {exc}"))
@@ -4733,14 +4896,22 @@ class WebApi:
         source_wavs = wavs if wavs is not None else getattr(self, "_last_wavs", {})
         try:
             delete_wav = self.settings.delete_wav_after
-            self._apply_role_display_names(segments, preserve_existing=True)
-            with self._output_guard():
-                paths = write_both(
-                    segments, stem=stem,
-                    wav_paths={k: Path(v) for k, v in source_wavs.items()},
-                    delete_wav=delete_wav,
-                )
-                self._delete_stale_analysis_after_write(stem)
+            # Hold the transcription state lock through the final write. This
+            # gives cancel_transcription an atomic boundary: it either bumps
+            # the generation before this check, or waits for this short write
+            # to finish and then restores the prior workspace without a late
+            # worker write racing the cancel.
+            with self._transcribe_state_lock:
+                if not self._transcription_generation_current(generation):
+                    return False
+                self._apply_role_display_names(segments, preserve_existing=True)
+                with self._output_guard():
+                    paths = write_both(
+                        segments, stem=stem,
+                        wav_paths={k: Path(v) for k, v in source_wavs.items()},
+                        delete_wav=delete_wav,
+                    )
+                    self._delete_stale_analysis_after_write(stem)
             put("status", _msg("status.savedFile", name=paths["txt"].name))
             if delete_wav:
                 self._last_wavs = {
@@ -5591,6 +5762,70 @@ class WebApi:
         self._question_thread = thread
         thread.start()
         return {"ok": True}
+
+    def cancel_transcription(self) -> dict:
+        """Stop the active transcription and restore the prior workspace.
+
+        The inference call itself may be inside a model/runtime operation or a
+        cloud request that cannot be interrupted safely. The generation bump
+        makes its eventual result stale immediately; the per-operation event
+        lets cooperative pipeline checkpoints leave early. The previous
+        transcript is restored synchronously, so pressing Stop never leaves a
+        saved meeting replaced by a partial re-transcription.
+        """
+        with self._transcribe_state_lock:
+            if not getattr(self, "_transcribing", False):
+                return {"ok": True, "cancelled": False}
+            cancel_event = getattr(self, "_transcription_cancel", None)
+            if cancel_event is not None:
+                cancel_event.set()
+            snapshot = getattr(self, "_transcription_cancel_snapshot", None)
+            with self._gen_lock:
+                self._gen += 1
+            self._transcribing = False
+            has_transcript = bool(
+                snapshot and snapshot.get("has_transcript", False)
+            )
+            self._transcription_state = "ready" if has_transcript else "idle"
+            self._has_transcript = has_transcript
+            self._transcription_cancel = None
+            self._transcription_cancel_snapshot = None
+
+        # Discard already queued progress/stage/done events from the stale
+        # worker. Control events unrelated to this transcription (recording
+        # state, storage, devices, etc.) remain intact; the restored workspace
+        # below republishes the state-bearing events in a deterministic order.
+        stale_control = {
+            "status",
+            "error",
+            "has_transcript",
+            "transcription_state",
+            "analysis_state",
+            "analysis_error",
+            "analysis_done",
+            "question_state",
+            "question_error",
+            "question_done",
+            "question_reset",
+            "question_restore",
+        }
+        with self._events.mutex:
+            kept = [
+                event
+                for event in self._events.queue
+                if event[0] in _TRANSCRIPTION_CONTROL_EVENTS
+                and event[0] not in stale_control
+            ]
+            self._events.queue.clear()
+            self._events.queue.extend(kept)
+        if snapshot is not None:
+            self._restore_transcription_snapshot(snapshot)
+        else:
+            self._put("has_transcript", has_transcript)
+        self._put("transcription_state", self._transcription_state)
+        self._put("status", _msg("status.transcriptionCancelled"))
+        self._update_tray_tooltip(f"Me/Them Recorder {APP_VERSION}")
+        return {"ok": True, "cancelled": True}
 
     def cancel_analysis(self) -> dict:
         """Cancel an in-flight summary (analysis) generation immediately.

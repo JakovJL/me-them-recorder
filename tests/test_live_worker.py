@@ -522,6 +522,7 @@ def test_final_success_replaces_draft_and_reuses_warmed_engine(monkeypatch):
     events = api.poll()
     done = [event for event in events if event["kind"] == "done"]
     assert [event["payload"][3]["draft"] for event in done] == [True, False]
+    assert done[-1]["payload"][3]["duration"] == 2.0
     assert seen["engine"] is warmed_engine
     assert api._last_segments == final
     assert api._last_transcript_is_draft is False

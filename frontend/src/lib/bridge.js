@@ -295,6 +295,7 @@ function installDevApi() {
       pause_recording: ok,
       stop_recording: ok,
       transcribe_last: ok,
+      cancel_transcription: async () => ({ ok: true, cancelled: true }),
       save_outputs: ok,
       analyze_transcript: ok,
       ask_transcript: ok,
@@ -489,7 +490,17 @@ export function applyEvent(ev) {
     case 'timer': recordingElapsed.set(ev.payload); break;
     case 'transcription_stage':
       transcriptionStage.set(ev.payload || 'transcribing');
-      if (ev.payload === 'diarizing') status.set({ key: 'status.diarizing', params: {} });
+      // A stage transition marks the beginning of work whose completion
+      // cannot be measured yet (model load, diarization, or a long cloud
+      // chunk). Clear the previous numeric value so it cannot look frozen.
+      transcriptionProgress.set([0, 0]);
+      status.set({
+        key: ev.payload === 'diarizing'
+          ? 'status.diarizing'
+          : get(transcriptDraft) ? 'status.finalizingTranscript' : 'status.transcribing',
+        params: {},
+        indeterminate: true,
+      });
       break;
     case 'progress':
       transcriptionProgress.set(ev.payload);
@@ -517,11 +528,23 @@ export function applyEvent(ev) {
         transcript.set([]);
         transcriptMode.set(null);
         transcriptDraft.set(false);
+        currentMeeting.set(null);
       }
       break;
     case 'transcription_state':
       transcriptionState.set(ev.payload);
       if (ev.payload === 'running') {
+        // A re-transcription is not a new capture. Clear the old capture
+        // timer while it runs so the recorder never displays the previous
+        // meeting's elapsed time as if it were current work.
+        recordingElapsed.set(0);
+        status.set({
+          key: get(transcriptDraft)
+            ? 'status.finalizingTranscript'
+            : 'status.transcribing',
+          params: {},
+          indeterminate: true,
+        });
         transcriptionProgress.set([0, 0]);
         transcriptionStage.set('transcribing');
         transcriptSaveState.set('idle');
@@ -624,6 +647,9 @@ export function applyEvent(ev) {
       questionState.set('idle');
       questionError.set('');
       break;
+    case 'question_restore':
+      questionHistory.set(Array.isArray(ev.payload) ? ev.payload : []);
+      break;
     case 'storage': storage.set(ev.payload); break;
     case 'meeting_history': meetings.set(ev.payload || []); break;
     case 'meeting_loaded':
@@ -683,7 +709,13 @@ export function applyEvent(ev) {
         ? { key: 'status.finalizingTranscript', params: {} }
         : { key: 'status.savedSegments', params: { count: ev.payload[1].length } });
       meetingTab.set('transcript'); transcriptFocus.set(null);
-      currentMeeting.set({ stem: ev.payload[0] }); view.set('transcript');
+      const previousMeeting = get(currentMeeting);
+      const nextMeeting = {
+        ...(previousMeeting || {}),
+        stem: ev.payload[0],
+      };
+      if (Number.isFinite(meta.duration)) nextMeeting.duration = meta.duration;
+      currentMeeting.set(nextMeeting); view.set('transcript');
       break;
     }
     case 'partial':

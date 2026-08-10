@@ -1,0 +1,129 @@
+import queue
+import threading
+from types import SimpleNamespace
+
+from gui.web_api import WebApi
+from settings import Settings
+from transcribe.types import Segment
+
+
+class DeferredThread:
+    instances = []
+
+    def __init__(self, target, **kwargs):
+        self.target = target
+        self.__class__.instances.append(self)
+
+    def start(self):
+        pass
+
+
+def _api():
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.settings.engine = "local"
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._gen_lock = threading.Lock()
+    api._output_lock = threading.Lock()
+    api._gen = 0
+    api._content_gen = 4
+    api._batch_running = False
+    api._transcribing = False
+    api._transcription_state = "ready"
+    api._transcription_cancel = None
+    api._transcription_cancel_snapshot = None
+    api._transcription_warning = {"key": "warn.old"}
+    api._has_transcript = True
+    api._last_segments = [Segment(0, 5, "старый текст", speaker="me")]
+    api._last_segments_raw = []
+    api._last_transcript_is_draft = False
+    api._last_stem = "meeting"
+    api._last_mode = "room"
+    api._last_with_diarization = True
+    api._last_max_speakers = 3
+    api._last_wavs = {"me": "source.wav"}
+    api._loaded_stem = "meeting"
+    api._meeting_speaker_names = {"meeting": {"speaker_1": "Alice"}}
+    api._meeting_glossary = ["Acme"]
+    api._meeting_template = {"name": "Acme", "entries": ["Acme"]}
+    api._template_apply_undo = None
+    api._them_name = "Bob"
+    api._meeting_title = "Demo"
+    api._transcript_content_dirty = True
+    api._last_analysis = {"summary": "old"}
+    api._analysis_state = "ready"
+    api._analysis_error = ""
+    api._question_history = [{"question": "Q", "answer": {"answer": "A"}}]
+    api._question_state = "ready"
+    api._question_error = ""
+    api._update_tray_tooltip = lambda *_args: None
+    api._current_model_value = lambda: "tiny"
+    api._glossary_prompt = lambda: ""
+    api._check_required_models_ready = lambda **_kwargs: None
+    api._groq_key = api._hf_key = api._openrouter_key = ""
+    return api
+
+
+def test_cancel_transcription_restores_workspace_and_invalidates_worker(monkeypatch):
+    import credentials
+    import gui.web_api as web_api
+    import transcribe.fallback as fallback
+    from transcribe import pipeline
+
+    api = _api()
+    DeferredThread.instances = []
+    monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+    monkeypatch.setattr(
+        credentials,
+        "activate_tokens",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        fallback,
+        "probe_cloud",
+        lambda _engine: SimpleNamespace(ok=True, reason=""),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "transcribe_room",
+        lambda *args, **kwargs: [Segment(0, 2, "новый текст", speaker="speaker_1")],
+    )
+
+    assert api._start_transcription(
+        {"me": "source.wav"},
+        "meeting",
+        mode_key="room",
+        with_diarization=False,
+    ) is True
+    assert api._transcribing is True
+    assert api._last_segments == []
+
+    assert api.cancel_transcription() == {"ok": True, "cancelled": True}
+    assert api._transcribing is False
+    assert api._transcription_state == "ready"
+    assert api._last_segments[0].text == "старый текст"
+    assert api._last_analysis == {"summary": "old"}
+    assert api._question_history[0]["question"] == "Q"
+    events = api.poll()
+    assert any(e["kind"] == "transcription_state" and e["payload"] == "ready" for e in events)
+    assert any(
+        e["kind"] == "status"
+        and e["payload"].get("key") == "status.transcriptionCancelled"
+        for e in events
+    )
+    assert any(e["kind"] == "question_restore" for e in events)
+
+    # The worker can return after the UI has already restored the meeting, but
+    # its generation is stale and must not publish the replacement transcript.
+    DeferredThread.instances[0].target()
+    late_events = api.poll()
+    assert api._last_segments[0].text == "старый текст"
+    assert not any(e["kind"] == "done" and e["payload"] for e in late_events)
+
+
+def test_cancel_transcription_when_idle_is_a_noop():
+    api = _api()
+    result = api.cancel_transcription()
+    assert result == {"ok": True, "cancelled": False}

@@ -146,9 +146,10 @@
   $: resultMeta = $t('rightbar.resultMeta', {
     count: $transcript.length,
     mode: $t('mode.' + resultMode),
-    // An opened saved meeting carries its real transcript duration; the
-    // recording timer is only meaningful right after a fresh capture.
-    duration: formatDuration($currentMeeting?.duration ?? $recordingElapsed),
+    // While re-transcribing, an opened saved meeting still carries the old
+    // duration. Do not present it as the duration of the in-flight operation;
+    // the final done event supplies the duration of the new segments.
+    duration: formatDuration(transcribing ? 0 : ($currentMeeting?.duration ?? $recordingElapsed)),
   });
   // The backend phase-encodes (done, total) — raw counts read as noise like
   // "1/1000" — so decode the phase and show an overall percent instead.
@@ -163,6 +164,13 @@
 
   async function cancelModelDownload() {
     await call('cancel_model_download');
+  }
+
+  async function cancelTranscription() {
+    const result = await call('cancel_transcription');
+    if (result && result.ok === false && result.error) {
+      showToast($msg(result.error), 'error');
+    }
   }
 
   async function retryModelDownload(modelId) {
@@ -231,6 +239,7 @@
             <strong>{$t('rightbar.' + transcribingLabel)}</strong>
             <div class="meter" class:indeterminate={transcribingIndeterminate}><span style="width: {decoded.percent}%"></span></div>
             {#if !transcribingIndeterminate}<small>{decoded.percent}%</small>{/if}
+            <button class="btn btn-danger btn-sm retry" on:click={cancelTranscription}>{$t('rightbar.cancelTranscription')}</button>
           </span>
         {:else if transcribeError}
           <span class="action-icon danger"><AlertTriangle size={18} /></span>

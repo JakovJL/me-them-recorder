@@ -190,6 +190,34 @@ def test_segment_timestamps_offset_onto_timeline(monkeypatch, tmp_path):
     assert "timestamps" not in client.audio.transcriptions.last_kwargs
 
 
+def test_each_cloud_chunk_marks_processing_before_upload(monkeypatch, tmp_path):
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    import soundfile as sf
+    wav = tmp_path / "a.wav"
+    sf.write(str(wav), np.zeros(16000, dtype=np.float32), 16000)
+
+    eng = GroqEngine()
+    eng._plan_chunks = lambda samples, sr: [  # type: ignore
+        gm._ChunkPlan(start=0.0, duration=1.0, samples=samples),
+        gm._ChunkPlan(start=1.0, duration=1.0, samples=samples),
+    ]
+    eng._make_client = lambda key: _FakeClient(  # type: ignore
+        lambda _calls: _resp_with([(0.0, 1.0, "ok")]),
+    )
+
+    stages = []
+    progress = []
+    eng.transcribe(
+        wav,
+        default_params("en"),
+        progress=lambda done, total: progress.append((done, total)),
+        stage=stages.append,
+    )
+
+    assert stages == ["transcribing", "transcribing"]
+    assert progress == [(1, 2), (2, 2)]
+
+
 class _StatusExc(Exception):
     status_code = 429
 

@@ -46,6 +46,11 @@ explicitly ask for a cloud summary.
   followed after Stop by a separate high-quality pass over the continuous source
   tracks. Stop immediately freezes capture, the timer, and controls before the
   final live drain; the draft stays visible until the final text replaces it.
+  Long final passes show an indeterminate processing pulse while a model or
+  cloud chunk is still running instead of leaving an old percentage on screen.
+  An active re-transcription can be stopped from the same progress panel: the
+  previous transcript and meeting context return immediately, late worker
+  results are discarded, and source audio stays available for retry.
 - **Selectable source-audio storage** — Settings → General offers compact
   Ogg Opus (recommended/default), lossless FLAC, or uncompressed WAV. Existing
   recordings remain readable and are never converted automatically.
@@ -286,7 +291,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 631 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 634 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -342,6 +347,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.126** (the single source of truth is
+Current release: **v0.1.0-alpha.130** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

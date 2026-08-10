@@ -80,6 +80,7 @@ Two directions, both thread-safe:
    `rename_glossary_template`, `delete_glossary_template`,
    `apply_glossary_template`, `apply_template_to_transcript`,
    `undo_template_apply`, `re_transcribe_with_template`,
+   `cancel_transcription`,
    `set_me_name`, `set_them_name` (returns a localized validation error or
    `{ok, them_name}`; meeting context, so it is accepted even while recording),
    `set_meeting_title` (same lifecycle, returns `{ok, meeting_title}`),
@@ -123,7 +124,7 @@ Two directions, both thread-safe:
   `theme`, `settings`, `done`, `partial`, `live_state`, `analysis_state`,
   `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
-  `question_error`, `question_done`, `question_reset`, `meeting_history`,
+  `question_error`, `question_done`, `question_reset`, `question_restore`, `meeting_history`,
    `meeting_loaded`, `meeting_context`, `transcript_draft`, `draft_saved`, `update`,
    `models_state`, `model_download`, `local_setup`, `glossary_templates`, and
    `exit_confirm`. The frontend
@@ -132,7 +133,11 @@ Two directions, both thread-safe:
   Node tests; `progress` updates both the localized `status` and the dedicated
   `transcriptionProgress` store.
    `transcription_stage` carries the coarse pipeline phase (`loading_model` /
-   `transcribing` / `diarizing`) that granular progress cannot express;
+   `transcribing` / `diarizing`) that granular progress cannot express. Each
+   stage transition clears the previous numeric progress and marks the titlebar
+   and stage meter indeterminate until the next measured progress event; this
+   prevents a long in-flight cloud chunk from looking frozen at its last
+   completed-chunk percentage.
    `transcription_warning` is the persistent payload published when text
    succeeded but the requested speaker-separation pass failed (also part of
    initial state). `live_state` toggles `streaming` / `processing` so the live
@@ -171,7 +176,10 @@ Two directions, both thread-safe:
    live transcription: `(stem, [segments], "call")` — the same three base
    items as `done`, written to the `liveTranscript` store so the `LivePanel` drawer
    can show it without touching the final `transcript` store. `done` accepts an
-   optional fourth metadata item `{draft, finalizing}`; legacy three-item
+   optional fourth metadata item `{draft, finalizing, duration}`; final
+   transcription includes the new segment-end duration so a re-transcribed
+   saved meeting replaces its previous duration instead of displaying the old
+   one. Legacy three-item
    payloads are final. The initial bridge state includes
    `transcript_is_draft`. A draft save emits `draft_saved`; loading a saved
    transcript emits `transcript_draft` so the badge survives app restarts.
@@ -503,7 +511,7 @@ string lives in the frontend dictionary.
   model prewarming ("Loading … into memory…" while the WhisperX engine
   initialises in VRAM in the background, triggered by sidebar `set_model` /
   Settings `activate_model` when the picked Whisper size is already on disk) →
-  transcribing progress bar → transcription error + Retry → result passport
+  transcribing progress bar + localized Cancel action → transcription error + Retry → result passport
   with Save / Transcribe-again / Open-folder → source-ready primary transcribe).
   Stage priority: recording > paused > saving > modelDownload >
   modelDownloadError > modelPrewarm > transcribing > error > ready > wav > empty.
@@ -517,7 +525,13 @@ string lives in the frontend dictionary.
   `rightbar.modelDownloadError`. It owns the detailed processing status (progress
   + error) that the center used to show, so processing is narrated in exactly
   one place.
-  No numbered section headers, no redundant audio badge or always-visible button list; the
+  While transcription is active the panel also exposes a localized Cancel
+  action. It calls `cancel_transcription`; the previous transcript and meeting
+  context are restored immediately while any late worker result is discarded.
+  Its result passport uses the saved meeting duration while idle, shows a
+  zeroed duration during re-transcription, and adopts the final `done` duration
+  when the new transcript arrives. No numbered section headers, no redundant
+  audio badge or always-visible button list; the
   numbered `2`/`3` headers and the static PROCESSING/RESULTS cards are gone.
   Recording transport (start/stop/pause) still lives ONLY in `Recorder.svelte`.
   A completed transcript can be saved while analysis or Q&A runs in the
