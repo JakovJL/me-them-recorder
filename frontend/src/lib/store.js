@@ -47,6 +47,12 @@ export const liveTranscript = writable([]);
 // inference is in flight. ``at`` is the epoch-ms the phase was received, so
 // the drawer can show a live elapsed counter on a slow CPU.
 export const liveState = writable({ phase: 'streaming', at: 0 });
+// Live-draft Q&A: asking Ишка a question about the transcript while recording.
+// Backend mirrors the workspace question contract but scoped to the drawer.
+export const liveQuestionState = writable('idle');
+export const liveQuestionError = writable('');
+export const liveQuestionProgress = writable([0, 0]);
+export const liveQuestionHistory = writable([]);
 export const devices = writable({ mic_values: [], loopback_values: [], mic: '', loopback: '', loopback_auto: true });
 export const level = writable(0);
 export const channelHealth = writable({ mode: 'call', me: null, them: null });
@@ -265,6 +271,10 @@ export function resetRecordingUi() {
   transcriptMode.set(null);
   recordingElapsed.set(0);
   liveState.set({ phase: 'streaming', at: 0 });
+  liveQuestionState.set('idle');
+  liveQuestionError.set('');
+  liveQuestionProgress.set([0, 0]);
+  liveQuestionHistory.set([]);
   meetingGlossary.set([]);
   meetingTitle.set('');
   themName.set('');

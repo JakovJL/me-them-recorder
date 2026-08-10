@@ -228,4 +228,15 @@ export async function askQuestion(question) {
   return true;
 }
 
+export async function askLiveQuestion(question) {
+  const r = await call('ask_live_question', question);
+  if (!r.ok) {
+    showToast(r.error, 'error');
+    return false;
+  }
+  return true;
+}
+
+export function cancelLiveQuestion() { call('cancel_live_question'); }
+
 export function openFolder() { call('open_folder'); }

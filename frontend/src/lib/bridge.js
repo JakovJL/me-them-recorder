@@ -9,6 +9,7 @@ import {
   importChoice, batchChoice, batch,
   analysis, analysisState, analysisError, analysisProgress, analysisFocus,
   questionState, questionError, questionProgress, questionHistory,
+  liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   meetingTab, transcriptFocus,
   liveTranscript, liveState,
   updateStatus,
@@ -125,6 +126,7 @@ function installDevApi() {
         duration: 1860,
         excerpt: 'Обсудили план следующего релиза и распределили задачи.',
         has_analysis: true,
+        has_qa: false,
       },
       {
         stem: 'meeting_2026-07-16_15-10-00',
@@ -134,6 +136,7 @@ function installDevApi() {
         duration: 1240,
         excerpt: 'Сверили сроки, риски и следующие шаги по проекту.',
         has_analysis: false,
+        has_qa: false,
       },
     ],
     update: {
@@ -296,6 +299,8 @@ function installDevApi() {
       stop_recording: ok,
       transcribe_last: ok,
       cancel_transcription: async () => ({ ok: true, cancelled: true }),
+      ask_live_question: async () => ({ ok: true }),
+      cancel_live_question: async () => ({ ok: true }),
       save_outputs: ok,
       analyze_transcript: ok,
       ask_transcript: ok,
@@ -649,6 +654,25 @@ export function applyEvent(ev) {
       break;
     case 'question_restore':
       questionHistory.set(Array.isArray(ev.payload) ? ev.payload : []);
+      break;
+    case 'live_question_state':
+      liveQuestionState.set(ev.payload);
+      break;
+    case 'live_question_error':
+      liveQuestionError.set(ev.payload);
+      break;
+    case 'live_question_progress':
+      liveQuestionProgress.set(ev.payload || [0, 0]);
+      break;
+    case 'live_question_done':
+      liveQuestionHistory.update((items) => [...items, ev.payload].slice(-50));
+      liveQuestionState.set('ready');
+      liveQuestionError.set('');
+      break;
+    case 'live_question_reset':
+      liveQuestionHistory.set([]);
+      liveQuestionState.set('idle');
+      liveQuestionError.set('');
       break;
     case 'storage': storage.set(ev.payload); break;
     case 'meeting_history': meetings.set(ev.payload || []); break;
