@@ -38,4 +38,21 @@ describe('live question events', () => {
     applyEvent({ kind: 'live_question_progress', payload: [1, 3] });
     assert.deepEqual(get(liveQuestionProgress), [1, 3]);
   });
+
+  test('a new recording clears the previous live thread', () => {
+    applyEvent({
+      kind: 'live_question_done',
+      payload: { question: 'Старая запись?', answer: { answer: 'Да' }, draft: true },
+    });
+    applyEvent({ kind: 'live_question_state', payload: 'error' });
+    applyEvent({ kind: 'live_question_error', payload: { key: 'error.x' } });
+    assert.equal(get(liveQuestionHistory).length, 1);
+
+    applyEvent({ kind: 'state', payload: 'recording' });
+
+    assert.deepEqual(get(liveQuestionHistory), []);
+    assert.equal(get(liveQuestionState), 'idle');
+    assert.equal(get(liveQuestionError), '');
+    assert.deepEqual(get(liveQuestionProgress), [0, 0]);
+  });
 });

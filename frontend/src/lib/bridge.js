@@ -485,6 +485,13 @@ export function applyEvent(ev) {
         view.set('recorder');
         liveTranscript.set([]);
         liveState.set({ phase: 'streaming', at: Date.now() });
+        // A fresh recording starts with an empty live-draft thread: questions
+        // asked during the previous recording live in its Questions tab, not
+        // in the new drawer.
+        liveQuestionHistory.set([]);
+        liveQuestionState.set('idle');
+        liveQuestionError.set('');
+        liveQuestionProgress.set([0, 0]);
         analysisFocus.set({
           ...(get(settings).analysis_focus || { sections: ['decisions', 'tasks', 'questions', 'chapters'], emphasis: 'standard' }),
           instructions: '',

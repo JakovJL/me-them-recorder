@@ -3418,6 +3418,9 @@ class WebApi:
         self._live_question_history = []
         self._live_question_cancel = threading.Event()
         self._live_gen = getattr(self, "_live_gen", 0) + 1
+        # A fresh recording starts with an empty live-draft thread; the drawer
+        # must not inherit questions asked during the previous recording.
+        self._put("live_question_reset", None)
         self._put("transcription_state", "running")
         self._put("has_transcript", False)
         thread = threading.Thread(
