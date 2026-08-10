@@ -429,6 +429,12 @@ class WebApi:
         self._question_error = ""
         self._question_history: list[dict] = []
         self._question_thread: Optional[threading.Thread] = None
+        self._live_question_state = "idle"
+        self._live_question_error = ""
+        self._live_question_history: list[dict] = []
+        self._live_question_thread: Optional[threading.Thread] = None
+        self._live_question_cancel = threading.Event()
+        self._live_gen = 0
         self._has_transcript = False
         # Legacy internal/bridge naming is retained for settings and frontend
         # compatibility; values may point to WAV, FLAC, or Ogg Opus tracks.
@@ -3352,6 +3358,9 @@ class WebApi:
                 if self.session is session:
                     self.session = None
                 self._saving_recording = False
+                # Invalidate any in-flight live question: its answer belongs
+                # to a recording that no longer exists.
+                self._live_gen = getattr(self, "_live_gen", 0) + 1
             self._put("state", "idle")
             self._put(
                 "status",
@@ -3404,6 +3413,11 @@ class WebApi:
         self._live_attempted = True
         self._live_stop_event = threading.Event()
         self._live_segments = []
+        self._live_question_state = "idle"
+        self._live_question_error = ""
+        self._live_question_history = []
+        self._live_question_cancel = threading.Event()
+        self._live_gen = getattr(self, "_live_gen", 0) + 1
         self._put("transcription_state", "running")
         self._put("has_transcript", False)
         thread = threading.Thread(
@@ -5777,6 +5791,146 @@ class WebApi:
         thread = threading.Thread(target=worker, name="question", daemon=True)
         self._question_thread = thread
         thread.start()
+        return {"ok": True}
+
+    def ask_live_question(self, question: str) -> dict:
+        """Ask the configured provider a question about the live draft.
+
+        The answer is grounded in a snapshot of ``_live_segments`` taken at
+        ask time and published to the live drawer. The request shares the
+        single question slot with the workspace Q&A (``_asking_question``).
+        When the recording ends the answer is dropped: entries already
+        answered before Stop survive via ``_adopt_live_questions``.
+        """
+        if self.session is None or not getattr(self, "_live_attempted", False):
+            return {"ok": False, "error": _msg("error.liveNotRecording")}
+        provider = self.settings.analysis_provider
+        if provider == "openrouter" and not self._openrouter_key:
+            return {"ok": False, "error": _msg("error.noOpenrouterKey")}
+        if provider == "custom" and (
+            not self.settings.custom_api_base_url
+            or not self.settings.custom_api_model
+        ):
+            return {"ok": False, "error": _msg("error.customApiNotConfigured")}
+        clean_question = str(question or "").strip()
+        if not clean_question:
+            return {"ok": False, "error": _msg("error.emptyQuestion")}
+        if len(clean_question) > 2_000:
+            return {"ok": False, "error": _msg("error.questionTooLong")}
+        with self._live_segments_lock:
+            segments = copy.deepcopy(list(self._live_segments))
+        if not segments:
+            return {"ok": False, "error": _msg("error.noTranscriptForQuestion")}
+        with self._transcribe_state_lock:
+            if (
+                getattr(self, "_asking_question", False)
+                or getattr(self, "_analyzing", False)
+                or self._live_question_state == "running"
+            ):
+                return {"ok": False, "error": _msg("error.waitCurrentOp")}
+            self._asking_question = True
+            self._live_question_state = "running"
+            self._live_question_error = ""
+            live_gen = self._live_gen
+            history = copy.deepcopy(self._live_question_history[-6:])
+        key = self._openrouter_key if provider == "openrouter" else self._custom_api_key
+        model = (
+            self.settings.openrouter_model
+            if provider == "openrouter"
+            else self.settings.custom_api_model
+        )
+        custom_base_url = self.settings.custom_api_base_url
+
+        self._live_question_cancel = threading.Event()
+        cancel = self._live_question_cancel
+
+        def worker():
+            try:
+                def progress(done, total):
+                    if cancel.is_set():
+                        raise _AnalysisCancelled()
+                    with self._transcribe_state_lock:
+                        if self.session is not None and self._live_gen == live_gen:
+                            self._put("live_question_progress", (done, total))
+                if provider == "custom":
+                    from analysis.custom_api import answer_question
+
+                    answer = answer_question(
+                        segments, key, clean_question,
+                        base_url=custom_base_url, model=model, history=history,
+                        progress=progress, cancel=cancel,
+                    )
+                else:
+                    from analysis import answer_question
+
+                    answer = answer_question(
+                        segments, key, clean_question, model=model,
+                        history=history, progress=progress,
+                        allow_data_collection=(
+                            self.settings.openrouter_allow_data_collection
+                        ),
+                        structured_output=(
+                            self._openrouter_supports_structured_output(model)
+                        ),
+                        cancel=cancel,
+                    )
+                answer["model_name"] = self._resolve_analysis_model_name(
+                    provider, str(answer.get("model") or model)
+                )
+                entry = {"question": clean_question, "answer": answer, "draft": True}
+                with self._transcribe_state_lock:
+                    if self.session is None or self._live_gen != live_gen:
+                        # The recording ended (or a new one started) while the
+                        # request was in flight: drop the answer but free the slot.
+                        self._asking_question = False
+                        self._live_question_state = "idle"
+                        return
+                    if cancel.is_set():
+                        self._asking_question = False
+                        self._live_question_state = "idle"
+                        return
+                    self._live_question_history.append(entry)
+                    self._live_question_history = self._live_question_history[-50:]
+                    self._put("live_question_done", entry)
+                    self._asking_question = False
+                    self._live_question_state = "ready"
+            except _AnalysisCancelled:
+                with self._transcribe_state_lock:
+                    self._asking_question = False
+                    self._live_question_state = "idle"
+            except Exception as exc:  # noqa: BLE001
+                log.exception("live transcript question failed")
+                with self._transcribe_state_lock:
+                    self._asking_question = False
+                    self._live_question_state = "error"
+                    self._live_question_error = _exception_msg(exc)
+                    self._put("live_question_state", "error")
+                    self._put("live_question_error", self._live_question_error)
+            finally:
+                with self._transcribe_state_lock:
+                    self._live_question_thread = None
+
+        self._put("live_question_error", "")
+        self._put("live_question_progress", (0, 0))
+        self._put("live_question_state", "running")
+        thread = threading.Thread(target=worker, name="live-question", daemon=True)
+        self._live_question_thread = thread
+        thread.start()
+        return {"ok": True}
+
+    def cancel_live_question(self) -> dict:
+        """Cancel an in-flight live-draft question; the drawer resets at once."""
+        with self._transcribe_state_lock:
+            active = self._live_question_state == "running"
+            if active:
+                self._asking_question = False
+                self._live_question_state = "idle"
+                self._live_question_error = ""
+                self._live_question_thread = None
+            self._live_question_cancel.set()
+        if active:
+            self._put("live_question_state", "idle")
+            self._put("live_question_reset", None)
         return {"ok": True}
 
     def cancel_transcription(self) -> dict:
