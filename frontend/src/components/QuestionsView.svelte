@@ -63,6 +63,7 @@
         <div class="assistant-row">
           <div class="assistant-mark"><MessageCircle size={15} /></div>
           <div class="answer-card" class:not-found={item.answer.not_found}>
+            {#if item.draft}<span class="draft-badge">{$t('questions.draftBadge')}</span>{/if}
             <div class="answer-label">{$t('questions.answerLabel')}</div>
             <div class="answer-text">{item.answer.answer}</div>
             {#if item.answer.evidence?.length}
@@ -136,6 +137,7 @@
   .answer-card { min-width: 0; flex: 1; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm) 12px 12px 12px; background: var(--bg-elev-2); }
   .answer-card.not-found .answer-text { color: var(--text-dim); }
   .answer-label { color: var(--accent-ink); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: 0.04em; }
+  .draft-badge { display: inline-block; margin-bottom: 6px; padding: 3px 8px; border: 1px solid rgba(var(--accent-rgb), 0.4); border-radius: 999px; color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); }
   .answer-text { margin-top: 6px; white-space: pre-wrap; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .evidence { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--border); }
   .evidence-title { margin-bottom: 6px; color: var(--text-dim); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); }

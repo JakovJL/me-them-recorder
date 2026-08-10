@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import {
-    Calendar as CalendarIcon, ChevronRight, Clock3, Copy, FileText, Pencil, RefreshCw, Search, Sparkles, Trash2,
+    Calendar as CalendarIcon, ChevronRight, Clock3, Copy, FileText, MessageCircle, Pencil, RefreshCw, Search, Sparkles, Trash2,
   } from 'lucide-svelte';
   import MeetingsCalendar from './MeetingsCalendar.svelte';
   import EmptyState from './EmptyState.svelte';
@@ -216,6 +216,7 @@
               <span><Clock3 size={13} />{formatDuration(meeting.duration)}</span>
               <span>{$t('history.segments', { count: meeting.segment_count })}</span>
               {#if meeting.has_analysis}<span class="summary"><Sparkles size={12} />{$t('history.hasSummary')}</span>{/if}
+              {#if meeting.has_qa}<span class="summary"><MessageCircle size={12} />{$t('history.hasQa')}</span>{/if}
             </span>
             <span class="excerpt">{meeting.excerpt || $t('history.noExcerpt')}</span>
           </span>
