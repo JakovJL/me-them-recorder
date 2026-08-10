@@ -399,3 +399,80 @@ def test_saved_meeting_history_includes_unique_speaker_names(tmp_path):
 def test_load_saved_meeting_rejects_path_traversal(tmp_path):
     with pytest.raises(ValueError, match="идентификатор"):
         load_saved_meeting("../outside", out_dir=tmp_path)
+
+
+# -- Q&A chat sidecar persistence (live-Q&A feature) -------------------------
+
+
+def test_write_qa_history_roundtrip(tmp_path):
+    from output import load_qa_history, write_qa_history
+
+    history = [{
+        "question": "Когда релиз?",
+        "answer": {
+            "answer": "В пятницу", "evidence": [], "not_found": False,
+            "provider": "openrouter", "model_name": "model:free", "parts": 1,
+        },
+        "draft": False,
+    }]
+    path = write_qa_history(history, "meeting_x", out_dir=tmp_path)
+    assert path is not None and path.name == "meeting_x.qa.json"
+    assert path.is_file()
+    assert load_qa_history("meeting_x", out_dir=tmp_path) == history
+
+
+def test_write_qa_history_empty_writes_nothing(tmp_path):
+    from output import write_qa_history
+
+    assert write_qa_history([], "meeting_x", out_dir=tmp_path) is None
+    assert not (tmp_path / "meeting_x.qa.json").exists()
+
+
+def test_load_qa_history_missing_returns_empty(tmp_path):
+    from output import load_qa_history
+
+    assert load_qa_history("meeting_x", out_dir=tmp_path) == []
+
+
+def test_load_qa_history_corrupt_returns_empty(tmp_path):
+    from output import load_qa_history
+
+    (tmp_path / "meeting_x.qa.json").write_text("{not json", encoding="utf-8")
+    assert load_qa_history("meeting_x", out_dir=tmp_path) == []
+
+
+def test_delete_saved_meeting_removes_qa_sidecar(tmp_path):
+    from output import delete_saved_meeting, write_qa_history
+
+    (tmp_path / "meeting_x.txt").write_text("t", encoding="utf-8")
+    (tmp_path / "meeting_x.json").write_text("[]", encoding="utf-8")
+    write_qa_history([{"question": "q", "answer": {"answer": "a"}}],
+                     "meeting_x", out_dir=tmp_path)
+    deleted = delete_saved_meeting("meeting_x", out_dir=tmp_path)
+    assert any(str(p).endswith(".qa.json") for p in deleted)
+    assert not (tmp_path / "meeting_x.qa.json").exists()
+
+
+def test_list_saved_meetings_reports_has_qa(tmp_path):
+    from output import list_saved_meetings, write_qa_history
+
+    (tmp_path / "meeting_x.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "meeting_y.json").write_text("[]", encoding="utf-8")
+    write_qa_history([{"question": "q", "answer": {"answer": "a"}}],
+                     "meeting_x", out_dir=tmp_path)
+    by_stem = {m["stem"]: m for m in list_saved_meetings(out_dir=tmp_path)}
+    assert by_stem["meeting_x"]["has_qa"] is True
+    assert by_stem["meeting_y"]["has_qa"] is False
+
+
+def test_load_saved_meeting_returns_qa_history(tmp_path):
+    from output import load_saved_meeting, write_qa_history
+
+    (tmp_path / "meeting_x.json").write_text(
+        '[{"start": 0, "end": 1, "speaker": "me", "text": "hi"}]',
+        encoding="utf-8",
+    )
+    write_qa_history([{"question": "q", "answer": {"answer": "a"}}],
+                     "meeting_x", out_dir=tmp_path)
+    loaded = load_saved_meeting("meeting_x", out_dir=tmp_path)
+    assert loaded["qa_history"] == [{"question": "q", "answer": {"answer": "a"}}]

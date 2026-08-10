@@ -121,6 +121,7 @@ def load_saved_meeting(
         "saved_at": saved_at,
         "day": day,
         "draft": is_draft,
+        "qa_history": load_qa_history(safe_stem, out_dir=out_dir),
     }
 
 
@@ -160,6 +161,7 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
                 "duration": round(max(0.0, duration), 3),
                 "excerpt": excerpt[:180],
                 "has_analysis": loaded["analysis"] is not None,
+                "has_qa": (out_dir / f"{path.stem}.qa.json").is_file(),
                 "title": load_meeting_title(path.stem, out_dir=out_dir),
                 "speakers": speakers,
             })
@@ -174,7 +176,8 @@ def delete_saved_meeting(stem: str, out_dir: Path = OUTPUT_DIR) -> list[str]:
     safe_stem = _safe_stem(stem)
     deleted: list[str] = []
     for suffix in (
-        ".json", ".txt", ".analysis.json", ".summary.md", ".meta.json", ".export.md"
+        ".json", ".txt", ".analysis.json", ".summary.md", ".meta.json", ".export.md",
+        ".qa.json",
     ):
         path = out_dir / f"{safe_stem}{suffix}"
         if path.is_file():
@@ -406,6 +409,48 @@ def write_analysis(
     )
     log.info("output: wrote meeting analysis %s and %s", markdown_path, json_path)
     return {"summary": markdown_path, "analysis": json_path}
+
+
+QA_SIDECAR_VERSION = 1
+
+
+def write_qa_history(
+    history: list[dict], stem: str, out_dir: Path = OUTPUT_DIR
+) -> Path | None:
+    """Persist the workspace Q&A chat as ``<stem>.qa.json``.
+
+    Returns the written path, or ``None`` when ``history`` is empty (an
+    empty chat never creates a sidecar). The payload is versioned so a
+    future schema change can migrate old files.
+    """
+    if not history:
+        return None
+    safe_stem = _safe_stem(stem)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"{safe_stem}.qa.json"
+    payload = {"version": QA_SIDECAR_VERSION, "entries": history}
+    _atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
+    return path
+
+
+def load_qa_history(stem: str, out_dir: Path = OUTPUT_DIR) -> list[dict]:
+    """Return the saved Q&A chat for a meeting, or ``[]`` when absent/corrupt."""
+    safe_stem = _safe_stem(stem)
+    path = out_dir / f"{safe_stem}.qa.json"
+    if not path.is_file():
+        return []
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        entries = value.get("entries") if isinstance(value, dict) else None
+        if not isinstance(entries, list):
+            return []
+        return [
+            entry for entry in entries
+            if isinstance(entry, dict) and isinstance(entry.get("question"), str)
+        ]
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        log.warning("saved Q&A read failed for %s: %s", safe_stem, exc)
+        return []
 
 
 def export_markdown(
