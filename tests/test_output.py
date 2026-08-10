@@ -364,6 +364,7 @@ def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
         "duration": 8.0,
         "excerpt": "Обсудили релиз",
         "has_analysis": True,
+        "has_qa": False,
         "title": "",
         "speakers": ["me", "them"],
     }]
