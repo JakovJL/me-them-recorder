@@ -256,8 +256,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   via a localized message. For a missing active Whisper model, the frontend
   shows a name/size-aware confirmation and starts the explicit download after
   consent without opening Settings; cancel preserves the previous selection.
-  A missing Room/pyannote bundle opens Local models because it may first need
-  Hugging Face credentials. Installed builds route the same missing-model case
+  A missing Room/pyannote bundle opens the Models settings tab (Local models
+  group) because it may first need Hugging Face credentials. Installed builds route the same missing-model case
   through the combined Local Runtime setup dialog. No silent auto-download path
   remains.
 - `set_model` / `activate_model` spawn a daemon `_prewarm_local_engine`

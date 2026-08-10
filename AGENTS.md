@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.124** (standalone Windows
+- Current release: **v0.1.0-alpha.125** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -28,12 +28,12 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   recovery that does not repeat truncated responses or silently switch models,
   consistently sized Settings navigation icons, and an OpenAI-compatible
   Custom API provider for summary and Q&A, and a local
-  model download/management UI (Settings → Local models), a small base
+  model download/management UI (Settings → Models), a small base
   installer with a separately versioned, SHA-256-verified on-demand
   Torch/CUDA/WhisperX/pyannote Local Runtime, a first-run component-and-size
   consent dialog with explicit Download or Later→Call+Groq behavior and repeat
   prompting whenever Local/Room lacks components, a direct Telegram/email
-  support card in Settings → Application (both Telegram and email are copied
+  support card in Settings → General (both Telegram and email are copied
   without browser redirects), a
   Windows tray flow where × hides the taskbar window without stopping work,
   the localized tray menu restores or safely exits the app, saved meetings can
@@ -42,7 +42,7 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   prewarmed into VRAM in the background; `start_recording` refuses to
   start when the active model isn't downloaded and points the user at
   a direct name/size-aware download confirmation (Room/pyannote still points
-  at Settings → Local models); the silent GB-scale auto-download that used
+  at Settings → Models); the silent GB-scale auto-download that used
   to hide behind "transcribing..." is gone; and Stop no longer hangs
   the JS bridge for 60 s on a wedged live worker (it short-grace-leaves
   the daemon to finish while the post-stop transcription worker

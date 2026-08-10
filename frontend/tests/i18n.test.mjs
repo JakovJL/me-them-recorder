@@ -79,10 +79,10 @@ describe('translate', () => {
     assert.equal(translate(lang, 'common.yes'), 'Да');
   });
   test('ui_language round-trip: a key resolves symmetrically in both locales', () => {
-    const key = 'settings.languageDesc';
+    const key = 'settings.general';
     assert.notEqual(translate('en', key), translate('ru', key));
-    assert.equal(translate('en', key), 'Language of the app interface.');
-    assert.equal(translate('ru', key), 'Язык интерфейса приложения.');
+    assert.equal(translate('en', key), 'General');
+    assert.equal(translate('ru', key), 'Общее');
   });
 });
 

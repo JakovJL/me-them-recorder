@@ -14,9 +14,7 @@
     Cpu,
     Eye,
     EyeOff,
-    HardDriveDownload,
     KeyRound,
-    Languages,
     Loader,
     Mail,
     MessageCircle,
@@ -705,16 +703,8 @@
             on:click={() => activeSection = 'models'}
             aria-current={activeSection === 'models' ? 'page' : undefined}
           >
-            <span class="nav-icon" aria-hidden="true"><Sparkles size={18} strokeWidth={2} /></span>
-            <span class="nav-copy"><strong>{$t('settings.aiModels')}</strong><small>{$t('settings.modelForSummary')}</small></span>
-          </button>
-          <button
-            class:active={activeSection === 'localmodels'}
-            on:click={() => activeSection = 'localmodels'}
-            aria-current={activeSection === 'localmodels' ? 'page' : undefined}
-          >
-            <span class="nav-icon" aria-hidden="true"><HardDriveDownload size={18} strokeWidth={2} /></span>
-            <span class="nav-copy"><strong>{$t('settings.localModels')}</strong><small>{$t('settings.localModelsSub')}</small></span>
+            <span class="nav-icon" aria-hidden="true"><Cpu size={18} strokeWidth={2} /></span>
+            <strong>{$t('settings.models')}</strong>
           </button>
           <button
             class:active={activeSection === 'transcription'}
@@ -722,15 +712,7 @@
             aria-current={activeSection === 'transcription' ? 'page' : undefined}
           >
             <span class="nav-icon" aria-hidden="true"><SpellCheck size={18} strokeWidth={2} /></span>
-            <span class="nav-copy"><strong>{$t('settings.transcription')}</strong><small>{$t('settings.transcriptionSub')}</small></span>
-          </button>
-          <button
-            class:active={activeSection === 'language'}
-            on:click={() => activeSection = 'language'}
-            aria-current={activeSection === 'language' ? 'page' : undefined}
-          >
-            <span class="nav-icon" aria-hidden="true"><Languages size={18} strokeWidth={2} /></span>
-            <span class="nav-copy"><strong>{$t('settings.language')}</strong><small>{$t('settings.languageSub')}</small></span>
+            <strong>{$t('settings.transcription')}</strong>
           </button>
           <button
             class:active={activeSection === 'appearance'}
@@ -738,7 +720,7 @@
             aria-current={activeSection === 'appearance' ? 'page' : undefined}
           >
             <span class="nav-icon" aria-hidden="true"><Palette size={18} strokeWidth={2} /></span>
-            <span class="nav-copy"><strong>{$t('settings.appearance')}</strong><small>{$t('settings.appearanceSub')}</small></span>
+            <strong>{$t('settings.appearance')}</strong>
           </button>
           <button
             class:active={activeSection === 'keys'}
@@ -746,21 +728,24 @@
             aria-current={activeSection === 'keys' ? 'page' : undefined}
           >
             <span class="nav-icon" aria-hidden="true"><KeyRound size={18} strokeWidth={2} /></span>
-            <span class="nav-copy"><strong>{$t('settings.apiKeys')}</strong><small>{$t('settings.apiKeysIntro')}</small></span>
+            <strong>{$t('settings.keys')}</strong>
           </button>
           <button
-            class:active={activeSection === 'app'}
-            on:click={() => activeSection = 'app'}
-            aria-current={activeSection === 'app' ? 'page' : undefined}
+            class:active={activeSection === 'general'}
+            on:click={() => activeSection = 'general'}
+            aria-current={activeSection === 'general' ? 'page' : undefined}
           >
             <span class="nav-icon" aria-hidden="true"><SlidersHorizontal size={18} strokeWidth={2} /></span>
-            <span class="nav-copy"><strong>{$t('settings.application')}</strong><small>{$t('settings.appSub')}</small></span>
+            <strong>{$t('settings.general')}</strong>
           </button>
         </nav>
 
         <div class="settings-content">
           {#if activeSection === 'models'}
-            <div class="provider-list" aria-label={$t('settings.aiModels')}>
+            <div class="tab-body">
+            <div class="pref-group">
+              <span class="pref-group-label">{$t('settings.aiModels')}</span>
+              <div class="provider-list" aria-label={$t('settings.aiModels')}>
               {#each providers as p (p.key)}
                 <div class="provider-item">
                   <button
@@ -1054,90 +1039,12 @@
                   </Expandable>
                 </div>
               {/each}
+              </div>
             </div>
-          {:else if activeSection === 'keys'}
-            <section>
-              <div class="section-head">
-                <div>
-                  <h3>{$t('settings.apiKeys')}</h3>
-                  <p>{$t('settings.apiKeysIntro')}</p>
-                </div>
-              </div>
 
-              <div class="key-card">
-                <div class="key-head">
-                  <div><strong>OpenRouter</strong><span>{$t('settings.openrouterDesc')}</span></div>
-                  <span class="saved-badge" class:ready={Boolean(openrouterReal)}>{openrouterReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
-                </div>
-                <div class="row">
-                  <input id="openrouter" class="input" type={showOpenrouter ? 'text' : 'password'} bind:value={openrouter} placeholder={openrouterReal ? mask(openrouterReal) : 'sk-or-v1-…'} />
-                  <button class="icon" on:click={revealOpenrouter} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
-                    {#if showOpenrouter}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
-                  </button>
-                  <button class="icon danger" on:click={() => del('OPENROUTER_API_KEY')} disabled={!openrouterReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
-                </div>
-                {#if openrouterStatus || saving}
-                  <div class="status" class:ok={openrouterStatus?.ok} class:bad={openrouterStatus && !openrouterStatus.ok}>
-                    {#if saving}<span class="spin"><Loader size={14} /></span>{:else if openrouterStatus?.ok}<Check size={14} />{:else if openrouterStatus}<X size={14} />{/if}
-                    {saving ? $t('settings.verifying') : $msg(openrouterStatus.message)}
-                  </div>
-                {/if}
-              </div>
-
-              <div class="key-card">
-                <div class="key-head">
-                  <div><strong>Groq</strong><span>{$t('settings.groqDesc')}</span></div>
-                  <span class="saved-badge" class:ready={Boolean(groqReal)}>{groqReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
-                </div>
-                <div class="row">
-                  <input id="groq" class="input" type={showGroq ? 'text' : 'password'} bind:value={groq} placeholder={groqReal ? mask(groqReal) : 'gsk_…'} />
-                  <button class="icon" on:click={revealGroq} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
-                    {#if showGroq}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
-                  </button>
-                  <button class="icon danger" on:click={() => del('GROQ_API_KEY')} disabled={!groqReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
-                </div>
-                {#if groqStatus || saving}
-                  <div class="status" class:ok={groqStatus?.ok} class:bad={groqStatus && !groqStatus.ok}>
-                    {#if saving}<span class="spin"><Loader size={14} /></span>{:else if groqStatus?.ok}<Check size={14} />{:else if groqStatus}<X size={14} />{/if}
-                    {saving ? $t('settings.verifying') : $msg(groqStatus.message)}
-                  </div>
-                {/if}
-              </div>
-
-              <div class="key-card">
-                <div class="key-head">
-                  <div><strong>Hugging Face</strong><span>{$t('settings.huggingfaceDesc')}</span></div>
-                  <span class="saved-badge" class:ready={Boolean(hfReal)}>{hfReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
-                </div>
-                <div class="row">
-                  <input id="hf" class="input" type={showHf ? 'text' : 'password'} bind:value={hf} placeholder={hfReal ? mask(hfReal) : 'hf_…'} />
-                  <button class="icon" on:click={revealHf} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
-                    {#if showHf}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
-                  </button>
-                  <button class="icon danger" on:click={() => del('HF_TOKEN')} disabled={!hfReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
-                </div>
-                {#if hfStatus || saving}
-                  <div class="status" class:ok={hfStatus?.ok} class:bad={hfStatus && !hfStatus.ok}>
-                    {#if saving}<span class="spin"><Loader size={14} /></span>{:else if hfStatus?.ok}<Check size={14} />{:else if hfStatus}<X size={14} />{/if}
-                    {saving ? $t('settings.verifying') : $msg(hfStatus.message)}
-                  </div>
-                {/if}
-              </div>
-
-              <div class="actions">
-                <button class="btn btn-primary save" on:click={saveKeys} disabled={saving}><Save size={16} /> {saving ? $t('settings.verifying') : $t('settings.saveAndVerify')}</button>
-                <button class="btn btn-ghost check" on:click={checkOnly} disabled={saving}>{$t('settings.verifyOnly')}</button>
-              </div>
-            </section>
-            {:else if activeSection === 'localmodels'}
-            <section>
-              <div class="section-head">
-                <div>
-                  <h3>{$t('settings.localModels')}</h3>
-                  <p>{$t('settings.localModelsDesc')}</p>
-                </div>
-                <span class="models-total">{$t('settings.localModelsTotal', { bytes: formatBytes($modelsState.total_bytes, $t) })}</span>
-              </div>
+            <div class="pref-group">
+              <span class="pref-group-label local-label">{$t('settings.localModels')}<span class="models-total">{$t('settings.localModelsTotal', { bytes: formatBytes($modelsState.total_bytes, $t) })}</span></span>
+              <span class="hint">{$t('settings.localModelsDesc')}</span>
               <p class="hint">{$modelsState.cache_path}</p>
 
               <div class="device-card">
@@ -1277,18 +1184,83 @@
               <div class="actions">
                 <button class="btn btn-danger" on:click={clearAllLocalModels} disabled={modelsLocked}>{$t('settings.localModelsClearAll')}</button>
               </div>
-            </section>
-          {:else if activeSection === 'transcription'}
-            <section>
-              <div class="section-head">
-                <div>
-                  <h3>{$t('settings.transcription')}</h3>
-                  <p>{$t('settings.transcriptionDesc')}</p>
+            </div>
+            </div>
+          {:else if activeSection === 'keys'}
+            <div class="tab-body">
+            <div class="pref-group">
+              <span class="hint">{$t('settings.apiKeysIntro')}</span>
+
+              <div class="key-card">
+                <div class="key-head">
+                  <div><strong>OpenRouter</strong><span>{$t('settings.openrouterDesc')}</span></div>
+                  <span class="saved-badge" class:ready={Boolean(openrouterReal)}>{openrouterReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
+                <div class="row">
+                  <input id="openrouter" class="input" type={showOpenrouter ? 'text' : 'password'} bind:value={openrouter} placeholder={openrouterReal ? mask(openrouterReal) : 'sk-or-v1-…'} />
+                  <button class="icon" on:click={revealOpenrouter} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                    {#if showOpenrouter}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
+                  </button>
+                  <button class="icon danger" on:click={() => del('OPENROUTER_API_KEY')} disabled={!openrouterReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                </div>
+                {#if openrouterStatus || saving}
+                  <div class="status" class:ok={openrouterStatus?.ok} class:bad={openrouterStatus && !openrouterStatus.ok}>
+                    {#if saving}<span class="spin"><Loader size={14} /></span>{:else if openrouterStatus?.ok}<Check size={14} />{:else if openrouterStatus}<X size={14} />{/if}
+                    {saving ? $t('settings.verifying') : $msg(openrouterStatus.message)}
+                  </div>
+                {/if}
               </div>
 
-              <div class="pref-group">
-                <span class="pref-group-label">{$t('settings.sectionSpeakers')}</span>
+              <div class="key-card">
+                <div class="key-head">
+                  <div><strong>Groq</strong><span>{$t('settings.groqDesc')}</span></div>
+                  <span class="saved-badge" class:ready={Boolean(groqReal)}>{groqReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
+                </div>
+                <div class="row">
+                  <input id="groq" class="input" type={showGroq ? 'text' : 'password'} bind:value={groq} placeholder={groqReal ? mask(groqReal) : 'gsk_…'} />
+                  <button class="icon" on:click={revealGroq} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                    {#if showGroq}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
+                  </button>
+                  <button class="icon danger" on:click={() => del('GROQ_API_KEY')} disabled={!groqReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                </div>
+                {#if groqStatus || saving}
+                  <div class="status" class:ok={groqStatus?.ok} class:bad={groqStatus && !groqStatus.ok}>
+                    {#if saving}<span class="spin"><Loader size={14} /></span>{:else if groqStatus?.ok}<Check size={14} />{:else if groqStatus}<X size={14} />{/if}
+                    {saving ? $t('settings.verifying') : $msg(groqStatus.message)}
+                  </div>
+                {/if}
+              </div>
+
+              <div class="key-card">
+                <div class="key-head">
+                  <div><strong>Hugging Face</strong><span>{$t('settings.huggingfaceDesc')}</span></div>
+                  <span class="saved-badge" class:ready={Boolean(hfReal)}>{hfReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
+                </div>
+                <div class="row">
+                  <input id="hf" class="input" type={showHf ? 'text' : 'password'} bind:value={hf} placeholder={hfReal ? mask(hfReal) : 'hf_…'} />
+                  <button class="icon" on:click={revealHf} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                    {#if showHf}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
+                  </button>
+                  <button class="icon danger" on:click={() => del('HF_TOKEN')} disabled={!hfReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                </div>
+                {#if hfStatus || saving}
+                  <div class="status" class:ok={hfStatus?.ok} class:bad={hfStatus && !hfStatus.ok}>
+                    {#if saving}<span class="spin"><Loader size={14} /></span>{:else if hfStatus?.ok}<Check size={14} />{:else if hfStatus}<X size={14} />{/if}
+                    {saving ? $t('settings.verifying') : $msg(hfStatus.message)}
+                  </div>
+                {/if}
+              </div>
+
+              <div class="actions">
+                <button class="btn btn-primary save" on:click={saveKeys} disabled={saving}><Save size={16} /> {saving ? $t('settings.verifying') : $t('settings.saveAndVerify')}</button>
+                <button class="btn btn-ghost check" on:click={checkOnly} disabled={saving}>{$t('settings.verifyOnly')}</button>
+              </div>
+            </div>
+            </div>
+          {:else if activeSection === 'transcription'}
+            <div class="tab-body">
+            <div class="pref-group">
+              <span class="pref-group-label">{$t('settings.sectionSpeakers')}</span>
                 <div class="preference-card">
                   <div>
                     <strong>{$t('settings.meNameLabel')}</strong>
@@ -1323,15 +1295,68 @@
                 </div>
                 <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
               </div>
-            </section>
-          {:else if activeSection === 'language'}
-            <section>
-              <div class="section-head">
+
+            <div class="pref-group">
+              <span class="pref-group-label">{$t('settings.sectionLive')}</span>
+              <div class="preference-card horizontal">
                 <div>
-                  <h3>{$t('settings.language')}</h3>
-                  <p>{$t('settings.languageDesc')}</p>
+                  <strong>{$t('settings.liveTranscription')}</strong>
+                  <span>{$t('settings.liveTranscriptionDesc')}</span>
                 </div>
+                <label class="checkbox compact">
+                  <input
+                    type="checkbox"
+                    checked={$settings.live_transcription}
+                    on:change={setLiveTranscription}
+                    disabled={isRoom}
+                  />
+                  {$settings.live_transcription ? $t('common.yes') : $t('common.no')}
+                </label>
               </div>
+              {#if isRoom}
+                <div class="hint live-hint">{$t('settings.liveOnlyCall')}</div>
+              {/if}
+              <div class="hint live-hint">{$t('settings.liveFinalPass')}</div>
+              {#if $settings.live_transcription && $settings.engine === 'groq'}
+                <div class="notice warning live-quality-warning" role="note">
+                  <strong>{$t('settings.liveGroqRequestsTitle')}</strong>
+                  <span>{$t('settings.liveGroqRequestsDesc')}</span>
+                </div>
+              {/if}
+              <div class="preference-card">
+                <div>
+                  <strong>{$t('settings.liveInterval')}</strong>
+                  <span>{$t('settings.liveIntervalDesc')}</span>
+                </div>
+                <div class="live-interval">
+                  <input
+                    type="range" min="5" max="120" step="5"
+                    bind:value={liveChunkInput}
+                    on:change={setLiveChunkSeconds}
+                    aria-label={$t('settings.liveInterval')}
+                  />
+                  <input
+                    type="number" min="1" max="600" step="1"
+                    bind:value={liveChunkInput}
+                    on:change={setLiveChunkSeconds}
+                    class="live-interval-num"
+                    aria-label={$t('settings.liveInterval')}
+                  />
+                  <span class="live-interval-unit">{$t('summary.sec', { value: '' })}</span>
+                </div>
+                {#if Number(liveChunkInput) < 30}
+                  <div class="notice warning live-quality-warning" role="note">
+                    <strong>{$t('settings.liveIntervalQualityTitle')}</strong>
+                    <span>{$t('settings.liveIntervalQualityWarning')}</span>
+                  </div>
+                {/if}
+              </div>
+            </div>
+            </div>
+          {:else if activeSection === 'appearance'}
+            <div class="tab-body">
+            <div class="pref-group">
+              <span class="pref-group-label">{$t('settings.language')}</span>
               <div class="lang-grid" role="radiogroup" aria-label={$t('settings.interfaceLanguage')}>
                 {#each UI_LANGUAGES as lang (lang.key)}
                   {@const active = $settings.ui_language === lang.key}
@@ -1346,18 +1371,10 @@
                     <span class="lang-check" class:show={active} aria-hidden="true"><Check size={15} strokeWidth={2.5} /></span>
                   </button>                {/each}
               </div>
-            </section>
-          {:else if activeSection === 'appearance'}
-            <section>
-              <div class="section-head">
-                <div>
-                  <h3>{$t('settings.appearance')}</h3>
-                  <p>{$t('settings.appearanceDesc')}</p>
-                </div>
-              </div>
+            </div>
 
-              <div class="pref-group">
-                <span class="pref-group-label">{$t('settings.themeStyle')}</span>
+            <div class="pref-group">
+              <span class="pref-group-label">{$t('settings.themeStyle')}</span>
                 <div class="style-grid" role="radiogroup" aria-label={$t('settings.themeStyle')}>
                   {#each themeStyles as style (style.key)}
                     {@const active = $settings.theme_style === style.key}
@@ -1392,20 +1409,11 @@
                   </div>
                 </div>
               </div>
-            </section>
+            </div>
           {:else}
-            <section>
-              <div class="section-head">
-                <div>
-                  <h3>{$t('settings.application')}</h3>
-                  <p>{$t('settings.appSub')}</p>
-                </div>
-              </div>
-
-
-
-              <div class="pref-group">
-                <span class="pref-group-label">{$t('settings.sectionRecording')}</span>
+            <div class="tab-body">
+            <div class="pref-group">
+              <span class="pref-group-label">{$t('settings.sectionRecording')}</span>
                 <div class="preference-card">
                   <div>
                     <strong>{$t('settings.recordingFormat')}</strong>
@@ -1477,63 +1485,6 @@
               </div>
 
               <div class="pref-group">
-                <span class="pref-group-label">{$t('settings.sectionLive')}</span>
-                <div class="preference-card horizontal">
-                  <div>
-                    <strong>{$t('settings.liveTranscription')}</strong>
-                    <span>{$t('settings.liveTranscriptionDesc')}</span>
-                  </div>
-                  <label class="checkbox compact">
-                    <input
-                      type="checkbox"
-                      checked={$settings.live_transcription}
-                      on:change={setLiveTranscription}
-                      disabled={isRoom}
-                    />
-                    {$settings.live_transcription ? $t('common.yes') : $t('common.no')}
-                  </label>
-                </div>
-                {#if isRoom}
-                  <div class="hint live-hint">{$t('settings.liveOnlyCall')}</div>
-                {/if}
-                <div class="hint live-hint">{$t('settings.liveFinalPass')}</div>
-                {#if $settings.live_transcription && $settings.engine === 'groq'}
-                  <div class="notice warning live-quality-warning" role="note">
-                    <strong>{$t('settings.liveGroqRequestsTitle')}</strong>
-                    <span>{$t('settings.liveGroqRequestsDesc')}</span>
-                  </div>
-                {/if}
-                <div class="preference-card">
-                  <div>
-                    <strong>{$t('settings.liveInterval')}</strong>
-                    <span>{$t('settings.liveIntervalDesc')}</span>
-                  </div>
-                  <div class="live-interval">
-                    <input
-                      type="range" min="5" max="120" step="5"
-                      bind:value={liveChunkInput}
-                      on:change={setLiveChunkSeconds}
-                      aria-label={$t('settings.liveInterval')}
-                    />
-                    <input
-                      type="number" min="1" max="600" step="1"
-                      bind:value={liveChunkInput}
-                      on:change={setLiveChunkSeconds}
-                      class="live-interval-num"
-                      aria-label={$t('settings.liveInterval')}
-                    />
-                    <span class="live-interval-unit">{$t('summary.sec', { value: '' })}</span>
-                  </div>
-                  {#if Number(liveChunkInput) < 30}
-                    <div class="notice warning live-quality-warning" role="note">
-                      <strong>{$t('settings.liveIntervalQualityTitle')}</strong>
-                      <span>{$t('settings.liveIntervalQualityWarning')}</span>
-                    </div>
-                  {/if}
-                </div>
-              </div>
-
-              <div class="pref-group">
                 <span class="pref-group-label">{$t('settings.sectionUpdates')}</span>
                 <div class="preference-card update-card">
                   <div>
@@ -1591,7 +1542,7 @@
                   </div>
                 </div>
               </div>
-            </section>
+            </div>
           {/if}
         </div>
     </div>
@@ -1626,9 +1577,8 @@
   .settings-nav button:hover .nav-icon { color: var(--text); }
   .settings-nav button.active .nav-icon { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.16); }
   .settings-nav .nav-icon :global(svg) { width: 18px; height: 18px; flex: none; }
-  .settings-nav .nav-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
   .settings-nav strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
-  .settings-nav small { margin-top: 1px; color: var(--text-dim); font-size: var(--font-size-micro); }
+  .tab-body { display: flex; flex-direction: column; gap: 13px; max-width: 540px; }
 
   .settings-content { min-width: 0; overflow-y: auto; padding: 20px 22px 24px; }
   .provider-list { display: flex; flex-direction: column; gap: 8px; }
@@ -1666,6 +1616,7 @@
     font-family: var(--font-mono);
     text-transform: uppercase; letter-spacing: 0.07em;
   }
+  .pref-group-label.local-label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .section-head { display: flex; justify-content: space-between; align-items: flex-start; }
   .section-head h3 { margin: 0; font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
   .section-head p { margin: 4px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
@@ -1907,7 +1858,6 @@
     .settings-nav button { justify-content: center; padding: 8px; }
     .settings-nav button.active { box-shadow: inset 0 -3px 0 var(--accent); }
     .settings-nav .nav-icon { width: 30px; height: 30px; flex-basis: 30px; }
-    .settings-nav small { display: none; }
     .settings-content { padding: 16px; }
     .model-toolbar { align-items: stretch; flex-direction: column; }
     .kind-filter button { flex: 1; }

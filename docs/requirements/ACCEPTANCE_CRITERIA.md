@@ -220,8 +220,8 @@ manual or automated tests without changing their meaning.
 - **When** the change is accepted
 - **Then** it is persisted and visible immediately.
 - **And** restarting the app restores it.
-- **And** the interface language is chosen in a dedicated Language section of
-  Settings that lists all supported locales.
+- **And** the interface language is chosen in a Language group (Appearance
+  tab) of Settings that lists all supported locales.
 - **And** visible status, warning, and error messages use the newly selected
   language without changing their stable backend message keys.
 

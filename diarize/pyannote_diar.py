@@ -70,7 +70,7 @@ def load_pipeline(use_token: Optional[str] = None) -> _CachedPipeline:
 
         if not is_pyannote_downloaded(MODELS_CACHE):
             raise DiarizationError(
-                "pyannote 3.1 не скачана. Откройте Settings -> Local models."
+                "pyannote 3.1 не скачана. Откройте Settings -> Models."
             )
         token = use_token or os.environ.get("HF_TOKEN") or None
         configure_model_cache_environment(MODELS_CACHE)

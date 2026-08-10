@@ -70,8 +70,8 @@ Every release candidate must cover these groups:
 - Summary, Q&A evidence, preflight estimate, privacy errors, Custom API, and
   the customizable analysis focus (sections/emphasis/instructions and the
   saved default).
-- Settings persistence, the dedicated Language section with 15-locale message
-  rendering, and tray lifecycle.
+- Settings persistence, the Appearance tab's Language group with 15-locale
+  message rendering, and tray lifecycle.
 - History search, reopen, copy, delete/rename, and the per-day calendar heat
   and day filter.
 - Resumable downloads, hash/size validation, update installation guards, and

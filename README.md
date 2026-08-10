@@ -43,7 +43,7 @@ explicitly ask for a cloud summary.
   followed after Stop by a separate high-quality pass over the continuous source
   tracks. Stop immediately freezes capture, the timer, and controls before the
   final live drain; the draft stays visible until the final text replaces it.
-- **Selectable source-audio storage** — Settings → Application offers compact
+- **Selectable source-audio storage** — Settings → General offers compact
   Ogg Opus (recommended/default), lossless FLAC, or uncompressed WAV. Existing
   recordings remain readable and are never converted automatically.
 - **Transcribe an existing audio file** — pick any WAV/FLAC/OGG/Opus/MP3/M4A/AAC/WMA/AIFF
@@ -101,7 +101,7 @@ explicitly ask for a cloud summary.
   exports. Exporting the current meeting includes its generated summary even if
   the separate analysis files have not yet been saved.
 - **Local model management** — download, activate, and delete Whisper and
-  pyannote models from Settings → Local models, with progress, cancel, and
+  pyannote models from Settings → Models, with progress, cancel, and
   a Compute device selector (Auto / NVIDIA GPU / CPU), plus a detected-device
   hint and an explicit Room/Online-room guard for CPU runtime,
   an explicit `start_recording` gate that refuses to record when the active
@@ -137,7 +137,7 @@ explicitly ask for a cloud summary.
 - **Safe update notifications** — installed builds check the public release
   channel at most once per day; downloading and installation always require
   your confirmation and the Setup is SHA-256 verified before launch.
-- **Direct support contacts** — Settings → Application includes consistent
+- **Direct support contacts** — Settings → General includes consistent
   copy buttons for Telegram and email, with no browser redirects.
 
 ## Get started (Windows)
@@ -153,7 +153,7 @@ explicitly ask for a cloud summary.
 
 Requirements: Windows 10 22H2 (64-bit) or later. The local engine can use a
 supported NVIDIA GPU/driver or the CPU Local Runtime; Auto detects NVIDIA from
-Windows, while explicit device choice is available in Settings → Local models.
+Windows,  while explicit device choice is available in Settings → Models.
 CPU runtime is slower and supports Call only. Groq transcription works without
 a local GPU. The Local Runtime, Whisper, and diarization models are downloaded
  explicitly into your user profile. Room and Online room modes need the CUDA runtime and pyannote
@@ -168,7 +168,7 @@ variant automatically.
 ### Updates
 
 Installed builds can check automatically once per day or manually from
-**Settings → Application → Application updates**. When a release is available,
+**Settings → General → Updates**. When a release is available,
 the version badge opens its release notes and download controls. The app
 supports resuming a mid-response interruption, verifies its size and SHA-256, then
 offers **Install and restart**. Installation is unavailable while a recording or
@@ -181,10 +181,10 @@ processing job is active. Source/dev runs do not contact the update service.
    **Later** keeps the current selection on repeat prompts; on first launch it
    explicitly selects Call + Groq.
 2. Additional Whisper sizes and the pyannote bundle remain manageable in
-   **Settings → Local models**.
+   **Settings → Models**.
 3. Choose your **microphone**. In Call and Online room modes, system sound defaults to **Auto**
    (follows the current Windows output).
-4. Optionally choose **Settings → Application → Recording format**: Opus for
+4. Optionally choose **Settings → General → Recording**: Opus for
    small files, FLAC for lossless compression, or WAV for compatibility.
 5. Press **● Start**, talk, then **■ Stop** — capture and the timer stop
    immediately while the recording saves and transcribes automatically. With
@@ -201,7 +201,7 @@ processing job is active. Source/dev runs do not contact the update service.
 
 Global recording shortcuts default to **Alt+R** (start) and **Alt+S** (stop).
 They work while the app is minimized to the tray and can be changed in
-**Settings → Application → Hotkeys**; an empty value disables a shortcut.
+**Settings → General → Hotkeys**; an empty value disables a shortcut.
 
 Cloud keys (Groq / Hugging Face / OpenRouter) are entered in **Settings → API
 keys** and stored in a private, git-ignored `.env`. A Custom API key is entered
@@ -338,6 +338,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.124** (the single source of truth is
+Current release: **v0.1.0-alpha.125** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

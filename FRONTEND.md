@@ -343,7 +343,7 @@ string lives in the frontend dictionary.
   approximate size); confirmation selects it and starts `download_model`
   directly, while cancel keeps the previous model. Start offers the same
   direct flow for an already-selected missing Whisper model. Only a missing
-  Room/pyannote bundle opens Settings on Local models via
+  Room/pyannote bundle opens Settings on Models via
   `desiredSettingsSection`. Installed builds await `set_mode` / `set_engine`;
   when the bridge returns `needs_local_setup`, the selector keeps its previous
   value and opens the combined Local Runtime consent dialog. Start uses the
@@ -566,13 +566,15 @@ string lives in the frontend dictionary.
    `status.questionCancelled` toast is shown; styled with the danger palette).
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
    verification status (Groq + HF + OpenRouter, plus optional Custom API key),
-   organized into seven focused
-    navigation sections: AI models, Local models, Transcription, Language,
-    Appearance, API keys, and application preferences. The Transcription section holds the global glossary
+   organized into five tabs — Models, Transcription,
+    Appearance, API keys, and General — each named so it speaks for
+    itself (icon + short title, no per-tab description). The **Models**
+    tab combines the AI-models provider list (below) with a **Local models**
+    group. The Transcription tab holds the global glossary
      (a ``ChipInput`` of names and terms to recognise exactly), a **Speakers**
      preference group with a "me" display-name input persisted via `set_me_name`
-     (empty shows the default "me"), and points at the
-  per-meeting field on the recorder. The **Local models** section starts with a
+     (empty shows the default "me"), the per-meeting field on the recorder, and
+     the **Live transcription** group. The **Local models** group starts with a
   Compute device selector for Auto/NVIDIA GPU/CPU, reports the detected adapter,
   and warns that CPU supports Call only; it then shows Whisper and pyannote model
    cards with speed/accuracy dot meters and per-model disk usage; each card
@@ -585,7 +587,7 @@ string lives in the frontend dictionary.
     model operations. Each
     navigation icon uses a fixed, non-shrinking 32 px badge with consistent
     stroke weight, so long localized descriptions cannot compress the SVG. The
-   dedicated **Language** section holds the **interface-language selector**
+   **Appearance** tab also holds the **interface-language selector**
    (`ui_language`: one of the 15 supported locales) — bound to
    `$settings.ui_language`, it is rendered as a responsive chip grid and calls
    `bridge.setUiLanguage(lang.key)`, which invokes `api.set_ui_language`
@@ -614,9 +616,9 @@ string lives in the frontend dictionary.
    key's purpose. The dedicated **Appearance** section holds the visual style
   picker (``studio`` console vs the former ``indigo`` look, persisted as
   `settings.theme_style` via `set_theme_style`) and the dark/light toggle.
-  The application section is organized into five labeled
-  subsections — Recording (source-audio format,
-   deletion, auto-save), Live transcription (toggle and chunk interval),
+  The **General** tab is organized into four labeled
+  groups — Recording (source-audio format,
+   deletion, auto-save),
   Hotkeys (global start/stop shortcuts), Updates, and Support — each headed by
   a small uppercase group label so the
    flat preference list reads as distinct clusters. The recording-format selector
@@ -627,7 +629,7 @@ string lives in the frontend dictionary.
   seconds, and shows a warning whenever the configured interval is below 30 seconds.
   It also explains the separate post-Stop full-source pass; when Groq live mode is
   selected, it warns that live chunks and final tracks use separate uploads and
-  additional API requests. Application preferences also contain the automatic
+  additional API requests. General also contains the automatic
   update toggle, manual check action, and the current update result. A final
   localized Support and feedback card identifies Naliahach Yakau and provides
    consistent copy buttons for Telegram and email through the allowlisted

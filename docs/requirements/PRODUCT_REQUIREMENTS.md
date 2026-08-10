@@ -51,7 +51,7 @@ release, and **P2** is useful but can be deferred.
 | ANA-005 | P2 | The user can customize summary generation: choose which sections to include, set an emphasis level, and add free-form instructions. The choice can be saved as the default for later analyses. |
 | ANA-004 | P0 | Analysis privacy settings are explicit. The app does not automatically switch providers or paid models after a failure. |
 | SET-001 | P1 | Accepted settings changes persist across restart, while invalid or partial settings safely fall back to validated defaults. |
-| SET-002 | P1 | All user-facing UI text and backend message payloads work in each supported interface language. Settings exposes a dedicated Language section listing all supported locales; changing the language updates visible messages immediately. |
+| SET-002 | P1 | All user-facing UI text and backend message payloads work in each supported interface language. Settings exposes a Language group (Appearance tab) listing all supported locales; changing the language updates visible messages immediately. |
 | APP-001 | P1 | Closing the window hides it to the Windows tray without stopping recording or background work; an explicit Exit performs a safe shutdown. |
 | APP-002 | P1 | Updates require user approval and a size/hash verification before installation. Installation is blocked while recording or processing is active. |
 | APP-003 | P1 | A CPU local runtime supports Call mode and prevents an unsupported Room configuration. |

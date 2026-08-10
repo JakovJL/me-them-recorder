@@ -31,10 +31,10 @@ export async function start() {
     if (r.error?.key === 'error.localModelNotDownloaded') {
       const offered = await offerActiveWhisperDownload();
       if (offered.handled) return;
-      // Land the user on Settings -> Local models where the Download button
+      // Land the user on Settings -> Models where the Download button
       // waits. This is the Room/pyannote path; a missing active Whisper model
       // is handled above with a direct, size-aware download confirmation.
-      desiredSettingsSection.set('localmodels');
+      desiredSettingsSection.set('models');
       settingsOpen.set(true);
     }
     showToast(r.error, 'error');
