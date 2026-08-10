@@ -357,6 +357,17 @@ instead select one model returned by a Custom API. Q&A uses
 the transcript as its only factual source, returns timestamped evidence, keeps
 up to 50 UI entries, and sends only the last six exchanges as follow-up context.
 
+Live-draft Q&A: while a Call/Online recording is live, the drawer composer
+snapshots `_live_segments` and answers through the same transport; entries are
+marked `draft: true` and published as `live_question_*` events. At Stop,
+`_start_transcription` adopts the live thread into the workspace question
+history (`_adopt_live_questions`), so it appears in the Questions tab and is
+persisted. Q&A chat is persisted with the meeting as `<stem>.qa.json`
+(`output.write_qa_history` / `load_qa_history`), restored on load via the
+`question_restore` event, and deleted with the meeting; unlike analysis it
+survives transcript content changes because it is a chat log. History lists
+`has_qa` alongside `has_analysis`.
+
 Before analysis, the bridge applies the real 24,000-character chunk plan and
 combines it with current OpenRouter catalogue prices to return deliberately
 broad request, token, usual-time, and cost ranges. Custom API preserves request,

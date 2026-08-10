@@ -7,6 +7,11 @@ and a me/them split — all on Windows with an NVIDIA GPU.
 
 ## New since alpha.124
 
+- **Ask about the live draft** — ask a question about the transcript while a
+  call/online recording is running, right from the recorder drawer; the answer
+  stays in the meeting's Questions tab. Questions and answers are now saved
+  with the meeting and restored when it is reopened.
+
 - **Stop re-transcription:** the active transcription panel now has a localized
   Cancel button. Stopping immediately restores the previous transcript and
   meeting context; a late WhisperX/Groq result is invalidated and cannot replace

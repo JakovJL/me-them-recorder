@@ -22,6 +22,10 @@ explicitly ask for a cloud summary.
   tasks, key questions, and timestamped chapters.
 - **Ask your meeting.** Type a question and get an answer grounded in the
   transcript, with the exact quote and timestamp.
+- **Ask during the call.** While live transcription is running, ask a question
+  about the draft right from the recorder drawer; the answer stays in the
+  meeting's Questions tab, and the whole Q&A chat is saved with the meeting
+  like the summary.
 - **Keeps your history.** Every saved meeting is searchable by title, date,
   text, and speaker, re-openable, directly copyable, and exportable to Markdown.
 - **Reusable glossary templates.** Save canonical names and technical terms
