@@ -1,17 +1,17 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingGlossary, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers } from '../lib/store.js';
+  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { start, stop, pause, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
-  import { Loader2, Pause, Square, Play, FileAudio, Files, Check, X } from 'lucide-svelte';
+  import { Loader2, Pause, Square, Play, FileAudio, Files, Check, X, Layers3 } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
   import Expandable from './Expandable.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
-  import { normalizeGlossary } from '../lib/glossary.js';
-  import ChipInput from './ChipInput.svelte';
+  import VariantChipInput from './VariantChipInput.svelte';
+  import TemplatePickerDialog from './TemplatePickerDialog.svelte';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -51,6 +51,23 @@
   let importSplit = true;
   let importMaxSpeakers = null;
   const speakerLimits = Array.from({ length: 9 }, (_, index) => index + 2);
+
+  // Glossary template picker: the "Use template" button opens a modal listing
+  // the stored templates; choosing one seeds the per-meeting chips below
+  // (canonical terms + variants) through ``apply_glossary_template``. The
+  // chips stay fully editable afterwards.
+  let templatePickerOpen = false;
+
+  async function pickTemplate(template) {
+    templatePickerOpen = false;
+    const result = await call('apply_glossary_template', template.name);
+    if (!result?.ok) {
+      showToast($msg(result.error), 'error');
+      return;
+    }
+    meetingGlossary.set(result.meeting_glossary || []);
+    showToast($t('recorder.templateApplied', { name: template.name }), 'ok');
+  }
 
   async function pickAudioFile() {
     // One button opens the multi-select picker: a single file keeps the exact
@@ -800,13 +817,20 @@
         <small>{$t('diarization.limitHint')}</small>
       </label>
     {/if}
+    <div class="template-picker">
+      <button
+        class="btn btn-ghost template-pick-btn"
+        type="button"
+        on:click={() => (templatePickerOpen = true)}
+      ><Layers3 size={15} />{$t('recorder.templateTitle')}</button>
+    </div>
     <div class="meeting-glossary">
       <span class="meeting-glossary-label">{$t('recorder.glossaryTitle')}</span>
-      <ChipInput
+      <VariantChipInput
         values={$meetingGlossary}
         placeholder={$t('glossary.placeholder')}
         ariaLabel={$t('recorder.glossaryTitle')}
-        on:change={(e) => meetingGlossary.set(normalizeGlossary(e.detail))}
+        on:change={(e) => meetingGlossary.set(e.detail)}
       />
       <span class="meeting-glossary-hint">{$t('recorder.glossaryHint')}</span>
     </div>
@@ -976,6 +1000,15 @@
   {/if}
 
   <LivePanel />
+
+  <TemplatePickerDialog
+    open={templatePickerOpen}
+    title={$t('recorder.templateTitle')}
+    subtitle={$t('recorder.templateHint')}
+    templates={$glossaryTemplates}
+    onSelect={pickTemplate}
+    onClose={() => (templatePickerOpen = false)}
+  />
 </section>
 
 <style>
@@ -1331,6 +1364,8 @@
   .speaker-limit select:focus { border-color: var(--accent); }
   .speaker-limit small { line-height: 1.35; }
   .import-speaker-limit { width: 100%; text-align: left; }
+  .template-picker { width: min(360px, 86%); display: flex; flex-direction: column; gap: 6px; }
+  .template-pick-btn { align-self: center; }
   .meeting-glossary { width: min(360px, 86%); display: flex; flex-direction: column; gap: 6px; }
   .meeting-glossary-label { font-size: var(--font-size-control); color: var(--text-dim); font-weight: var(--font-weight-semibold); text-align: center; }
   .meeting-glossary-hint { font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }

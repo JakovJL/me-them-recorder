@@ -1,0 +1,81 @@
+<script>
+  import Dialog from './Dialog.svelte';
+  import { t } from '../lib/i18n.svelte.js';
+
+  // Modal listing the stored glossary templates; clicking one selects it and
+  // the caller decides what happens next (fill the meeting chips, preview the
+  // post-apply, or re-transcribe). Reused by the Recorder idle screen and the
+  // transcript view instead of a dropdown, so the choice is always visible.
+  export let open = false;
+  export let title = '';
+  export let subtitle = '';
+  export let templates = [];
+  export let onSelect = null;
+  export let onClose = null;
+
+  // Up to five terms/variants as an inline preview of what the template holds.
+  function preview(template) {
+    const terms = Array.isArray(template?.terms) ? template.terms : [];
+    const flat = [];
+    for (const entry of terms) {
+      if (typeof entry === 'string') {
+        flat.push(entry);
+      } else if (entry && typeof entry === 'object' && typeof entry.term === 'string') {
+        flat.push(entry.term);
+        if (Array.isArray(entry.variants)) flat.push(...entry.variants);
+      }
+      if (flat.length >= 5) break;
+    }
+    return flat.join(', ');
+  }
+</script>
+
+{#if open}
+  <Dialog
+    {title}
+    {subtitle}
+    onClose={onClose}
+    closeAriaLabel={$t('dialog.cancel')}
+  >
+    {#if templates.length === 0}
+      <p class="empty">{$t('templates.pickEmpty')}</p>
+    {:else}
+      <ul class="template-list">
+        {#each templates as template (template.name)}
+          <li>
+            <button
+              type="button"
+              class="template-option"
+              on:click={() => onSelect?.(template)}
+            >
+              <strong>{template.name}</strong>
+              <span class="term-preview">{preview(template) || $t('templates.termsCount', { count: 0 })}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </Dialog>
+{/if}
+
+<style>
+  .template-list {
+    margin: 14px 0 0; padding: 0; list-style: none;
+    display: flex; flex-direction: column; gap: 8px;
+    max-height: 46vh; overflow-y: auto;
+  }
+  .template-option {
+    width: 100%; display: flex; flex-direction: column; gap: 4px;
+    text-align: left; padding: 11px 12px;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--surface-subtle); color: var(--text);
+    cursor: pointer; transition: border-color 0.12s ease;
+  }
+  .template-option:hover { border-color: var(--accent); }
+  .template-option strong { font-size: var(--font-size-body); }
+  .term-preview {
+    color: var(--text-dim); font-size: var(--font-size-caption);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .empty { margin: 14px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
+</style>

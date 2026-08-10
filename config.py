@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.125"
+APP_VERSION = "0.1.0-alpha.126"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
@@ -67,6 +67,20 @@ RECORDINGS_DIR = DATA_DIR / "recordings"
 OUTPUT_DIR = DATA_DIR / "output"
 LOGS_DIR = DATA_DIR / "logs"
 SETTINGS_FILE = DATA_DIR / "settings.json"
+# Named glossary templates (see templates.py) — a separate store from
+# settings.json so large, independently changing term sets never couple to
+# the per-preference settings writes.
+TEMPLATES_FILE = DATA_DIR / "templates.json"
+# Starter templates are bundled with the immutable application resources.
+# A frozen first run uses them only while the writable store is absent; once
+# the user saves or deletes templates, their DATA_DIR file is authoritative.
+BUNDLED_TEMPLATES_FILE = RESOURCE_DIR / "templates.json"
+# Personal glossary templates merged over the shared store at startup. In
+# source runs this file sits at the project root and is gitignored (it may
+# hold private terms the team does not want in the repository); frozen builds
+# keep it beside the shared file in the user's data directory. Saves never
+# write these templates back into templates.json.
+LOCAL_TEMPLATES_FILE = DATA_DIR / "templates.local.json"
 ENV_FILE = DATA_DIR / ".env"
 MODELS_CACHE = DATA_DIR / "models"
 UPDATES_DIR = DATA_DIR / "updates"

@@ -76,6 +76,10 @@ Two directions, both thread-safe:
 
 - **JS → Python (user actions):** Svelte calls `await api.<method>(...)`.
   Methods: `get_initial_state`, `poll`, `set_mode`, `set_engine`, `set_model`, `set_glossary`, `set_meeting_glossary`,
+   `list_glossary_templates`, `save_glossary_template`,
+   `rename_glossary_template`, `delete_glossary_template`,
+   `apply_glossary_template`, `apply_template_to_transcript`,
+   `undo_template_apply`, `re_transcribe_with_template`,
    `set_me_name`, `set_them_name` (returns a localized validation error or
    `{ok, them_name}`; meeting context, so it is accepted even while recording),
    `set_meeting_title` (same lifecycle, returns `{ok, meeting_title}`),
@@ -121,7 +125,8 @@ Two directions, both thread-safe:
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
   `question_error`, `question_done`, `question_reset`, `meeting_history`,
    `meeting_loaded`, `meeting_context`, `transcript_draft`, `draft_saved`, `update`,
-   `models_state`, `model_download`, `local_setup`, and `exit_confirm`. The frontend
+   `models_state`, `model_download`, `local_setup`, `glossary_templates`, and
+   `exit_confirm`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`). The dispatcher
    is exported as `applyEvent` for
   Node tests; `progress` updates both the localized `status` and the dedicated
@@ -131,7 +136,9 @@ Two directions, both thread-safe:
    `transcription_warning` is the persistent payload published when text
    succeeded but the requested speaker-separation pass failed (also part of
    initial state). `live_state` toggles `streaming` / `processing` so the live
-   drawer can time a window's inference. `exit_confirm` asks the frontend to
+   drawer can time a window's inference. Initial state also seeds
+   `glossary_templates`; its event replaces that store snapshot after CRUD.
+   `exit_confirm` asks the frontend to
    open the exit-confirm modal while analysis or Q&A is running.
    `update` is a single structured state with `idle` / `checking` /
    `up_to_date` / `available` / `downloading` / `ready` / `error` /
@@ -261,6 +268,7 @@ string lives in the frontend dictionary.
    `questionState`, `questionError`, `questionProgress`, `questionHistory`,
     `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`,
     `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`,
+    `glossaryTemplates`,
     `themName`, …),
     plus `resetRecordingUi()`. The explicit **New recording** action calls this
     reset to clear the previous timer, levels, warning, transcript, analysis/Q&A,
@@ -310,7 +318,9 @@ string lives in the frontend dictionary.
   whitespace, per-term and total-count caps, case-insensitive de-duplication)
   shared by the Settings global glossary and the Recorder per-meeting chips so
   the stored value matches the backend. `MAX_TERMS` / `MAX_TERM_CHARS` mirror the
-  limits in `transcribe/glossary.py`. It also exports the pure
+  limits in `transcribe/glossary.py`. Structured-template helpers normalize
+  canonical terms plus variants, flatten entries for prompt compatibility, and
+  mirror the backend bounds. It also exports the pure
   `modelDownloadRelevant(download, settings)` predicate that decides whether an
   active download/prewarm should block recording and model controls for the
   *currently selected* flow: a Whisper download or prewarm matters only on the
@@ -408,6 +418,9 @@ string lives in the frontend dictionary.
    and uses safe flex centering: normal windows keep the controls centered, while
    short windows align an oversized form to the top and make every control in the
    import card reachable by scrolling.
+   While idle, a glossary-template picker can replace the visible per-meeting
+   structured glossary before recording/import. It is hidden during capture;
+   direct backend apply remains safe for the frozen final-pass context.
    In the idle state the recorder also shows a per-meeting glossary chip input
    (`ChipInput`); editing it updates `meetingGlossary`, which the bridge
    mirrors to the backend for the next transcription. The meeting title and
@@ -537,8 +550,11 @@ string lives in the frontend dictionary.
    from `speakerLabel(...)` (custom display names), while the color class still
    keys off the stable role. Segments whose timestamp
    matches an analysis decision or task carry a colored left border and faint
-   tint (indigo for decisions, emerald for tasks) so the transcript visibly
-   carries forward from the analysis.
+    tint (indigo for decisions, emerald for tasks) so the transcript visibly
+    carries forward from the analysis. Its glossary-template action previews
+    canonical-spelling changes, applies them with one-level Undo, or confirms a
+    source-audio re-transcription. These controls are disabled during analysis
+    or Q&A as well as recording/transcription/save work.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
   states plus a preflight card showing estimated parts/requests, token range,
   ordinary latency range, and selected-model cost. The loading state exposes a
@@ -570,8 +586,9 @@ string lives in the frontend dictionary.
     Appearance, API keys, and General — each named so it speaks for
     itself (icon + short title, no per-tab description). The **Models**
     tab combines the AI-models provider list (below) with a **Local models**
-    group. The Transcription tab holds the global glossary
-     (a ``ChipInput`` of names and terms to recognise exactly), a **Speakers**
+    group. The Transcription tab holds the global structured glossary
+     (a `VariantChipInput` of canonical names plus alternate spellings) and a
+     compact glossary-template count/manager action, a **Speakers**
      preference group with a "me" display-name input persisted via `set_me_name`
      (empty shows the default "me"), the per-meeting field on the recorder, and
      the **Live transcription** group. The **Local models** group starts with a
@@ -580,8 +597,8 @@ string lives in the frontend dictionary.
    cards with speed/accuracy dot meters and per-model disk usage; each card
     transitions through not-downloaded → downloading (progress + cancel) →
     downloaded (activate / delete) → active states, with an HF-gated notice
-    linking to the API-keys section when no token is present. Delete uses
-    `window.confirm`; individual delete protects the active Whisper size, while
+    linking to the API-keys section when no token is present. Delete uses the
+    themed programmatic `confirmDialog`; individual delete protects the active Whisper size, while
     confirmed clear-all removes every model including the active one. Download,
     activate, delete, and clear controls stay disabled during prewarm and other
     model operations. Each
@@ -672,12 +689,21 @@ string lives in the frontend dictionary.
   liveness — the compact transport, timer and tally lamp already say the
   session is live. Hidden on stop. Mounted by `Recorder.svelte`.
 
-- `src/components/ChipInput.svelte` — reusable tag input (chips plus a text
+- `src/components/ChipInput.svelte` — legacy reusable flat tag input (chips plus a text
   field; Enter or comma adds a term, Backspace on an empty field removes the
   last one, blur commits). It is controlled through a `values` prop and emits
   `change` with the full new array; parents normalize via `glossary.js` before
-  storing. Used by the global glossary in Settings and the per-meeting glossary
-  in the Recorder.
+  storing.
+- `src/components/VariantChipInput.svelte` — structured glossary editor used by
+  Settings, Recorder, and template management. Each canonical chip expands to
+  edit comma-separated variants while preserving the mixed string/object wire
+  format.
+- `src/components/TemplateManagerDialog.svelte` — localized modal for listing,
+  creating, renaming, deleting, and editing shared or local templates. It uses
+  the global confirm host for destructive actions and locks mutation while
+  analysis or Q&A is active.
+- `src/components/TemplatePickerDialog.svelte` — shared searchable picker for
+  prompt seeding, transcript preview/apply, and source-audio re-transcription.
 - `src/components/Dropdown.svelte` — reusable themed listbox that replaces the
   native `<select>` for the sidebar mode/engine/model/language and mic/loopback
   pickers. Click to open, check-mark on the chosen item, rotating chevron,

@@ -218,6 +218,17 @@ full-source pass remains glossary-only. WhisperX receives that optional context
 through its per-call `TranscriptionOptions`, because the installed pipeline
 does not accept `initial_prompt` as a public `transcribe` keyword.
 
+Named glossary templates add two routes around that prompt boundary. Applying a
+template before recording or import copies its structured canonical terms and
+variants into the meeting glossary, so every existing transcription path sees
+the same bounded prompt. Applying one after transcription performs a
+deterministic, offline canonical-spelling rewrite on a deep copy of the current
+segments, previews the changes, and supports one-level Undo. A committed rewrite
+bumps the transcript content generation, clears in-memory analysis/Q&A, marks the
+transcript dirty, and removes stale saved analysis sidecars on the next transcript
+save. Re-transcription uses retained source audio and the ordinary full-pass
+pipeline; it never creates a second transcription implementation.
+
 ## Capture health and automatic output
 
 In Call and Online room modes, `loopback_auto` resolves the current default Windows loopback
@@ -429,7 +440,10 @@ remain locale-neutral and acquire friendly labels only in the frontend.
 Source runs use the repository root for resources and writable data. Frozen
 releases split those concerns: the small PyInstaller application `_internal`
 tree contains the compiled frontend, icon, Python runtime, audio stack, Groq,
-and analysis features. Torch/CUDA/WhisperX/pyannote live in independently
+analysis features, and the bundled starter `templates.json`. The writable
+`templates.json` under the user data root becomes authoritative once created;
+an optional `templates.local.json` overlays same-named shared entries without
+mutating or leaking into the shared store. Torch/CUDA/WhisperX/pyannote live in independently
 versioned Local Runtime archives, installed only after consent under
 `%LOCALAPPDATA%/MeThemRecorder/runtime/<runtime>`. A schema-v2 release index can
 split that archive into ordered assets below GitHub's per-file limit and attach

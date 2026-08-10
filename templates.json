@@ -1,0 +1,574 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "name": "Lawyer",
+      "terms": [
+        {
+          "term": "affidavit",
+          "variants": [
+            "afidavit"
+          ]
+        },
+        {
+          "term": "plaintiff",
+          "variants": [
+            "plaintif"
+          ]
+        },
+        {
+          "term": "defendant",
+          "variants": [
+            "defendent"
+          ]
+        },
+        {
+          "term": "litigation",
+          "variants": [
+            "litagation"
+          ]
+        },
+        {
+          "term": "settlement",
+          "variants": [
+            "settelment",
+            "setlement"
+          ]
+        },
+        {
+          "term": "jurisdiction",
+          "variants": [
+            "juridiction"
+          ]
+        },
+        "breach of contract",
+        {
+          "term": "due diligence",
+          "variants": [
+            "due-diligence",
+            "duediligence"
+          ]
+        },
+        "indemnity",
+        {
+          "term": "liability",
+          "variants": [
+            "liabilty"
+          ]
+        },
+        {
+          "term": "attorney",
+          "variants": [
+            "attorny",
+            "attourney"
+          ]
+        },
+        {
+          "term": "counsel",
+          "variants": [
+            "counsil"
+          ]
+        },
+        {
+          "term": "witness",
+          "variants": [
+            "witnes"
+          ]
+        },
+        {
+          "term": "deposition",
+          "variants": [
+            "depostion"
+          ]
+        },
+        {
+          "term": "injunction",
+          "variants": [
+            "injuction"
+          ]
+        },
+        "arbitration",
+        "verdict",
+        "appeal",
+        {
+          "term": "fiduciary",
+          "variants": [
+            "fiduciery"
+          ]
+        },
+        "statute of limitations",
+        "power of attorney"
+      ]
+    },
+    {
+      "name": "Financier",
+      "terms": [
+        {
+          "term": "EBITDA",
+          "variants": [
+            "EBIDTA"
+          ]
+        },
+        {
+          "term": "balance sheet",
+          "variants": [
+            "balancesheet",
+            "balance-sheet"
+          ]
+        },
+        {
+          "term": "cash flow",
+          "variants": [
+            "cashflow",
+            "cash-flow"
+          ]
+        },
+        {
+          "term": "revenue",
+          "variants": [
+            "revnue"
+          ]
+        },
+        "equity",
+        {
+          "term": "interest rate",
+          "variants": [
+            "interest-rate"
+          ]
+        },
+        {
+          "term": "profit margin",
+          "variants": [
+            "profit-margin"
+          ]
+        },
+        {
+          "term": "gross margin",
+          "variants": [
+            "gross-margin"
+          ]
+        },
+        {
+          "term": "net income",
+          "variants": [
+            "net-income"
+          ]
+        },
+        {
+          "term": "dividend",
+          "variants": [
+            "divident"
+          ]
+        },
+        "IPO",
+        "merger",
+        {
+          "term": "acquisition",
+          "variants": [
+            "acqusition"
+          ]
+        },
+        {
+          "term": "hedge fund",
+          "variants": [
+            "hedgefund",
+            "hedge-fund"
+          ]
+        },
+        "bond",
+        "yield",
+        {
+          "term": "depreciation",
+          "variants": [
+            "depriciation"
+          ]
+        },
+        {
+          "term": "amortization",
+          "variants": [
+            "amortisation"
+          ]
+        },
+        {
+          "term": "liquidity",
+          "variants": [
+            "liquidty"
+          ]
+        },
+        {
+          "term": "working capital",
+          "variants": [
+            "working-capital"
+          ]
+        },
+        "shareholder",
+        "stakeholder"
+      ]
+    },
+    {
+      "name": "Programmer",
+      "terms": [
+        {
+          "term": "code review",
+          "variants": [
+            "codereview",
+            "code-review"
+          ]
+        },
+        {
+          "term": "pull request",
+          "variants": [
+            "pullrequest",
+            "pull-request"
+          ]
+        },
+        {
+          "term": "merge request",
+          "variants": [
+            "mergerequest",
+            "merge-request"
+          ]
+        },
+        "refactor",
+        "deploy",
+        {
+          "term": "unit test",
+          "variants": [
+            "unittest",
+            "unit-test"
+          ]
+        },
+        "regression",
+        {
+          "term": "bug fix",
+          "variants": [
+            "bugfix",
+            "bug-fix"
+          ]
+        },
+        {
+          "term": "stack trace",
+          "variants": [
+            "stacktrace",
+            "stack-trace"
+          ]
+        },
+        "production",
+        "staging",
+        {
+          "term": "backend",
+          "variants": [
+            "back-end",
+            "back end"
+          ]
+        },
+        {
+          "term": "frontend",
+          "variants": [
+            "front-end",
+            "front end"
+          ]
+        },
+        "database",
+        "migration",
+        "API",
+        {
+          "term": "endpoint",
+          "variants": [
+            "end-point",
+            "end point"
+          ]
+        },
+        {
+          "term": "microservice",
+          "variants": [
+            "micro-service",
+            "micro service"
+          ]
+        },
+        "CI/CD",
+        {
+          "term": "technical debt",
+          "variants": [
+            "technical-debt",
+            "tech debt"
+          ]
+        },
+        {
+          "term": "legacy code",
+          "variants": [
+            "legacy-code"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "QA",
+      "terms": [
+        {
+          "term": "test case",
+          "variants": [
+            "testcase",
+            "test-case",
+            "text case"
+          ]
+        },
+        {
+          "term": "test plan",
+          "variants": [
+            "testplan",
+            "test-plan"
+          ]
+        },
+        {
+          "term": "test suite",
+          "variants": [
+            "testsuite",
+            "test-suite",
+            "test sweet"
+          ]
+        },
+        {
+          "term": "test script",
+          "variants": [
+            "testscript",
+            "test-script"
+          ]
+        },
+        {
+          "term": "regression testing",
+          "variants": [
+            "regression-testing"
+          ]
+        },
+        {
+          "term": "smoke test",
+          "variants": [
+            "smoketest",
+            "smoke-test"
+          ]
+        },
+        {
+          "term": "bug report",
+          "variants": [
+            "bugreport",
+            "bug-report"
+          ]
+        },
+        {
+          "term": "bug tracker",
+          "variants": [
+            "bugtracker",
+            "bug-tracker"
+          ]
+        },
+        "severity",
+        "priority",
+        "reproduction steps",
+        {
+          "term": "acceptance criteria",
+          "variants": [
+            "acceptance-criteria"
+          ]
+        },
+        {
+          "term": "test environment",
+          "variants": [
+            "test-environment",
+            "test enviroment"
+          ]
+        },
+        "staging",
+        {
+          "term": "user story",
+          "variants": [
+            "userstory",
+            "user-story"
+          ]
+        },
+        "sprint",
+        {
+          "term": "backlog",
+          "variants": [
+            "back log"
+          ]
+        },
+        "quality assurance",
+        {
+          "term": "QA",
+          "variants": [
+            "q a"
+          ]
+        },
+        {
+          "term": "defect",
+          "variants": [
+            "deffect"
+          ]
+        },
+        {
+          "term": "test automation",
+          "variants": [
+            "test-automation"
+          ]
+        },
+        {
+          "term": "edge case",
+          "variants": [
+            "edgecase",
+            "edge-case"
+          ]
+        },
+        {
+          "term": "happy path",
+          "variants": [
+            "happy-path"
+          ]
+        },
+        {
+          "term": "flaky test",
+          "variants": [
+            "flacky test",
+            "flakytest"
+          ]
+        },
+        {
+          "term": "end-to-end",
+          "variants": [
+            "end to end",
+            "e2e",
+            "e to e"
+          ]
+        },
+        {
+          "term": "test coverage",
+          "variants": [
+            "test-coverage"
+          ]
+        },
+        {
+          "term": "code coverage",
+          "variants": [
+            "code-coverage"
+          ]
+        },
+        {
+          "term": "test data",
+          "variants": [
+            "test-data"
+          ]
+        },
+        {
+          "term": "load testing",
+          "variants": [
+            "load-testing"
+          ]
+        },
+        {
+          "term": "throughput",
+          "variants": [
+            "through put"
+          ]
+        },
+        {
+          "term": "memory leak",
+          "variants": [
+            "memory link"
+          ]
+        },
+        {
+          "term": "API",
+          "variants": [
+            "a p i"
+          ]
+        },
+        {
+          "term": "UI",
+          "variants": [
+            "you eye"
+          ]
+        },
+        {
+          "term": "SQL",
+          "variants": [
+            "sequel",
+            "s q l"
+          ]
+        },
+        {
+          "term": "UAT",
+          "variants": [
+            "you a tee"
+          ]
+        },
+        {
+          "term": "TDD",
+          "variants": [
+            "tee dee dee"
+          ]
+        },
+        {
+          "term": "BDD",
+          "variants": [
+            "bee dee dee"
+          ]
+        },
+        {
+          "term": "Jenkins",
+          "variants": [
+            "jenkin"
+          ]
+        },
+        "Jira",
+        {
+          "term": "TestRail",
+          "variants": [
+            "test rail"
+          ]
+        },
+        "Postman",
+        "Selenium",
+        "Cypress",
+        {
+          "term": "Playwright",
+          "variants": [
+            "play write"
+          ]
+        },
+        {
+          "term": "JMeter",
+          "variants": [
+            "jay meter"
+          ]
+        },
+        {
+          "term": "Docker",
+          "variants": [
+            "dock her"
+          ]
+        },
+        {
+          "term": "Kubernetes",
+          "variants": [
+            "k8s",
+            "kubernates"
+          ]
+        },
+        "Grafana",
+        {
+          "term": "GitLab",
+          "variants": [
+            "git lab"
+          ]
+        },
+        {
+          "term": "MySQL",
+          "variants": [
+            "my sequel",
+            "my sql"
+          ]
+        }
+      ]
+    }
+  ]
+}

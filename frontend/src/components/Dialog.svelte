@@ -7,7 +7,8 @@
   export let title = '';
   export let subtitle = '';
   export let onClose = null;
-  // 'md' (560px) | 'lg' (610px) | 'xl' (780px, fixed-height two-pane layout)
+  // 'md' (560px) | 'lg' (610px) | 'wide' (720px) | 'xl' (780px, fixed-height
+  // two-pane layout)
   export let size = 'md';
   export let zIndex = 100;
   export let closeHidden = false;
@@ -81,6 +82,7 @@
     box-shadow: var(--shadow);
   }
   .modal-lg { width: min(610px, calc(100vw - 40px)); }
+  .modal-wide { width: min(720px, calc(100vw - 40px)); }
   .modal-xl {
     width: 780px; max-width: 94vw; height: min(620px, 90vh);
     padding: 0; overflow: hidden;
@@ -106,7 +108,7 @@
   .foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
   .foot button { padding: 9px 14px; }
   @media (max-width: 640px) {
-    .modal, .modal-lg { width: calc(100vw - 24px); padding: 18px; }
+    .modal, .modal-lg, .modal-wide { width: calc(100vw - 24px); padding: 18px; }
     .foot { flex-direction: column-reverse; }
   }
 </style>

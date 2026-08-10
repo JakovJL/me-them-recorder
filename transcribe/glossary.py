@@ -1,8 +1,28 @@
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
+
 MAX_TERMS = 80
 MAX_TERM_CHARS = 80
 MAX_PROMPT_CHARS = 1024
+# Alternative spellings per template entry; keeps templates predictable and
+# the flattened prompt bounded.
+MAX_VARIANTS = 8
+
+
+@dataclass(frozen=True)
+class TemplateEntry:
+    """Canonical term plus alternative spellings (glossary templates).
+
+    The canonical ``term`` is the spelling the user wants in the transcript;
+    ``variants`` are other spellings to feed the engine prompt and to rewrite
+    to the canonical form in the post-transcription pass. A plain-string
+    template entry is the legacy form with no variants.
+    """
+
+    term: str
+    variants: tuple[str, ...] = ()
 
 
 def _clean(term: object) -> str:
@@ -33,12 +53,173 @@ def normalize_terms(terms: object) -> list[str]:
     return out
 
 
+def normalize_entries(entries: object) -> list[TemplateEntry]:
+    """Normalize a mixed list of plain strings and ``{term, variants}`` objects.
+
+    Mirrors ``normalize_terms`` for the richer template format: trims,
+    collapses whitespace, dedups by casefold, and applies the same bounds
+    (``MAX_TERMS`` entries, ``MAX_TERM_CHARS`` per term/variant) plus the
+    per-entry ``MAX_VARIANTS`` cap. A variant equal to its own canonical term
+    is dropped; unknown shapes and empty terms are skipped.
+    """
+    if not isinstance(entries, list):
+        return []
+    seen_terms: set[str] = set()
+    out: list[TemplateEntry] = []
+    for raw in entries:
+        if isinstance(raw, str):
+            term = _clean(raw)
+            raw_variants: object = ()
+        elif isinstance(raw, dict):
+            term = _clean(raw.get("term"))
+            raw_variants = raw.get("variants")
+        else:
+            continue
+        if not term:
+            continue
+        key = term.casefold()
+        if key in seen_terms:
+            continue
+        seen_terms.add(key)
+        variants: list[str] = []
+        if isinstance(raw_variants, list):
+            seen_variants: set[str] = set()
+            for value in raw_variants:
+                variant = _clean(value)
+                if not variant:
+                    continue
+                vkey = variant.casefold()
+                if vkey == key or vkey in seen_variants:
+                    continue
+                seen_variants.add(vkey)
+                variants.append(variant)
+                if len(variants) >= MAX_VARIANTS:
+                    break
+        out.append(TemplateEntry(term=term, variants=tuple(variants)))
+        if len(out) >= MAX_TERMS:
+            break
+    return out
+
+
+def _replacement_pairs(entries: object) -> list[tuple[str, str]]:
+    """Ordered ``(candidate, canonical)`` pairs for the post pass.
+
+    Every candidate (canonical term + variants) maps to its canonical
+    spelling. Candidates are deduplicated by casefold and sorted longest-first
+    (stable), so ``Acme Corp`` always wins over the variant ``Acme`` at the
+    same position and the canonical spelling is never re-matched by a shorter
+    variant inside its own replacement.
+    """
+    pairs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for entry in normalize_entries(entries):
+        for candidate in (entry.term, *entry.variants):
+            key = candidate.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            pairs.append((candidate, entry.term))
+    pairs.sort(key=lambda pair: len(pair[0]), reverse=True)
+    return pairs
+
+
+def _smart_case(matched: str, canonical: str) -> str:
+    """Keep the matched text's first-letter case on the canonical spelling.
+
+    ``Митап`` -> ``Митап``, ``митап`` -> ``митап``, ``ACME CORP`` ->
+    ``Acme Corp`` (first word smart-cased, the rest canonical).
+    """
+    if matched and matched[0].isupper() and canonical:
+        return canonical[0].upper() + canonical[1:]
+    return canonical
+
+
+def apply_entries(segments: list, entries: object) -> tuple[list, dict]:
+    """Rewrite segment text so every term is spelled with its canonical form.
+
+    The deterministic post-transcription pass: for each candidate (canonical
+    term + variants) every occurrence is replaced with the canonical spelling.
+    Matching is case-insensitive (casefold) and whole-word — a candidate never
+    matches inside an inflected form (``митап`` does not match ``митапы``)
+    — with Unicode-aware word edges so Cyrillic and Latin both work, and
+    multi-word terms are supported. The matched text's first-letter case is
+    preserved (``_smart_case``).
+
+    Segments may be ``Segment`` objects or dicts; their ``text`` is mutated
+    in place. Returns ``(segments, stats)`` where ``stats`` maps each
+    canonical term to the number of replacements made. With an empty template
+    or no matches this is a no-op.
+    """
+    pairs = _replacement_pairs(entries)
+    if not pairs or not segments:
+        return segments, {}
+    pattern = re.compile(
+        r"(?<!\w)(?:" + "|".join(re.escape(c) for c, _ in pairs) + r")(?!\w)",
+        re.IGNORECASE,
+    )
+    canonicals = {candidate.casefold(): canonical for candidate, canonical in pairs}
+    stats: dict[str, int] = {}
+    for segment in segments:
+        if isinstance(segment, dict):
+            text = segment.get("text")
+        else:
+            text = getattr(segment, "text", None)
+        if not isinstance(text, str):
+            continue
+        counts: dict[str, int] = {}
+
+        def repl(match: "re.Match[str]") -> str:
+            canonical = canonicals.get(match.group(0).casefold(), match.group(0))
+            replaced = _smart_case(match.group(0), canonical)
+            # Count only matches that actually change the text: an occurrence
+            # already spelled canonically (or differing only in the preserved
+            # first-letter case) is a no-op, not an "applied" replacement.
+            if replaced != match.group(0):
+                counts[canonical] = counts.get(canonical, 0) + 1
+            return replaced
+
+        new_text = pattern.sub(repl, text)
+        if new_text != text:
+            if isinstance(segment, dict):
+                segment["text"] = new_text
+            else:
+                segment.text = new_text
+        for term, count in counts.items():
+            stats[term] = stats.get(term, 0) + count
+    return segments, stats
+
+
+def entries_to_terms(entries: object) -> list[str]:
+    """Flatten template entries into the plain term list used by prompts/chips.
+
+    Canonical terms and their variants are combined, deduplicated by
+    casefold, and capped at ``MAX_TERMS`` — the same shape ``normalize_terms``
+    produces, so a template slots into the existing glossary pipeline without
+    any changes there.
+    """
+    seen: set[str] = set()
+    out: list[str] = []
+    for entry in normalize_entries(entries):
+        for value in (entry.term, *entry.variants):
+            key = value.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(value)
+            if len(out) >= MAX_TERMS:
+                return out
+    return out
+
+
 def build_glossary_prompt(
     global_terms: object,
     meeting_terms: object = (),
     max_chars: int = MAX_PROMPT_CHARS,
 ) -> str:
-    combined = normalize_terms(
+    # Both lists may hold plain strings or {term, variants} entries (the
+    # structured glossary model); flatten to the plain term list at this
+    # boundary — the only place the engine prompt needs a flat shape.
+    combined = entries_to_terms(
         list(global_terms or []) + list(meeting_terms or [])
     )
     if not combined:

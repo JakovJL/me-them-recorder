@@ -1,13 +1,14 @@
 <script>
-  import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState, desiredSettingsSection } from '../lib/store.js';
+  import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState, desiredSettingsSection, glossaryTemplates } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
   import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask, formatBytes } from '../lib/format.js';
-  import ChipInput from './ChipInput.svelte';
+  import VariantChipInput from './VariantChipInput.svelte';
   import Dialog from './Dialog.svelte';
   import Expandable from './Expandable.svelte';
-  import { normalizeGlossary } from '../lib/glossary.js';
+  import TemplateManagerDialog from './TemplateManagerDialog.svelte';
+  import { normalizeTemplateEntries } from '../lib/glossary.js';
   import {
     Check,
     Copy,
@@ -15,6 +16,7 @@
     Eye,
     EyeOff,
     KeyRound,
+    Layers3,
     Loader,
     Mail,
     MessageCircle,
@@ -625,7 +627,7 @@
 
   async function setGlossary(values) {
     const previous = $settings.glossary || [];
-    const normalized = normalizeGlossary(values);
+    const normalized = normalizeTemplateEntries(values);
     settings.update((s) => ({ ...s, glossary: normalized }));
     const result = await call('set_glossary', normalized);
     if (!result.ok) {
@@ -635,6 +637,12 @@
     }
     settings.update((s) => ({ ...s, glossary: result.glossary }));
   }
+
+  // ---- glossary templates --------------------------------------------------
+  // The template manager lives in its own modal (TemplateManagerDialog); the
+  // Transcription panel only shows a "Manage templates…" button, so the
+  // settings screen never sprawls into an open book of template cards.
+  let templateManagerOpen = false;
 
   async function setMeName(value) {
     const name = (value || '').trim();
@@ -1284,7 +1292,7 @@
                     <strong>{$t('settings.glossaryGlobal')}</strong>
                     <span>{$t('settings.glossaryDesc')}</span>
                   </div>
-                  <ChipInput
+                  <VariantChipInput
                     values={$settings.glossary || []}
                     placeholder={$t('glossary.placeholder')}
                     ariaLabel={$t('settings.glossaryGlobal')}
@@ -1293,6 +1301,22 @@
                   />
                   <span class="hint">{$t('settings.glossaryGlobalHint')}</span>
                 </div>
+
+                <div class="templates-manage-row">
+                  <button class="btn btn-ghost" on:click={() => (templateManagerOpen = true)}>
+                    <Layers3 size={15} />{$t('templates.manage')}
+                  </button>
+                  <span class="hint">
+                    {$glossaryTemplates.length
+                      ? $t('templates.templatesCount', { count: $glossaryTemplates.length })
+                      : $t('templates.empty')}
+                  </span>
+                </div>
+                <TemplateManagerDialog
+                  open={templateManagerOpen}
+                  onClose={() => (templateManagerOpen = false)}
+                />
+
                 <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
               </div>
 
@@ -1914,4 +1938,9 @@
   button.linkish { background: none; border: 0; padding: 0; color: var(--accent-ink); font-size: var(--font-size-caption); cursor: pointer; text-decoration: underline dotted; }
   button.linkish:hover { color: var(--accent); }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .templates-manage-row {
+    display: flex; align-items: center; gap: 10px; margin-top: 6px;
+  }
+  .templates-manage-row .hint { font-size: var(--font-size-caption); }
 </style>

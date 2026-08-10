@@ -34,6 +34,31 @@ from config import (
 log = logging.getLogger(__name__)
 
 
+def _valid_glossary_entry(item: object) -> bool:
+    """Whether ``item`` is a usable glossary entry (string or {term, variants}).
+
+    Mirrors the template-entry shape (see ``templates.validate_store``): a
+    plain non-empty string, or a dict with a non-empty ``term`` and an
+    optional list of non-empty string ``variants``. Only the shape is
+    checked here — normalization (trimming, dedup, bounds) happens when the
+    value is saved through ``set_glossary``.
+    """
+    if isinstance(item, str):
+        return bool(" ".join(item.split()))
+    if not isinstance(item, dict):
+        return False
+    term = item.get("term")
+    if not isinstance(term, str) or not " ".join(term.split()):
+        return False
+    variants = item.get("variants")
+    if variants is None:
+        return True
+    return isinstance(variants, list) and all(
+        isinstance(variant, str) and bool(" ".join(variant.split()))
+        for variant in variants
+    )
+
+
 @dataclass
 class Settings:
     """Persisted user preferences.
@@ -123,7 +148,9 @@ class Settings:
     local_device: str = "auto"
     # Glossary: names/terms to recognise exactly (e.g. people, products,
     # jargon). Applied to every recording on top of any per-meeting list.
-    glossary: list[str] = field(default_factory=list)
+    # Entries are plain strings or {term, variants} objects (same shape as
+    # glossary templates); variant-free entries collapse to plain strings.
+    glossary: list = field(default_factory=list)
     # Display name shown for the local user ("me") in transcripts and saved
     # files. Empty string means "show the role label 'me'".
     me_name: str = ""
@@ -135,9 +162,11 @@ class Settings:
         if not isinstance(self.analysis_focus, dict):
             problems.append("analysis_focus должно быть словарём")
         if not isinstance(self.glossary, list) or not all(
-            isinstance(item, str) for item in self.glossary
+            _valid_glossary_entry(item) for item in self.glossary
         ):
-            problems.append("glossary должно быть списком строк")
+            problems.append(
+                "glossary должно быть списком строк или записей {term, variants}"
+            )
         if not isinstance(self.me_name, str):
             problems.append("me_name должно быть строкой")
         if not isinstance(self.live_transcription, bool):
@@ -306,7 +335,9 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     if not isinstance(raw_glossary, list):
         merged["glossary"] = []
     else:
-        merged["glossary"] = [item for item in raw_glossary if isinstance(item, str)]
+        merged["glossary"] = [
+            item for item in raw_glossary if _valid_glossary_entry(item)
+        ]
 
     if not isinstance(merged.get("me_name"), str):
         merged["me_name"] = ""

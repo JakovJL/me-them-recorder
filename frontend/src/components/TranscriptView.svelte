@@ -1,18 +1,20 @@
 <script>
-  import { Copy, Pencil, Plus, Search } from 'lucide-svelte';
+  import { Copy, Pencil, Plus, RefreshCw, RotateCcw, Search, Sparkles } from 'lucide-svelte';
   import { onDestroy, tick } from 'svelte';
   import {
-    transcript, analysis, captureWarning, transcriptMode, transcriptFocus,
+    transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
     transcriptDraft, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
-    resetRecordingUi,
+    resetRecordingUi, glossaryTemplates, hasWav,
   } from '../lib/store.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
   import { _hhmmss } from '../lib/format.js';
   import { buildTranscriptText } from '../lib/clipboard.js';
   import { itemTimestamp } from '../lib/meeting.js';
   import { call, showToast } from '../lib/bridge.js';
+  import { confirmDialog } from '../lib/confirm.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import Expandable from './Expandable.svelte';
+  import TemplatePickerDialog from './TemplatePickerDialog.svelte';
 
   let namesOpen = false;
   let namesSaving = false;
@@ -21,6 +23,125 @@
   let search = '';
   let highlighted = '';
   let highlightTimer;
+
+  // Glossary template post-apply: the "Apply template" / "Re-transcribe"
+  // buttons open a modal listing the stored templates; choosing one previews
+  // the deterministic rewrites (preview_only), confirms, and applies (the
+  // backend emits ``done``, which marks the transcript unsaved and refreshes
+  // the view). A one-level undo restores the backend snapshot.
+  let templatePickerOpen = false;
+  // 'apply' previews the post pass; 'retranscribe' re-runs the engine.
+  let templatePickerMode = 'apply';
+  let templateUndo = false;
+  $: transcriptBusy = $transcript.length === 0
+    || $transcriptDraft
+    || $transcriptionState === 'running'
+    || $analysisState === 'running'
+    || $questionState === 'running';
+  // Re-transcription needs the source audio still on disk (the recordings/
+  // copies load_meeting restores into ``has_wav``); without it only the
+  // deterministic post pass is offered.
+  $: retranscribeDisabled = transcriptBusy || !$hasWav;
+
+  function openTemplatePicker(mode) {
+    templatePickerMode = mode;
+    templatePickerOpen = true;
+  }
+
+  // The dialog reports the picked template; route it by the mode the picker
+  // was opened in (post-apply preview vs. full re-transcription).
+  function onTemplateSelect(template) {
+    templatePickerOpen = false;
+    if (templatePickerMode === 'retranscribe') {
+      reTranscribeWithTemplate(template.name);
+    } else {
+      applyTemplateToTranscript(template.name);
+    }
+  }
+
+  function truncate(text, max = 40) {
+    const value = String(text ?? '');
+    return value.length > max ? `${value.slice(0, max)}…` : value;
+  }
+
+  // Build the confirm message: a localized summary plus up to four examples
+  // of concrete rewrites (old spelling → canonical, ×count).
+  function templatePreviewSummary(preview) {
+    const counts = new Map();
+    for (const change of preview.changes || []) {
+      const key = `${change.old}\u0000${change.new}`;
+      counts.set(key, (counts.get(key) || 0) + change.count);
+    }
+    const examples = [...counts.entries()]
+      .slice(0, 4)
+      .map(([key, count]) => {
+        const [oldText, newText] = key.split('\u0000');
+        return `“${truncate(oldText)}” → “${truncate(newText)}” ×${count}`;
+      });
+    const lines = [$t('transcript.templatePreview', {
+      count: preview.applied,
+      segments: (preview.changes || []).length,
+    })];
+    if (examples.length) lines.push(examples.join('\n'));
+    return lines.join('\n');
+  }
+
+  async function applyTemplateToTranscript(name) {
+    const preview = await call('apply_template_to_transcript', name, true);
+    if (!preview?.ok) {
+      showToast($msg(preview.error), 'error');
+      return;
+    }
+    if (!preview.applied) {
+      showToast($t('transcript.templateNoChanges'), 'info');
+      return;
+    }
+    const confirmed = await confirmDialog({
+      title: $t('transcript.templateApplyTitle'),
+      message: templatePreviewSummary(preview),
+      confirmLabel: $t('transcript.templateApply'),
+      cancelLabel: $t('dialog.cancel'),
+    });
+    if (!confirmed) return;
+    const result = await call('apply_template_to_transcript', name, false);
+    if (!result?.ok) {
+      showToast($msg(result.error), 'error');
+      return;
+    }
+    templateUndo = true;
+    showToast($t('transcript.templateApplied', { count: result.applied }), 'ok');
+  }
+
+  async function reTranscribeWithTemplate(name) {
+    const confirmed = await confirmDialog({
+      title: $t('transcript.retranscribeTitle'),
+      message: $t('transcript.retranscribeMessage', { name }),
+      confirmLabel: $t('transcript.retranscribe'),
+      cancelLabel: $t('dialog.cancel'),
+    });
+    if (!confirmed) return;
+    const result = await call('re_transcribe_with_template', name);
+    if (!result?.ok) {
+      showToast($msg(result.error), 'error');
+      return;
+    }
+    showToast($t('transcript.retranscribeStarted', { name }), 'info');
+  }
+
+  async function undoTemplateApply() {
+    const result = await call('undo_template_apply');
+    if (!result?.ok) {
+      showToast($msg(result.error), 'error');
+      return;
+    }
+    if (!result.undone) {
+      templateUndo = false;
+      showToast($t('transcript.templateUndoNone'), 'info');
+      return;
+    }
+    templateUndo = false;
+    showToast($t('transcript.templateUndone'), 'ok');
+  }
 
   $: query = search.trim().toLocaleLowerCase();
   $: filtered = query
@@ -167,6 +288,22 @@
   <div class="actions">
     <button class="btn btn-ghost" on:click={resetRecordingUi}><Plus size={15} />{$t('transcript.newRecording')}</button>
     <button class="btn btn-primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{$t('transcript.copy')}</button>
+    <div class="template-apply">
+      <button
+        class="btn btn-ghost"
+        on:click={() => openTemplatePicker('apply')}
+        disabled={transcriptBusy}
+      ><Sparkles size={15} />{$t('transcript.templateApply')}</button>
+      <button
+        class="btn btn-ghost"
+        on:click={() => openTemplatePicker('retranscribe')}
+        disabled={retranscribeDisabled}
+        title={$hasWav ? undefined : $t('transcript.retranscribeNoAudioTip')}
+      ><RefreshCw size={15} />{$t('transcript.retranscribe')}</button>
+      {#if templateUndo}
+        <button class="btn btn-ghost" on:click={undoTemplateApply}><RotateCcw size={15} />{$t('transcript.templateUndo')}</button>
+      {/if}
+    </div>
     {#if canNameSpeakers}
       <button
         class="btn btn-ghost"
@@ -253,11 +390,21 @@
       <div class="empty">{query ? $t('transcript.emptySearch') : $t('transcript.empty')}</div>
     {/each}
   </div>
+
+  <TemplatePickerDialog
+    open={templatePickerOpen}
+    title={$t(templatePickerMode === 'retranscribe' ? 'transcript.retranscribeTitle' : 'transcript.templateApplyTitle')}
+    subtitle={$t(templatePickerMode === 'retranscribe' ? 'transcript.retranscribeHint' : 'transcript.templateChoose')}
+    templates={$glossaryTemplates}
+    onSelect={onTemplateSelect}
+    onClose={() => (templatePickerOpen = false)}
+  />
 </section>
 
 <style>
   .transcript-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
   .actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex-wrap: wrap; }
+  .template-apply { display: flex; align-items: center; gap: 7px; }
   .speaker-names { margin-top: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card-bg); }
   .speaker-names-head { display: flex; flex-direction: column; gap: 2px; }
   .speaker-names-head strong { font-size: var(--font-size-body); }

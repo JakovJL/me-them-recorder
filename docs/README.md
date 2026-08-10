@@ -19,6 +19,7 @@ implementation details:
 | [`testing/MANUAL_SCENARIOS.md`](testing/MANUAL_SCENARIOS.md) | Reusable manual test cases. |
 | [`testing/TRACEABILITY.md`](testing/TRACEABILITY.md) | Links between requirements, criteria, tests, and automation. |
 | [`PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`](PRODUCT_ROADMAP_KNOWLEDGE_BASE.md) | Proposed roadmap for turning the recorder into a local knowledge base. |
+| [`design/GLOSSARY_TEMPLATES.md`](design/GLOSSARY_TEMPLATES.md) | Implemented design for named glossary templates (canonical term + variants, apply before/after/re-transcribe). |
 
 ## Working rules
 

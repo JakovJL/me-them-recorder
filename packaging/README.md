@@ -10,7 +10,7 @@ shippable `.exe`* and the traps that the frozen build keeps stepping into.
 
 | File | Role |
 |---|---|
-| `MeThemRecorder.spec` | Small PyInstaller onedir spec. Embeds the frontend/audio/cloud/system-tray stack and explicitly excludes Torch/CUDA/local ML. |
+| `MeThemRecorder.spec` | Small PyInstaller onedir spec. Embeds the frontend/audio/cloud/system-tray stack and starter `templates.json`, and explicitly excludes Torch/CUDA/local ML. |
 | `LocalRuntime.spec` | Separate console-worker onedir spec collecting Torch, CUDA, WhisperX, and pyannote. The parent launches it hidden with piped JSON lines. |
 | `installer.iss` | Inno Setup definition. `MinVersion` gates which Windows versions can run the installer (see "Traps"). |
 | `runtime_bootstrap.py` | PyInstaller runtime hook (earliest code in the frozen process). Writes a bootstrap checkpoint during the smoke test only; must stay cheap. |

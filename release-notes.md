@@ -1,9 +1,24 @@
-# Me/Them Recorder 0.1.0-alpha.124
+# Me/Them Recorder 0.1.0-alpha.126
 
-Cumulative alpha release from 0.1.0-alpha.100 through 0.1.0-alpha.124.
+Cumulative alpha release from 0.1.0-alpha.100 through 0.1.0-alpha.126.
 Local-first audio recorder: microphone + system/loopback capture,
 WhisperX/Groq transcription, optional pyannote speaker diarization,
 and a me/them split — all on Windows with an NVIDIA GPU.
+
+## New since alpha.124
+
+- **Reusable glossary templates:** create named sets of canonical terms and
+  alternate spellings, apply one before recording/import, preview and clean an
+  existing transcript with one-level Undo, or re-transcribe from retained
+  source audio. Starter templates for legal, finance, programming, and QA work
+  are included; private local overrides stay in a separate file.
+- **Safe transcript-derived state:** applying or re-transcribing invalidates
+  stale summary and Q&A state, and removes outdated saved analysis/Markdown
+  sidecars only after the changed transcript has been saved successfully.
+- **Simpler Settings navigation:** Models, Transcription, Appearance, API keys,
+  and General replace the previous seven-section layout.
+- **Clearer local-model feedback:** the recorder dial now shows prewarm ignition
+  and a recording seconds hand driven by the same timer as the timecode.
 
 ## Highlights
 
@@ -60,7 +75,7 @@ and a me/them split — all on Windows with an NVIDIA GPU.
 
 ## Installing
 
-Run `MeThemRecorder-0.1.0-alpha.124-Setup.exe`. The installer is per-user (no
+Run `MeThemRecorder-0.1.0-alpha.126-Setup.exe`. The installer is per-user (no
 UAC) and defaults to `%LOCALAPPDATA%\Programs\MeThemRecorder`; the destination
 page is always shown.
 

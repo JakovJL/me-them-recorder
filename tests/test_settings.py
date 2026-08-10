@@ -48,6 +48,36 @@ def test_save_round_trips_all_user_preferences(tmp_path):
     assert load(path) == expected
 
 
+def test_glossary_accepts_structured_entries(tmp_path):
+    path = tmp_path / "settings.json"
+    expected = Settings(glossary=[
+        "Acme Corp",
+        {"term": "митап", "variants": ["митинг"]},
+    ])
+    assert expected.validate() == []
+
+    save(expected, path)
+
+    assert load(path).glossary == expected.glossary
+
+
+def test_glossary_load_drops_malformed_entries(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"glossary": ["OK", 7, {"term": ""}, {"variants": ["x"]}, None]}),
+        encoding="utf-8",
+    )
+
+    assert load(path).glossary == ["OK"]
+
+
+def test_glossary_validate_flags_bad_entries():
+    assert Settings(glossary=[42]).validate()
+    assert Settings(glossary=[{"term": ""}]).validate()
+    assert Settings(glossary=[{"term": "x", "variants": [42]}]).validate()
+    assert Settings(glossary=[{"term": "x", "variants": "nope"}]).validate()
+
+
 def test_save_propagates_file_errors_after_cleanup(tmp_path):
     path = tmp_path / "missing" / "settings.json"
 

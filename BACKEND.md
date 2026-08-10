@@ -1,19 +1,26 @@
 # BACKEND.md — processing layer
 
 Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
-`settings.py`, `credentials.py`, `storage.py`, `updater.py`,
+`settings.py`, `templates.py`, `credentials.py`, `storage.py`, `updater.py`,
 `model_manager.py`, `runtime_manager.py`, `local_runtime_client.py`,
 `local_runtime_worker.py`, `logger.py`.
 
 ## Runtime storage (`config.py`, `storage.py`)
 - Source runs retain the project-local `recordings/`, `output/`, `logs/`,
-  `models/`, `settings.json`, and `.env` paths used by development and tests.
+  `models/`, `settings.json`, `templates.json`, and `.env` paths used by
+  development and tests.
 - Frozen releases separate immutable resources from writable state. The
   small PyInstaller `_internal` tree provides frontend/icon/audio/cloud
   resources, while all
   writable locations resolve under `%LOCALAPPDATA%/MeThemRecorder` (or the
   explicit `ME_THEM_DATA_DIR` diagnostic override), so upgrades and uninstall
   do not replace user data, the optional Local Runtime, or downloaded models.
+- The small frozen bundle embeds the starter `templates.json`. When no writable
+  template store exists, the starter file is loaded as the shared store; an
+  existing writable file, including an intentionally empty one, is authoritative.
+  `templates.local.json` is loaded separately and overlaid by case-insensitive
+  name. CRUD updates the owning backing store, so a private local shadow cannot
+  delete or leak its shared counterpart.
 - `migrate_legacy_state` performs a best-effort, non-overwriting import of
   settings, credentials, and `meeting_*` output files from an explicitly
   selected legacy root or compatible adjacent frozen/source layout. Large
@@ -346,6 +353,24 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   a non-dict value is reported by `validate()`. Per-meeting free-text
   instructions are ephemeral and are never stored here.
 
+## Glossary templates (`templates.py`, `templates.json`)
+
+- The versioned store contains named ordered lists of canonical terms with up to
+  eight alternate spellings each. Loading normalizes legacy strings and mixed
+  object entries; saving is atomic. Shared and local stores are retained
+  independently, then merged into the effective list with local names winning.
+- `WebApi` exposes list/save/rename/delete plus three application modes. A
+  pre-transcription apply copies structured entries into `_meeting_glossary`.
+  Post-apply first returns a preview, then rewrites a deep copy of the current
+  workspace segments under the transcription lock and keeps one Undo snapshot.
+  Re-transcription seeds the glossary and delegates to `_start_transcription`
+  when source audio is still available.
+- A committed rewrite or re-transcription increments `_content_gen`, clears
+  analysis and Q&A state, and marks the transcript content dirty. Manual or
+  automatic transcript save then deletes stale `.analysis.json`, `.summary.md`,
+  and `.export.md` sidecars for that stem. Apply/Undo/re-transcribe are refused
+  while recording, transcription, saving, batch work, analysis, or Q&A is active.
+
 ## Transcription (`transcribe/`)
 - `pipeline.py`: `transcribe_call` / `transcribe_room` / `transcribe_online` orchestrate mode →
   engine. `transcribe_call` tags by channel; `transcribe_room` + pyannote
@@ -411,8 +436,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   thresholds plus the optional glossary prompt. `TranscribeParams.initial_prompt`
   defaults to empty; the engines forward it only when non-empty, so an empty
   glossary leaves language auto-detect untouched.
-- `transcribe/glossary.py`: pure `normalize_terms` / `build_glossary_prompt` that
-  merge the global and per-meeting term lists (global first), de-duplicate
+- `transcribe/glossary.py`: structured `TemplateEntry` normalization plus pure
+  `normalize_terms` / `build_glossary_prompt` helpers that flatten canonical
+  terms and variants, merge the global and per-meeting lists (global first), de-duplicate
   case-insensitively, and cap at `MAX_TERMS=80`, `MAX_TERM_CHARS=80`, and
   `MAX_PROMPT_CHARS=1024`. The prompt uses sentence-style
   `Familiar terms: X, Y, Z.` rather than a bare comma-list. `combine_prompt`
@@ -429,7 +455,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `initial_prompt` as a `transcribe` keyword; the original options are restored
   afterward. A wrapper without compatible options omits this optional prompt
   rather than breaking capture. Groq passes it as the OpenAI-compatible
-  `prompt`. An empty glossary and context send neither.
+  `prompt`. An empty glossary and context send neither. `apply_entries` performs
+  deterministic whole-word, case-insensitive canonical-spelling replacement on
+  copied segments and returns per-term replacement statistics.
 - `fallback.py`: `probe_cloud(engine_key)` — readiness check (network/token).
 - `types.py`: `Segment` dataclass (engine-agnostic transcript unit). The
   `speaker` field is the stable internal role key (`me` / `them` / `unknown`);
@@ -607,6 +635,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   source audio, and audio is never deleted on a write failure.
   The bridge freezes display names onto segments (via `apply_display_names`)
   immediately before calling `write_both`, for both manual and auto save.
+  `delete_saved_analysis` removes only derived analysis/summary/Markdown
+  sidecars after glossary-driven transcript text is successfully re-saved; it
+  never runs before the transcript pair has been written.
   The bridge's output lock serializes transcript, analysis, Markdown export, and
   meeting deletion so readers never observe a concurrent partial write.
   Every disk writer in `output.py` (`write_text`, `write_json`, `write_both`,

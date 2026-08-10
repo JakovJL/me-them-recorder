@@ -24,6 +24,9 @@ explicitly ask for a cloud summary.
   transcript, with the exact quote and timestamp.
 - **Keeps your history.** Every saved meeting is searchable by title, date,
   text, and speaker, re-openable, directly copyable, and exportable to Markdown.
+- **Reusable glossary templates.** Save canonical names and technical terms
+  with alternate spellings, apply them before transcription, clean an existing
+  transcript with preview and Undo, or re-transcribe while source audio exists.
 - **15 interface languages.** English, Russian, German, Spanish, French,
   Portuguese, Chinese, Japanese, Korean, Turkish, Italian, Polish, Ukrainian,
   Indonesian, and Vietnamese are switchable at runtime.
@@ -283,7 +286,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 548 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 631 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -311,6 +314,7 @@ hotkey.py           configurable Windows global recording hotkeys
 frontend/           Vite + Svelte 5 web UI (recorder + transcript/summary/Q&A workspace)
 config.py           paths, sample rates, constants, APP_VERSION
 settings.py         per-user settings.json
+templates.py/json   reusable glossary-template store + bundled starter templates
 credentials.py      API tokens in private .env
 storage.py          frozen writable paths + legacy-state migration
 updater.py          GitHub release selection, resumable download, SHA-256 verification
@@ -338,6 +342,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.125** (the single source of truth is
+Current release: **v0.1.0-alpha.126** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

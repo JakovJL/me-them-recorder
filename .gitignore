@@ -40,6 +40,9 @@ runtime-downloads/
 # Per-user GUI preferences
 settings.json
 
+# Personal glossary templates (private terms, never shared via the repo)
+templates.local.json
+
 # Logs
 logs/
 *.log

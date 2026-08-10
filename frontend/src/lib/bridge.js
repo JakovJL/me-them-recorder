@@ -4,7 +4,7 @@ import {
   recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
   transcriptionError, transcriptionWarning, transcriptionProgress, transcriptionStage, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
-  meetings, currentMeeting, meetingGlossary, themName, liveThemName, meetingTitle,
+  meetings, currentMeeting, meetingGlossary, glossaryTemplates, themName, liveThemName, meetingTitle,
   meetingMetaLoaded, meetingMetaMode,
   importChoice, batchChoice, batch,
   analysis, analysisState, analysisError, analysisProgress, analysisFocus,
@@ -94,6 +94,7 @@ function installDevApi() {
     language_values: ['auto', 'ru', 'en'],
     ui_language: 'en',
     me_name: '',
+    glossary_templates: [],
     mic_values: [{ name: 'Default microphone', automatic: false }],
     loopback_values: [{ name: 'Default system audio', automatic: true }],
     mic: 'Default microphone',
@@ -351,6 +352,71 @@ function installDevApi() {
       copy_email_contact: ok,
       set_glossary: async (values) => ({ ok: true, glossary: Array.isArray(values) ? values : [] }),
       set_meeting_glossary: async (values) => ({ ok: true, meeting_glossary: Array.isArray(values) ? values : [] }),
+      list_glossary_templates: async () => ({
+        ok: true,
+        templates: Array.isArray(state.glossary_templates) ? state.glossary_templates : [],
+      }),
+      save_glossary_template: async (name, terms) => {
+        const templates = Array.isArray(state.glossary_templates) ? state.glossary_templates.slice() : [];
+        const cleanName = String(name || '').replace(/\s+/g, ' ').trim();
+        if (!cleanName) return { ok: false, error: { key: 'error.templateNameEmpty', params: {} } };
+        const template = { name: cleanName, terms: Array.isArray(terms) ? terms : [] };
+        const key = cleanName.toLowerCase();
+        const index = templates.findIndex((t) => String(t.name || '').toLowerCase() === key);
+        if (index >= 0) templates[index] = template;
+        else templates.push(template);
+        state.glossary_templates = templates;
+        eventQueue.push({ kind: 'glossary_templates', payload: { templates } });
+        return { ok: true, template };
+      },
+      rename_glossary_template: async (oldName, newName) => {
+        const templates = Array.isArray(state.glossary_templates) ? state.glossary_templates.slice() : [];
+        const cleanNew = String(newName || '').replace(/\s+/g, ' ').trim();
+        if (!cleanNew) return { ok: false, error: { key: 'error.templateNameEmpty', params: {} } };
+        const key = String(oldName || '').toLowerCase();
+        const index = templates.findIndex((t) => String(t.name || '').toLowerCase() === key);
+        if (index < 0) return { ok: false, error: { key: 'error.templateNotFound', params: {} } };
+        if (templates.some((t, i) => i !== index && String(t.name || '').toLowerCase() === cleanNew.toLowerCase())) {
+          return { ok: false, error: { key: 'error.templateNameExists', params: {} } };
+        }
+        const renamed = { ...templates[index], name: cleanNew };
+        templates[index] = renamed;
+        state.glossary_templates = templates;
+        eventQueue.push({ kind: 'glossary_templates', payload: { templates } });
+        return { ok: true, template: renamed };
+      },
+      delete_glossary_template: async (name) => {
+        const templates = Array.isArray(state.glossary_templates) ? state.glossary_templates.slice() : [];
+        const key = String(name || '').toLowerCase();
+        const index = templates.findIndex((t) => String(t.name || '').toLowerCase() === key);
+        if (index < 0) return { ok: true, deleted: false };
+        templates.splice(index, 1);
+        state.glossary_templates = templates;
+        eventQueue.push({ kind: 'glossary_templates', payload: { templates } });
+        return { ok: true, deleted: true };
+      },
+      apply_glossary_template: async (name) => {
+        const templates = Array.isArray(state.glossary_templates) ? state.glossary_templates : [];
+        const template = templates.find(
+          (t) => String(t.name || '').toLowerCase() === String(name || '').toLowerCase(),
+        );
+        if (!template) return { ok: false, error: { key: 'error.templateNotFound', params: {} } };
+        // Mirrors the backend: the meeting glossary keeps the structured
+        // entries (canonical + variants), flattened only at the prompt side.
+        return {
+          ok: true,
+          meeting_glossary: template.terms,
+          template: { name: template.name, entries: template.terms },
+        };
+      },
+      apply_template_to_transcript: async (name, previewOnly) => ({
+        ok: true,
+        applied: 0,
+        changes: [],
+        preview: Boolean(previewOnly),
+      }),
+      undo_template_apply: async () => ({ ok: true, undone: false }),
+      re_transcribe_with_template: async () => ({ ok: true }),
       set_them_name: async (name) => ({ ok: true, them_name: String(name || '') }),
       set_speaker_names: async (names) => ({
         ok: true,
@@ -586,6 +652,11 @@ export function applyEvent(ev) {
       applyThemeStyle(ev.payload);
       break;
     case 'settings': settings.update((s) => ({ ...s, ...ev.payload })); break;
+    case 'glossary_templates':
+      glossaryTemplates.set(
+        Array.isArray(ev.payload?.templates) ? ev.payload.templates : [],
+      );
+      break;
     case 'update': {
       const previous = get(updateStatus);
       updateStatus.set(ev.payload);
@@ -726,6 +797,9 @@ export async function init() {
   });
   meetings.set(s.meeting_history || []);
   meetingGlossary.set(s.meeting_glossary || []);
+  glossaryTemplates.set(
+    Array.isArray(s.glossary_templates) ? s.glossary_templates : [],
+  );
   if (unsubMeetingGlossary) unsubMeetingGlossary();
   let skipMeetingGlossaryEcho = true;
   unsubMeetingGlossary = meetingGlossary.subscribe((values) => {

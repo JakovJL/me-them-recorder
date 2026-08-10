@@ -186,6 +186,24 @@ def delete_saved_meeting(stem: str, out_dir: Path = OUTPUT_DIR) -> list[str]:
     return deleted
 
 
+def delete_saved_analysis(stem: str, out_dir: Path = OUTPUT_DIR) -> list[str]:
+    """Remove analysis-derived files after transcript content changes.
+
+    The transcript and meeting metadata stay intact. The combined Markdown
+    export is removed too because it embeds both the old transcript and its
+    old analysis.
+    """
+    safe_stem = _safe_stem(stem)
+    deleted: list[str] = []
+    for suffix in (".analysis.json", ".summary.md", ".export.md"):
+        path = out_dir / f"{safe_stem}{suffix}"
+        if path.is_file():
+            path.unlink()
+            deleted.append(str(path))
+            log.info("output: deleted stale derived file %s", path)
+    return deleted
+
+
 def save_meeting_title(stem: str, title: str, out_dir: Path = OUTPUT_DIR) -> Path:
     """Persist a user-friendly title for a saved meeting."""
     safe_stem = _safe_stem(stem)

@@ -10,15 +10,17 @@ if SPEC_DIR.is_file():
 PROJECT_ROOT = SPEC_DIR.parent
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 ICON = PROJECT_ROOT / "frontend" / "src" / "assets" / "logo.ico"
+STARTER_TEMPLATES = PROJECT_ROOT / "templates.json"
 VERSION_FILE = PROJECT_ROOT / "build" / "windows-version-info.txt"
 
-for required in (FRONTEND_DIST / "index.html", ICON, VERSION_FILE):
+for required in (FRONTEND_DIST / "index.html", ICON, STARTER_TEMPLATES, VERSION_FILE):
     if not required.is_file():
         raise SystemExit(f"Required release input is missing: {required}")
 
 datas = [
     (str(FRONTEND_DIST), "frontend/dist"),
     (str(ICON), "frontend/src/assets"),
+    (str(STARTER_TEMPLATES), "."),
 ]
 binaries = []
 hiddenimports = [

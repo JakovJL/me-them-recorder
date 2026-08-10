@@ -32,6 +32,7 @@ from credentials import current_tokens, delete_token, TOKEN_NAMES
 from config import (
     ANALYSIS_PROVIDERS,
     APP_VERSION,
+    BUNDLED_TEMPLATES_FILE,
     CONTACT_EMAIL,
     CONTACT_NAME,
     CONTACT_TELEGRAM,
@@ -39,6 +40,7 @@ from config import (
     ENGINES,
     GROQ_MODELS,
     LOCAL_DEVICES,
+    LOCAL_TEMPLATES_FILE,
     MODELS_CACHE,
     MODES,
     OUTPUT_DIR,
@@ -46,11 +48,24 @@ from config import (
     RECORDINGS_DIR,
     RECORDINGS_STORAGE_LIMIT_BYTES,
     SUPPORTED_LANGUAGES,
+    TEMPLATES_FILE,
     UI_LANGUAGES,
     WHISPER_MODELS,
     valid_openrouter_model_id,
 )
 from settings import Settings, load, save
+from templates import (
+    MAX_TEMPLATE_NAME_CHARS,
+    STORE_VERSION,
+    clean_template_name,
+    delete_template,
+    find_template,
+    load_templates,
+    load_templates_with_fallback,
+    merge_local_templates,
+    save_templates,
+    upsert_template,
+)
 
 from analysis.core import AnalysisCancelled as _AnalysisCancelled
 
@@ -413,7 +428,38 @@ class WebApi:
         self._last_wavs: dict[str, str] = {}
         self._last_segments: list = []
         self._last_segments_raw: list = []
-        self._meeting_glossary: list[str] = []
+        # Per-meeting glossary: plain strings or {term, variants} entries, the
+        # same shape as glossary templates (variant-free entries collapse to
+        # plain strings). Flattened to a plain list only at the prompt
+        # boundary (``_glossary_prompt``), so variants survive apply + edits.
+        self._meeting_glossary: list = []
+        # Named glossary templates (templates.json): an independent store from
+        # settings.json, read-modify-written by the CRUD bridge methods under
+        # its own lock.
+        self._templates_lock = threading.RLock()
+        self._shared_templates = load_templates_with_fallback(
+            TEMPLATES_FILE,
+            BUNDLED_TEMPLATES_FILE,
+        )
+        # Personal templates from the gitignored local file (templates.local.json)
+        # are merged into the working store so they are visible and applicable,
+        # but are never persisted to the shared templates.json — a UI save must
+        # not leak private terms into the repository (see _save_template_store).
+        self._local_templates = load_templates(LOCAL_TEMPLATES_FILE)
+        self._rebuild_template_overlay()
+        # Provenance of the template most recently applied to the per-meeting
+        # glossary: ``{name, entries}``. Ephemeral like ``_meeting_glossary``:
+        # consumed by the post-transcription pass and cleared together with the
+        # meeting context once the meeting is saved or another is loaded.
+        self._meeting_template: Optional[dict] = None
+        # Pre-apply snapshot of the workspace segments for the one-level undo
+        # of ``apply_template_to_transcript``. Cleared whenever the workspace
+        # content is replaced (a fresh transcription or a loaded meeting).
+        self._template_apply_undo: Optional[dict] = None
+        # True only when the in-memory transcript content no longer matches
+        # its saved analysis/summary/export sidecars. The next successful
+        # transcript save removes those derived files before history refresh.
+        self._transcript_content_dirty = False
         self._them_name: str = ""
         # Pending per-meeting title. Ephemeral like ``them_name``/glossary: it
         # survives into the next transcription, is persisted with the final
@@ -623,6 +669,7 @@ class WebApi:
             "models_state": self._models_snapshot(),
             "local_setup": self._initial_local_setup_plan(),
             "glossary": list(self.settings.glossary),
+            "glossary_templates": self._templates_snapshot(),
             "meeting_glossary": list(getattr(self, "_meeting_glossary", [])),
             "me_name": self.settings.me_name,
         }
@@ -1703,14 +1750,462 @@ class WebApi:
     def set_glossary(self, value: object) -> dict:
         if self._reject_locked_configuration():
             return {"ok": False, "error": _msg("warn.settingsLocked")}
-        from transcribe.glossary import normalize_terms
+        from templates import serialize_entries
+        from transcribe.glossary import normalize_entries
 
-        terms = normalize_terms(value)
+        # Structured storage: keep {term, variants} entries as-is (collapsed
+        # to plain strings when there are no variants); flattening happens
+        # only at the prompt boundary, so the panel never degrades the data.
+        terms = serialize_entries(normalize_entries(value))
         self.settings.glossary = terms
         if not self._persist_settings():
             return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
         self._put("settings", {"glossary": list(terms)})
         return {"ok": True, "glossary": list(terms)}
+
+    # --------------------------------------------------- glossary templates
+    def _templates_snapshot(self) -> list:
+        """Deep-copied template list for events and initial state."""
+        store = getattr(self, "_templates", None)
+        if store is None:
+            return []
+        lock = getattr(self, "_templates_lock", None)
+        if lock is None:
+            return copy.deepcopy(store.get("templates", []))
+        with lock:
+            return copy.deepcopy(store.get("templates", []))
+
+    def _ensure_template_backing_stores(self) -> None:
+        """Recover separate shared/local stores for lightweight test objects.
+
+        Production instances initialize both stores before the effective
+        overlay. Tests that construct ``WebApi`` with ``__new__`` historically
+        set only ``_templates``; deriving the backing stores keeps those tests
+        and defensive partial instances compatible.
+        """
+        if hasattr(self, "_shared_templates") and hasattr(self, "_local_templates"):
+            return
+        effective = getattr(self, "_templates", {"version": STORE_VERSION, "templates": []})
+        local_names = set(getattr(self, "_local_template_names", set()))
+        templates = effective.get("templates", []) if isinstance(effective, dict) else []
+        self._shared_templates = {
+            "version": effective.get("version", STORE_VERSION),
+            "templates": copy.deepcopy([
+                template
+                for template in templates
+                if not (
+                    isinstance(template, dict)
+                    and template.get("name")
+                    and template["name"].casefold() in local_names
+                )
+            ]),
+        }
+        self._local_templates = {
+            "version": STORE_VERSION,
+            "templates": copy.deepcopy([
+                template
+                for template in templates
+                if (
+                    isinstance(template, dict)
+                    and template.get("name")
+                    and template["name"].casefold() in local_names
+                )
+            ]),
+        }
+
+    def _rebuild_template_overlay(self) -> None:
+        """Recreate the visible store with local templates over shared ones."""
+        self._ensure_template_backing_stores()
+        effective = copy.deepcopy(self._shared_templates)
+        self._templates, self._local_template_names = merge_local_templates(
+            effective,
+            self._local_templates,
+        )
+
+    def _save_template_store(self) -> bool:
+        """Persist the shared template store; local-only templates never reach disk.
+
+        The shared and local stores remain separate in memory, so a local
+        template that shadows the same shared name cannot delete that shared
+        entry and can never leak into ``templates.json``. Callers hold
+        ``_templates_lock``, so disk writes cannot interleave.
+        """
+        self._ensure_template_backing_stores()
+        try:
+            save_templates(self._shared_templates)
+        except Exception:  # noqa: BLE001
+            log.exception("template store save failed")
+            self._put("warn", _msg("error.templateSaveFailed"))
+            return False
+        return True
+
+    def _save_local_template_store(self) -> bool:
+        """Persist personal templates only to the gitignored local store."""
+        self._ensure_template_backing_stores()
+        try:
+            save_templates(self._local_templates, LOCAL_TEMPLATES_FILE)
+        except Exception:  # noqa: BLE001
+            log.exception("local template store save failed")
+            self._put("warn", _msg("error.templateSaveFailed"))
+            return False
+        return True
+
+    def list_glossary_templates(self) -> dict:
+        """Return all stored templates for the manager UI."""
+        return {"ok": True, "templates": self._templates_snapshot()}
+
+    def save_glossary_template(self, name: object, terms: object) -> dict:
+        """Create or replace a template by name (casefold-unique).
+
+        Terms are normalized and serialized (plain strings collapse); an
+        existing template with the same name keeps its position. Emits a
+        ``glossary_templates`` event so the manager and the Recorder picker
+        stay in sync.
+        """
+        if self._reject_locked_configuration():
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
+        raw_name = str(name or "").strip()
+        if not raw_name:
+            return {"ok": False, "error": _msg("error.templateNameEmpty")}
+        if len(" ".join(raw_name.split())) > MAX_TEMPLATE_NAME_CHARS:
+            return {"ok": False, "error": _msg("error.templateNameTooLong")}
+        with self._templates_lock:
+            self._ensure_template_backing_stores()
+            local = find_template(self._local_templates, raw_name) is not None
+            target_store = self._local_templates if local else self._shared_templates
+            try:
+                template = upsert_template(target_store, raw_name, terms)
+            except ValueError:
+                return {"ok": False, "error": _msg("error.templateNameEmpty")}
+            self._rebuild_template_overlay()
+            saved = (
+                self._save_local_template_store()
+                if local
+                else self._save_template_store()
+            )
+            if not saved:
+                return {"ok": False, "error": _msg("error.templateSaveFailed")}
+        self._put("glossary_templates", {"templates": self._templates_snapshot()})
+        return {"ok": True, "template": template}
+
+    def rename_glossary_template(self, old_name: object, new_name: object) -> dict:
+        """Rename a template, rejecting collisions with an existing name.
+
+        Renaming to a case-variant of the same name ("Acme" → "acme") is
+        allowed and replaces the name in place.
+        """
+        if self._reject_locked_configuration():
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
+        raw_new = str(new_name or "").strip()
+        if not raw_new:
+            return {"ok": False, "error": _msg("error.templateNameEmpty")}
+        if len(" ".join(raw_new.split())) > MAX_TEMPLATE_NAME_CHARS:
+            return {"ok": False, "error": _msg("error.templateNameTooLong")}
+        with self._templates_lock:
+            self._ensure_template_backing_stores()
+            template = find_template(self._templates, str(old_name or ""))
+            if template is None:
+                return {"ok": False, "error": _msg("error.templateNotFound")}
+            target = find_template(self._templates, raw_new)
+            if target is not None and target is not template:
+                return {"ok": False, "error": _msg("error.templateNameExists")}
+            local = find_template(self._local_templates, str(old_name or "")) is not None
+            target_store = self._local_templates if local else self._shared_templates
+            backing = find_template(target_store, str(old_name or ""))
+            if backing is None:
+                return {"ok": False, "error": _msg("error.templateNotFound")}
+            renamed = dict(backing)
+            renamed["name"] = clean_template_name(raw_new)
+            index = target_store["templates"].index(backing)
+            target_store["templates"][index] = renamed
+            self._rebuild_template_overlay()
+            saved = (
+                self._save_local_template_store()
+                if local
+                else self._save_template_store()
+            )
+            if not saved:
+                return {"ok": False, "error": _msg("error.templateSaveFailed")}
+        self._put("glossary_templates", {"templates": self._templates_snapshot()})
+        return {"ok": True, "template": renamed}
+
+    def delete_glossary_template(self, name: object) -> dict:
+        """Delete a template by name; idempotent.
+
+        Applied templates are copies in the per-meeting glossary, so deleting
+        the template never breaks a meeting. Emits ``glossary_templates``.
+        """
+        if self._reject_locked_configuration():
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
+        with self._templates_lock:
+            self._ensure_template_backing_stores()
+            local = find_template(self._local_templates, str(name or "")) is not None
+            target_store = self._local_templates if local else self._shared_templates
+            removed = delete_template(target_store, str(name or ""))
+            if removed:
+                self._rebuild_template_overlay()
+            saved = True
+            if removed:
+                saved = (
+                    self._save_local_template_store()
+                    if local
+                    else self._save_template_store()
+                )
+            if removed and not saved:
+                return {"ok": False, "error": _msg("error.templateSaveFailed")}
+        if removed:
+            self._put("glossary_templates", {"templates": self._templates_snapshot()})
+        return {"ok": True, "deleted": removed}
+
+    def apply_glossary_template(self, name: object) -> dict:
+        """Seed the per-meeting glossary from a stored template (apply before).
+
+        Copies the template's terms (canonical + variants, collapsed to plain
+        strings when an entry has no variants) into the ephemeral meeting
+        glossary (the Recorder chips), so recording, import, batch, and live
+        all pick them up through ``_glossary_prompt()`` with no pipeline
+        change and the variants stay editable in the panel. Also records the
+        applied template as ``_meeting_template`` provenance (name + entries)
+        for the post-transcription pass. Accepted while recording, like
+        ``set_meeting_glossary``; applied terms are copies, so deleting the
+        template later never breaks a meeting.
+        """
+        from templates import serialize_entries
+        from transcribe.glossary import normalize_entries
+
+        template = find_template(self._templates, str(name or ""))
+        if template is None:
+            return {"ok": False, "error": _msg("error.templateNotFound")}
+        terms = serialize_entries(normalize_entries(template.get("terms")))
+        self._meeting_glossary = terms
+        self._meeting_template = {
+            "name": template["name"],
+            "entries": list(template.get("terms", [])),
+        }
+        return {
+            "ok": True,
+            "meeting_glossary": list(terms),
+            "template": dict(self._meeting_template),
+        }
+
+    def apply_template_to_transcript(
+        self, name: object, preview_only: bool = False
+    ) -> dict:
+        """Apply a glossary template's post pass to the current workspace.
+
+        Deterministic rewrite (design §6): every occurrence of a term's
+        variants (and of the canonical spelling itself) is replaced with the
+        canonical form — case-insensitive, whole-word, offline, engine-free.
+
+        With ``preview_only=True`` nothing is mutated: per-segment changes
+        (index, old, new, replacement count) are returned for the UI to show
+        before committing. Otherwise copied workspace segments replace the
+        current display/raw snapshots and a ``done`` event is emitted, which marks the transcript
+        unsaved (the user re-saves explicitly — post-apply never auto-saves)
+        and refreshes the transcript view.
+        """
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+        if getattr(self, "_transcribing", False):
+            return {"ok": False, "error": _msg("error.waitTranscription")}
+        if getattr(self, "_saving_recording", False):
+            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+        if getattr(self, "_batch_running", False):
+            return {"ok": False, "error": _msg("error.batchRunning")}
+        if getattr(self, "_analyzing", False) or getattr(
+            self, "_asking_question", False
+        ):
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        store = getattr(self, "_templates", None)
+        template = find_template(store, str(name or "")) if store is not None else None
+        if template is None:
+            return {"ok": False, "error": _msg("error.templateNotFound")}
+        segments = copy.deepcopy(list(getattr(self, "_last_segments", []) or []))
+        if not segments:
+            return {"ok": False, "error": _msg("error.noDataToSave")}
+        from transcribe.glossary import apply_entries
+
+        if preview_only:
+            changes: list[dict] = []
+            applied = 0
+            for index, segment in enumerate(segments):
+                old = (
+                    segment.get("text")
+                    if isinstance(segment, dict)
+                    else getattr(segment, "text", "")
+                )
+                clone = copy.deepcopy([segment])
+                _, seg_stats = apply_entries(clone, template.get("terms"))
+                new = (
+                    clone[0].get("text")
+                    if isinstance(clone[0], dict)
+                    else getattr(clone[0], "text", "")
+                )
+                count = sum(seg_stats.values())
+                if new != old:
+                    changes.append(
+                        {"index": index, "old": old, "new": new, "count": count}
+                    )
+                    applied += count
+            return {"ok": True, "applied": applied, "changes": changes, "preview": True}
+
+        # Keep the pre-apply snapshot for the one-level undo; a re-apply
+        # replaces the buffer so undo always restores the state before the
+        # most recent application.
+        undo = {
+            "segments": copy.deepcopy(getattr(self, "_last_segments", []) or []),
+            "raw_segments": copy.deepcopy(
+                getattr(self, "_last_segments_raw", []) or []
+            ),
+            "analysis": copy.deepcopy(getattr(self, "_last_analysis", None)),
+            "analysis_state": getattr(self, "_analysis_state", "idle"),
+            "analysis_error": copy.deepcopy(getattr(self, "_analysis_error", "")),
+            "content_dirty": bool(
+                getattr(self, "_transcript_content_dirty", False)
+            ),
+            "saved_after_apply": False,
+        }
+        segments, stats = apply_entries(segments, template.get("terms"))
+        if not stats:
+            self._template_apply_undo = None
+            return {"ok": True, "applied": 0, "changes": [], "preview": False}
+        raw_segments = copy.deepcopy(undo["raw_segments"])
+        if raw_segments:
+            apply_entries(raw_segments, template.get("terms"))
+        with self._transcribe_state_lock:
+            self._template_apply_undo = undo
+            self._last_segments = segments
+            if raw_segments:
+                self._last_segments_raw = raw_segments
+            self._content_gen += 1
+            self._transcript_content_dirty = True
+        self._clear_analysis()
+        self._clear_questions()
+        self._put(
+            "done",
+            (
+                self._last_stem,
+                self._segment_payload(segments),
+                self._last_mode,
+                {"draft": False, "finalizing": False},
+            ),
+        )
+        return {
+            "ok": True,
+            "applied": sum(stats.values()),
+            "stats": stats,
+            "changes": [],
+            "preview": False,
+        }
+
+    def undo_template_apply(self) -> dict:
+        """Revert the most recent ``apply_template_to_transcript`` (one level).
+
+        Restores the pre-apply segment snapshot and emits a ``done`` event so
+        the workspace and the save flow reflect the original text again. The
+        buffer is cleared on any fresh transcription or loaded meeting, so a
+        stale call returns ``undone: False`` instead of corrupting newer
+        content.
+        """
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+        if (
+            getattr(self, "_transcribing", False)
+            or getattr(self, "_saving_recording", False)
+            or getattr(self, "_batch_running", False)
+            or getattr(self, "_analyzing", False)
+            or getattr(self, "_asking_question", False)
+        ):
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        snapshot = getattr(self, "_template_apply_undo", None)
+        if not snapshot:
+            return {"ok": True, "undone": False}
+        restored = copy.deepcopy(snapshot["segments"])
+        with self._transcribe_state_lock:
+            self._last_segments = restored
+            self._last_segments_raw = copy.deepcopy(snapshot["raw_segments"])
+            self._template_apply_undo = None
+            self._content_gen += 1
+            self._transcript_content_dirty = bool(
+                snapshot["content_dirty"] or snapshot["saved_after_apply"]
+            )
+            self._last_analysis = copy.deepcopy(snapshot["analysis"])
+            self._analysis_state = snapshot["analysis_state"]
+            self._analysis_error = copy.deepcopy(snapshot["analysis_error"])
+        self._put("analysis_done", self._last_analysis)
+        self._put("analysis_state", self._analysis_state)
+        self._put("analysis_error", self._analysis_error)
+        self._clear_questions()
+        self._put(
+            "done",
+            (
+                self._last_stem,
+                self._segment_payload(restored),
+                self._last_mode,
+                {"draft": False, "finalizing": False},
+            ),
+        )
+        return {"ok": True, "undone": True}
+
+    def re_transcribe_with_template(self, name: object) -> dict:
+        """Re-transcribe the current/loaded meeting with a glossary template.
+
+        Reuses the normal transcription pipeline on the existing source audio
+        (the ``recordings/`` copies that ``load_meeting`` restores into
+        ``_last_wavs``, or the current workspace's tracks): the template's
+        terms seed the per-meeting glossary before the pass starts, and the
+        meeting's own mode / diarization / speaker limit are restored, so a
+        saved Call, Room, or Online meeting comes back the way it was.
+
+        The engine/model come from the current settings (the same behavior as
+        ``transcribe_last``). When the source audio is gone the API refuses
+        with ``error.retranscribeNoAudio`` and the UI should fall back to the
+        deterministic post pass (``apply_template_to_transcript``).
+        """
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+        if getattr(self, "_transcribing", False):
+            return {"ok": False, "error": _msg("error.waitTranscription")}
+        if getattr(self, "_saving_recording", False):
+            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+        if getattr(self, "_batch_running", False):
+            return {"ok": False, "error": _msg("error.batchRunning")}
+        if getattr(self, "_analyzing", False) or getattr(
+            self, "_asking_question", False
+        ):
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        store = getattr(self, "_templates", None)
+        template = find_template(store, str(name or "")) if store is not None else None
+        if template is None:
+            return {"ok": False, "error": _msg("error.templateNotFound")}
+        existing = {
+            key: value
+            for key, value in (getattr(self, "_last_wavs", {}) or {}).items()
+            if value and Path(value).exists()
+        }
+        if not existing:
+            return {"ok": False, "error": _msg("error.retranscribeNoAudio")}
+        from templates import serialize_entries
+        from transcribe.glossary import normalize_entries
+
+        self._meeting_glossary = serialize_entries(
+            normalize_entries(template.get("terms"))
+        )
+        self._meeting_template = {
+            "name": template["name"],
+            "entries": list(template.get("terms", [])),
+        }
+        started = self._start_transcription(
+            existing,
+            self._last_stem or Path(next(iter(existing.values()))).stem,
+            mode_key=self._last_mode,
+            with_diarization=getattr(self, "_last_with_diarization", True),
+            max_speakers=getattr(self, "_last_max_speakers", None),
+            invalidate_saved_analysis=True,
+        )
+        if not started:
+            return {"ok": False, "error": _msg("error.transcriptionStartFailed")}
+        return {"ok": True}
 
     def set_them_name(self, name: object) -> dict:
         """Store the per-meeting display name for the "them" speaker.
@@ -1995,9 +2490,10 @@ class WebApi:
         return {"ok": True, "me_name": name}
 
     def set_meeting_glossary(self, value: object) -> dict:
-        from transcribe.glossary import normalize_terms
+        from templates import serialize_entries
+        from transcribe.glossary import normalize_entries
 
-        terms = normalize_terms(value)
+        terms = serialize_entries(normalize_entries(value))
         self._meeting_glossary = terms
         return {"ok": True, "meeting_glossary": list(terms)}
 
@@ -2619,6 +3115,7 @@ class WebApi:
             self._last_segments = []
             self._last_segments_raw = []
             self._last_transcript_is_draft = False
+            self._transcript_content_dirty = False
             self._last_stem = ""
             self._loaded_stem = None
             self._meeting_speaker_names = {}
@@ -3743,6 +4240,9 @@ class WebApi:
             self._transcription_state = "running"
             self._transcription_warning = ""
             self._has_transcript = preserve_transcript
+            # A fresh transcription replaces the workspace: the one-level
+            # template-apply undo must not restore into newer content.
+            self._template_apply_undo = None
             self._content_gen += 1
             self._analysis_state = "idle"
             self._analysis_error = ""
@@ -3818,6 +4318,7 @@ class WebApi:
         reuse_cached_engine: bool = False,
         with_diarization: bool = True,
         max_speakers: Optional[int] = None,
+        invalidate_saved_analysis: bool = False,
     ) -> bool:
         if getattr(self, "_batch_running", False):
             self._put("error", _msg("error.batchRunning"))
@@ -4049,6 +4550,8 @@ class WebApi:
                     self._last_segments = segments
                     self._last_stem = stem
                     self._last_transcript_is_draft = False
+                    if invalidate_saved_analysis:
+                        self._transcript_content_dirty = True
                     self._transcription_warning = diarization_warning or ""
                 if mode_key == "room" and with_diarization:
                     from diarize.assign import assign_me_them
@@ -4080,6 +4583,7 @@ class WebApi:
                     # cannot inherit the previous participant or glossary.
                     self._them_name = ""
                     self._meeting_glossary = []
+                    self._meeting_template = None
                 put("done", (
                     stem,
                     self._segment_payload(segments),
@@ -4145,6 +4649,17 @@ class WebApi:
         return True
 
     # ---------------------------------------------------------- output
+    def _delete_stale_analysis_after_write(self, stem: str) -> None:
+        """Remove derived files when a saved transcript's content changed."""
+        if not getattr(self, "_transcript_content_dirty", False):
+            return
+        if stem != (getattr(self, "_last_stem", "") or "meeting"):
+            return
+        from output import delete_saved_analysis
+
+        delete_saved_analysis(stem, out_dir=OUTPUT_DIR)
+        self._transcript_content_dirty = False
+
     def save_outputs(self, delete_wav: bool, title: str = "") -> dict:
         from output import write_both
         if getattr(self, "session", None) is not None:
@@ -4168,6 +4683,9 @@ class WebApi:
                     wav_paths={k: Path(v) for k, v in self._last_wavs.items()},
                     delete_wav=bool(delete_wav),
                 )
+                self._delete_stale_analysis_after_write(
+                    self._last_stem or "meeting"
+                )
                 effective_title = (title or getattr(self, "_meeting_title", "")).strip()
                 if effective_title:
                     try:
@@ -4180,6 +4698,9 @@ class WebApi:
         # The pending title is consumed by this save (auto-save consumed it at
         # final completion otherwise); the next meeting starts fresh.
         self._meeting_title = ""
+        undo = getattr(self, "_template_apply_undo", None)
+        if isinstance(undo, dict):
+            undo["saved_after_apply"] = True
         self._put("status", _msg("status.savedFile", name=paths["txt"].name))
         if delete_wav:
             self._last_wavs = {
@@ -4219,6 +4740,7 @@ class WebApi:
                     wav_paths={k: Path(v) for k, v in source_wavs.items()},
                     delete_wav=delete_wav,
                 )
+                self._delete_stale_analysis_after_write(stem)
             put("status", _msg("status.savedFile", name=paths["txt"].name))
             if delete_wav:
                 self._last_wavs = {
@@ -4339,6 +4861,9 @@ class WebApi:
                 loaded_stem: self._speaker_name_map(segments)
             }
             self._meeting_glossary = []
+            self._meeting_template = None
+            self._template_apply_undo = None
+            self._transcript_content_dirty = False
             analysis_running_here = (
                 self._analyzing and self._analysis_job_stem == loaded_stem
             )
@@ -4472,6 +4997,7 @@ class WebApi:
                     self._meeting_speaker_names = {}
                     self._loaded_stem = None
                     self._last_transcript_is_draft = False
+                    self._transcript_content_dirty = False
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
         if current:

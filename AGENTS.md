@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.125** (standalone Windows
+- Current release: **v0.1.0-alpha.126** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -115,6 +115,11 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   (temp file + same-directory rename) for transcripts, analysis, meeting
   metadata, Markdown export, and `.env` token deletion, so a crash or
   interrupted write can never truncate a saved meeting or wipe other tokens.
+  Stage 2 also adds reusable **glossary templates** with canonical terms and
+  alternative spellings: templates can seed a recording/import prompt, rewrite
+  a completed transcript with preview and one-level Undo, or re-transcribe from
+  retained source audio. Shared starter templates ship with the app while local
+  private overrides remain in a separate writable file.
   The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -264,7 +269,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 548 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 631 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
@@ -296,6 +301,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `frontend/` | Vite + Svelte 5 web UI (recorder plus tabbed transcript/summary/Q&A workspace, sidebars, settings, toasts) |
 | `config.py` | Paths, constants, engine/mode metadata |
 | `settings.py` | `settings.json` load/save (user prefs) |
+| `templates.py` / `templates.json` | Validated atomic glossary-template store plus bundled starter templates |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
 | `audio/` | Device enumeration, `RecordingSession`, WAV/FLAC/Ogg Opus I/O |
 | `transcribe/` | `pipeline`, WhisperX + Groq engines (file + in-memory `transcribe_array` entry points), `params`, `glossary` (term normalisation + prompt builder), `fallback`, `engine_pool` (long-lived engine cache for live transcription), `live` (semi-streaming chunk transcription) |
@@ -303,7 +309,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (548 tests); `frontend/tests/` has 12 Node test files |
+| `tests/` | pytest suite (631 tests); `frontend/tests/` has 12 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, and traceability |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized |

@@ -109,6 +109,10 @@ export const meetingMetaLoaded = writable(false);
 // the "their name" field makes sense (Call only). Ignored while pending.
 export const meetingMetaMode = writable('');
 export const meetingGlossary = writable([]);
+// Named glossary templates (templates.json): reusable term sets managed in
+// Settings → Transcription. Seeded from initial state and kept in sync by the
+// ``glossary_templates`` event emitted after every create/rename/delete.
+export const glossaryTemplates = writable([]);
 // Per-meeting display name for the "them" speaker; always starts blank and is
 // reset on New recording. Mirrored to the bridge via set_them_name.
 export const themName = writable('');
