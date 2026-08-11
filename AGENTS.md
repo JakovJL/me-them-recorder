@@ -172,6 +172,11 @@ decision, not an automatic bump).
 (`feat:` → MINOR/prerelease, `fix:` → PATCH/prerelease, `refactor:`/`docs:`/`test:`
 → PATCH). State the version bump in the body, e.g. `Bump 0.1.0-alpha → 0.1.0-alpha.2`.
 
+**No AI/tool attribution in commits:** never add assistant or tool signatures to
+commit messages — no `Co-Authored-By:` trailers, no "Generated with …" lines —
+unless the user explicitly asks for them. Commits carry only the author's
+identity from the local git config.
+
 ## Trace the failing path before you ship a fix
 
 Walk the failing scenario from trigger to failure, step by step, and confirm

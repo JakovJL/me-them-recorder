@@ -10,7 +10,9 @@ Quick notes:
   switching). Add every UI string to all dictionaries in that folder;
   never hardcode a translation in a component.
 - Commit messages are English with conventional prefixes (`feat:`, `fix:`,
-  `docs:`, `refactor:`, `test:`).
+  `docs:`, `refactor:`, `test:`). Never add assistant or tool attribution to
+  them — no `Co-Authored-By:` trailers or "Generated with …" lines — unless
+  the user explicitly asks.
 - Run `tools/review.sh` on staged changes before committing.
 - **Read all four docs** (`ARCHITECTURE.md`, `FRONTEND.md`, `BACKEND.md`,
   `README.md`) before any non-trivial task, and **update the affected ones in
