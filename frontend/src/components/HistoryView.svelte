@@ -157,6 +157,7 @@
 <section class="history-view">
   <header>
     <div>
+      <span class="eyebrow">{$t('history.eyebrow')}</span>
       <h2>{$t('history.title')}</h2>
       <p>{$t('history.subtitle')}</p>
     </div>
@@ -279,6 +280,7 @@
 <style>
   .history-view { flex: 1; min-width: 0; min-height: 0; padding: 22px; display: flex; flex-direction: column; }
   header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .eyebrow { display: block; margin: 0 0 5px; }
   h2 { margin: 0; font-size: var(--font-size-page-title); }
   header p { margin: 4px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
 

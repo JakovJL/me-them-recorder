@@ -817,15 +817,12 @@
         <small>{$t('diarization.limitHint')}</small>
       </label>
     {/if}
-    <div class="template-picker">
+    <div class="meeting-glossary" class:has-terms={$meetingGlossary.length > 0}>
       <button
-        class="btn btn-ghost template-pick-btn"
+        class="btn btn-ghost glossary-apply"
         type="button"
         on:click={() => (templatePickerOpen = true)}
       ><Layers3 size={15} />{$t('recorder.templateTitle')}</button>
-    </div>
-    <div class="meeting-glossary">
-      <span class="meeting-glossary-label">{$t('recorder.glossaryTitle')}</span>
       <VariantChipInput
         values={$meetingGlossary}
         placeholder={$t('glossary.placeholder')}
@@ -1364,11 +1361,28 @@
   .speaker-limit select:focus { border-color: var(--accent); }
   .speaker-limit small { line-height: 1.35; }
   .import-speaker-limit { width: 100%; text-align: left; }
-  .template-picker { width: min(360px, 86%); display: flex; flex-direction: column; gap: 6px; }
-  .template-pick-btn { align-self: center; }
-  .meeting-glossary { width: min(360px, 86%); display: flex; flex-direction: column; gap: 6px; }
-  .meeting-glossary-label { font-size: var(--font-size-control); color: var(--text-dim); font-weight: var(--font-weight-semibold); text-align: center; }
-  .meeting-glossary-hint { font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }
+  /* The glossary block flexes between two states. Empty field: input and the
+     Apply-glossary button share one row (input left, button right at the
+     input's height, hint below). Once terms are added the field wraps and
+     grows, so the button moves back above it as a small centered pill — it
+     never stretches alongside the chip stack. */
+  .meeting-glossary {
+    width: min(360px, 86%);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .meeting-glossary :global(.variant-chip-input) { flex: 1 1 0%; min-width: 0; order: 1; }
+  .glossary-apply { flex: 0 0 auto; white-space: nowrap; order: 2; }
+  .meeting-glossary-hint { flex-basis: 100%; order: 3; font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }
+  .meeting-glossary.has-terms { flex-direction: column; flex-wrap: nowrap; }
+  .meeting-glossary.has-terms :global(.variant-chip-input) { flex: none; width: 100%; order: 0; }
+  .meeting-glossary.has-terms .glossary-apply { order: -1; align-self: center; }
+  /* In column mode ``flex-basis: 100%`` would mean 100% of the container
+     HEIGHT (vertical main axis), which wraps the hint sideways next to the
+     button. The hint is a full-width centered line at the bottom instead. */
+  .meeting-glossary.has-terms .meeting-glossary-hint { flex-basis: auto; width: 100%; }
   .import-btn {
     min-height: 38px; padding: 0 16px; border-radius: var(--radius-full);
     color: var(--text); font-weight: var(--font-weight-semibold);

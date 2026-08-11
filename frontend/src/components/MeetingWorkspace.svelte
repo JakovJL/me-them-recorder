@@ -42,6 +42,7 @@
 <section class="workspace">
   <header class="workspace-head">
     <div>
+      <span class="eyebrow">{$t('workspace.eyebrow')}</span>
       <h2>{$t('workspace.title')}</h2>
       <p>{$t('workspace.subtitle', { date: subtitleDate, count: transcriptCount })}</p>
     </div>
@@ -124,6 +125,7 @@
   }
   .workspace-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 12px; }
   .workspace-actions { display: inline-flex; align-items: center; gap: 6px; }
+  .eyebrow { display: block; margin: 0 0 5px; }
   h2 { margin: 0; font-size: var(--font-size-page-title); }
   p { margin: 3px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
   .export-btn:hover:not(:disabled) { color: var(--accent-ink); }

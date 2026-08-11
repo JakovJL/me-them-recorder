@@ -148,84 +148,97 @@
     </button>
   </nav>
 
-  <section class="card">
-    <label for="mode">{$t('sidebar.mode')}</label>
-    <Dropdown
-      id="mode"
-      value={m.mode}
-      options={m.mode_values.map((v) => ({
-        value: v,
-        label: $t('mode.' + v),
-         disabled: ['room', 'online'].includes(v) && roomBlockedByDevice,
-      }))}
-      disabled={locked}
-      ariaLabel={$t('sidebar.mode')}
-      on:change={(e) => changeSetting('set_mode', 'mode', e.detail)}
-    />
+  <section class="module capture">
+    <div class="row-head"><span>{$t('sidebar.capture')}</span></div>
+    <div class="field">
+      <label for="mode">{$t('sidebar.mode')}</label>
+      <Dropdown
+        id="mode"
+        value={m.mode}
+        options={m.mode_values.map((v) => ({
+          value: v,
+          label: $t('mode.' + v),
+           disabled: ['room', 'online'].includes(v) && roomBlockedByDevice,
+        }))}
+        disabled={locked}
+        ariaLabel={$t('sidebar.mode')}
+        on:change={(e) => changeSetting('set_mode', 'mode', e.detail)}
+      />
+    </div>
     {#if roomBlockedByDevice}
       <p class="mode-device-hint" role="note">{$t('sidebar.roomCpuHint')}</p>
     {/if}
 
-    <label for="engine">{$t('sidebar.engine')}</label>
-    <Dropdown
-      id="engine"
-      value={m.engine}
-      options={m.engine_values.map((v) => ({ value: v, label: $t('engine.' + v) }))}
-      disabled={locked}
-      ariaLabel={$t('sidebar.engine')}
-      on:change={(e) => changeSetting('set_engine', 'engine', e.detail)}
-    />
+    <div class="field">
+      <label for="engine">{$t('sidebar.engine')}</label>
+      <Dropdown
+        id="engine"
+        value={m.engine}
+        options={m.engine_values.map((v) => ({ value: v, label: $t('engine.' + v) }))}
+        disabled={locked}
+        ariaLabel={$t('sidebar.engine')}
+        on:change={(e) => changeSetting('set_engine', 'engine', e.detail)}
+      />
+    </div>
 
-    <label for="model">{$t('sidebar.model')}</label>
-    <Dropdown
-      id="model"
-      value={m.model}
-      options={m.model_values}
-      disabled={modelLocked}
-      ariaLabel={$t('sidebar.model')}
-      on:change={(e) => changeModel(e.detail)}
-    />
+    <div class="field">
+      <label for="model">{$t('sidebar.model')}</label>
+      <Dropdown
+        id="model"
+        value={m.model}
+        options={m.model_values}
+        disabled={modelLocked}
+        ariaLabel={$t('sidebar.model')}
+        on:change={(e) => changeModel(e.detail)}
+      />
+    </div>
     {#if activeWhisperMissing}
       <p class="model-missing" role="alert">{$t('settings.localModelsNotDownloaded')}</p>
     {/if}
 
-    <label for="language">{$t('sidebar.language')}</label>
-    <Dropdown
-      id="language"
-      value={m.language}
-      options={m.language_values}
-      disabled={locked}
-      ariaLabel={$t('sidebar.language')}
-      on:change={(e) => changeSetting('set_language', 'language', e.detail)}
-    />
+    <div class="field">
+      <label for="language">{$t('sidebar.language')}</label>
+      <Dropdown
+        id="language"
+        value={m.language}
+        options={m.language_values}
+        disabled={locked}
+        ariaLabel={$t('sidebar.language')}
+        on:change={(e) => changeSetting('set_language', 'language', e.detail)}
+      />
+    </div>
   </section>
 
-  <section class="card">
+  <section class="module devices">
     <div class="row-head">
       <span>{$t('sidebar.devices')}</span>
       <button class="link" on:click={refreshDevices} disabled={locked}>{$t('sidebar.refresh')}</button>
     </div>
-    <label for="mic">{$t('sidebar.mic')}</label>
-    <Dropdown
-      id="mic"
-      value={$devices.mic}
-      options={$devices.mic_values.map((d) => ({ value: d.name, label: d.automatic ? `${$t('device.auto')} ${d.name}` : d.name }))}
-      disabled={locked}
-      ariaLabel={$t('sidebar.mic')}
-      on:change={(e) => selectMic($devices.mic_values.find((d) => d.name === e.detail))}
-    />
-    <label for="loopback">{$t('sidebar.systemSound')}</label>
-    <Dropdown
-      id="loopback"
-      value={$devices.loopback}
-      options={$devices.loopback_values.map((d) => ({ value: d.name, label: d.automatic ? `${$t('device.auto')} ${d.name}` : d.name }))}
-      disabled={locked}
-      ariaLabel={$t('sidebar.systemSound')}
-      on:change={(e) => selectLoopback($devices.loopback_values.find((d) => d.name === e.detail))}
-    />
+    <div class="field">
+      <label for="mic">{$t('sidebar.mic')}</label>
+      <Dropdown
+        id="mic"
+        value={$devices.mic}
+        options={$devices.mic_values.map((d) => ({ value: d.name, label: d.automatic ? `${$t('device.auto')} ${d.name}` : d.name }))}
+        disabled={locked}
+        ariaLabel={$t('sidebar.mic')}
+        on:change={(e) => selectMic($devices.mic_values.find((d) => d.name === e.detail))}
+      />
+    </div>
+    <div class="field">
+      <label for="loopback">{$t('sidebar.systemSound')}</label>
+      <Dropdown
+        id="loopback"
+        value={$devices.loopback}
+        options={$devices.loopback_values.map((d) => ({ value: d.name, label: d.automatic ? `${$t('device.auto')} ${d.name}` : d.name }))}
+        disabled={locked}
+        ariaLabel={$t('sidebar.systemSound')}
+        on:change={(e) => selectLoopback($devices.loopback_values.find((d) => d.name === e.detail))}
+      />
+    </div>
   </section>
 
-  <section class="card storage" class:over={$storage.over_limit}>
+  <section class="module storage" class:over={$storage.over_limit}>
     <div class="row-head">
       <span>{$t('sidebar.sourceRecordings')}</span>
       <span class="storage-value">{formatBytes($storage.bytes, $t)}</span>
@@ -255,27 +268,52 @@
   .sidebar {
     width: 300px;
     flex: 0 0 300px;
-    background: var(--bg-elev);
+    /* The control surface is the rack under the transport: the same warm
+       instrument-panel face as the right sidebar, so left and right frame
+       the recorder desk. */
+    background: linear-gradient(180deg, var(--bg-elev), var(--panel-gradient-end));
     border-right: 1px solid var(--border);
-    padding: 16px;
+    padding: 14px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
     overflow-y: auto;
   }
   .sidebar.collapsed { display: none; }
-  .card { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
-  .primary-nav { padding: 4px; display: grid; grid-template-columns: 34px 1fr 1fr; gap: 4px; border-radius: var(--radius-md); background: var(--bg-elev-2); }
+  /* A rack module: a recessed engraved face (hairline top edge, card fill,
+     soft shadow) rather than a floating form card. Each module is one bay of
+     the desk: capture chain, inputs, archive. */
+  .module {
+    padding: 10px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(var(--track-rgb), 0.05);
+  }
+  /* A field: the silk-screen caption hugs its control (3px) while modules
+     separate one field from the next (8px), so a label visibly belongs to
+     the knob below it instead of floating in a uniform form stack. */
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .primary-nav { padding: 4px; display: grid; grid-template-columns: 34px 1fr 1fr; gap: 4px; border-radius: var(--radius-md); background: var(--bg-elev-2); box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08), 0 1px 0 rgba(0, 0, 0, 0.25); }
   .primary-nav button { min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; color: var(--text-dim); font-size: var(--font-size-control); }
   .primary-nav button.active { background: rgba(var(--accent-rgb), 0.16); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
   .primary-nav .settings-toggle { width: 34px; }
   .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
   label {
     font-family: var(--font-mono);
-    font-size: var(--font-size-caption);
+    font-size: var(--font-size-micro);
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: var(--text-dim);
+    line-height: 1.2;
   }
   .model-missing { margin: 0; color: var(--danger-text); font-size: var(--font-size-caption); }
   .mode-device-hint { margin: 0; color: var(--warning-text); font-size: var(--font-size-caption); line-height: 1.35; }
@@ -290,8 +328,9 @@
     text-transform: uppercase;
     letter-spacing: var(--tracking-label);
     color: var(--text-dim);
+    margin-bottom: 1px;
   }
-  .storage { border: 1px solid var(--border); transition: border-color 0.3s ease, background 0.3s ease; }
+  .storage { transition: border-color 0.3s ease, background 0.3s ease; }
   .storage.over { border-color: var(--record-color); background: rgba(var(--record-rgb), 0.08); animation: storagePulse 1.6s ease-in-out infinite; }
   .storage-value { color: var(--text-dim); font-size: var(--font-size-control); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .storage.over .storage-value { color: var(--danger-text); }
