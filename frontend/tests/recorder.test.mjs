@@ -330,6 +330,27 @@ describe('recorder', () => {
     assert.equal(get(settings).animations, true);
   });
 
+  test('recorder reduces motion from both the app setting and the OS signal', async () => {
+    const source = await readFile(
+      new URL('../src/components/Recorder.svelte', import.meta.url),
+      'utf8',
+    );
+
+    assert.match(source, /settings\.subscribe\(syncMotion\)/, 'must subscribe to the settings store');
+    assert.match(source, /prefers-reduced-motion/, 'must keep listening to the OS signal');
+    assert.match(source, /motionReduced\(/, 'must use the shared motionReduced helper');
+  });
+
+  test('recorder parks the rAF loop when idle under reduced motion', async () => {
+    const source = await readFile(
+      new URL('../src/components/Recorder.svelte', import.meta.url),
+      'utf8',
+    );
+
+    assert.match(source, /reducedMotion && !capturing/, 'park condition');
+    assert.match(source, /if \(capturing\) wakeDial\(\)/, 'capture start wakes the loop');
+  });
+
   test('cancelBatch forwards to the bridge', () => {
     let called = false;
     window.pywebview.api.cancel_batch = async () => {

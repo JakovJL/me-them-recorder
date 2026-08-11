@@ -10,6 +10,7 @@
   import Expandable from './Expandable.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
+  import { motionReduced } from '../lib/motion.js';
   import VariantChipInput from './VariantChipInput.svelte';
   import TemplatePickerDialog from './TemplatePickerDialog.svelte';
 
@@ -21,6 +22,8 @@
   // emitting levels, so showing the meters/ring any longer would look like the
   // recording is still running (the final transcription can take a while).
   $: capturing = recording || paused;
+  // Under reduced motion the loop parks while idle; capture must wake it.
+  $: if (capturing) wakeDial();
   $: levelPct = capturing ? Math.min(1, $level) : 0;
   $: live = $liveActive;
   // The explicit bridge state keeps progress/error/ready UI independent from
@@ -195,15 +198,23 @@
   }
 
   onMount(() => {
+    if (typeof matchMedia === 'function') {
+      motionMql = matchMedia('(prefers-reduced-motion: reduce)');
+      motionMql.addEventListener('change', syncMotion);
+    }
+    unsubMotion = settings.subscribe(syncMotion);
+    syncMotion();
     // Seed the ring so it never flashes a full circle before the first frame
     // (stroke-dashoffset defaults to 0), then let the rAF loop own it.
     if (lvlFgEl) lvlFgEl.style.strokeDashoffset = String(339.29 * (1 - levelPct));
-    dialRaf = requestAnimationFrame(dialFrame);
+    wakeDial();
   });
 
   onDestroy(() => {
     if (peakDecayTimer) clearInterval(peakDecayTimer);
-    if (dialRaf) cancelAnimationFrame(dialRaf);
+    unsubMotion?.();
+    motionMql?.removeEventListener('change', syncMotion);
+    if (dialRaf) { cancelAnimationFrame(dialRaf); dialRaf = 0; }
   });
 
   // --- Console VU meters --------------------------------------------------
@@ -548,8 +559,26 @@
   const CAP_RANGE_SPEED = 191;        // deg/s added at full signal (≈ 1.6 s per turn)
   const CAP_IDLE_SPEED = 26;          // deg/s warm-standby sweep during a spark (≈ 14 s per turn)
   const CAP_TAU = 0.4;                // seconds; reel accelerates/decelerates naturally
-  const reducedMotion = typeof matchMedia === 'function'
-    && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Reactive reduced-motion signal: the OS ``prefers-reduced-motion`` media
+  // query OR the app setting (Settings → Appearance → Animations). Either one
+  // disables decorative motion. ``matchMedia`` may be absent in tests.
+  let reducedMotion = false;
+  let motionMql = null;
+  let unsubMotion = null;
+  function syncMotion() {
+    const was = reducedMotion;
+    reducedMotion = motionReduced(
+      get(settings).animations,
+      Boolean(motionMql?.matches),
+    );
+    // Re-enabling animations while idle must restart the parked loop.
+    if (was && !reducedMotion) wakeDial();
+  }
+  function wakeDial() {
+    if (dialRaf) return;
+    dialLastT = null;
+    dialRaf = requestAnimationFrame(dialFrame);
+  }
   // Smoothed level shared by the level ring and the capstan reel.
   let ringPct = 0;
   let capAngle = 0;
@@ -616,7 +645,15 @@
         updateTicks(now / 1000);
       }
     }
-    dialRaf = requestAnimationFrame(dialFrame);
+    // Park the loop when there is nothing essential to draw: with decorative
+    // motion disabled (the reduced-motion signal), the only remaining job of
+    // this loop is the live level ring, which matters only while capturing.
+    // Idle → zero frames. Capture start or re-enabling animations wakes it.
+    if (reducedMotion && !capturing) {
+      dialRaf = 0;
+    } else {
+      dialRaf = requestAnimationFrame(dialFrame);
+    }
   }
 </script>
 
