@@ -315,6 +315,21 @@ describe('recorder', () => {
     meetingMetaLoaded.set(false);
   });
 
+  test('store seeds animations on by default', async () => {
+    const source = await readFile(
+      new URL('../src/lib/store.js', import.meta.url),
+      'utf8',
+    );
+    assert.match(source, /animations:\s*true/, 'store default enables animations');
+  });
+
+  test('settings event toggles the animations preference', () => {
+    applyEvent({ kind: 'settings', payload: { animations: false } });
+    assert.equal(get(settings).animations, false);
+    applyEvent({ kind: 'settings', payload: { animations: true } });
+    assert.equal(get(settings).animations, true);
+  });
+
   test('cancelBatch forwards to the bridge', () => {
     let called = false;
     window.pywebview.api.cancel_batch = async () => {

@@ -16,6 +16,9 @@
           document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
           var style = localStorage.getItem('me-them-theme-style');
           if (style === 'indigo') document.documentElement.setAttribute('data-style', 'indigo');
+          if (localStorage.getItem('me-them-motion') === 'off') {
+            document.documentElement.classList.add('motion-off');
+          }
         } catch (e) {
           document.documentElement.setAttribute('data-theme', 'dark');
         }

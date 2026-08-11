@@ -332,3 +332,20 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* App-level "Animations off" (Settings → Appearance): kills decorative CSS
+   motion app-wide. Essential feedback survives — the ``.spin`` loaders are
+   re-enabled below, and live meters / state colors are not animations. */
+.motion-off *,
+.motion-off *::before,
+.motion-off *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+}
+.motion-off .spin {
+  animation-duration: 1s !important;
+  animation-iteration-count: infinite !important;
+}

@@ -23,6 +23,7 @@ dom.window.pywebview = {
 };
 
 const { exitConfirmOpen } = await import('../src/lib/store.js');
+const { motionReduced } = await import('../src/lib/motion.js');
 
 let components;
 before(async () => {
@@ -344,6 +345,24 @@ describe('Expandable', () => {
       unmount(instance);
       document.body.innerHTML = '';
     }
+  });
+});
+
+// --- motion.js (reduced-motion signal) --------------------------------------
+
+describe('motion.js', () => {
+  test('animations enabled and no OS preference means full motion', () => {
+    assert.equal(motionReduced(true, false), false);
+    assert.equal(motionReduced(undefined, false), false, 'missing setting defaults to animated');
+  });
+  test('the app toggle alone disables motion', () => {
+    assert.equal(motionReduced(false, false), true);
+  });
+  test('the OS preference alone disables motion', () => {
+    assert.equal(motionReduced(true, true), true);
+  });
+  test('either signal disables motion (OR semantics)', () => {
+    assert.equal(motionReduced(false, true), true);
   });
 });
 

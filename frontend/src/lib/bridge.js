@@ -20,6 +20,7 @@ import {
 
 import { tNow, initLocale } from './i18n.svelte.js';
 import { decodeTranscriptionProgress } from './transcription.js';
+import { motionReduced } from './motion.js';
 
 const POLL_MS = 120;
 // localStorage cache of the last theme so index.html can set data-theme before
@@ -29,6 +30,9 @@ const THEME_STORAGE_KEY = 'me-them-theme';
 // First-paint cache for the visual style ("studio" | "indigo"); absence of
 // the data-style attribute means studio. Kept in sync by applyThemeStyle().
 const THEME_STYLE_STORAGE_KEY = 'me-them-theme-style';
+// First-paint cache for the "Animations" preference; absence means animated.
+// Kept in sync by applyMotion().
+const MOTION_STORAGE_KEY = 'me-them-motion';
 
 // Overall percent for the titlebar status line from a (done, total) pair.
 function pctOf([done, total]) {
@@ -63,7 +67,21 @@ export function applyThemeStyle(style) {
   }
 }
 
+// Apply the app-level reduced-motion class and remember it for the next
+// launch (first-paint cache, kept in sync like the theme). The OS
+// prefers-reduced-motion media query keeps working independently.
+export function applyMotion(enabled) {
+  const off = motionReduced(enabled, false);
+  document.documentElement.classList.toggle('motion-off', off);
+  try {
+    localStorage.setItem(MOTION_STORAGE_KEY, off ? 'off' : 'on');
+  } catch {
+    /* storage may be unavailable in some embedded contexts; the class is what matters */
+  }
+}
+
 let unsubMeetingGlossary = null;
+let unsubMotion = null;
 
 function installDevApi() {
   const eventQueue = [];
@@ -78,6 +96,7 @@ function installDevApi() {
     auto_save_transcript: true,
     theme: 'dark',
     theme_style: 'studio',
+    animations: true,
     openrouter_model: 'openrouter/free',
     openrouter_allow_data_collection: false,
     analysis_provider: 'openrouter',
@@ -179,6 +198,10 @@ function installDevApi() {
       },
       set_theme: ok,
       set_theme_style: ok,
+      set_animations: async (value) => {
+        state.animations = Boolean(value);
+        return { ok: true, value: state.animations };
+      },
       set_recording_audio_format: async (value) => {
         state.recording_audio_format = value;
         return { ok: true, value };
@@ -814,6 +837,10 @@ export async function init() {
   const initialTheme = s.theme === 'light' ? 'light' : 'dark';
   const initialStyle = s.theme_style === 'indigo' ? 'indigo' : 'studio';
   settings.set({ ...s, theme: initialTheme, theme_style: initialStyle });
+  // Reflect the persisted "Animations" preference (Settings → Appearance) onto
+  // <html>. The subscription covers the initial seed, SettingsDialog optimistic
+  // updates, and backend ``settings`` events alike (it fires immediately).
+  unsubMotion = settings.subscribe((s) => applyMotion(s.animations));
   initLocale(s.ui_language);
   try {
     await api().configure_tray(tNow('tray.open'), tNow('tray.exit'));
