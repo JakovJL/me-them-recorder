@@ -333,6 +333,22 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
+/* --- Mount fade -----------------------------------------------------------
+   The app's quiet "one-beat" entrance: content that swaps under a Svelte
+   {#key} block (Settings sections, main views) gets .mount-fade on its
+   container — a 180 ms fade with a 3px rise. Add the class, nothing else;
+   the reduced-motion guard below is the single home for its motion rule. */
+.mount-fade {
+  animation: mount-fade 0.18s ease-out;
+}
+@keyframes mount-fade {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mount-fade { animation: none; }
+}
+
 /* App-level "Animations off" (Settings → Appearance): kills decorative CSS
    motion app-wide. Essential feedback survives — the ``.spin`` loaders are
    re-enabled below, and live meters / state colors are not animations. */

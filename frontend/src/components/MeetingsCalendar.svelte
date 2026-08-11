@@ -25,6 +25,9 @@
   $: grid = monthGrid(cursor.year, cursor.month);
   $: todayKey = dayKey(new Date());
   $: weekdays = weekdayLabels($locale);
+  // Re-keyed on month change so the grid replays the quiet .mount-fade
+  // entrance (killed by motion-off / prefers-reduced-motion).
+  $: monthKey = `${cursor.year}-${cursor.month}`;
 
   function toggle() {
     open = !open;
@@ -63,7 +66,7 @@
   </button>
 
   <Expandable open={open}>
-    <div id="meetings-calendar-panel" class="calendar-panel card">
+    <div id="meetings-calendar-panel" class="calendar-panel">
       <header class="cal-head">
         <button
           class="btn btn-icon btn-sm nav"
@@ -80,38 +83,42 @@
         ><ChevronRight size={15} /></button>
         <button class="btn btn-sm btn-ghost today" on:click={goToday}>{$t('history.calendarToday')}</button>
       </header>
-      <div class="cal-weekdays" aria-hidden="true">
-        {#each weekdays as label}<span>{label}</span>{/each}
-      </div>
-      <div class="cal-grid" role="grid" aria-label={monthLabel(cursor.year, cursor.month, $locale)}>
-        {#each grid as cell, i (cell.key || `blank-${i}`)}
-          {#if cell.key}
-            {@const count = counts[cell.key] || 0}
-            {@const heat = dayHeat(count)}
-            <button
-              class="day"
-              class:heat-1={heat === 1}
-              class:heat-2={heat === 2}
-              class:heat-3={heat === 3}
-              class:heat-4={heat === 4}
-              class:today={cell.key === todayKey}
-              class:selected={cell.key === selectedDate}
-              role="gridcell"
-              aria-label={$nt('history.calendarDayMeetings', count, {
-                date: dateLabel(cell.key, $locale),
-                count,
-              })}
-              title={$nt('history.calendarDayMeetings', count, {
-                date: dateLabel(cell.key, $locale),
-                count,
-              })}
-              on:click={() => selectDay(cell.key)}
-            >{cell.day}</button>
-          {:else}
-            <span class="day blank" role="gridcell" aria-hidden="true"></span>
-          {/if}
-        {/each}
-      </div>
+      {#key monthKey}
+        <div class="cal-mount mount-fade">
+          <div class="cal-weekdays" aria-hidden="true">
+            {#each weekdays as label}<span>{label}</span>{/each}
+          </div>
+          <div class="cal-grid" role="grid" aria-label={monthLabel(cursor.year, cursor.month, $locale)}>
+            {#each grid as cell, i (cell.key || `blank-${i}`)}
+              {#if cell.key}
+                {@const count = counts[cell.key] || 0}
+                {@const heat = dayHeat(count)}
+                <button
+                  class="day"
+                  class:heat-1={heat === 1}
+                  class:heat-2={heat === 2}
+                  class:heat-3={heat === 3}
+                  class:heat-4={heat === 4}
+                  class:today={cell.key === todayKey}
+                  class:selected={cell.key === selectedDate}
+                  role="gridcell"
+                  aria-label={$nt('history.calendarDayMeetings', count, {
+                    date: dateLabel(cell.key, $locale),
+                    count,
+                  })}
+                  title={$nt('history.calendarDayMeetings', count, {
+                    date: dateLabel(cell.key, $locale),
+                    count,
+                  })}
+                  on:click={() => selectDay(cell.key)}
+                >{cell.day}</button>
+              {:else}
+                <span class="day blank" role="gridcell" aria-hidden="true"></span>
+              {/if}
+            {/each}
+          </div>
+        </div>
+      {/key}
     </div>
   </Expandable>
 </section>
@@ -136,7 +143,14 @@
     --heat-4: #ffd97a;
     width: min(340px, 100%);
     margin-top: 10px;
-    padding: 10px;
+    padding: 12px;
+    /* The same engraved module face as the sidebar racks: card fill, hairline
+       top highlight, soft shadow — the calendar reads as a desk plate rather
+       than a floating web picker. */
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(var(--track-rgb), 0.05);
   }
   :global(:root[data-theme="light"]) .calendar-panel {
     --heat-1: #8f6c1e;
@@ -145,15 +159,40 @@
     --heat-4: #d19f2c;
   }
   .cal-head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
-  .cal-head strong { flex: 1; text-align: center; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
+  .cal-head strong {
+    flex: 1; text-align: center;
+    /* The month is a mono date readout, like the recorder timecode. */
+    font-family: var(--font-mono);
+    font-size: var(--font-size-body);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
   .nav { color: var(--text-dim); }
   .nav:hover { color: var(--text); }
-  .today { color: var(--text-dim); }
-  .today:hover { color: var(--text); }
+  .today {
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-micro);
+    font-weight: var(--font-weight-medium);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+  .today:hover { color: var(--accent-ink); }
 
   .cal-weekdays, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
   .cal-weekdays { margin-bottom: 4px; }
-  .cal-weekdays span { text-align: center; color: var(--text-dim); font-size: var(--font-size-caption); }
+  /* Silk-screen weekday initials: mono, uppercase, tracked — the label voice
+     of the desk. */
+  .cal-weekdays span {
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: var(--font-size-micro);
+    font-weight: var(--font-weight-medium);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
 
   .day {
     min-width: 0;
@@ -163,6 +202,8 @@
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text);
+    /* Day numerals in the timecode face: the grid reads as a date plate. */
+    font-family: var(--font-mono);
     font-size: var(--font-size-control);
     font-variant-numeric: tabular-nums;
   }

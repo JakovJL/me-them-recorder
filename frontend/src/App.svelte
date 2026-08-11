@@ -43,13 +43,17 @@
   <div class="layout">
     <Sidebar />
     <main class="content">
-      {#if $view === 'recorder'}
-        <Recorder />
-      {:else if $view === 'history'}
-        <HistoryView />
-      {:else}
-        <MeetingWorkspace />
-      {/if}
+      {#key $view}
+        <div class="view-fade mount-fade">
+          {#if $view === 'recorder'}
+            <Recorder />
+          {:else if $view === 'history'}
+            <HistoryView />
+          {:else}
+            <MeetingWorkspace />
+          {/if}
+        </div>
+      {/key}
     </main>
     {#if $view !== 'history'}<RightSidebar />{/if}
   </div>
@@ -65,4 +69,10 @@
   .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
   .layout { flex: 1; display: flex; overflow: hidden; }
   .content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  /* Layout role only; the quiet entrance comes from the shared .mount-fade
+     utility in theme.css (killed by motion-off / prefers-reduced-motion). */
+  .view-fade {
+    flex: 1; min-width: 0; min-height: 0;
+    display: flex; flex-direction: column;
+  }
 </style>

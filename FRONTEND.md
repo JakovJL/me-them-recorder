@@ -249,7 +249,10 @@ string lives in the frontend dictionary.
 - `src/App.svelte` — layout: `TopBar` + `Sidebar` + `content` (`Recorder` /
   `HistoryView` / `MeetingWorkspace`, toggled by the `view` store) + `RightSidebar` +
   `SettingsDialog`, `UpdateDialog`, `LocalSetupDialog`, and the single global
-  `Toasts` feedback layer above modal dialogs.
+  `Toasts` feedback layer above modal dialogs. Switching `view` replays a
+  quiet 180 ms fade-and-rise on the content via the shared `.mount-fade`
+  utility; it is killed by the `motion-off` kill-list and
+  `prefers-reduced-motion`.
 - `src/lib/bridge.js` — wraps `window.pywebview.api`, poll loop, and toast
    helper. Startup waits for the real `pywebviewready` event before reading
    initial settings. The fake browser API exists only behind Vite's compile-time
@@ -501,7 +504,10 @@ string lives in the frontend dictionary.
 - `src/components/MeetingsCalendar.svelte` — month heat calendar in the history
   view; each day's intensity reflects the number of meetings saved that day
   (fixed month-independent buckets), with month navigation and localized
-  weekday/month labels.
+  weekday/month labels. Styled as a desk date plate: engraved module face
+  (same as the sidebar racks), IBM Plex Mono day numerals and month readout,
+  silk-screen weekday initials, and a `.mount-fade` replayed on month
+  changes (killed by `motion-off` / `prefers-reduced-motion`).
 - `src/components/RightSidebar.svelte` — a **Meeting details** block plus a
   single context **stage panel**. The meeting block holds the meeting-name
   input and (Call mode only) the interlocutor-name input; both are editable
@@ -607,8 +613,15 @@ string lives in the frontend dictionary.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
    verification status (Groq + HF + OpenRouter, plus optional Custom API key),
    organized into five tabs — Models, Transcription,
-    Appearance, API keys, and General — each named so it speaks for
-    itself (icon + short title, no per-tab description). The **Models**
+    Appearance, API keys, and General. The dialog is styled as a console
+    service panel: the left nav is a channel-strip patch bay where each
+    section is a silk-screened mono label (uppercase, tracked) with a lamp
+    LED that lights amber when the section is patched (active), and the
+    dialog header shows the active section as a subtitle
+    (SETTINGS → MODELS). Switching sections replays a quiet 180 ms
+    fade-and-rise on the content via the shared `.mount-fade` utility;
+    it is killed by the app-wide `motion-off` kill-list and by
+    `prefers-reduced-motion`. The **Models**
     tab combines the AI-models provider list (below) with a **Local models**
     group. The Transcription tab holds the global structured glossary
      (a `VariantChipInput` of canonical names plus alternate spellings) and a
@@ -625,9 +638,8 @@ string lives in the frontend dictionary.
     themed programmatic `confirmDialog`; individual delete protects the active Whisper size, while
     confirmed clear-all removes every model including the active one. Download,
     activate, delete, and clear controls stay disabled during prewarm and other
-    model operations. Each
-    navigation icon uses a fixed, non-shrinking 32 px badge with consistent
-    stroke weight, so long localized descriptions cannot compress the SVG. The
+    model operations. Provider accordion rows end in a chevron that rotates
+    when the panel is open, marking the row as a toggle. The
    **Appearance** tab also holds the **interface-language selector**
    (`ui_language`: one of the 15 supported locales) — bound to
    `$settings.ui_language`, it is rendered as a responsive chip grid and calls
@@ -783,7 +795,9 @@ string lives in the frontend dictionary.
   a tally lamp (``topbar.rec`` / ``topbar.idle``) that stays lit while
   recording in any view. The ``eyebrow``/``silkscreen`` utility classes in
   `theme.css` are the shared mono-label language for section heads and
-  console markings.
+  console markings; ``mount-fade`` is the shared quiet entrance for
+  `{#key}`-swapped content (Settings sections, main views), disabled by the
+  ``motion-off`` kill-list and `prefers-reduced-motion`.
 
 ## Build & run
 

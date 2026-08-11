@@ -11,21 +11,17 @@
   import { normalizeTemplateEntries } from '../lib/glossary.js';
   import {
     Check,
+    ChevronDown,
     Copy,
     Cpu,
     Eye,
     EyeOff,
-    KeyRound,
     Layers3,
     Loader,
     Mail,
     MessageCircle,
-    Palette,
     RefreshCw,
     Save,
-    SlidersHorizontal,
-    Sparkles,
-    SpellCheck,
     Trash2,
     X,
   } from 'lucide-svelte';
@@ -50,6 +46,16 @@
   ];
 
   let activeSection = 'models';
+  // The dialog header shows the active section as a console path
+  // (SETTINGS → MODELS) so you always know which bay you are in.
+  const sectionLabels = {
+    models: 'settings.models',
+    transcription: 'settings.transcription',
+    appearance: 'settings.appearance',
+    keys: 'settings.keys',
+    general: 'settings.general',
+  };
+  $: sectionLabel = $t(sectionLabels[activeSection] || 'settings.models');
   let activeProvider = null;
   // Accordion: clicking a provider button expands its settings panel and
   // collapses any other; clicking the open one again collapses it (null).
@@ -706,6 +712,7 @@
     size="xl"
     headBordered
     title={$t('settings.title')}
+    subtitle={sectionLabel}
     onClose={close}
     closeAriaLabel={$t('settings.close')}
   >
@@ -716,46 +723,47 @@
             on:click={() => activeSection = 'models'}
             aria-current={activeSection === 'models' ? 'page' : undefined}
           >
-            <span class="nav-icon" aria-hidden="true"><Cpu size={18} strokeWidth={2} /></span>
-            <strong>{$t('settings.models')}</strong>
+            <i class="led" aria-hidden="true"></i>
+            <span class="nav-label">{$t('settings.models')}</span>
           </button>
           <button
             class:active={activeSection === 'transcription'}
             on:click={() => activeSection = 'transcription'}
             aria-current={activeSection === 'transcription' ? 'page' : undefined}
           >
-            <span class="nav-icon" aria-hidden="true"><SpellCheck size={18} strokeWidth={2} /></span>
-            <strong>{$t('settings.transcription')}</strong>
+            <i class="led" aria-hidden="true"></i>
+            <span class="nav-label">{$t('settings.transcription')}</span>
           </button>
           <button
             class:active={activeSection === 'appearance'}
             on:click={() => activeSection = 'appearance'}
             aria-current={activeSection === 'appearance' ? 'page' : undefined}
           >
-            <span class="nav-icon" aria-hidden="true"><Palette size={18} strokeWidth={2} /></span>
-            <strong>{$t('settings.appearance')}</strong>
+            <i class="led" aria-hidden="true"></i>
+            <span class="nav-label">{$t('settings.appearance')}</span>
           </button>
           <button
             class:active={activeSection === 'keys'}
             on:click={() => activeSection = 'keys'}
             aria-current={activeSection === 'keys' ? 'page' : undefined}
           >
-            <span class="nav-icon" aria-hidden="true"><KeyRound size={18} strokeWidth={2} /></span>
-            <strong>{$t('settings.keys')}</strong>
+            <i class="led" aria-hidden="true"></i>
+            <span class="nav-label">{$t('settings.keys')}</span>
           </button>
           <button
             class:active={activeSection === 'general'}
             on:click={() => activeSection = 'general'}
             aria-current={activeSection === 'general' ? 'page' : undefined}
           >
-            <span class="nav-icon" aria-hidden="true"><SlidersHorizontal size={18} strokeWidth={2} /></span>
-            <strong>{$t('settings.general')}</strong>
+            <i class="led" aria-hidden="true"></i>
+            <span class="nav-label">{$t('settings.general')}</span>
           </button>
         </nav>
 
         <div class="settings-content">
+          {#key activeSection}
           {#if activeSection === 'models'}
-            <div class="tab-body">
+            <div class="tab-body mount-fade">
             <div class="pref-group">
               <span class="pref-group-label">{$t('settings.aiModels')}</span>
               <div class="provider-list" aria-label={$t('settings.aiModels')}>
@@ -768,10 +776,13 @@
                     aria-controls={'provider-panel-' + p.key}
                     on:click={() => toggleProvider(p.key)}
                   >
-                    <span>{p.label}</span>
-                    {#if $settings.analysis_provider === p.key}
-                      <span class="active-provider">{$t('settings.activeProvider')}</span>
-                    {/if}
+                    <span class="provider-label">{p.label}</span>
+                    <span class="provider-trailing">
+                      {#if $settings.analysis_provider === p.key}
+                        <span class="active-provider">{$t('settings.activeProvider')}</span>
+                      {/if}
+                      <ChevronDown size={15} class="chev" aria-hidden="true" />
+                    </span>
                   </button>
                   <Expandable open={activeProvider === p.key}>
                     <div class="provider-panel" id={'provider-panel-' + p.key}>
@@ -1200,7 +1211,7 @@
             </div>
             </div>
           {:else if activeSection === 'keys'}
-            <div class="tab-body">
+            <div class="tab-body mount-fade">
             <div class="pref-group">
               <span class="hint">{$t('settings.apiKeysIntro')}</span>
 
@@ -1271,7 +1282,7 @@
             </div>
             </div>
           {:else if activeSection === 'transcription'}
-            <div class="tab-body">
+            <div class="tab-body mount-fade">
             <div class="pref-group">
               <span class="pref-group-label">{$t('settings.sectionSpeakers')}</span>
                 <div class="preference-card">
@@ -1383,7 +1394,7 @@
             </div>
             </div>
           {:else if activeSection === 'appearance'}
-            <div class="tab-body">
+            <div class="tab-body mount-fade">
             <div class="pref-group">
               <span class="pref-group-label">{$t('settings.language')}</span>
               <div class="lang-grid" role="radiogroup" aria-label={$t('settings.interfaceLanguage')}>
@@ -1454,7 +1465,7 @@
               </div>
             </div>
           {:else}
-            <div class="tab-body">
+            <div class="tab-body mount-fade">
             <div class="pref-group">
               <span class="pref-group-label">{$t('settings.sectionRecording')}</span>
                 <div class="preference-card">
@@ -1587,6 +1598,7 @@
               </div>
             </div>
           {/if}
+          {/key}
         </div>
     </div>
   </Dialog>
@@ -1601,27 +1613,51 @@
   .icon:disabled { opacity: 0.35; cursor: default; }
   .icon.danger:hover { color: var(--record-deep); }
 
-  .settings-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); flex: 1; min-height: 0; }
+  .settings-layout { display: grid; grid-template-columns: 208px minmax(0, 1fr); flex: 1; min-height: 0; }
+  /* The nav is the patch-bay strip of the console: every section is a
+     channel strip — silk-screened label plus a lamp that lights amber when
+     the section is patched (active). Same voice as the CAPTURE / MODE /
+     ENGINE fields on the recorder desk. */
   .settings-nav {
-    display: flex; flex-direction: column; gap: 6px; padding: 12px;
+    display: flex; flex-direction: column; gap: 4px; padding: 12px;
     background: var(--bg-elev-2); border-right: 1px solid var(--border);
+    box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08);
   }
   .settings-nav button {
-    display: flex; align-items: center; gap: 11px; width: 100%; padding: 10px;
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    min-height: 38px; padding: 0 12px;
     color: var(--text-dim); background: transparent; text-align: left; border-radius: var(--radius-sm);
+    transition: background 0.15s ease, color 0.15s ease;
   }
   .settings-nav button:hover { background: var(--surface-chip); color: var(--text); }
-  .settings-nav button.active { color: var(--text); background: var(--bg-elev); box-shadow: inset 3px 0 0 var(--accent); }
-  .settings-nav .nav-icon {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 32px; height: 32px; flex: 0 0 32px; border-radius: var(--radius-sm);
-    color: var(--text-dim); background: var(--surface-chip);
+  .settings-nav button.active {
+    color: var(--text); background: var(--bg-elev);
+    box-shadow: inset 2px 0 0 var(--accent);
   }
-  .settings-nav button:hover .nav-icon { color: var(--text); }
-  .settings-nav button.active .nav-icon { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.16); }
-  .settings-nav .nav-icon :global(svg) { width: 18px; height: 18px; flex: none; }
-  .settings-nav strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
-  .tab-body { display: flex; flex-direction: column; gap: 13px; max-width: 540px; }
+  .settings-nav .led {
+    width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%;
+    background: var(--border);
+    transition: background 0.15s ease, box-shadow 0.15s ease;
+  }
+  .settings-nav button:hover .led { background: var(--text-dim); }
+  .settings-nav button.active .led {
+    background: var(--accent);
+    box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.9);
+  }
+  .settings-nav .nav-label {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-micro);
+    font-weight: var(--font-weight-medium);
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-label);
+    line-height: 1.2;
+  }
+  /* Layout role only; the quiet entrance comes from the shared .mount-fade
+     utility in theme.css (replayed via {#key activeSection}, killed by
+     motion-off / prefers-reduced-motion). */
+  .tab-body {
+    display: flex; flex-direction: column; gap: 13px; max-width: 540px;
+  }
 
   .settings-content { min-width: 0; overflow-y: auto; padding: 20px 22px 24px; }
   .provider-list { display: flex; flex-direction: column; gap: 8px; }
@@ -1636,6 +1672,14 @@
   }
   .provider-btn:hover { color: var(--text); border-color: var(--accent); }
   .provider-btn.open { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+  .provider-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .provider-trailing { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  .chev {
+    flex: 0 0 auto; color: var(--text-dim);
+    transition: transform 0.18s ease, color 0.15s ease;
+  }
+  .provider-btn:hover .chev { color: var(--text); }
+  .provider-btn.open .chev { color: var(--on-accent); transform: rotate(180deg); }
   .active-provider {
     flex: 0 0 auto; padding: 3px 7px; border-radius: var(--radius-full);
     color: var(--success-text); background: var(--surface-chip);
@@ -1897,10 +1941,9 @@
 
   @media (max-width: 680px) {
     .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-    .settings-nav { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--border); }
-    .settings-nav button { justify-content: center; padding: 8px; }
-    .settings-nav button.active { box-shadow: inset 0 -3px 0 var(--accent); }
-    .settings-nav .nav-icon { width: 30px; height: 30px; flex-basis: 30px; }
+    .settings-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+    .settings-nav button { justify-content: center; min-height: 36px; padding: 0 12px; flex: 0 0 auto; }
+    .settings-nav button.active { box-shadow: inset 0 -2px 0 var(--accent); }
     .settings-content { padding: 16px; }
     .model-toolbar { align-items: stretch; flex-direction: column; }
     .kind-filter button { flex: 1; }
