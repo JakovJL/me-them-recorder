@@ -208,7 +208,6 @@
           <span class="action-icon live"><span class="dot" class:paused></span></span>
           <span class="button-copy">
             <strong>{$t(paused ? 'rightbar.recordingPaused' : 'rightbar.recordingOn')}</strong>
-            <small>{$t('mode.' + ($channelHealth?.mode || 'call'))}</small>
           </span>
         {:else if saving}
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>

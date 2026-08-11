@@ -46,16 +46,18 @@
     bind:this={modalEl}
     role="dialog"
     aria-modal="true"
-    aria-labelledby={titleId}
+    aria-labelledby={title ? titleId : undefined}
     on:keydown={onModalKeydown}
     tabindex={modalTabindex}
   >
     <header class="head">
       {#if $$slots.icon}<span class="head-icon"><slot name="icon" /></span>{/if}
-      <div class="head-copy">
-        <h2 id={titleId}>{title}</h2>
-        {#if subtitle}<p>{subtitle}</p>{/if}
-      </div>
+      {#if title || subtitle}
+        <div class="head-copy">
+          <h2 id={titleId}>{title}</h2>
+          {#if subtitle}<p>{subtitle}</p>{/if}
+        </div>
+      {/if}
       {#if !closeHidden && onClose}
         <button class="btn btn-icon close" on:click={onClose} disabled={closeDisabled} aria-label={closeAriaLabel}><X size={18} /></button>
       {/if}

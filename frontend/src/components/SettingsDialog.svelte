@@ -706,7 +706,6 @@
     size="xl"
     headBordered
     title={$t('settings.title')}
-    subtitle={$t('settings.subtitle')}
     onClose={close}
     closeAriaLabel={$t('settings.close')}
   >

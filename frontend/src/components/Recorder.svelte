@@ -1,7 +1,7 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, captureWarning, recState, recordingElapsed, transcriptionState, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers } from '../lib/store.js';
+  import { level, channelHealth, recState, recordingElapsed, transcriptionState, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { start, stop, pause, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
@@ -837,10 +837,6 @@
   {/if}
   </div>
 
-  {#if $captureWarning}
-    <div class="capture-warning" role="alert">{$msg($captureWarning)}</div>
-  {/if}
-
   {#if idle}
     {#if ['room', 'online'].includes($settings.mode) && !$importChoice}
       <label class="speaker-limit">
@@ -1107,7 +1103,6 @@
   .recorder.live .record { width: 38px; height: 38px; }
   .recorder.live .record .dot { width: 12px; height: 12px; }
   .recorder.live .record :global(svg) { width: 18px; height: 18px; }
-  .recorder.live .capture-warning { display: none; }
 
   /* --- Vertical VU channel strips --------------------------------------- */
   .vu-strip {
@@ -1391,7 +1386,6 @@
     transform: translateX(-50%);
   }
 
-  .capture-warning { width: min(520px, 90%); padding: 10px 12px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-body); text-align: center; }
   .speaker-limit { width: min(320px, 80%); display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); text-align: center; }
   .speaker-limit > span { color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
   .speaker-limit select { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); outline: none; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
