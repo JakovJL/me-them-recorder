@@ -293,11 +293,12 @@ def test_all_user_setting_changes_are_persisted_immediately(monkeypatch):
     api.set_language("ru")
     api.set_theme("light")
     api.set_theme_style("indigo")
+    api.set_animations(False)
     assert api.set_recording_audio_format("flac")["ok"] is True
     api.set_delete_wav(True)
     api.set_devices("Microphone", "Speakers")
 
-    assert len(snapshots) == 11
+    assert len(snapshots) == 12
     assert snapshots[-1] == api.settings.to_dict()
     expected = {
         "mode": "room",
@@ -313,8 +314,31 @@ def test_all_user_setting_changes_are_persisted_immediately(monkeypatch):
         "delete_wav_after": True,
         "theme": "light",
         "theme_style": "indigo",
+        "animations": False,
     }
     assert {key: snapshots[-1][key] for key in expected} == expected
+
+
+def test_set_animations_persists_and_emits_settings_event(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    api.set_animations(False)
+    assert api.settings.animations is False
+    events = api.poll()
+    assert any(
+        event == {"kind": "settings", "payload": {"animations": False}}
+        for event in events
+    )
+
+    api.set_animations(1)
+    assert api.settings.animations is True
+    events = api.poll()
+    assert any(
+        event == {"kind": "settings", "payload": {"animations": True}}
+        for event in events
+    )
 
 
 def test_set_theme_style_persists_and_falls_back(monkeypatch):
