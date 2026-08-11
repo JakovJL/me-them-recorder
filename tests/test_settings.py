@@ -322,3 +322,17 @@ def test_ui_language_round_trips_through_save(tmp_path):
     settings = Settings(ui_language="ru")
     save(settings, path)
     assert load(path).ui_language == "ru"
+
+
+def test_animations_defaults_on_and_invalid_saved_value_migrates(tmp_path):
+    assert Settings().animations is True
+    assert Settings(animations=False).validate() == []
+    assert Settings(animations="yes").validate(), "non-bool must be flagged"
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"animations": "yes"}), encoding="utf-8")
+    assert load(path).animations is True
+    assert load(path).validate() == []
+
+    path.write_text(json.dumps({"animations": False}), encoding="utf-8")
+    assert load(path).animations is False

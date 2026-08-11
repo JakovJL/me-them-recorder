@@ -124,6 +124,10 @@ class Settings:
     # "studio" (current amber console desk) | "indigo" (the former
     # indigo-accent look with system fonts).
     theme_style: str = "studio"
+    # Whether decorative UI animations are enabled. False applies the app's
+    # reduced-motion mode (an in-app override of prefers-reduced-motion,
+    # default on). Essential feedback (spinners, meters, state colors) stays.
+    animations: bool = True
     # Output directory override; None = config.OUTPUT_DIR.
     output_dir: Any = None
     # Live (semi-streaming) transcription: transcribe Call/Online audio in
@@ -226,6 +230,8 @@ class Settings:
             problems.append(f"Неизвестная тема: {self.theme!r}")
         if self.theme_style not in {"studio", "indigo"}:
             problems.append(f"Неизвестный стиль темы: {self.theme_style!r}")
+        if not isinstance(self.animations, bool):
+            problems.append("animations должно быть true или false")
         if self.ui_language not in UI_LANGUAGES:
             problems.append("Неизвестный язык интерфейса: %r" % (self.ui_language,))
         return problems
@@ -297,6 +303,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["theme"] = "dark"
     if merged.get("theme_style") not in {"studio", "indigo"}:
         merged["theme_style"] = "studio"
+    if not isinstance(merged.get("animations"), bool):
+        merged["animations"] = True
     if not isinstance(merged.get("live_transcription"), bool):
         merged["live_transcription"] = False
     if not isinstance(merged.get("live_chunk_seconds"), (int, float)) or merged.get("live_chunk_seconds") <= 0:
