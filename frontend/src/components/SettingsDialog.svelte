@@ -581,6 +581,12 @@
     callSetUiLanguage(value);
   }
 
+  function setAnimations(e) {
+    const enabled = e.target.checked;
+    settings.update((s) => ({ ...s, animations: enabled }));
+    call('set_animations', enabled);
+  }
+
   function setDeleteWav(e) {
     const checked = e.target.checked;
     settings.update((s) => ({ ...s, delete_wav_after: checked }));
@@ -1417,6 +1423,20 @@
                       <span class="style-check" class:show={active} aria-hidden="true"><Check size={15} strokeWidth={2.5} /></span>
                     </button>
                   {/each}
+                </div>
+              </div>
+
+              <div class="pref-group">
+                <span class="pref-group-label">{$t('settings.sectionMotion')}</span>
+                <div class="preference-card horizontal">
+                  <div>
+                    <strong>{$t('settings.animations')}</strong>
+                    <span>{$t('settings.animationsDesc')}</span>
+                  </div>
+                  <label class="checkbox compact">
+                    <input type="checkbox" checked={$settings.animations !== false} on:change={setAnimations} />
+                    {$settings.animations !== false ? $t('common.yes') : $t('common.no')}
+                  </label>
                 </div>
               </div>
 
