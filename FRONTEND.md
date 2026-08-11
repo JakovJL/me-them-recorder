@@ -88,7 +88,7 @@ Two directions, both thread-safe:
    `{speaker_id: custom_name}` mapping for finalized Room/import/Online-room voices),
    `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
-  `set_analysis_provider`, `set_language`, `set_local_device`,
+  `set_analysis_provider`, `set_animations`, `set_language`, `set_local_device`,
   `set_theme`, `set_theme_style`, `set_recording_audio_format`, `set_delete_wav`,
   `set_auto_save_transcript`, `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
@@ -204,7 +204,12 @@ with the currently chosen device name in `mic` / `loopback` and an Auto flag in
 (`"en"`, `"ru"`, `"de"`, `"es"`, `"fr"`, `"pt"`, `"zh"`, `"ja"`, `"ko"`,
 `"tr"`, `"it"`, `"pl"`, `"uk"`, `"id"`, or `"vi"`); both the initial client
 state and document language default to English until the backend supplies an
-explicitly saved choice. Analysis state
+explicitly saved choice. `animations` (default `true`) is the persisted
+Settings → Appearance "Animations" preference: when `false`, decorative motion
+is disabled app-wide via a `motion-off` class on `<html>` (the OS
+`prefers-reduced-motion` signal still applies independently). Spinners,
+progress indicators, live meters, and state colors always keep working.
+Analysis state
 includes `analysis_provider`, `openrouter_model`, `custom_api_base_url`,
 `custom_api_model`, and `analysis_focus` (the saved section/emphasis default);
 `local_setup` describes optional local requirements, and
@@ -418,6 +423,11 @@ string lives in the frontend dictionary.
   the dial are hidden (they cannot read at 38 px) and the plain lit button
   remains. Under `prefers-reduced-motion` the latch snap, breathing, and
   capstan sweep are disabled — states stay color- and shape-only.
+  The reduced-motion signal is reactive: it combines the OS
+  `prefers-reduced-motion` media query with the persisted `settings.animations`
+  preference via `motionReduced()` (`frontend/src/lib/motion.js`), and the rAF
+  loop parks entirely (no frames scheduled) while idle under reduced motion,
+  waking on capture.
    When live transcription is active (`liveActive`), the
    centered record UI morphs into a compact horizontal status bar at the top
    (small static dot + timer + two mini meters) with a smooth transition, and
@@ -646,7 +656,11 @@ string lives in the frontend dictionary.
   use provider cards that explain each
    key's purpose. The dedicated **Appearance** section holds the visual style
   picker (``studio`` console vs the former ``indigo`` look, persisted as
-  `settings.theme_style` via `set_theme_style`) and the dark/light toggle.
+  `settings.theme_style` via `set_theme_style`), the dark/light toggle, and the
+  "Animations" toggle (`set_animations`, default on): turning it off applies a
+  global `motion-off` kill-list so decorative CSS animations/transitions freeze
+  (`.spin` loaders stay), and the recorder's rAF loop skips its decorative work
+  and parks while idle.
   The **General** tab is organized into four labeled
   groups — Recording (source-audio format,
    deletion, auto-save),
