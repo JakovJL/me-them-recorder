@@ -35,6 +35,15 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(transcribe_cpp)
 
+# Upstream's transcribe target currently uses CMAKE_SOURCE_DIR for its public
+# include directory. That is correct for a standalone checkout but points at
+# this wrapper's live-runtime/include when embedded through FetchContent. Add
+# the pinned checkout's real include directory explicitly so both the library
+# and this executable can resolve transcribe.h.
+target_include_directories(transcribe PUBLIC
+    $<BUILD_INTERFACE:${transcribe_cpp_SOURCE_DIR}/include>
+)
+
 add_executable(MeThemLiveRuntime src/main.cpp)
 target_compile_features(MeThemLiveRuntime PRIVATE cxx_std_17)
 target_link_libraries(MeThemLiveRuntime PRIVATE transcribe)

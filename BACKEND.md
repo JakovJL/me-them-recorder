@@ -320,12 +320,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   closes the worker rather than reusing a desynchronized client.
 - `transcribe/streaming.py` owns one loaded model and independent `me`/`them`
   decoder states. It resamples captured floats to signed mono 16 kHz PCM16,
+  maps the selected language to the BCP-47 locale declared by GGUF metadata
+  (`en-US`, `ru-RU`, `ja-JP`, `zh-CN`, and so on; `auto` sends no hint),
   sends ~320 ms frames, converts native committed/tentative output to timestamped
   `Segment`s, and rate-limits `live_delta` UI events to at most four per second
   without dropping committed deltas. The unstable tail is replacement state,
   never appended transcript history.
 - The native source under `live-runtime/` pins transcribe.cpp commit
   `856d7c10a1a864b900e066b7c9801edf373f5148`, builds CPU+Vulkan by default,
+  repairs the pinned upstream target's standalone-only include path when it is
+  embedded through CMake `FetchContent`,
   confines model paths to the app live-model root, and bounds control/base64
   input before allocating. `BuildLiveRuntime.cmd` packages the executable,
   manifest, archive, and release index. This repository change does not publish

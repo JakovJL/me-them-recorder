@@ -1,10 +1,18 @@
 {
   "schema": 1,
-  "status": "not_run",
-  "reason": "No consented 20-hour multilingual meeting corpus or built Windows Live Runtime was available in this workspace.",
+  "status": "smoke_only",
+  "reason": "The packaged Windows runtime and Q4 Vulkan speech path passed a local smoke test, but no consented 20-hour multilingual meeting corpus was available.",
   "corpus_hours": 0,
   "samples": 0,
-  "runtime_sha256": null,
-  "model_sha256": null,
-  "aggregate": null
+  "runtime_sha256": "fa524241b6791a9c17c777fe236393c669ac4fc12c284779fb6d16e9629e10ff",
+  "model_sha256": "41c99fa5fb6f3d35f68e79adc3e755eca2232a8d921178bd647b71194792b8fd",
+  "aggregate": null,
+  "smoke": {
+    "backend": "Vulkan1",
+    "architecture": "parakeet",
+    "protocol_version": 1,
+    "archive_sha256": "1de70f06163179de2b2e9ff65636cb90912e67a68dfb289e88777be066210b26",
+    "input": "Local Windows TTS, 16 kHz mono PCM16, English",
+    "result": "committed text returned"
+  }
 }

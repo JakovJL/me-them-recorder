@@ -9,12 +9,13 @@ Run it only with a consented corpus stored outside Git:
 ```powershell
 .venv\Scripts\python.exe tools\live_benchmark.py `
   --manifest D:\consented-corpus\samples.jsonl `
-  --runtime release\live-runtime\MeThemLiveRuntime.exe `
+  --runtime live-runtimes\transcribe-cpp-0.2.0-856d7c1-protocol-1\MeThemLiveRuntime.exe `
   --model models\live\nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf `
   --backend vulkan `
   --out D:\consented-corpus\results-q4.json
 ```
 
-Only aggregate results, fixture hashes, runtime/model hashes, and the signed
-go/no-go reconciliation should replace the current `not_run` record. The
-feature must not be published merely because unit tests pass.
+The current `smoke_only` record proves package integrity and one installed Q4
+Vulkan speech path. Only aggregate corpus results, fixture hashes, and the
+signed go/no-go reconciliation can advance the release gate. The feature must
+not be published merely because unit tests and the local smoke pass.

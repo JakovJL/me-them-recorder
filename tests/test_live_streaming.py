@@ -60,6 +60,10 @@ def test_streaming_uses_one_model_two_sessions_and_emits_deltas(tmp_path):
     assert [call[:2] for call in client.calls[:4]] == [
         ("hello",), ("load", tmp_path / "model.gguf"), ("begin", "me"), ("begin", "them")
     ]
+    assert client.calls[2:4] == [
+        ("begin", "me", "en-US"),
+        ("begin", "them", "en-US"),
+    ]
     assert [(item.speaker, item.text) for item in segments] == [
         ("me", "hello"), ("them", "bonjour"), ("me", "world")
     ]
