@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.pt,
   'dialog.cancel': 'Cancelar',
   'dialog.download': 'Baixar',
   'dialog.delete': 'Excluir',
@@ -319,7 +322,7 @@ export default {
   'settings.autoSaveTranscriptDesc': 'Salva automaticamente TXT e JSON ao concluir a transcrição.',
   'settings.liveTranscription': 'Transcrição ao vivo',
   'settings.liveTranscriptionDesc': 'Mostra um rascunho de transcrição durante uma chamada ou gravação de Sala online.',
-  'settings.liveOnlyCall': 'A transcrição ao vivo está disponível apenas no modo Chamada.',
+  'settings.liveOnlyCall': 'A transcrição ao vivo não está disponível em Sala; use Chamada ou Online.',
   'settings.liveInterval': 'Intervalo de trechos da transcrição ao vivo',
   'settings.liveIntervalDesc': 'Intervalos mais curtos atualizam o rascunho mais cedo, mas reduzem a qualidade do reconhecimento porque o modelo recebe menos contexto. Recomendado: 30–60 segundos.',
   'settings.liveIntervalQualityTitle': 'A qualidade do reconhecimento será menor',
@@ -428,7 +431,7 @@ export default {
   'sidebar.confirmClear': 'Excluir {{count}} arquivo(s) de áudio de origem ({{bytes}}) da pasta?\n\n{{path}}\n\nOs TXT e JSON concluídos não serão excluídos.',
   'sidebar.clearedWav': 'Arquivos de áudio excluídos: {{deleted}}, liberados {{freed}}',
   'sidebar.clearFailed': 'Não foi possível limpar a pasta de gravações.',
-  'sidebar.liveRoomWarning': 'A transcrição ao vivo está disponível apenas no modo Chamada. Ela não será executada durante gravações no modo Sala.',
+  'sidebar.liveRoomWarning': 'A transcrição ao vivo não funciona em Sala. Use Chamada ou Online para texto Me/Them em direto.',
   'topbar.rec': 'Gravando',
   'topbar.idle': 'Sem gravação',
   'topbar.minimize': 'Minimizar',

@@ -30,6 +30,7 @@ The test suite must protect the main user journey and the data-safety rules:
 | Frozen Windows build | Resource paths, writable data paths, optional runtime setup, tray, update, installer. |
 | NVIDIA/CUDA Local Runtime | Call and Room, Local transcription, prewarm, language changes, runtime protocol. |
 | CPU Local Runtime | Call Local transcription, Room guard, device selection and persistence. |
+| Native Live Runtime (CPU/Vulkan) | Q4/Q5/Q8 setup, two Call streams, committed/mutable deltas, pause/Stop/crash isolation. |
 | Groq/mock cloud | Explicit upload flow, retries, VAD chunking, credentials, error states. |
 | Room with pyannote | Diarization, stable numbered identities for 1/2/3+ voices, custom names, retry. |
 | Opus, FLAC, WAV | New recording, retry, history load, cleanup, mixed-format history. |
@@ -49,7 +50,7 @@ Run the frontend Node suites without the virtual environment:
 node --test frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
-The current repository baseline is 522 pytest tests and 12 frontend Node test
+The current repository baseline is 708 pytest tests and 12 frontend Node test
 files. Update the counts in `README.md` and `AGENTS.md` whenever tests are
 added or removed.
 
@@ -64,6 +65,8 @@ Every release candidate must cover these groups:
   plain-transcript fallback after a failed separation pass.
 - Local setup consent, missing model, model prewarm, CPU Room guard.
 - Local and Groq transcription, including final-pass retry.
+- Off/Periodic/Streaming selection, Quick Ask/Keep/auto-improve lifecycle,
+  glossary-aware Improve, missing native components, and forced sidecar failure.
 - Opus, FLAC, WAV, mixed-format history, and cleanup protection.
 - Transcript save failure, Markdown export of current analysis, and history
   corruption tolerance.
@@ -76,6 +79,9 @@ Every release candidate must cover these groups:
   and day filter.
 - Resumable downloads, hash/size validation, update installation guards, and
   isolated installer smoke.
+- Before publishing native assets, execute the 20-hour/30-meeting benchmark,
+  four-hour stability run, 100 lifecycle cycles, licensing review, and clean plus
+  two-version installed-update matrix; record the result under `docs/audits/`.
 
 ## Manual entry and exit criteria
 

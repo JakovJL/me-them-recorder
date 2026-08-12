@@ -3,7 +3,8 @@
 Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 `settings.py`, `templates.py`, `credentials.py`, `storage.py`, `updater.py`,
 `model_manager.py`, `runtime_manager.py`, `local_runtime_client.py`,
-`local_runtime_worker.py`, `logger.py`.
+`local_runtime_worker.py`, `live_model_manager.py`, `live_runtime_manager.py`,
+`live_runtime_client.py`, `logger.py`.
 
 ## Runtime storage (`config.py`, `storage.py`)
 - Source runs retain the project-local `recordings/`, `output/`, `logs/`,
@@ -38,7 +39,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
     transcription `glossary` (names and terms to recognise exactly), the global
     `me_name` display name for the local "me" speaker (empty shows "me"),
     configurable global recording hotkeys (`global_hotkey_start` and
-    `global_hotkey_stop`, empty disables), and the optional output override.
+    `global_hotkey_stop`, empty disables), live transcript method/model and
+    post-Stop action, and the optional output override.
+- `live_transcription` remains the backward-compatible master switch.
+  `live_transcription_method` is `"chunked"` or `"streaming"`,
+  `live_streaming_model` is one pinned catalog ID, and
+  `post_stop_transcription` is `"ask"`, `"auto_improve"`, or `"keep_quick"`.
+  Existing files without the action migrate to `auto_improve`; new settings
+  default to `ask`. Existing installations without a method remain `chunked`.
 - `auto_save_transcript` defaults to `true` for new settings. Existing settings
   files keep their explicit value when merged over the new defaults.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
@@ -293,6 +301,36 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   retained in the draft buffer but cannot emit `partial` over the final UI;
   the final worker waits for the shared engine-operation lease.
 
+## Native Live Runtime (`live_*`, `transcribe/streaming.py`)
+
+- `live_model_manager.py` owns the first verified catalog: Nemotron 3.5 ASR
+  Streaming Q4_K_M, Q5_K_M, and Q8_0 GGUF files with exact URL, byte size,
+  SHA-256, language/capability, protocol, and license metadata. Downloads are
+  explicit HTTPS, resumable through `.part`, verified before rename, and marked
+  complete only after an atomic sidecar marker. Arbitrary GGUF discovery is not
+  exposed.
+- `live_runtime_manager.py` downloads a protocol/version-pinned ZIP index,
+  rejects non-HTTPS URLs/redirects, traversal, excess file count and
+  expanded size, verifies every manifest member, and atomically swaps only the
+  version directory. The runtime and GGUF models are separate components.
+- `live_runtime_client.py` owns the persistent JSON-lines child process. Protocol
+  v1 supports `hello`, model load/unload, two stream begin/feed/finalize calls,
+  and shutdown. Stdout is reserved for bounded protocol responses; stderr is
+  drained to the main log. A timeout, mismatched response ID, or process exit
+  closes the worker rather than reusing a desynchronized client.
+- `transcribe/streaming.py` owns one loaded model and independent `me`/`them`
+  decoder states. It resamples captured floats to signed mono 16 kHz PCM16,
+  sends ~320 ms frames, converts native committed/tentative output to timestamped
+  `Segment`s, and rate-limits `live_delta` UI events to at most four per second
+  without dropping committed deltas. The unstable tail is replacement state,
+  never appended transcript history.
+- The native source under `live-runtime/` pins transcribe.cpp commit
+  `856d7c10a1a864b900e066b7c9801edf373f5148`, builds CPU+Vulkan by default,
+  confines model paths to the app live-model root, and bounds control/base64
+  input before allocating. `BuildLiveRuntime.cmd` packages the executable,
+  manifest, archive, and release index. This repository change does not publish
+  those assets; release remains blocked by the recorded audit gates.
+
 ## Audio (`audio/`)
 - `devices.py`: enumerates input + loopback devices (`list_input_devices`,
   `list_loopback_devices`). Raises `DeviceError` on failure.
@@ -335,7 +373,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `gui.web_api` reports the total size/count of direct WAV/FLAC/Opus files
   files against a 5 GiB warning threshold. `clear_recordings()` is blocked
   while recording/saving/transcribing/analyzing/answering or while the current
-  transcript is a live draft, and deletes source audio only; transcript TXT/JSON
+  transcript is a recovery draft, and deletes source audio only; transcript TXT/JSON
   files are never part of this cleanup. The
   recording stop gate publishes `saving`, freezes the session timer, and closes
   capture before waiting for the final live drain or starting disk I/O. Captured
@@ -472,31 +510,39 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (`speaker_1`, `speaker_2`, ...), while `speaker_name` is the optional custom
   display name. The role key still drives compatibility behavior; `speaker_id`
   keeps third and later diarized voices distinct in the UI and saved files.
- - `live.py`: `transcribe_live_chunk` — Call/Online-room live (semi-streaming)
-  transcription. `gui.web_api` runs a per-chunk worker during an active
-   Call or Online-room recording when `settings.live_transcription` is on: every
-  `live_chunk_seconds` it drains new audio via `audio.io.collect_chunk_samples`,
-  transcribes it through the hot engine from `engine_pool`, and emits `partial`
-  events. On Stop the bridge first freezes/closes capture; the worker then
-  performs a final drain from the stable chunk snapshot, the bridge publishes
-  the accumulated segments as a visible draft, saves the continuous source tracks,
-   and always runs the normal full-source pipeline (`transcribe_call` or
-   `transcribe_online`) over those files. The
-  warmed pool engine is injected into that final pass. A successful result
-  atomically replaces the draft; this final replacement is persisted even when
-  ordinary automatic transcript saving is disabled. A failure retains the draft
-  while the source files stay available for retry. Room mode is excluded — its per-chunk diarization would
-  drift. Groq may still split long final tracks into VAD windows of at most 600
-  seconds, but it never treats the short live chunks as the final result. Each
-  live window receives the previous finalized segments' rolling context through
-  `context_prompt`; the post-stop full-source path does not use rolling context.
+- `live.py`: `transcribe_live_chunk` — the retained Periodic-chunks option for
+  Call/Online-room. `gui.web_api` runs it when live transcription is enabled
+  with `live_transcription_method="chunked"`: every `live_chunk_seconds` it
+  drains new audio via `audio.io.collect_chunk_samples`, transcribes it through
+  the hot engine from `engine_pool`, and emits `partial` events.
+  `streaming.py` is the true-streaming alternative described above. On Stop
+  either live method finalizes from the stable chunk snapshot and saves the
+  continuous source tracks. A successful live result becomes a complete Quick
+  transcript; `ask` and `keep_quick` do not start a hidden second pass, while
+  `auto_improve` starts the normal full-source pipeline and preserves Quick on
+  screen. The Call participant name frozen into Quick is carried into the
+  replacement ASR segments, including later improvement of a reopened meeting.
+  Room is excluded because per-window speaker identity would drift.
+  Each Periodic window receives the previous finalized segments' rolling context
+  through `context_prompt`; the post-stop full-source path does not use rolling
+  context.
+- `gui.web_api.improve_transcript(glossary_mode, template_name,
+  with_diarization)` re-runs the currently selected WhisperX/Groq engine from
+  retained source audio. It accepts no glossary, current meeting terms, or a
+  named template; optional diarization follows Call/Room/Online rules. On success
+  it marks `quality=improved`, invalidates derived analysis/Q&A, and only then
+  applies the source deletion preference. Cancellation/failure restores the
+  usable Quick result. Deterministic template Apply/Undo remains a separate
+  text-only workflow.
 - `gui.web_api` admits only one transcription worker at a time. Its public
   state is `idle` / `running` / `ready` / `error`; failures release the lock,
-  retain the source audio for retry, and emit a persistent error state. A live
-  draft is view/search/copy only: output saving (including delete-after-save),
-  global source-audio cleanup, analysis, and Q&A are rejected until a final pass
-  succeeds. Retrying preserves the draft on screen, and a monotonic worker
-  generation prevents a late retry worker from changing a newer meeting.
+  retain the source audio for retry, and emit a persistent error state. A
+  recovery draft is view/search/copy only: output saving (including
+  delete-after-save), global source-audio cleanup, analysis, and Q&A are rejected
+  until a final pass succeeds. A Quick transcript is complete and usable for
+  those actions. Retrying or improving preserves the prior visible text, and a
+  monotonic worker generation prevents a late worker from changing a newer
+  meeting.
   Recording start and
   configuration changes are blocked while transcription is running. Closing
   during Stop saves the source tracks but deliberately skips the background final
@@ -640,6 +686,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `write_both` writes both, then (optionally, only after both succeed) deletes
   source audio (`delete_wav`, legacy name). Draft saves never delete retryable
   source audio, and audio is never deleted on a write failure.
+- `<stem>.meta.json` retains the title and a nested `transcription` provenance
+  block (`quality`, `method`, `model_id`, `language`, optional
+  `remote_speakers_combined`, and the normalized per-meeting glossary needed by
+  a later Quick improvement). Old sidecars without it load as improved.
+  Automatic source deletion is suppressed for `quality=quick`, because Improve
+  needs the original tracks; an explicit cleanup confirmation warns that this
+  removes the improvement path.
   The bridge freezes display names onto segments (via `apply_display_names`)
   immediately before calling `write_both`, for both manual and auto save.
   `delete_saved_analysis` removes only derived analysis/summary/Markdown

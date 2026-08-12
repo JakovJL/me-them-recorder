@@ -122,6 +122,9 @@ def load_saved_meeting(
         "day": day,
         "draft": is_draft,
         "qa_history": load_qa_history(safe_stem, out_dir=out_dir),
+        "transcription": load_transcription_metadata(
+            safe_stem, out_dir=out_dir
+        ),
     }
 
 
@@ -207,16 +210,29 @@ def delete_saved_analysis(stem: str, out_dir: Path = OUTPUT_DIR) -> list[str]:
     return deleted
 
 
-def save_meeting_title(stem: str, title: str, out_dir: Path = OUTPUT_DIR) -> Path:
-    """Persist a user-friendly title for a saved meeting."""
+def _load_meeting_metadata_payload(stem: str, out_dir: Path) -> dict[str, object]:
+    """Return the valid meeting metadata object, or an empty object.
+
+    Title and transcription provenance share one sidecar. Centralizing the
+    tolerant read prevents either writer from erasing fields owned by the
+    other when an older build created only a title.
+    """
     safe_stem = _safe_stem(stem)
     meta_path = out_dir / f"{safe_stem}.meta.json"
-    payload: dict[str, object] = {}
-    if meta_path.is_file():
-        try:
-            payload = json.loads(meta_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            payload = {}
+    if not meta_path.is_file():
+        return {}
+    try:
+        value = json.loads(meta_path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return {}
+
+
+def save_meeting_title(stem: str, title: str, out_dir: Path = OUTPUT_DIR) -> Path:
+    """Persist a user-friendly title without dropping provenance fields."""
+    safe_stem = _safe_stem(stem)
+    meta_path = out_dir / f"{safe_stem}.meta.json"
+    payload = _load_meeting_metadata_payload(safe_stem, out_dir)
     if title.strip():
         payload["title"] = title.strip()
     else:
@@ -229,14 +245,88 @@ def save_meeting_title(stem: str, title: str, out_dir: Path = OUTPUT_DIR) -> Pat
 def load_meeting_title(stem: str, out_dir: Path = OUTPUT_DIR) -> str:
     """Return the user-friendly title for a meeting, or empty string."""
     safe_stem = _safe_stem(stem)
+    payload = _load_meeting_metadata_payload(safe_stem, out_dir)
+    return str(payload.get("title", "")).strip()
+
+
+_DEFAULT_TRANSCRIPTION_METADATA = {
+    "quality": "improved",
+    "method": "",
+    "model_id": "",
+    "language": "",
+    "remote_speakers_combined": False,
+    "meeting_glossary": [],
+}
+
+
+def _normalized_metadata_glossary(value: object) -> list:
+    from templates import serialize_entries
+    from transcribe.glossary import normalize_entries
+
+    return serialize_entries(normalize_entries(value))
+
+
+def load_transcription_metadata(
+    stem: str, out_dir: Path = OUTPUT_DIR
+) -> dict[str, object]:
+    """Load normalized quick/improved provenance for one meeting.
+
+    Missing or invalid metadata belongs to a legacy finalized meeting. The
+    transcript JSON schema stays a plain segment array; provenance is optional
+    and backward-compatible in the existing metadata sidecar.
+    """
+    safe_stem = _safe_stem(stem)
+    payload = _load_meeting_metadata_payload(safe_stem, out_dir)
+    value = payload.get("transcription")
+    if not isinstance(value, dict) or value.get("quality") not in {
+        "quick", "improved"
+    }:
+        return {**_DEFAULT_TRANSCRIPTION_METADATA, "meeting_glossary": []}
+    return {
+        "quality": value["quality"],
+        "method": str(value.get("method") or ""),
+        "model_id": str(value.get("model_id") or ""),
+        "language": str(value.get("language") or ""),
+        "remote_speakers_combined": (
+            value.get("remote_speakers_combined") is True
+        ),
+        "meeting_glossary": _normalized_metadata_glossary(
+            value.get("meeting_glossary")
+        ),
+    }
+
+
+def save_transcription_metadata(
+    stem: str,
+    quality: str,
+    method: str,
+    model_id: str,
+    language: str,
+    out_dir: Path = OUTPUT_DIR,
+    *,
+    remote_speakers_combined: bool = False,
+    meeting_glossary: object = None,
+) -> Path:
+    """Atomically persist transcript provenance beside the meeting title."""
+    if quality not in {"quick", "improved"}:
+        raise ValueError(f"invalid transcription quality: {quality!r}")
+    safe_stem = _safe_stem(stem)
     meta_path = out_dir / f"{safe_stem}.meta.json"
-    if not meta_path.is_file():
-        return ""
-    try:
-        payload = json.loads(meta_path.read_text(encoding="utf-8"))
-        return str(payload.get("title", "")).strip()
-    except (OSError, json.JSONDecodeError):
-        return ""
+    payload = _load_meeting_metadata_payload(safe_stem, out_dir)
+    payload["transcription"] = {
+        "quality": quality,
+        "method": str(method or ""),
+        "model_id": str(model_id or ""),
+        "language": str(language or ""),
+        "remote_speakers_combined": bool(remote_speakers_combined),
+        "meeting_glossary": _normalized_metadata_glossary(meeting_glossary),
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _atomic_write_text(
+        meta_path,
+        json.dumps(payload, ensure_ascii=False, indent=2),
+    )
+    return meta_path
 
 
 def _hhmmss(seconds: float) -> str:

@@ -477,3 +477,108 @@ def test_load_saved_meeting_returns_qa_history(tmp_path):
                      "meeting_x", out_dir=tmp_path)
     loaded = load_saved_meeting("meeting_x", out_dir=tmp_path)
     assert loaded["qa_history"] == [{"question": "q", "answer": {"answer": "a"}}]
+
+
+# -- Quick/improved transcript provenance -----------------------------------
+
+
+def test_transcription_metadata_shares_meta_sidecar_with_title(tmp_path):
+    from output import (
+        load_transcription_metadata,
+        save_meeting_title,
+        save_transcription_metadata,
+    )
+
+    save_meeting_title("meeting_x", "Weekly", out_dir=tmp_path)
+    save_transcription_metadata(
+        "meeting_x",
+        "quick",
+        "chunked",
+        "whisper-medium",
+        "en",
+        out_dir=tmp_path,
+        meeting_glossary=[{"term": "Nemotron", "variants": ["Nemo"]}],
+    )
+
+    payload = json.loads(
+        (tmp_path / "meeting_x.meta.json").read_text(encoding="utf-8")
+    )
+    assert payload["title"] == "Weekly"
+    assert payload["transcription"] == {
+        "quality": "quick",
+        "method": "chunked",
+        "model_id": "whisper-medium",
+        "language": "en",
+        "remote_speakers_combined": False,
+        "meeting_glossary": [{"term": "Nemotron", "variants": ["Nemo"]}],
+    }
+    assert load_transcription_metadata("meeting_x", out_dir=tmp_path) == payload[
+        "transcription"
+    ]
+
+
+def test_title_update_preserves_transcription_metadata(tmp_path):
+    from output import (
+        load_transcription_metadata,
+        save_meeting_title,
+        save_transcription_metadata,
+    )
+
+    save_transcription_metadata(
+        "meeting_x", "quick", "streaming", "nemotron-q4", "auto",
+        remote_speakers_combined=True,
+        out_dir=tmp_path,
+    )
+    save_meeting_title("meeting_x", "Renamed", out_dir=tmp_path)
+
+    assert load_transcription_metadata("meeting_x", out_dir=tmp_path) == {
+        "quality": "quick",
+        "method": "streaming",
+        "model_id": "nemotron-q4",
+        "language": "auto",
+        "remote_speakers_combined": True,
+        "meeting_glossary": [],
+    }
+
+
+def test_missing_or_corrupt_transcription_metadata_defaults_to_improved(tmp_path):
+    from output import load_transcription_metadata
+
+    expected = {
+        "quality": "improved",
+        "method": "",
+        "model_id": "",
+        "language": "",
+        "remote_speakers_combined": False,
+        "meeting_glossary": [],
+    }
+    assert load_transcription_metadata("missing", out_dir=tmp_path) == expected
+    (tmp_path / "broken.meta.json").write_text(
+        json.dumps({"transcription": {"quality": "mystery"}}),
+        encoding="utf-8",
+    )
+    assert load_transcription_metadata("broken", out_dir=tmp_path) == expected
+
+
+def test_load_saved_meeting_returns_transcription_metadata(tmp_path):
+    from output import save_transcription_metadata
+
+    write_both([Segment(0, 1, "hello", speaker="me")], "meeting_x", out_dir=tmp_path)
+    save_transcription_metadata(
+        "meeting_x", "quick", "chunked", "whisper-medium", "en",
+        out_dir=tmp_path,
+    )
+
+    loaded = load_saved_meeting("meeting_x", out_dir=tmp_path)
+
+    assert loaded["transcription"]["quality"] == "quick"
+
+
+def test_transcription_metadata_rejects_unknown_quality(tmp_path):
+    from output import save_transcription_metadata
+
+    with pytest.raises(ValueError, match="quality"):
+        save_transcription_metadata(
+            "meeting_x", "mystery", "chunked", "model", "en",
+            out_dir=tmp_path,
+        )

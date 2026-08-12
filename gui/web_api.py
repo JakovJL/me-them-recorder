@@ -39,11 +39,14 @@ from config import (
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
     GROQ_MODELS,
+    LIVE_STREAMING_MODELS,
+    LIVE_TRANSCRIPTION_METHODS,
     LOCAL_DEVICES,
     LOCAL_TEMPLATES_FILE,
     MODELS_CACHE,
     MODES,
     OUTPUT_DIR,
+    POST_STOP_TRANSCRIPTION_ACTIONS,
     RECORDING_AUDIO_FORMATS,
     RECORDINGS_DIR,
     RECORDINGS_STORAGE_LIMIT_BYTES,
@@ -490,6 +493,15 @@ class WebApi:
         # leaking names into the next recording.
         self._meeting_speaker_names: dict[str, dict[str, str]] = {}
         self._last_transcript_is_draft = False
+        self._last_transcript_quality: str = ""
+        self._last_transcription_method: str = ""
+        self._last_transcription_model_id: str = ""
+        self._last_transcription_language: str = ""
+        self._last_remote_speakers_combined: bool = False
+        # Frozen per-meeting glossary for a Quick transcript. Pending meeting
+        # context is cleared after Stop so a hotkey-started next meeting cannot
+        # inherit it, while Improve can still reuse the terms from this meeting.
+        self._last_meeting_glossary: list = []
         self._last_stem: str = ""
         self._last_mode: str = "call"
         # In-session flag for imported-audio transcription: ``False`` skips
@@ -560,6 +572,13 @@ class WebApi:
         self._download_cancel = threading.Event()
         self._download_state: Optional[dict] = None
         self._download_gen = 0
+        # The native live runtime and its GGUF models are independent from
+        # the Torch Local Runtime. They share one serialized download slot so
+        # the UI never starts a runtime and model install concurrently.
+        self._live_download_lock = threading.Lock()
+        self._live_download_thread: Optional[threading.Thread] = None
+        self._live_download_cancel = threading.Event()
+        self._live_download_state: Optional[dict] = None
         self._local_setup_lock = threading.Lock()
         self._local_setup_thread: Optional[threading.Thread] = None
         self._local_setup_cancel = threading.Event()
@@ -585,6 +604,9 @@ class WebApi:
         self._live_stop_event: Optional[threading.Event] = None
         self._live_segments: list = []
         self._live_segments_lock: threading.Lock = threading.Lock()
+        self._live_failed: bool = False
+        self._streaming_coordinator = None
+        self._live_validated_model = None
         # Shared stem for one recording session so live events and the saved
         # Source tracks use the same filename prefix.
         self._recording_stem: str = ""
@@ -638,7 +660,10 @@ class WebApi:
             "theme_style": self.settings.theme_style,
             "animations": self.settings.animations,
             "live_transcription": self.settings.live_transcription,
+            "live_transcription_method": self.settings.live_transcription_method,
+            "live_streaming_model": self.settings.live_streaming_model,
             "live_chunk_seconds": self.settings.live_chunk_seconds,
+            "post_stop_transcription": self.settings.post_stop_transcription,
             "global_hotkey_start": self.settings.global_hotkey_start,
             "global_hotkey_stop": self.settings.global_hotkey_stop,
             "automatic_update_checks": self.settings.automatic_update_checks,
@@ -659,6 +684,7 @@ class WebApi:
             "transcript_is_draft": getattr(
                 self, "_last_transcript_is_draft", False
             ),
+            "transcript_quality": getattr(self, "_last_transcript_quality", ""),
             "transcription_state": self._transcription_state,
             "transcription_warning": getattr(self, "_transcription_warning", ""),
             "batch": self._batch_snapshot(),
@@ -724,7 +750,197 @@ class WebApi:
                 snapshot["download"] = dict(state) if state else None
         else:
             snapshot["download"] = None
+        try:
+            import live_model_manager
+            import live_runtime_manager
+
+            live = live_model_manager.snapshot()
+            live["runtime"] = live_runtime_manager.snapshot()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("live model scan failed: %s", exc)
+            live = {
+                "models": [],
+                "total_bytes": 0,
+                "cache_path": "",
+                "runtime": {"ready": False, "error": "scan_failed"},
+            }
+        live_lock = getattr(self, "_live_download_lock", None)
+        if live_lock is not None:
+            with live_lock:
+                live["download"] = (
+                    dict(self._live_download_state)
+                    if self._live_download_state
+                    else None
+                )
+        else:
+            live["download"] = None
+        live["active_model"] = self.settings.live_streaming_model
+        snapshot["live_streaming"] = live
+        snapshot["diarization_available"] = self._import_diarization_available()
         return snapshot
+
+    def get_live_streaming_setup(self) -> dict:
+        """Return the exact optional components required by streaming live."""
+        import live_model_manager
+        import live_runtime_manager
+
+        runtime = live_runtime_manager.snapshot()
+        models = live_model_manager.snapshot()
+        selected = next(
+            (
+                item
+                for item in models["models"]
+                if item["id"] == self.settings.live_streaming_model
+            ),
+            None,
+        )
+        if selected is not None and selected.get("downloaded"):
+            try:
+                validated = live_model_manager.validate_model(selected["id"])
+                self._live_validated_model = (selected["id"], validated)
+            except live_model_manager.LiveModelError as exc:
+                self._live_validated_model = None
+                selected = dict(selected)
+                selected["downloaded"] = False
+                selected["error"] = exc.code
+        else:
+            self._live_validated_model = None
+        missing: list[str] = []
+        if not runtime.get("ready"):
+            missing.append("runtime")
+        if selected is None or not selected.get("downloaded"):
+            missing.append(self.settings.live_streaming_model)
+        return {
+            "ready": not missing,
+            "missing": missing,
+            "runtime": runtime,
+            "model": selected,
+            "language": self.settings.language,
+        }
+
+    def _start_live_download(self, component: str) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.modelsBusy")}
+        import live_model_manager
+
+        if component != "runtime" and live_model_manager.find_live_model(component) is None:
+            return {
+                "ok": False,
+                "error": _msg("error.modelNotFound", value=repr(component)),
+            }
+        with self._live_download_lock:
+            thread = self._live_download_thread
+            if thread is not None and thread.is_alive():
+                return {"ok": False, "error": _msg("error.modelDownloadRunning")}
+            total = 0
+            if component != "runtime":
+                info = live_model_manager.find_live_model(component)
+                total = info.download_bytes if info is not None else 0
+            self._live_download_cancel = threading.Event()
+            cancel = self._live_download_cancel
+            self._live_download_state = {
+                "component": component,
+                "done_bytes": 0,
+                "total_bytes": total,
+                "state": "running",
+                "error": None,
+            }
+            thread = threading.Thread(
+                target=self._run_live_download,
+                args=(component, cancel),
+                name="live-runtime-download",
+                daemon=True,
+            )
+            self._live_download_thread = thread
+        self._put("models_state", self._models_snapshot())
+        thread.start()
+        return {"ok": True}
+
+    def download_live_runtime(self) -> dict:
+        return self._start_live_download("runtime")
+
+    def download_live_model(self, model_id: str) -> dict:
+        return self._start_live_download(str(model_id or ""))
+
+    def _run_live_download(
+        self, component: str, cancel: threading.Event
+    ) -> None:
+        import live_model_manager
+        import live_runtime_manager
+
+        last_emit = [0.0]
+
+        def progress(done: int, total: int) -> None:
+            now = time.monotonic()
+            if now - last_emit[0] < 0.25 and not (total and done >= total):
+                return
+            last_emit[0] = now
+            with self._live_download_lock:
+                if not self._live_download_state:
+                    return
+                self._live_download_state.update(
+                    done_bytes=done,
+                    total_bytes=total or done,
+                )
+                payload = dict(self._live_download_state)
+            # Avoid re-hashing an installed native runtime for every 250 ms
+            # progress tick. The complete snapshot is emitted once at the end.
+            self._put("live_download", payload)
+
+        error = None
+        cancelled = False
+        try:
+            if component == "runtime":
+                live_runtime_manager.download_and_install(
+                    progress=progress, cancel=cancel
+                )
+            else:
+                live_model_manager.download_model(
+                    component, progress=progress, cancel=cancel
+                )
+        except (live_model_manager.LiveModelError, live_runtime_manager.LiveRuntimeError) as exc:
+            cancelled = getattr(exc, "code", "") == "cancelled"
+            if not cancelled:
+                error = _msg("error.liveDownloadFailed", message=str(exc))
+        except Exception as exc:  # noqa: BLE001
+            log.exception("live component download failed")
+            error = _msg("error.liveDownloadFailed", message=str(exc))
+        with self._live_download_lock:
+            if error:
+                self._live_download_state.update(state="error", error=error)
+            else:
+                self._live_download_state = None
+            self._live_download_thread = None
+        if cancelled:
+            log.info("live component download cancelled: %s", component)
+        self._put("models_state", self._models_snapshot())
+
+    def cancel_live_download(self) -> dict:
+        self._live_download_cancel.set()
+        with self._live_download_lock:
+            if self._live_download_state and self._live_download_state["state"] == "error":
+                self._live_download_state = None
+        self._put("models_state", self._models_snapshot())
+        return {"ok": True}
+
+    def delete_live_model(self, model_id: str) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.modelsBusy")}
+        import live_model_manager
+
+        with self._live_download_lock:
+            thread = self._live_download_thread
+            if thread is not None and thread.is_alive():
+                return {"ok": False, "error": _msg("error.modelsBusy")}
+            try:
+                freed = live_model_manager.delete_model(model_id)
+            except live_model_manager.LiveModelError as exc:
+                return {
+                    "ok": False,
+                    "error": _msg("error.modelNotFound", value=str(exc)),
+                }
+        self._put("models_state", self._models_snapshot())
+        return {"ok": True, "freed_bytes": freed}
 
     def get_models_state(self) -> dict:
         return self._models_snapshot()
@@ -2221,6 +2437,87 @@ class WebApi:
             return {"ok": False, "error": _msg("error.transcriptionStartFailed")}
         return {"ok": True}
 
+    def improve_transcript(
+        self,
+        glossary_mode: str = "meeting",
+        template_name: str = "",
+        with_diarization: bool = True,
+    ) -> dict:
+        """Run the configured final ASR while preserving the visible transcript.
+
+        The current quick/improved workspace is the cancellation snapshot and
+        remains visible until the replacement commits. Source audio is never
+        deleted on failure or cancellation.
+        """
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+        if getattr(self, "_transcribing", False):
+            return {"ok": False, "error": _msg("error.waitTranscription")}
+        if getattr(self, "_saving_recording", False):
+            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+        if getattr(self, "_batch_running", False):
+            return {"ok": False, "error": _msg("error.batchRunning")}
+        if getattr(self, "_analyzing", False) or getattr(
+            self, "_asking_question", False
+        ):
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+
+        mode = str(glossary_mode or "meeting")
+        if mode not in {"none", "meeting", "template"}:
+            return {"ok": False, "error": _msg("error.invalidGlossaryMode")}
+        if mode == "none":
+            glossary_prompt = ""
+        elif mode == "meeting":
+            from transcribe.glossary import build_glossary_prompt
+
+            glossary_prompt = build_glossary_prompt(
+                self.settings.glossary,
+                getattr(
+                    self,
+                    "_last_meeting_glossary",
+                    getattr(self, "_meeting_glossary", []),
+                ),
+            )
+        else:
+            store = getattr(self, "_templates", None)
+            template = (
+                find_template(store, str(template_name or ""))
+                if store is not None
+                else None
+            )
+            if template is None:
+                return {"ok": False, "error": _msg("error.templateNotFound")}
+            from transcribe.glossary import build_glossary_prompt
+
+            glossary_prompt = build_glossary_prompt(
+                self.settings.glossary,
+                template.get("terms", []),
+            )
+
+        existing = {
+            key: value
+            for key, value in (getattr(self, "_last_wavs", {}) or {}).items()
+            if value and Path(value).exists()
+        }
+        if not existing:
+            return {"ok": False, "error": _msg("error.retranscribeNoAudio")}
+        visible = list(getattr(self, "_last_segments", []) or [])
+        quality = getattr(self, "_last_transcript_quality", "") or "improved"
+        started = self._start_transcription(
+            existing,
+            self._last_stem or Path(next(iter(existing.values()))).stem,
+            mode_key=self._last_mode,
+            draft_segments=visible,
+            preserved_quality=quality,
+            with_diarization=bool(with_diarization),
+            max_speakers=getattr(self, "_last_max_speakers", None),
+            invalidate_saved_analysis=True,
+            glossary_prompt_override=glossary_prompt,
+        )
+        if not started:
+            return {"ok": False, "error": _msg("error.transcriptionStartFailed")}
+        return {"ok": True}
+
     def set_them_name(self, name: object) -> dict:
         """Store the per-meeting display name for the "them" speaker.
 
@@ -2404,7 +2701,13 @@ class WebApi:
             if speaker_id:
                 segment.speaker_name = names.get(speaker_id, "") or None
 
-    def _apply_role_display_names(self, segments: list, *, preserve_existing=False) -> None:
+    def _apply_role_display_names(
+        self,
+        segments: list,
+        *,
+        preserve_existing: bool = False,
+        them_name: str | None = None,
+    ) -> None:
         """Apply Call-mode me/them names without touching Room speaker ids."""
         from diarize.assign import apply_display_names
 
@@ -2415,7 +2718,11 @@ class WebApi:
         apply_display_names(
             role_segments,
             self.settings.me_name,
-            getattr(self, "_them_name", ""),
+            (
+                getattr(self, "_them_name", "")
+                if them_name is None
+                else str(them_name or "")
+            ),
             preserve_existing=preserve_existing,
         )
 
@@ -2825,6 +3132,45 @@ class WebApi:
         self._persist_settings()
         self._put("settings", {"live_transcription": self.settings.live_transcription})
 
+    def set_live_transcription_method(self, value: str) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        if value not in LIVE_TRANSCRIPTION_METHODS:
+            return {
+                "ok": False,
+                "error": _msg("error.invalidLiveSetting", value=value),
+            }
+        self.settings.live_transcription_method = value
+        self._persist_settings()
+        self._put("settings", {"live_transcription_method": value})
+        return {"ok": True, "value": value}
+
+    def set_live_streaming_model(self, value: str) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        if value not in LIVE_STREAMING_MODELS:
+            return {
+                "ok": False,
+                "error": _msg("error.invalidLiveSetting", value=value),
+            }
+        self.settings.live_streaming_model = value
+        self._persist_settings()
+        self._put("settings", {"live_streaming_model": value})
+        return {"ok": True, "value": value}
+
+    def set_post_stop_transcription(self, value: str) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        if value not in POST_STOP_TRANSCRIPTION_ACTIONS:
+            return {
+                "ok": False,
+                "error": _msg("error.invalidLiveSetting", value=value),
+            }
+        self.settings.post_stop_transcription = value
+        self._persist_settings()
+        self._put("settings", {"post_stop_transcription": value})
+        return {"ok": True, "value": value}
+
     def set_live_chunk_seconds(self, value: float) -> None:
         if self._reject_locked_configuration():
             return
@@ -3086,6 +3432,7 @@ class WebApi:
             return {"ok": False, "error": _msg("error.waitTranscription")}
         if getattr(self, "_batch_running", False):
             return {"ok": False, "error": _msg("error.batchRunning")}
+        mode_key = self.settings.mode
         # Analysis and Q&A no longer block a new recording: they continue in the
         # background and persist their result for the meeting they belong to
         # (see ``_autosave_stale_analysis``) instead of holding the UI hostage.
@@ -3104,13 +3451,25 @@ class WebApi:
         model_error = self._check_required_models_ready()
         if model_error is not None:
             return {"ok": False, "error": model_error}
+        if (
+            self.settings.live_transcription
+            and self.settings.live_transcription_method == "streaming"
+            and mode_key in ("call", "online")
+        ):
+            live_setup = self.get_live_streaming_setup()
+            if not live_setup["ready"]:
+                return {
+                    "ok": False,
+                    "needs_live_setup": True,
+                    "live_setup": live_setup,
+                    "error": _msg("error.liveSetupRequired"),
+                }
         try:
             normalized_max_speakers = self._normalize_max_speakers(max_speakers)
         except ValueError:
             return {"ok": False, "error": _msg("error.invalidSpeakerLimit")}
         from audio.capture import CaptureError, RecordingSession
 
-        mode_key = self.settings.mode
         if mode_key not in ("room", "online"):
             normalized_max_speakers = None
         # Auto mode follows the Windows output at recording time, not merely
@@ -3146,6 +3505,7 @@ class WebApi:
             self._last_stem = ""
             self._loaded_stem = None
             self._meeting_speaker_names = {}
+            self._last_meeting_glossary = []
         self._last_wavs = {}
         self._last_mode = mode_key
         self._last_with_diarization = True
@@ -3188,6 +3548,7 @@ class WebApi:
         self._live_thread = None
         self._live_stop_event = None
         self._live_segments = []
+        self._live_failed = False
         if self.settings.live_transcription and mode_key in ("call", "online") \
                 and self.session.loopback is not None:
             self._start_live_worker(self._recording_stem)
@@ -3322,6 +3683,7 @@ class WebApi:
         paths: dict[str, str] = {}
         save_error = ""
         live_draft = []
+        live_failed = False
         live_worker_stopped = not live_attempted
         try:
             # Freeze the authoritative timeline and reject new callback blocks
@@ -3339,6 +3701,7 @@ class WebApi:
                 with self._live_segments_lock:
                     live_draft = list(self._live_segments)
                 live_draft.sort(key=lambda segment: segment.start)
+                live_failed = bool(getattr(self, "_live_failed", False))
             health = self._channel_health(session)
             self._put("channel_health", health)
             self._log_channel_health(health)
@@ -3376,20 +3739,46 @@ class WebApi:
             self._put("storage", _recordings_storage_state())
         self._live_attempted = False
         if paths and not getattr(self, "_closing", False):
-            if live_attempted:
-                self._start_transcription(
-                    paths,
-                    stem,
-                    mode_key=mode_key,
-                    draft_segments=live_draft,
-                    reuse_cached_engine=True,
-                    max_speakers=max_speakers,
+            if live_attempted and not live_failed and live_draft:
+                live_method = getattr(
+                    self.settings, "live_transcription_method", "chunked"
                 )
+                live_model = (
+                    self.settings.live_streaming_model
+                    if live_method == "streaming"
+                    else self._current_model_value()
+                )
+                self._commit_quick_transcript(
+                    live_draft,
+                    stem,
+                    paths,
+                    method=live_method,
+                    model_id=live_model,
+                    mode_key=mode_key,
+                    remote_speakers_combined=mode_key == "online",
+                )
+                if self.settings.post_stop_transcription == "auto_improve":
+                    from transcribe.glossary import build_glossary_prompt
+
+                    self._start_transcription(
+                        paths,
+                        stem,
+                        mode_key=mode_key,
+                        draft_segments=live_draft,
+                        preserved_quality="quick",
+                        reuse_cached_engine=live_method == "chunked",
+                        max_speakers=max_speakers,
+                        glossary_prompt_override=build_glossary_prompt(
+                            self.settings.glossary,
+                            getattr(self, "_last_meeting_glossary", []),
+                        ),
+                    )
             else:
                 self._start_transcription(
                     paths,
                     stem,
                     mode_key=mode_key,
+                    draft_segments=live_draft or None,
                     max_speakers=max_speakers,
                 )
         if not paths:
@@ -3405,6 +3794,126 @@ class WebApi:
             }
         return {"ok": True, "paths": paths}
 
+    def _commit_quick_transcript(
+        self,
+        segments,
+        stem: str,
+        wavs: dict[str, str],
+        *,
+        method: str,
+        model_id: str,
+        mode_key: str,
+        remote_speakers_combined: bool = False,
+    ) -> bool:
+        """Make live text a complete, usable transcript and retain its source."""
+        committed = list(segments or [])
+        self._apply_role_display_names(committed, preserve_existing=True)
+        frozen_glossary = copy.deepcopy(
+            getattr(self, "_meeting_glossary", []) or []
+        )
+        with self._transcribe_state_lock:
+            self._last_segments = committed
+            self._last_segments_raw = []
+            self._last_transcript_is_draft = False
+            self._last_transcript_quality = "quick"
+            self._last_transcription_method = str(method or "")
+            self._last_transcription_model_id = str(model_id or "")
+            self._last_transcription_language = self.settings.language
+            self._last_remote_speakers_combined = bool(
+                remote_speakers_combined
+            )
+            self._last_meeting_glossary = frozen_glossary
+            self._last_stem = stem
+            self._last_mode = mode_key
+            self._has_transcript = bool(committed)
+            self._transcription_state = "ready" if committed else "idle"
+
+        saved = False
+        title_saved = False
+        if committed:
+            try:
+                from output import (
+                    save_transcription_metadata,
+                    write_both,
+                    write_qa_history,
+                )
+
+                with self._output_guard():
+                    write_both(
+                        committed,
+                        stem=stem,
+                        wav_paths={key: Path(value) for key, value in wavs.items()},
+                        delete_wav=False,
+                    )
+                    save_transcription_metadata(
+                        stem,
+                        "quick",
+                        method,
+                        model_id,
+                        self.settings.language,
+                        remote_speakers_combined=remote_speakers_combined,
+                        meeting_glossary=frozen_glossary,
+                    )
+                    write_qa_history(
+                        list(getattr(self, "_question_history", [])), stem
+                    )
+                saved = True
+                pending_title = getattr(self, "_meeting_title", "")
+                if pending_title:
+                    from output import save_meeting_title
+
+                    save_meeting_title(stem, pending_title)
+                title_saved = True
+                self._emit_meeting_history()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("quick transcript save failed: %s", exc)
+                self._put(
+                    "error",
+                    _msg("error.unexpected", message=str(exc)),
+                )
+
+        # Quick is a complete meeting boundary. Freeze its context above and
+        # clear pending fields just like a successful final pass, otherwise a
+        # global-hotkey recording could silently inherit names or glossary.
+        with self._transcribe_state_lock:
+            self._them_name = ""
+            self._meeting_glossary = []
+            self._meeting_template = None
+            if title_saved:
+                self._meeting_title = ""
+        self._put(
+            "meeting_context",
+            {
+                "meeting_glossary": [],
+                "them_name": "",
+                "meeting_title": getattr(self, "_meeting_title", ""),
+                "loaded": False,
+                "mode": mode_key,
+            },
+        )
+
+        self._put(
+            "done",
+            (
+                stem,
+                self._segment_payload(committed),
+                mode_key,
+                {
+                    "draft": False,
+                    "finalizing": False,
+                    "duration": self._segments_duration(committed),
+                    "quality": "quick",
+                    "remote_speakers_combined": bool(
+                        remote_speakers_combined
+                    ),
+                },
+            ),
+        )
+        self._put("transcript_quality", "quick")
+        self._put("has_transcript", bool(committed))
+        self._put("transcription_state", self._transcription_state)
+        return saved or not committed
+
     # ---------------------------------------------------------- live transcription
     def _start_live_worker(self, stem: str) -> None:
         """Spawn the per-chunk live worker for an active Call/Online recording.
@@ -3419,6 +3928,7 @@ class WebApi:
         self._live_attempted = True
         self._live_stop_event = threading.Event()
         self._live_segments = []
+        self._live_failed = False
         self._live_question_state = "idle"
         self._live_question_error = ""
         self._live_question_history = []
@@ -3429,13 +3939,146 @@ class WebApi:
         self._put("live_question_reset", None)
         self._put("transcription_state", "running")
         self._put("has_transcript", False)
+        target = (
+            self._run_streaming_live
+            if self.settings.live_transcription_method == "streaming"
+            else self._run_live
+        )
         thread = threading.Thread(
-            target=self._run_live, args=(stem,), name="live", daemon=True
+            target=target, args=(stem,), name="live", daemon=True
         )
         self._live_thread = thread
         thread.start()
         # Reference SessionState so a failed import surfaces early, not mid-run.
         _ = SessionState
+
+    def _run_streaming_live(self, stem: str) -> None:
+        """Continuously feed two capture channels into one native model."""
+        from audio.capture import SessionState
+        from live_model_manager import validate_model
+        from live_runtime_client import get_live_runtime_client
+        from transcribe.streaming import StreamingCoordinator
+
+        session = self.session
+        if session is None or session.loopback is None:
+            self._live_running = False
+            return
+        generation = self._live_gen
+        coordinator_holder: dict[str, StreamingCoordinator] = {}
+
+        def emit_delta(event: dict) -> None:
+            coordinator = coordinator_holder.get("value")
+            if coordinator is None:
+                return
+            with self._live_segments_lock:
+                self._live_segments = coordinator.segments
+            if self._live_running and self._live_gen == generation:
+                self._put("live_delta", event)
+
+        coordinator = StreamingCoordinator(
+            get_live_runtime_client(),
+            emit_delta,
+            generation=generation,
+        )
+        coordinator_holder["value"] = coordinator
+        self._streaming_coordinator = coordinator
+        me_start = 0
+        them_start = 0
+        self._put("live_state", "streaming")
+        try:
+            validated = getattr(self, "_live_validated_model", None)
+            if validated and validated[0] == self.settings.live_streaming_model:
+                path = Path(validated[1])
+            else:
+                path = validate_model(self.settings.live_streaming_model)
+            self._live_validated_model = None
+            coordinator.start(
+                path,
+                backend="auto",
+                language=self.settings.language,
+            )
+            while self._live_running and self.session is session:
+                if session.state == SessionState.RECORDING:
+                    me_start, them_start = self._streaming_drain_once(
+                        session,
+                        coordinator,
+                        me_start,
+                        them_start,
+                    )
+                event = self._live_stop_event
+                if event is None or event.wait(0.10):
+                    break
+            # Stop freezes capture before signalling the worker, so the final
+            # drain consumes a stable snapshot without adding late audio.
+            if self.session is session:
+                me_start, them_start = self._streaming_drain_once(
+                    session,
+                    coordinator,
+                    me_start,
+                    them_start,
+                )
+            segments = coordinator.finalize()
+            with self._live_segments_lock:
+                self._live_segments = segments
+        except Exception:  # noqa: BLE001
+            log.exception("live: streaming runtime failed")
+            self._live_failed = True
+            try:
+                coordinator.abort()
+            except Exception:  # noqa: BLE001
+                log.debug("live: streaming abort failed", exc_info=True)
+            # A failure before the first committed token should use the normal
+            # post-Stop pipeline. If useful text already exists, retain it only
+            # as a recovery draft while the full-source pass replaces it.
+            with self._live_segments_lock:
+                has_text = bool(self._live_segments)
+            self._live_attempted = has_text
+            self._put("warn", _msg("warn.liveStreamingError"))
+        finally:
+            if self._streaming_coordinator is coordinator:
+                self._streaming_coordinator = None
+            self._live_thread = None
+            self._live_stop_event = None
+            self._live_running = False
+
+    @staticmethod
+    def _stream_timeline_start(stream, start_index: int) -> float:
+        with stream.lock:
+            index = min(start_index, len(stream.chunks))
+            if 0 <= index < len(stream.chunks):
+                return float(stream.chunks[index].t_start)
+        return 0.0
+
+    def _streaming_drain_once(
+        self,
+        session,
+        coordinator,
+        me_start: int,
+        them_start: int,
+    ) -> tuple[int, int]:
+        from audio.io import collect_chunk_samples
+
+        mic = session.mic.stream
+        loopback = session.loopback.stream
+        me_offset = self._stream_timeline_start(mic, me_start)
+        them_offset = self._stream_timeline_start(loopback, them_start)
+        me_samples, me_next = collect_chunk_samples(mic, me_start)
+        them_samples, them_next = collect_chunk_samples(loopback, them_start)
+        if me_samples.size:
+            coordinator.feed(
+                "me",
+                me_samples,
+                mic.sample_rate,
+                timeline_start=me_offset,
+            )
+        if them_samples.size:
+            coordinator.feed(
+                "them",
+                them_samples,
+                loopback.sample_rate,
+                timeline_start=them_offset,
+            )
+        return me_next, them_next
 
     def _run_live(self, stem: str) -> None:
         """Live worker body: drain → transcribe → emit until stopped."""
@@ -3465,6 +4108,7 @@ class WebApi:
             engine = get_engine(engine_key, self._current_model_value())
         except Exception:  # noqa: BLE001
             log.exception("live: engine warmup failed")
+            self._live_failed = True
             self._put("warn", _msg("warn.liveEngineFailed"))
             # Fall back to the normal post-stop pipeline on stop.
             self._live_attempted = False
@@ -3508,6 +4152,7 @@ class WebApi:
                     # Keep any completed draft chunks. Stop will still run the
                     # normal full-source pass even though live inference ended.
                     log.exception("live: chunk transcription failed")
+                    self._live_failed = True
                     self._put(
                         "warn",
                         _msg("warn.liveError"),
@@ -3527,6 +4172,7 @@ class WebApi:
                     )
                 except Exception:  # noqa: BLE001
                     log.exception("live: final drain failed")
+                    self._live_failed = True
                 else:
                     live_phase("streaming")
         finally:
@@ -3638,6 +4284,18 @@ class WebApi:
         if thread is not None and thread.is_alive():
             thread.join(timeout=2.0)
             if thread.is_alive():
+                self._live_failed = True
+                if getattr(
+                    getattr(self, "settings", None),
+                    "live_transcription_method",
+                    "chunked",
+                ) == "streaming":
+                    try:
+                        from live_runtime_client import get_live_runtime_client
+
+                        get_live_runtime_client().close(force=True)
+                    except Exception:  # noqa: BLE001
+                        log.debug("live: forced runtime close failed", exc_info=True)
                 log.warning("live: worker still busy; will finish in background")
                 return
         self._live_thread = None
@@ -4319,6 +4977,25 @@ class WebApi:
                 "transcript_is_draft": bool(
                     getattr(self, "_last_transcript_is_draft", False)
                 ),
+                "transcript_quality": getattr(
+                    self, "_last_transcript_quality", ""
+                ),
+                "transcription_method": getattr(
+                    self, "_last_transcription_method", ""
+                ),
+                "transcription_model_id": getattr(
+                    self, "_last_transcription_model_id", ""
+                ),
+                "transcription_language": getattr(
+                    self, "_last_transcription_language", ""
+                ),
+                "remote_speakers_combined": bool(
+                    getattr(self, "_last_remote_speakers_combined", False)
+                ),
+                "last_meeting_glossary": copy.deepcopy(
+                    getattr(self, "_last_meeting_glossary", [])
+                ),
+                "wavs": copy.deepcopy(getattr(self, "_last_wavs", {}) or {}),
                 "stem": getattr(self, "_last_stem", ""),
                 "mode": getattr(self, "_last_mode", "call"),
                 "with_diarization": bool(
@@ -4370,6 +5047,25 @@ class WebApi:
             self._last_transcript_is_draft = bool(
                 snapshot.get("transcript_is_draft", False)
             )
+            self._last_transcript_quality = snapshot.get(
+                "transcript_quality", ""
+            )
+            self._last_transcription_method = snapshot.get(
+                "transcription_method", ""
+            )
+            self._last_transcription_model_id = snapshot.get(
+                "transcription_model_id", ""
+            )
+            self._last_transcription_language = snapshot.get(
+                "transcription_language", ""
+            )
+            self._last_remote_speakers_combined = bool(
+                snapshot.get("remote_speakers_combined", False)
+            )
+            self._last_meeting_glossary = copy.deepcopy(
+                snapshot.get("last_meeting_glossary", [])
+            )
+            self._last_wavs = copy.deepcopy(snapshot.get("wavs", {}))
             self._last_stem = snapshot.get("stem", "")
             self._last_mode = snapshot.get("mode", "call")
             self._last_with_diarization = bool(
@@ -4411,10 +5107,18 @@ class WebApi:
                     "draft": self._last_transcript_is_draft,
                     "finalizing": False,
                     "duration": self._segments_duration(segments),
+                    "quality": self._last_transcript_quality or "improved",
+                    "remote_speakers_combined": (
+                        self._last_remote_speakers_combined
+                    ),
                 },
             ),
         )
         self._put("has_transcript", self._has_transcript)
+        self._put("has_wav", bool(self._last_wavs))
+        self._put(
+            "transcript_quality", self._last_transcript_quality or "improved"
+        )
         self._put("transcription_warning", self._transcription_warning)
         self._put("analysis_done", self._last_analysis)
         self._put("analysis_state", self._analysis_state)
@@ -4492,6 +5196,8 @@ class WebApi:
         with_diarization: bool = True,
         max_speakers: Optional[int] = None,
         invalidate_saved_analysis: bool = False,
+        preserved_quality: str | None = None,
+        glossary_prompt_override: str | None = None,
     ) -> bool:
         if getattr(self, "_batch_running", False):
             self._put("error", _msg("error.batchRunning"))
@@ -4511,7 +5217,24 @@ class WebApi:
             args = (mono, engine_key)
 
         has_draft = bool(draft_segments)
+        preserved_quality = (
+            preserved_quality
+            if preserved_quality in {"quick", "improved"}
+            else ("draft" if has_draft else "")
+        )
+        recovery_is_draft = preserved_quality == "draft"
         draft_snapshot = list(draft_segments or [])
+        # A Quick transcript is a complete meeting boundary, so its pending
+        # Recorder fields have already been cleared. Capture the frozen Call
+        # speaker name from the visible transcript before replacing it; this
+        # also preserves names when re-transcribing a saved Call meeting.
+        role_them_name = (
+            self._call_them_name(draft_snapshot)
+            or self._call_them_name(
+                list(getattr(self, "_last_segments", []) or [])
+            )
+            or str(getattr(self, "_them_name", "") or "")
+        )
         wav_snapshot = dict(wavs)
         cancel_event = threading.Event()
         cancel_snapshot = self._transcription_snapshot()
@@ -4543,7 +5266,9 @@ class WebApi:
                 self._events.queue.extend(kept)
             self._last_segments = list(draft_segments or [])
             self._last_segments_raw = []
-            self._last_transcript_is_draft = has_draft
+            self._last_transcript_is_draft = recovery_is_draft
+            if has_draft and preserved_quality != "draft":
+                self._last_transcript_quality = preserved_quality
             self._last_stem = stem
             self._last_mode = mode_key
             self._last_max_speakers = (
@@ -4558,6 +5283,12 @@ class WebApi:
                 self._events.put((kind, payload))
 
         if has_draft:
+            done_meta = {
+                "draft": recovery_is_draft,
+                "finalizing": True,
+            }
+            if preserved_quality in {"quick", "improved"}:
+                done_meta["quality"] = preserved_quality
             put("done", (
                 stem,
                 [
@@ -4565,7 +5296,7 @@ class WebApi:
                     for s in self._last_segments
                 ],
                 mode_key,
-                {"draft": True, "finalizing": True},
+                done_meta,
             ))
 
         try:
@@ -4577,7 +5308,7 @@ class WebApi:
             self._finish_transcription(
                 "error", has_draft, put,
                 generation=gen,
-                draft_segments=draft_snapshot,
+                draft_segments=(draft_snapshot if recovery_is_draft else []),
                 stem=stem,
                 wavs=wav_snapshot,
             )
@@ -4606,7 +5337,7 @@ class WebApi:
                     self._finish_transcription(
                         "error", has_draft, put,
                         generation=gen,
-                        draft_segments=draft_snapshot,
+                        draft_segments=(draft_snapshot if recovery_is_draft else []),
                         stem=stem,
                         wavs=wav_snapshot,
                     )
@@ -4622,14 +5353,19 @@ class WebApi:
                     self._finish_transcription(
                         "error", has_draft, put,
                         generation=gen,
-                        draft_segments=draft_snapshot,
+                        draft_segments=(draft_snapshot if recovery_is_draft else []),
                         stem=stem,
                         wavs=wav_snapshot,
                     )
                     return
                 from transcribe.params import default_params
                 from transcribe import pipeline
-                params = default_params(language, self._glossary_prompt())
+                params = default_params(
+                    language,
+                    self._glossary_prompt()
+                    if glossary_prompt_override is None
+                    else glossary_prompt_override,
+                )
                 if engine_key == "local":
                     put("status", _msg("status.transcribing"))
 
@@ -4736,6 +5472,13 @@ class WebApi:
                     self._last_segments = segments
                     self._last_stem = stem
                     self._last_transcript_is_draft = False
+                    self._last_transcript_quality = "improved"
+                    self._last_transcription_method = "final"
+                    self._last_transcription_model_id = engine_model
+                    self._last_transcription_language = language
+                    self._last_remote_speakers_combined = bool(
+                        mode_key == "online" and not with_diarization
+                    )
                     if invalidate_saved_analysis:
                         self._transcript_content_dirty = True
                     self._transcription_warning = diarization_warning or ""
@@ -4755,9 +5498,13 @@ class WebApi:
                     )
                     self._apply_speaker_name_map(segments, speaker_names)
                     if mode_key == "online":
-                        self._apply_role_display_names(segments)
+                        self._apply_role_display_names(
+                            segments, them_name=role_them_name
+                        )
                 else:
-                    self._apply_role_display_names(segments)
+                    self._apply_role_display_names(
+                        segments, them_name=role_them_name
+                    )
                 with self._transcribe_state_lock:
                     if not self._transcription_generation_current(gen):
                         return
@@ -4770,13 +5517,23 @@ class WebApi:
                     self._them_name = ""
                     self._meeting_glossary = []
                     self._meeting_template = None
+                    self._last_meeting_glossary = []
                 duration = self._segments_duration(segments)
                 put("done", (
                     stem,
                     self._segment_payload(segments),
                     mode_key,
-                    {"draft": False, "finalizing": False, "duration": duration},
+                    {
+                        "draft": False,
+                        "finalizing": False,
+                        "duration": duration,
+                        "quality": "improved",
+                        "remote_speakers_combined": bool(
+                            mode_key == "online" and not with_diarization
+                        ),
+                    },
                 ))
+                put("transcript_quality", "improved")
                 if diarization_warning:
                     put("transcription_warning", diarization_warning)
                     put("warn", diarization_warning)
@@ -4793,6 +5550,7 @@ class WebApi:
                             stem=stem,
                             wavs=wav_snapshot,
                             generation=gen,
+                            quality="improved",
                         )
                     )
                 # The pending title is consumed only when a save actually
@@ -4829,7 +5587,7 @@ class WebApi:
                 self._finish_transcription(
                     "error", keep_draft, put,
                     generation=gen,
-                    draft_segments=draft_snapshot,
+                    draft_segments=(draft_snapshot if recovery_is_draft else []),
                     stem=stem,
                     wavs=wav_snapshot,
                 )
@@ -4850,7 +5608,7 @@ class WebApi:
         self._transcript_content_dirty = False
 
     def save_outputs(self, delete_wav: bool, title: str = "") -> dict:
-        from output import write_both
+        from output import save_transcription_metadata, write_both
         if getattr(self, "session", None) is not None:
             return {"ok": False, "error": _msg("error.stopRecordingFirst")}
         if getattr(self, "_transcribing", False):
@@ -4865,12 +5623,29 @@ class WebApi:
             self._last_segments,
             preserve_existing=True,
         )
+        quality = getattr(self, "_last_transcript_quality", "") or "improved"
+        delete_source = bool(delete_wav) and quality == "improved"
         try:
             with self._output_guard():
                 paths = write_both(
                     self._last_segments, stem=self._last_stem or "meeting",
                     wav_paths={k: Path(v) for k, v in self._last_wavs.items()},
-                    delete_wav=bool(delete_wav),
+                    delete_wav=delete_source,
+                )
+                save_transcription_metadata(
+                    self._last_stem or "meeting",
+                    quality,
+                    getattr(self, "_last_transcription_method", ""),
+                    getattr(self, "_last_transcription_model_id", ""),
+                    getattr(self, "_last_transcription_language", ""),
+                    remote_speakers_combined=bool(
+                        getattr(self, "_last_remote_speakers_combined", False)
+                    ),
+                    meeting_glossary=(
+                        getattr(self, "_last_meeting_glossary", [])
+                        if quality == "quick"
+                        else []
+                    ),
                 )
                 self._delete_stale_analysis_after_write(
                     self._last_stem or "meeting"
@@ -4896,7 +5671,7 @@ class WebApi:
         if isinstance(undo, dict):
             undo["saved_after_apply"] = True
         self._put("status", _msg("status.savedFile", name=paths["txt"].name))
-        if delete_wav:
+        if delete_source:
             self._last_wavs = {
                 key: value for key, value in self._last_wavs.items()
                 if Path(value).exists()
@@ -4914,8 +5689,9 @@ class WebApi:
         stem: str | None = None,
         wavs: dict[str, str] | None = None,
         generation: int | None = None,
+        quality: str = "improved",
     ) -> None:
-        from output import write_both
+        from output import save_transcription_metadata, write_both
         if not self._transcription_generation_current(generation):
             return
         segments = list(
@@ -4926,7 +5702,9 @@ class WebApi:
         stem = stem or getattr(self, "_last_stem", None) or "meeting"
         source_wavs = wavs if wavs is not None else getattr(self, "_last_wavs", {})
         try:
-            delete_wav = self.settings.delete_wav_after
+            delete_wav = (
+                self.settings.delete_wav_after and quality == "improved"
+            )
             # Hold the transcription state lock through the final write. This
             # gives cancel_transcription an atomic boundary: it either bumps
             # the generation before this check, or waits for this short write
@@ -4941,6 +5719,25 @@ class WebApi:
                         segments, stem=stem,
                         wav_paths={k: Path(v) for k, v in source_wavs.items()},
                         delete_wav=delete_wav,
+                    )
+                    save_transcription_metadata(
+                        stem,
+                        quality,
+                        getattr(self, "_last_transcription_method", ""),
+                        getattr(self, "_last_transcription_model_id", ""),
+                        getattr(self, "_last_transcription_language", ""),
+                        remote_speakers_combined=bool(
+                            getattr(
+                                self,
+                                "_last_remote_speakers_combined",
+                                False,
+                            )
+                        ),
+                        meeting_glossary=(
+                            getattr(self, "_last_meeting_glossary", [])
+                            if quality == "quick"
+                            else []
+                        ),
                     )
                     self._delete_stale_analysis_after_write(stem)
                     from output import write_qa_history
@@ -5043,6 +5840,7 @@ class WebApi:
 
         segments = loaded["segments"]
         loaded_stem = str(loaded["stem"])
+        transcription = dict(loaded.get("transcription", {}))
         # Resolve the saved analysis (and its display model name) before taking
         # the state lock so the lock is held only briefly.
         saved_analysis = loaded["analysis"]
@@ -5064,6 +5862,24 @@ class WebApi:
             self._last_segments = segments
             self._last_segments_raw = []
             self._last_transcript_is_draft = bool(loaded.get("draft", False))
+            self._last_transcript_quality = str(
+                transcription.get("quality", "improved")
+            )
+            self._last_transcription_method = str(
+                transcription.get("method", "")
+            )
+            self._last_transcription_model_id = str(
+                transcription.get("model_id", "")
+            )
+            self._last_transcription_language = str(
+                transcription.get("language", "")
+            )
+            self._last_remote_speakers_combined = bool(
+                transcription.get("remote_speakers_combined", False)
+            )
+            self._last_meeting_glossary = copy.deepcopy(
+                transcription.get("meeting_glossary", [])
+            )
             self._last_stem = loaded_stem
             self._loaded_stem = loaded_stem
             self._them_name = ""
@@ -5181,7 +5997,16 @@ class WebApi:
             self._last_stem,
             self._segment_payload(segments),
             self._last_mode,
+            {
+                "draft": bool(loaded.get("draft", False)),
+                "finalizing": False,
+                "quality": self._last_transcript_quality,
+                "remote_speakers_combined": (
+                    self._last_remote_speakers_combined
+                ),
+            },
         ))
+        self._put("transcript_quality", self._last_transcript_quality)
         self._put("transcript_draft", bool(loaded.get("draft", False)))
         self._put("has_wav", bool(self._last_wavs))
         self._put("capture_warning", "")
@@ -6379,6 +7204,12 @@ class WebApi:
             shutdown_runtime_client()
         except Exception:  # noqa: BLE001
             log.exception("local runtime shutdown failed")
+        try:
+            from live_runtime_client import shutdown_live_runtime_client
+
+            shutdown_live_runtime_client()
+        except Exception:  # noqa: BLE001
+            log.exception("live runtime shutdown failed")
         self.settings.input_device = _device_identity(self._choice_info("mic", self._current_device_label("mic")))
         if not self.settings.loopback_auto:
             self.settings.loopback_device = _device_identity(

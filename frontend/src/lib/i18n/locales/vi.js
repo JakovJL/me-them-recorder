@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.vi,
   'dialog.cancel': 'Hủy',
   'dialog.download': 'Tải xuống',
   'dialog.delete': 'Xóa',
@@ -319,7 +322,7 @@ export default {
   'settings.autoSaveTranscriptDesc': 'Tự động lưu TXT và JSON sau khi phiên âm hoàn tất.',
   'settings.liveTranscription': 'Phiên âm trực tiếp',
   'settings.liveTranscriptionDesc': 'Hiển thị bản phiên âm nháp trong cuộc gọi hoặc bản ghi Phòng online.',
-  'settings.liveOnlyCall': 'Phiên âm trực tiếp chỉ khả dụng trong chế độ Call.',
+  'settings.liveOnlyCall': 'Phiên âm trực tiếp không khả dụng trong Room; hãy dùng Call hoặc Online.',
   'settings.liveInterval': 'Khoảng thời gian đoạn phiên âm trực tiếp',
   'settings.liveIntervalDesc': 'Khoảng ngắn hơn cập nhật bản nháp sớm hơn nhưng giảm chất lượng nhận dạng vì mô hình nhận ít ngữ cảnh hơn. Khuyến nghị: 30–60 giây.',
   'settings.liveIntervalQualityTitle': 'Chất lượng nhận dạng sẽ thấp hơn',
@@ -428,7 +431,7 @@ export default {
   'sidebar.confirmClear': 'Xóa {{count}} tệp âm thanh nguồn ({{bytes}}) khỏi thư mục?\n\n{{path}}\n\nTXT và JSON đã hoàn tất sẽ không bị xóa.',
   'sidebar.clearedWav': 'Đã xóa tệp âm thanh: {{deleted}}, giải phóng {{freed}}',
   'sidebar.clearFailed': 'Không thể dọn dẹp thư mục bản ghi.',
-  'sidebar.liveRoomWarning': 'Phiên âm trực tiếp chỉ khả dụng trong chế độ Call. Nó sẽ không chạy trong khi ghi Room.',
+  'sidebar.liveRoomWarning': 'Phiên âm trực tiếp không chạy trong Room. Hãy dùng Call hoặc Online cho văn bản Me/Them trực tiếp.',
   'topbar.rec': 'Đang ghi âm',
   'topbar.idle': 'Không ghi âm',
   'topbar.minimize': 'Thu nhỏ',

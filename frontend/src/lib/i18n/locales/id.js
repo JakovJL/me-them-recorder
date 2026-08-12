@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.id,
   'dialog.cancel': 'Batal',
   'dialog.download': 'Unduh',
   'dialog.delete': 'Hapus',
@@ -319,7 +322,7 @@ export default {
   'settings.autoSaveTranscriptDesc': 'Simpan TXT dan JSON secara otomatis setelah transkripsi selesai.',
   'settings.liveTranscription': 'Transkripsi langsung',
   'settings.liveTranscriptionDesc': 'Tampilkan draf transkrip selama panggilan atau rekaman Room online.',
-  'settings.liveOnlyCall': 'Transkripsi langsung hanya tersedia dalam mode Call.',
+  'settings.liveOnlyCall': 'Transkripsi langsung tidak tersedia dalam mode Room; gunakan Call atau Online.',
   'settings.liveInterval': 'Interval potongan transkripsi langsung',
   'settings.liveIntervalDesc': 'Interval lebih pendek memperbarui draf lebih cepat tetapi mengurangi kualitas pengenalan karena model mendapat lebih sedikit konteks. Direkomendasikan: 30–60 detik.',
   'settings.liveIntervalQualityTitle': 'Kualitas pengenalan akan lebih rendah',
@@ -428,7 +431,7 @@ export default {
   'sidebar.confirmClear': 'Hapus {{count}} file audio sumber ({{bytes}}) dari folder?\n\n{{path}}\n\nTXT dan JSON yang selesai tidak akan dihapus.',
   'sidebar.clearedWav': 'File audio dihapus: {{deleted}}, membebaskan {{freed}}',
   'sidebar.clearFailed': 'Tidak dapat membersihkan folder rekaman.',
-  'sidebar.liveRoomWarning': 'Transkripsi langsung hanya tersedia dalam mode Call. Ini tidak akan berjalan selama perekaman Room.',
+  'sidebar.liveRoomWarning': 'Transkripsi langsung tidak berjalan dalam mode Room. Gunakan Call atau Online untuk teks Me/Them langsung.',
   'topbar.rec': 'Sedang merekam',
   'topbar.idle': 'Tidak merekam',
   'topbar.minimize': 'Minimalkan',

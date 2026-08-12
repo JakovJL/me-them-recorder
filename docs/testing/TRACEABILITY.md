@@ -13,7 +13,8 @@ expanded.
 | REC-004 | AC-REC-002 | TC-REC-001 | Automated: Stop state tests; manual device coverage required |
 | REC-005 | AC-REC-003 | TC-REC-005 | Automated: transcription failure/retry tests |
 | CAP-001 | AC-CAP-001 | TC-REC-003 | Target: add end-to-end health-monitor case |
-| TRN-003 | AC-REC-003 | TC-REC-004, TC-REC-005 | Automated: live/partial event tests; manual timing coverage required |
+| TRN-003, TRN-007 | AC-REC-005 | TC-REC-004, TC-REC-007, TC-REC-008 | Automated: settings migration, live delta, Quick lifecycle, Improve/cancel/failure tests; native timing/audio quality manual coverage required |
+| TRN-008, NFR-008 | AC-TRN-005 | TC-TRN-007 | Automated: catalog, downloader, archive/path/protocol and crash-fallback contracts; Target: native build plus full corpus/hardware/update audit |
 | TRN-004 | AC-TRN-001 | TC-TRN-001, TC-TRN-002 | Automated: setup/model guard tests |
 | TRN-005 | AC-TRN-003 | TC-TRN-006 | Automated: audio I/O tests; manual installed-build coverage required |
 | TRN-006 | — | TC-SET-001 | Automated: glossary tests |
@@ -38,7 +39,10 @@ expanded.
 
 ## Gaps to close first
 
-1. Add an end-to-end capture-health test for missing and silent channels.
-2. Add a native tray smoke test that records while the window is hidden.
-3. Add a frozen-build mixed-format history test.
-4. Add a full 15-locale UI smoke pass to the release checklist.
+1. Build and smoke the native sidecar on the supported MSVC/CMake toolchain.
+2. Complete the streaming 20-hour corpus, stability, licensing, and installed-
+   update audit; do not publish runtime/model assets before it passes.
+3. Add an end-to-end capture-health test for missing and silent channels.
+4. Add a native tray smoke test that records while the window is hidden.
+5. Add a frozen-build mixed-format history test.
+6. Add a full 15-locale UI smoke pass to the release checklist.

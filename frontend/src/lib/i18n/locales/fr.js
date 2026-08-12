@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.fr,
   'dialog.cancel': 'Annuler',
   'dialog.download': 'Télécharger',
   'dialog.delete': 'Supprimer',
@@ -319,7 +322,7 @@ export default {
   'settings.autoSaveTranscriptDesc': 'Sauvegarde automatiquement TXT et JSON à la fin de la transcription.',
   'settings.liveTranscription': 'Transcription en direct',
   'settings.liveTranscriptionDesc': 'Affiche un brouillon de transcription pendant un appel ou un enregistrement en salle en ligne.',
-  'settings.liveOnlyCall': 'La transcription en direct n’est disponible qu’en mode Appel.',
+  'settings.liveOnlyCall': 'La transcription en direct est indisponible en mode Salle ; utilisez Appel ou En ligne.',
   'settings.liveInterval': 'Intervalle des segments de transcription en direct',
   'settings.liveIntervalDesc': 'Des intervalles plus courts mettent à jour le brouillon plus tôt, mais réduisent la qualité de reconnaissance car le modèle reçoit moins de contexte. Recommandé : 30–60 secondes.',
   'settings.liveIntervalQualityTitle': 'La qualité de reconnaissance sera réduite',
@@ -428,7 +431,7 @@ export default {
   'sidebar.confirmClear': 'Supprimer {{count}} fichier(s) audio source ({{bytes}}) du dossier ?\n\n{{path}}\n\nLes TXT et JSON terminés ne seront pas supprimés.',
   'sidebar.clearedWav': 'Fichiers audio supprimés : {{deleted}}, {{freed}} libérés',
   'sidebar.clearFailed': 'Impossible de nettoyer le dossier des enregistrements.',
-  'sidebar.liveRoomWarning': 'La transcription en direct n’est disponible qu’en mode Appel. Elle ne fonctionnera pas pendant les enregistrements en mode Salle.',
+  'sidebar.liveRoomWarning': 'La transcription en direct ne fonctionne pas en mode Salle. Utilisez Appel ou En ligne pour le texte Me/Them.',
   'topbar.rec': 'Enregistrement en cours',
   'topbar.idle': 'Aucun enregistrement',
   'topbar.minimize': 'Réduire',

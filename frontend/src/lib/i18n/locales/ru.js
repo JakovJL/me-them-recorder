@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.ru,
   'dialog.cancel': 'Отмена',
   'dialog.download': 'Скачать',
   'dialog.delete': 'Удалить',
@@ -316,7 +319,7 @@ export default {
   'settings.autoSaveTranscriptDesc': 'Автоматически сохранять TXT и JSON после завершения транскрипции.',
   'settings.liveTranscription': 'Живая транскрипция',
   'settings.liveTranscriptionDesc': 'Показывать черновик расшифровки во время звонка или записи Онлайн-комнаты.',
-  'settings.liveOnlyCall': 'Живая транскрипция доступна только в режиме «Звонок».',
+  'settings.liveOnlyCall': 'Живая транскрипция недоступна в режиме «Комната»; используйте «Звонок» или «Онлайн».',
   'settings.liveInterval': 'Интервал частей живой транскрипции',
   'settings.liveIntervalDesc': 'Чем короче интервал, тем быстрее обновляется черновик, но тем ниже качество распознавания: модели не хватает контекста. Рекомендуется 30–60 секунд.',
   'settings.liveIntervalQualityTitle': 'Качество распознавания будет ниже',
@@ -425,7 +428,7 @@ export default {
   'sidebar.confirmClear': 'Удалить {{count}} исходных аудиофайл(а/ов) ({{bytes}}) из папки?\n\n{{path}}\n\nГотовые TXT и JSON не будут удалены.',
   'sidebar.clearedWav': 'Удалено аудиофайлов: {{deleted}}, освобождено {{freed}}',
   'sidebar.clearFailed': 'Не удалось очистить папку записей.',
-  'sidebar.liveRoomWarning': 'Живая транскрипция доступна только в режиме «Звонок». В режиме «Комната» она не работает.',
+  'sidebar.liveRoomWarning': 'В режиме «Комната» живая транскрипция не работает. Для Me/Them в реальном времени используйте «Звонок» или «Онлайн».',
   'topbar.rec': 'Идёт запись',
   'topbar.idle': 'Запись не идёт',
   'topbar.minimize': 'Свернуть',

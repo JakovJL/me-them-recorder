@@ -3,7 +3,7 @@
   import Dropdown from './Dropdown.svelte';
   import {
     settings, devices, recState, transcriptionState, analysisState,
-    questionState, storage, view, settingsOpen, transcriptDraft, modelsState,
+    questionState, storage, view, settingsOpen, transcriptDraft, transcriptQuality, modelsState,
     modelDownload,
     showLocalSetup,
   } from '../lib/store.js';
@@ -111,7 +111,10 @@
     const current = $storage;
     const confirmed = await confirmDialog({
       title: $t('dialog.titleClearAudio'),
-      message: $t('sidebar.confirmClear', { count: current.count, bytes: formatBytes(current.bytes, $t), path: current.path }),
+      message: $t(
+        $transcriptQuality === 'quick' ? 'sidebar.confirmClearQuick' : 'sidebar.confirmClear',
+        { count: current.count, bytes: formatBytes(current.bytes, $t), path: current.path },
+      ),
       confirmLabel: $t('dialog.delete'),
       cancelLabel: $t('dialog.cancel'),
       danger: true,
@@ -127,6 +130,10 @@
   }
 
   $: m = $settings;
+  $: languageOptions = m.language_values.map((value) => ({
+    value,
+    label: $t(`language.${value}`),
+  }));
 </script>
 
 <aside class="sidebar" class:collapsed>
@@ -201,7 +208,7 @@
       <Dropdown
         id="language"
         value={m.language}
-        options={m.language_values}
+        options={languageOptions}
         disabled={locked}
         ariaLabel={$t('sidebar.language')}
         on:change={(e) => changeSetting('set_language', 'language', e.detail)}

@@ -105,14 +105,18 @@ Two directions, both thread-safe:
   `clear_recordings`, `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact`, `copy_email_contact`, the backward-compatible
   `open_telegram_contact` / `open_email_contact` aliases, `copy_transcript`,
-  `remap_speakers`, `minimize_window`, `close_window`, `configure_tray`,
+  `remap_speakers`, `improve_transcript`, `minimize_window`, `close_window`, `configure_tray`,
   `cancel_exit_confirm`, `exit_now`, `exit_wait_and_save`, `prepare_close`,
-   `set_live_transcription`, `set_live_chunk_seconds`, `set_global_hotkey_start`,
+   `set_live_transcription`, `set_live_transcription_method`,
+   `set_live_streaming_model`, `set_post_stop_transcription`,
+   `set_live_chunk_seconds`, `set_global_hotkey_start`,
    `set_global_hotkey_stop`, `set_ui_language`,
    `check_for_updates`, `download_update`, `cancel_update_download`,
    `install_update`, `set_automatic_update_checks`,
    `get_models_state`, `download_model`, `cancel_model_download`,
    `delete_model`, `clear_all_models`, `activate_model`,
+   `get_live_streaming_setup`, `download_live_runtime`, `download_live_model`,
+   `cancel_live_download`, `delete_live_model`,
    `get_local_setup_plan`, `download_local_setup`, `cancel_local_setup`, and
    `defer_local_setup`.
 - **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
@@ -121,12 +125,13 @@ Two directions, both thread-safe:
   `channel_health`, `capture_warning`, `devices`, `state`, `progress`, `warn`,
   `error`, `has_wav`, `has_transcript`, `transcription_state`, `transcription_stage`,
   `transcription_warning`, `storage`, `batch`, `batch_progress`,
-  `theme`, `settings`, `done`, `partial`, `live_state`, `analysis_state`,
+  `theme`, `settings`, `done`, `partial`, `live_delta`, `live_state`, `analysis_state`,
   `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
   `question_error`, `question_done`, `question_reset`, `question_restore`, `meeting_history`,
    `meeting_loaded`, `meeting_context`, `transcript_draft`, `draft_saved`, `update`,
-   `models_state`, `model_download`, `local_setup`, `glossary_templates`, and
+   `models_state`, `model_download`, `live_download`, `local_setup`,
+   `glossary_templates`, and
    `exit_confirm`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`). The dispatcher
    is exported as `applyEvent` for
@@ -166,6 +171,13 @@ Two directions, both thread-safe:
    state (`idle` / `running` / `cancelled` / `error` / `complete`). The same
    object is returned in initial state; `prompt_on_start` opens the consent
    dialog exactly when an installed build has not recorded a first-run choice.
+   `models_state.live_streaming` contains the separately installed native
+   runtime, Q4/Q5/Q8 GGUF catalog, active model, language/capability metadata,
+    disk usage, and live component download state. The sibling
+    `diarization_available` flag is the backend's exact pyannote/runtime/device
+    check and therefore remains true for a Groq final engine when local speaker
+    separation is available. `live_download` is its
+   rate-limited progress event; runtime and models remain independent downloads.
    Initial state also exposes the fixed public `contact` display payload
    (`name`, `telegram`, `email`). The allowlisted contact bridge methods copy
    only the configured Telegram username and email address to the clipboard,
@@ -183,6 +195,10 @@ Two directions, both thread-safe:
    payloads are final. The initial bridge state includes
    `transcript_is_draft`. A draft save emits `draft_saved`; loading a saved
    transcript emits `transcript_draft` so the badge survives app restarts.
+   True streaming instead emits `live_delta` with `generation`, channel,
+   append-only `committed` segments, and a replaceable `unstable` tail. The
+   dispatcher ignores stale generations, appends committed text once, and stores
+   tails separately so corrected native hypotheses never duplicate words.
   No `evaluate_js` from background threads → no threading hazards.
 
 The `level` event carries mic RMS (0–1) from the latest callback metadata; it
@@ -283,6 +299,7 @@ string lives in the frontend dictionary.
    `analysisProgress`, `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
    `questionState`, `questionError`, `questionProgress`, `questionHistory`,
     `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`,
+    `liveUnstable`,
     `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`,
     `glossaryTemplates`,
     `themName`, …),
@@ -583,7 +600,10 @@ string lives in the frontend dictionary.
     tint (indigo for decisions, emerald for tasks) so the transcript visibly
     carries forward from the analysis. Its glossary-template action previews
     canonical-spelling changes, applies them with one-level Undo, or confirms a
-    source-audio re-transcription. These controls are disabled during analysis
+    source-audio re-transcription. A `quality=quick` provenance card explains
+    that the text is complete but can be improved, shows its live method/model,
+    and opens `ImproveTranscriptDialog` while retained source audio exists.
+    These controls are disabled during analysis
     or Q&A as well as recording/transcription/save work.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
   states plus a preflight card showing estimated parts/requests, token range,
@@ -628,7 +648,11 @@ string lives in the frontend dictionary.
      compact glossary-template count/manager action, a **Speakers**
      preference group with a "me" display-name input persisted via `set_me_name`
      (empty shows the default "me"), the per-meeting field on the recorder, and
-     the **Live transcription** group. The **Local models** group starts with a
+     the **Live transcription** group. It offers Off, Periodic chunks, or
+     Streaming; the post-Stop policy (Ask, auto-improve, keep Quick); the chunk
+     cadence only for Periodic mode; and the active native model for Streaming.
+     English, Russian, Spanish, German, French, and Portuguese are primary live
+     choices; Japanese and Chinese are labeled beta. The **Local models** group starts with a
   Compute device selector for Auto/NVIDIA GPU/CPU, reports the detected adapter,
   and warns that CPU supports Call only; it then shows Whisper and pyannote model
    cards with speed/accuracy dot meters and per-model disk usage; each card
@@ -684,9 +708,8 @@ string lives in the frontend dictionary.
   files remain untouched. The interval control explains that shorter chunks
   reduce recognition quality by giving the model less context, recommends 30–60
   seconds, and shows a warning whenever the configured interval is below 30 seconds.
-  It also explains the separate post-Stop full-source pass; when Groq live mode is
-  selected, it warns that live chunks and final tracks use separate uploads and
-  additional API requests. General also contains the automatic
+   It also explains that improving with Groq uploads the saved audio. General
+   also contains the automatic
   update toggle, manual check action, and the current update result. A final
   localized Support and feedback card identifies Naliahach Yakau and provides
    consistent copy buttons for Telegram and email through the allowlisted
@@ -712,12 +735,19 @@ string lives in the frontend dictionary.
   to Call + Groq, and opens API-key settings when no Groq key exists; dismissing
   a repeat prompt preserves the current working selection. If the completed
   setup cannot persist its settings, the previous engine/mode is restored and
-  the dialog reports an error instead of claiming success.  - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
+  the dialog reports an error instead of claiming success.
+- `src/components/ImproveTranscriptDialog.svelte` — keeps the Quick transcript
+  visible while the user chooses no glossary, current meeting glossary, or a
+  template and optional supported diarization, then calls `improve_transcript`.
+  A failed or cancelled pass cannot erase Quick or the source audio.
+- `src/components/LivePanel.svelte` — bottom drawer that slides up over the
    Recorder during a Call/Online-room recording when live transcription is enabled;
   shows the accumulating me/them transcript (indigo/amber speaker colors,
   labels resolved via `speakerLabel` against the `liveThemName` snapshot frozen
   at recording start, so a name typed mid-call never rewrites shown lines) from
-  the `liveTranscript` store and auto-scrolls to the newest segment. It is only
+  the `liveTranscript` store and auto-scrolls to the newest segment. Streaming
+  tails come from `liveUnstable`, render dimmed and `aria-hidden`, and are
+  replaced rather than appended until the runtime commits them. It is only
   ever rendered while `liveActive`, sits in normal flex flow with `flex: 1`, and
   fills all space below the compact top controls (no fixed reserve, so it cannot
   collapse). The list scrolls internally (`overflow-y: auto`, text selection
@@ -836,9 +866,11 @@ development diagnostics only.
   result to that meeting and posts a notice (a stale answer is dropped).
   Configuration controls (mode/engine/model/language/devices) and meeting delete
   remain disabled during any active work. Save/cleanup/analysis/Q&A controls
-  are also disabled while the visible transcript
-  is a live draft. The draft remains searchable and copyable while finalizing
-  or after an error, and retrying does not clear it.
+  are also disabled while the visible transcript is a recovery draft. An
+  accepted Quick transcript is complete and remains usable for save/export/
+  analysis/Q&A; only an active improvement locks conflicting work. A recovery
+  draft remains searchable and copyable while finalizing or after an error, and
+  retrying does not clear it.
   Persisting an already completed transcript is independent: its Save action
   remains available during analysis and Q&A, whose workers use transcript
   snapshots, but stays disabled during recording and transcription.

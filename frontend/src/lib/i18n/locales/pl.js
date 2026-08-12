@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.pl,
   'dialog.cancel': 'Anuluj',
   'dialog.download': 'Pobierz',
   'dialog.delete': 'Usuń',
@@ -319,7 +322,7 @@ export default {
   'settings.autoSaveTranscriptDesc': 'Automatycznie zapisuj TXT i JSON po zakończeniu transkrypcji.',
   'settings.liveTranscription': 'Transkrypcja na żywo',
   'settings.liveTranscriptionDesc': 'Pokazuj wersję roboczą transkryptu podczas rozmowy lub nagrania Pokoju online.',
-  'settings.liveOnlyCall': 'Transkrypcja na żywo jest dostępna tylko w trybie Call.',
+  'settings.liveOnlyCall': 'Transkrypcja na żywo nie jest dostępna w trybie Room; użyj Call lub Online.',
   'settings.liveInterval': 'Interwał fragmentów transkrypcji na żywo',
   'settings.liveIntervalDesc': 'Krótsze interwały szybciej aktualizują wersję roboczą, ale obniżają jakość rozpoznawania, bo model otrzymuje mniej kontekstu. Zalecane: 30–60 sekund.',
   'settings.liveIntervalQualityTitle': 'Jakość rozpoznawania będzie niższa',
@@ -428,7 +431,7 @@ export default {
   'sidebar.confirmClear': 'Usunąć {{count}} plik(ów) źródłowego audio ({{bytes}}) z folderu?\n\n{{path}}\n\nGotowe TXT i JSON nie zostaną usunięte.',
   'sidebar.clearedWav': 'Usunięto plików audio: {{deleted}}, zwolniono {{freed}}',
   'sidebar.clearFailed': 'Nie udało się wyczyścić folderu nagrań.',
-  'sidebar.liveRoomWarning': 'Transkrypcja na żywo jest dostępna tylko w trybie Call. Nie działa podczas nagrań w trybie Room.',
+  'sidebar.liveRoomWarning': 'Transkrypcja na żywo nie działa w trybie Room. Użyj Call lub Online dla tekstu Me/Them.',
   'topbar.rec': 'Trwa nagrywanie',
   'topbar.idle': 'Brak nagrywania',
   'topbar.minimize': 'Minimalizuj',

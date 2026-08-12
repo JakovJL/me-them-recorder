@@ -26,11 +26,14 @@ output/
 !README.md
 !requirements.txt
 !tests/**/*.txt
+!live-runtime/CMakeLists.txt
 
 # Models cache
 models/
 runtime/
 runtime-downloads/
+live-runtimes/
+live-downloads/
 ~/.cache/
 
 # Secrets

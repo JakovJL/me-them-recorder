@@ -62,6 +62,22 @@ manual or automated tests without changing their meaning.
 - **And** if speaker separation fails, the usable plain transcript remains
   available with a persistent warning instead of a false successful split.
 
+### AC-REC-005 — Quick transcript and controlled improvement
+
+**Covers:** TRN-003, TRN-007.
+
+- **Given** a Call/Online recording uses Periodic chunks or Streaming
+- **When** Stop finalizes live text
+- **Then** channel-derived `Me`/`Them` text becomes a complete Quick transcript;
+  Ask/Keep does not start a hidden second pass and auto-improve does.
+- **And** Quick remains searchable, copyable, saveable, exportable, analyzable,
+  and available for Q&A while retained source audio enables Improve.
+- **When** the user improves with the chosen glossary/diarization policy
+- **Then** Quick remains visible until the replacement succeeds; cancellation,
+  native failure, or full-pass failure preserves source audio and usable text.
+- **And** a failed or timed-out live worker starts the normal full-source pass
+  rather than labeling its partial output as complete Quick.
+
 ### AC-CAP-001 — Capture health warning
 
 **Covers:** CAP-001.
@@ -115,6 +131,20 @@ manual or automated tests without changing their meaning.
 - **When** Room mode is selected or the device changes to CPU
 - **Then** the app prevents an unsupported Room configuration and keeps the
   user in or returns the user to Call mode with a localized explanation.
+
+### AC-TRN-005 — Explicit native streaming setup
+
+**Covers:** TRN-008, NFR-008.
+
+- **Given** Streaming is selected without the compatible Live Runtime or active
+  verified GGUF model
+- **When** the user presses Start or opens Models
+- **Then** the missing independent components, quantization, and sizes are shown
+  and no download or cloud fallback starts without an explicit action.
+- **And** interrupted/invalid downloads never appear installed or selectable.
+- **And** a native crash cannot terminate capture; source audio remains playable.
+- **And** publishing the assets remains blocked while any mandatory streaming
+  audit gate is `not_run` or failed.
 
 ## Output and history
 

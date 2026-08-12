@@ -10,6 +10,7 @@ const {
   recState, settings, modelsState, settingsOpen, meetingGlossary, themName,
   roomMaxSpeakers, analysisFocus, batch, batchChoice, meetingTitle, liveThemName,
   meetingMetaLoaded, meetingMetaMode, transcript,
+  transcriptQuality, transcriptionState, hasWav, liveTranscript, liveUnstable,
 } = await import('../src/lib/store.js');
 const { start, stop, analyze, save, transcribeImportedBatch, cancelBatch } = await import('../src/lib/recorder.js');
 const { resetRecordingUi } = await import('../src/lib/store.js');
@@ -136,6 +137,87 @@ describe('recorder', () => {
 
     assert.deepEqual(get(meetingGlossary), []);
     assert.equal(get(themName), '');
+  });
+
+  test('quick done provenance survives improvement running state', () => {
+    const quick = [{ start: 0, speaker: 'me', text: 'Quick text' }];
+    hasWav.set(true);
+    applyEvent({
+      kind: 'done',
+      payload: ['meeting_quick', quick, 'call', { quality: 'quick' }],
+    });
+    assert.equal(get(transcriptQuality), 'quick');
+    assert.deepEqual(get(transcript), quick);
+
+    applyEvent({ kind: 'transcription_state', payload: 'running' });
+    assert.equal(get(transcriptionState), 'running');
+    assert.deepEqual(
+      get(transcript),
+      quick,
+      'Improve must not hide the complete quick transcript',
+    );
+  });
+
+  test('legacy done events default to improved quality', () => {
+    applyEvent({
+      kind: 'done',
+      payload: ['meeting_old', [{ start: 0, speaker: 'me', text: 'Old' }], 'call'],
+    });
+    assert.equal(get(transcriptQuality), 'improved');
+  });
+
+  test('streaming deltas append committed text and replace mutable channel tails', () => {
+    applyEvent({ kind: 'state', payload: 'recording' });
+    applyEvent({
+      kind: 'live_delta',
+      payload: {
+        generation: 11,
+        stream: 'me',
+        committed: [{ start: 0, speaker: 'me', text: 'Hello' }],
+        unstable: { start: 0.3, speaker: 'me', text: 'wor' },
+      },
+    });
+    applyEvent({
+      kind: 'live_delta',
+      payload: {
+        generation: 11,
+        stream: 'me',
+        committed: [],
+        unstable: { start: 0.3, speaker: 'me', text: 'world' },
+      },
+    });
+
+    assert.deepEqual(get(liveTranscript), [
+      { start: 0, speaker: 'me', text: 'Hello' },
+    ]);
+    assert.equal(get(liveUnstable).me.text, 'world');
+
+    applyEvent({
+      kind: 'live_delta',
+      payload: {
+        generation: 10,
+        stream: 'them',
+        committed: [{ start: 0, speaker: 'them', text: 'Late' }],
+        unstable: null,
+      },
+    });
+    assert.equal(get(liveTranscript).length, 1, 'stale generation must be ignored');
+  });
+
+  test('a committed delta finishing during pause remains visible', () => {
+    applyEvent({ kind: 'state', payload: 'recording' });
+    applyEvent({ kind: 'state', payload: 'paused' });
+    applyEvent({
+      kind: 'live_delta',
+      payload: {
+        generation: 12,
+        stream: 'them',
+        committed: [{ start: 1, speaker: 'them', text: 'Finished before pause' }],
+        unstable: null,
+      },
+    });
+
+    assert.equal(get(liveTranscript).at(-1).text, 'Finished before pause');
   });
 
   test('Room start passes the selected maximum speaker count', async () => {

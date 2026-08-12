@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import {
   settings, status, transcript, level, channelHealth, captureWarning,
-  recState, hasWav, hasTranscript, transcriptDraft, transcriptSaveState, transcriptionState,
+  recState, hasWav, hasTranscript, transcriptDraft, transcriptQuality, transcriptSaveState, transcriptionState,
   transcriptionError, transcriptionWarning, transcriptionProgress, transcriptionStage, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
   meetings, currentMeeting, meetingGlossary, glossaryTemplates, themName, liveThemName, meetingTitle,
@@ -11,7 +11,7 @@ import {
   questionState, questionError, questionProgress, questionHistory,
   liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   meetingTab, transcriptFocus,
-  liveTranscript, liveState,
+  liveTranscript, liveUnstable, liveState,
   updateStatus,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
@@ -82,6 +82,7 @@ export function applyMotion(enabled) {
 
 let unsubMeetingGlossary = null;
 let unsubMotion = null;
+let liveGeneration = null;
 
 function installDevApi() {
   const eventQueue = [];
@@ -103,7 +104,10 @@ function installDevApi() {
     custom_api_base_url: '',
     custom_api_model: '',
     live_transcription: false,
+    live_transcription_method: 'chunked',
+    live_streaming_model: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
     live_chunk_seconds: 30.0,
+    post_stop_transcription: 'ask',
     global_hotkey_start: 'alt+r',
     global_hotkey_stop: 'alt+s',
     automatic_update_checks: true,
@@ -111,7 +115,7 @@ function installDevApi() {
     mode_values: ['call', 'room', 'online'],
     engine_values: ['local', 'groq'],
     model_values: ['small', 'medium', 'large-v3'],
-    language_values: ['auto', 'ru', 'en'],
+    language_values: ['auto', 'en', 'ru', 'es', 'de', 'fr', 'pt', 'ja', 'zh'],
     ui_language: 'en',
     me_name: '',
     glossary_templates: [],
@@ -123,6 +127,7 @@ function installDevApi() {
     has_wav: false,
     has_transcript: false,
     transcript_is_draft: false,
+    transcript_quality: '',
     transcription_state: 'idle',
     transcription_warning: '',
     batch: {
@@ -169,6 +174,10 @@ function installDevApi() {
       runtime: {
         device: 'cpu', device_preference: 'auto', nvidia_gpu: false, active_device: null,
       },
+      live_streaming: {
+        models: [], total_bytes: 0, cache_path: '', active_model: '',
+        runtime: { ready: false, version: '', error: 'missing' }, download: null,
+      },
       download: null,
     },
     local_setup: {
@@ -212,7 +221,10 @@ function installDevApi() {
         return { ok: true, value: state.auto_save_transcript };
       },
       set_live_transcription: async (value) => ({ ok: true, value }),
+      set_live_transcription_method: async (value) => ({ ok: true, value }),
+      set_live_streaming_model: async (value) => ({ ok: true, value }),
       set_live_chunk_seconds: async (value) => ({ ok: true, value }),
+      set_post_stop_transcription: async (value) => ({ ok: true, value }),
       set_global_hotkey_start: async (value) => {
         state.global_hotkey_start = String(value || '').trim().toLowerCase();
         return { ok: true, value: state.global_hotkey_start };
@@ -243,6 +255,11 @@ function installDevApi() {
         return { ok: true };
       },
       cancel_model_download: ok,
+      get_live_streaming_setup: async () => ({ ready: false, missing: ['runtime'] }),
+      download_live_runtime: ok,
+      download_live_model: ok,
+      cancel_live_download: ok,
+      delete_live_model: async () => ({ ok: true, freed_bytes: 0 }),
       get_local_setup_plan: async () => state.local_setup,
       download_local_setup: ok,
       cancel_local_setup: ok,
@@ -446,6 +463,7 @@ function installDevApi() {
       }),
       undo_template_apply: async () => ({ ok: true, undone: false }),
       re_transcribe_with_template: async () => ({ ok: true }),
+      improve_transcript: async () => ({ ok: true }),
       set_them_name: async (name) => ({ ok: true, them_name: String(name || '') }),
       set_speaker_names: async (names) => ({
         ok: true,
@@ -507,6 +525,8 @@ export function applyEvent(ev) {
         currentMeeting.set(null);
         view.set('recorder');
         liveTranscript.set([]);
+        liveUnstable.set({ me: null, them: null });
+        liveGeneration = null;
         liveState.set({ phase: 'streaming', at: Date.now() });
         // A fresh recording starts with an empty live-draft thread: questions
         // asked during the previous recording live in its Questions tab, not
@@ -520,6 +540,7 @@ export function applyEvent(ev) {
           instructions: '',
         });
         transcriptDraft.set(false);
+        transcriptQuality.set('');
       }
       break;
     case 'timer': recordingElapsed.set(ev.payload); break;
@@ -583,7 +604,10 @@ export function applyEvent(ev) {
         transcriptionProgress.set([0, 0]);
         transcriptionStage.set('transcribing');
         transcriptSaveState.set('idle');
-        if (!get(transcriptDraft)) {
+        // Improve keeps the complete quick/improved transcript usable while
+        // the replacement ASR runs. A truly fresh transcription has no
+        // quality provenance and still clears the workspace as before.
+        if (!get(transcriptDraft) && !get(transcriptQuality)) {
           transcript.set([]);
           transcriptMode.set(null);
           view.set('recorder');
@@ -713,6 +737,7 @@ export function applyEvent(ev) {
       break;
     case 'transcript_draft': transcriptDraft.set(Boolean(ev.payload)); break;
     case 'draft_saved': transcriptDraft.set(true); break;
+    case 'transcript_quality': transcriptQuality.set(ev.payload || ''); break;
     case 'meeting_context':
       meetingGlossary.set(ev.payload?.meeting_glossary || []);
       themName.set(ev.payload?.them_name || '');
@@ -752,10 +777,12 @@ export function applyEvent(ev) {
       const meta = ev.payload[3] || {};
       const draft = Boolean(meta.draft);
       const finalizing = draft && Boolean(meta.finalizing);
+      const quality = draft ? '' : (meta.quality || 'improved');
       transcriptSaveState.set('idle');
       transcript.set(ev.payload[1]);
       transcriptMode.set(ev.payload[2]);
       transcriptDraft.set(draft);
+      transcriptQuality.set(quality);
       transcriptionError.set('');
       hasTranscript.set(ev.payload[1].length > 0);
       transcriptionState.set(finalizing ? 'running' : 'ready');
@@ -776,7 +803,27 @@ export function applyEvent(ev) {
       // Live (in-recording) transcript for Call/Online room:
       // (stem, [segments], "call"). The payload role remains compatible.
       liveTranscript.set(ev.payload[1]);
+      liveUnstable.set({ me: null, them: null });
       break;
+    case 'live_delta': {
+      const payload = ev.payload || {};
+      const generation = Number(payload.generation);
+      if (!Number.isFinite(generation)) break;
+      if (liveGeneration === null) liveGeneration = generation;
+      if (generation !== liveGeneration || !['recording', 'paused'].includes(get(recState))) break;
+      const committed = Array.isArray(payload.committed) ? payload.committed : [];
+      if (committed.length) {
+        liveTranscript.update((segments) => [...segments, ...committed]
+          .sort((left, right) => (left.start || 0) - (right.start || 0)));
+      }
+      if (payload.stream === 'me' || payload.stream === 'them') {
+        liveUnstable.update((tails) => ({
+          ...tails,
+          [payload.stream]: payload.unstable || null,
+        }));
+      }
+      break;
+    }
     case 'live_state':
       // Worker-level live phase ('streaming' | 'processing'); the drawer
       // timestamps the transition to show how long a chunk has been running.
@@ -796,6 +843,15 @@ export function applyEvent(ev) {
     }
     case 'model_download':
       modelDownload.set(ev.payload);
+      break;
+    case 'live_download':
+      modelsState.update((state) => ({
+        ...state,
+        live_streaming: {
+          ...(state.live_streaming || {}),
+          download: ev.payload || null,
+        },
+      }));
       break;
     case 'local_setup': {
       localSetup.set(ev.payload);
@@ -860,6 +916,7 @@ export async function init() {
   hasWav.set(Boolean(s.has_wav));
   hasTranscript.set(Boolean(s.has_transcript));
   transcriptDraft.set(Boolean(s.transcript_is_draft));
+  transcriptQuality.set(s.transcript_quality || '');
   transcriptionState.set(s.transcription_state || 'idle');
   transcriptionWarning.set(s.transcription_warning || '');
   batch.set(s.batch || {

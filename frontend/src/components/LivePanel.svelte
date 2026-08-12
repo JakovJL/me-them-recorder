@@ -1,6 +1,6 @@
 <script>
   import {
-    liveTranscript, liveActive, settings, liveThemName, transcriptionStage, liveState,
+    liveTranscript, liveUnstable, liveActive, settings, liveThemName, transcriptionStage, liveState,
     liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   } from '../lib/store.js';
   import { speakerLabel } from '../lib/speaker.js';
@@ -134,7 +134,15 @@
           <span class="text">{seg.text}</span>
         </div>
       {/each}
-      {#if $liveTranscript.length === 0 && !modelLoading && !processing}
+      {#each ['me', 'them'] as role}
+        {#if $liveUnstable[role]?.text}
+          <div class="line unstable {role}" aria-hidden="true">
+            <span class="speaker">{speakerLabel({ speaker: role }, $settings.me_name, $liveThemName)}:</span>
+            <span class="text">{$liveUnstable[role].text}</span>
+          </div>
+        {/if}
+      {/each}
+      {#if $liveTranscript.length === 0 && !$liveUnstable.me && !$liveUnstable.them && !modelLoading && !processing}
         <div class="live-empty">{$t('live.empty')}</div>
       {/if}
       {#if $liveQuestionHistory.length || liveAsking}
@@ -231,6 +239,7 @@
   .me .speaker { color: var(--me-color); }
   .them .speaker { color: var(--them-color); }
   .unknown .speaker { color: var(--text-dim); }
+  .line.unstable { opacity: 0.55; font-style: italic; }
   .live-empty { color: var(--text-dim); font-size: var(--font-size-caption); }
   .line.evidence-highlight { background: rgba(var(--accent-rgb), 0.16); border-radius: var(--radius-sm); }
   .qa-thread { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); display: flex; flex-direction: column; gap: 12px; }
@@ -268,7 +277,7 @@
     border-bottom: 1px solid var(--border); color: var(--text-dim);
     font-size: var(--font-size-caption);
   }
-  .live-status .spin { color: var(--accent-ink); }
+  .live-status :global(.spin) { color: var(--accent-ink); }
   .live-slow { color: var(--danger-text); }
   @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
 </style>

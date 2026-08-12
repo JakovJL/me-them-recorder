@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.uk,
   'dialog.cancel': 'Скасувати',
   'dialog.download': 'Завантажити',
   'dialog.delete': 'Видалити',
@@ -319,7 +322,7 @@ export default {
   'settings.autoSaveTranscriptDesc': 'Автоматично зберігати TXT і JSON після завершення транскрипції.',
   'settings.liveTranscription': 'Транскрипція наживо',
   'settings.liveTranscriptionDesc': 'Показувати чернетку транскрипту під час розмови або запису Онлайн-кімнати.',
-  'settings.liveOnlyCall': 'Транскрипція наживо доступна лише в режимі Call.',
+  'settings.liveOnlyCall': 'Транскрипція наживо недоступна в режимі Room; використовуйте Call або Online.',
   'settings.liveInterval': 'Інтервал фрагментів транскрипції наживо',
   'settings.liveIntervalDesc': 'Коротші інтервали швидше оновлюють чернетку, але знижують якість розпізнавання, бо модель отримує менше контексту. Рекомендовано: 30–60 секунд.',
   'settings.liveIntervalQualityTitle': 'Якість розпізнавання буде нижчою',
@@ -428,7 +431,7 @@ export default {
   'sidebar.confirmClear': 'Видалити {{count}} файл(ів) вихідного аудіо ({{bytes}}) з папки?\n\n{{path}}\n\nГотові TXT і JSON не будуть видалені.',
   'sidebar.clearedWav': 'Видалено аудіофайлів: {{deleted}}, звільнено {{freed}}',
   'sidebar.clearFailed': 'Не вдалося очистити папку записів.',
-  'sidebar.liveRoomWarning': 'Транскрипція наживо доступна лише в режимі Call. Вона не працює під час записів у режимі Room.',
+  'sidebar.liveRoomWarning': 'У режимі Room транскрипція наживо не працює. Для тексту Me/Them використовуйте Call або Online.',
   'topbar.rec': 'Йде запис',
   'topbar.idle': 'Запис не ведеться',
   'topbar.minimize': 'Згорнути',

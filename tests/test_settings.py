@@ -336,3 +336,68 @@ def test_animations_defaults_on_and_invalid_saved_value_migrates(tmp_path):
 
     path.write_text(json.dumps({"animations": False}), encoding="utf-8")
     assert load(path).animations is False
+
+
+def test_live_draft_settings_defaults_and_validation():
+    settings = Settings()
+
+    assert settings.live_transcription_method == "chunked"
+    assert settings.live_streaming_model == (
+        "nemotron-3.5-asr-streaming-0.6b-Q4_K_M"
+    )
+    assert settings.post_stop_transcription == "ask"
+    assert settings.validate() == []
+    assert Settings(live_transcription_method="rolling").validate()
+    assert Settings(live_streaming_model="../../model.gguf").validate()
+    assert Settings(post_stop_transcription="silent-cloud").validate()
+
+
+def test_existing_settings_preserve_chunked_automatic_final_pass(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"live_transcription": True, "live_chunk_seconds": 30}),
+        encoding="utf-8",
+    )
+
+    settings = load(path)
+
+    assert settings.live_transcription_method == "chunked"
+    assert settings.post_stop_transcription == "auto_improve"
+
+
+def test_explicit_post_stop_choice_is_preserved(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({
+            "live_transcription": True,
+            "live_transcription_method": "streaming",
+            "live_streaming_model": "nemotron-3.5-asr-streaming-0.6b-Q8_0",
+            "post_stop_transcription": "keep_quick",
+        }),
+        encoding="utf-8",
+    )
+
+    settings = load(path)
+
+    assert settings.live_transcription_method == "streaming"
+    assert settings.live_streaming_model.endswith("Q8_0")
+    assert settings.post_stop_transcription == "keep_quick"
+
+
+def test_invalid_saved_live_draft_settings_migrate_safely(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({
+            "live_transcription_method": "rolling",
+            "live_streaming_model": "../../model.gguf",
+            "post_stop_transcription": "silent-cloud",
+        }),
+        encoding="utf-8",
+    )
+
+    settings = load(path)
+
+    assert settings.live_transcription_method == "chunked"
+    assert settings.live_streaming_model.endswith("Q4_K_M")
+    assert settings.post_stop_transcription == "auto_improve"
+    assert settings.validate() == []

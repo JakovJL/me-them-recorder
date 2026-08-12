@@ -28,6 +28,12 @@ export async function start() {
       showLocalSetup(r.local_setup, 'selection');
       return;
     }
+    if (r.needs_live_setup) {
+      desiredSettingsSection.set('models');
+      settingsOpen.set(true);
+      showToast(t('error.liveSetupRequired'), 'warn');
+      return;
+    }
     if (r.error?.key === 'error.localModelNotDownloaded') {
       const offered = await offerActiveWhisperDownload();
       if (offered.handled) return;

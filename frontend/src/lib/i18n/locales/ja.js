@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.ja,
   'dialog.cancel': 'キャンセル',
   'dialog.download': 'ダウンロード',
   'dialog.delete': '削除',
@@ -319,7 +322,7 @@ export default {
   'settings.autoSaveTranscriptDesc': '文字起こし完了後に TXT と JSON を自動的に保存します。',
   'settings.liveTranscription': 'ライブ文字起こし',
   'settings.liveTranscriptionDesc': '通話またはオンラインルームの録音中にドラフトを表示します。',
-  'settings.liveOnlyCall': 'ライブ文字起こしは Call モードでのみ利用可能です。',
+  'settings.liveOnlyCall': 'Room モードではライブ文字起こしを利用できません。Call または Online を使ってください。',
   'settings.liveInterval': 'ライブ文字起こしのチャンク間隔',
   'settings.liveIntervalDesc': '間隔を短くするとドラフトの更新が早くなりますが、モデルのコンテキストが少なくなるため認識品質が低下します。推奨：30〜60 秒。',
   'settings.liveIntervalQualityTitle': '認識品質が低下します',
@@ -428,7 +431,7 @@ export default {
   'sidebar.confirmClear': 'フォルダーから {{count}} 個のソース音声ファイル（{{bytes}}）を削除しますか？\n\n{{path}}\n\n完成した TXT と JSON は削除されません。',
   'sidebar.clearedWav': '音声ファイルを削除しました：{{deleted}}、{{freed}} を解放',
   'sidebar.clearFailed': '録音フォルダーをクリーンアップできませんでした。',
-  'sidebar.liveRoomWarning': 'ライブ文字起こしは Call モードでのみ利用可能です。Room 録音中は実行されません。',
+  'sidebar.liveRoomWarning': 'Room モードではライブ文字起こしは動作しません。Me/Them のライブ表示には Call または Online を使ってください。',
   'topbar.rec': '録音中',
   'topbar.idle': '録音していません',
   'topbar.minimize': '最小化',

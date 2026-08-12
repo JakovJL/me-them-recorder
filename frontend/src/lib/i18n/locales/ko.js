@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.ko,
   'dialog.cancel': '취소',
   'dialog.download': '다운로드',
   'dialog.delete': '삭제',
@@ -319,7 +322,7 @@ export default {
   'settings.autoSaveTranscriptDesc': '전사 완료 후 TXT와 JSON을 자동으로 저장합니다.',
   'settings.liveTranscription': '실시간 전사',
   'settings.liveTranscriptionDesc': '통화 또는 온라인 Room 녹음 중 초안 전사본을 표시합니다.',
-  'settings.liveOnlyCall': '실시간 전사는 Call 모드에서만 사용할 수 있습니다.',
+  'settings.liveOnlyCall': 'Room 모드에서는 실시간 전사를 사용할 수 없습니다. Call 또는 Online을 사용하세요.',
   'settings.liveInterval': '실시간 전사 청크 간격',
   'settings.liveIntervalDesc': '간격이 짧으면 초안이 더 빨리 업데이트되지만, 모델이 받는 컨텍스트가 적어 인식 품질이 저하됩니다. 권장: 30~60초.',
   'settings.liveIntervalQualityTitle': '인식 품질이 저하됩니다',
@@ -428,7 +431,7 @@ export default {
   'sidebar.confirmClear': '폴더에서 {{count}}개 원본 오디오 파일 ({{bytes}})을(를) 삭제하시겠습니까?\n\n{{path}}\n\n완료된 TXT와 JSON은 삭제되지 않습니다.',
   'sidebar.clearedWav': '오디오 파일 삭제됨: {{deleted}}, {{freed}} 확보',
   'sidebar.clearFailed': '녹음 폴더를 정리할 수 없습니다.',
-  'sidebar.liveRoomWarning': '실시간 전사는 Call 모드에서만 사용할 수 있습니다. Room 녹음 중에는 실행되지 않습니다.',
+  'sidebar.liveRoomWarning': 'Room 모드에서는 실시간 전사가 실행되지 않습니다. Me/Them 실시간 텍스트에는 Call 또는 Online을 사용하세요.',
   'topbar.rec': '녹음 중',
   'topbar.idle': '녹음 중 아님',
   'topbar.minimize': '최소화',

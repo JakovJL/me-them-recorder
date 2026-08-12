@@ -10,15 +10,19 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.130** (standalone Windows
+- Current release: **v0.1.0-alpha.131** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
   estimate, a visual pass — inline decision/task highlights, peak-hold meters,
   continuous storage gauge — a context stage panel that centralizes
   transcription progress and retry, human-friendly model names in analysis/Q&A output,
-  a live in-recording transcript drawer (Call mode, toggle + cadence in
-  Settings), and full UI localization in 15 languages (English by default
+  a live in-recording transcript drawer with selectable Periodic chunks or a
+  release-gated native transcribe.cpp/Nemotron Streaming implementation,
+  independent verified Q4/Q5/Q8 model downloads, complete Quick transcripts,
+  user-controlled post-Stop Ask/Keep/auto-improve, and later glossary-aware
+  WhisperX/Groq Improve (native assets remain NO-GO until the corpus/hardware/
+  licensing/update audit passes), and full UI localization in 15 languages (English by default
   whenever there is no explicit saved choice; reactive runtime
   switching, locale-agnostic backend/credential message keys, frontend-owned
   translation), normalized capture-warning banners, a complete New-recording
@@ -274,7 +278,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 634 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 708 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
@@ -291,6 +295,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `Install.cmd` | One-click Windows installer entry point |
 | `BuildRelease.cmd` | Canonical lightweight app/Setup release; reuses the published Local Runtime |
 | `BuildRuntime.cmd` | Rare full Local Runtime build for a new runtime version |
+| `BuildLiveRuntime.cmd` | Pinned transcribe.cpp native streaming runtime archive/index build |
 | `launch.bat` | Console launcher for diagnostics after installation |
 | `app.py` | Thin entry → `gui.host.run()` (starts the pywebview window) |
 | `storage.py` | Frozen-release writable paths and legacy state migration |
@@ -299,6 +304,10 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `runtime_manager.py` | Compatible Local Runtime selection, resumable multipart/mirror download, safe atomic install, and manifest validation |
 | `local_runtime_client.py` | Persistent JSON-lines client/proxy for frozen local inference |
 | `local_runtime_worker.py` | Separately packaged Torch/WhisperX/pyannote worker entry point |
+| `live_model_manager.py` | Verified native-streaming GGUF catalog, download, and deletion |
+| `live_runtime_manager.py` | Native Live Runtime index/download/atomic installation |
+| `live_runtime_client.py` | JSON-lines client for `MeThemLiveRuntime.exe` |
+| `live-runtime/` | Pinned transcribe.cpp C++ sidecar source and CMake build |
 | `packaging/` | PyInstaller onedir spec + Inno Setup definition; `packaging/README.md` is the release build runbook (read before changing the pipeline) |
 | `requirements-build.txt` | Pinned release-only build tooling |
 | `gui/` | `host.py` (pywebview window), `tray.py` (Windows tray), and `web_api.py` (js_api bridge), no tkinter |
@@ -309,12 +318,12 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `templates.py` / `templates.json` | Validated atomic glossary-template store plus bundled starter templates |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
 | `audio/` | Device enumeration, `RecordingSession`, WAV/FLAC/Ogg Opus I/O |
-| `transcribe/` | `pipeline`, WhisperX + Groq engines (file + in-memory `transcribe_array` entry points), `params`, `glossary` (term normalisation + prompt builder), `fallback`, `engine_pool` (long-lived engine cache for live transcription), `live` (semi-streaming chunk transcription) |
+| `transcribe/` | `pipeline`, WhisperX + Groq engines, `params`, `glossary`, `fallback`, `engine_pool`, `live` (Periodic chunks), and `streaming` (native committed/tail coordinator) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (634 tests); `frontend/tests/` has 12 Node test files |
+| `tests/` | pytest suite (708 tests); `frontend/tests/` has 12 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, and traceability |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized |

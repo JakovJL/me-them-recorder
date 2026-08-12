@@ -1,0 +1,256 @@
+"""Thread-safe JSON-lines client for the native streaming sidecar."""
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import subprocess
+import threading
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+from config import LIVE_MODELS_DIR, LIVE_RUNTIME_DIR
+from live_runtime_manager import executable_path
+
+log = logging.getLogger(__name__)
+RESPONSE_TIMEOUT_SECONDS = 30.0
+
+
+class LiveRuntimeWorkerError(RuntimeError):
+    pass
+
+
+class LiveRuntimeClient:
+    def __init__(
+        self,
+        *,
+        runtime_dir: Path = LIVE_RUNTIME_DIR,
+        model_root: Path = LIVE_MODELS_DIR,
+        executable: Path | None = None,
+        event_handler: Callable[[dict], None] | None = None,
+    ) -> None:
+        self.runtime_dir = runtime_dir
+        self.model_root = model_root
+        self.executable = executable
+        self.event_handler = event_handler
+        self._process: subprocess.Popen[str] | None = None
+        self._write_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._next_id = 0
+        self._pending: dict[int, tuple[threading.Event, dict]] = {}
+        self._stdout_thread: threading.Thread | None = None
+        self._stderr_thread: threading.Thread | None = None
+
+    def _fail_pending(self, message: str) -> None:
+        with self._state_lock:
+            pending = list(self._pending.values())
+            self._pending.clear()
+        for event, slot in pending:
+            slot["error"] = message
+            event.set()
+
+    def _read_stdout(self, process: subprocess.Popen[str]) -> None:
+        protocol_error: str | None = None
+        try:
+            assert process.stdout is not None
+            for line in process.stdout:
+                try:
+                    message = json.loads(line)
+                except json.JSONDecodeError:
+                    log.warning("live runtime emitted invalid stdout: %r", line[:160])
+                    protocol_error = "live runtime protocol error: invalid JSON"
+                    break
+                if not isinstance(message, dict):
+                    log.warning("live runtime emitted a non-object response")
+                    protocol_error = "live runtime protocol error: object required"
+                    break
+                request_id = message.get("id")
+                if type(request_id) is int:
+                    with self._state_lock:
+                        pending = self._pending.pop(request_id, None)
+                    if pending is not None:
+                        event, slot = pending
+                        slot["message"] = message
+                        event.set()
+                        continue
+                    log.warning("live runtime emitted unknown response id: %s", request_id)
+                    protocol_error = (
+                        f"live runtime protocol error: unknown response id {request_id}"
+                    )
+                    break
+                if self.event_handler is not None:
+                    try:
+                        self.event_handler(message)
+                    except Exception:  # noqa: BLE001
+                        log.exception("live runtime event handler failed")
+        finally:
+            if protocol_error is not None and process.poll() is None:
+                try:
+                    process.kill()
+                except OSError:
+                    pass
+            if self._process is process:
+                self._process = None
+            self._fail_pending(protocol_error or "live runtime worker exited")
+
+    @staticmethod
+    def _read_stderr(process: subprocess.Popen[str]) -> None:
+        assert process.stderr is not None
+        for line in process.stderr:
+            message = line.rstrip()
+            if message:
+                log.warning("live runtime: %s", message)
+
+    def _start(self) -> subprocess.Popen[str]:
+        process = self._process
+        if process is not None and process.poll() is None:
+            return process
+        executable = self.executable or executable_path(self.runtime_dir)
+        startupinfo = None
+        creationflags = 0
+        if hasattr(subprocess, "STARTUPINFO"):
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            process = subprocess.Popen(
+                [str(executable), "--model-root", str(self.model_root.resolve())],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                bufsize=1,
+                startupinfo=startupinfo,
+                creationflags=creationflags,
+            )
+        except OSError as exc:
+            raise LiveRuntimeWorkerError(str(exc)) from exc
+        self._process = process
+        self._stdout_thread = threading.Thread(
+            target=self._read_stdout,
+            args=(process,),
+            name="live-runtime-output",
+            daemon=True,
+        )
+        self._stderr_thread = threading.Thread(
+            target=self._read_stderr,
+            args=(process,),
+            name="live-runtime-errors",
+            daemon=True,
+        )
+        self._stdout_thread.start()
+        self._stderr_thread.start()
+        return process
+
+    def _request(self, method: str, params: dict, timeout: float = RESPONSE_TIMEOUT_SECONDS) -> dict:
+        process = self._start()
+        with self._state_lock:
+            self._next_id += 1
+            request_id = self._next_id
+            event = threading.Event()
+            slot: dict = {}
+            self._pending[request_id] = (event, slot)
+        payload = json.dumps(
+            {"id": request_id, "method": method, "params": params},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ) + "\n"
+        try:
+            with self._write_lock:
+                if process.poll() is not None or process.stdin is None:
+                    raise BrokenPipeError
+                process.stdin.write(payload)
+                process.stdin.flush()
+        except (BrokenPipeError, OSError) as exc:
+            with self._state_lock:
+                self._pending.pop(request_id, None)
+            raise LiveRuntimeWorkerError("live runtime worker is unavailable") from exc
+        if not event.wait(timeout):
+            with self._state_lock:
+                self._pending.pop(request_id, None)
+            self.close(force=True)
+            raise LiveRuntimeWorkerError("live runtime response timed out")
+        if "error" in slot:
+            raise LiveRuntimeWorkerError(str(slot["error"]))
+        message = slot.get("message")
+        if not isinstance(message, dict) or not message.get("ok"):
+            error = message.get("error") if isinstance(message, dict) else None
+            if isinstance(error, dict):
+                error = error.get("message") or error.get("code")
+            raise LiveRuntimeWorkerError(str(error or "live runtime request failed"))
+        result = message.get("result")
+        return result if isinstance(result, dict) else {"value": result}
+
+    def hello(self) -> dict:
+        result = self._request("hello", {})
+        if result.get("protocol_version") != 1:
+            self.close(force=True)
+            raise LiveRuntimeWorkerError("live runtime protocol mismatch")
+        return result
+
+    def load_model(self, path: Path, backend: str = "auto") -> dict:
+        resolved = path.resolve()
+        try:
+            resolved.relative_to(self.model_root.resolve())
+        except ValueError as exc:
+            raise LiveRuntimeWorkerError("model path is outside live model root") from exc
+        return self._request(
+            "load_model", {"path": str(resolved), "backend": backend}
+        )
+
+    def unload_model(self) -> dict:
+        return self._request("unload_model", {})
+
+    def begin(self, stream_id: str, language: str) -> dict:
+        return self._request("begin", {"stream": stream_id, "language": language})
+
+    def feed(self, stream_id: str, pcm16: np.ndarray) -> dict:
+        samples = np.asarray(pcm16, dtype="<i2").reshape(-1)
+        encoded = base64.b64encode(samples.tobytes()).decode("ascii")
+        return self._request("feed", {"stream": stream_id, "pcm16": encoded})
+
+    def finalize(self, stream_id: str) -> dict:
+        return self._request("finalize", {"stream": stream_id})
+
+    def close(self, *, force: bool = False) -> None:
+        process = self._process
+        if process is None:
+            return
+        if process.poll() is None and not force:
+            try:
+                self._request("shutdown", {}, timeout=5.0)
+            except Exception:  # noqa: BLE001
+                force = True
+        self._process = None
+        if process.poll() is None:
+            try:
+                process.kill() if force else process.terminate()
+            except OSError:
+                pass
+        self._fail_pending("live runtime closed")
+
+    def shutdown(self) -> None:
+        self.close()
+
+
+_CLIENT: LiveRuntimeClient | None = None
+_CLIENT_LOCK = threading.Lock()
+
+
+def get_live_runtime_client() -> LiveRuntimeClient:
+    global _CLIENT
+    with _CLIENT_LOCK:
+        if _CLIENT is None:
+            _CLIENT = LiveRuntimeClient()
+        return _CLIENT
+
+
+def shutdown_live_runtime_client() -> None:
+    global _CLIENT
+    with _CLIENT_LOCK:
+        client, _CLIENT = _CLIENT, None
+    if client is not None:
+        client.shutdown()

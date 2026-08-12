@@ -429,6 +429,7 @@ def test_run_live_exits_when_session_gone(monkeypatch):
 
 def test_stop_recording_publishes_live_draft_and_runs_full_pipeline(monkeypatch):
     api = _make_api(monkeypatch)
+    api.settings.post_stop_transcription = "auto_improve"
     session = _RecordingSession()
     monkeypatch.setattr(
         "audio.io.save_session",
@@ -441,6 +442,11 @@ def test_stop_recording_publishes_live_draft_and_runs_full_pipeline(monkeypatch)
         api, "_start_transcription",
         lambda *a, **k: started.append((a, k)) or True,
     )
+    committed = []
+    monkeypatch.setattr(
+        api, "_commit_quick_transcript",
+        lambda *a, **k: committed.append((a, k)) or True,
+    )
 
     api.session = session
     api._recording_stem = "meeting_live"
@@ -450,6 +456,7 @@ def test_stop_recording_publishes_live_draft_and_runs_full_pipeline(monkeypatch)
     result = api.stop_recording()
 
     assert result["ok"] is True
+    assert len(committed) == 1
     assert len(started) == 1
     args, kwargs = started[0]
     assert args[:2] == (
@@ -460,6 +467,7 @@ def test_stop_recording_publishes_live_draft_and_runs_full_pipeline(monkeypatch)
         Segment(0.0, 1.0, "zhivoy", speaker="me")
     ]
     assert kwargs["reuse_cached_engine"] is True
+    assert kwargs["preserved_quality"] == "quick"
 
 
 def test_stop_recording_runs_full_pipeline_without_live(monkeypatch):
@@ -527,6 +535,40 @@ def test_final_success_replaces_draft_and_reuses_warmed_engine(monkeypatch):
     assert api._last_segments == final
     assert api._last_transcript_is_draft is False
     assert api._transcription_state == "ready"
+
+
+def test_improvement_preserves_frozen_call_speaker_name(monkeypatch):
+    api = _make_api(monkeypatch)
+    api._them_name = ""
+    draft = [
+        Segment(0.0, 1.0, "quick", speaker="them", speaker_name="Alice")
+    ]
+    final = [Segment(0.0, 2.0, "final", speaker="them")]
+    api._auto_save_transcript = lambda *args, **kwargs: True
+
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
+    monkeypatch.setattr(
+        "transcribe.fallback.probe_cloud",
+        lambda engine: SimpleNamespace(ok=True, reason=""),
+    )
+    monkeypatch.setattr(
+        "transcribe.engine_pool.get_engine",
+        lambda engine, model=None: object(),
+    )
+    monkeypatch.setattr(
+        "transcribe.pipeline.transcribe_call", lambda *args, **kwargs: final
+    )
+
+    assert api._start_transcription(
+        {"me": "me.wav", "them": "them.wav"},
+        "meeting",
+        mode_key="call",
+        draft_segments=draft,
+        preserved_quality="quick",
+    ) is True
+
+    assert final[0].speaker_name == "Alice"
 
 
 def test_retry_replaces_persisted_draft_when_auto_save_is_disabled(monkeypatch):

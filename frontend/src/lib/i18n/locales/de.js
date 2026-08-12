@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.de,
   'dialog.cancel': 'Abbrechen',
   'dialog.download': 'Herunterladen',
   'dialog.delete': 'Löschen',
@@ -319,7 +322,7 @@ export default {
   'settings.autoSaveTranscriptDesc': 'TXT und JSON nach Abschluss der Transkription automatisch speichern.',
   'settings.liveTranscription': 'Live-Transkription',
   'settings.liveTranscriptionDesc': 'Zeigt einen Abschrift-Entwurf während eines Anrufs oder einer Online-Room-Aufnahme.',
-  'settings.liveOnlyCall': 'Live-Transkription ist nur im Call-Modus verfügbar.',
+  'settings.liveOnlyCall': 'Live-Transkription ist im Room-Modus nicht verfügbar; nutzen Sie Call oder Online.',
   'settings.liveInterval': 'Intervall der Live-Transkriptions-Abschnitte',
   'settings.liveIntervalDesc': 'Kürzere Intervalle aktualisieren den Entwurf früher, verringern aber die Erkennungsqualität, da das Modell weniger Kontext erhält. Empfohlen: 30–60 Sekunden.',
   'settings.liveIntervalQualityTitle': 'Die Erkennungsqualität wird geringer sein',
@@ -428,7 +431,7 @@ export default {
   'sidebar.confirmClear': '{{count}} Quellaudio-Datei(en) ({{bytes}}) aus dem Ordner löschen?\n\n{{path}}\n\nFertige TXT und JSON werden nicht gelöscht.',
   'sidebar.clearedWav': 'Audiodateien gelöscht: {{deleted}}, {{freed}} freigegeben',
   'sidebar.clearFailed': 'Der Aufnahmeordner konnte nicht bereinigt werden.',
-  'sidebar.liveRoomWarning': 'Live-Transkription ist nur im Call-Modus verfügbar. Sie läuft nicht während Room-Aufnahmen.',
+  'sidebar.liveRoomWarning': 'Live-Transkription läuft nicht im Room-Modus. Nutzen Sie Call oder Online für Me/Them-Livetext.',
   'topbar.rec': 'Aufnahme läuft',
   'topbar.idle': 'Keine Aufnahme',
   'topbar.minimize': 'Minimieren',

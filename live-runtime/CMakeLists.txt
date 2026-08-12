@@ -1,0 +1,47 @@
+cmake_minimum_required(VERSION 3.24)
+project(MeThemLiveRuntime VERSION 1.0.0 LANGUAGES C CXX)
+
+include(FetchContent)
+
+option(ME_THEM_LIVE_VULKAN "Build the Vulkan backend in addition to CPU" ON)
+
+# One audited upstream revision defines the ABI and model support of this
+# runtime artifact. Updating it requires a new LIVE_RUNTIME_VERSION.
+set(TRANSCRIBE_CPP_COMMIT "856d7c10a1a864b900e066b7c9801edf373f5148")
+set(TRANSCRIBE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_USE_OPENMP OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_USE_SYSTEM_BLAS OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_X86_CONSERVATIVE ON CACHE BOOL "" FORCE)
+set(TRANSCRIBE_VULKAN ${ME_THEM_LIVE_VULKAN} CACHE BOOL "" FORCE)
+set(TRANSCRIBE_CUDA OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_HIP OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_INSTALL OFF CACHE BOOL "" FORCE)
+
+if(MSVC)
+    # The downloaded runtime must not require a separately installed VC
+    # redistributable. This setting propagates to FetchContent dependencies.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+FetchContent_Declare(
+    transcribe_cpp
+    GIT_REPOSITORY https://github.com/handy-computer/transcribe.cpp.git
+    GIT_TAG ${TRANSCRIBE_CPP_COMMIT}
+    GIT_SHALLOW FALSE
+    GIT_PROGRESS TRUE
+)
+FetchContent_MakeAvailable(transcribe_cpp)
+
+add_executable(MeThemLiveRuntime src/main.cpp)
+target_compile_features(MeThemLiveRuntime PRIVATE cxx_std_17)
+target_link_libraries(MeThemLiveRuntime PRIVATE transcribe)
+if(MSVC)
+    target_compile_options(MeThemLiveRuntime PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(MeThemLiveRuntime PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+install(TARGETS MeThemLiveRuntime RUNTIME DESTINATION .)

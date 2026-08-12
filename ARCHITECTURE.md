@@ -177,23 +177,27 @@ small tokenizer so WhisperX can rebuild it without reloading the model; Auto
 mode starts fresh for each independent input so one channel or live window does
 not pin the language of the next one.
 
-Call/Online-room live transcription is intentionally a two-result flow. During capture,
-the cached engine transcribes configurable short windows and emits a fast draft.
-Stop first freezes the session timeline and closes capture, then performs one
-last drain from the stable in-memory chunks and saves the uninterrupted
-`_me` and `_them` tracks in the selected source format,
-then always runs `transcribe_call` or `transcribe_online` over those full tracks. That final pass reuses
-the warmed live engine (avoiding a second WhisperX model in VRAM), and its result
-atomically replaces the draft. If it fails, the draft is persisted as a
-draft-marked transcript and remains available for viewing, searching, and copying
-while the source tracks remain retryable; saving,
-source cleanup, analysis, and Q&A stay locked. Closing during Stop persists them
-without starting a new background final pass.
-The engine pool owns a per-engine operation lock: a whole two-channel live
-window and the whole two-channel final pass acquire the same lease. Stop may
-leave a slow live daemon after its two-second grace, but it cannot execute the
-shared WhisperX/Groq engine concurrently with the final pass, and its late
-segments cannot overwrite the final UI with a `partial` event.
+Call/Online-room live transcription has three user-selectable states: Off,
+Periodic chunks, and Streaming. Periodic chunks retain the existing cached
+WhisperX/Groq worker and configurable window size. Streaming uses the separate
+`MeThemLiveRuntime.exe` sidecar (`transcribe.cpp`) with one loaded Nemotron GGUF
+model and two decoder states: microphone is always `me`, loopback is always
+`them`. The coordinator resamples each channel to 16 kHz PCM16, feeds about
+320 ms at a time, and publishes only newly committed segments plus one mutable
+tail per channel. A generation number prevents late native events from changing
+a later recording.
+
+Stop freezes capture and the timer, performs the last live drain/finalize, saves
+the uninterrupted source tracks, and commits the resulting text as a normal
+`quality=quick` transcript. `post_stop_transcription` then either asks the user,
+keeps that result, or automatically runs the existing full-source
+WhisperX/Groq pipeline. A later **Improve** action offers no glossary, the current
+meeting glossary, or a selected template, plus supported final diarization. The
+quick transcript stays usable until improvement succeeds. A live-runtime error
+or timeout never promotes partial text to Quick: the ordinary full-source pass
+runs and the partial segments remain only as a recovery draft. The engine pool
+continues to serialize Periodic-chunk inference against its final pass; the
+native Live Runtime is independently terminated on a two-second Stop timeout.
 
 Groq VAD calculates adaptive thresholds in 60-second analysis windows using a
 robust RMS percentile, so a clipped click cannot hide quiet speech across a
@@ -509,7 +513,14 @@ display-device API as a fallback. Installed versions prefer a matching device
 and retain an older compatible variant as a fallback. CPU uses CTranslate2 /
 WhisperX int8 and blocks Room/Online room modes because this release requires a GPU for
 pyannote speaker separation. Protocol capabilities gate optional request
-fields, and a protocol/runtime change still requires a new immutable version.
+  fields, and a protocol/runtime change still requires a new immutable version.
+The optional native streaming stack is independent again: the protocol-pinned
+runtime is installed under `live-runtimes/<LIVE_RUNTIME_VERSION>/`, while each
+catalogued GGUF plus its completion marker lives under `models/live/`. Runtime
+ZIP and model downloads are explicit, resumable where applicable, size/SHA-256
+verified, and atomically published. `BuildLiveRuntime.cmd` builds the pinned
+transcribe.cpp CPU+Vulkan sidecar and prepares its release archive/index; it is
+not part of the ordinary app or Torch Local Runtime build.
 Inno installs per-user under `%LOCALAPPDATA%/Programs/MeThemRecorder`, registers
 Start-menu/uninstall integration, always shows the destination selection and
 Ready-page path, and leaves the separate data root intact.
@@ -535,8 +546,9 @@ network, and the separate writable data root survives the upgrade unchanged.
 - **Groq overlap:** a 2 s overlap is used when a continuous speech span crosses
   a 600 s boundary; seam duplicates are removed heuristically by
   `_dedupe_overlap` (not perfect).
-- **Live transcription is Call/Online-room only:** it transcribes the mic + loopback
-  channels in independent windows during the recording; Room mode stays
-  sequential because per-chunk diarization would drift. The live text is a draft;
-  the final transcript always comes from a separate pass over the saved continuous
-  source tracks. Full realtime streaming is not implemented.
+- **Live transcription is Call/Online-room only:** channel identity supplies the
+  immediate `Me`/`Them` split. Online quick text combines all remote voices as
+  `Them`; Room still needs post-Stop pyannote because the native model does not
+  diarize. Japanese and Chinese streaming choices are visibly beta and native
+  distribution remains blocked until the recorded corpus, latency, stability,
+  integrity, licensing, and installed-update gates in the streaming design pass.

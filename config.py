@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.130"
+APP_VERSION = "0.1.0-alpha.131"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
@@ -86,6 +86,10 @@ MODELS_CACHE = DATA_DIR / "models"
 UPDATES_DIR = DATA_DIR / "updates"
 RUNTIME_DIR = DATA_DIR / "runtime"
 RUNTIME_DOWNLOADS_DIR = DATA_DIR / "runtime-downloads"
+LIVE_MODELS_DIR = MODELS_CACHE / "live"
+LIVE_RUNTIME_DIR = DATA_DIR / "live-runtimes"
+LIVE_DOWNLOADS_DIR = DATA_DIR / "live-downloads"
+LIVE_RUNTIME_VERSION = "transcribe-cpp-0.2.0-856d7c1-protocol-1"
 
 # The optional local inference stack is shipped independently from the small
 # application installer.  Keeping these identifiers stable lets users reuse the
@@ -150,6 +154,9 @@ for _p in (
     OUTPUT_DIR,
     LOGS_DIR,
     MODELS_CACHE,
+    LIVE_MODELS_DIR,
+    LIVE_RUNTIME_DIR,
+    LIVE_DOWNLOADS_DIR,
 ):
     _p.mkdir(parents=True, exist_ok=True)
 
@@ -178,6 +185,14 @@ DEFAULT_RECORDING_AUDIO_FORMAT = "opus"
 # transcribed independently and concatenated; the engine stays hot in the
 # pool so the per-chunk cost is just inference, not model load.
 LIVE_CHUNK_SECONDS = 30.0
+LIVE_TRANSCRIPTION_METHODS = ("chunked", "streaming")
+POST_STOP_TRANSCRIPTION_ACTIONS = ("ask", "auto_improve", "keep_quick")
+LIVE_STREAMING_MODELS = (
+    "nemotron-3.5-asr-streaming-0.6b-Q4_K_M",
+    "nemotron-3.5-asr-streaming-0.6b-Q5_K_M",
+    "nemotron-3.5-asr-streaming-0.6b-Q8_0",
+)
+DEFAULT_LIVE_STREAMING_MODEL = LIVE_STREAMING_MODELS[0]
 
 # --- Whisper / diarization defaults ---------------------------------------
 # Anti-hallucination thresholds are centralized in transcribe/params.py.
@@ -218,9 +233,11 @@ def valid_openrouter_model_id(value: object) -> bool:
 
 # --- Output ----------------------------------------------------------------
 
-# Supported transcript languages offered in the GUI. "auto" lets Whisper
-# detect; "ru"/"en" force the language (plan item 5 — never hardcode "ru").
-SUPPORTED_LANGUAGES = ("auto", "ru", "en")
+# Supported transcript languages offered in the GUI. The first launch markets
+# are English/Russian plus major European languages; Japanese and Chinese are
+# available but explicitly labelled beta for the live Nemotron path until the
+# product corpus gate has measured them.
+SUPPORTED_LANGUAGES = ("auto", "en", "ru", "es", "de", "fr", "pt", "ja", "zh")
 
 # Interface (UI) languages offered in Settings. Distinct from the
 # transcription `language` codes in SUPPORTED_LANGUAGES.

@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.en,
   'dialog.cancel': 'Cancel',
   'dialog.download': 'Download',
   'dialog.delete': 'Delete',
@@ -316,7 +319,7 @@ export default {
   'settings.autoSaveTranscriptDesc': 'Automatically save TXT and JSON after transcription completes.',
   'settings.liveTranscription': 'Live transcription',
   'settings.liveTranscriptionDesc': 'Show a draft transcript during a call or online room recording.',
-  'settings.liveOnlyCall': 'Live transcription is available only in Call mode.',
+  'settings.liveOnlyCall': 'Live transcription is unavailable in Room mode; use Call or Online.',
   'settings.liveInterval': 'Live transcription chunk interval',
   'settings.liveIntervalDesc': 'Shorter intervals update the draft sooner but reduce recognition quality because the model gets less context. Recommended: 30–60 seconds.',
   'settings.liveIntervalQualityTitle': 'Recognition quality will be lower',
@@ -425,7 +428,7 @@ export default {
   'sidebar.confirmClear': 'Delete {{count}} source audio file(s) ({{bytes}}) from the folder?\n\n{{path}}\n\nCompleted TXT and JSON will not be deleted.',
   'sidebar.clearedWav': 'Audio files deleted: {{deleted}}, freed {{freed}}',
   'sidebar.clearFailed': 'Could not clean up the recordings folder.',
-  'sidebar.liveRoomWarning': 'Live transcription is only available in Call mode. It will not run during Room recordings.',
+  'sidebar.liveRoomWarning': 'Live transcription does not run in Room mode. Use Call or Online for Me/Them live text.',
   'topbar.rec': 'Recording',
   'topbar.idle': 'Not recording',
   'topbar.minimize': 'Minimize',

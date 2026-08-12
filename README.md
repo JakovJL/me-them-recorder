@@ -6,7 +6,7 @@ answerable notes. All on your own machine.**
 
 In the spirit of Granola / Tactiq, but **local-first**: your audio is captured,
 transcribed, and stored on your PC. Nothing leaves the machine unless you
-explicitly ask for a cloud summary.
+explicitly choose cloud transcription, summary, or Q&A.
 
 <!-- screenshot: main recorder window -->
 <!-- ![Me/Them Recorder — recording](docs/images/recorder.png) -->
@@ -46,10 +46,17 @@ explicitly ask for a cloud summary.
 - **Two transcription engines** — *Local* (WhisperX, offline) or *Groq*
   (cloud, very fast). Local Runtime offers CUDA/NVIDIA GPU and CPU variants;
   CPU uses an efficient int8 path and supports Call mode only.
-- **Live semi-streaming transcription** in Call and Online room modes (tunable window size),
-  followed after Stop by a separate high-quality pass over the continuous source
-  tracks. Stop immediately freezes capture, the timer, and controls before the
-  final live drain; the draft stays visible until the final text replaces it.
+- **Choose how live text appears** in Call and Online room modes: true native
+  streaming with selectable Nemotron 3.5 Q4/Q5/Q8 GGUF, the existing periodic
+  WhisperX/Groq chunks, or Off. Streaming keeps one model loaded with independent
+  `Me` (microphone) and `Them` (system audio) states; Online room combines remote
+  voices under `Them`, while Room remains a post-Stop diarization workflow.
+  Stop immediately freezes capture, the timer, and controls, then produces a
+  complete **Quick transcript**. Ask, always improve, or keep Quick is the user's
+  choice. **Improve transcript** can later re-run WhisperX/Groq from retained
+  source audio with no glossary, the current meeting glossary, or a template,
+  and optional supported speaker separation. Quick stays usable unless and until
+  the improved result succeeds.
   Long final passes show an indeterminate processing pulse while a model or
   cloud chunk is still running instead of leaving an old percentage on screen.
   An active re-transcription can be stopped from the same progress panel: the
@@ -198,10 +205,10 @@ processing job is active. Source/dev runs do not contact the update service.
    (follows the current Windows output).
 4. Optionally choose **Settings → General → Recording**: Opus for
    small files, FLAC for lossless compression, or WAV for compatibility.
-5. Press **● Start**, talk, then **■ Stop** — capture and the timer stop
-   immediately while the recording saves and transcribes automatically. With
-   live transcription enabled, its draft stays visible while the app creates
-   the final version from the saved source tracks.
+5. In **Settings → Transcription**, optionally choose Streaming, Periodic chunks,
+   or Off and what happens after Stop. Press **● Start**, talk, then **■ Stop** —
+   capture and the timer freeze immediately. Live text becomes a usable Quick
+   transcript; choose **Improve** when you want a full-source WhisperX/Groq pass.
 6. For a finished Room or imported transcript, use **Speaker names** to rename
    each detected numbered speaker, then **Save transcript** to write `.txt` + `.json`.
 7. *(Optional)* Configure OpenRouter or an OpenAI-compatible Custom API in
@@ -225,8 +232,8 @@ used for summaries and Q&A. A Custom base URL must point at the API root (for
 example `http://localhost:1234/v1`); the app calls `/models` and
 `/chat/completions` below it.
 
-With Groq live transcription, live chunks and the final source tracks are uploaded
-separately. This improves the final result but uses additional Groq API requests.
+With Periodic chunks plus Groq, each live chunk is uploaded. A later Groq Improve
+uploads the saved source tracks separately and uses additional API requests.
 The selected source format is stored in `settings.json` as
 `recording_audio_format` (`opus`, `flac`, or `wav`; default `opus`). Older
 settings files receive the default automatically. The existing
@@ -265,10 +272,11 @@ without changing the transcript files.
   cloud-only, while Custom API can point to a local OpenAI-compatible server.
   Only `GET /models` and `POST /chat/completions` are supported in this release.
 - **Live transcription** is available for Call and Online room modes; realtime
-  diarization for Room mode is not implemented. Shorter live chunks update sooner but have less speech
-  context and therefore usually produce a lower-quality draft; 30–60 seconds is
-  recommended. Saving, source-audio cleanup, analysis, and Q&A remain unavailable
-  until the final source-track transcription succeeds.
+  diarization for Room mode is not implemented. Shorter Periodic chunks update
+  sooner but have less speech context; 30–60 seconds is recommended. Native
+  streaming Japanese/Chinese are beta. Runtime/model assets must not be
+  published until the recorded quality, latency, stability, licensing, and
+  installed-update audit gates pass.
 - **Clock drift** between mic and loopback can reach ~50 ms per hour on long
   meetings; it is compensated but not perfectly.
 - **Bluetooth HFP** headsets expose no loopback — the app warns when selected.
@@ -295,7 +303,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 634 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 708 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -308,6 +316,8 @@ tools/review.sh      # review the staged diff before committing
 # only for a new LOCAL_RUNTIME_VERSION:
 .\BuildRuntime.cmd           # CUDA + CPU runtime artifacts and smoke tests
 .\tools\publish_runtime.ps1  # publish both variants together, once per runtime tag
+# only for a new native streaming runtime (requires CMake + MSVC/Vulkan SDK):
+.\BuildLiveRuntime.cmd       # transcribe.cpp runtime archive + release index
 # after a canonical app build:
 .\tools\publish_release.ps1 -NotesFile .\release-notes.md
 ```
@@ -331,8 +341,12 @@ model_manager.py    local model catalog, disk scan, download/delete
 runtime_manager.py  optional Local Runtime release/download/atomic installation
 local_runtime_client.py JSON-lines proxy to the persistent local inference worker
 local_runtime_worker.py separately frozen Torch/WhisperX/pyannote process
+live_model_manager.py verified streaming GGUF catalog/download/delete
+live_runtime_manager.py native Live Runtime release/download/atomic install
+live_runtime_client.py JSON-lines proxy to MeThemLiveRuntime.exe
+live-runtime/       pinned transcribe.cpp C++ sidecar source
 audio/              device enumeration, capture, WAV/FLAC/Ogg Opus I/O
-transcribe/         WhisperX + Groq engines, pipeline, live transcription
+transcribe/         WhisperX + Groq engines, pipeline, chunk/native live coordination
 diarize/            pyannote diarization, merge, me/them assignment
 analysis/           shared analysis core + OpenRouter/Custom API transports
 output.py           transcript + analysis file writing, source-audio cleanup
@@ -351,6 +365,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.130** (the single source of truth is
+Current release: **v0.1.0-alpha.131** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

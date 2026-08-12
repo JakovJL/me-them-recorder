@@ -160,8 +160,14 @@
   $: downloadError = $modelsState.download && $modelsState.download.state === 'error' ? $modelsState.download : null;
   $: modelsLocked = $recState !== 'idle' || ['running'].includes($transcriptionState)
     || ['running'].includes($analysisState) || ['running'].includes($questionState)
-    || !!activeDownload || $modelDownload?.state === 'prewarming';
+    || !!activeDownload || $modelDownload?.state === 'prewarming'
+    || liveDownload?.state === 'running';
   $: runtimeInfo = $modelsState.runtime || {};
+  $: liveStreaming = $modelsState.live_streaming || {
+    models: [], runtime: {}, download: null, total_bytes: 0, cache_path: '',
+  };
+  $: liveDownload = liveStreaming.download || null;
+  $: liveModels = liveStreaming.models || [];
 
   function meterDots(value) {
     return [1, 2, 3].map((step) => step <= value);
@@ -201,6 +207,36 @@
 
   async function cancelLocalModelDownload() {
     await call('cancel_model_download');
+  }
+
+  async function downloadLiveRuntime() {
+    const result = await call('download_live_runtime');
+    if (result?.ok === false) showToast($msg(result.error), 'error');
+  }
+
+  async function downloadLiveModel(modelId) {
+    const result = await call('download_live_model', modelId);
+    if (result?.ok === false) showToast($msg(result.error), 'error');
+  }
+
+  async function cancelLiveDownload() {
+    await call('cancel_live_download');
+  }
+
+  async function deleteLiveModel(model) {
+    const confirmed = await confirmDialog({
+      title: $t('dialog.titleDeleteModel'),
+      message: $t('settings.localModelsConfirmDelete', {
+        name: model.id,
+        bytes: formatBytes(model.download_bytes, $t),
+      }),
+      confirmLabel: $t('dialog.delete'),
+      cancelLabel: $t('dialog.cancel'),
+      danger: true,
+    });
+    if (!confirmed) return;
+    const result = await call('delete_live_model', model.id);
+    if (result?.ok === false) showToast($msg(result.error), 'error');
   }
 
   async function activateLocalModel(m) {
@@ -698,6 +734,27 @@
     call('set_live_transcription', checked);
   }
 
+  function setLiveMethod(value) {
+    settings.update((s) => ({ ...s, live_transcription_method: value }));
+    call('set_live_transcription_method', value);
+  }
+
+  function setLiveStreamingModel(event) {
+    const value = typeof event === 'string' ? event : event.currentTarget.value;
+    settings.update((s) => ({ ...s, live_streaming_model: value }));
+    call('set_live_streaming_model', value);
+  }
+
+  function activateLiveModel(modelId) {
+    setLiveMethod('streaming');
+    setLiveStreamingModel(modelId);
+  }
+
+  function setPostStopTranscription(value) {
+    settings.update((s) => ({ ...s, post_stop_transcription: value }));
+    call('set_post_stop_transcription', value);
+  }
+
   function setLiveChunkSeconds() {
     const value = Number(liveChunkInput);
     settings.update((s) => ({ ...s, live_chunk_seconds: value }));
@@ -764,6 +821,94 @@
           {#key activeSection}
           {#if activeSection === 'models'}
             <div class="tab-body mount-fade">
+            <div class="pref-group">
+              <span class="pref-group-label local-label">
+                {$t('settings.liveResources')}
+                <span class="models-total">{$t('settings.localModelsTotal', { bytes: formatBytes(liveStreaming.total_bytes || 0, $t) })}</span>
+              </span>
+              <span class="hint">{$t('settings.liveResourcesDesc')}</span>
+              {#if liveStreaming.cache_path}<p class="hint">{liveStreaming.cache_path}</p>{/if}
+
+              <div class="model-group">
+                <span class="model-group-label">{$t('settings.liveRuntime')}</span>
+                <div class="model-card" class:active={liveStreaming.runtime?.ready}>
+                  <div class="model-line">
+                    <span class="model-name-wrap">
+                      <span class="model-name">transcribe.cpp · {liveStreaming.runtime?.version || 'protocol 1'}</span>
+                      {#if liveStreaming.runtime?.ready}
+                        <span class="model-active"><i class="led"></i>{$t('settings.localModelsOnDisk')}</span>
+                      {:else}
+                        <small>{$t('settings.localModelsNotDownloaded')}</small>
+                      {/if}
+                    </span>
+                    {#if liveDownload?.component === 'runtime' && liveDownload.state === 'running'}
+                      <button class="linkish" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
+                    {:else if !liveStreaming.runtime?.ready}
+                      <button class="btn btn-primary save" on:click={downloadLiveRuntime} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
+                    {/if}
+                  </div>
+                  {#if liveDownload?.component === 'runtime'}
+                    <div class="download-row" class:error={liveDownload.state === 'error'}>
+                      <span>{liveDownload.state === 'error'
+                        ? $msg(liveDownload.error)
+                        : $t('settings.localModelsProgress', {
+                          percent: liveDownload.total_bytes ? Math.min(100, Math.round(liveDownload.done_bytes / liveDownload.total_bytes * 100)) : 0,
+                          done: formatBytes(liveDownload.done_bytes, $t),
+                          total: formatBytes(liveDownload.total_bytes, $t),
+                          speed: '',
+                        })}</span>
+                    </div>
+                  {/if}
+                </div>
+              </div>
+
+              <div class="model-group">
+                <span class="model-group-label">{$t('settings.liveModelsGroup')}<em>{$t('settings.liveModelsHint')}</em></span>
+                {#each liveModels as model (model.id)}
+                  {@const active = model.id === $settings.live_streaming_model}
+                  {@const currentDownload = liveDownload?.component === model.id ? liveDownload : null}
+                  <div class="model-card" class:active>
+                    <div class="model-line">
+                      <span class="model-name-wrap">
+                        <span class="model-name">Nemotron 3.5 Streaming · {model.quant.replace('_K_M', '').replace('_0', '')}</span>
+                        {#if active}<span class="model-active"><i class="led"></i>{$t('settings.localModelsActive')}</span>{/if}
+                        <small>{model.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')} · {formatBytes(model.download_bytes, $t)} · {model.license}</small>
+                      </span>
+                    </div>
+                    <div class="model-meters">
+                      <span>{$t('settings.localModelsMeterSpeed')}<span class="dots">{#each meterDots(model.speed) as filled}<i class:filled></i>{/each}</span></span>
+                      <span>{$t('settings.localModelsMeterAccuracy')}<span class="dots">{#each meterDots(model.accuracy) as filled}<i class:filled></i>{/each}</span></span>
+                    </div>
+                    {#if currentDownload}
+                      <div class="download-row" class:error={currentDownload.state === 'error'}>
+                        <span>{currentDownload.state === 'error'
+                          ? $msg(currentDownload.error)
+                          : $t('settings.localModelsProgress', {
+                            percent: currentDownload.total_bytes ? Math.min(100, Math.round(currentDownload.done_bytes / currentDownload.total_bytes * 100)) : 0,
+                            done: formatBytes(currentDownload.done_bytes, $t),
+                            total: formatBytes(currentDownload.total_bytes, $t),
+                            speed: '',
+                          })}</span>
+                        {#if currentDownload.state === 'running'}<button class="linkish" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>{/if}
+                      </div>
+                    {/if}
+                    <div class="model-actions">
+                      {#if model.downloaded}
+                        <button class="btn btn-ghost check" on:click={() => activateLiveModel(model.id)} disabled={modelsLocked || active}>{active ? $t('settings.localModelsActive') : $t('settings.localModelsActivate')}</button>
+                        <button class="btn btn-danger" on:click={() => deleteLiveModel(model)} disabled={modelsLocked}><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
+                      {:else}
+                        <button class="btn btn-primary save" on:click={() => downloadLiveModel(model.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+              <div class="notice warning live-quality-warning" role="note">
+                <strong>{$t('settings.liveLanguageBetaTitle')}</strong>
+                <span>{$t('settings.liveLanguageBetaDesc')}</span>
+              </div>
+            </div>
+
             <div class="pref-group">
               <span class="pref-group-label">{$t('settings.aiModels')}</span>
               <div class="provider-list" aria-label={$t('settings.aiModels')}>
@@ -1348,7 +1493,7 @@
                     type="checkbox"
                     checked={$settings.live_transcription}
                     on:change={setLiveTranscription}
-                    disabled={isRoom}
+                    disabled={isRoom || modelsLocked}
                   />
                   {$settings.live_transcription ? $t('common.yes') : $t('common.no')}
                 </label>
@@ -1356,13 +1501,26 @@
               {#if isRoom}
                 <div class="hint live-hint">{$t('settings.liveOnlyCall')}</div>
               {/if}
-              <div class="hint live-hint">{$t('settings.liveFinalPass')}</div>
-              {#if $settings.live_transcription && $settings.engine === 'groq'}
+              {#if $settings.live_transcription && !isRoom}
+                <div class="choice-card" role="radiogroup" aria-label={$t('settings.liveMethod')}>
+                  <strong>{$t('settings.liveMethod')}</strong>
+                  <label>
+                    <input type="radio" checked={$settings.live_transcription_method === 'chunked'} on:change={() => setLiveMethod('chunked')} disabled={modelsLocked} />
+                    <span><b>{$t('settings.liveMethodChunked')}</b><small>{$t('settings.liveMethodChunkedDesc')}</small></span>
+                  </label>
+                  <label>
+                    <input type="radio" checked={$settings.live_transcription_method === 'streaming'} on:change={() => setLiveMethod('streaming')} disabled={modelsLocked} />
+                    <span><b>{$t('settings.liveMethodStreaming')}</b><small>{$t('settings.liveMethodStreamingDesc')}</small></span>
+                  </label>
+                </div>
+              {/if}
+              {#if $settings.live_transcription && $settings.live_transcription_method === 'chunked' && $settings.engine === 'groq'}
                 <div class="notice warning live-quality-warning" role="note">
                   <strong>{$t('settings.liveGroqRequestsTitle')}</strong>
                   <span>{$t('settings.liveGroqRequestsDesc')}</span>
                 </div>
               {/if}
+              {#if $settings.live_transcription_method === 'chunked'}
               <div class="preference-card">
                 <div>
                   <strong>{$t('settings.liveInterval')}</strong>
@@ -1374,6 +1532,7 @@
                     bind:value={liveChunkInput}
                     on:change={setLiveChunkSeconds}
                     aria-label={$t('settings.liveInterval')}
+                    disabled={modelsLocked}
                   />
                   <input
                     type="number" min="1" max="600" step="1"
@@ -1381,6 +1540,7 @@
                     on:change={setLiveChunkSeconds}
                     class="live-interval-num"
                     aria-label={$t('settings.liveInterval')}
+                    disabled={modelsLocked}
                   />
                   <span class="live-interval-unit">{$t('summary.sec', { value: '' })}</span>
                 </div>
@@ -1390,6 +1550,35 @@
                     <span>{$t('settings.liveIntervalQualityWarning')}</span>
                   </div>
                 {/if}
+              </div>
+              {:else}
+                <div class="preference-card">
+                  <div>
+                    <strong>{$t('settings.liveModel')}</strong>
+                    <span>{$t('settings.liveModelDesc')}</span>
+                  </div>
+                  <select class="input" value={$settings.live_streaming_model} on:change={setLiveStreamingModel} disabled={modelsLocked}>
+                    <option value="nemotron-3.5-asr-streaming-0.6b-Q4_K_M">Nemotron 3.5 Streaming · Q4</option>
+                    <option value="nemotron-3.5-asr-streaming-0.6b-Q5_K_M">Nemotron 3.5 Streaming · Q5</option>
+                    <option value="nemotron-3.5-asr-streaming-0.6b-Q8_0">Nemotron 3.5 Streaming · Q8</option>
+                  </select>
+                </div>
+              {/if}
+
+              <div class="choice-card" role="radiogroup" aria-label={$t('settings.postStop')}>
+                <strong>{$t('settings.postStop')}</strong>
+                <label>
+                  <input type="radio" checked={$settings.post_stop_transcription === 'ask'} on:change={() => setPostStopTranscription('ask')} disabled={modelsLocked} />
+                  <span><b>{$t('settings.postStopAsk')}</b><small>{$t('settings.postStopAskDesc')}</small></span>
+                </label>
+                <label>
+                  <input type="radio" checked={$settings.post_stop_transcription === 'auto_improve'} on:change={() => setPostStopTranscription('auto_improve')} disabled={modelsLocked} />
+                  <span><b>{$t('settings.postStopAuto')}</b><small>{$t('settings.postStopAutoDesc')}</small></span>
+                </label>
+                <label>
+                  <input type="radio" checked={$settings.post_stop_transcription === 'keep_quick'} on:change={() => setPostStopTranscription('keep_quick')} disabled={modelsLocked} />
+                  <span><b>{$t('settings.postStopKeep')}</b><small>{$t('settings.postStopKeepDesc')}</small></span>
+                </label>
               </div>
             </div>
             </div>
@@ -2005,4 +2194,9 @@
     display: flex; align-items: center; gap: 10px; margin-top: 6px;
   }
   .templates-manage-row .hint { font-size: var(--font-size-caption); }
+  .choice-card { padding: 12px; display: flex; flex-direction: column; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card-bg); }
+  .choice-card > label { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+  .choice-card > label span { display: flex; flex-direction: column; gap: 2px; }
+  .choice-card b { font-size: var(--font-size-control); }
+  .choice-card small { color: var(--text-dim); font-size: var(--font-size-caption); }
 </style>

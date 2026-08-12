@@ -21,8 +21,11 @@ from config import (
     ENGINES,
     GROQ_MODELS,
     LIVE_CHUNK_SECONDS,
+    LIVE_STREAMING_MODELS,
+    LIVE_TRANSCRIPTION_METHODS,
     LOCAL_DEVICES,
     MODES,
+    POST_STOP_TRANSCRIPTION_ACTIONS,
     RECORDING_AUDIO_FORMATS,
     SETTINGS_FILE,
     SUPPORTED_LANGUAGES,
@@ -133,9 +136,17 @@ class Settings:
     # Live (semi-streaming) transcription: transcribe Call/Online audio in
     # ~live chunks during the recording instead of only after stopping.
     live_transcription: bool = False
+    # Live draft implementation. The existing bool above remains the stable
+    # master switch; old settings without this field retain chunked behavior.
+    live_transcription_method: str = "chunked"
+    # Verified catalog model id used by the native streaming runtime.
+    live_streaming_model: str = LIVE_STREAMING_MODELS[0]
     # Window length / cadence (seconds) for the live worker. Each pass
     # drains the audio captured since the previous pass.
     live_chunk_seconds: float = LIVE_CHUNK_SECONDS
+    # What happens after Stop when a complete quick transcript exists.
+    # Existing settings migrate to auto_improve; new installs ask.
+    post_stop_transcription: str = "ask"
     # Global Windows hotkeys for start/stop recording (empty = disabled).
     global_hotkey_start: str = "alt+r"
     global_hotkey_stop: str = "alt+s"
@@ -175,8 +186,23 @@ class Settings:
             problems.append("me_name должно быть строкой")
         if not isinstance(self.live_transcription, bool):
             problems.append("live_transcription должно быть true или false")
+        if self.live_transcription_method not in LIVE_TRANSCRIPTION_METHODS:
+            problems.append(
+                "Неизвестный метод живой транскрипции: "
+                f"{self.live_transcription_method!r}"
+            )
+        if self.live_streaming_model not in LIVE_STREAMING_MODELS:
+            problems.append(
+                "Неизвестная потоковая модель: "
+                f"{self.live_streaming_model!r}"
+            )
         if not isinstance(self.live_chunk_seconds, (int, float)) or self.live_chunk_seconds <= 0:
             problems.append("live_chunk_seconds должно быть положительным числом")
+        if self.post_stop_transcription not in POST_STOP_TRANSCRIPTION_ACTIONS:
+            problems.append(
+                "Неизвестное действие после Stop: "
+                f"{self.post_stop_transcription!r}"
+            )
         if not isinstance(self.global_hotkey_start, str):
             problems.append("global_hotkey_start должно быть строкой")
         if not isinstance(self.global_hotkey_stop, str):
@@ -307,6 +333,17 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["animations"] = True
     if not isinstance(merged.get("live_transcription"), bool):
         merged["live_transcription"] = False
+    if merged.get("live_transcription_method") not in LIVE_TRANSCRIPTION_METHODS:
+        merged["live_transcription_method"] = "chunked"
+    if merged.get("live_streaming_model") not in LIVE_STREAMING_MODELS:
+        merged["live_streaming_model"] = LIVE_STREAMING_MODELS[0]
+    if "post_stop_transcription" not in raw:
+        # Every file reaching this branch belongs to an existing installation;
+        # preserve its historical automatic full pass. A missing file returned
+        # Settings() above and therefore keeps the new-install "ask" default.
+        merged["post_stop_transcription"] = "auto_improve"
+    elif merged.get("post_stop_transcription") not in POST_STOP_TRANSCRIPTION_ACTIONS:
+        merged["post_stop_transcription"] = "auto_improve"
     if not isinstance(merged.get("live_chunk_seconds"), (int, float)) or merged.get("live_chunk_seconds") <= 0:
         merged["live_chunk_seconds"] = 30.0
     elif not math.isfinite(merged["live_chunk_seconds"]):

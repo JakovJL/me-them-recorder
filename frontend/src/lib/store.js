@@ -13,7 +13,10 @@ export const settings = writable({
   theme_style: 'studio',
   animations: true,
   live_transcription: false,
+  live_transcription_method: 'chunked',
+  live_streaming_model: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
   live_chunk_seconds: 30.0,
+  post_stop_transcription: 'ask',
   global_hotkey_start: 'alt+r',
   global_hotkey_stop: 'alt+s',
   automatic_update_checks: true,
@@ -21,7 +24,7 @@ export const settings = writable({
   mode_values: ['call', 'room', 'online'],
   engine_values: ['local', 'groq'],
   model_values: [],
-  language_values: ['auto', 'ru', 'en'],
+  language_values: ['auto', 'en', 'ru', 'es', 'de', 'fr', 'pt', 'ja', 'zh'],
   mic_values: [{ name: '—', automatic: false }],
   loopback_values: [{ name: '—', automatic: true }],
   mic: '—',
@@ -43,6 +46,10 @@ export const settings = writable({
 export const status = writable('');
 export const transcript = writable([]);
 export const liveTranscript = writable([]);
+// Mutable recognizer tails are deliberately kept separate from committed
+// transcript segments. A new streaming hypothesis replaces only its channel;
+// it is never copied, saved, or announced as final text.
+export const liveUnstable = writable({ me: null, them: null });
 // Worker-level live-transcription phase for the LIVE drawer: 'streaming'
 // while audio is collected between windows, 'processing' while a window's
 // inference is in flight. ``at`` is the epoch-ms the phase was received, so
@@ -62,6 +69,9 @@ export const recState = writable('idle');
 export const hasWav = writable(false);
 export const hasTranscript = writable(false);
 export const transcriptDraft = writable(false);
+// Provenance of the complete workspace transcript. A quick transcript is
+// fully usable but can still be reprocessed from retained source audio.
+export const transcriptQuality = writable('');
 export const transcriptSaveState = writable('idle');
 export const transcriptionState = writable('idle');
 export const transcriptionError = writable('');
@@ -192,6 +202,14 @@ export const modelsState = writable({
     nvidia_gpu: false,
     active_device: null,
   },
+  live_streaming: {
+    models: [],
+    total_bytes: 0,
+    cache_path: '',
+    active_model: '',
+    runtime: { ready: false, version: '', error: 'missing' },
+    download: null,
+  },
   download: null,
 });
 export const modelDownload = writable(null);
@@ -244,12 +262,14 @@ export function resetRecordingUi() {
   status.set('');
   transcript.set([]);
   liveTranscript.set([]);
+  liveUnstable.set({ me: null, them: null });
   level.set(0);
   channelHealth.set({ mode, me: null, them: null });
   captureWarning.set('');
   hasWav.set(false);
   hasTranscript.set(false);
   transcriptDraft.set(false);
+  transcriptQuality.set('');
   transcriptSaveState.set('idle');
   transcriptionState.set('idle');
   transcriptionError.set('');

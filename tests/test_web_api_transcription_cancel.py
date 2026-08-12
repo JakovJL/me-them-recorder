@@ -127,3 +127,66 @@ def test_cancel_transcription_when_idle_is_a_noop():
     api = _api()
     result = api.cancel_transcription()
     assert result == {"ok": True, "cancelled": False}
+
+
+def test_cancel_improvement_restores_complete_quick_workspace(monkeypatch, tmp_path):
+    import credentials
+    import gui.web_api as web_api
+    import transcribe.fallback as fallback
+
+    api = _api()
+    source = tmp_path / "source.wav"
+    source.write_bytes(b"audio")
+    api._last_wavs = {"me": str(source)}
+    api._last_mode = "room"
+    api._last_transcript_quality = "quick"
+    api._last_transcription_method = "chunked"
+    api._last_transcription_model_id = "tiny"
+    api._last_transcription_language = "en"
+    api._last_remote_speakers_combined = False
+    quick_payload = api._segment_payload(api._last_segments)
+    DeferredThread.instances = []
+    monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+    monkeypatch.setattr(credentials, "activate_tokens", lambda *_args: None)
+    monkeypatch.setattr(
+        fallback,
+        "probe_cloud",
+        lambda _engine: SimpleNamespace(ok=True, reason=""),
+    )
+
+    result = api.improve_transcript(
+        glossary_mode="none",
+        with_diarization=False,
+    )
+    assert result == {"ok": True}
+
+    assert api.cancel_transcription() == {"ok": True, "cancelled": True}
+    assert api._segment_payload(api._last_segments) == quick_payload
+    assert api._last_stem == "meeting"
+    assert api._last_transcript_quality == "quick"
+    assert api._last_transcription_method == "chunked"
+    assert api._last_wavs == {"me": str(source)}
+    assert api._transcription_state == "ready"
+
+
+def test_improvement_uses_frozen_quick_meeting_glossary(tmp_path):
+    api = _api()
+    source = tmp_path / "source.wav"
+    source.write_bytes(b"audio")
+    api._last_wavs = {"me": str(source)}
+    api._last_mode = "room"
+    api._last_transcript_quality = "quick"
+    api._last_meeting_glossary = ["Nemotron"]
+    api._meeting_glossary = []
+    started = []
+    api._start_transcription = lambda *args, **kwargs: started.append(
+        (args, kwargs)
+    ) or True
+
+    result = api.improve_transcript(
+        glossary_mode="meeting",
+        with_diarization=False,
+    )
+
+    assert result == {"ok": True}
+    assert "Nemotron" in started[0][1]["glossary_prompt_override"]

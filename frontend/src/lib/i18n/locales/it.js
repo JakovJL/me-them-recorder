@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.it,
   'dialog.cancel': 'Annulla',
   'dialog.download': 'Scarica',
   'dialog.delete': 'Elimina',
@@ -319,7 +322,7 @@ export default {
   'settings.autoSaveTranscriptDesc': 'Salva automaticamente TXT e JSON al completamento della trascrizione.',
   'settings.liveTranscription': 'Trascrizione live',
   'settings.liveTranscriptionDesc': 'Mostra una bozza di trascrizione durante una chiamata o una registrazione Room online.',
-  'settings.liveOnlyCall': 'La trascrizione live è disponibile solo in modalità Call.',
+  'settings.liveOnlyCall': 'La trascrizione live non è disponibile in modalità Room; usa Call o Online.',
   'settings.liveInterval': 'Intervallo segmenti trascrizione live',
   'settings.liveIntervalDesc': 'Intervalli più brevi aggiornano la bozza prima, ma riducono la qualità di riconoscimento perché il modello riceve meno contesto. Consigliato: 30–60 secondi.',
   'settings.liveIntervalQualityTitle': 'La qualità di riconoscimento sarà inferiore',
@@ -428,7 +431,7 @@ export default {
   'sidebar.confirmClear': 'Eliminare {{count}} file audio sorgente ({{bytes}}) dalla cartella?\n\n{{path}}\n\nI TXT e JSON completati non saranno eliminati.',
   'sidebar.clearedWav': 'File audio eliminati: {{deleted}}, liberati {{freed}}',
   'sidebar.clearFailed': 'Impossibile pulire la cartella registrazioni.',
-  'sidebar.liveRoomWarning': 'La trascrizione live è disponibile solo in modalità Call. Non sarà attiva durante le registrazioni Room.',
+  'sidebar.liveRoomWarning': 'La trascrizione live non funziona in modalità Room. Usa Call o Online per il testo Me/Them.',
   'topbar.rec': 'Registrazione in corso',
   'topbar.idle': 'Nessuna registrazione',
   'topbar.minimize': 'Riduci a icona',

@@ -341,6 +341,50 @@ def test_set_animations_persists_and_emits_settings_event(monkeypatch):
     )
 
 
+def test_live_draft_setters_persist_and_emit_settings(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.session = None
+
+    assert api.set_live_transcription_method("streaming") == {
+        "ok": True,
+        "value": "streaming",
+    }
+    assert api.set_live_streaming_model(
+        "nemotron-3.5-asr-streaming-0.6b-Q8_0"
+    ) == {"ok": True, "value": "nemotron-3.5-asr-streaming-0.6b-Q8_0"}
+    assert api.set_post_stop_transcription("keep_quick") == {
+        "ok": True,
+        "value": "keep_quick",
+    }
+    assert api.settings.live_transcription_method == "streaming"
+    assert api.settings.live_streaming_model.endswith("Q8_0")
+    assert api.settings.post_stop_transcription == "keep_quick"
+    payloads = [
+        event["payload"] for event in api.poll() if event["kind"] == "settings"
+    ]
+    assert {"live_transcription_method": "streaming"} in payloads
+    assert {
+        "live_streaming_model": "nemotron-3.5-asr-streaming-0.6b-Q8_0"
+    } in payloads
+    assert {"post_stop_transcription": "keep_quick"} in payloads
+
+
+def test_live_draft_setters_reject_unknown_values(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.session = None
+
+    assert api.set_live_transcription_method("rolling")["ok"] is False
+    assert api.set_live_streaming_model("../../model.gguf")["ok"] is False
+    assert api.set_post_stop_transcription("silent-cloud")["ok"] is False
+    assert api.settings.live_transcription_method == "chunked"
+    assert api.settings.live_streaming_model.endswith("Q4_K_M")
+    assert api.settings.post_stop_transcription == "ask"
+
+
 def test_set_theme_style_persists_and_falls_back(monkeypatch):
     monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = _api_with_settings(monkeypatch)

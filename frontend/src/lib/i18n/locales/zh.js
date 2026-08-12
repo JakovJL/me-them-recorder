@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.zh,
   'dialog.cancel': '取消',
   'dialog.download': '下载',
   'dialog.delete': '删除',
@@ -319,7 +322,7 @@ export default {
   'settings.autoSaveTranscriptDesc': '转录完成后自动保存 TXT 和 JSON。',
   'settings.liveTranscription': '实时转录',
   'settings.liveTranscriptionDesc': '在通话或在线会议室录音期间显示草稿转录稿。',
-  'settings.liveOnlyCall': '实时转录仅在 Call 模式下可用。',
+  'settings.liveOnlyCall': 'Room 模式不支持实时转录；请使用 Call 或 Online。',
   'settings.liveInterval': '实时转录分块间隔',
   'settings.liveIntervalDesc': '较短的间隔会更快更新草稿，但会降低识别质量，因为模型获得的上下文更少。推荐：30–60 秒。',
   'settings.liveIntervalQualityTitle': '识别质量将会降低',
@@ -428,7 +431,7 @@ export default {
   'sidebar.confirmClear': '从文件夹中删除 {{count}} 个源音频文件（{{bytes}}）？\n\n{{path}}\n\n已完成的 TXT 和 JSON 不会被删除。',
   'sidebar.clearedWav': '已删除音频文件：{{deleted}}，释放 {{freed}}',
   'sidebar.clearFailed': '无法清理录音文件夹。',
-  'sidebar.liveRoomWarning': '实时转录仅在 Call 模式下可用。Room 录音期间不会运行。',
+  'sidebar.liveRoomWarning': 'Room 模式不运行实时转录。请使用 Call 或 Online 查看 Me/Them 实时文本。',
   'topbar.rec': '正在录音',
   'topbar.idle': '未在录音',
   'topbar.minimize': '最小化',

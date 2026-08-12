@@ -1,6 +1,7 @@
 # Streaming live transcription — product and architecture design
 
-Status: proposed for review; no implementation has started.
+Status: implemented on the feature branch; **NO-GO for distribution** until the
+native build, corpus, hardware, licensing, and installed-update audit gates pass.
 Target branch: `codex/streaming-live-transcription`.
 
 ## 1. Decision summary
@@ -345,7 +346,8 @@ Meeting quality and live provenance are stored in the existing
     "quality": "quick",
     "method": "streaming",
     "model_id": "nemotron-3.5-asr-streaming-0.6b-Q4_K_M",
-    "language": "en"
+    "language": "en",
+    "meeting_glossary": ["Project Atlas"]
   }
 }
 ```
@@ -374,15 +376,14 @@ transcribe.cpp -> selected GGUF model
 ```text
 %LOCALAPPDATA%/MeThemRecorder/
   live-runtimes/
-    live-runtime-v1/
+    transcribe-cpp-0.2.0-856d7c1-protocol-1/
       MeThemLiveRuntime.exe
       runtime-manifest.json
       *.dll
   models/
     live/
-      nemotron-3.5-asr-streaming-0.6b-Q4_K_M/
-        model.gguf
-        model-manifest.json
+      nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf
+      nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf.manifest.json
 ```
 
 The runtime and models are downloaded separately, size/SHA-256 verified, and
@@ -392,19 +393,20 @@ completion manifest validates.
 
 ### 11.2 Protocol v1
 
-Requests carry monotonically increasing numeric IDs. Responses echo the ID.
-Unsolicited partial events carry the active stream and generation.
+Requests carry monotonically increasing numeric IDs and responses echo the ID.
+The sidecar itself emits responses only; the Python coordinator adds the active
+stream and generation when publishing rate-limited `live_delta` events to the
+frontend.
 
 Supported commands:
 
 ```text
 hello
-load_model(model_path, backend)
+load_model(path, backend)
 unload_model
-stream_begin(stream_id, sample_rate, generation, language)
-stream_feed(stream_id, pcm16_base64, end_time)
-stream_finalize(stream_id)
-stream_close(stream_id)
+begin(stream, language)
+feed(stream, pcm16)
+finalize(stream)
 shutdown
 ```
 
@@ -413,7 +415,7 @@ and sent in approximately 320 ms batches. One model instance serves both Call
 streams. Control messages are bounded to 1 MiB and the worker accepts model
 paths only under the application-owned live-model directory.
 
-On Stop, `stream_finalize` has a short UI grace. If the worker is wedged, the
+On Stop, `finalize` has a short UI grace. If the worker is wedged, the
 app terminates it, keeps all source audio, and retains the last committed quick
 text. The final Whisper/Groq operation never waits indefinitely for Live
 Runtime shutdown.
@@ -444,7 +446,7 @@ Useful upstream references:
 
 ## 13. Benchmark and release gates
 
-No native streaming code ships until the PoC satisfies all mandatory gates:
+No native streaming assets ship until the PoC satisfies all mandatory gates:
 
 | Gate | Required result |
 |---|---|

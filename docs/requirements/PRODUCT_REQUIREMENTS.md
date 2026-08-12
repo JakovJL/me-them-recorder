@@ -36,10 +36,12 @@ release, and **P2** is useful but can be deferred.
 | CAP-001 | P1 | The app warns when a Call channel is missing or silent without silently claiming that the capture is complete. |
 | TRN-001 | P0 | The user can transcribe with the Local engine when the required runtime and models are installed. |
 | TRN-002 | P0 | The user can choose Groq transcription and is informed that audio will be uploaded. |
-| TRN-003 | P1 | Call-mode live transcription shows a clearly marked draft while recording and replaces it with the final full-source transcript after Stop. |
+| TRN-003 | P1 | In Call/Online room, the user can choose live transcription Off, Periodic chunks, or true native Streaming. Live channel identity is `me` for microphone and `them` for loopback; Room never claims live speaker separation. |
 | TRN-004 | P0 | The app never silently downloads a missing multi-gigabyte local runtime or model. It asks for explicit consent and shows component and size information. |
 | TRN-005 | P1 | The user can select Opus, FLAC, or WAV for new source recordings. Existing recordings remain readable and are not converted automatically. |
 | TRN-006 | P1 | The user can configure a global glossary and a per-meeting glossary. Terms are normalized, bounded, and used only for transcription prompts. |
+| TRN-007 | P1 | After live Stop, the user can keep a complete Quick transcript, ask before further work, or improve automatically. While source audio exists, Improve can re-run the selected WhisperX/Groq engine with no glossary, current terms, or a template and supported diarization without erasing Quick on failure/cancel. |
+| TRN-008 | P1 | Native streaming runtime and selectable Q4/Q5/Q8 GGUF models are independent, explicit, size/SHA-256-verified downloads. An absent component blocks Streaming Start with setup guidance, not a silent fallback. |
 | OUT-001 | P0 | Saving a completed transcript writes both a human-readable `.txt` file and a machine-readable `.json` file. |
 | OUT-002 | P1 | The user can search, reopen, and copy saved meetings from local history. Malformed history files do not break the history list. |
 | OUT-005 | P2 | In history, the user can browse saved meetings on a per-day calendar. Days with meetings show a heat intensity, and choosing a day filters the list to that day. |
@@ -67,6 +69,7 @@ release, and **P2** is useful but can be deferred.
 | NFR-005 | **Localization:** the frontend owns translations; backend events remain locale-agnostic and contain stable message keys. |
 | NFR-006 | **Release quality:** the canonical release build runs the frontend build, automated tests, executable smoke test, and isolated installer smoke test. |
 | NFR-007 | **Privacy by default:** no audio or transcript is sent to a cloud service without an explicit cloud transcription, summary, or Q&A action. |
+| NFR-008 | **Streaming release quality:** native streaming assets are not distributed until the documented corpus, latency, stability, memory, data-integrity, licensing, and installed-update gates pass. |
 
 ## Out of scope for the current product
 

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "status": "not_run",
+  "reason": "No consented 20-hour multilingual meeting corpus or built Windows Live Runtime was available in this workspace.",
+  "corpus_hours": 0,
+  "samples": 0,
+  "runtime_sha256": null,
+  "model_sha256": null,
+  "aggregate": null
+}

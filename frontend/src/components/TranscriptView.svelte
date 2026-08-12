@@ -3,8 +3,8 @@
   import { onDestroy, tick } from 'svelte';
   import {
     transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
-    transcriptDraft, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
-    resetRecordingUi, glossaryTemplates, hasWav,
+    transcriptDraft, transcriptQuality, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
+    resetRecordingUi, glossaryTemplates, hasWav, modelsState,
   } from '../lib/store.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
   import { _hhmmss } from '../lib/format.js';
@@ -15,6 +15,7 @@
   import { t, msg } from '../lib/i18n.svelte.js';
   import Expandable from './Expandable.svelte';
   import TemplatePickerDialog from './TemplatePickerDialog.svelte';
+  import ImproveTranscriptDialog from './ImproveTranscriptDialog.svelte';
 
   let namesOpen = false;
   let namesSaving = false;
@@ -33,6 +34,7 @@
   // 'apply' previews the post pass; 'retranscribe' re-runs the engine.
   let templatePickerMode = 'apply';
   let templateUndo = false;
+  let improveOpen = false;
   $: transcriptBusy = $transcript.length === 0
     || $transcriptDraft
     || $transcriptionState === 'running'
@@ -42,6 +44,29 @@
   // copies load_meeting restores into ``has_wav``); without it only the
   // deterministic post pass is offered.
   $: retranscribeDisabled = transcriptBusy || !$hasWav;
+  // Groq final ASR can still use the local pyannote pass, so availability comes
+  // from the backend's exact runtime/device/model check rather than engine type.
+  $: diarizationAvailable = Boolean($modelsState.diarization_available);
+
+  async function improveTranscript(options) {
+    const result = await call(
+      'improve_transcript',
+      options.glossaryMode,
+      options.templateName,
+      options.withDiarization,
+    );
+    if (!result?.ok) {
+      showToast($msg(result?.error), 'error');
+      return;
+    }
+    improveOpen = false;
+    showToast($t('improve.started'), 'info');
+  }
+
+  async function cancelImprovement() {
+    const result = await call('cancel_transcription');
+    if (!result?.ok) showToast($msg(result?.error), 'error');
+  }
 
   function openTemplatePicker(mode) {
     templatePickerMode = mode;
@@ -365,6 +390,26 @@
     {/if}
   </Expandable>
 
+  <Expandable open={$transcriptQuality === 'quick'}>
+    {#if $transcriptQuality === 'quick'}
+      <div class="quick-card" role="status">
+        <div>
+          <strong>{$t($transcriptionState === 'running' ? 'quick.improvingTitle' : 'quick.title')}</strong>
+          <span>{$t($transcriptionState === 'running' ? 'quick.improvingDesc' : 'quick.desc')}</span>
+          {#if !$hasWav}<small>{$t('quick.noSource')}</small>{/if}
+          {#if $transcriptMode === 'online'}<small>{$t('quick.remoteCombined')}</small>{/if}
+        </div>
+        {#if $transcriptionState === 'running'}
+          <button class="btn btn-ghost" on:click={cancelImprovement}>{$t('quick.cancel')}</button>
+        {:else}
+          <button class="btn btn-primary" on:click={() => (improveOpen = true)} disabled={!$hasWav}>
+            <Sparkles size={15} />{$t('quick.improve')}
+          </button>
+        {/if}
+      </div>
+    {/if}
+  </Expandable>
+
   <div class="toolbar">
     <label class="search">
       <Search size={15} />
@@ -399,6 +444,17 @@
     onSelect={onTemplateSelect}
     onClose={() => (templatePickerOpen = false)}
   />
+  <ImproveTranscriptDialog
+    open={improveOpen}
+    engine={$settings.engine}
+    model={$settings.model}
+    language={$settings.language}
+    mode={$transcriptMode || $settings.mode}
+    templates={$glossaryTemplates}
+    {diarizationAvailable}
+    onImprove={improveTranscript}
+    onClose={() => (improveOpen = false)}
+  />
 </section>
 
 <style>
@@ -420,6 +476,10 @@
   .draft-notice span { color: var(--text-dim); }
   .draft-notice.error { border-color: var(--danger-border); background: color-mix(in srgb, var(--danger-border) 10%, transparent); }
   .draft-notice.error strong { color: var(--danger-text); }
+  .quick-card { margin-top: 12px; padding: 12px; display: flex; align-items: center; justify-content: space-between; gap: 14px; border: 1px solid color-mix(in srgb, var(--accent) 48%, var(--border)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent) 9%, var(--card-bg)); }
+  .quick-card > div { display: flex; flex-direction: column; gap: 3px; }
+  .quick-card span, .quick-card small { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .quick-card small { color: var(--warning-text); }
   .toolbar { margin: 14px 0 12px; display: flex; align-items: center; }
   .search { width: min(440px, 100%); height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev-2); color: var(--text-dim); }
   .search:focus-within { border-color: var(--accent); }

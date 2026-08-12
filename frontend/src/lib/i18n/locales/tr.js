@@ -1,4 +1,7 @@
+import liveFeature from './live-feature.js';
+
 export default {
+  ...liveFeature.tr,
   'dialog.cancel': 'İptal',
   'dialog.download': 'İndir',
   'dialog.delete': 'Sil',
@@ -319,7 +322,7 @@ export default {
   'settings.autoSaveTranscriptDesc': 'Transkripsiyon tamamlandıktan sonra TXT ve JSON\u0027u otomatik kaydet.',
   'settings.liveTranscription': 'Canlı transkripsiyon',
   'settings.liveTranscriptionDesc': 'Görüşme veya çevrim içi Room kaydı sırasında taslak transkript göster.',
-  'settings.liveOnlyCall': 'Canlı transkripsiyon yalnızca Call modunda kullanılabilir.',
+  'settings.liveOnlyCall': 'Canlı transkripsiyon Room modunda kullanılamaz; Call veya Online kullanın.',
   'settings.liveInterval': 'Canlı transkripsiyon parça aralığı',
   'settings.liveIntervalDesc': 'Daha kısa aralıklar taslağı daha erken günceller, ancak model daha az bağlam aldığından tanıma kalitesini düşürür. Önerilen: 30–60 saniye.',
   'settings.liveIntervalQualityTitle': 'Tanıma kalitesi düşecektir',
@@ -428,7 +431,7 @@ export default {
   'sidebar.confirmClear': '{{count}} kaynak ses dosyası ({{bytes}}) klasörden silinsin mi?\n\n{{path}}\n\nTamamlanan TXT ve JSON silinmeyecektir.',
   'sidebar.clearedWav': 'Silinen ses dosyaları: {{deleted}}, boşaltılan {{freed}}',
   'sidebar.clearFailed': 'Kayıt klasörü temizlenemedi.',
-  'sidebar.liveRoomWarning': 'Canlı transkripsiyon yalnızca Call modunda kullanılabilir. Room kayıtları sırasında çalışmaz.',
+  'sidebar.liveRoomWarning': 'Canlı transkripsiyon Room modunda çalışmaz. Me/Them canlı metni için Call veya Online kullanın.',
   'topbar.rec': 'Kayıt yapılıyor',
   'topbar.idle': 'Kayıt yapılmıyor',
   'topbar.minimize': 'Küçült',

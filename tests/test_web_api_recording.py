@@ -4,6 +4,8 @@ import threading
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from gui.web_api import (
     DeviceChoice,
     WebApi,
@@ -454,6 +456,196 @@ def test_stop_from_recording_reaches_idle(monkeypatch, tmp_path):
         "saving",
         "idle",
     ]
+
+
+def _quick_stop_api(action: str):
+    from settings import Settings
+    from transcribe.types import Segment
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(
+        mode="call",
+        live_transcription=True,
+        post_stop_transcription=action,
+    )
+    api._events = queue.Queue()
+    api._recording_stop_lock = threading.Lock()
+    api._saving_recording = False
+    api._capture_warning = ""
+    api._last_wavs = {}
+    api._last_stem = ""
+    api._last_mode = "call"
+    api._closing = False
+    api._live_attempted = True
+    api._live_segments = [Segment(0, 2, "quick text", speaker="me")]
+    api._live_segments_lock = threading.Lock()
+    api._recording_stem = "meeting_quick"
+    api._recording_mode = "call"
+    api._recording_max_speakers = None
+    api._live_gen = 0
+    api._update_tray_tooltip = lambda *_args: None
+    api._set_capture_warning = lambda value: setattr(api, "_capture_warning", value)
+    api._stop_live_worker = lambda: None
+    api._channel_health = lambda _session: {
+        "mode": "call",
+        "me": {"state": "ok", "peak_dbfs": -20.0},
+        "them": {"state": "ok", "peak_dbfs": -20.0},
+    }
+    api._log_channel_health = lambda _health: None
+    api.session = SimpleNamespace(
+        stop=lambda: None,
+        elapsed=lambda: 2.0,
+        streams=lambda: ["me", "them"],
+        loopback=object(),
+    )
+    return api
+
+
+@pytest.mark.parametrize("action", ["ask", "keep_quick"])
+def test_stop_commits_quick_without_starting_final_pass(
+    monkeypatch, tmp_path, action
+):
+    import audio.io as audio_io
+    import gui.web_api as web_api
+
+    api = _quick_stop_api(action)
+    paths = {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
+    monkeypatch.setattr(audio_io, "save_session", lambda *args, **kwargs: paths)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {})
+    committed = []
+    api._commit_quick_transcript = lambda *args, **kwargs: committed.append(
+        (args, kwargs)
+    ) or True
+    api._start_transcription = lambda *args, **kwargs: pytest.fail(
+        "final pass must not start"
+    )
+
+    result = api.stop_recording()
+
+    assert result["ok"] is True
+    assert len(committed) == 1
+    assert committed[0][0][0][0].text == "quick text"
+    assert committed[0][1]["method"] == "chunked"
+
+
+def test_stop_auto_improve_preserves_quick_while_starting_final_pass(
+    monkeypatch, tmp_path
+):
+    import audio.io as audio_io
+    import gui.web_api as web_api
+
+    api = _quick_stop_api("auto_improve")
+    api._last_meeting_glossary = ["Nemotron"]
+    paths = {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
+    monkeypatch.setattr(audio_io, "save_session", lambda *args, **kwargs: paths)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {})
+    committed = []
+    started = []
+    api._commit_quick_transcript = lambda *args, **kwargs: committed.append(
+        (args, kwargs)
+    ) or True
+    api._start_transcription = lambda *args, **kwargs: started.append(
+        (args, kwargs)
+    ) or True
+
+    result = api.stop_recording()
+
+    assert result["ok"] is True
+    assert len(committed) == 1
+    assert len(started) == 1
+    assert started[0][1]["draft_segments"][0].text == "quick text"
+    assert started[0][1]["preserved_quality"] == "quick"
+    assert "Nemotron" in started[0][1]["glossary_prompt_override"]
+
+
+def test_quick_commit_freezes_glossary_and_clears_pending_context(monkeypatch):
+    import output
+
+    api = _quick_stop_api("ask")
+    api._transcribe_state_lock = threading.Lock()
+    api._output_lock = threading.Lock()
+    api._meeting_glossary = ["Nemotron"]
+    api._meeting_template = {"name": "Terms", "entries": ["Nemotron"]}
+    api._them_name = "Alice"
+    api._meeting_title = "Planning"
+    api._question_history = []
+    api._emit_meeting_history = lambda: None
+    monkeypatch.setattr(output, "write_both", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        output, "save_transcription_metadata", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(output, "write_qa_history", lambda *args, **kwargs: None)
+    monkeypatch.setattr(output, "save_meeting_title", lambda *args, **kwargs: None)
+
+    saved = api._commit_quick_transcript(
+        list(api._live_segments),
+        "meeting_quick",
+        {"me": "me.wav", "them": "them.wav"},
+        method="chunked",
+        model_id="small",
+        mode_key="call",
+    )
+
+    assert saved is True
+    assert api._last_meeting_glossary == ["Nemotron"]
+    assert api._meeting_glossary == []
+    assert api._meeting_template is None
+    assert api._them_name == ""
+    assert api._meeting_title == ""
+
+
+def test_stop_after_live_failure_runs_full_pass_with_recovery_draft(
+    monkeypatch, tmp_path
+):
+    import audio.io as audio_io
+    import gui.web_api as web_api
+
+    api = _quick_stop_api("ask")
+    api._live_failed = True
+    paths = {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
+    monkeypatch.setattr(audio_io, "save_session", lambda *args, **kwargs: paths)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {})
+    started = []
+    api._commit_quick_transcript = lambda *args, **kwargs: pytest.fail(
+        "an incomplete live transcript must not be committed as quick"
+    )
+    api._start_transcription = lambda *args, **kwargs: started.append(
+        (args, kwargs)
+    ) or True
+
+    result = api.stop_recording()
+
+    assert result["ok"] is True
+    assert len(started) == 1
+    assert started[0][1]["draft_segments"][0].text == "quick text"
+    assert "preserved_quality" not in started[0][1]
+
+
+def test_stop_with_no_quick_text_runs_full_source_fallback(
+    monkeypatch, tmp_path
+):
+    import audio.io as audio_io
+    import gui.web_api as web_api
+
+    api = _quick_stop_api("ask")
+    api._live_segments = []
+    paths = {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
+    monkeypatch.setattr(audio_io, "save_session", lambda *args, **kwargs: paths)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {})
+    api._commit_quick_transcript = lambda *args, **kwargs: pytest.fail(
+        "an empty live result is not a complete quick transcript"
+    )
+    started = []
+    api._start_transcription = lambda *args, **kwargs: started.append(
+        (args, kwargs)
+    ) or True
+
+    result = api.stop_recording()
+
+    assert result["ok"] is True
+    assert api._last_wavs == {key: str(value) for key, value in paths.items()}
+    assert len(started) == 1
+    assert started[0][1]["draft_segments"] is None
 
 
 def test_recordings_storage_counts_all_supported_source_audio(monkeypatch, tmp_path):
