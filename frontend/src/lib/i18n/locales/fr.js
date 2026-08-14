@@ -440,6 +440,7 @@ export default {
   'tray.exit': 'Quitter',
   'transcript.newRecording': 'Nouvel enregistrement',
   'transcript.copy': 'Copier',
+  'transcript.more': 'Plus d’actions',
   'transcript.speakerNames': 'Noms des locuteurs',
   'transcript.speakerNamesHint': 'Ces noms sont utilisés dans cette transcription et ses fichiers enregistrés.',
   'transcript.defaultSpeaker': 'Locuteur {{number}}',

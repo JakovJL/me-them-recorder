@@ -440,6 +440,7 @@ export default {
   'tray.exit': 'Sair',
   'transcript.newRecording': 'Nova gravação',
   'transcript.copy': 'Copiar',
+  'transcript.more': 'Mais ações',
   'transcript.speakerNames': 'Nomes dos falantes',
   'transcript.speakerNamesHint': 'Estes nomes são usados nesta transcrição e nos arquivos salvos.',
   'transcript.defaultSpeaker': 'Falante {{number}}',

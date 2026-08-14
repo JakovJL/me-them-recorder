@@ -9,10 +9,12 @@ setupPywebviewMock();
 const {
   recState, settings, modelsState, settingsOpen, meetingGlossary, themName,
   roomMaxSpeakers, analysisFocus, batch, batchChoice, meetingTitle, liveThemName,
-  meetingMetaLoaded, meetingMetaMode, transcript,
-  transcriptQuality, transcriptionState, hasWav, liveTranscript, liveUnstable,
+  meetingMetaLoaded, meetingMetaMode, modelDownload, transcript,
+  transcriptDraft, transcriptQuality, transcriptionState, hasWav, liveTranscript, liveUnstable,
 } = await import('../src/lib/store.js');
-const { start, stop, analyze, save, transcribeImportedBatch, cancelBatch } = await import('../src/lib/recorder.js');
+const {
+  start, stop, retrySave, analyze, save, transcribeImportedBatch, cancelBatch,
+} = await import('../src/lib/recorder.js');
 const { resetRecordingUi } = await import('../src/lib/store.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 const { resolveConfirm } = await import('../src/lib/confirm.js');
@@ -25,6 +27,29 @@ describe('recorder', () => {
   });
   afterEach(() => {
     globalThis.setTimeout = originalSetTimeout;
+  });
+
+  test('concurrent Start actions share one bridge request', async () => {
+    let finishStart;
+    let calls = 0;
+    window.pywebview.api.start_recording = () => {
+      calls += 1;
+      return new Promise((resolve) => {
+        finishStart = resolve;
+      });
+    };
+    recState.set('idle');
+    transcriptionState.set('idle');
+    modelDownload.set(null);
+    settings.update((state) => ({ ...state, mode: 'call', engine: 'groq' }));
+
+    const first = start();
+    const second = start();
+
+    assert.equal(first, second, 'both actions must await the same in-flight Start');
+    assert.equal(calls, 1);
+    finishStart({ ok: true });
+    await Promise.all([first, second]);
   });
 
   test('analyze sends the current summary focus with the request', async () => {
@@ -77,6 +102,53 @@ describe('recorder', () => {
       'paused',
       'A rejected Stop must restore the previous recording state',
     );
+  });
+
+  test('a failed source save enters the retryable save_error state', async () => {
+    window.pywebview.api.stop_recording = async () => ({
+      ok: false,
+      retryable: true,
+      error: { key: 'error.saveFailed', params: { message: 'disk full' } },
+    });
+    recState.set('recording');
+
+    await stop();
+
+    assert.equal(
+      get(recState),
+      'save_error',
+      'A frozen RAM recording must not look like active capture after save failure',
+    );
+  });
+
+  test('retrySave persists the same frozen recording again', async () => {
+    let calls = 0;
+    window.pywebview.api.stop_recording = async () => {
+      calls += 1;
+      return { ok: true, paths: { me: 'meeting_me.opus' } };
+    };
+    recState.set('save_error');
+
+    await retrySave();
+
+    assert.equal(calls, 1);
+    assert.equal(
+      get(recState),
+      'saving',
+      'The backend state event owns the successful transition to idle',
+    );
+  });
+
+  test('recorder renders a localized save recovery action', async () => {
+    const source = await readFile(
+      new URL('../src/components/Recorder.svelte', import.meta.url),
+      'utf8',
+    );
+
+    assert.match(source, /\$recState === 'save_error'/);
+    assert.match(source, /on:click=\{retrySave\}/);
+    assert.match(source, /\$t\('status\.saveError'\)/);
+    assert.match(source, /\$t\('recorder\.retry'\)/);
   });
 
   test('missing whisper downloads directly instead of opening settings', async () => {
@@ -156,6 +228,28 @@ describe('recorder', () => {
       quick,
       'Improve must not hide the complete quick transcript',
     );
+
+    // The backend re-publishes the preserved workspace while the replacement
+    // ASR runs (draft false, finalizing true). The UI must stay in the
+    // running state so the quick-card keeps its Cancel action instead of
+    // offering Improve again mid-pass.
+    applyEvent({
+      kind: 'done',
+      payload: [
+        'meeting_quick',
+        quick,
+        'call',
+        { draft: false, finalizing: true, quality: 'quick', duration: 1 },
+      ],
+    });
+    assert.equal(
+      get(transcriptionState),
+      'running',
+      'an in-flight final pass must stay running during Improve',
+    );
+    assert.equal(get(transcriptDraft), false);
+    assert.equal(get(transcriptQuality), 'quick');
+    assert.deepEqual(get(transcript), quick);
   });
 
   test('legacy done events default to improved quality', () => {

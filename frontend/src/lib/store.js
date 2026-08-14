@@ -250,7 +250,7 @@ export function showLocalSetup(plan, context = 'selection') {
 // cannot discard the previous retryable source audio.
 export function resetRecordingUi() {
   if (
-    ['recording', 'paused', 'saving'].includes(get(recState))
+    ['recording', 'paused', 'saving', 'save_error'].includes(get(recState))
     || get(transcriptionState) === 'running'
     || get(analysisState) === 'running'
     || get(questionState) === 'running'

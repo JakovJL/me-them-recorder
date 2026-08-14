@@ -437,6 +437,7 @@ export default {
   'tray.exit': 'Exit',
   'transcript.newRecording': 'New recording',
   'transcript.copy': 'Copy',
+  'transcript.more': 'More actions',
   'transcript.speakerNames': 'Speaker names',
   'transcript.speakerNamesHint': 'These names are used in this transcript and its saved files.',
   'transcript.defaultSpeaker': 'Speaker {{number}}',

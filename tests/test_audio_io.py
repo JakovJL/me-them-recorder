@@ -9,6 +9,7 @@ import soundfile as sf
 from audio.capture import CapturedStream, Chunk
 from audio.devices import DeviceInfo
 from audio.io import (
+    SessionSaveError,
     find_recording_audio,
     load_audio_mono,
     save_session,
@@ -108,7 +109,7 @@ def test_source_audio_discovery_supports_mixed_legacy_formats(tmp_path):
     assert find_recording_audio(tmp_path, "new", "them") == flac
 
 
-def test_save_session_removes_completed_track_when_later_track_fails(
+def test_save_session_preserves_completed_track_when_later_track_fails(
     monkeypatch, tmp_path,
 ):
     import audio.io as audio_io
@@ -122,9 +123,13 @@ def test_save_session_removes_completed_track_when_later_track_fails(
     monkeypatch.setattr(audio_io, "save_stream_audio", save)
     streams = [SimpleNamespace(label="me"), SimpleNamespace(label="them")]
 
-    with pytest.raises(OSError, match="disk full"):
+    with pytest.raises(SessionSaveError, match="disk full") as caught:
         save_session(
             streams, "meeting", out_dir=tmp_path, audio_format="opus",
         )
 
-    assert not (tmp_path / "meeting_me.opus").exists()
+    me_path = tmp_path / "meeting_me.opus"
+    assert me_path.exists()
+    assert caught.value.completed_paths == {"me": me_path}
+    assert caught.value.failed_label == "them"
+    assert isinstance(caught.value.__cause__, OSError)

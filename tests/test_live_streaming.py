@@ -4,7 +4,11 @@ import numpy as np
 import pytest
 
 from live_runtime_client import LiveRuntimeWorkerError
-from transcribe.streaming import BATCH_SAMPLES, StreamingCoordinator
+from transcribe.streaming import (
+    BATCH_SAMPLES,
+    _COMMIT_TAIL_PAD_S,
+    StreamingCoordinator,
+)
 
 
 class FakeClient:
@@ -12,7 +16,7 @@ class FakeClient:
         self.calls = []
         self.responses = {
             "me": [
-                {"committed": "hello", "unstable": "world", "input_ms": 320},
+                {"committed": "hello ", "unstable": "world", "input_ms": 320},
                 {"committed": "hello world", "unstable": "", "input_ms": 640},
             ],
             "them": [
@@ -64,10 +68,18 @@ def test_streaming_uses_one_model_two_sessions_and_emits_deltas(tmp_path):
         ("begin", "me", "en-US"),
         ("begin", "them", "en-US"),
     ]
+    # Committed deltas are buffered and flushed as complete lines, not one
+    # segment per recognizer commit.
     assert [(item.speaker, item.text) for item in segments] == [
-        ("me", "hello"), ("them", "bonjour"), ("me", "world")
+        ("me", "hello world"), ("them", "bonjour")
     ]
-    assert any(event["unstable"]["text"] == "world" for event in events if event["unstable"])
+    # A committed prefix that is still waiting for a sentence boundary must
+    # stay visible next to the replaceable suffix instead of disappearing.
+    assert any(
+        event["unstable"]["text"] == "hello world"
+        for event in events
+        if event["unstable"]
+    )
     assert all(event["generation"] == 7 for event in events)
     assert client.calls[-1] == ("unload",)
 
@@ -115,3 +127,445 @@ def test_streaming_rejects_rewritten_committed_prefix(tmp_path):
         )
 
     coordinator.abort()
+
+
+def test_streaming_flushes_sentences_not_fragments(tmp_path):
+    class SentenceClient:
+        def __init__(self):
+            self.responses = {
+                "me": [
+                    {"committed": "Hel", "unstable": "", "input_ms": 320},
+                    {"committed": "Hello", "unstable": "", "input_ms": 640},
+                    {"committed": "Hello hello", "unstable": "Oh", "input_ms": 960},
+                    {"committed": "Hello hello! ", "unstable": "Oh h", "input_ms": 1280},
+                    {"committed": "Hello hello! Oh hello!", "unstable": "", "input_ms": 1600},
+                    {"committed": "Hello hello! Oh hello!", "unstable": "", "input_ms": 1600},
+                ]
+            }
+
+        def hello(self):
+            pass
+
+        def load_model(self, _path, _backend):
+            pass
+
+        def begin(self, _stream, _language):
+            pass
+
+        def _next(self, stream):
+            script = self.responses.get(stream)
+            return script.pop(0) if script else {
+                "committed": "", "unstable": "", "input_ms": 0
+            }
+
+        def feed(self, _stream, _samples):
+            return self._next(_stream)
+
+        def finalize(self, _stream):
+            return self._next(_stream)
+
+        def unload_model(self):
+            pass
+
+    client = SentenceClient()
+    events = []
+    coordinator = StreamingCoordinator(client, events.append, generation=1)
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    for _ in range(5):
+        coordinator.feed(
+            "me",
+            voiced,
+            16_000,
+            timeline_start=1.0,
+        )
+    segments = coordinator.finalize()
+
+    # Word fragments rejoin into "Hello hello!" (flushed at the "!"), and the
+    # second sentence is flushed by the finalize.
+    assert [item.text for item in segments] == ["Hello hello!", "Oh hello!"]
+    assert [item.speaker for item in segments] == ["me", "me"]
+    # The first sentence is committed with its end time, not its start.
+    assert segments[0].end == pytest.approx(1.0 + 1280 / 1000.0)
+    assert segments[0].start == pytest.approx(1.0)
+
+
+def test_streaming_splits_multiple_sentences_in_one_commit(tmp_path):
+    class MultiSentenceClient:
+        def __init__(self):
+            self.responses = {
+                "me": [
+                    {"committed": "One. Two? Three!", "unstable": "", "input_ms": 960},
+                    {"committed": "One. Two? Three!", "unstable": "", "input_ms": 960},
+                ]
+            }
+
+        def hello(self):
+            pass
+
+        def load_model(self, _path, _backend):
+            pass
+
+        def begin(self, _stream, _language):
+            pass
+
+        def _next(self, stream):
+            script = self.responses.get(stream)
+            return script.pop(0) if script else {
+                "committed": "", "unstable": "", "input_ms": 0
+            }
+
+        def feed(self, _stream, _samples):
+            return self._next(_stream)
+
+        def finalize(self, _stream):
+            return self._next(_stream)
+
+        def unload_model(self):
+            pass
+
+    client = MultiSentenceClient()
+    events = []
+    coordinator = StreamingCoordinator(client, events.append, generation=1)
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    coordinator.feed(
+        "me",
+        np.zeros(BATCH_SAMPLES, dtype=np.int16),
+        16_000,
+        timeline_start=0.0,
+    )
+    segments = coordinator.finalize()
+
+    assert [item.text for item in segments] == ["One.", "Two?", "Three!"]
+    # Monotonic non-overlapping timeline across the split.
+    assert segments[0].end <= segments[1].start
+    assert segments[1].end <= segments[2].start
+
+
+def test_streaming_shows_unpunctuated_tail_before_finalize(tmp_path):
+    class NoPunctuationClient:
+        def __init__(self):
+            self.responses = {
+                "me": [
+                    {"committed": "no ", "unstable": "", "input_ms": 320},
+                    {"committed": "no punctuation here", "unstable": "", "input_ms": 640},
+                    {"committed": "no punctuation here", "unstable": "", "input_ms": 640},
+                ]
+            }
+
+        def hello(self):
+            pass
+
+        def load_model(self, _path, _backend):
+            pass
+
+        def begin(self, _stream, _language):
+            pass
+
+        def _next(self, stream):
+            script = self.responses.get(stream)
+            return script.pop(0) if script else {
+                "committed": "", "unstable": "", "input_ms": 0
+            }
+
+        def feed(self, _stream, _samples):
+            return self._next(_stream)
+
+        def finalize(self, _stream):
+            return self._next(_stream)
+
+        def unload_model(self):
+            pass
+
+    client = NoPunctuationClient()
+    events = []
+    now = [0.0]
+    coordinator = StreamingCoordinator(
+        client, events.append, generation=1, clock=lambda: now[0]
+    )
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    coordinator.feed(
+        "me",
+        np.zeros(BATCH_SAMPLES, dtype=np.int16),
+        16_000,
+        timeline_start=0.0,
+    )
+    now[0] = 0.3
+    coordinator.feed(
+        "me",
+        np.zeros(BATCH_SAMPLES, dtype=np.int16),
+        16_000,
+        timeline_start=0.0,
+    )
+    # The durable segment is still held until a sentence boundary/finalize,
+    # but the live drawer must show the replaceable tail while recording.
+    assert events[-1]["unstable"]["text"] == "no punctuation here"
+    assert coordinator.segments == []
+
+    segments = coordinator.finalize()
+
+    # No sentence punctuation: the text stays buffered for the final segment.
+    assert [item.text for item in segments] == ["no punctuation here"]
+
+
+def test_streaming_breaks_lines_at_pauses(tmp_path):
+    class PauseClient:
+        def __init__(self):
+            self.responses = {
+                "me": [
+                    {"committed": "first utterance", "unstable": "", "input_ms": 320},
+                    {"committed": "first utterance", "unstable": "", "input_ms": 640},
+                    {"committed": "first utterance", "unstable": "", "input_ms": 960},
+                    {"committed": "first utterance", "unstable": "", "input_ms": 1280},
+                    {"committed": "first utterance second one", "unstable": "", "input_ms": 1600},
+                    {"committed": "first utterance second one", "unstable": "", "input_ms": 1600},
+                ]
+            }
+
+        def _next(self, stream):
+            script = self.responses.get(stream)
+            return script.pop(0) if script else {
+                "committed": "", "unstable": "", "input_ms": 0
+            }
+
+        def hello(self):
+            pass
+
+        def load_model(self, _path, _backend):
+            pass
+
+        def begin(self, _stream, _language):
+            pass
+
+        def feed(self, _stream, _samples):
+            return self._next(_stream)
+
+        def finalize(self, _stream):
+            return self._next(_stream)
+
+        def unload_model(self):
+            pass
+
+    client = PauseClient()
+    coordinator = StreamingCoordinator(client, lambda _event: None, generation=1)
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    # One voiced utterance, then 3 silent batches (960 ms > 700 ms pause
+    # threshold), then a second utterance.
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(3):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    segments = coordinator.finalize()
+
+    # The real pause breaks the line even though the recognizer never commits
+    # sentence punctuation.
+    assert [item.text for item in segments] == ["first utterance", "second one"]
+    assert segments[0].end == pytest.approx(1280 / 1000.0)
+
+
+def test_streaming_finalize_commit_does_not_stretch_to_recording_end(tmp_path):
+    """A mid-recording utterance committed only at finalize keeps its place.
+
+    On a slow CPU the recognizer holds text in tentative and reports it at
+    ``finalize`` with ``input_ms`` = the whole stream. The segment end must be
+    capped at the last voiced audio, not stretched to the recording end, or
+    the user's mid-recording speech sorts as if it happened after stop.
+    """
+    class HeldUntilFinalizeClient:
+        def __init__(self):
+            # 3 silent feeds, 1 voiced feed, then 20 silent feeds; the
+            # recognizer commits nothing until finalize and then reports the
+            # full stream (7680 ms) as input_ms.
+            self.responses = {
+                "me": [
+                    {"committed": "", "unstable": "", "input_ms": 320 * (i + 1)}
+                    for i in range(24)
+                ]
+                + [{"committed": "hello there", "unstable": "", "input_ms": 7680}]
+            }
+
+        def _next(self, stream):
+            script = self.responses.get(stream)
+            return script.pop(0) if script else {
+                "committed": "", "unstable": "", "input_ms": 0
+            }
+
+        def hello(self):
+            pass
+
+        def load_model(self, _path, _backend):
+            pass
+
+        def begin(self, _stream, _language):
+            pass
+
+        def feed(self, _stream, _samples):
+            return self._next(_stream)
+
+        def finalize(self, _stream):
+            return self._next(_stream)
+
+        def unload_model(self):
+            pass
+
+    client = HeldUntilFinalizeClient()
+    coordinator = StreamingCoordinator(client, lambda _event: None, generation=1)
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    # Speech at 960-1280 ms, then 6.4 s of trailing silence (the recording
+    # continued with other channels' audio after the user stopped talking).
+    for _ in range(3):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(20):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    segments = coordinator.finalize()
+
+    assert [item.text for item in segments] == ["hello there"]
+    # Starts at the speech onset (0.96), ends just after the last speech
+    # (1.28 + tail pad) — NOT at the recording end (7.68).
+    assert segments[0].start == pytest.approx(960 / 1000.0)
+    assert segments[0].end == pytest.approx(
+        1280 / 1000.0 + _COMMIT_TAIL_PAD_S
+    )
+    assert segments[0].end < 7680 / 1000.0
+
+
+def test_streaming_late_tail_fragment_capped_at_last_speech(tmp_path):
+    """A fragment committed long after its speech stays near that speech.
+
+    The recognizer commits a stable prefix with a growing delay: the closing
+    word of an utterance can be reported at ``input_ms`` far past where it was
+    spoken, once the stream has already gone silent. Without the cap the
+    fragment stretches to the end of the recording.
+    """
+    class LateFragmentClient:
+        def __init__(self):
+            # 3 voiced feeds (960 ms of speech), then 21 silent feeds. The
+            # recognizer commits "hello there" one feed late (input_ms 1280)
+            # and reports the closing "." at input_ms 7680 — ~6.4 s after the
+            # speech it belongs to.
+            self.responses = {
+                "me": [
+                    {"committed": "", "unstable": "", "input_ms": 320},
+                    {"committed": "", "unstable": "", "input_ms": 640},
+                    {"committed": "", "unstable": "", "input_ms": 960},
+                    {"committed": "hello there", "unstable": "", "input_ms": 1280},
+                ]
+                + [
+                    {"committed": "hello there", "unstable": "", "input_ms": 320 * (i + 5)}
+                    for i in range(19)
+                ]
+                + [
+                    {"committed": "hello there.", "unstable": "", "input_ms": 7680},
+                    {"committed": "hello there.", "unstable": "", "input_ms": 7680},
+                ]
+            }
+
+        def _next(self, stream):
+            script = self.responses.get(stream)
+            return script.pop(0) if script else {
+                "committed": "", "unstable": "", "input_ms": 0
+            }
+
+        def hello(self):
+            pass
+
+        def load_model(self, _path, _backend):
+            pass
+
+        def begin(self, _stream, _language):
+            pass
+
+        def feed(self, _stream, _samples):
+            return self._next(_stream)
+
+        def finalize(self, _stream):
+            return self._next(_stream)
+
+        def unload_model(self):
+            pass
+
+    client = LateFragmentClient()
+    coordinator = StreamingCoordinator(client, lambda _event: None, generation=1)
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    for _ in range(3):
+        coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(21):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    segments = coordinator.finalize()
+
+    assert [item.text for item in segments] == ["hello there", "."]
+    # The delayed "." must not stretch to 7.68; its end is capped at the
+    # last voiced audio (0.96 + tail pad).
+    assert segments[1].end == pytest.approx(
+        960 / 1000.0 + _COMMIT_TAIL_PAD_S
+    )
+    assert segments[1].end < 7680 / 1000.0
+
+
+def test_streaming_first_line_starts_at_speech_onset(tmp_path):
+    class OnsetClient:
+        def __init__(self):
+            self.responses = {
+                "me": [
+                    {"committed": "", "unstable": "", "input_ms": 320},
+                    {"committed": "", "unstable": "", "input_ms": 640},
+                    {"committed": "", "unstable": "", "input_ms": 960},
+                    {"committed": "hello there", "unstable": "", "input_ms": 1280},
+                    {"committed": "hello there", "unstable": "", "input_ms": 1280},
+                ]
+            }
+
+        def _next(self, stream):
+            script = self.responses.get(stream)
+            return script.pop(0) if script else {
+                "committed": "", "unstable": "", "input_ms": 0
+            }
+
+        def hello(self):
+            pass
+
+        def load_model(self, _path, _backend):
+            pass
+
+        def begin(self, _stream, _language):
+            pass
+
+        def feed(self, _stream, _samples):
+            return self._next(_stream)
+
+        def finalize(self, _stream):
+            return self._next(_stream)
+
+        def unload_model(self):
+            pass
+
+    client = OnsetClient()
+    coordinator = StreamingCoordinator(client, lambda _event: None, generation=1)
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    # 3 silent batches (960 ms) before speech begins at input_ms=960.
+    for _ in range(3):
+        coordinator.feed("me", quiet, 16_000, timeline_start=5.0)
+    coordinator.feed("me", voiced, 16_000, timeline_start=5.0)
+    segments = coordinator.finalize()
+
+    # The first line starts at the speech onset (5.0 + 0.96), not at the
+    # stream start (5.0), so it cannot sort before an earlier them line.
+    assert [item.text for item in segments] == ["hello there"]
+    assert segments[0].start == pytest.approx(5.0 + 960 / 1000.0)
+    assert segments[0].end == pytest.approx(5.0 + 1280 / 1000.0)

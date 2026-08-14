@@ -386,6 +386,7 @@ class WebApi:
         self._tray_controller = None
         self._hotkey_mgr = None
         self._events: queue.Queue = queue.Queue()
+        self._recording_start_lock = threading.Lock()
         self._recording_stop_lock = threading.Lock()
         self._saving_recording = False
         self._openrouter_models_cache: Optional[list[dict]] = None
@@ -3424,6 +3425,19 @@ class WebApi:
         return limit
 
     def start_recording(self, max_speakers: object = None) -> dict:
+        start_lock = getattr(self, "_recording_start_lock", None)
+        if start_lock is None:
+            # Compatibility for focused tests that construct WebApi via
+            # ``__new__`` instead of running the full initializer.
+            start_lock = self._recording_start_lock = threading.Lock()
+        if not start_lock.acquire(blocking=False):
+            return {"ok": False, "error": _msg("error.recordingInProgress")}
+        try:
+            return self._start_recording(max_speakers)
+        finally:
+            start_lock.release()
+
+    def _start_recording(self, max_speakers: object = None) -> dict:
         if getattr(self, "_saving_recording", False):
             return {"ok": False, "error": _msg("error.waitSavePrevious")}
         if self.session is not None:
@@ -3670,6 +3684,9 @@ class WebApi:
                 if mode_key in ("room", "online")
                 else None
             )
+            session_was_stopped = (
+                getattr(getattr(session, "state", None), "name", "") == "STOPPED"
+            )
             self._saving_recording = True
             live_attempted = bool(getattr(self, "_live_attempted", False))
             # Publish the transition before any potentially slow device close,
@@ -3682,6 +3699,7 @@ class WebApi:
 
         paths: dict[str, str] = {}
         save_error = ""
+        completed_tracks: list[str] = []
         live_draft = []
         live_failed = False
         live_worker_stopped = not live_attempted
@@ -3716,27 +3734,58 @@ class WebApi:
         except Exception as exc:  # noqa: BLE001
             log.exception("save failed")
             save_error = str(exc)
+            completed_tracks = sorted(
+                str(label)
+                for label in getattr(exc, "completed_paths", {}).keys()
+            )
             self._put("error", _msg("error.saveFailed", message=save_error))
         finally:
             if not live_worker_stopped:
                 self._stop_live_worker()
-            self._last_wavs = dict(paths)
             self._last_stem = stem
             self._last_mode = mode_key
-            with stop_lock:
-                if self.session is session:
-                    self.session = None
-                self._saving_recording = False
-                # Invalidate any in-flight live question: its answer belongs
-                # to a recording that no longer exists.
-                self._live_gen = getattr(self, "_live_gen", 0) + 1
-            self._put("state", "idle")
-            self._put(
-                "status",
-                _msg("status.savedRecording") if paths else _msg("status.saveError"),
-            )
-            self._put("has_wav", bool(paths))
+            save_failed = bool(save_error) or not paths
+            if save_failed:
+                # Stop has already frozen the capture buffers. Keep their
+                # RecordingSession owner (and all live-finalization metadata)
+                # so a later Stop call can retry persistence without resuming
+                # devices or starting transcription from an incomplete source.
+                with stop_lock:
+                    self._saving_recording = False
+                    if not session_was_stopped:
+                        self._live_gen = getattr(self, "_live_gen", 0) + 1
+                self._put("state", "save_error")
+                self._put("status", _msg("status.saveError"))
+                self._put("has_wav", False)
+                self._update_tray_tooltip("Me/Them Recorder — Save error")
+            else:
+                self._last_wavs = dict(paths)
+                with stop_lock:
+                    if self.session is session:
+                        self.session = None
+                    self._saving_recording = False
+                    if not session_was_stopped:
+                        # Invalidate any in-flight live question: its answer
+                        # belongs to a recording that no longer exists.
+                        self._live_gen = getattr(self, "_live_gen", 0) + 1
+                self._put("state", "idle")
+                self._put("status", _msg("status.savedRecording"))
+                self._put("has_wav", True)
+                self._update_tray_tooltip(f"Me/Them Recorder {APP_VERSION}")
             self._put("storage", _recordings_storage_state())
+        if save_error or not paths:
+            error = (
+                _msg("error.saveFailed", message=save_error)
+                if save_error
+                else _msg("error.audioNotSaved")
+            )
+            return {
+                "ok": False,
+                "error": error,
+                "paths": {},
+                "retryable": True,
+                "completed_tracks": completed_tracks,
+            }
         self._live_attempted = False
         if paths and not getattr(self, "_closing", False):
             if live_attempted and not live_failed and live_draft:
@@ -3781,17 +3830,6 @@ class WebApi:
                     draft_segments=live_draft or None,
                     max_speakers=max_speakers,
                 )
-        if not paths:
-            error = (
-                _msg("error.saveFailed", message=save_error)
-                if save_error
-                else _msg("error.audioNotSaved")
-            )
-            return {
-                "ok": False,
-                "error": error,
-                "paths": paths,
-            }
         return {"ok": True, "paths": paths}
 
     def _commit_quick_transcript(
@@ -3998,6 +4036,7 @@ class WebApi:
                 language=self.settings.language,
             )
             while self._live_running and self.session is session:
+                before = (me_start, them_start)
                 if session.state == SessionState.RECORDING:
                     me_start, them_start = self._streaming_drain_once(
                         session,
@@ -4005,8 +4044,18 @@ class WebApi:
                         me_start,
                         them_start,
                     )
+                drained = (me_start, them_start) != before
                 event = self._live_stop_event
-                if event is None or event.wait(0.10):
+                if event is None:
+                    break
+                # Do not add the old 100-ms polling sleep after every drained
+                # audio batch. With Q8 the two sequential native feed calls
+                # already consume most of a 320-ms audio window; sleeping here
+                # makes an otherwise real-time worker fall behind a little on
+                # every iteration. Keep a tiny yield to avoid a hot loop while
+                # capture is continuously appending small chunks, and retain
+                # the longer wait only when there was no audio to process.
+                if event.wait(0.01 if drained else 0.10):
                     break
             # Stop freezes capture before signalling the worker, so the final
             # drain consumes a stable snapshot without adding late audio.
@@ -4268,13 +4317,18 @@ class WebApi:
         return me_next, them_next
 
     def _stop_live_worker(self) -> None:
-        """Signal the live worker to stop with a short (~2 s) grace.
+        """Signal the live worker to stop with a short grace period.
 
         The JS bridge that calls into ``stop_recording`` must not block on a
-        cold model, local inference, or a slow cloud request. After 2 s the
-        daemon may finish in the background. ``engine_pool.engine_operation``
+        cold model, local inference, or a slow cloud request. After the grace
+        the daemon may finish in the background. ``engine_pool.engine_operation``
         serializes the whole live window against the post-stop full-source pass,
         and late partial events are suppressed once capture has stopped.
+
+        The streaming worker runs its final drain and ``finalize()`` before it
+        publishes the finished transcript, so it gets a longer grace than the
+        chunked worker: cutting it off at 2 s loses the final sentences and
+        degrades the quick transcript to fragment lines.
         """
         self._live_running = False
         event = self._live_stop_event
@@ -4282,14 +4336,15 @@ class WebApi:
             event.set()
         thread = self._live_thread
         if thread is not None and thread.is_alive():
-            thread.join(timeout=2.0)
+            streaming = getattr(
+                getattr(self, "settings", None),
+                "live_transcription_method",
+                "chunked",
+            ) == "streaming"
+            thread.join(timeout=8.0 if streaming else 2.0)
             if thread.is_alive():
                 self._live_failed = True
-                if getattr(
-                    getattr(self, "settings", None),
-                    "live_transcription_method",
-                    "chunked",
-                ) == "streaming":
+                if streaming:
                     try:
                         from live_runtime_client import get_live_runtime_client
 
@@ -7092,7 +7147,7 @@ class WebApi:
         except Exception:  # noqa: BLE001
             log.exception("window minimize failed")
 
-    def close_window(self) -> None:
+    def close_window(self) -> Optional[bool]:
         controller = self._tray_controller
         if controller is not None:
             controller.hide_to_tray()
@@ -7100,11 +7155,13 @@ class WebApi:
         if self.analysis_in_flight():
             self.notify_exit_confirm()
             return
-        self.prepare_close(force=True)
+        if self.prepare_close(force=True) is False:
+            return False
         try:
             webview.windows[0].destroy()
         except Exception:  # noqa: BLE001
             log.exception("window destroy failed")
+        return True
 
     # ---------------------------------------------------------- exit confirm
     def analysis_in_flight(self) -> bool:
@@ -7171,21 +7228,32 @@ class WebApi:
         self._exit_finalizing = True
         controller = self._tray_controller
         if controller is not None:
-            controller.exit_application(force=True)
+            if controller.exit_application(force=True) is False:
+                self._exit_finalizing = False
             return
-        self.prepare_close(force=True)
+        if self.prepare_close(force=True) is False:
+            self._exit_finalizing = False
+            return
         try:
             webview.windows[0].destroy()
         except Exception:  # noqa: BLE001
             log.exception("window destroy failed")
 
     # ---------------------------------------------------------- close
-    def prepare_close(self, force: bool = False) -> None:
+    def prepare_close(self, force: bool = False) -> bool:
         if self._closing and not force:
-            return
+            return True
         self._closing = True
-        if self.session is not None and self.session.state.name in ("RECORDING", "PAUSED"):
-            self.stop_recording()
+        if self.session is not None and self.session.state.name in (
+            "RECORDING", "PAUSED", "STOPPED",
+        ):
+            result = self.stop_recording()
+            if not result.get("ok") or result.get("saving"):
+                # The only complete recording still lives in RAM. Do not let a
+                # native close/tray exit destroy it; return to the visible
+                # save_error state so the user can free space and retry.
+                self._closing = False
+                return False
         self._local_setup_cancel.set()
         # A batch finishes its current file, then stops; already-saved results
         # stay in history, so a close mid-batch never loses completed work.
@@ -7216,3 +7284,4 @@ class WebApi:
                 self._choice_info("loopback", self._current_device_label("loopback"))
             )
         self._persist_settings()
+        return True

@@ -440,6 +440,7 @@ export default {
   'tray.exit': '종료',
   'transcript.newRecording': '새 녹음',
   'transcript.copy': '복사',
+  'transcript.more': '더 많은 작업',
   'transcript.speakerNames': '화자 이름',
   'transcript.speakerNamesHint': '이 이름은 현재 대화록과 저장된 파일에 사용됩니다.',
   'transcript.defaultSpeaker': '화자 {{number}}',

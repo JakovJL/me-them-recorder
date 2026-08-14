@@ -440,6 +440,7 @@ export default {
   'tray.exit': 'Вийти',
   'transcript.newRecording': 'Новий запис',
   'transcript.copy': 'Копіювати',
+  'transcript.more': 'Більше дій',
   'transcript.speakerNames': 'Імена спікерів',
   'transcript.speakerNamesHint': 'Ці імена використовуються в цій транскрипції та збережених файлах.',
   'transcript.defaultSpeaker': 'Спікер {{number}}',

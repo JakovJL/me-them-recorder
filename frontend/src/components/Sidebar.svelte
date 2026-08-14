@@ -4,18 +4,18 @@
   import {
     settings, devices, recState, transcriptionState, analysisState,
     questionState, storage, view, settingsOpen, transcriptDraft, transcriptQuality, modelsState,
-    modelDownload,
+    modelDownload, desiredSettingsSection,
     showLocalSetup,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
-  import { t } from '../lib/i18n.svelte.js';
+  import { t, msg } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import { modelDownloadRelevant, selectWhisperModel } from '../lib/local-models.js';
 
   export let collapsed = false;
 
-  $: active = ['recording', 'paused', 'saving'].includes($recState);
+  $: active = ['recording', 'paused', 'saving', 'save_error'].includes($recState);
   // Navigation between views stays available while a summary/question runs in
   // the background, so the user can reach the record button and start a new call;
   // configuration controls stay locked (see ``locked``).
@@ -134,6 +134,92 @@
     value,
     label: $t(`language.${value}`),
   }));
+
+  // --- Live transcription module -------------------------------------------
+  // The common choices live on the main page next to Engine/Model/Language:
+  // the method (Off / Chunked / Streaming) and the streaming model. Deep
+  // controls (chunk interval, post-Stop policy) stay in Settings via the
+  // "Live settings…" link. The model picker stays visible but disabled in
+  // chunked mode — the dependency is explained instead of hidden. Streaming
+  // needs the separate native runtime + selected GGUF; their install state
+  // is shown inline so starting a recording never bounces the user into
+  // Settings just to fetch a missing component.
+  const FALLBACK_LIVE_MODELS = [
+    { id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', quant: 'Q4_K_M' },
+    { id: 'nemotron-3.5-asr-streaming-0.6b-Q5_K_M', quant: 'Q5_K_M' },
+    { id: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', quant: 'Q8_0' },
+  ];
+  $: liveStreaming = $modelsState.live_streaming || {
+    models: [], runtime: {}, download: null, total_bytes: 0, cache_path: '',
+  };
+  $: liveRuntimeReady = Boolean(liveStreaming.runtime?.ready);
+  $: liveDownload = liveStreaming.download || null;
+  $: liveDownloading = liveDownload?.state === 'running';
+  $: liveLocked = locked || liveDownloading;
+  $: isRoom = m.mode === 'room';
+  $: streamingModelLocked = liveLocked || m.live_transcription_method !== 'streaming';
+  $: activeLiveModel = liveStreaming.models.find((model) => model.id === m.live_streaming_model) || null;
+  $: liveModelOptions = (liveStreaming.models.length
+    ? liveStreaming.models
+    : FALLBACK_LIVE_MODELS
+  ).map((model) => ({ value: model.id, label: liveModelLabel(model) }));
+
+  function liveModelLabel(model) {
+    return `Nemotron 3.5 Streaming · ${String(model.quant || '').replace('_K_M', '').replace('_0', '')}`;
+  }
+
+  function downloadProgress(dl) {
+    return {
+      percent: dl.total_bytes ? Math.min(100, Math.round((dl.done_bytes / dl.total_bytes) * 100)) : 0,
+      done: formatBytes(dl.done_bytes, $t),
+      total: formatBytes(dl.total_bytes, $t),
+      speed: '',
+    };
+  }
+
+  function setLiveMode(value) {
+    if (locked) return;
+    if (value === 'off') {
+      if (!m.live_transcription) return;
+      settings.update((s) => ({ ...s, live_transcription: false }));
+      call('set_live_transcription', false);
+      return;
+    }
+    if (isRoom) return;
+    settings.update((s) => ({
+      ...s,
+      live_transcription: true,
+      live_transcription_method: value,
+    }));
+    if (!m.live_transcription) call('set_live_transcription', true);
+    if (m.live_transcription_method !== value) call('set_live_transcription_method', value);
+  }
+
+  function setLiveStreamingModel(value) {
+    if (streamingModelLocked) return;
+    settings.update((s) => ({ ...s, live_streaming_model: value }));
+    call('set_live_streaming_model', value);
+  }
+
+  function openLiveSettings() {
+    if (locked) return;
+    desiredSettingsSection.set('transcription');
+    settingsOpen.set(true);
+  }
+
+  async function downloadLiveRuntime() {
+    const result = await call('download_live_runtime');
+    if (result?.ok === false) showToast($msg(result.error), 'error');
+  }
+
+  async function downloadLiveModel(modelId) {
+    const result = await call('download_live_model', modelId);
+    if (result?.ok === false) showToast($msg(result.error), 'error');
+  }
+
+  function cancelLiveDownload() {
+    call('cancel_live_download');
+  }
 </script>
 
 <aside class="sidebar" class:collapsed>
@@ -214,6 +300,75 @@
         on:change={(e) => changeSetting('set_language', 'language', e.detail)}
       />
     </div>
+  </section>
+
+  <section class="module live">
+    <div class="row-head">
+      <span>{$t('settings.liveTranscription')}</span>
+      <button class="link" on:click={openLiveSettings} disabled={locked}>{$t('sidebar.liveSettings')}</button>
+    </div>
+    <div class="live-seg" role="group" aria-label={$t('settings.liveMethod')}>
+      <button
+        class:active={!m.live_transcription}
+        disabled={liveLocked}
+        aria-pressed={!m.live_transcription}
+        on:click={() => setLiveMode('off')}
+      >{$t('sidebar.liveOff')}</button>
+      <button
+        class:active={m.live_transcription && m.live_transcription_method === 'chunked'}
+        disabled={liveLocked || isRoom}
+        aria-pressed={m.live_transcription && m.live_transcription_method === 'chunked'}
+        on:click={() => setLiveMode('chunked')}
+      >{$t('settings.liveMethodChunked')}</button>
+      <button
+        class:active={m.live_transcription && m.live_transcription_method === 'streaming'}
+        disabled={liveLocked || isRoom}
+        aria-pressed={m.live_transcription && m.live_transcription_method === 'streaming'}
+        on:click={() => setLiveMode('streaming')}
+      >{$t('settings.liveMethodStreaming')}</button>
+    </div>
+    {#if isRoom}
+      <p class="live-note" role="note">{$t('settings.liveOnlyCall')}</p>
+    {/if}
+    {#if m.live_transcription && !isRoom}
+      <div class="field">
+        <label for="live-model">{$t('settings.liveModel')}</label>
+        <Dropdown
+          id="live-model"
+          value={m.live_streaming_model}
+          options={liveModelOptions}
+          disabled={streamingModelLocked}
+          ariaLabel={$t('settings.liveModel')}
+          on:change={(e) => setLiveStreamingModel(e.detail)}
+        />
+      </div>
+      {#if m.live_transcription_method === 'chunked'}
+        <p class="live-note live-blocked" role="note">{$t('sidebar.liveModelBlocked')}</p>
+      {:else}
+        {#if !liveRuntimeReady}
+          <div class="live-install">
+            <span class="live-install-name">{$t('settings.liveRuntime')}</span>
+            {#if liveDownload?.component === 'runtime' && liveDownloading}
+              <span class="live-install-progress">{$t('settings.localModelsProgress', downloadProgress(liveDownload))}</span>
+              <button class="link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
+            {:else}
+              <button class="btn btn-primary btn-sm" on:click={downloadLiveRuntime} disabled={liveLocked}>{$t('settings.localModelsDownload')}</button>
+            {/if}
+          </div>
+        {/if}
+        {#if activeLiveModel && !activeLiveModel.downloaded}
+          <div class="live-install">
+            <span class="live-install-name">{liveModelLabel(activeLiveModel)} · {formatBytes(activeLiveModel.download_bytes, $t)}</span>
+            {#if liveDownload?.component === activeLiveModel.id && liveDownloading}
+              <span class="live-install-progress">{$t('settings.localModelsProgress', downloadProgress(liveDownload))}</span>
+              <button class="link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
+            {:else}
+              <button class="btn btn-primary btn-sm" on:click={() => downloadLiveModel(activeLiveModel.id)} disabled={liveLocked}>{$t('settings.localModelsDownload')}</button>
+            {/if}
+          </div>
+        {/if}
+      {/if}
+    {/if}
   </section>
 
   <section class="module devices">
@@ -337,6 +492,41 @@
     color: var(--text-dim);
     margin-bottom: 1px;
   }
+  /* Live transcription: a three-state segmented control plus the streaming
+     model row. The model picker stays visible when chunked so the blocking
+     note can explain the dependency instead of hiding it. */
+  .live-seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 3px;
+    padding: 3px;
+    border-radius: var(--radius-md);
+    background: var(--bg-elev-2);
+    box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08), 0 1px 0 rgba(0, 0, 0, 0.25);
+  }
+  .live-seg button {
+    min-height: 30px;
+    padding: 0 4px;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-dim);
+    font-size: var(--font-size-control);
+  }
+  .live-seg button:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
+  .live-seg button.active { background: rgba(var(--accent-rgb), 0.16); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
+  .live-seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .live-note { margin: 0; color: var(--warning-text); font-size: var(--font-size-caption); line-height: 1.35; }
+  .live-note.live-blocked { color: var(--danger-text); }
+  .live-install {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: var(--font-size-caption);
+    line-height: 1.3;
+  }
+  .live-install-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
+  .live-install-progress { color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-size-micro); }
   .storage { transition: border-color 0.3s ease, background 0.3s ease; }
   .storage.over { border-color: var(--record-color); background: rgba(var(--record-rgb), 0.08); animation: storagePulse 1.6s ease-in-out infinite; }
   .storage-value { color: var(--text-dim); font-size: var(--font-size-control); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }

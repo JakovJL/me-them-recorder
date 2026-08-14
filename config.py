@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.131"
+APP_VERSION = "0.1.0-alpha.140"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
@@ -89,7 +89,7 @@ RUNTIME_DOWNLOADS_DIR = DATA_DIR / "runtime-downloads"
 LIVE_MODELS_DIR = MODELS_CACHE / "live"
 LIVE_RUNTIME_DIR = DATA_DIR / "live-runtimes"
 LIVE_DOWNLOADS_DIR = DATA_DIR / "live-downloads"
-LIVE_RUNTIME_VERSION = "transcribe-cpp-0.2.0-856d7c1-protocol-1"
+LIVE_RUNTIME_VERSION = "transcribe-cpp-0.2.0-856d7c1-protocol-1-livefix1"
 
 # The optional local inference stack is shipped independently from the small
 # application installer.  Keeping these identifiers stable lets users reuse the

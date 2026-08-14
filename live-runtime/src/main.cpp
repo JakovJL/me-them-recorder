@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -20,6 +21,12 @@ namespace {
 
 constexpr std::size_t kMaxLineBytes = 1024 * 1024;
 constexpr int kProtocolVersion = 1;
+constexpr std::size_t kStableHypothesisCount = 3;
+
+struct StreamView {
+    std::deque<std::string> full_history;
+    std::string committed;
+};
 
 struct Json {
     enum class Kind { Null, Bool, Number, String, Object } kind = Kind::Null;
@@ -242,6 +249,39 @@ std::string json_escape(const std::string & value) {
     return out.str();
 }
 
+std::size_t utf8_floor_boundary(const std::string & value, std::size_t position) {
+    position = std::min(position, value.size());
+    if (position >= value.size()) return value.size();
+    while (position > 0 &&
+           (static_cast<unsigned char>(value[position]) & 0xc0u) == 0x80u) {
+        --position;
+    }
+    return position;
+}
+
+std::size_t common_prefix_bytes(const std::deque<std::string> & history) {
+    if (history.empty()) return 0;
+    std::size_t prefix = history.front().size();
+    for (const std::string & candidate : history) {
+        prefix = std::min(prefix, candidate.size());
+        std::size_t index = 0;
+        while (index < prefix && history.front()[index] == candidate[index]) {
+            ++index;
+        }
+        prefix = index;
+    }
+    return utf8_floor_boundary(history.back(), prefix);
+}
+
+std::size_t complete_word_boundary(const std::string & value, std::size_t position) {
+    position = utf8_floor_boundary(value, position);
+    while (position > 0 &&
+           !std::isspace(static_cast<unsigned char>(value[position - 1]))) {
+        --position;
+    }
+    return position;
+}
+
 std::vector<std::uint8_t> decode_base64(const std::string & value) {
     static const std::string alphabet =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -331,6 +371,7 @@ private:
     fs::path model_root_;
     ModelPtr model_;
     std::map<std::string, SessionPtr> sessions_;
+    std::map<std::string, StreamView> stream_views_;
     bool shutdown_ = false;
 
     static const std::string & string_param(const Json & params, const char * key) {
@@ -341,6 +382,7 @@ private:
 
     void unload() {
         sessions_.clear();
+        stream_views_.clear();
         model_.reset();
     }
 
@@ -392,14 +434,20 @@ private:
         transcribe_stream_params stream_params;
         transcribe_stream_params_init(&stream_params);
         stream_params.commit_policy = TRANSCRIBE_STREAM_COMMIT_STABLE_PREFIX;
+        // Keep the generic policy eager for model families that honor it. The
+        // Parakeet/Nemotron extension below has its own native commit
+        // boundaries and may ignore this generic field.
+        stream_params.stable_prefix_agreement_n = 1;
         transcribe_parakeet_stream_ext parakeet_stream;
         transcribe_parakeet_stream_ext_init(&parakeet_stream);
         if (transcribe_model_accepts_ext_kind(
                 model_.get(), TRANSCRIBE_EXT_SLOT_STREAM,
                 TRANSCRIBE_EXT_KIND_PARAKEET_STREAM)) {
-            // Nemotron 3.5 was trained for R={0,3,6,13}. R=3 adds 240 ms
-            // lookahead and is the initial low-latency/accuracy compromise.
-            parakeet_stream.att_context_right = 3;
+            // Nemotron 3.5 was trained for R={0,3,6,13}. R=0 removes the
+            // right-context lookahead so native commit boundaries reach the
+            // live drawer promptly; finalization remains authoritative for
+            // the saved transcript.
+            parakeet_stream.att_context_right = 0;
             stream_params.family = &parakeet_stream.ext;
         }
         const transcribe_status started = transcribe_stream_begin(
@@ -409,24 +457,48 @@ private:
             throw std::runtime_error(std::string("stream begin failed: ") + transcribe_status_string(started));
         }
         sessions_[stream] = std::move(session);
+        stream_views_[stream] = {};
         return "{}";
     }
 
-    std::string snapshot(transcribe_session * session, std::int64_t input_ms) {
+    std::string snapshot(
+        const std::string & stream,
+        transcribe_session * session,
+        std::int64_t input_ms,
+        bool finalized
+    ) {
         transcribe_stream_text text;
         transcribe_stream_text_init(&text);
         const transcribe_status status = transcribe_stream_get_text(session, &text);
         if (status != TRANSCRIBE_OK) {
             throw std::runtime_error(std::string("stream text failed: ") + transcribe_status_string(status));
         }
-        const std::string committed(
-            text.committed_text ? text.committed_text : "",
-            static_cast<std::size_t>(text.committed_text_bytes)
+        const std::string full(
+            text.full_text ? text.full_text : "",
+            static_cast<std::size_t>(text.full_text_bytes)
         );
-        const std::string tentative(
-            text.tentative_text ? text.tentative_text : "",
-            static_cast<std::size_t>(text.tentative_text_bytes)
-        );
+        StreamView & view = stream_views_[stream];
+        view.full_history.push_back(full);
+        while (view.full_history.size() > kStableHypothesisCount) {
+            view.full_history.pop_front();
+        }
+        if (finalized) {
+            view.committed = full;
+        } else if (view.full_history.size() == kStableHypothesisCount) {
+            const std::size_t candidate = complete_word_boundary(
+                full,
+                common_prefix_bytes(view.full_history)
+            );
+            if (candidate > view.committed.size() &&
+                full.compare(0, view.committed.size(), view.committed) == 0) {
+                view.committed = full.substr(0, candidate);
+            }
+        }
+        const std::string tentative = full.size() >= view.committed.size() &&
+                full.compare(0, view.committed.size(), view.committed) == 0
+            ? full.substr(view.committed.size())
+            : full;
+        const std::string & committed = view.committed;
         return "{\"committed\":" + json_escape(committed) +
                ",\"unstable\":" + json_escape(tentative) +
                ",\"input_ms\":" + std::to_string(input_ms) + "}";
@@ -460,7 +532,7 @@ private:
         if (status != TRANSCRIBE_OK) {
             throw std::runtime_error(std::string("stream operation failed: ") + transcribe_status_string(status));
         }
-        return snapshot(found->second.get(), update.input_received_ms);
+        return snapshot(stream, found->second.get(), update.input_received_ms, final);
     }
 };
 

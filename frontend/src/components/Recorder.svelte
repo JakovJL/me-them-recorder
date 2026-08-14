@@ -3,9 +3,9 @@
   import { get } from 'svelte/store';
   import { level, channelHealth, recState, recordingElapsed, transcriptionState, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
-  import { start, stop, pause, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
+  import { start, stop, retrySave, pause, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
-  import { Loader2, Pause, Square, Play, FileAudio, Files, Check, X, Layers3 } from 'lucide-svelte';
+  import { Loader2, Pause, Square, Play, FileAudio, Files, Check, X, Layers3, RotateCcw } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
   import Expandable from './Expandable.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
@@ -17,6 +17,7 @@
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
   $: saving = $recState === 'saving';
+  $: saveError = $recState === 'save_error';
   // Capture is only "live" while recording (or paused mid-recording). After
   // Stop the backend publishes one frozen channel-health snapshot and stops
   // emitting levels, so showing the meters/ring any longer would look like the
@@ -37,9 +38,9 @@
   // are busy, not recording: they keep the dark standby lens with a spinner.
   // ``transcribing`` is also true during live recording, so both derived
   // states explicitly exclude recording/paused.
-  $: preparing = modelPreparing && !recording && !paused;
-  $: processing = transcribing && !recording && !paused && !saving;
-  $: idle = !recording && !paused && !saving && !transcribing && !modelPreparing;
+  $: preparing = modelPreparing && !recording && !paused && !saveError;
+  $: processing = transcribing && !recording && !paused && !saving && !saveError;
+  $: idle = !recording && !paused && !saving && !saveError && !transcribing && !modelPreparing;
   // Prewarm is the no-progress half of model preparation (weights being
   // loaded into memory); a download has real progress and keeps the plain
   // spinner. Prewarm gets the "Spark": the lens filament breathes while an
@@ -724,6 +725,7 @@
         class:idle
         class:preparing
         class:processing
+        class:save-error={saveError}
         class:pressed
         class:ignite
         class:latch-in={latchDir === 'in'}
@@ -736,11 +738,12 @@
         on:pointerup={onPressEnd}
         on:pointerleave={onPressEnd}
         on:animationend={onLatchEnd}
-        disabled={!recording && !paused && (saving || transcribing || modelPreparing)}
-        on:click={recording || paused ? stop : start}
-        aria-label={$t(recording || paused ? 'rightbar.stop' : 'recorder.ariaRecord')}
+        disabled={!recording && !paused && !saveError && (saving || transcribing || modelPreparing)}
+        on:click={recording || paused ? stop : saveError ? retrySave : start}
+        aria-label={$t(recording || paused ? 'rightbar.stop' : saveError ? 'recorder.retry' : 'recorder.ariaRecord')}
       >
         {#if recording || paused}<Square size={40} color="#fff" />
+        {:else if saveError}<RotateCcw size={38} />
         {:else if prewarming}<span class="dot"></span>
         {:else if saving || modelPreparing || transcribing}<Loader2 class="spin" size={38} />
         {:else}<span class="dot"></span>{/if}
@@ -781,6 +784,15 @@
   </div>
 
   <div class="timer">{_hhmmss($recordingElapsed)}</div>
+
+  {#if saveError}
+    <div class="save-recovery" role="alert">
+      <span>{$t('status.saveError')}</span>
+      <button type="button" on:click={retrySave}>
+        <RotateCcw size={15} />{$t('recorder.retry')}
+      </button>
+    </div>
+  {/if}
 
   {#if recording || paused}
     <div class="transport">
@@ -1265,6 +1277,12 @@
     border: 1px solid var(--border);
     box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
   }
+  .record.save-error {
+    background: var(--bg-elev-2);
+    color: var(--danger-color, #f87171);
+    border: 1px solid var(--danger-color, #f87171);
+    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.35), 0 0 18px rgba(var(--record-rgb), 0.18);
+  }
   .record:disabled { opacity: 1; }
   /* Daylight adjustments: the hard black inset would read as a dirty vignette
      on the light lens, so soften it and lift the standby dot to full opacity. */
@@ -1353,6 +1371,31 @@
     transition: font-size 0.28s ease;
   }
   .recorder.live .timer { font-size: 18px; }
+  .save-recovery {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: min(420px, calc(100% - 32px));
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--danger-color, #f87171) 45%, transparent);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--danger-color, #f87171) 10%, var(--bg-elev-1));
+    color: var(--text);
+    font-size: var(--font-size-control);
+  }
+  .save-recovery button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 7px 11px;
+    border: 1px solid var(--danger-color, #f87171);
+    border-radius: var(--radius-full);
+    color: var(--danger-color, #f87171);
+    background: transparent;
+    font-weight: var(--font-weight-semibold);
+  }
+  .save-recovery button:hover { background: rgba(var(--record-rgb), 0.1); }
 
   /* --- Live-mode mini segmented meters ----------------------------------- */
   .live-channels { display: none; flex-direction: row; align-items: center; gap: 16px; }

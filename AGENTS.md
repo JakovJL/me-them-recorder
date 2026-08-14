@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.131** (standalone Windows
+- Current release: **v0.1.0-alpha.140** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -19,6 +19,8 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   transcription progress and retry, human-friendly model names in analysis/Q&A output,
   a live in-recording transcript drawer with selectable Periodic chunks or a
   release-gated native transcribe.cpp/Nemotron Streaming implementation,
+  deduplicated Start admission so concurrent button/keyboard/hotkey intents
+  cannot create competing capture and native-streaming workers,
   independent verified Q4/Q5/Q8 model downloads, complete Quick transcripts,
   user-controlled post-Stop Ask/Keep/auto-improve, and later glossary-aware
   WhisperX/Groq Improve (native assets remain NO-GO until the corpus/hardware/
@@ -57,6 +59,9 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   rather than dependent on a separately installed `ffmpeg.exe`; source audio
   can be saved as recommended/default Ogg Opus, lossless FLAC, or WAV from
   Settings, with mixed-format history, retry, storage, and cleanup compatibility;
+  a failed source-audio write at Stop retains the frozen RAM session and any
+  completed track, exposes an explicit Retry, blocks conflicting work, and
+  refuses normal exit until persistence succeeds;
   runtime releases can use verified CUDA/CPU `local-runtime-v3` indexes with resumable sub-2-GiB
   assets and HTTPS mirrors while the original single-asset `cu121-v1` remains
   compatible; optional protocol fields are sent only when the selected worker
@@ -278,8 +283,8 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 708 tests; external APIs are mocked; Custom has a local mock-server smoke
-node --test frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
+pytest tests/ -v      # 722 tests; external APIs are mocked; Custom has a local mock-server smoke
+node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
 `pytest` needs the project virtualenv: activate `.venv` first, or on Windows call
@@ -323,7 +328,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (708 tests); `frontend/tests/` has 12 Node test files |
+| `tests/` | pytest suite (722 tests); `frontend/tests/` has 14 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, and traceability |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized |

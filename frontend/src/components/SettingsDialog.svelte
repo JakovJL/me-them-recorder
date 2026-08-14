@@ -287,6 +287,15 @@
   }
 
   async function load() {
+    // A caller can pre-select a Settings section right before opening (the
+    // sidebar's "Live settings…" link, a forced API-keys detour, or a missing
+    // local model). load() resets activeSection after its first await, which
+    // would clobber that selection, so capture the pending section before
+    // awaiting and re-apply it after the reset below. A separate reactive
+    // statement cannot do this: Svelte orders legacy effects so it would run
+    // first and consume (null) the store before load() ever reads it.
+    const pendingSection = $desiredSettingsSection;
+    if (pendingSection) desiredSettingsSection.set(null);
     const c = await call('get_credentials');
     groqReal = (c && c.GROQ_API_KEY) || '';
     hfReal = (c && c.HF_TOKEN) || '';
@@ -300,7 +309,7 @@
     showHf = false;
     showOpenrouter = false;
     showCustomApiKey = false;
-    activeSection = 'models';
+    activeSection = pendingSection || 'models';
     activeProvider = null;
     modelSearch = '';
     modelKind = 'all';
@@ -315,12 +324,6 @@
     await loadOpenrouterModels(false);
   }
   $: if ($settingsOpen) load();
-  // If a caller (e.g. the Recorder in response to error.localModelNotDownloaded)
-  // pre-selected a Settings section, navigate to it exactly once.
-  $: if ($settingsOpen && $desiredSettingsSection) {
-    activeSection = $desiredSettingsSection;
-    desiredSettingsSection.set(null);
-  }
 
   function setStatus(payload) {
     groqStatus = (groq || groqReal) && payload?.groq ? payload.groq : null;

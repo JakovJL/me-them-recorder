@@ -56,7 +56,13 @@ explicitly choose cloud transcription, summary, or Q&A.
   choice. **Improve transcript** can later re-run WhisperX/Groq from retained
   source audio with no glossary, the current meeting glossary, or a template,
   and optional supported speaker separation. Quick stays usable unless and until
-  the improved result succeeds.
+  the improved result succeeds. Concurrent Start actions from the button,
+  keyboard, or global hotkey are admitted only once, so they cannot launch
+  competing capture and native-streaming workers.
+  If writing source audio fails, the stopped recording remains frozen in memory:
+  the recorder shows **Retry**, does not start transcription or another meeting,
+  and refuses a normal app exit until the same buffers are saved successfully.
+  Any track that already completed its atomic write is kept instead of deleted.
   Long final passes show an indeterminate processing pulse while a model or
   cloud chunk is still running instead of leaving an old percentage on screen.
   An active re-transcription can be stopped from the same progress panel: the
@@ -274,6 +280,8 @@ without changing the transcript files.
 - **Live transcription** is available for Call and Online room modes; realtime
   diarization for Room mode is not implemented. Shorter Periodic chunks update
   sooner but have less speech context; 30–60 seconds is recommended. Native
+  streaming drains available audio without an extra 100-ms delay after every
+  frame, which keeps the Q8 model from accumulating avoidable backlog. Native
   streaming Japanese/Chinese are beta. Runtime/model assets must not be
   published until the recorded quality, latency, stability, licensing, and
   installed-update audit gates pass.
@@ -303,11 +311,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 708 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 722 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
-node --test frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 12 frontend test files: i18n, Stop state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, focus-trap primitives, transcription progress decoding (no venv needed)
+node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
+                     # 14 frontend test files: i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, focus-trap primitives, transcription progress decoding, live Q&A, and the live sidebar (no venv needed)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -365,6 +373,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.131** (the single source of truth is
+Current release: **v0.1.0-alpha.140** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

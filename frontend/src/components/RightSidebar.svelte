@@ -13,13 +13,14 @@
     analysisProgress, questionState, questionProgress, modelsState, modelDownload, settings,
     meetingTitle, themName, meetingMetaLoaded, meetingMetaMode,
   } from '../lib/store.js';
-  import { transcribe, save, openFolder } from '../lib/recorder.js';
+  import { transcribe, retrySave, save, openFolder } from '../lib/recorder.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
   $: saving = $recState === 'saving';
+  $: saveError = $recState === 'save_error';
   $: transcribing = $transcriptionState === 'running';
   $: transcribeError = $transcriptionState === 'error';
   $: ready = $hasTranscript && !transcribing && !transcribeError;
@@ -53,7 +54,7 @@
   // paused and freezes at Stop: the fields hide during saving and the final
   // transcription pass. With a saved meeting open (``meetingMetaLoaded``) the
   // fields edit that meeting's persisted values instead of pending context.
-  $: metaLocked = saving || transcribing;
+  $: metaLocked = saving || saveError || transcribing;
   // The "their name" field only makes sense for Call: pending context follows
   // the selected mode, a loaded meeting its own capture mode.
   $: showThemField = $meetingMetaLoaded
@@ -128,6 +129,7 @@
   $: stage = recording ? 'recording'
     : paused ? 'paused'
     : saving ? 'saving'
+    : saveError ? 'saveError'
     : downloadingModel ? 'modelDownload'
     : modelDlError ? 'modelDownloadError'
     : prewarmingModel ? 'modelPrewarm'
@@ -212,6 +214,12 @@
         {:else if saving}
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
           <span class="button-copy"><strong>{$t('rightbar.saving')}</strong></span>
+        {:else if saveError}
+          <span class="action-icon danger"><AlertTriangle size={18} /></span>
+          <span class="button-copy grow">
+            <strong>{$t('status.saveError')}</strong>
+            <button class="btn btn-danger btn-sm retry" on:click={retrySave}>{$t('recorder.retry')}</button>
+          </span>
         {:else if downloadingModel}
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
           <span class="button-copy grow">

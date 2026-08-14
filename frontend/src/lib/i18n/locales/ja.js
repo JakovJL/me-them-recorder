@@ -440,6 +440,7 @@ export default {
   'tray.exit': '終了',
   'transcript.newRecording': '新しい録音',
   'transcript.copy': 'コピー',
+  'transcript.more': 'その他の操作',
   'transcript.speakerNames': '話者名',
   'transcript.speakerNamesHint': 'これらの名前は、この文字起こしと保存ファイルで使用されます。',
   'transcript.defaultSpeaker': '話者 {{number}}',

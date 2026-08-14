@@ -440,6 +440,7 @@ export default {
   'tray.exit': 'Keluar',
   'transcript.newRecording': 'Rekaman baru',
   'transcript.copy': 'Salin',
+  'transcript.more': 'Tindakan lainnya',
   'transcript.speakerNames': 'Nama pembicara',
   'transcript.speakerNamesHint': 'Nama ini digunakan dalam transkrip ini dan file yang disimpan.',
   'transcript.defaultSpeaker': 'Pembicara {{number}}',

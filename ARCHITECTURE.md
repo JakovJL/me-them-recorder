@@ -184,8 +184,17 @@ WhisperX/Groq worker and configurable window size. Streaming uses the separate
 model and two decoder states: microphone is always `me`, loopback is always
 `them`. The coordinator resamples each channel to 16 kHz PCM16, feeds about
 320 ms at a time, and publishes only newly committed segments plus one mutable
-tail per channel. A generation number prevents late native events from changing
-a later recording.
+ tail per channel. A generation number prevents late native events from changing
+ a later recording. The sidecar uses an eager generic stable-prefix policy and
+sets Nemotron's native right-context `R` to zero, rather than the previous
+240-ms lookahead. It compares the last three raw `full_text` hypotheses and
+publishes their common complete-word prefix as append-only committed text,
+leaving only the newest tail replaceable. This supplements native segment
+boundaries during continuous speech; finalization remains authoritative for the
+saved transcript. The owning worker immediately drains the next available
+capture snapshot after each feed and sleeps only 10 ms while audio is arriving
+(100 ms when idle); the previous unconditional 100-ms poll could make Q8 lose
+real time even when native inference itself was faster than the 320-ms window.
 
 Stop freezes capture and the timer, performs the last live drain/finalize, saves
 the uninterrupted source tracks, and commits the resulting text as a normal
@@ -198,6 +207,10 @@ or timeout never promotes partial text to Quick: the ordinary full-source pass
 runs and the partial segments remain only as a recovery draft. The engine pool
 continues to serialize Periodic-chunk inference against its final pass; the
 native Live Runtime is independently terminated on a two-second Stop timeout.
+If source persistence fails, Stop instead enters `save_error`: the already
+stopped `RecordingSession`, captured chunks, and live-finalization metadata stay
+owned by the backend. Retry repeats only the atomic source write; Quick/final
+transcription remains blocked until every required track is saved.
 
 Groq VAD calculates adaptive thresholds in 60-second analysis windows using a
 robust RMS percentile, so a clipped click cannot hide quiet speech across a
@@ -269,15 +282,21 @@ the DOM; they post events (`status` / `progress` / `error` / `done`,
 which the frontend drains via `api.poll()` (a ~120 ms timer loop in
 `frontend/src/lib/bridge.js`).
 
+Recording start has one non-blocking backend admission lock, and the frontend
+shares one in-flight Start promise across button, Space-key, and global-hotkey
+intents. Two bridge threads therefore cannot both pass the pre-session readiness
+checks and create competing `RecordingSession` / native-streaming coordinators.
+
 `gui/tray.py` runs the Windows notification icon through pystray's detached
 message loop. The frontend supplies localized Open/Exit menu labels after its
 locale is initialized. × or Alt+F4 hides the pywebview window and its taskbar
 button while capture and background workers continue; tray Open restores it.
 Only tray Exit performs the existing safe `prepare_close` sequence and destroys
-the window. `gui.host` also owns a WinAPI `HotkeyManager` for configurable
-global start/stop shortcuts; it dispatches browser events to the main window
-and updates the tray tooltip as recording state changes. A tray startup failure
-keeps the normal close-and-exit fallback.
+the window; if a frozen recording still cannot be persisted, that sequence
+restores the window instead of exiting. `gui.host` also owns a WinAPI
+`HotkeyManager` for configurable global start/stop shortcuts; it dispatches
+browser events to the main window and updates the tray tooltip as recording
+state changes. A tray startup failure keeps the normal close-and-exit fallback.
 
 Transcription is exclusive with other transcription, but meeting analysis and
 transcript Q&A run as **background jobs** that do not block recording, meeting
@@ -345,7 +364,12 @@ it freezes `RecordingSession`, closes capture devices, waits for the final live
 drain, or starts source-audio I/O. The authoritative timer is frozen at that transition.
 Repeated Stop calls are idempotent until persistence finishes. This prevents
 continued capture during a slow live drain and prevents one long in-memory
-session from being written and transcribed multiple times.
+session from being written and transcribed multiple times. A failed write keeps
+any track that already completed its atomic replace, emits `save_error`, and
+retains the frozen session for another Stop/Retry attempt. Start, import,
+history replacement, and configuration stay locked while that owner exists;
+normal titlebar/native/tray exit is refused if its final retry still fails, so
+ordinary shutdown cannot discard the only remaining RAM copy.
 
 Analysis and Q&A are local-first by default: no transcript leaves the machine
 until the user explicitly starts an optional action. `analysis/core.py` formats
@@ -520,7 +544,12 @@ catalogued GGUF plus its completion marker lives under `models/live/`. Runtime
 ZIP and model downloads are explicit, resumable where applicable, size/SHA-256
 verified, and atomically published. `BuildLiveRuntime.cmd` builds the pinned
 transcribe.cpp CPU+Vulkan sidecar and prepares its release archive/index; it is
-not part of the ordinary app or Torch Local Runtime build.
+not part of the ordinary app or Torch Local Runtime build. During a recording,
+the coordinator exposes both native tentative text and any unpunctuated committed
+prefix as one replaceable live tail. The buffered prefix stays beside the newest
+tentative suffix, so it cannot vanish before a sentence, pause, or finalization
+flush turns it into a durable transcript segment. The live drawer therefore
+remains visible even when the native model emits no separate tentative hypothesis.
 Inno installs per-user under `%LOCALAPPDATA%/Programs/MeThemRecorder`, registers
 Start-menu/uninstall integration, always shows the destination selection and
 Ready-page path, and leaves the separate data root intact.

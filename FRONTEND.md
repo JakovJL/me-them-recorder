@@ -184,6 +184,10 @@ Two directions, both thread-safe:
    so the frontend cannot pass an arbitrary value.
    The legacy `has_wav` event/key means “retryable source audio exists” and
    remains unchanged for bridge compatibility; it covers WAV, FLAC, and Opus.
+   The recording `state` event additionally uses `save_error` when Stop froze
+   capture but could not persist every source track. The failed
+   `stop_recording` result carries `retryable: true` and `completed_tracks`;
+   Retry calls the same method again for the retained backend session.
    `partial` carries the live (in-recording) transcript during Call/Online-room
    live transcription: `(stem, [segments], "call")` — the same three base
    items as `done`, written to the `liveTranscript` store so the `LivePanel` drawer
@@ -198,7 +202,11 @@ Two directions, both thread-safe:
    True streaming instead emits `live_delta` with `generation`, channel,
    append-only `committed` segments, and a replaceable `unstable` tail. The
    dispatcher ignores stale generations, appends committed text once, and stores
-   tails separately so corrected native hypotheses never duplicate words.
+   tails separately so corrected native hypotheses never duplicate words. The
+   backend may expose an unpunctuated committed prefix through that tail while
+   it is still buffered; the prefix stays in the gray line alongside the
+   replaceable suffix until a sentence/pause/final flush, so it cannot disappear
+   in the gap before its durable segment arrives.
   No `evaluate_js` from background threads → no threading hazards.
 
 The `level` event carries mic RMS (0–1) from the latest callback metadata; it
@@ -319,13 +327,19 @@ string lives in the frontend dictionary.
    transcript component), and Call segments retain the live `meName` /
    `themName` fallback. Internal role keys are never renamed.
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
-  `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
+  `retrySave` / `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
   `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
   feedback and reports `saved` only after the bridge confirms both output
-  files. Stop mirrors `saving` immediately before awaiting the bridge, rolling
-  back only if the backend rejects the request, so serialized bridge work cannot
-  leave active recording controls on screen. The authoritative elapsed time
-  comes from backend `timer` events and freezes when capture closes.
+  files. Concurrent button, Space-key, and global-hotkey starts share one
+  in-flight bridge promise; the backend independently rejects a concurrent
+  admission before capture or native Streaming state is created. Stop mirrors
+  `saving` immediately before awaiting the bridge. A normal
+  rejection restores the previous capture state; a retryable source-write
+  failure moves to `save_error`, and `retrySave` calls `stop_recording` again
+  without resuming capture. Start, import, UI reset, navigation, and
+  configuration guards include that state, so no action can replace the
+  backend-owned RAM session. The authoritative elapsed time comes from backend
+  `timer` events and freezes when capture closes.
 - `src/lib/format.js` — shared formatting helpers: `_hhmmss`, `formatDateTime`
   (localized date/time), `formatDuration`, `displayModel` (human-friendly model
   name with `fallbackKey`), `formatBytes` (localized units, takes a `translate`
@@ -431,6 +445,9 @@ string lives in the frontend dictionary.
   marker per channel (broadcast-style peak hold), persistent capture warning,
   and a one-word stage hint under the button (detailed saving/transcription
   progress and transcription error + Retry live in the right stage panel).
+  A source-save failure replaces the lens with a retry icon and mounts a
+  localized `status.saveError` alert plus `recorder.retry` action; it never
+  relights the recording controls or resumes the meters.
   The record button is disabled and shows its loader only while a model
   download/prewarm is relevant to the selected flow (`modelDownloadRelevant`):
    a Whisper download/prewarm blocks only on Local, a pyannote download only in
@@ -528,8 +545,8 @@ string lives in the frontend dictionary.
 - `src/components/RightSidebar.svelte` — a **Meeting details** block plus a
   single context **stage panel**. The meeting block holds the meeting-name
   input and (Call mode only) the interlocutor-name input; both are editable
-  while idle, recording, or paused, hidden during saving and the final
-  transcription pass (the Stop freeze), and cleared via `meeting_context` for
+  while idle, recording, or paused, hidden during saving, `save_error`, and the
+  final transcription pass (the Stop freeze), and cleared via `meeting_context` for
   the next meeting. Each keystroke mirrors to the bridge via `set_meeting_title`
   and `set_them_name`; the title is persisted with the auto-saved or manually
   saved meeting. While a **saved meeting is open** (`meetingMetaLoaded` from
@@ -540,13 +557,14 @@ string lives in the frontend dictionary.
   the updated segments which the sidebar applies to the workspace transcript;
   on a failed write the field is restored to the backend's value. The stage panel is one
   card whose body cross-fades between the session stage (idle prompt → live
-  recording status → saving → model download progress → model download error →
+  recording status → saving → source-save error + Retry → model download
+  progress → model download error →
   model prewarming ("Loading … into memory…" while the WhisperX engine
   initialises in VRAM in the background, triggered by sidebar `set_model` /
   Settings `activate_model` when the picked Whisper size is already on disk) →
   transcribing progress bar + localized Cancel action → transcription error + Retry → result passport
   with Save / Transcribe-again / Open-folder → source-ready primary transcribe).
-  Stage priority: recording > paused > saving > modelDownload >
+  Stage priority: recording > paused > saving > saveError > modelDownload >
   modelDownloadError > modelPrewarm > transcribing > error > ready > wav > empty.
   The `modelDownload` / `modelPrewarm` stages are shown only when the active
   download/prewarm is relevant to the selected engine/mode
@@ -856,8 +874,8 @@ development diagnostics only.
   `channel_health` drives both channel meters, and the `recording` state
   starts the capstan arc sweep (slowed by silence, frozen by pause). Room
   mode hides the system meter; Online room shows it.
-- Recording, source-audio saving, transcription, analysis, and Q&A are explicit,
-  separate UI states.
+- Recording, source-audio saving, retryable `save_error`, transcription,
+  analysis, and Q&A are explicit, separate UI states.
   Transcription is exclusive, but analysis and Q&A run in the background: the
   sidebar view navigation (Recorder/History), the Start-recording button, and
   the saved-meeting history stay usable while a summary or answer generates.

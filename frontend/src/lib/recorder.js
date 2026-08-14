@@ -9,9 +9,19 @@ import {
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
 import { modelDownloadRelevant, offerActiveWhisperDownload } from './local-models.js';
 
-export async function start() {
+let startRequest = null;
+
+export function start() {
+  if (startRequest) return startRequest;
+  startRequest = startOnce().finally(() => {
+    startRequest = null;
+  });
+  return startRequest;
+}
+
+async function startOnce() {
   const st = get(recState);
-  if (st === 'recording' || st === 'paused') return;
+  if (['recording', 'paused', 'saving', 'save_error'].includes(st)) return;
   if (get(transcriptionState) === 'running') return;
   // A running analysis/Q&A no longer blocks a new recording: it finishes in the
   // background and saves its result for the meeting it belongs to.
@@ -58,11 +68,28 @@ export async function stop() {
   try {
     const r = await call('stop_recording');
     if (!r.ok) {
-      recState.set(previousState);
+      recState.set(r.retryable ? 'save_error' : previousState);
       showToast(r.error, 'error');
     }
   } catch (error) {
     recState.set(previousState);
+    showToast(t('error.unexpected', { message: error?.message || error }), 'error');
+  }
+}
+
+export async function retrySave() {
+  if (get(recState) !== 'save_error') return;
+  recState.set('saving');
+  try {
+    const r = await call('stop_recording');
+    if (!r.ok) {
+      // A retryable result means the frozen buffers are still backend-owned.
+      // A stale/non-retryable rejection has no session left to protect.
+      recState.set(r.retryable ? 'save_error' : 'idle');
+      showToast(r.error, 'error');
+    }
+  } catch (error) {
+    recState.set('save_error');
     showToast(t('error.unexpected', { message: error?.message || error }), 'error');
   }
 }
@@ -76,7 +103,7 @@ export async function transcribe() {
 
 export async function transcribeFile() {
   const st = get(recState);
-  if (['recording', 'paused', 'saving'].includes(st)) return null;
+  if (['recording', 'paused', 'saving', 'save_error'].includes(st)) return null;
   if (get(transcriptionState) === 'running') return null;
   if (get(batch).state === 'running') return null;
   const r = await call('pick_audio_file');
@@ -92,7 +119,7 @@ export async function transcribeFile() {
 // allow_multiple=True and returns {files, diarization_available}.
 export async function transcribeFiles() {
   const st = get(recState);
-  if (['recording', 'paused', 'saving'].includes(st)) return null;
+  if (['recording', 'paused', 'saving', 'save_error'].includes(st)) return null;
   if (get(transcriptionState) === 'running') return null;
   if (get(batch).state === 'running') return null;
   const r = await call('pick_audio_files');

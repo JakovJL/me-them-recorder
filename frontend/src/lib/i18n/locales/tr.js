@@ -440,6 +440,7 @@ export default {
   'tray.exit': 'Çıkış',
   'transcript.newRecording': 'Yeni kayıt',
   'transcript.copy': 'Kopyala',
+  'transcript.more': 'Diğer işlemler',
   'transcript.speakerNames': 'Konuşmacı adları',
   'transcript.speakerNamesHint': 'Bu adlar bu dökümde ve kaydedilen dosyalarda kullanılır.',
   'transcript.defaultSpeaker': 'Konuşmacı {{number}}',

@@ -440,6 +440,7 @@ export default {
   'tray.exit': 'Thoát',
   'transcript.newRecording': 'Bản ghi mới',
   'transcript.copy': 'Sao chép',
+  'transcript.more': 'Thao tác khác',
   'transcript.speakerNames': 'Tên người nói',
   'transcript.speakerNamesHint': 'Các tên này được dùng trong bản chép lời và các tệp đã lưu.',
   'transcript.defaultSpeaker': 'Người nói {{number}}',

@@ -318,6 +318,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   and shutdown. Stdout is reserved for bounded protocol responses; stderr is
   drained to the main log. A timeout, mismatched response ID, or process exit
   closes the worker rather than reusing a desynchronized client.
+- `WebApi.start_recording` uses a non-blocking admission lock around readiness,
+  device resolution, capture creation, and live-worker startup. A concurrent
+  Start is rejected before it can create a second coordinator against the
+  client's fixed `me` / `them` stream IDs.
 - `transcribe/streaming.py` owns one loaded model and independent `me`/`them`
   decoder states. It resamples captured floats to signed mono 16 kHz PCM16,
   maps the selected language to the BCP-47 locale declared by GGUF metadata
@@ -325,7 +329,24 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   sends ~320 ms frames, converts native committed/tentative output to timestamped
   `Segment`s, and rate-limits `live_delta` UI events to at most four per second
   without dropping committed deltas. The unstable tail is replacement state,
-  never appended transcript history.
+  never appended transcript history. When the native recognizer has committed
+  an unpunctuated prefix but reports no separate tentative text, the coordinator
+  keeps that still-buffered prefix in the gray temporary tail alongside the
+  newest tentative suffix. It therefore cannot disappear between updates before
+  becoming durable at a pause, sentence boundary, or finalization.
+  The owning worker drains again immediately after a non-empty audio snapshot,
+  yielding only 10 ms between available batches (100 ms when capture has no new
+  chunks); this avoids adding a fixed polling delay to every Q8 inference call
+  and prevents a small per-window deficit from accumulating into multi-second
+  live lag.
+- The native sidecar uses an eager generic stable-prefix policy and sets the
+  Nemotron/Parakeet right-context `R` to `0` (no lookahead). It also keeps the
+  last three native `full_text` hypotheses and exposes their common complete-
+  word prefix as `committed`; the remaining raw hypothesis is the replaceable
+  `tentative` tail. This supplements the model's native segment boundary, which
+  otherwise leaves a long continuous utterance in one tail. Finalize still
+  flushes the recognizer's authoritative result; the zero-lookahead/common-
+  prefix tradeoff is limited to this release-gated native path.
 - The native source under `live-runtime/` pins transcribe.cpp commit
   `856d7c10a1a864b900e066b7c9801edf373f5148`, builds CPU+Vulkan by default,
   repairs the pinned upstream target's standalone-only include path when it is
@@ -353,7 +374,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   capture rates outside 8/12/16/24/48 kHz (notably 44.1 kHz) are resampled to
   the next supported rate while preserving the session timeline. All three
   formats decode in-process through libsndfile and are converted to 16 kHz mono
-  only for inference.
+  only for inference. If a later track fails, `SessionSaveError` reports the
+  completed paths and leaves those atomically published files in place.
   `collect_chunk_samples(stream, start_index)` drains new capture chunks
   into one int16 mono buffer for the live-transcription worker, under the
   same `stream.lock` as the writer.
@@ -383,7 +405,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   capture before waiting for the final live drain or starting disk I/O. Captured
   chunks remain readable after device close. Repeated Stop calls are treated as
   the same operation, preventing continued capture, duplicate source pairs, and
-  duplicate automatic transcription.
+  duplicate automatic transcription. A persistence failure publishes
+  `save_error`, retains the stopped `RecordingSession` plus live/finalization
+  metadata, and returns `retryable: true`; the next Stop retries the same atomic
+  writes before any Quick/final transcription can start. Normal close paths
+  honor `prepare_close() -> False` and keep the process/window alive if that
+  retained RAM recording still cannot be saved.
 - The validated `theme` value is `dark` or `light`; old files and invalid
   values safely fall back to `dark`. The visual style `theme_style` is
   `studio` (default) or `indigo`; invalid values fall back to `studio`.
@@ -550,7 +577,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Recording start and
   configuration changes are blocked while transcription is running. Closing
   during Stop saves the source tracks but deliberately skips the background final
-  pass so they can be retried after the next launch.
+  pass so they can be retried after the next launch. If the source write itself
+  fails, close is refused and the frozen in-memory session remains retryable in
+  the current process; it is not claimed to survive a forced process kill.
   A batch transcription is exclusive with recording and ordinary transcription
   the same way, but runs in its own background job (`transcribe_imported_batch`)
   that never mutates the current workspace; its `batch` state and per-file

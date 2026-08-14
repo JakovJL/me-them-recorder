@@ -440,6 +440,7 @@ export default {
   'tray.exit': '退出',
   'transcript.newRecording': '新录音',
   'transcript.copy': '复制',
+  'transcript.more': '更多操作',
   'transcript.speakerNames': '说话人姓名',
   'transcript.speakerNamesHint': '这些姓名将用于此转录及其保存的文件。',
   'transcript.defaultSpeaker': '说话人 {{number}}',

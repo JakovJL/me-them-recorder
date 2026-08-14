@@ -69,6 +69,81 @@ def test_auto_loopback_is_refreshed_immediately_before_recording(monkeypatch):
     assert selected["loopback"] is new_output
 
 
+def test_concurrent_start_requests_create_only_one_recording(monkeypatch):
+    import audio.capture as capture_mod
+    from audio.devices import DeviceInfo
+    from settings import Settings
+
+    mic = DeviceInfo(1, "Mic", "WASAPI", 1, 0, 48000.0)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(mode="room")
+    api.session = None
+    api._events = queue.Queue()
+    api._recording_start_lock = threading.Lock()
+    api._transcribe_state_lock = threading.Lock()
+    api._gen_lock = threading.Lock()
+    api._gen = 0
+    api._content_gen = 0
+    api._capture_warning = ""
+    api._input_choices = [DeviceChoice(mic.label, mic)]
+    api._loopback_choices = [DeviceChoice("— (no loopback)", None)]
+
+    first_readiness_check = threading.Event()
+    second_readiness_check = threading.Event()
+    release_first = threading.Event()
+    readiness_calls = 0
+    readiness_lock = threading.Lock()
+
+    def check_ready(*_args, **_kwargs):
+        nonlocal readiness_calls
+        with readiness_lock:
+            readiness_calls += 1
+            call_number = readiness_calls
+        if call_number == 1:
+            first_readiness_check.set()
+            assert release_first.wait(2.0)
+        else:
+            second_readiness_check.set()
+        return None
+
+    starts = []
+
+    class FakeSession:
+        def __init__(self, mic_device, loopback_device):
+            self.loopback = loopback_device
+
+        def start(self):
+            starts.append(True)
+
+    api._check_required_models_ready = check_ready
+    api._channel_health = lambda session: {"me": {"level": 0.0}, "them": None}
+    api._set_capture_warning = lambda warning: None
+    api._start_clock = lambda: None
+    monkeypatch.setattr(capture_mod, "RecordingSession", FakeSession)
+
+    results = []
+    first = threading.Thread(target=lambda: results.append(api.start_recording()))
+    second = threading.Thread(target=lambda: results.append(api.start_recording()))
+    first.start()
+    assert first_readiness_check.wait(1.0)
+    second.start()
+
+    # A second bridge thread must be rejected at admission; without the start
+    # lock it reaches model readiness while the first request still has no
+    # RecordingSession owner and both calls later start capture.
+    assert not second_readiness_check.wait(0.2)
+    release_first.set()
+    first.join(2.0)
+    second.join(2.0)
+
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert starts == [True]
+    assert sorted(result["ok"] for result in results) == [False, True]
+    rejected = next(result for result in results if not result["ok"])
+    assert rejected["error"]["key"] == "error.recordingInProgress"
+
+
 def test_room_mode_starts_without_loopback(monkeypatch):
     import audio.capture as capture_mod
     from audio.devices import DeviceInfo
@@ -499,6 +574,91 @@ def _quick_stop_api(action: str):
         loopback=object(),
     )
     return api
+
+
+def test_failed_source_save_retains_stopped_session_for_retry(
+    monkeypatch, tmp_path,
+):
+    import audio.io as audio_io
+    import gui.web_api as web_api
+    from audio.capture import SessionState
+
+    api = _quick_stop_api("ask")
+    session = api.session
+    session.state = SessionState.RECORDING
+    stop_calls = []
+
+    def stop_session():
+        stop_calls.append(session.state)
+        session.state = SessionState.STOPPED
+
+    session.stop = stop_session
+    paths = {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
+    save_calls = []
+
+    def flaky_save(*_args, **_kwargs):
+        save_calls.append(True)
+        if len(save_calls) == 1:
+            raise audio_io.SessionSaveError(
+                {"me": paths["me"]}, "them", OSError("disk full")
+            )
+        return paths
+
+    monkeypatch.setattr(audio_io, "save_session", flaky_save)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {})
+    committed = []
+    api._commit_quick_transcript = lambda *args, **kwargs: committed.append(
+        (args, kwargs)
+    ) or True
+    api._start_transcription = lambda *args, **kwargs: pytest.fail(
+        "retry must continue through the Quick path, not start a full pass"
+    )
+
+    first = api.stop_recording()
+    first_events = api.poll()
+
+    assert first["ok"] is False
+    assert first["retryable"] is True
+    assert first["completed_tracks"] == ["me"]
+    assert api.session is session
+    assert session.state is SessionState.STOPPED
+    assert api._last_wavs == {}
+    assert api._live_attempted is True
+    assert committed == []
+    assert [
+        event["payload"] for event in first_events if event["kind"] == "state"
+    ] == ["saving", "save_error"]
+
+    second = api.stop_recording()
+    second_events = api.poll()
+
+    assert second["ok"] is True
+    assert api.session is None
+    assert api._last_wavs == {key: str(value) for key, value in paths.items()}
+    assert api._live_attempted is False
+    assert len(committed) == 1
+    assert len(save_calls) == 2
+    assert stop_calls == [SessionState.RECORDING, SessionState.STOPPED]
+    assert [
+        event["payload"] for event in second_events if event["kind"] == "state"
+    ] == ["saving", "idle"]
+
+
+def test_prepare_close_refuses_exit_when_retained_recording_cannot_save():
+    from audio.capture import SessionState
+
+    api = WebApi.__new__(WebApi)
+    api._closing = False
+    api.session = SimpleNamespace(state=SessionState.STOPPED)
+    api.stop_recording = lambda: {
+        "ok": False,
+        "retryable": True,
+        "error": "disk full",
+    }
+
+    assert api.prepare_close(force=True) is False
+    assert api._closing is False
+    assert api.session is not None
 
 
 @pytest.mark.parametrize("action", ["ask", "keep_quick"])

@@ -1,10 +1,10 @@
 <script>
-  import { Copy, Pencil, Plus, RefreshCw, RotateCcw, Search, Sparkles } from 'lucide-svelte';
+  import { Copy, MoreHorizontal, Pencil, RotateCcw, Search, Sparkles, X } from 'lucide-svelte';
   import { onDestroy, tick } from 'svelte';
   import {
     transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
     transcriptDraft, transcriptQuality, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
-    resetRecordingUi, glossaryTemplates, hasWav, modelsState,
+    glossaryTemplates, hasWav, modelsState,
   } from '../lib/store.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
   import { _hhmmss } from '../lib/format.js';
@@ -25,25 +25,49 @@
   let highlighted = '';
   let highlightTimer;
 
-  // Glossary template post-apply: the "Apply template" / "Re-transcribe"
-  // buttons open a modal listing the stored templates; choosing one previews
-  // the deterministic rewrites (preview_only), confirms, and applies (the
-  // backend emits ``done``, which marks the transcript unsaved and refreshes
-  // the view). A one-level undo restores the backend snapshot.
+  // Glossary template post-apply: the "Apply template" action opens a modal
+  // listing the stored templates; choosing one previews the deterministic
+  // rewrites (preview_only), confirms, and applies (the backend emits
+  // ``done``, which marks the transcript unsaved and refreshes the view). A
+  // one-level undo restores the backend snapshot.
   let templatePickerOpen = false;
-  // 'apply' previews the post pass; 'retranscribe' re-runs the engine.
-  let templatePickerMode = 'apply';
   let templateUndo = false;
   let improveOpen = false;
+  // The "Quick transcript is ready" notice behaves like a notification: it
+  // auto-dismisses after a few seconds (or on the first transcript scroll or
+  // the manual ×), while the persistent "Improve" action stays in the head row
+  // so the capability is never lost. While an improvement runs, the same strip
+  // switches to progress + Cancel and never auto-hides.
+  let quickDismissed = false;
+  let quickTimer;
+  let moreOpen = false;
+
+  $: quickReady = $transcriptQuality === 'quick' && $transcriptionState !== 'running';
+  $: quickImproving = $transcriptQuality === 'quick' && $transcriptionState === 'running';
+  $: {
+    if (quickReady) {
+      clearTimeout(quickTimer);
+      quickTimer = setTimeout(() => { quickDismissed = true; }, 8000);
+    } else {
+      clearTimeout(quickTimer);
+    }
+    // Any non-quick quality (a fresh recording, an improved final transcript)
+    // resets the dismissal so the next quick transcript notifies again.
+    if ($transcriptQuality !== 'quick') quickDismissed = false;
+  }
   $: transcriptBusy = $transcript.length === 0
     || $transcriptDraft
     || $transcriptionState === 'running'
     || $analysisState === 'running'
     || $questionState === 'running';
-  // Re-transcription needs the source audio still on disk (the recordings/
-  // copies load_meeting restores into ``has_wav``); without it only the
-  // deterministic post pass is offered.
-  $: retranscribeDisabled = transcriptBusy || !$hasWav;
+  // Reprocessing (Improve) re-runs the final engine on the saved source audio
+  // — the same underlying pass the removed "Re-transcribe" offered, with the
+  // glossary/template and diarization choices in the Improve dialog. It is a
+  // first-class action and stays visible in the head row whenever there is
+  // something to improve; it needs the source audio still on disk (the
+  // recordings/ copies load_meeting restores into ``has_wav``) — without it
+  // only the deterministic post pass (Apply template) is offered.
+  $: improveVisible = $hasWav && $transcript.length > 0;
   // Groq final ASR can still use the local pyannote pass, so availability comes
   // from the backend's exact runtime/device/model check rather than engine type.
   $: diarizationAvailable = Boolean($modelsState.diarization_available);
@@ -68,20 +92,15 @@
     if (!result?.ok) showToast($msg(result?.error), 'error');
   }
 
-  function openTemplatePicker(mode) {
-    templatePickerMode = mode;
+  function openTemplatePicker() {
     templatePickerOpen = true;
   }
 
-  // The dialog reports the picked template; route it by the mode the picker
-  // was opened in (post-apply preview vs. full re-transcription).
+  // The dialog reports the picked template; apply the deterministic post pass
+  // (preview → confirm → apply).
   function onTemplateSelect(template) {
     templatePickerOpen = false;
-    if (templatePickerMode === 'retranscribe') {
-      reTranscribeWithTemplate(template.name);
-    } else {
-      applyTemplateToTranscript(template.name);
-    }
+    applyTemplateToTranscript(template.name);
   }
 
   function truncate(text, max = 40) {
@@ -137,22 +156,6 @@
     showToast($t('transcript.templateApplied', { count: result.applied }), 'ok');
   }
 
-  async function reTranscribeWithTemplate(name) {
-    const confirmed = await confirmDialog({
-      title: $t('transcript.retranscribeTitle'),
-      message: $t('transcript.retranscribeMessage', { name }),
-      confirmLabel: $t('transcript.retranscribe'),
-      cancelLabel: $t('dialog.cancel'),
-    });
-    if (!confirmed) return;
-    const result = await call('re_transcribe_with_template', name);
-    if (!result?.ok) {
-      showToast($msg(result.error), 'error');
-      return;
-    }
-    showToast($t('transcript.retranscribeStarted', { name }), 'info');
-  }
-
   async function undoTemplateApply() {
     const result = await call('undo_template_apply');
     if (!result?.ok) {
@@ -205,7 +208,7 @@
     return '';
   }
 
-  onDestroy(() => clearTimeout(highlightTimer));
+  onDestroy(() => { clearTimeout(highlightTimer); clearTimeout(quickTimer); });
 
   function speakerClass(speaker) {
     return speaker === 'me' ? 'me' : speaker === 'them' ? 'them' : 'unknown';
@@ -310,32 +313,59 @@
 </script>
 
 <section class="transcript-view">
-  <div class="actions">
-    <button class="btn btn-ghost" on:click={resetRecordingUi}><Plus size={15} />{$t('transcript.newRecording')}</button>
-    <button class="btn btn-primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{$t('transcript.copy')}</button>
-    <div class="template-apply">
-      <button
-        class="btn btn-ghost"
-        on:click={() => openTemplatePicker('apply')}
-        disabled={transcriptBusy}
-      ><Sparkles size={15} />{$t('transcript.templateApply')}</button>
-      <button
-        class="btn btn-ghost"
-        on:click={() => openTemplatePicker('retranscribe')}
-        disabled={retranscribeDisabled}
-        title={$hasWav ? undefined : $t('transcript.retranscribeNoAudioTip')}
-      ><RefreshCw size={15} />{$t('transcript.retranscribe')}</button>
-      {#if templateUndo}
-        <button class="btn btn-ghost" on:click={undoTemplateApply}><RotateCcw size={15} />{$t('transcript.templateUndo')}</button>
+  <!-- One head row: search grows, the primary Copy + an overflow menu absorb
+       the secondary actions, so nothing ever wraps into a ragged second line. -->
+  <div class="head-row">
+    <label class="search">
+      <Search size={15} />
+      <input bind:value={search} placeholder={$t('transcript.searchPlaceholder')} aria-label={$t('transcript.searchAria')} />
+      {#if query}<span>{$t('transcript.ofCount', { found: filtered.length, total: $transcript.length })}</span>{/if}
+    </label>
+    <div class="head-actions">
+      {#if improveVisible}
+        <button
+          class="btn btn-ghost improve"
+          on:click={() => (improveOpen = true)}
+          disabled={transcriptBusy}
+          title={transcriptBusy ? undefined : $t('improve.subtitle')}
+        >
+          <Sparkles size={15} />{$t('quick.improve')}
+        </button>
       {/if}
+      <button class="btn btn-primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{$t('transcript.copy')}</button>
+      <div class="more">
+        <button
+          class="btn btn-ghost btn-icon"
+          on:click={() => (moreOpen = !moreOpen)}
+          aria-label={$t('transcript.more')}
+          title={$t('transcript.more')}
+          aria-haspopup="menu"
+          aria-expanded={moreOpen}
+        ><MoreHorizontal size={17} /></button>
+        {#if moreOpen}
+          <button class="menu-backdrop" aria-hidden="true" tabindex="-1" on:click={() => (moreOpen = false)}></button>
+          <div class="more-menu" role="menu" aria-label={$t('transcript.more')}>
+            <button
+              class="more-item"
+              role="menuitem"
+              on:click={() => { moreOpen = false; openTemplatePicker(); }}
+              disabled={transcriptBusy}
+            ><Sparkles size={15} />{$t('transcript.templateApply')}</button>
+            {#if templateUndo}
+              <button class="more-item" role="menuitem" on:click={() => { moreOpen = false; undoTemplateApply(); }}><RotateCcw size={15} />{$t('transcript.templateUndo')}</button>
+            {/if}
+            {#if canNameSpeakers}
+              <button
+                class="more-item"
+                role="menuitem"
+                on:click={() => { moreOpen = false; openSpeakerNames(); }}
+                disabled={$transcriptDraft || $transcriptionState === 'running'}
+              ><Pencil size={15} />{$t('transcript.speakerNames')}</button>
+            {/if}
+          </div>
+        {/if}
+      </div>
     </div>
-    {#if canNameSpeakers}
-      <button
-        class="btn btn-ghost"
-        on:click={openSpeakerNames}
-        disabled={$transcriptDraft || $transcriptionState === 'running'}
-      ><Pencil size={15} />{$t('transcript.speakerNames')}</button>
-    {/if}
   </div>
 
   <Expandable open={namesOpen}>
@@ -390,35 +420,42 @@
     {/if}
   </Expandable>
 
-  <Expandable open={$transcriptQuality === 'quick'}>
-    {#if $transcriptQuality === 'quick'}
-      <div class="quick-card" role="status">
-        <div>
-          <strong>{$t($transcriptionState === 'running' ? 'quick.improvingTitle' : 'quick.title')}</strong>
-          <span>{$t($transcriptionState === 'running' ? 'quick.improvingDesc' : 'quick.desc')}</span>
+  <!-- The quick notice is transient: ready shows once and auto-dismisses
+       (timer / first scroll / ×), leaving the Improve action in the head row;
+       improving is live progress and stays until the replacement ASR ends. -->
+  <Expandable open={quickReady && !quickDismissed}>
+    {#if quickReady && !quickDismissed}
+      <div class="quick-notice" role="status">
+        <div class="quick-copy">
+          <strong>{$t('quick.title')}</strong>
+          <span>{$t('quick.desc')}</span>
           {#if !$hasWav}<small>{$t('quick.noSource')}</small>{/if}
           {#if $transcriptMode === 'online'}<small>{$t('quick.remoteCombined')}</small>{/if}
         </div>
-        {#if $transcriptionState === 'running'}
-          <button class="btn btn-ghost" on:click={cancelImprovement}>{$t('quick.cancel')}</button>
-        {:else}
-          <button class="btn btn-primary" on:click={() => (improveOpen = true)} disabled={!$hasWav}>
-            <Sparkles size={15} />{$t('quick.improve')}
-          </button>
-        {/if}
+        <!-- Improve lives in the head row above, so the notification itself
+             stays informational: text + dismiss only. -->
+        <button
+          class="btn btn-ghost btn-icon"
+          on:click={() => (quickDismissed = true)}
+          aria-label={$t('dialog.cancel')}
+          title={$t('dialog.cancel')}
+        ><X size={15} /></button>
+      </div>
+    {/if}
+  </Expandable>
+  <Expandable open={quickImproving}>
+    {#if quickImproving}
+      <div class="quick-notice improving" role="status">
+        <div class="quick-copy">
+          <strong>{$t('quick.improvingTitle')}</strong>
+          <span>{$t('quick.improvingDesc')}</span>
+        </div>
+        <button class="btn btn-ghost" on:click={cancelImprovement}>{$t('quick.cancel')}</button>
       </div>
     {/if}
   </Expandable>
 
-  <div class="toolbar">
-    <label class="search">
-      <Search size={15} />
-      <input bind:value={search} placeholder={$t('transcript.searchPlaceholder')} aria-label={$t('transcript.searchAria')} />
-      {#if query}<span>{$t('transcript.ofCount', { found: filtered.length, total: $transcript.length })}</span>{/if}
-    </label>
-  </div>
-
-  <div class="transcript-body">
+  <div class="transcript-body" on:scroll={() => { if (quickReady) quickDismissed = true; }}>
     {#each filtered as segment}
       <article
         class="line {speakerClass(segment.speaker)}"
@@ -438,8 +475,8 @@
 
   <TemplatePickerDialog
     open={templatePickerOpen}
-    title={$t(templatePickerMode === 'retranscribe' ? 'transcript.retranscribeTitle' : 'transcript.templateApplyTitle')}
-    subtitle={$t(templatePickerMode === 'retranscribe' ? 'transcript.retranscribeHint' : 'transcript.templateChoose')}
+    title={$t('transcript.templateApplyTitle')}
+    subtitle={$t('transcript.templateChoose')}
     templates={$glossaryTemplates}
     onSelect={onTemplateSelect}
     onClose={() => (templatePickerOpen = false)}
@@ -459,8 +496,24 @@
 
 <style>
   .transcript-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
-  .actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex-wrap: wrap; }
-  .template-apply { display: flex; align-items: center; gap: 7px; }
+  .head-row { margin: 0 0 12px; display: flex; align-items: center; gap: 10px; }
+  .head-actions { margin-left: auto; display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+  .head-actions .improve { color: var(--accent-ink); }
+  .more { position: relative; }
+  .menu-backdrop { position: fixed; inset: 0; z-index: 60; border: none; background: transparent; cursor: default; }
+  .more-menu {
+    position: absolute; top: calc(100% + 6px); right: 0; z-index: 61;
+    min-width: 230px; padding: 5px; display: flex; flex-direction: column; gap: 2px;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--card-bg); box-shadow: var(--shadow), var(--shadow-soft);
+  }
+  .more-item {
+    display: flex; align-items: center; gap: 9px; padding: 8px 10px;
+    border: none; border-radius: var(--radius-sm); background: transparent;
+    color: var(--text); font-size: var(--font-size-control); text-align: left; cursor: pointer;
+  }
+  .more-item:hover:not(:disabled) { background: var(--surface-subtle); }
+  .more-item:disabled { opacity: 0.5; cursor: not-allowed; }
   .speaker-names { margin-top: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card-bg); }
   .speaker-names-head { display: flex; flex-direction: column; gap: 2px; }
   .speaker-names-head strong { font-size: var(--font-size-body); }
@@ -476,12 +529,11 @@
   .draft-notice span { color: var(--text-dim); }
   .draft-notice.error { border-color: var(--danger-border); background: color-mix(in srgb, var(--danger-border) 10%, transparent); }
   .draft-notice.error strong { color: var(--danger-text); }
-  .quick-card { margin-top: 12px; padding: 12px; display: flex; align-items: center; justify-content: space-between; gap: 14px; border: 1px solid color-mix(in srgb, var(--accent) 48%, var(--border)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent) 9%, var(--card-bg)); }
-  .quick-card > div { display: flex; flex-direction: column; gap: 3px; }
-  .quick-card span, .quick-card small { color: var(--text-dim); font-size: var(--font-size-caption); }
-  .quick-card small { color: var(--warning-text); }
-  .toolbar { margin: 14px 0 12px; display: flex; align-items: center; }
-  .search { width: min(440px, 100%); height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev-2); color: var(--text-dim); }
+  .quick-notice { margin-top: 12px; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid color-mix(in srgb, var(--accent) 48%, var(--border)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent) 9%, var(--card-bg)); }
+  .quick-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .quick-copy span, .quick-copy small { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .quick-copy small { color: var(--warning-text); }
+  .search { flex: 1; min-width: 0; max-width: 460px; height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev-2); color: var(--text-dim); }
   .search:focus-within { border-color: var(--accent); }
   .search input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-control); }
   .search span { font-size: var(--font-size-caption); white-space: nowrap; }
@@ -499,7 +551,6 @@
   .text { min-width: 0; overflow-wrap: anywhere; }
   .empty { margin: auto; color: var(--text-dim); font-size: var(--font-size-body); }
   @media (max-width: 980px) {
-    .actions { justify-content: flex-start; }
     .line { grid-template-columns: 72px max-content 1fr; }
   }
   @media (max-width: 640px) {

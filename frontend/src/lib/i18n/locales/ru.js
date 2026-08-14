@@ -437,6 +437,7 @@ export default {
   'tray.exit': 'Выйти',
   'transcript.newRecording': 'Новая запись',
   'transcript.copy': 'Копировать',
+  'transcript.more': 'Ещё действия',
   'transcript.speakerNames': 'Имена спикеров',
   'transcript.speakerNamesHint': 'Эти имена будут показаны в транскрипте и его сохранённых файлах.',
   'transcript.defaultSpeaker': 'Спикер {{number}}',

@@ -2,7 +2,7 @@
   import { FileText, FolderOpen, MessageCircle, Sparkles } from 'lucide-svelte';
   import {
     meetingTab, transcript, analysis, analysisState,
-    questionHistory, questionState, currentMeeting,
+    questionHistory, questionState, currentMeeting, meetings, meetingTitle,
   } from '../lib/store.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
   import { formatDateTime } from '../lib/format.js';
@@ -12,12 +12,19 @@
   import SummaryView from './SummaryView.svelte';
   import QuestionsView from './QuestionsView.svelte';
 
-  $: transcriptCount = $transcript.length;
   $: questionCount = $questionHistory.length;
 
-  $: subtitleDate = $currentMeeting?.saved_at
-    ? `${formatDateTime($currentMeeting.saved_at, $locale)} · `
-    : '';
+  // The workspace title names the open meeting exactly like history does:
+  // the explicit title wins, otherwise the saved date/time becomes the name.
+  // The live ``meetingTitle`` store is the same field the right sidebar edits
+  // (pending context, or the persisted title of a loaded meeting); the
+  // ``meetings`` lookup covers an auto-saved fresh meeting whose title was
+  // consumed on save. An unsaved quick transcript without a typed name has
+  // no title at all — the header stays a single line with only the actions.
+  $: headMeeting = $meetings.find((m) => m.stem === $currentMeeting?.stem) || null;
+  $: headName = $meetingTitle
+    || headMeeting?.title
+    || (headMeeting?.saved_at ? formatDateTime(headMeeting.saved_at, $locale) : '');
 
   let exporting = false;
 
@@ -41,11 +48,9 @@
 
 <section class="workspace">
   <header class="workspace-head">
-    <div>
-      <span class="eyebrow">{$t('workspace.eyebrow')}</span>
-      <h2>{$t('workspace.title')}</h2>
-      <p>{$t('workspace.subtitle', { date: subtitleDate, count: transcriptCount })}</p>
-    </div>
+    {#if headName}
+      <h2 class="head-name" title={headName}>{headName}</h2>
+    {/if}
     {#if $currentMeeting?.stem && $transcript.length > 0}
       <div class="workspace-actions">
         <button class="btn btn-ghost export-btn" on:click={exportMeeting} disabled={exporting}>
@@ -123,11 +128,9 @@
     display: flex;
     flex-direction: column;
   }
-  .workspace-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 12px; }
-  .workspace-actions { display: inline-flex; align-items: center; gap: 6px; }
-  .eyebrow { display: block; margin: 0 0 5px; }
-  h2 { margin: 0; font-size: var(--font-size-page-title); }
-  p { margin: 3px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
+  .workspace-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 12px; min-height: 28px; }
+  .workspace-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .head-name { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-page-title); line-height: 1.25; }
   .export-btn:hover:not(:disabled) { color: var(--accent-ink); }
   .folder-btn { color: var(--text-dim); }
   .folder-btn:hover { color: var(--accent-ink); }

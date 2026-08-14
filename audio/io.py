@@ -41,6 +41,20 @@ SOURCE_AUDIO_SUFFIXES = tuple(
 OPUS_SAMPLE_RATES = (8000, 12000, 16000, 24000, 48000)
 
 
+class SessionSaveError(RuntimeError):
+    """A session save failed after zero or more tracks were persisted."""
+
+    def __init__(
+        self,
+        completed_paths: dict[str, Path],
+        failed_label: str,
+        cause: Exception,
+    ) -> None:
+        super().__init__(str(cause) or cause.__class__.__name__)
+        self.completed_paths = dict(completed_paths)
+        self.failed_label = failed_label
+
+
 def _opus_sample_rate(source_rate: int) -> int:
     if source_rate in OPUS_SAMPLE_RATES:
         return source_rate
@@ -180,15 +194,13 @@ def save_session(
     except KeyError as exc:
         raise ValueError(f"unsupported recording audio format: {audio_format}") from exc
     paths: dict[str, Path] = {}
-    try:
-        for s in streams:
-            p = out_dir / f"{stem}_{s.label}{spec.suffix}"
+    for s in streams:
+        p = out_dir / f"{stem}_{s.label}{spec.suffix}"
+        try:
             save_stream_audio(s, p, audio_format)
             paths[s.label] = p
-    except Exception:
-        for path in paths.values():
-            path.unlink(missing_ok=True)
-        raise
+        except Exception as exc:
+            raise SessionSaveError(paths, s.label, exc) from exc
     return paths
 
 

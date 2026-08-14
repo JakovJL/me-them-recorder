@@ -122,11 +122,13 @@ class TrayController:
             self._api.notify_exit_confirm()
             return False
         try:
-            self._api.prepare_close(force=True)
+            allowed = self._api.prepare_close(force=True)
         except TypeError:
             # Keep compatibility with lightweight bridge doubles and older
             # hosts that expose the original no-argument shutdown method.
-            self._api.prepare_close()
+            allowed = self._api.prepare_close()
+        if allowed is False:
+            return False
         return None
 
     def _show_from_tray(self, _icon=None, _item=None) -> None:
@@ -146,7 +148,7 @@ class TrayController:
         self._show_from_tray()
         self._api.notify_exit_confirm()
 
-    def exit_application(self, force: bool = False) -> None:
+    def exit_application(self, force: bool = False) -> Optional[bool]:
         """Perform the existing safe shutdown, then destroy the real window.
 
         When an analysis is still generating, a non-forced exit first asks the
@@ -161,17 +163,22 @@ class TrayController:
             return
         self._exit_requested = True
         try:
-            self._api.prepare_close(force=True)
+            allowed = self._api.prepare_close(force=True)
         except TypeError:
             # Keep compatibility with lightweight bridge doubles and older
             # hosts that expose the original no-argument shutdown method.
-            self._api.prepare_close()
+            allowed = self._api.prepare_close()
+        if allowed is False:
+            self._exit_requested = False
+            self._show_from_tray()
+            return False
         self.stop()
         if self._window is not None:
             try:
                 self._window.destroy()
             except Exception:  # noqa: BLE001
                 log.exception("Could not destroy application window")
+        return True
 
     def stop(self) -> None:
         with self._lock:

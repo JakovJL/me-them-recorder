@@ -30,7 +30,7 @@
   // Opening a meeting stays available while an analysis/Q&A runs in the
   // background (the job saves its result for the meeting it belongs to);
   // deleting still waits for every job to finish.
-  $: busy = ['recording', 'paused', 'saving'].includes($recState)
+  $: busy = ['recording', 'paused', 'saving', 'save_error'].includes($recState)
     || $transcriptionState === 'running';
   $: locked = busy || $analysisState === 'running' || $questionState === 'running';
   $: query = search.trim().toLocaleLowerCase();

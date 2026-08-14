@@ -409,6 +409,73 @@ def test_run_live_publishes_processing_and_streaming_phases(monkeypatch):
         assert before != after, f"consecutive duplicate phase: {phases}"
 
 
+def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_path):
+    """A drained streaming batch must not pay the old 100-ms polling tax."""
+    api = _make_api(monkeypatch)
+    api.settings.live_transcription_method = "streaming"
+    api._live_gen = 1
+    api.session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        loopback=object(),
+    )
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"model")
+    api._live_validated_model = (api.settings.live_streaming_model, model_path)
+
+    class StopSignal:
+        def __init__(self):
+            self.waits = []
+
+        def wait(self, timeout):
+            self.waits.append(timeout)
+            return False
+
+    signal = StopSignal()
+    api._live_stop_event = signal
+    drains = []
+
+    def drain(_session, _coordinator, me_start, them_start):
+        drains.append((me_start, them_start))
+        if len(drains) == 1:
+            # Simulate one available audio snapshot, then let the worker
+            # leave the loop and perform its final drain.
+            api._live_running = False
+            return me_start + 1, them_start + 1
+        return me_start, them_start
+
+    api._streaming_drain_once = drain
+
+    class FakeCoordinator:
+        def __init__(self, _client, _emit, *, generation):
+            self.generation = generation
+            self._segments = []
+
+        @property
+        def segments(self):
+            return list(self._segments)
+
+        def start(self, _path, *, backend, language):
+            pass
+
+        def finalize(self):
+            return []
+
+        def abort(self):
+            pass
+
+    monkeypatch.setattr("transcribe.streaming.StreamingCoordinator", FakeCoordinator)
+    monkeypatch.setattr(
+        "live_runtime_client.get_live_runtime_client",
+        lambda: object(),
+    )
+
+    api._live_running = True
+    api._run_streaming_live("meeting_live")
+
+    assert drains == [(0, 0), (1, 1)]
+    assert signal.waits == [0.01]
+
+
 def test_run_live_exits_when_session_gone(monkeypatch):
     api = _make_api(monkeypatch)
     fake_engine = _FakeEngine()

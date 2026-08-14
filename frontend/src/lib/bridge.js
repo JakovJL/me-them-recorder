@@ -776,7 +776,12 @@ export function applyEvent(ev) {
     case 'done': {
       const meta = ev.payload[3] || {};
       const draft = Boolean(meta.draft);
-      const finalizing = draft && Boolean(meta.finalizing);
+      // ``finalizing`` is set for both the legacy live-draft re-publish
+      // (draft true) and the improve flow, where the committed quick/improved
+      // transcript is re-published while the replacement ASR runs (draft
+      // false). Either way the workspace is mid-transcription and must stay
+      // in the running state so the quick-card keeps its Cancel action.
+      const finalizing = Boolean(meta.finalizing);
       const quality = draft ? '' : (meta.quality || 'improved');
       transcriptSaveState.set('idle');
       transcript.set(ev.payload[1]);

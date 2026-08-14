@@ -1,6 +1,7 @@
 """Two-channel coordinator for transcribe.cpp cache-aware streaming."""
 from __future__ import annotations
 
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -27,6 +28,65 @@ LANGUAGE_LOCALES = {
     "auto": "auto",
 }
 
+# The recognizer commits a stable-prefix hypothesis eagerly, often one word (or
+# even a word fragment) at a time. Buffering committed deltas and flushing only
+# at sentence boundaries turns those fragments into complete lines, so the live
+# transcript reads the way competitors' do instead of a pile of single words.
+_SENTENCE_END = re.compile(r"(?<=[.!?\u2026\u3002\uff01\uff1f])\s+")
+_MAX_BUFFER_WORDS = 20
+# Int16 RMS above this counts as voiced (~ -40 dBFS). Used to find the first
+# speech onset and to break lines at real pauses instead of committing one
+# endless unpunctuated run over background audio.
+_VOICE_RMS = 300.0
+_PAUSE_MS = 700.0
+# A pause flush needs at least this many committed words; a shorter buffer is
+# usually a recognizer fragment ("Hel") that must keep accumulating, not an
+# utterance that ended.
+_MIN_PAUSE_WORDS = 2
+# The recognizer commits a stable prefix with a large, growing delay: on a
+# slow CPU it can report ``input_ms`` tens of seconds ahead of the audio the
+# committed words were actually spoken at, and everything still uncommitted
+# arrives at ``finalize`` with ``input_ms`` = the whole stream. Mapping a
+# segment's end to that inflated position stretches mid-recording speech all
+# the way to the end of the recording. The coordinator knows where speech
+# actually occurred (voiced batches it fed), so it caps ``end`` at the last
+# voiced position plus this small tail for the recognizer's closing words.
+_COMMIT_TAIL_PAD_S = 1.5
+
+
+def _buffer_units(text: str) -> int:
+    """Meaningful tokens in the buffer for fragment-size checks.
+
+    Whitespace-separated words, except that CJK text rarely uses spaces: an
+    unpunctuated Japanese/Chinese run would otherwise count as one "word"
+    and never satisfy the pause flush or the max-buffer valve, buffering a
+    whole meeting until ``finalize``. Count CJK characters as tokens.
+    """
+    words = text.split()
+    if len(words) > 1:
+        return len(words)
+    if not words:
+        return 0
+    cjk = sum(1 for ch in words[0] if "\u4e00" <= ch <= "\u9fff")
+    return max(cjk, 1)
+
+
+def _partition_sentences(text: str) -> tuple[list[str], str]:
+    """Split buffered committed text into finished sentences plus a partial tail.
+
+    A chunk is finished when it ends with sentence-ending punctuation; the
+    trailing unpunctuated part stays buffered until the recognizer commits its
+    end or ``finalize`` flushes it.
+    """
+    complete: list[str] = []
+    start = 0
+    for match in _SENTENCE_END.finditer(text):
+        sentence = text[start:match.start()].strip()
+        if sentence:
+            complete.append(sentence)
+        start = match.end()
+    return complete, text[start:]
+
 
 @dataclass
 class _StreamState:
@@ -38,6 +98,26 @@ class _StreamState:
     timeline_start: float | None = None
     last_segment_end: float = 0.0
     pending_committed: list[Segment] = field(default_factory=list)
+    # Committed text since the last flushed sentence boundary, kept raw so
+    # fragments that split a word rejoin exactly as the recognizer wrote them.
+    buffer_text: str = ""
+    # Cumulative input_ms fed to the recognizer (energy bookkeeping).
+    fed_ms: int = 0
+    # Input_ms position of the first voiced batch; the first segment starts
+    # there rather than at the stream start so pre-speech silence does not
+    # shift the merged me/them ordering.
+    voiced_start_ms: float | None = None
+    # Input_ms position just after the last voiced batch fed so far. A
+    # delayed commit's end is capped at this (plus a small tail) because the
+    # recognizer's ``input_ms`` at result time runs far ahead of where the
+    # committed words were spoken.
+    last_voiced_end_ms: float = 0.0
+    # Consecutive unvoiced input_ms since the last voiced batch.
+    silence_ms: float = 0.0
+    # A pause long enough to end an utterance was already flushed once for
+    # this silence run (re-armed when speech resumes).
+    pause_flush_done: bool = False
+    flushed_once: bool = False
 
 
 class StreamingCoordinator:
@@ -125,33 +205,119 @@ class StreamingCoordinator:
             while state.pending.size >= BATCH_SAMPLES:
                 batch = state.pending[:BATCH_SAMPLES]
                 state.pending = state.pending[BATCH_SAMPLES:]
+                rms = float(
+                    np.sqrt(np.mean(batch.astype(np.float32) ** 2))
+                )
+                if rms >= _VOICE_RMS:
+                    if state.voiced_start_ms is None:
+                        state.voiced_start_ms = state.fed_ms
+                    state.silence_ms = 0.0
+                    state.pause_flush_done = False
+                    state.last_voiced_end_ms = state.fed_ms + BATCH_MS
+                else:
+                    state.silence_ms += BATCH_MS
+                state.fed_ms += BATCH_MS
                 result = self.client.feed(stream_id, batch)
                 self._apply_result(stream_id, result)
+                if (
+                    state.silence_ms >= _PAUSE_MS
+                    and state.buffer_text
+                    and _buffer_units(state.buffer_text) >= _MIN_PAUSE_WORDS
+                    and not state.pause_flush_done
+                ):
+                    # A real speech gap ended the utterance: flush the text
+                    # committed so far (including the recognizer's delayed
+                    # commits that arrive during the silence) so the live
+                    # transcript breaks into lines at pauses even when the
+                    # recognizer never commits sentence punctuation.
+                    state.pause_flush_done = True
+                    self._apply_result(
+                        stream_id,
+                        {
+                            "committed": state.committed_text,
+                            "unstable": state.unstable_text,
+                            "input_ms": int(result.get("input_ms") or 0)
+                            or state.fed_ms,
+                        },
+                        force=True,
+                    )
 
     def _apply_result(self, stream_id: str, result: dict, *, force: bool = False) -> None:
         state = self._states[stream_id]
         committed = str(result.get("committed") or "")
         unstable = str(result.get("unstable") or "")
         if committed.startswith(state.committed_text):
-            suffix = committed[len(state.committed_text):].strip()
+            suffix = committed[len(state.committed_text):]
         else:
             raise LiveRuntimeWorkerError(
                 f"live runtime rewrote committed {stream_id} text"
             )
         state.committed_text = committed
         state.unstable_text = unstable
+        input_ms = max(0, int(result.get("input_ms") or 0))
         if suffix:
-            input_ms = max(0, int(result.get("input_ms") or 0))
+            # Keep the raw delta (whitespace included): "Hel" + "lo" must
+            # rejoin as "Hello", not "Hel lo".
+            state.buffer_text += suffix
+        complete, state.buffer_text = _partition_sentences(state.buffer_text)
+        if not complete and _buffer_units(state.buffer_text) >= _MAX_BUFFER_WORDS:
+            # Safety valve for recognizers that skip punctuation: keep the
+            # live view moving instead of buffering the whole meeting.
+            complete, state.buffer_text = [state.buffer_text.strip()], ""
+        if force and state.buffer_text:
+            complete = complete + [state.buffer_text.strip()]
+            state.buffer_text = ""
+        if complete:
             start = state.last_segment_end
-            end = max(start, (state.timeline_start or 0.0) + input_ms / 1000.0)
-            segment = Segment(start, end, suffix, speaker=stream_id)
-            self._segments.append(segment)
+            if (
+                not state.flushed_once
+                and state.voiced_start_ms is not None
+                and state.voiced_start_ms > 0
+            ):
+                # Start the first line at the actual speech onset, not at the
+                # stream start, so a leading pause cannot misorder the merged
+                # me/them transcript.
+                start = max(
+                    start,
+                    (state.timeline_start or 0.0) + state.voiced_start_ms / 1000.0,
+                )
+            raw_end = (state.timeline_start or 0.0) + input_ms / 1000.0
+            if state.last_voiced_end_ms > 0:
+                # ``input_ms`` is where the recognizer's input pointer had
+                # reached when it finally reported the text, which can be far
+                # ahead of (or at finalize, the whole end of) the audio the
+                # text was actually spoken at. Speech cannot extend past the
+                # last voiced audio that was fed, so clamp to it.
+                speech_end = (
+                    (state.timeline_start or 0.0)
+                    + state.last_voiced_end_ms / 1000.0
+                    + _COMMIT_TAIL_PAD_S
+                )
+                raw_end = min(raw_end, speech_end)
+            end = max(start, raw_end)
+            total_chars = sum(len(chunk) for chunk in complete) or 1
+            for chunk in complete:
+                seg_end = start + (end - start) * len(chunk) / total_chars
+                segment = Segment(start, seg_end, chunk, speaker=stream_id)
+                self._segments.append(segment)
+                state.pending_committed.append(segment)
+                state.last_segment_end = seg_end
+                start = seg_end
+            state.flushed_once = True
             self._segments.sort(key=lambda item: (item.start, item.end))
-            state.last_segment_end = end
-            state.pending_committed.append(segment)
         now = self.clock()
         if force or now - self._last_emit >= 0.25:
             self._last_emit = now
+            # Native recognizers may move text from ``tentative`` to
+            # ``committed`` before the coordinator has a sentence boundary.
+            # Keep that buffered prefix in the gray live line *alongside* the
+            # current tentative suffix.  Sending only ``unstable`` makes the
+            # already-spoken prefix disappear for one or more updates; it
+            # reappears later when the coordinator finally emits its durable
+            # Segment.  The prefix remains replaceable here and is never
+            # appended to transcript history until the normal flush path
+            # below creates a Segment.
+            live_tail = state.buffer_text + unstable
             self.emit({
                 "generation": self.generation,
                 "stream": stream_id,
@@ -168,9 +334,9 @@ class StreamingCoordinator:
                     {
                         "start": state.last_segment_end,
                         "speaker": stream_id,
-                        "text": unstable,
+                        "text": live_tail,
                     }
-                    if unstable
+                    if live_tail
                     else None
                 ),
             })

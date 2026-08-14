@@ -17,6 +17,8 @@ def test_native_runtime_pins_upstream_and_implements_protocol():
     for method in ("hello", "load_model", "begin", "feed", "finalize", "shutdown"):
         assert f'"{method}"' in source
     assert "transcribe_stream_get_text" in source
+    assert "text.full_text" in source
+    assert "kStableHypothesisCount" in source
     assert "transcribe_session_init" in source
     assert "kMaxLineBytes" in source
 

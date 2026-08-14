@@ -1054,6 +1054,76 @@ def test_tray_exit_confirmation_covers_question_worker(tmp_path):
     assert window.destroyed == 0
 
 
+def test_tray_exit_keeps_window_alive_when_recording_save_is_retryable(tmp_path):
+    from gui.tray import TrayController
+
+    class FakeApi:
+        def analysis_in_flight(self):
+            return False
+
+        def prepare_close(self, **_kwargs):
+            return False
+
+    class FakeWindow:
+        def __init__(self):
+            self.destroyed = 0
+            self.shown = 0
+            self.restored = 0
+
+        def show(self):
+            self.shown += 1
+
+        def restore(self):
+            self.restored += 1
+
+        def destroy(self):
+            self.destroyed += 1
+
+    window = FakeWindow()
+    tray = TrayController(FakeApi(), "title", tmp_path / "logo.ico")
+    tray.bind_window(window)
+    tray._icon = None
+
+    assert tray.exit_application(force=True) is False
+    assert tray._exit_requested is False
+    assert window.destroyed == 0
+    assert window.shown == 1
+    assert window.restored == 1
+
+
+def test_native_close_is_cancelled_when_recording_save_is_retryable(tmp_path):
+    from gui.tray import TrayController
+
+    class FakeApi:
+        def analysis_in_flight(self):
+            return False
+
+        def prepare_close(self, **_kwargs):
+            return False
+
+    tray = TrayController(FakeApi(), "title", tmp_path / "logo.ico")
+    tray._icon = None
+
+    assert tray.on_window_closing() is False
+
+
+def test_bridge_close_keeps_window_alive_when_recording_save_is_retryable(
+    monkeypatch,
+):
+    import gui.web_api as web_api
+
+    window = SimpleNamespace(destroyed=0)
+    window.destroy = lambda: setattr(window, "destroyed", window.destroyed + 1)
+    monkeypatch.setattr(web_api.webview, "windows", [window])
+    api = WebApi.__new__(WebApi)
+    api._tray_controller = None
+    api.analysis_in_flight = lambda: False
+    api.prepare_close = lambda **_kwargs: False
+
+    assert api.close_window() is False
+    assert window.destroyed == 0
+
+
 def test_exit_wait_marks_closing_before_analysis_completion_and_autosaves():
     api = WebApi.__new__(WebApi)
     api._closing = False
