@@ -584,6 +584,12 @@ network, and the separate writable data root survives the upgrade unchanged.
 - **Clock drift:** mic and loopback are independent clocks; drift up to ~50 ms
   per hour, compensated via chunk timestamps (not perfect).
 - **Bluetooth HFP:** hands-free headsets expose no loopback; the GUI warns.
+- **Loudspeaker echo in Streaming live:** loopback bleed into the microphone
+  above the voice RMS floor keeps the `me` channel's pause detection from
+  firing, so short local replies lag again until the channel's next utterance
+  and segment ends stretch with the echo. Headphones (or OS echo
+  cancellation) keep the streaming drawer responsive; an adaptive threshold
+  fix is gated behind the hardware audit.
 - **Groq overlap:** a 2 s overlap is used when a continuous speech span crosses
   a 600 s boundary; seam duplicates are removed heuristically by
   `_dedupe_overlap` (not perfect).

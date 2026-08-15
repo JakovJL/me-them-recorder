@@ -164,7 +164,14 @@ Simultaneous speech is allowed: results from the two streams are merged by
 their monotonic recording timestamps.
 
 Known limitation: loudspeaker echo may place the remote voice in both streams.
-Headphones or OS echo cancellation produce the cleanest separation.
+Headphones or OS echo cancellation produce the cleanest separation. Echo also
+degrades *live latency* bookkeeping, not just speaker attribution: loopback
+bleed that stays above the coordinator's voice RMS floor (~-40 dBFS) keeps
+the microphone channel's silence counter reset, so the pause/deep-pause flush
+and the per-run speech-onset tracking never fire — short local replies again
+wait for the channel's next utterance or Stop, and segment ends stretch with
+the echo. A robust fix needs an adaptive per-channel threshold tuned on real
+hardware and stays gated behind the corpus/hardware audit.
 
 ### 6.2 Online room
 

@@ -344,6 +344,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   at the onset of the voiced run that produced it (`buffer_origin_ms`), not
   at the previous segment's end, so a line spoken long after the channel's
   last one sorts at the drawer's live bottom instead of minutes up the list.
+  This pause/onset bookkeeping keys off per-channel RMS and assumes the
+  microphone is acoustically isolated from the speakers: loudspeaker echo
+  above the voice floor keeps the `me` channel's silence counter reset, so
+  short local replies can again strand until the next utterance (an
+  adaptive threshold needs real-hardware tuning; headphones remain the
+  documented setup).
   The unstable tail is replacement state,
   never appended transcript history. When the native recognizer has committed
   an unpunctuated prefix but reports no separate tentative text, the coordinator
