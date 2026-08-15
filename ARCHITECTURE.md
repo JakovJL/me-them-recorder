@@ -191,7 +191,8 @@ model and two decoder states: microphone is always `me`, loopback is always
  sparse microphone turns sort at the drawer's live bottom rather than at a
  stale previous-segment timestamp; the four-updates-per-second emit budget is
  per stream, so the always-first microphone feeds cannot starve loopback
- updates. A generation number prevents late native events from changing
+ updates, and no-op updates (nothing newly committed, tail unchanged) are
+ not sent. A generation number prevents late native events from changing
  a later recording. The sidecar uses an eager generic stable-prefix policy and
 sets Nemotron's native right-context `R` to zero, rather than the previous
 240-ms lookahead. It compares the last three raw `full_text` hypotheses and

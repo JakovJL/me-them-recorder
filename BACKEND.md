@@ -334,7 +334,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `Segment`s, and rate-limits `live_delta` UI events to at most four per second
   per stream (a coordinator-wide budget let the always-first `me` feeds
   consume the window and starve `them`'s non-forced updates) without dropping
-  committed deltas. Buffered text becomes durable segments at sentence
+  committed deltas; updates that carry no new committed segments and an
+  unchanged tail are not sent at all, so quiet stretches do not re-render
+  the drawer several times a second. Buffered text becomes durable segments at sentence
   punctuation, at a ≥700 ms pause with at least two buffered words, or — for
   the single-word replies typical of the local caller ("yes", "ok") — at a
   deeper ≥1400 ms pause, so short `me` turns no longer strand in the gray

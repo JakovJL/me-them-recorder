@@ -163,6 +163,11 @@ class StreamingCoordinator:
             "me": float("-inf"),
             "them": float("-inf"),
         }
+        # Tail text last sent per stream. Feeds arrive continuously (silence
+        # included), so an update whose committed list is empty and whose tail
+        # is unchanged carries no information — skip crossing the bridge with
+        # it instead of re-rendering the drawer several times a second.
+        self._last_tail: dict[str, str] = {}
 
     @property
     def segments(self) -> list[Segment]:
@@ -347,19 +352,25 @@ class StreamingCoordinator:
             state.flushed_once = True
             self._segments.sort(key=lambda item: (item.start, item.end))
         now = self.clock()
+        live_tail = state.buffer_text + unstable
         if force or now - self._last_emit[stream_id] >= 0.25:
             self._last_emit[stream_id] = now
-            # Native recognizers may move text from ``tentative`` to
-            # ``committed`` before the coordinator has a sentence boundary.
-            # Keep that buffered prefix in the gray live line *alongside* the
-            # current tentative suffix.  Sending only ``unstable`` makes the
-            # already-spoken prefix disappear for one or more updates; it
-            # reappears later when the coordinator finally emits its durable
-            # Segment.  The prefix remains replaceable here and is never
-            # appended to transcript history until the normal flush path
-            # below creates a Segment.
-            live_tail = state.buffer_text + unstable
-            self.emit({
+            if (
+                force
+                or state.pending_committed
+                or live_tail != self._last_tail.get(stream_id)
+            ):
+                self._last_tail[stream_id] = live_tail
+                # Native recognizers may move text from ``tentative`` to
+                # ``committed`` before the coordinator has a sentence boundary.
+                # Keep that buffered prefix in the gray live line *alongside* the
+                # current tentative suffix.  Sending only ``unstable`` makes the
+                # already-spoken prefix disappear for one or more updates; it
+                # reappears later when the coordinator finally emits its durable
+                # Segment.  The prefix remains replaceable here and is never
+                # appended to transcript history until the normal flush path
+                # below creates a Segment.
+                self.emit({
                 "generation": self.generation,
                 "stream": stream_id,
                 "committed": [

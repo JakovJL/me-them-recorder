@@ -688,6 +688,34 @@ def test_streaming_emit_rate_limit_is_per_stream(tmp_path):
     coordinator.finalize()
 
 
+def test_streaming_skips_noop_delta_emissions(tmp_path):
+    """Feeds that change nothing must not cross the bridge.
+
+    Both channels are fed continuously (silence included), so emitting on
+    every rate-limit window sends ~6-8 no-op live_delta events per second
+    during quiet stretches and re-renders the drawer for nothing.
+    """
+    client = FakeClient()
+    events = []
+    now = [0.0]
+    coordinator = StreamingCoordinator(
+        client, events.append, generation=1, clock=lambda: now[0]
+    )
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    # Feed 1: first result emits the tail ("hello " + "world").
+    coordinator.feed("me", np.zeros(BATCH_SAMPLES, dtype=np.int16), 16_000, timeline_start=0.0)
+    # Feed 2: the commit moved "world" from unstable into the buffer, so the
+    # tail text is identical and nothing new is pending — a no-op update.
+    now[0] = 1.0
+    coordinator.feed("me", np.zeros(BATCH_SAMPLES, dtype=np.int16), 16_000, timeline_start=0.0)
+
+    me_events = [event for event in events if event["stream"] == "me"]
+    assert len(me_events) == 1
+
+    coordinator.finalize()
+
+
 def test_streaming_first_line_starts_at_speech_onset(tmp_path):
     class OnsetClient:
         def __init__(self):
