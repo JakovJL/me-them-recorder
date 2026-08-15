@@ -207,7 +207,12 @@ Two directions, both thread-safe:
    True streaming instead emits `live_delta` with `generation`, channel,
    append-only `committed` segments, and a replaceable `unstable` tail. The
    dispatcher ignores stale generations, appends committed text once, and stores
-   tails separately so corrected native hypotheses never duplicate words. The
+   tails separately so corrected native hypotheses never duplicate words; a
+   delta whose generation is *newer* than the adopted one supersedes it and
+   clears the drawer, so a stale old-recording event drained right after a
+   fast Stop→Start cannot deafen the new recording (generations are monotonic).
+   The live list rows use stable per-segment keys, so an insert does not
+   re-key every line below it. The
    backend may expose an unpunctuated committed prefix through that tail while
    it is still buffered; the prefix stays in the gray line alongside the
    replaceable suffix until a sentence/pause/final flush, so it cannot disappear

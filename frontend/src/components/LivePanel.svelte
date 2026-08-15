@@ -128,7 +128,7 @@
       </div>
     {/if}
     <div class="live-list" bind:this={listEl} on:scroll={onScroll}>
-      {#each $liveTranscript as seg, i (i)}
+      {#each $liveTranscript as seg (`${seg.speaker}@${seg.start}@${seg.text}`)}
         <div class="line {seg.speaker === 'me' ? 'me' : seg.speaker === 'them' ? 'them' : 'unknown'}" data-start={seg.start}>
           <span class="speaker">{speakerLabel(seg, $settings.me_name, $liveThemName)}:</span>
           <span class="text">{seg.text}</span>

@@ -814,7 +814,18 @@ export function applyEvent(ev) {
       const payload = ev.payload || {};
       const generation = Number(payload.generation);
       if (!Number.isFinite(generation)) break;
-      if (liveGeneration === null) liveGeneration = generation;
+      if (liveGeneration === null) {
+        liveGeneration = generation;
+      } else if (generation > liveGeneration) {
+        // Backend generations are monotonically increasing. A newer one
+        // means the adopted generation was stale — an old-recording event
+        // that was still queued when the start reset ran (a fast
+        // Stop -> Start within one poll cycle). Everything accumulated so
+        // far belongs to that previous recording; rebuild from this one.
+        liveGeneration = generation;
+        liveTranscript.set([]);
+        liveUnstable.set({ me: null, them: null });
+      }
       if (generation !== liveGeneration || !['recording', 'paused'].includes(get(recState))) break;
       const committed = Array.isArray(payload.committed) ? payload.committed : [];
       if (committed.length) {

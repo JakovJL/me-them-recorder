@@ -540,4 +540,53 @@ describe('recorder', () => {
       resolve();
     }));
   });
+
+  test('a stale live generation is superseded by a newer recording', () => {
+    try {
+      // Start a recording: the state reset clears the drawer and the generation.
+      recState.set('recording');
+      applyEvent({ kind: 'state', payload: 'recording' });
+      // An old-generation event that was still queued when the reset ran gets
+      // adopted as the live generation (the drawer cannot tell it apart).
+      applyEvent({
+        kind: 'live_delta',
+        payload: {
+          generation: 7,
+          stream: 'me',
+          committed: [{ start: 1, end: 2, speaker: 'me', text: 'stale line' }],
+          unstable: null,
+        },
+      });
+      assert.equal(get(liveTranscript).length, 1);
+
+      // The new recording's first delta must supersede the stale adoption and
+      // rebuild the drawer from its own generation instead of being dropped.
+      applyEvent({
+        kind: 'live_delta',
+        payload: {
+          generation: 8,
+          stream: 'me',
+          committed: [{ start: 0.5, end: 1, speaker: 'me', text: 'fresh line' }],
+          unstable: null,
+        },
+      });
+      const segments = get(liveTranscript);
+      assert.equal(segments.length, 1);
+      assert.equal(segments[0].text, 'fresh line');
+
+      // Older generations are still rejected afterwards.
+      applyEvent({
+        kind: 'live_delta',
+        payload: {
+          generation: 7,
+          stream: 'them',
+          committed: [{ start: 3, end: 4, speaker: 'them', text: 'late stale' }],
+          unstable: null,
+        },
+      });
+      assert.equal(get(liveTranscript).length, 1);
+    } finally {
+      recState.set('idle');
+    }
+  });
 });
