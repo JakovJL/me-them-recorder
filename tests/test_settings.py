@@ -345,11 +345,24 @@ def test_live_draft_settings_defaults_and_validation():
     assert settings.live_streaming_model == (
         "nemotron-3.5-asr-streaming-0.6b-Q4_K_M"
     )
-    assert settings.post_stop_transcription == "ask"
+    assert settings.post_stop_transcription == "auto"
     assert settings.validate() == []
     assert Settings(live_transcription_method="rolling").validate()
     assert Settings(live_streaming_model="../../model.gguf").validate()
     assert Settings(post_stop_transcription="silent-cloud").validate()
+
+
+def test_resolve_post_stop_action_defaults_per_live_method():
+    from config import resolve_post_stop_action
+
+    # The "auto" sentinel is the fresh-install default: streaming keeps the
+    # native quick transcript (no second full pass), chunked asks.
+    assert resolve_post_stop_action("auto", "streaming") == "keep_quick"
+    assert resolve_post_stop_action("auto", "chunked") == "ask"
+    # Explicit choices (and the auto_improve migration value) pass through.
+    assert resolve_post_stop_action("ask", "streaming") == "ask"
+    assert resolve_post_stop_action("auto_improve", "streaming") == "auto_improve"
+    assert resolve_post_stop_action("keep_quick", "chunked") == "keep_quick"
 
 
 def test_existing_settings_preserve_chunked_automatic_final_pass(tmp_path):

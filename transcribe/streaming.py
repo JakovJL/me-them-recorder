@@ -43,6 +43,13 @@ _PAUSE_MS = 700.0
 # usually a recognizer fragment ("Hel") that must keep accumulating, not an
 # utterance that ended.
 _MIN_PAUSE_WORDS = 2
+# ...but Call-mode local turns are routinely a single word ("yes", "ok"), and
+# stranding them in the gray tail until the channel's next utterance (or Stop)
+# made the me channel visibly lag behind them. A pause this much deeper than
+# _PAUSE_MS flushes a short buffer too: by then several silent feeds have
+# produced agreeing hypotheses, so a recognizer fragment that was still
+# extending has already committed its completion.
+_PAUSE_DEEP_MS = 1400.0
 # The recognizer commits a stable prefix with a large, growing delay: on a
 # slow CPU it can report ``input_ms`` tens of seconds ahead of the audio the
 # committed words were actually spoken at, and everything still uncommitted
@@ -107,6 +114,14 @@ class _StreamState:
     # there rather than at the stream start so pre-speech silence does not
     # shift the merged me/them ordering.
     voiced_start_ms: float | None = None
+    # Input_ms position where the current voiced run began (reset whenever
+    # speech resumes after a real pause). A flushed line starts at the onset
+    # of the speech that produced it, not at the channel's previous segment
+    # end, so a line spoken long after the last one sorts where it was said.
+    run_voiced_start_ms: float | None = None
+    # Input_ms onset of the voiced run that produced the current buffer_text
+    # (captured when the first committed delta lands in an empty buffer).
+    buffer_origin_ms: float | None = None
     # Input_ms position just after the last voiced batch fed so far. A
     # delayed commit's end is capped at this (plus a small tail) because the
     # recognizer's ``input_ms`` at result time runs far ahead of where the
@@ -140,8 +155,14 @@ class StreamingCoordinator:
         self._lock = threading.RLock()
         self._active = False
         # The first recognizer result must be visible immediately; subsequent
-        # updates are rate-limited to four per second.
-        self._last_emit = float("-inf")
+        # updates are rate-limited to four per second. The budget is
+        # per stream: the drain loop always feeds "me" before "them", so one
+        # coordinator-wide timestamp would let me's refreshes starve them's
+        # non-forced updates whenever both channels land in the same drain.
+        self._last_emit: dict[str, float] = {
+            "me": float("-inf"),
+            "them": float("-inf"),
+        }
 
     @property
     def segments(self) -> list[Segment]:
@@ -211,6 +232,10 @@ class StreamingCoordinator:
                 if rms >= _VOICE_RMS:
                     if state.voiced_start_ms is None:
                         state.voiced_start_ms = state.fed_ms
+                    if state.run_voiced_start_ms is None or state.silence_ms >= _PAUSE_MS:
+                        # Speech resuming after a real pause starts a new
+                        # utterance run (also the very first run).
+                        state.run_voiced_start_ms = state.fed_ms
                     state.silence_ms = 0.0
                     state.pause_flush_done = False
                     state.last_voiced_end_ms = state.fed_ms + BATCH_MS
@@ -219,11 +244,18 @@ class StreamingCoordinator:
                 state.fed_ms += BATCH_MS
                 result = self.client.feed(stream_id, batch)
                 self._apply_result(stream_id, result)
+                units = _buffer_units(state.buffer_text)
                 if (
                     state.silence_ms >= _PAUSE_MS
                     and state.buffer_text
-                    and _buffer_units(state.buffer_text) >= _MIN_PAUSE_WORDS
+                    and units
                     and not state.pause_flush_done
+                    and (
+                        units >= _MIN_PAUSE_WORDS
+                        # A much deeper pause is itself evidence the short
+                        # buffer was the whole utterance, not a fragment.
+                        or state.silence_ms >= _PAUSE_DEEP_MS
+                    )
                 ):
                     # A real speech gap ended the utterance: flush the text
                     # committed so far (including the recognizer's delayed
@@ -256,6 +288,15 @@ class StreamingCoordinator:
         state.unstable_text = unstable
         input_ms = max(0, int(result.get("input_ms") or 0))
         if suffix:
+            if not state.buffer_text.strip():
+                # The buffer's first delta: remember where the speech that
+                # produced this run began so the flushed line starts there
+                # even when the channel was silent for a long time before.
+                state.buffer_origin_ms = (
+                    state.run_voiced_start_ms
+                    if state.run_voiced_start_ms is not None
+                    else state.voiced_start_ms
+                )
             # Keep the raw delta (whitespace included): "Hel" + "lo" must
             # rejoin as "Hello", not "Hel lo".
             state.buffer_text += suffix
@@ -269,17 +310,17 @@ class StreamingCoordinator:
             state.buffer_text = ""
         if complete:
             start = state.last_segment_end
-            if (
-                not state.flushed_once
-                and state.voiced_start_ms is not None
-                and state.voiced_start_ms > 0
-            ):
-                # Start the first line at the actual speech onset, not at the
-                # stream start, so a leading pause cannot misorder the merged
-                # me/them transcript.
+            origin_ms = state.buffer_origin_ms
+            if origin_ms is None:
+                origin_ms = state.voiced_start_ms
+            if origin_ms is not None and origin_ms > 0:
+                # Start the line at the speech onset of the run that produced
+                # it, not at the previous segment's end: after a long silence
+                # the stale end would sort the line far above the drawer's
+                # live bottom.
                 start = max(
                     start,
-                    (state.timeline_start or 0.0) + state.voiced_start_ms / 1000.0,
+                    (state.timeline_start or 0.0) + origin_ms / 1000.0,
                 )
             raw_end = (state.timeline_start or 0.0) + input_ms / 1000.0
             if state.last_voiced_end_ms > 0:
@@ -306,8 +347,8 @@ class StreamingCoordinator:
             state.flushed_once = True
             self._segments.sort(key=lambda item: (item.start, item.end))
         now = self.clock()
-        if force or now - self._last_emit >= 0.25:
-            self._last_emit = now
+        if force or now - self._last_emit[stream_id] >= 0.25:
+            self._last_emit[stream_id] = now
             # Native recognizers may move text from ``tentative`` to
             # ``committed`` before the coordinator has a sentence boundary.
             # Keep that buffered prefix in the gray live line *alongside* the

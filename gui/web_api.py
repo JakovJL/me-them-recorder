@@ -48,6 +48,7 @@ from config import (
     OUTPUT_DIR,
     POST_STOP_TRANSCRIPTION_ACTIONS,
     RECORDING_AUDIO_FORMATS,
+    resolve_post_stop_action,
     RECORDINGS_DIR,
     RECORDINGS_STORAGE_LIMIT_BYTES,
     SUPPORTED_LANGUAGES,
@@ -3806,7 +3807,17 @@ class WebApi:
                     mode_key=mode_key,
                     remote_speakers_combined=mode_key == "online",
                 )
-                if self.settings.post_stop_transcription == "auto_improve":
+                if (
+                    resolve_post_stop_action(
+                        self.settings.post_stop_transcription,
+                        getattr(
+                            self.settings,
+                            "live_transcription_method",
+                            "chunked",
+                        ),
+                    )
+                    == "auto_improve"
+                ):
                     from transcribe.glossary import build_glossary_prompt
 
                     self._start_transcription(

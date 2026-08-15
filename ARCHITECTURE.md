@@ -184,7 +184,14 @@ WhisperX/Groq worker and configurable window size. Streaming uses the separate
 model and two decoder states: microphone is always `me`, loopback is always
 `them`. The coordinator resamples each channel to 16 kHz PCM16, feeds about
 320 ms at a time, and publishes only newly committed segments plus one mutable
- tail per channel. A generation number prevents late native events from changing
+ tail per channel. Durable lines flush at sentence punctuation or a real
+ pause — including a deeper 1.4 s pause that releases the single-word replies
+ typical of the local caller within ~2 s instead of stranding them in the
+ gray tail — and each line starts at the onset of its own voiced run, so
+ sparse microphone turns sort at the drawer's live bottom rather than at a
+ stale previous-segment timestamp; the four-updates-per-second emit budget is
+ per stream, so the always-first microphone feeds cannot starve loopback
+ updates. A generation number prevents late native events from changing
  a later recording. The sidecar uses an eager generic stable-prefix policy and
 sets Nemotron's native right-context `R` to zero, rather than the previous
 240-ms lookahead. It compares the last three raw `full_text` hypotheses and
@@ -200,7 +207,11 @@ Stop freezes capture and the timer, performs the last live drain/finalize, saves
 the uninterrupted source tracks, and commits the resulting text as a normal
 `quality=quick` transcript. `post_stop_transcription` then either asks the user,
 keeps that result, or automatically runs the existing full-source
-WhisperX/Groq pipeline. A later **Improve** action offers no glossary, the current
+WhisperX/Groq pipeline. Its default is method-aware: the `"auto"` sentinel
+resolves to `keep_quick` when the live method is streaming (the native draft is
+already a complete transcript, so the same recording is not transcribed a
+second time by default) and to `ask` for chunked; explicit choices and the
+`auto_improve` migration value pass through unchanged. A later **Improve** action offers no glossary, the current
 meeting glossary, or a selected template, plus supported final diarization. The
 quick transcript stays usable until improvement succeeds. A live-runtime error
 or timeout never promotes partial text to Quick: the ordinary full-source pass

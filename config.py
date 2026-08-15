@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.140"
+APP_VERSION = "0.1.0-alpha.142"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
@@ -186,13 +186,30 @@ DEFAULT_RECORDING_AUDIO_FORMAT = "opus"
 # pool so the per-chunk cost is just inference, not model load.
 LIVE_CHUNK_SECONDS = 30.0
 LIVE_TRANSCRIPTION_METHODS = ("chunked", "streaming")
-POST_STOP_TRANSCRIPTION_ACTIONS = ("ask", "auto_improve", "keep_quick")
+POST_STOP_TRANSCRIPTION_ACTIONS = ("auto", "ask", "auto_improve", "keep_quick")
 LIVE_STREAMING_MODELS = (
     "nemotron-3.5-asr-streaming-0.6b-Q4_K_M",
     "nemotron-3.5-asr-streaming-0.6b-Q5_K_M",
     "nemotron-3.5-asr-streaming-0.6b-Q8_0",
 )
 DEFAULT_LIVE_STREAMING_MODEL = LIVE_STREAMING_MODELS[0]
+
+
+def resolve_post_stop_action(action: str, live_method: str) -> str:
+    """Resolve the method-aware post-Stop default to a concrete action.
+
+    ``"auto"`` is the fresh-install default and is deliberately not a visible
+    radio choice: it means "respect the default for the active live method".
+    For the native streaming method the live draft is already a complete
+    transcript, so the default is to keep it and skip the second full pass;
+    the chunked method keeps the historical ``ask`` default so a fresh install
+    is never silently re-transcribed. Explicit choices (including the
+    ``auto_improve`` migration value used by pre-streaming settings files) and
+    any value already persisted pass through unchanged.
+    """
+    if action != "auto":
+        return action
+    return "keep_quick" if live_method == "streaming" else "ask"
 
 # --- Whisper / diarization defaults ---------------------------------------
 # Anti-hallucination thresholds are centralized in transcribe/params.py.

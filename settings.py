@@ -145,8 +145,11 @@ class Settings:
     # drains the audio captured since the previous pass.
     live_chunk_seconds: float = LIVE_CHUNK_SECONDS
     # What happens after Stop when a complete quick transcript exists.
-    # Existing settings migrate to auto_improve; new installs ask.
-    post_stop_transcription: str = "ask"
+    # "auto" is the fresh-install default: it resolves per live method (keep
+    # the native streaming quick transcript; ask for the chunked method), so
+    # the sentinel itself is never persisted back by the UI. Existing settings
+    # migrate to auto_improve to preserve the historical full pass.
+    post_stop_transcription: str = "auto"
     # Global Windows hotkeys for start/stop recording (empty = disabled).
     global_hotkey_start: str = "alt+r"
     global_hotkey_stop: str = "alt+s"

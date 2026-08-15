@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.140** (standalone Windows
+- Current release: **v0.1.0-alpha.142** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -18,7 +18,13 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   continuous storage gauge — a context stage panel that centralizes
   transcription progress and retry, human-friendly model names in analysis/Q&A output,
   a live in-recording transcript drawer with selectable Periodic chunks or a
-  release-gated native transcribe.cpp/Nemotron Streaming implementation,
+  release-gated native transcribe.cpp/Nemotron Streaming implementation
+  (whose live lines flush at sentence boundaries or real pauses — a deeper
+  1.4 s pause releases the single-word replies typical of the local caller
+  within ~2 s instead of stranding them until the channel's next utterance,
+  each line starts at the onset of its own voiced run so sparse microphone
+  turns sort at the drawer's live bottom, and the 4-updates/s emit budget is
+  per stream so microphone refreshes cannot starve loopback updates),
   deduplicated Start admission so concurrent button/keyboard/hotkey intents
   cannot create competing capture and native-streaming workers,
   independent verified Q4/Q5/Q8 model downloads, complete Quick transcripts,
@@ -283,7 +289,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 722 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 730 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
@@ -328,7 +334,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (722 tests); `frontend/tests/` has 14 Node test files |
+| `tests/` | pytest suite (730 tests); `frontend/tests/` has 14 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, and traceability |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized |

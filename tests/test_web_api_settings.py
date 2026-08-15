@@ -382,7 +382,20 @@ def test_live_draft_setters_reject_unknown_values(monkeypatch):
     assert api.set_post_stop_transcription("silent-cloud")["ok"] is False
     assert api.settings.live_transcription_method == "chunked"
     assert api.settings.live_streaming_model.endswith("Q4_K_M")
-    assert api.settings.post_stop_transcription == "ask"
+    assert api.settings.post_stop_transcription == "auto"
+
+
+def test_set_post_stop_transcription_accepts_auto_sentinel(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.session = None
+
+    assert api.set_post_stop_transcription("auto") == {
+        "ok": True,
+        "value": "auto",
+    }
+    assert api.settings.post_stop_transcription == "auto"
 
 
 def test_set_theme_style_persists_and_falls_back(monkeypatch):

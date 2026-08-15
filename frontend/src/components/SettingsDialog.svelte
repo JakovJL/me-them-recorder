@@ -753,6 +753,13 @@
     setLiveStreamingModel(modelId);
   }
 
+  // The post-Stop choice has a method-aware default ("auto"): until the user
+  // picks one explicitly, the highlighted radio follows the active live
+  // method — streaming keeps the quick transcript, chunked asks.
+  $: effectivePostStop = $settings.post_stop_transcription === 'auto'
+    ? ($settings.live_transcription_method === 'streaming' ? 'keep_quick' : 'ask')
+    : $settings.post_stop_transcription;
+
   function setPostStopTranscription(value) {
     settings.update((s) => ({ ...s, post_stop_transcription: value }));
     call('set_post_stop_transcription', value);
@@ -1571,15 +1578,15 @@
               <div class="choice-card" role="radiogroup" aria-label={$t('settings.postStop')}>
                 <strong>{$t('settings.postStop')}</strong>
                 <label>
-                  <input type="radio" checked={$settings.post_stop_transcription === 'ask'} on:change={() => setPostStopTranscription('ask')} disabled={modelsLocked} />
+                  <input type="radio" checked={effectivePostStop === 'ask'} on:change={() => setPostStopTranscription('ask')} disabled={modelsLocked} />
                   <span><b>{$t('settings.postStopAsk')}</b><small>{$t('settings.postStopAskDesc')}</small></span>
                 </label>
                 <label>
-                  <input type="radio" checked={$settings.post_stop_transcription === 'auto_improve'} on:change={() => setPostStopTranscription('auto_improve')} disabled={modelsLocked} />
+                  <input type="radio" checked={effectivePostStop === 'auto_improve'} on:change={() => setPostStopTranscription('auto_improve')} disabled={modelsLocked} />
                   <span><b>{$t('settings.postStopAuto')}</b><small>{$t('settings.postStopAutoDesc')}</small></span>
                 </label>
                 <label>
-                  <input type="radio" checked={$settings.post_stop_transcription === 'keep_quick'} on:change={() => setPostStopTranscription('keep_quick')} disabled={modelsLocked} />
+                  <input type="radio" checked={effectivePostStop === 'keep_quick'} on:change={() => setPostStopTranscription('keep_quick')} disabled={modelsLocked} />
                   <span><b>{$t('settings.postStopKeep')}</b><small>{$t('settings.postStopKeepDesc')}</small></span>
                 </label>
               </div>

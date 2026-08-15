@@ -44,9 +44,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `live_transcription` remains the backward-compatible master switch.
   `live_transcription_method` is `"chunked"` or `"streaming"`,
   `live_streaming_model` is one pinned catalog ID, and
-  `post_stop_transcription` is `"ask"`, `"auto_improve"`, or `"keep_quick"`.
-  Existing files without the action migrate to `auto_improve`; new settings
-  default to `ask`. Existing installations without a method remain `chunked`.
+  `post_stop_transcription` is `"auto"`, `"ask"`, `"auto_improve"`, or
+  `"keep_quick"`. `"auto"` is the fresh-install default and resolves per live
+  method (`config.resolve_post_stop_action`): streaming keeps the native quick
+  transcript (`"keep_quick"`, no second pass), chunked keeps the historical
+  `"ask"`. Existing files without the action migrate to `auto_improve` to
+  preserve the pre-streaming full pass; the sentinel itself is never written
+  back by the UI. Existing installations without a method remain `chunked`.
 - `auto_save_transcript` defaults to `true` for new settings. Existing settings
   files keep their explicit value when merged over the new defaults.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
@@ -328,7 +332,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (`en-US`, `ru-RU`, `ja-JP`, `zh-CN`, and so on; `auto` sends no hint),
   sends ~320 ms frames, converts native committed/tentative output to timestamped
   `Segment`s, and rate-limits `live_delta` UI events to at most four per second
-  without dropping committed deltas. The unstable tail is replacement state,
+  per stream (a coordinator-wide budget let the always-first `me` feeds
+  consume the window and starve `them`'s non-forced updates) without dropping
+  committed deltas. Buffered text becomes durable segments at sentence
+  punctuation, at a ≥700 ms pause with at least two buffered words, or — for
+  the single-word replies typical of the local caller ("yes", "ok") — at a
+  deeper ≥1400 ms pause, so short `me` turns no longer strand in the gray
+  tail until the channel's next utterance or Stop. Every flushed line starts
+  at the onset of the voiced run that produced it (`buffer_origin_ms`), not
+  at the previous segment's end, so a line spoken long after the channel's
+  last one sorts at the drawer's live bottom instead of minutes up the list.
+  The unstable tail is replacement state,
   never appended transcript history. When the native recognizer has committed
   an unpunctuated prefix but reports no separate tentative text, the coordinator
   keeps that still-buffered prefix in the gray temporary tail alongside the
@@ -551,7 +565,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   continuous source tracks. A successful live result becomes a complete Quick
   transcript; `ask` and `keep_quick` do not start a hidden second pass, while
   `auto_improve` starts the normal full-source pipeline and preserves Quick on
-  screen. The Call participant name frozen into Quick is carried into the
+  screen. The method-aware default (`"auto"`)
+  resolves to `keep_quick` for streaming — the native draft is already a
+  complete transcript, so a fresh streaming setup never silently re-transcribes
+  the same recording — and to `ask` for chunked. The Call participant name
+  frozen into Quick is carried into the
   replacement ASR segments, including later improvement of a reopened meeting.
   Room is excluded because per-window speaker identity would drift.
   Each Periodic window receives the previous finalized segments' rolling context

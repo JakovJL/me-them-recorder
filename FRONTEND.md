@@ -110,6 +110,11 @@ Two directions, both thread-safe:
    `set_live_transcription`, `set_live_transcription_method`,
    `set_live_streaming_model`, `set_post_stop_transcription`,
    `set_live_chunk_seconds`, `set_global_hotkey_start`,
+   (the post-Stop choice has a method-aware default: the store seeds
+   `post_stop_transcription` as `"auto"`, and `SettingsDialog` highlights the
+   radio that matches the active live method — streaming → keep quick,
+   chunked → ask — until the user picks one explicitly; the backend resolves
+   the sentinel via `config.resolve_post_stop_action`),
    `set_global_hotkey_stop`, `set_ui_language`,
    `check_for_updates`, `download_update`, `cancel_update_download`,
    `install_update`, `set_automatic_update_checks`,

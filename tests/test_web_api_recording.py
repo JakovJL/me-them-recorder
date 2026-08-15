@@ -533,7 +533,7 @@ def test_stop_from_recording_reaches_idle(monkeypatch, tmp_path):
     ]
 
 
-def _quick_stop_api(action: str):
+def _quick_stop_api(action: str, method: str = "chunked"):
     from settings import Settings
     from transcribe.types import Segment
 
@@ -541,6 +541,7 @@ def _quick_stop_api(action: str):
     api.settings = Settings(
         mode="call",
         live_transcription=True,
+        live_transcription_method=method,
         post_stop_transcription=action,
     )
     api._events = queue.Queue()
@@ -686,6 +687,36 @@ def test_stop_commits_quick_without_starting_final_pass(
     assert len(committed) == 1
     assert committed[0][0][0][0].text == "quick text"
     assert committed[0][1]["method"] == "chunked"
+
+
+def test_stop_streaming_default_keeps_quick_without_second_pass(
+    monkeypatch, tmp_path
+):
+    """Streaming + the default post-Stop action keeps the native quick
+    transcript and does not start a second full-source pass."""
+    import audio.io as audio_io
+    import gui.web_api as web_api
+
+    api = _quick_stop_api("auto", method="streaming")
+    paths = {"me": tmp_path / "me.wav", "them": tmp_path / "them.wav"}
+    monkeypatch.setattr(audio_io, "save_session", lambda *args, **kwargs: paths)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {})
+    committed = []
+    api._commit_quick_transcript = lambda *args, **kwargs: committed.append(
+        (args, kwargs)
+    ) or True
+    api._start_transcription = lambda *args, **kwargs: pytest.fail(
+        "streaming default must not start a second full pass"
+    )
+
+    result = api.stop_recording()
+
+    assert result["ok"] is True
+    assert len(committed) == 1
+    assert committed[0][1]["method"] == "streaming"
+    assert committed[0][1]["model_id"] == (
+        "nemotron-3.5-asr-streaming-0.6b-Q4_K_M"
+    )
 
 
 def test_stop_auto_improve_preserves_quick_while_starting_final_pass(

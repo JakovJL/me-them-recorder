@@ -107,7 +107,7 @@ function installDevApi() {
     live_transcription_method: 'chunked',
     live_streaming_model: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
     live_chunk_seconds: 30.0,
-    post_stop_transcription: 'ask',
+    post_stop_transcription: 'auto',
     global_hotkey_start: 'alt+r',
     global_hotkey_stop: 'alt+s',
     automatic_update_checks: true,

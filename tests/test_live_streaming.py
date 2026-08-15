@@ -515,6 +515,179 @@ def test_streaming_late_tail_fragment_capped_at_last_speech(tmp_path):
     assert segments[1].end < 7680 / 1000.0
 
 
+def test_streaming_deep_pause_flushes_short_reply(tmp_path):
+    """A one-word reply must become durable during a deep pause.
+
+    Call-mode local turns are routinely single words ("yes", "ok"). The
+    recognizer commits them ~1 s after speech (native 3-hypothesis policy);
+    the coordinator must not then strand them in the gray tail until the
+    next utterance or Stop just because they are below _MIN_PAUSE_WORDS.
+    """
+    class ShortReplyClient:
+        def __init__(self):
+            self.responses = {
+                "me": [
+                    {"committed": "", "unstable": "", "input_ms": 320},
+                    {"committed": "", "unstable": "", "input_ms": 640},
+                    {"committed": "yes", "unstable": "", "input_ms": 960},
+                ]
+            }
+            self.filler = {"me": {"committed": "", "unstable": "", "input_ms": 0}}
+
+        def hello(self):
+            pass
+
+        def load_model(self, _path, _backend):
+            pass
+
+        def begin(self, _stream, _language):
+            pass
+
+        def _next(self, stream):
+            script = self.responses.get(stream)
+            if script:
+                result = script.pop(0)
+                self.filler[stream] = result
+                return result
+            return dict(self.filler.get(stream) or {
+                "committed": "", "unstable": "", "input_ms": 0
+            })
+
+        def feed(self, _stream, _samples):
+            return self._next(_stream)
+
+        def finalize(self, _stream):
+            return self._next(_stream)
+
+        def unload_model(self):
+            pass
+
+    client = ShortReplyClient()
+    coordinator = StreamingCoordinator(client, lambda _event: None, generation=1)
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    # "yes" occupies batch 0 and commits three feeds later (native stable
+    # prefix); batches 1..5 are silence (1600 ms >= deep pause threshold).
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(5):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+
+    # Durable before finalize: the short reply flushed on its own deep pause.
+    assert [item.text for item in coordinator.segments] == ["yes"]
+    assert [item.speaker for item in coordinator.segments] == ["me"]
+
+    coordinator.finalize()
+
+
+def test_streaming_sparse_line_starts_at_new_speech_onset(tmp_path):
+    """After a long silence, the next line starts at its own speech onset.
+
+    ``start`` used to inherit ``last_segment_end`` for every flush after the
+    first, so a line spoken minutes after the channel's previous segment got a
+    stale start and sorted far above the drawer's live bottom.
+    """
+    class SparseClient:
+        def __init__(self):
+            responses = [
+                # Utterance A (batches 0-1): commits at batch 1, flushed at
+                # the 700 ms pause (batch 4) with >= 2 words.
+                {"committed": "", "unstable": "", "input_ms": 320},
+                {"committed": "first line please", "unstable": "", "input_ms": 640},
+            ]
+            # Silence batches 2..24: committed text never regresses.
+            responses += [
+                {"committed": "first line please", "unstable": "", "input_ms": 320 * i}
+                for i in range(2, 25)
+            ]
+            # Utterance B (batch 25, 8000 ms): "yes" commits at batch 27.
+            responses += [
+                {"committed": "first line please", "unstable": "", "input_ms": 8320},
+                {"committed": "first line please", "unstable": "", "input_ms": 8640},
+                {"committed": "first line please yes", "unstable": "", "input_ms": 8960},
+            ]
+            self.responses = {"me": responses}
+            self.filler = {"me": {"committed": "", "unstable": "", "input_ms": 0}}
+
+        def hello(self):
+            pass
+
+        def load_model(self, _path, _backend):
+            pass
+
+        def begin(self, _stream, _language):
+            pass
+
+        def _next(self, stream):
+            script = self.responses.get(stream)
+            if script:
+                result = script.pop(0)
+                self.filler[stream] = result
+                return result
+            return dict(self.filler.get(stream) or {
+                "committed": "", "unstable": "", "input_ms": 0
+            })
+
+        def feed(self, _stream, _samples):
+            return self._next(_stream)
+
+        def finalize(self, _stream):
+            return self._next(_stream)
+
+        def unload_model(self):
+            pass
+
+    client = SparseClient()
+    coordinator = StreamingCoordinator(client, lambda _event: None, generation=1)
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(23):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(5):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+
+    segments = coordinator.segments
+    assert [item.text for item in segments] == ["first line please", "yes"]
+    # The second line starts at its own onset (8.0 s), not at the previous
+    # segment's stale end (1.6 s).
+    assert segments[1].start == pytest.approx(8.0)
+    assert segments[1].start > segments[0].end
+
+    coordinator.finalize()
+
+
+def test_streaming_emit_rate_limit_is_per_stream(tmp_path):
+    """A me update must not consume them's emit window.
+
+    The drain loop always feeds me first; a coordinator-wide limiter lets me's
+    constant refreshes starve them's non-forced live_delta updates whenever
+    both channels land in the same drain.
+    """
+    client = FakeClient()
+    events = []
+    now = [0.0]
+    coordinator = StreamingCoordinator(
+        client, events.append, generation=1, clock=lambda: now[0]
+    )
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    coordinator.feed("me", np.zeros(BATCH_SAMPLES, dtype=np.int16), 16_000, timeline_start=0.0)
+    now[0] = 0.05
+    coordinator.feed("them", np.zeros(BATCH_SAMPLES, dtype=np.int16), 16_000, timeline_start=0.1)
+
+    streams = [event["stream"] for event in events]
+    assert "me" in streams
+    assert "them" in streams
+
+    coordinator.finalize()
+
+
 def test_streaming_first_line_starts_at_speech_onset(tmp_path):
     class OnsetClient:
         def __init__(self):
