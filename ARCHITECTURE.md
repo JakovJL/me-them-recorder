@@ -464,7 +464,10 @@ default, and manual model IDs remain available if catalogue loading fails or a
 model is not listed. Selecting a paid model requires explicit UI confirmation.
 For Custom API, activation requires one successful `GET <base>/models` response
 with at least one `{id}`; the optional key is sent as `Authorization: Bearer`.
-Both HTTP and HTTPS are accepted so localhost works. Switching providers retains
+Both HTTP and HTTPS are accepted so localhost works; requests to loopback
+hosts bypass the system proxy (a machine-wide VPN proxy would otherwise route
+`127.0.0.1` through itself and drop it), while remote hosts keep the system
+proxy. Switching providers retains
 both configurations, and a previously saved Custom model remains visible while
 its server is temporarily offline.
 

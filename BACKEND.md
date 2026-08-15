@@ -687,9 +687,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   message content are normalized before schema validation.
 - `OPENROUTER_API_KEY` lives in the git-ignored `.env`, alongside Groq/HF. Its
   verification uses `GET /api/v1/key` and never uploads a transcript.
-- `CUSTOM_API_KEY` is stored there too but is optional; when non-empty it is
+  `CUSTOM_API_KEY` is stored there too but is optional; when non-empty it is
   sent as `Authorization: Bearer`, while an empty value supports unauthenticated
-  local servers. Custom transport maps URL, auth, catalogue, empty-catalogue,
+  local servers. The transport (`_urlopen`) sends loopback-host requests
+  through a direct no-proxy opener — a machine-wide VPN proxy would otherwise
+  intercept `127.0.0.1`/`localhost` and drop the connection — while remote
+  hosts keep the ordinary `urlopen` path and its system proxy. Custom
+  transport maps URL, auth, catalogue, empty-catalogue,
   404, rate-limit, connection, and invalid-response failures to localized keys.
   Its preflight estimate keeps request/token/time ranges and marks price unknown.
 - Analysis has its own `idle` / `running` / `ready` / `error` state. It and Q&A

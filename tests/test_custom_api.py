@@ -96,7 +96,7 @@ def test_list_models_supports_no_key_and_sorts_catalogue(monkeypatch):
             {"id": "a-model"},
         ]})
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(custom_api, "_urlopen", urlopen)
 
     models = custom_api.list_models("http://localhost:1234/v1")
 
@@ -117,7 +117,7 @@ def test_list_models_sends_optional_bearer(monkeypatch):
         seen["authorization"] = request.get_header("Authorization")
         return _Response({"data": [{"id": "local-model"}]})
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(custom_api, "_urlopen", urlopen)
 
     custom_api.list_models("http://localhost:1234/v1", "secret")
 
@@ -126,8 +126,8 @@ def test_list_models_sends_optional_bearer(monkeypatch):
 
 def test_list_models_rejects_empty_catalogue(monkeypatch):
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
+        custom_api,
+        "_urlopen",
         lambda request, timeout: _Response({"data": []}),
     )
 
@@ -150,8 +150,8 @@ def test_list_models_maps_common_http_errors(
 ):
     monkeypatch.setattr(custom_api.time, "sleep", lambda _: None)
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
+        custom_api,
+        "_urlopen",
         lambda request, timeout: (_ for _ in ()).throw(_http_error(status)),
     )
 
@@ -284,8 +284,8 @@ def test_chat_completions_maps_http_failures(
 ):
     monkeypatch.setattr(custom_api.time, "sleep", lambda _: None)
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
+        custom_api,
+        "_urlopen",
         lambda request, timeout: (_ for _ in ()).throw(_http_error(status)),
     )
 
@@ -302,8 +302,8 @@ def test_chat_completions_maps_http_failures(
 def test_chat_completions_maps_connection_failure(monkeypatch):
     monkeypatch.setattr(custom_api.time, "sleep", lambda _: None)
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
+        custom_api,
+        "_urlopen",
         lambda request, timeout: (_ for _ in ()).throw(
             urllib.error.URLError("offline")
         ),
@@ -391,3 +391,56 @@ def test_real_local_openai_compatible_mock_smoke():
     assert requests[0] == ("GET", "/v1/models", None)
     assert requests[1][0:2] == ("POST", "/v1/chat/completions")
     assert "provider" not in requests[1][2]
+
+
+def test_loopback_requests_bypass_system_proxy(monkeypatch):
+    """A system proxy (VPN clients set one machine-wide) must not swallow
+    requests to local Custom API servers: urllib would route 127.0.0.1
+    through the proxy, which drops the loopback target. Localhost goes
+    through a direct no-proxy opener instead."""
+    captured = {}
+
+    class StubResponse:
+        pass
+
+    class StubOpener:
+        def open(self, request, timeout=None):
+            captured["timeout"] = timeout
+            return StubResponse()
+
+    def fake_build_opener(*handlers):
+        captured["proxies"] = getattr(handlers[0], "proxies", "missing")
+        return StubOpener()
+
+    monkeypatch.setattr(urllib.request, "build_opener", fake_build_opener)
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("loopback must not go through urlopen proxies")
+        ),
+    )
+    request = urllib.request.Request("http://127.0.0.1:9/v1/models")
+
+    response = custom_api._urlopen(request, timeout=7)
+
+    assert isinstance(response, StubResponse)
+    assert captured["proxies"] == {}
+    assert captured["timeout"] == 7
+
+
+def test_remote_requests_keep_system_urlopen(monkeypatch):
+    """Remote Custom API hosts keep the ordinary urlopen path (and therefore
+    the system proxy, which may be the only route to the internet)."""
+    marker = object()
+
+    def fake_urlopen(request, timeout):
+        captured["timeout"] = timeout
+        return marker
+
+    captured = {}
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    request = urllib.request.Request("http://api.example.test/v1/models")
+
+    assert custom_api._urlopen(request, timeout=3) is marker
+    assert captured["timeout"] == 3

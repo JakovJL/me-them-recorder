@@ -20,6 +20,23 @@ class CustomApiError(core.AnalysisError):
 
 AnalysisCancelled = core.AnalysisCancelled
 
+# Local servers are an explicitly supported Custom API target. A machine-wide
+# proxy (VPN clients commonly install one on 127.0.0.1) would otherwise
+# swallow loopback requests: urllib routes them through the proxy, which then
+# drops the local destination. Remote hosts keep the system proxy, which may
+# be the only route to the internet.
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _urlopen(request: urllib.request.Request, timeout: float):
+    """Open ``request`` directly when it targets a loopback host."""
+    host = urllib.parse.urlsplit(request.full_url).hostname or ""
+    if host.lower() in _LOOPBACK_HOSTS:
+        return urllib.request.build_opener(
+            urllib.request.ProxyHandler({})
+        ).open(request, timeout=timeout)
+    return urllib.request.urlopen(request, timeout=timeout)
+
 
 class CustomApiUrlError(CustomApiError):
     message_key = "error.customApiInvalidUrl"
@@ -129,7 +146,7 @@ def list_models(base_url: str, api_key: str = "") -> list[dict[str, str]]:
     request = urllib.request.Request(url, headers=_headers(api_key))
     for attempt in range(core.MAX_RETRIES):
         try:
-            with urllib.request.urlopen(request, timeout=15) as response:
+            with _urlopen(request, timeout=15) as response:
                 payload = json.loads(response.read().decode("utf-8"))
             break
         except urllib.error.HTTPError as exc:
@@ -193,7 +210,7 @@ def _request_json(
     )
     for attempt in range(core.MAX_RETRIES):
         try:
-            with urllib.request.urlopen(request, timeout=120) as response:
+            with _urlopen(request, timeout=120) as response:
                 value = json.loads(response.read().decode("utf-8"))
             if not isinstance(value, dict):
                 raise CustomApiResponseError("Custom API response is not an object")
