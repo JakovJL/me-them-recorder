@@ -303,7 +303,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `_stop_live_worker` joins the worker with a ~2 s grace instead of 60 s,
   so a wedged live request does not pin the JS bridge. A late live result is
   retained in the draft buffer but cannot emit `partial` over the final UI;
-  the final worker waits for the shared engine-operation lease.
+  the final worker waits for the shared engine-operation lease. Live workers
+  are additionally generation-fenced: a timed-out worker still unwinding
+  after a newer Start can neither drain the new session, append to or
+  overwrite its live draft, flag it failed/warn, nor clear the new worker's
+  `_live_thread`/`_live_stop_event`/`_live_running` handles; when no newer
+  worker is active (e.g. a save-error stop), its late finalization still
+  enriches the retained draft.
 
 ## Native Live Runtime (`live_*`, `transcribe/streaming.py`)
 

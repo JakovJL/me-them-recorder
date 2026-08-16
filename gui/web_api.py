@@ -4025,6 +4025,12 @@ class WebApi:
             coordinator = coordinator_holder.get("value")
             if coordinator is None:
                 return
+            if self._live_running and self._live_gen != generation:
+                # A newer recording's worker owns the live state now; this
+                # worker's late native events must not overwrite its draft.
+                # (When no new worker is active — e.g. a save-error stop —
+                # late finalization still enriches the retained draft.)
+                return
             with self._live_segments_lock:
                 self._live_segments = coordinator.segments
             if self._live_running and self._live_gen == generation:
@@ -4052,7 +4058,11 @@ class WebApi:
                 backend="auto",
                 language=self.settings.language,
             )
-            while self._live_running and self.session is session:
+            while (
+                self._live_running
+                and self._live_gen == generation
+                and self.session is session
+            ):
                 before = (me_start, them_start)
                 if session.state == SessionState.RECORDING:
                     me_start, them_start = self._streaming_drain_once(
@@ -4076,7 +4086,7 @@ class WebApi:
                     break
             # Stop freezes capture before signalling the worker, so the final
             # drain consumes a stable snapshot without adding late audio.
-            if self.session is session:
+            if self._live_gen == generation and self.session is session:
                 me_start, them_start = self._streaming_drain_once(
                     session,
                     coordinator,
@@ -4084,28 +4094,37 @@ class WebApi:
                     them_start,
                 )
             segments = coordinator.finalize()
-            with self._live_segments_lock:
-                self._live_segments = segments
+            if not (self._live_running and self._live_gen != generation):
+                with self._live_segments_lock:
+                    self._live_segments = segments
         except Exception:  # noqa: BLE001
             log.exception("live: streaming runtime failed")
-            self._live_failed = True
             try:
                 coordinator.abort()
             except Exception:  # noqa: BLE001
                 log.debug("live: streaming abort failed", exc_info=True)
-            # A failure before the first committed token should use the normal
-            # post-Stop pipeline. If useful text already exists, retain it only
-            # as a recovery draft while the full-source pass replaces it.
-            with self._live_segments_lock:
-                has_text = bool(self._live_segments)
-            self._live_attempted = has_text
-            self._put("warn", _msg("warn.liveStreamingError"))
+            if self._live_gen == generation:
+                # A failure belongs to this worker's recording only; a timed
+                # out worker unwinding after a newer Start must not flag the
+                # new recording as failed.
+                self._live_failed = True
+                with self._live_segments_lock:
+                    has_text = bool(self._live_segments)
+                # A failure before the first committed token should use the normal
+                # post-Stop pipeline. If useful text already exists, retain it only
+                # as a recovery draft while the full-source pass replaces it.
+                self._live_attempted = has_text
+                self._put("warn", _msg("warn.liveStreamingError"))
         finally:
             if self._streaming_coordinator is coordinator:
                 self._streaming_coordinator = None
-            self._live_thread = None
-            self._live_stop_event = None
-            self._live_running = False
+            if self._live_gen == generation:
+                # Drop our handles so a later stop_recording cannot join a
+                # stale thread — but never clear a newer worker's handles
+                # after a mid-flight restart replaced them.
+                self._live_thread = None
+                self._live_stop_event = None
+                self._live_running = False
 
     @staticmethod
     def _stream_timeline_start(stream, start_index: int) -> float:
@@ -4191,11 +4210,16 @@ class WebApi:
             cadence = 30.0
         me_start = 0
         them_start = 0
+        generation = self._live_gen
         deadline = time.monotonic() + cadence
         live_phase("streaming")
 
         try:
-            while self._live_running and self.session is not None:
+            while (
+                self._live_running
+                and self._live_gen == generation
+                and self.session is not None
+            ):
                 session = self.session
                 # While paused, no audio is captured — skip draining but stay
                 # responsive to a stop request via the wake event.
@@ -4213,28 +4237,34 @@ class WebApi:
                     me_start, them_start = self._live_drain_once(
                         session, engine, engine_key, params, stem,
                         me_start, them_start, stage=stage,
+                        generation=generation,
                     )
                 except Exception:  # noqa: BLE001
                     # Keep any completed draft chunks. Stop will still run the
                     # normal full-source pass even though live inference ended.
                     log.exception("live: chunk transcription failed")
-                    self._live_failed = True
-                    self._put(
-                        "warn",
-                        _msg("warn.liveError"),
-                    )
-                    self._live_running = False
+                    if self._live_gen == generation:
+                        # The failure belongs to this worker's recording; a
+                        # timed-out worker unwinding after a newer Start must
+                        # not fail or silence the new one.
+                        self._live_failed = True
+                        self._put(
+                            "warn",
+                            _msg("warn.liveError"),
+                        )
+                        self._live_running = False
                     return
                 live_phase("streaming")
                 deadline = time.monotonic() + cadence
 
             # Final drain to capture audio recorded after the last cadence tick.
-            if self.session is not None:
+            if self._live_gen == generation and self.session is not None:
                 try:
                     live_phase("processing")
                     self._live_drain_once(
                         self.session, engine, engine_key, params, stem,
                         me_start, them_start, stage=stage,
+                        generation=generation,
                     )
                 except Exception:  # noqa: BLE001
                     log.exception("live: final drain failed")
@@ -4243,10 +4273,12 @@ class WebApi:
                     live_phase("streaming")
         finally:
             # The worker thread is exiting: drop our handles so a
-            # later stop_recording cannot join a stale thread.
-            self._live_thread = None
-            self._live_stop_event = None
-            self._live_running = False
+            # later stop_recording cannot join a stale thread — but never
+            # clear a newer worker's handles after a mid-flight restart.
+            if self._live_gen == generation:
+                self._live_thread = None
+                self._live_stop_event = None
+                self._live_running = False
 
     def _live_drain_once(
         self,
@@ -4258,6 +4290,7 @@ class WebApi:
         me_start: int,
         them_start: int,
         stage: Optional[Callable[[str], None]] = None,
+        generation: Optional[int] = None,
     ) -> tuple[int, int]:
         """Transcribe one window and accumulate the resulting segments."""
         from audio.io import collect_chunk_samples
@@ -4314,23 +4347,32 @@ class WebApi:
         if segments:
             # Guard the shared buffer so the harvest (which may run
             # concurrently during a stop) reads a consistent snapshot.
-            with self._live_segments_lock:
-                self._live_segments.extend(segments)
-                # Stop may short-grace-leave an in-flight window. Keep its
-                # segments for the draft, but never emit a late partial over
-                # the final transcript after capture has stopped.
-                if self._live_running:
-                    self._put(
-                        "partial",
-                        (
-                            stem,
-                            [
-                                {"start": s.start, "speaker": s.speaker, "text": s.text}
-                                for s in self._live_segments
-                            ],
-                            "call",
-                        ),
-                    )
+            # A drain finishing under a superseded generation (its worker
+            # timed out at Stop and a new recording started) must not leak
+            # the old window into the new draft.
+            superseded = (
+                generation is not None
+                and self._live_running
+                and self._live_gen != generation
+            )
+            if not superseded:
+                with self._live_segments_lock:
+                    self._live_segments.extend(segments)
+                    # Stop may short-grace-leave an in-flight window. Keep its
+                    # segments for the draft, but never emit a late partial over
+                    # the final transcript after capture has stopped.
+                    if self._live_running:
+                        self._put(
+                            "partial",
+                            (
+                                stem,
+                                [
+                                    {"start": s.start, "speaker": s.speaker, "text": s.text}
+                                    for s in self._live_segments
+                                ],
+                                "call",
+                            ),
+                        )
         return me_next, them_next
 
     def _stop_live_worker(self) -> None:

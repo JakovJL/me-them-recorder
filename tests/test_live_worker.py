@@ -856,3 +856,214 @@ def test_close_during_stop_saves_wav_without_final_worker(monkeypatch):
     assert result["ok"] is True
     assert started == []
     assert api._last_wavs == {"me": "me.wav", "them": "them.wav"}
+
+
+def test_stale_streaming_worker_cannot_touch_new_recording(monkeypatch, tmp_path):
+    """A timed-out streaming worker unwinding after a new Start is fenced off.
+
+    Its late finalize/emit must not overwrite the new recording's draft, and
+    its finally must not clear the new worker's flag/handles.
+    """
+    api = _make_api(monkeypatch)
+    api._live_failed = False
+    api.settings.live_transcription_method = "streaming"
+    api._live_gen = 1
+    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object())
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"m")
+    api._live_validated_model = (api.settings.live_streaming_model, model_path)
+    new_event = threading.Event()
+
+    class ZombieCoordinator:
+        def __init__(self, _client, emit, *, generation):
+            self.emit = emit
+            self.generation = generation
+            self._segments = [Segment(9.0, 10.0, "старая запись", speaker="me")]
+
+        @property
+        def segments(self):
+            return list(self._segments)
+
+        def start(self, *_args, **_kwargs):
+            pass
+
+        def finalize(self):
+            # A late native event lands after the new recording started.
+            self.emit({
+                "generation": self.generation,
+                "stream": "me",
+                "committed": [],
+                "unstable": None,
+            })
+            return self._segments
+
+        def abort(self):
+            pass
+
+    monkeypatch.setattr("transcribe.streaming.StreamingCoordinator", ZombieCoordinator)
+    monkeypatch.setattr(
+        "live_runtime_client.get_live_runtime_client", lambda: object()
+    )
+
+    drain_calls = []
+
+    def drain(_session, _coordinator, me_start, them_start):
+        drain_calls.append(1)
+        if len(drain_calls) > 1:
+            # Escape hatch for the unguarded (red) loop: detach the session
+            # so it exits instead of spinning on "nothing drained".
+            api.session = None
+            return me_start, them_start
+        # A new recording starts while this worker is mid-flight.
+        api._live_gen = 2
+        api._live_running = True
+        api._live_stop_event = new_event
+        api._live_thread = SimpleNamespace(is_alive=lambda: True)
+        api._live_segments = []
+        return me_start, them_start
+
+    api._streaming_drain_once = drain
+    api._live_running = True
+    api._run_streaming_live("old_stem")
+
+    assert api._live_segments == []
+    assert api._live_failed is False
+    assert api._live_running is True
+    assert api._live_stop_event is new_event
+    assert not any(e["kind"] == "warn" for e in api.poll())
+
+
+def test_stale_streaming_worker_failure_does_not_flag_new_recording(
+    monkeypatch, tmp_path
+):
+    """A zombie's unwind exception must not warn or fail the new recording."""
+    api = _make_api(monkeypatch)
+    api._live_failed = False
+    api.settings.live_transcription_method = "streaming"
+    api._live_gen = 1
+    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object())
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"m")
+    api._live_validated_model = (api.settings.live_streaming_model, model_path)
+    new_event = threading.Event()
+
+    class ExplodingCoordinator:
+        def __init__(self, _client, _emit, *, generation):
+            self.generation = generation
+
+        @property
+        def segments(self):
+            return []
+
+        def start(self, *_args, **_kwargs):
+            pass
+
+        def finalize(self):
+            raise RuntimeError("worker was force-closed")
+
+        def abort(self):
+            pass
+
+    monkeypatch.setattr(
+        "transcribe.streaming.StreamingCoordinator", ExplodingCoordinator
+    )
+    monkeypatch.setattr(
+        "live_runtime_client.get_live_runtime_client", lambda: object()
+    )
+
+    drain_calls = []
+
+    def drain(_session, _coordinator, me_start, them_start):
+        drain_calls.append(1)
+        if len(drain_calls) > 1:
+            api.session = None
+            return me_start, them_start
+        api._live_gen = 2
+        api._live_running = True
+        api._live_stop_event = new_event
+        api._live_thread = SimpleNamespace(is_alive=lambda: True)
+        api._live_segments = []
+        return me_start, them_start
+
+    api._streaming_drain_once = drain
+    api._live_running = True
+    api._run_streaming_live("old_stem")
+
+    assert api._live_failed is False
+    assert api._live_running is True
+    assert api._live_stop_event is new_event
+    assert not any(e["kind"] == "warn" for e in api.poll())
+
+
+def test_stale_chunked_worker_cannot_touch_new_recording(monkeypatch):
+    """A chunked zombie stuck in an engine call must not come back.
+
+    After a new Start it may finish its in-flight window; that window must
+    not leak into the new draft, and its exit must not clear the new
+    worker's flag or stop event.
+    """
+    api = _make_api(monkeypatch)
+    api.settings.live_transcription = True
+    api.settings.live_chunk_seconds = 0.1  # clamped to the 1 s minimum
+    session = _RecordingSession(chunks_per_channel=4)
+    api.session = session
+    api._live_failed = False
+
+    entered = threading.Event()
+    release = threading.Event()
+    zombie_segments = [Segment(0.0, 1.0, "окно зомби", speaker=None)]
+
+    def blocking_chunk(**_kwargs):
+        entered.set()
+        release.wait(timeout=10)
+        return zombie_segments
+
+    monkeypatch.setattr("transcribe.live.transcribe_live_chunk", blocking_chunk)
+    monkeypatch.setattr(
+        "transcribe.engine_pool.get_engine", lambda key, model=None: object()
+    )
+
+    api._live_gen = 5
+    api._live_running = True
+    api._live_stop_event = threading.Event()
+    zombie = threading.Thread(target=api._run_live, args=("old_stem",), daemon=True)
+    zombie.start()
+    assert entered.wait(timeout=5), "zombie never reached its window"
+
+    # A new recording starts while the zombie's engine call is still blocked.
+    new_event = threading.Event()
+    api._live_gen = 6
+    api._live_segments = []
+    api._live_stop_event = new_event
+    api._live_thread = SimpleNamespace(is_alive=lambda: True)
+    api.session = None  # the new recording owns a new session object
+    release.set()
+    zombie.join(timeout=5)
+    assert not zombie.is_alive()
+
+    assert api._live_segments == []
+    assert not any(e["kind"] == "partial" for e in api.poll())
+    assert api._live_running is True
+    assert api._live_stop_event is new_event
+    assert api._live_failed is False
+
+
+def test_live_drain_once_stale_generation_skips_state(monkeypatch):
+    """A drain finishing under a superseded generation writes nothing."""
+    api = _make_api(monkeypatch)
+    session = _RecordingSession()
+    api._live_gen = 7
+    api._live_running = True
+    window = [Segment(0.0, 1.0, "позднее окно", speaker=None)]
+    monkeypatch.setattr(
+        "transcribe.live.transcribe_live_chunk", lambda **_kwargs: window
+    )
+
+    me_next, them_next = api._live_drain_once(
+        session, object(), "local", default_params(), "stem", 0, 0,
+        generation=5,
+    )
+
+    assert me_next > 0 and them_next > 0
+    assert api._live_segments == []
+    assert not any(e["kind"] == "partial" for e in api.poll())
