@@ -1109,3 +1109,27 @@ def test_live_drain_once_uses_per_channel_offsets_and_rates(monkeypatch):
     assert captured["them_offset"] == pytest.approx(0.05)
     assert captured["me_sample_rate"] == 48_000
     assert captured["them_sample_rate"] == 44_100
+
+
+def test_partial_events_carry_only_new_window_segments(monkeypatch):
+    """The bridge must not re-send the whole draft on every window.
+
+    Full-list partial events made long chunked calls O(n^2) over the
+    bridge (hundreds of KB per window by the end of a meeting).
+    """
+    api = _make_api(monkeypatch)
+    session = _RecordingSession(chunks_per_channel=4)
+    fake_engine = _FakeEngine()
+    monkeypatch.setattr(
+        "transcribe.engine_pool.get_engine", lambda key, model=None: fake_engine
+    )
+    api.session = session
+    api._live_running = True
+
+    api._live_drain_once(session, fake_engine, "local", default_params(), "stem", 0, 0)
+    api._live_drain_once(session, fake_engine, "local", default_params(), "stem", 2, 2)
+
+    partials = [e for e in api.poll() if e["kind"] == "partial"]
+    assert len(partials) == 2
+    assert len(partials[0]["payload"][1]) == 2
+    assert len(partials[1]["payload"][1]) == 2

@@ -541,6 +541,26 @@ describe('recorder', () => {
     }));
   });
 
+  test('partial live events append deltas and keep order', () => {
+    try {
+      recState.set('recording');
+      liveTranscript.set([]);
+      applyEvent({
+        kind: 'partial',
+        payload: ['stem', [{ start: 5, speaker: 'them', text: 'b' }], 'call'],
+      });
+      applyEvent({
+        kind: 'partial',
+        payload: ['stem', [{ start: 1, speaker: 'me', text: 'a' }], 'call'],
+      });
+      const segments = get(liveTranscript);
+      assert.equal(segments.length, 2, 'each window appends its own segments');
+      assert.equal(segments[0].text, 'a', 'merged list stays sorted by start');
+    } finally {
+      recState.set('idle');
+    }
+  });
+
   test('a stale live generation is superseded by a newer recording', () => {
     try {
       // Start a recording: the state reset clears the drawer and the generation.

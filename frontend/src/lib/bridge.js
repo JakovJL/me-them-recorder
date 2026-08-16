@@ -805,9 +805,11 @@ export function applyEvent(ev) {
       break;
     }
     case 'partial':
-      // Live (in-recording) transcript for Call/Online room:
-      // (stem, [segments], "call"). The payload role remains compatible.
-      liveTranscript.set(ev.payload[1]);
+      // Live (in-recording) deltas for Call/Online room: (stem, [segments],
+      // "call"). Each payload carries only the newly transcribed window; the
+      // store appends and keeps the merged list sorted by start.
+      liveTranscript.update((segments) => [...segments, ...(ev.payload[1] || [])]
+        .sort((left, right) => (left.start || 0) - (right.start || 0)));
       liveUnstable.set({ me: null, them: null });
       break;
     case 'live_delta': {

@@ -577,7 +577,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Call/Online-room. `gui.web_api` runs it when live transcription is enabled
   with `live_transcription_method="chunked"`: every `live_chunk_seconds` it
   drains new audio via `audio.io.collect_chunk_samples`, transcribes it through
-  the hot engine from `engine_pool`, and emits `partial` events. Each channel
+  the hot engine from `engine_pool`, and emits `partial` events carrying only
+  that window's new segments (the frontend appends, so bridge traffic stays
+  linear in the meeting length instead of re-sending the whole draft each
+  window). Each channel
   is resampled from its own capture rate and carries its own timeline offset:
   WASAPI loopback follows the system mix format (often 44.1 kHz) and its clock
   starts with a different device latency, so one shared rate would compress

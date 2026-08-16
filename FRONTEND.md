@@ -195,8 +195,11 @@ Two directions, both thread-safe:
    Retry calls the same method again for the retained backend session.
    `partial` carries the live (in-recording) transcript during Call/Online-room
    live transcription: `(stem, [segments], "call")` — the same three base
-   items as `done`, written to the `liveTranscript` store so the `LivePanel` drawer
-   can show it without touching the final `transcript` store. `done` accepts an
+   items as `done`. Each payload carries only the newly transcribed
+   window's segments; the dispatcher appends them to the `liveTranscript`
+   store and keeps the merged list sorted by `start`, so a long chunked call
+   does not re-send the whole draft on every window. The `LivePanel` drawer
+   shows it without touching the final `transcript` store. `done` accepts an
    optional fourth metadata item `{draft, finalizing, duration}`; final
    transcription includes the new segment-end duration so a re-transcribed
    saved meeting replaces its previous duration instead of displaying the old

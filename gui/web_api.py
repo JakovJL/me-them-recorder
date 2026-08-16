@@ -4362,7 +4362,10 @@ class WebApi:
                     self._live_segments.extend(segments)
                     # Stop may short-grace-leave an in-flight window. Keep its
                     # segments for the draft, but never emit a late partial over
-                    # the final transcript after capture has stopped.
+                    # the final transcript after capture has stopped. The
+                    # payload carries only this window's new segments — the
+                    # frontend appends — so a long call does not re-send the
+                    # whole draft (O(n^2) bridge traffic) on every window.
                     if self._live_running:
                         self._put(
                             "partial",
@@ -4370,7 +4373,7 @@ class WebApi:
                                 stem,
                                 [
                                     {"start": s.start, "speaker": s.speaker, "text": s.text}
-                                    for s in self._live_segments
+                                    for s in segments
                                 ],
                                 "call",
                             ),
