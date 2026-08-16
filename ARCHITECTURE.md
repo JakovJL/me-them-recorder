@@ -169,7 +169,11 @@ executable has no system `ffmpeg.exe` prerequisite. The persisted
 lossless compression and WAV remains the compatibility choice. Publication is
 atomic (`.part` → final path), and history/retry scans accept mixed old/new formats.
 An already downloaded active Whisper model is prewarmed at startup (and after
-selection/download); both Call and Room final paths use that pooled instance,
+selection/download) — except in the one configuration that provably never
+uses it (Call/Online + streaming live + installed native components + a
+post-Stop action that keeps the quick transcript), where warming would only
+pit WhisperX against the native sidecar for VRAM and a later Improve loads
+on demand; settings changes that exit that configuration warm again; both Call and Room final paths use that pooled instance,
 including recordings made with live transcription disabled.
 Before each local inference, the pooled engine keeps its tokenizer only when it
 matches the same explicitly forced language. A language change discards that

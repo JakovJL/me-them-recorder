@@ -311,11 +311,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 744 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 748 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
-node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 15 frontend test files: i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, and the compiled-cache lock (no venv needed)
+node --test --test-concurrency=1 frontend/tests/boot.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
+                     # 16 frontend test files: i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the compiled-cache lock, and the startup boot card (no venv needed)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -373,6 +373,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.150** (the single source of truth is
+Current release: **v0.1.0-alpha.151** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

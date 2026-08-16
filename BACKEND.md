@@ -283,7 +283,19 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   thread that warms the WhisperX engine for `(local, size)` into VRAM ahead
   of the first transcription call; finishing a download also prewarms it when
   it is already the active local size, and startup prewarms an already
-  downloaded active size. Both Call and Room final passes consume this pooled
+  downloaded active size — unless the configuration provably never uses the
+  local engine this session (`_local_engine_idle_at_startup`: Call/Online +
+  streaming live + a ready runtime/model + a post-Stop action resolving to
+  `keep_quick`): that flow runs entirely on the native sidecar, and loading
+  gigabytes of WhisperX into VRAM at startup would only compete with the
+  Vulkan sidecar for memory. The skip applies only to the startup warm —
+  explicit model selection/downloads warm unconditionally — and its readiness
+  probe uses the cheap manifest snapshot (`get_live_streaming_setup(validate=
+  False)`), never the SHA-256 model hash. A later explicit Improve loads the engine on
+  demand; `set_mode`, `set_live_transcription`,
+  `set_live_transcription_method`, and `set_post_stop_transcription`
+  re-evaluate the predicate and warm again when a change makes the engine
+  needed. Both Call and Room final passes consume this pooled
    engine even when live transcription is disabled. The RightSidebar narrates this as
    `models_state.download.state == "prewarming"` (i18n key
    `rightbar.modelPrewarming`). Switching the engine away from Local via

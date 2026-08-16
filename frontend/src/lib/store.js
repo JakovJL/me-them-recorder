@@ -44,6 +44,10 @@ export const settings = writable({
   },
 });
 export const status = writable('');
+// Real startup milestones of bridge.init(): bridge connected, initial state
+// applied, poll loop running. Drives the honest boot card in RightSidebar —
+// it shows exactly while the app is starting, never as decoration.
+export const appBoot = writable({ bridge: false, state: false, events: false });
 export const transcript = writable([]);
 export const liveTranscript = writable([]);
 // Mutable recognizer tails are deliberately kept separate from committed

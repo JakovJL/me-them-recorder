@@ -12,6 +12,7 @@ import {
   liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   meetingTab, transcriptFocus,
   liveTranscript, liveUnstable, liveState,
+  appBoot,
   updateStatus,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
@@ -907,6 +908,8 @@ function ready() {
 
 export async function init() {
   await ready();
+  // Startup milestone 1 of 3: the window bridge answered.
+  appBoot.update((boot) => ({ ...boot, bridge: true }));
   const s = await api().get_initial_state();
   const initialTheme = s.theme === 'light' ? 'light' : 'dark';
   const initialStyle = s.theme_style === 'indigo' ? 'indigo' : 'studio';
@@ -989,7 +992,12 @@ export async function init() {
   }
   applyTheme(initialTheme);
   applyThemeStyle(initialStyle);
+  // Startup milestone 2 of 3: the initial state snapshot owns the stores.
+  appBoot.update((boot) => ({ ...boot, state: true }));
   pollLoop();
+  // Startup milestone 3 of 3: the event poll loop is running — the boot
+  // card yields to the ordinary stage panel from here on.
+  appBoot.update((boot) => ({ ...boot, events: true }));
 }
 
 async function pollLoop() {

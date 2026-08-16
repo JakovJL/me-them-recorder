@@ -619,7 +619,7 @@ class WebApi:
         self._custom_api_key: str = tok.get("CUSTOM_API_KEY", "") or ""
         self._populate_devices()
         self._restore_last_recording()
-        self._prewarm_local_engine(self.settings.whisper_model)
+        self._prewarm_at_startup()
         if updater.updates_supported():
             updater.cleanup_old_downloads()
             if (
@@ -781,8 +781,15 @@ class WebApi:
         snapshot["diarization_available"] = self._import_diarization_available()
         return snapshot
 
-    def get_live_streaming_setup(self) -> dict:
-        """Return the exact optional components required by streaming live."""
+    def get_live_streaming_setup(self, validate: bool = True) -> dict:
+        """Return the exact optional components required by streaming live.
+
+        ``validate=False`` skips the SHA-256 model verification (and leaves
+        the ``_live_validated_model`` cache untouched), giving callers on
+        latency-sensitive paths — e.g. the startup prewarm decision — a cheap
+        installed/not-installed answer. Recording start always runs the full
+        validation.
+        """
         import live_model_manager
         import live_runtime_manager
 
@@ -797,15 +804,19 @@ class WebApi:
             None,
         )
         if selected is not None and selected.get("downloaded"):
-            try:
-                validated = live_model_manager.validate_model(selected["id"])
-                self._live_validated_model = (selected["id"], validated)
-            except live_model_manager.LiveModelError as exc:
-                self._live_validated_model = None
-                selected = dict(selected)
-                selected["downloaded"] = False
-                selected["error"] = exc.code
-        else:
+            if validate:
+                try:
+                    validated = live_model_manager.validate_model(selected["id"])
+                    self._live_validated_model = (selected["id"], validated)
+                except live_model_manager.LiveModelError as exc:
+                    self._live_validated_model = None
+                    selected = dict(selected)
+                    selected["downloaded"] = False
+                    selected["error"] = exc.code
+            # Cheap mode is purely read-only: it never touches the validated
+            # cache, so a probe running beside a recording start cannot
+            # clobber the entry that start just validated.
+        elif validate:
             self._live_validated_model = None
         missing: list[str] = []
         if not runtime.get("ready"):
@@ -1392,6 +1403,63 @@ class WebApi:
         self.set_model(info.size_id)
         return {"ok": True, "model": info.size_id}
 
+    def _local_engine_idle_at_startup(self) -> bool:
+        """True when this configuration provably never uses the local engine.
+
+        Call/Online + streaming live with a ready native setup and a
+        post-Stop action that keeps the quick transcript runs entirely on the
+        sidecar: no live chunks, no full-source pass. Loading gigabytes of
+        WhisperX into VRAM at startup would only compete with the Vulkan
+        sidecar for memory; a later explicit Improve loads the engine on
+        demand through the same pool. Anything less certain (chunked live,
+        ask/auto_improve, Room mode, missing streaming components) keeps the
+        warm.
+        """
+        if self.settings.mode not in ("call", "online"):
+            return False
+        if not self.settings.live_transcription:
+            return False
+        if self.settings.live_transcription_method != "streaming":
+            return False
+        if (
+            resolve_post_stop_action(
+                self.settings.post_stop_transcription,
+                self.settings.live_transcription_method,
+            )
+            != "keep_quick"
+        ):
+            return False
+        try:
+            # Cheap readiness probe: no SHA-256 model validation here — the
+            # full validate_model hash runs at recording start instead.
+            return bool(
+                self.get_live_streaming_setup(validate=False).get("ready")
+            )
+        except Exception:  # noqa: BLE001
+            log.debug("live setup probe failed during prewarm check", exc_info=True)
+            return False
+
+    def _prewarm_at_startup(self) -> None:
+        """Warm the active local model at app start — unless the current
+        configuration provably never uses it (see
+        ``_local_engine_idle_at_startup``). Explicit user actions
+        (``set_model`` / downloads) still warm unconditionally: picking a
+        model size is intent to use it.
+        """
+        if self._local_engine_idle_at_startup():
+            return
+        self._prewarm_local_engine(self.settings.whisper_model)
+
+    def _prewarm_if_engine_needed_again(self, idle_before: bool) -> None:
+        """Re-warm after a settings change exits the idle-at-startup config.
+
+        Startup skipped the warm because the engine was provably unused; a
+        later change (Keep Quick -> improve, streaming -> chunked, live off,
+        mode -> Room) makes it needed again, and nothing else would warm it.
+        """
+        if idle_before and not self._local_engine_idle_at_startup():
+            self._prewarm_local_engine(self.settings.whisper_model)
+
     def _prewarm_local_engine(self, size: str) -> None:
         """Spawn a daemon thread that loads the WhisperX engine for
         ``(local, size)`` into VRAM ahead of the first transcription call,
@@ -1849,8 +1917,10 @@ class WebApi:
         plan = self.get_local_setup_plan(self.settings.engine, value)
         if plan["supported"] and not plan["ready"]:
             return {"ok": False, "needs_local_setup": True, "local_setup": plan}
+        idle_before = self._local_engine_idle_at_startup()
         self.settings.mode = value
         self._persist_settings()
+        self._prewarm_if_engine_needed_again(idle_before)
         return {"ok": True, "mode": value}
 
     def set_local_device(self, value: str) -> dict:
@@ -3130,9 +3200,11 @@ class WebApi:
     def set_live_transcription(self, value: bool) -> None:
         if self._reject_locked_configuration():
             return
+        idle_before = self._local_engine_idle_at_startup()
         self.settings.live_transcription = bool(value)
         self._persist_settings()
         self._put("settings", {"live_transcription": self.settings.live_transcription})
+        self._prewarm_if_engine_needed_again(idle_before)
 
     def set_live_transcription_method(self, value: str) -> dict:
         if self._configuration_locked():
@@ -3142,9 +3214,11 @@ class WebApi:
                 "ok": False,
                 "error": _msg("error.invalidLiveSetting", value=value),
             }
+        idle_before = self._local_engine_idle_at_startup()
         self.settings.live_transcription_method = value
         self._persist_settings()
         self._put("settings", {"live_transcription_method": value})
+        self._prewarm_if_engine_needed_again(idle_before)
         return {"ok": True, "value": value}
 
     def set_live_streaming_model(self, value: str) -> dict:
@@ -3168,9 +3242,11 @@ class WebApi:
                 "ok": False,
                 "error": _msg("error.invalidLiveSetting", value=value),
             }
+        idle_before = self._local_engine_idle_at_startup()
         self.settings.post_stop_transcription = value
         self._persist_settings()
         self._put("settings", {"post_stop_transcription": value})
+        self._prewarm_if_engine_needed_again(idle_before)
         return {"ok": True, "value": value}
 
     def set_live_chunk_seconds(self, value: float) -> None:
