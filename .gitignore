@@ -79,3 +79,4 @@ app_*.png
 app_*.jpg
 
 .codex-tmp/
+frontend/tests/.compiled.lock

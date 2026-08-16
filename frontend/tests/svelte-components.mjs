@@ -10,7 +10,7 @@
 //                              cannot resolve)
 // Bare imports (`svelte`, `svelte/internal/client`) resolve normally from
 // `tests/.compiled/` up through `frontend/node_modules`.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
@@ -19,6 +19,15 @@ import { JSDOM } from 'jsdom';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC_ROOT = path.resolve(HERE, '../src');
 const OUT_DIR = path.join(HERE, '.compiled');
+// Cross-process lock for the compiled cache: `node --test` runs each test
+// file in its own child process, and loadComponents rebuilds the cache from
+// scratch (rm + compile + import). Concurrent rebuilds corrupt each other —
+// one process's rmSync deletes modules another is importing. The documented
+// command serializes files with --test-concurrency=1; a bare parallel run
+// relies on this lockfile.
+const LOCK_PATH = path.join(HERE, '.compiled.lock');
+const LOCK_STALE_MS = 60_000;
+const LOCK_POLL_MS = 25;
 const LUCIDE_STUB = path.join(OUT_DIR, '_lucide-stub-component.svelte.mjs');
 const LUCIDE_WRAPPER = path.join(OUT_DIR, '_lucide-stub.mjs');
 // `svelte` resolves to the server entry under Node (no `browser` condition),
@@ -120,22 +129,72 @@ function writeLucideStub() {
 }
 
 /**
+ * Run `fn` while holding the compiled-cache lock.
+ *
+ * The lockfile records the holder's PID. A waiter breaks it only when that
+ * process is gone (crashed/killed worker) or the entry is older than
+ * LOCK_STALE_MS with an unreadable PID — never merely because it waited a
+ * while, so a slow-but-alive holder cannot be unlinked mid-rebuild (which
+ * would reopen the exact corruption window the lock exists to close). The
+ * same PID stamp guards release: a holder never deletes a lock that a
+ * successor already re-owns. Test infra only — never used by the app.
+ */
+export async function withCompiledCacheLock(fn) {
+  const stamp = String(process.pid);
+  for (;;) {
+    try {
+      closeSync(openSync(LOCK_PATH, 'wx'));
+      writeFileSync(LOCK_PATH, stamp, 'utf8');
+      break;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      let stale = false;
+      try {
+        const holder = Number.parseInt(readFileSync(LOCK_PATH, 'utf8').trim(), 10);
+        if (Number.isInteger(holder) && holder > 0) {
+          try {
+            process.kill(holder, 0); // liveness probe; throws ESRCH if gone
+          } catch (probe) {
+            stale = probe.code === 'ESRCH';
+          }
+        } else {
+          stale = Date.now() - statSync(LOCK_PATH).mtimeMs > LOCK_STALE_MS;
+        }
+        if (stale) unlinkSync(LOCK_PATH);
+      } catch { /* lock raced away — retry */ }
+      await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    try {
+      if (readFileSync(LOCK_PATH, 'utf8').trim() === stamp) {
+        unlinkSync(LOCK_PATH);
+      }
+    } catch { /* already gone */ }
+  }
+}
+
+/**
  * Compile the given components (relative to src/) and import them.
  * All files are written before any import runs so that `.svelte` imports
  * between components resolve regardless of load order.
  * Returns { [basename]: component } — e.g. `Dialog`, `EmptyState`.
  */
 export async function loadComponents(relPaths) {
-  // Clear stale compiled modules: the lucide stub only re-exports the names
-  // used by the current run, and leftover modules from earlier runs would
-  // reference exports that no longer exist.
-  rmSync(OUT_DIR, { recursive: true, force: true });
-  const outputs = relPaths.map((rel) => [rel, compileToFile(rel)]);
-  if (lucideNames.size) writeLucideStub();
-  const result = {};
-  for (const [rel, outPath] of outputs) {
-    const mod = await import(pathToFileURL(outPath).href);
-    result[path.basename(rel, '.svelte')] = mod.default;
-  }
-  return result;
+  return withCompiledCacheLock(async () => {
+    // Clear stale compiled modules: the lucide stub only re-exports the names
+    // used by the current run, and leftover modules from earlier runs would
+    // reference exports that no longer exist.
+    rmSync(OUT_DIR, { recursive: true, force: true });
+    const outputs = relPaths.map((rel) => [rel, compileToFile(rel)]);
+    if (lucideNames.size) writeLucideStub();
+    const result = {};
+    for (const [rel, outPath] of outputs) {
+      const mod = await import(pathToFileURL(outPath).href);
+      result[path.basename(rel, '.svelte')] = mod.default;
+    }
+    return result;
+  });
 }
