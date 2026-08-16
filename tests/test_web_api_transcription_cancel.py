@@ -190,3 +190,41 @@ def test_improvement_uses_frozen_quick_meeting_glossary(tmp_path):
 
     assert result == {"ok": True}
     assert "Nemotron" in started[0][1]["glossary_prompt_override"]
+
+
+def test_cancel_recovery_pass_keeps_live_draft_and_new_handles(monkeypatch):
+    """Cancelling a failed-live recovery pass must not lose the live text.
+
+    A fresh recording whose live pass failed starts the full-source pass with
+    the live draft as the fallback. The pre-run snapshot still holds the
+    *previous* meeting; restoring it on cancel would silently discard the new
+    recording's recognized text and point its retry handles at the old
+    meeting's audio.
+    """
+    import credentials
+    import gui.web_api as web_api
+
+    api = _api()
+    DeferredThread.instances = []
+    monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+    monkeypatch.setattr(credentials, "activate_tokens", lambda *_args: None)
+
+    live_draft = [Segment(0, 2, "распознанное вживую", speaker="me")]
+    assert api._start_transcription(
+        {"me": "rec2_me.wav", "them": "rec2_them.wav"},
+        "rec_2",
+        mode_key="call",
+        draft_segments=live_draft,
+    ) is True
+
+    assert api.cancel_transcription() == {"ok": True, "cancelled": True}
+
+    # The cancelled recovery keeps this recording's live text and handles.
+    assert [s.text for s in api._last_segments] == ["распознанное вживую"]
+    assert api._last_transcript_is_draft is True
+    assert api._last_stem == "rec_2"
+    assert api._last_wavs == {"me": "rec2_me.wav", "them": "rec2_them.wav"}
+    # The previous meeting's Q&A must not leak into the draft workspace.
+    assert api._question_history == []
+    assert api._last_analysis is None
+    assert api._loaded_stem is None

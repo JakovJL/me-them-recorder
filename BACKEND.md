@@ -573,7 +573,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   continuous source tracks. A successful live result becomes a complete Quick
   transcript; `ask` and `keep_quick` do not start a hidden second pass, while
   `auto_improve` starts the normal full-source pipeline and preserves Quick on
-  screen. The method-aware default (`"auto"`)
+  screen. Committing the Quick transcript also adopts the live drawer's Q&A
+  thread into the workspace (with a `question_restore` event) and into the
+  saved `.qa.json`, so Keep Quick and Ask keep the answers asked during the
+  call just like the improve path; the later `_start_transcription` adoption
+  is a single-shot no-op. Cancelling a failed-live recovery pass restores
+  that recording's live draft (text, draft flag, source handles, and the
+  drawer's Q&A thread) instead of resurrecting the previous meeting, whose
+  snapshot would otherwise orphan the new recording's retry handles.
+  The method-aware default (`"auto"`)
   resolves to `keep_quick` for streaming — the native draft is already a
   complete transcript, so a fresh streaming setup never silently re-transcribes
   the same recording — and to `ask` for chunked. The Call participant name

@@ -3857,6 +3857,12 @@ class WebApi:
         """Make live text a complete, usable transcript and retain its source."""
         committed = list(segments or [])
         self._apply_role_display_names(committed, preserve_existing=True)
+        # Questions asked in the live drawer belong to this quick meeting:
+        # adopt them before the .qa.json write so Keep Quick / Ask keep them
+        # too. The auto-improve path calls this again from
+        # _start_transcription; adoption is single-shot (the live list is
+        # cleared), so the second call is a no-op.
+        self._adopt_live_questions()
         frozen_glossary = copy.deepcopy(
             getattr(self, "_meeting_glossary", []) or []
         )
@@ -5304,6 +5310,42 @@ class WebApi:
         wav_snapshot = dict(wavs)
         cancel_event = threading.Event()
         cancel_snapshot = self._transcription_snapshot()
+        if has_draft and cancel_snapshot.get("stem") != stem:
+            # A fresh recording whose live pass failed: the snapshot still
+            # holds the *previous* meeting. Cancelling this recovery pass
+            # must keep the new recording's live text and retry handles —
+            # the same state the worker's own failure path would leave —
+            # instead of resurrecting the old meeting (and its wavs/stem,
+            # which would silently orphan this recording's source files).
+            cancel_snapshot.update({
+                "segments": copy.deepcopy(draft_snapshot),
+                "raw_segments": [],
+                "transcript_is_draft": True,
+                "transcript_quality": "draft",
+                "transcription_method": "",
+                "transcription_model_id": "",
+                "transcription_language": language,
+                "wavs": copy.deepcopy(wav_snapshot),
+                "stem": stem,
+                "mode": mode_key,
+                "with_diarization": with_diarization,
+                "max_speakers": max_speakers,
+                "loaded_stem": None,
+                "speaker_names": {},
+                "has_transcript": bool(draft_snapshot),
+                "analysis": None,
+                "analysis_state": "idle",
+                "analysis_error": "",
+                # Match the failure path: the live drawer's thread is the
+                # workspace thread for this recording, not the previous
+                # meeting's Q&A.
+                "question_history": copy.deepcopy(
+                    getattr(self, "_live_question_history", []) or []
+                ),
+                "question_state": "idle",
+                "question_error": "",
+                "content_dirty": False,
+            })
         if not self._begin_transcription(
             preserve_transcript=has_draft,
             cancel_event=cancel_event,

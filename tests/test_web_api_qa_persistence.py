@@ -185,3 +185,44 @@ def test_load_meeting_without_qa_clears_history(monkeypatch, tmp_path):
     api.load_meeting("meeting_saved")
 
     assert api._question_history == []
+
+
+def test_commit_quick_transcript_adopts_live_questions(monkeypatch, tmp_path):
+    """Ask/Keep Quick must keep the drawer's live Q&A.
+
+    ``_adopt_live_questions`` used to run only inside ``_start_transcription``
+    (the auto-improve path), so choosing Keep Quick or Ask left the live
+    thread out of both the workspace Questions tab and the saved ``.qa.json``.
+    """
+    import output as output_module
+    from output import load_qa_history
+
+    api, out_dir = _make_save_api(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        output_module,
+        "save_transcription_metadata",
+        lambda *_args, **_kwargs: None,
+    )
+    live_entry = {
+        "question": "Что решили?",
+        "answer": {"answer": "Поставить фикс", "not_found": False},
+        "draft": True,
+    }
+    api._live_question_history = [dict(live_entry)]
+
+    from gui.web_api import WebApi  # noqa: F401  (method call below)
+
+    ok = api._commit_quick_transcript(
+        [Segment(0, 2, "быстрая версия", speaker="me")],
+        "quick_stem",
+        {"me": "a.wav", "them": "b.wav"},
+        method="streaming",
+        model_id="nemotron-q4",
+        mode_key="call",
+    )
+
+    assert ok is True or ok is False  # return value is not the point here
+    assert api._question_history == [live_entry]
+    assert load_qa_history("quick_stem", out_dir=out_dir) == [live_entry]
+    events = api.poll()
+    assert any(e["kind"] == "question_restore" for e in events)
