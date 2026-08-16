@@ -579,14 +579,7 @@ string lives in the frontend dictionary.
   with Save / Transcribe-again / Open-folder → source-ready primary transcribe).
   Stage priority: recording > paused > saving > saveError > modelDownload >
   modelDownloadError > modelPrewarm > transcribing > error > ready > wav >
-  boot > empty. The `boot` stage is the honest startup card: while
-  `bridge.init()` is still connecting (`appBoot` store flags — bridge
-  connected, initial state applied, poll loop running), it shows one lamp
-  per real milestone in `lib/boot.js`, each lighting as that milestone
-  actually lands; it is never a decorative fake load and yields to any real
-  workspace state (a restored recording or result) the moment the state
-  snapshot lands, and to the ordinary stage once the first poll cycle owns
-  the UI.
+  empty.
   The `modelDownload` / `modelPrewarm` stages are shown only when the active
   download/prewarm is relevant to the selected engine/mode
   (`modelDownloadRelevant`); otherwise — e.g. after switching to Groq/Call — the

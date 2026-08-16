@@ -12,12 +12,10 @@
     transcriptionStage, channelHealth, recordingElapsed, currentMeeting, analysisState,
     analysisProgress, questionState, questionProgress, modelsState, modelDownload, settings,
     meetingTitle, themName, meetingMetaLoaded, meetingMetaMode,
-    appBoot,
   } from '../lib/store.js';
   import { transcribe, retrySave, save, openFolder } from '../lib/recorder.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
-  import { BOOT_STEPS, bootStepStates, bootComplete } from '../lib/boot.js';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -37,10 +35,6 @@
   $: bgPct = bgProgress[1] > 1 ? Math.min(100, Math.round((bgProgress[0] / bgProgress[1]) * 100)) : null;
   $: savingTranscript = $transcriptSaveState === 'saving';
   $: transcriptSaved = $transcriptSaveState === 'saved';
-  // The honest boot card: each lamp is a real milestone of bridge.init(),
-  // so it shows exactly while the app is starting and never as decoration.
-  $: booting = !bootComplete($appBoot);
-  $: bootSteps = bootStepStates($appBoot);
 
   $: modelDl = $modelDownload;
   // A download/prewarm only owns this stage when it is relevant to the selected
@@ -143,7 +137,6 @@
     : transcribeError ? 'error'
     : ready ? 'ready'
     : wavReady ? 'wav'
-    : booting ? 'boot'
     : 'empty';
 
   // Never render a raw i18n key: only known capture modes are translated, any
@@ -295,25 +288,6 @@
               <small>{$t('rightbar.wavReady')}</small>
             </span>
           </button>
-        {:else if booting}
-          <span class="action-icon"><Loader2 class="spin" size={18} /></span>
-          <span class="button-copy grow boot-copy">
-            <strong>{$t('rightbar.bootTitle')}</strong>
-            <span class="boot-steps">
-              {#each BOOT_STEPS as key, index (key)}
-                <span class="boot-step {bootSteps[index]}">
-                  {#if bootSteps[index] === 'done'}
-                    <CheckCircle2 size={12} />
-                  {:else if bootSteps[index] === 'active'}
-                    <Loader2 class="spin" size={12} />
-                  {:else}
-                    <span class="boot-lamp"></span>
-                  {/if}
-                  {$t('rightbar.bootStep.' + key)}
-                </span>
-              {/each}
-            </span>
-          </span>
         {:else}
           <span class="action-icon idle"><Mic size={18} /></span>
           <span class="button-copy">
@@ -362,21 +336,6 @@
   .stage-body { display: flex; align-items: center; gap: 9px; animation: stageIn 0.16s ease; }
   .stage-body:has(.result-meta) { flex-direction: column; align-items: stretch; gap: 8px; }
   @keyframes stageIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-  /* Honest boot card: each lamp is a real bridge.init() milestone. */
-  .boot-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
-  .boot-steps { display: flex; flex-direction: column; gap: 4px; }
-  .boot-step {
-    display: inline-flex; align-items: center; gap: 6px;
-    font-size: 11px; line-height: 1.35; color: var(--text-dim);
-  }
-  .boot-step :global(svg) { flex: 0 0 auto; }
-  .boot-step.done { color: var(--success-text); }
-  .boot-step.active { color: var(--accent); }
-  .boot-lamp {
-    width: 12px; height: 12px; flex: 0 0 auto;
-    border-radius: 50%;
-    border: 1.5px solid currentColor; opacity: 0.55;
-  }
 
   .action-icon {
     width: 33px; height: 33px; flex: 0 0 33px; display: grid; place-items: center;
