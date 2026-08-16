@@ -374,7 +374,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `tentative` tail. This supplements the model's native segment boundary, which
   otherwise leaves a long continuous utterance in one tail. Finalize still
   flushes the recognizer's authoritative result; the zero-lookahead/common-
-  prefix tradeoff is limited to this release-gated native path.
+  prefix tradeoff is limited to this release-gated native path. At Stop the
+  coordinator feeds its residual sub-batch without forcing a flush, so a
+  closing word split between that residual and the finalize result
+  ("hello wor" + "ld.") rejoins into one segment instead of leaving a
+  zero-duration second line.
 - The native source under `live-runtime/` pins transcribe.cpp commit
   `856d7c10a1a864b900e066b7c9801edf373f5148`, builds CPU+Vulkan by default,
   repairs the pinned upstream target's standalone-only include path when it is

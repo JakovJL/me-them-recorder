@@ -403,7 +403,14 @@ class StreamingCoordinator:
                     if state.pending.size:
                         result = self.client.feed(stream_id, state.pending)
                         state.pending = np.zeros(0, dtype=np.int16)
-                        self._apply_result(stream_id, result, force=True)
+                        # Not forced: the residual batch and the finalize
+                        # result routinely complete the same closing word
+                        # ("hello wor" + "ld."). Flushing them separately
+                        # split the word across two segments and left the
+                        # second zero-duration (both ends clamp to the same
+                        # last-voiced cap). Buffer this partial result; the
+                        # finalize flush below emits it as one line.
+                        self._apply_result(stream_id, result)
                     result = self.client.finalize(stream_id)
                     self._apply_result(stream_id, result, force=True)
             finally:

@@ -770,3 +770,81 @@ def test_streaming_first_line_starts_at_speech_onset(tmp_path):
     assert [item.text for item in segments] == ["hello there"]
     assert segments[0].start == pytest.approx(5.0 + 960 / 1000.0)
     assert segments[0].end == pytest.approx(5.0 + 1280 / 1000.0)
+
+
+def test_streaming_finalize_rejoins_word_split_across_pending_feed(tmp_path):
+    """A word split between the residual feed and finalize stays one line.
+
+    The residual (<320 ms) batch used to be force-flushed separately from the
+    finalize result, splitting a closing word ("hello wor" + "ld.") into two
+    segments — the second zero-duration, since both flushes clamp to the same
+    last-voiced cap.
+    """
+    class SplitWordClient:
+        def __init__(self):
+            # Batch 0 voiced ("hello"), batches 1-3 silent (960 ms < deep
+            # pause), then a residual partial batch and finalize complete the
+            # word across the two calls.
+            self.responses = {
+                "me": [
+                    {"committed": "", "unstable": "", "input_ms": 320},
+                    {"committed": "", "unstable": "", "input_ms": 640},
+                    {"committed": "hello", "unstable": "", "input_ms": 960},
+                    {"committed": "hello", "unstable": "", "input_ms": 1280},
+                ]
+            }
+            self.filler = {"me": {"committed": "", "unstable": "", "input_ms": 0}}
+
+        def hello(self):
+            pass
+
+        def load_model(self, _path, _backend):
+            pass
+
+        def begin(self, _stream, _language):
+            pass
+
+        def _next(self, stream):
+            script = self.responses.get(stream)
+            if script:
+                result = script.pop(0)
+                self.filler[stream] = result
+                return result
+            return dict(self.filler.get(stream) or {
+                "committed": "", "unstable": "", "input_ms": 0
+            })
+
+        def feed(self, _stream, _samples):
+            return self._next(_stream)
+
+        def finalize(self, stream):
+            # The recognizer completes the word only at finalize.
+            if stream == "me":
+                return {"committed": "hello world.", "unstable": "", "input_ms": 1380}
+            return dict(self.filler.get(stream) or {
+                "committed": "", "unstable": "", "input_ms": 0
+            })
+
+        def unload_model(self):
+            pass
+
+    client = SplitWordClient()
+    coordinator = StreamingCoordinator(client, lambda _event: None, generation=1)
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(3):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    # A residual partial batch is still pending when Stop finalizes; it
+    # commits the unfinished word, finalize completes it.
+    client.responses["me"] = [
+        {"committed": "hello wor", "unstable": "", "input_ms": 1380}
+    ]
+    coordinator.feed("me", quiet[:200], 16_000, timeline_start=0.0)
+    segments = coordinator.finalize()
+
+    assert [item.text for item in segments] == ["hello world."]
+    assert len(segments) == 1
+    assert segments[0].end > segments[0].start
