@@ -4331,13 +4331,15 @@ class WebApi:
         if me_samples.size == 0 and them_samples.size == 0:
             return me_next, them_next
 
-        offset = me_offset if me_samples.size > 0 else them_offset
         with self._live_segments_lock:
             context_prompt = build_context_snippet(self._live_segments)
         segments = transcribe_live_chunk(
             me_samples=me_samples,
             them_samples=them_samples,
-            t_offset=offset,
+            me_offset=me_offset,
+            them_offset=them_offset,
+            me_sample_rate=mic_stream.sample_rate,
+            them_sample_rate=lb_stream.sample_rate,
             engine_key=engine_key,
             params=params,
             engine=engine,

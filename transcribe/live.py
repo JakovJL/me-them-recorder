@@ -36,20 +36,26 @@ log = logging.getLogger(__name__)
 def transcribe_live_chunk(
     me_samples: np.ndarray,
     them_samples: np.ndarray,
-    t_offset: float,
+    me_offset: float,
+    them_offset: float,
     engine_key: str,
     params: TranscribeParams,
     engine_model: Optional[str] = None,
     engine: Optional[object] = None,
     context_prompt: str = "",
     stage: Optional[Callable[[str], None]] = None,
+    me_sample_rate: int = CAPTURE_SAMPLE_RATE,
+    them_sample_rate: int = CAPTURE_SAMPLE_RATE,
 ) -> list[Segment]:
     """Transcribe one ~60 s window and return segments on the global timeline.
 
-    ``me_samples`` / ``them_samples`` are int16 mono at ``CAPTURE_SAMPLE_RATE``
-    (typically 48 kHz) — exactly what ``audio.io.collect_chunk_samples``
-    yields. ``t_offset`` is the wall-clock start of this window in seconds
-    relative to the session t0; all returned segment timestamps carry it.
+    ``me_samples`` / ``them_samples`` are int16 mono at the channel's own
+    capture rate — exactly what ``audio.io.collect_chunk_samples`` yields.
+    The two devices run independent clocks (WASAPI loopback follows the
+    system mix format, often 44.1 kHz), so each channel carries its own
+    ``*_sample_rate`` and its own ``*_offset``: the wall-clock start of its
+    window in seconds relative to the session t0. All returned segment
+    timestamps for a channel carry that channel's offset.
 
     The function accepts an optional pre-warmed ``engine`` so the worker
     thread can reuse one instance across chunks. When ``engine`` is ``None``
@@ -65,19 +71,21 @@ def transcribe_live_chunk(
 
     with engine_operation(resolved_engine):
         me_segments = _transcribe_one_channel(
-            resolved_engine, engine_key, me_samples, chunk_params, stage=stage,
+            resolved_engine, engine_key, me_samples, chunk_params,
+            src_sr=me_sample_rate, stage=stage,
         )
         them_segments = _transcribe_one_channel(
-            resolved_engine, engine_key, them_samples, chunk_params, stage=stage,
+            resolved_engine, engine_key, them_samples, chunk_params,
+            src_sr=them_sample_rate, stage=stage,
         )
 
     for seg in me_segments:
-        seg.start += t_offset
-        seg.end += t_offset
+        seg.start += me_offset
+        seg.end += me_offset
         seg.speaker = "me"
     for seg in them_segments:
-        seg.start += t_offset
-        seg.end += t_offset
+        seg.start += them_offset
+        seg.end += them_offset
         seg.speaker = "them"
 
     merged = me_segments + them_segments
@@ -90,6 +98,7 @@ def _transcribe_one_channel(
     engine_key: str,
     samples: np.ndarray,
     params: TranscribeParams,
+    src_sr: int = CAPTURE_SAMPLE_RATE,
     stage: Optional[Callable[[str], None]] = None,
 ) -> list[Segment]:
     """Run the engine on one channel's int16 buffer and return Segments.
@@ -113,8 +122,11 @@ def _transcribe_one_channel(
         return []
 
     # preprocess returns 16 kHz mono float32 — exactly what both engines
-    # expect on their array entry points.
-    buffer = preprocess(arr, src_sr=CAPTURE_SAMPLE_RATE, normalize=True)
+    # expect on their array entry points. The channel's real capture rate
+    # drives the resampler: WASAPI loopback commonly runs at the 44.1 kHz
+    # mix format, and treating it as 48 kHz would compress the track to
+    # 44100/48000 of its true duration.
+    buffer = preprocess(arr, src_sr=src_sr, normalize=True)
 
     if engine_key == "local":
         # WhisperXEngine.transcribe_array accepts float32 mono.

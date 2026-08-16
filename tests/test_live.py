@@ -197,7 +197,8 @@ def test_transcribe_live_chunk_assigns_speakers_and_offset():
     segments = transcribe_live_chunk(
         me_samples=_buzz_int16(48000),
         them_samples=_buzz_int16(48000),
-        t_offset=60.0,
+        me_offset=60.0,
+        them_offset=60.0,
         engine_key="local",
         params=params,
         engine=engine,
@@ -221,7 +222,8 @@ def test_transcribe_live_chunk_skips_silent_channel():
     segments = transcribe_live_chunk(
         me_samples=_silent_int16(48000),       # silent → no call
         them_samples=_buzz_int16(48000),       # active → one call
-        t_offset=0.0,
+        me_offset=0.0,
+        them_offset=0.0,
         engine_key="local",
         params=params,
         engine=engine,
@@ -238,7 +240,8 @@ def test_transcribe_live_chunk_combines_rolling_context_without_mutating_params(
     transcribe_live_chunk(
         me_samples=_buzz_int16(48_000),
         them_samples=_silent_int16(48_000),
-        t_offset=0.0,
+        me_offset=0.0,
+        them_offset=0.0,
         engine_key="local",
         params=params,
         engine=engine,
@@ -256,7 +259,8 @@ def test_transcribe_live_chunk_returns_empty_on_dual_silence():
     segments = transcribe_live_chunk(
         me_samples=_silent_int16(48000),
         them_samples=_silent_int16(48000),
-        t_offset=0.0,
+        me_offset=0.0,
+        them_offset=0.0,
         engine_key="local",
         params=params,
         engine=engine,
@@ -274,7 +278,8 @@ def test_transcribe_live_chunk_rejects_unknown_engine():
         transcribe_live_chunk(
             me_samples=_buzz_int16(100),
             them_samples=_silent_int16(100),
-            t_offset=0.0,
+            me_offset=0.0,
+            them_offset=0.0,
             engine_key="wat",
             params=params,
             engine=engine,
@@ -293,7 +298,8 @@ def test_transcribe_live_chunk_uses_pool_when_engine_none(monkeypatch):
     transcribe_live_chunk(
         me_samples=_buzz_int16(100),
         them_samples=_silent_int16(100),
-        t_offset=0.0,
+        me_offset=0.0,
+        them_offset=0.0,
         engine_key="local",
         params=params,
         engine=None,
@@ -311,7 +317,8 @@ def test_transcribe_live_chunk_forwards_stage_to_engine():
     transcribe_live_chunk(
         me_samples=_buzz_int16(48000),
         them_samples=_buzz_int16(48000),
-        t_offset=0.0,
+        me_offset=0.0,
+        them_offset=0.0,
         engine_key="local",
         params=params,
         engine=engine,
@@ -323,3 +330,53 @@ def test_transcribe_live_chunk_forwards_stage_to_engine():
         "loading_model", "transcribing",
         "loading_model", "transcribing",
     ], stages
+
+
+def test_transcribe_live_chunk_uses_per_channel_offsets():
+    """them segments carry the loopback clock's offset, not the mic's.
+
+    The two device clocks start with different latencies; applying the mic
+    offset to both channels shifted every them line by the inter-device
+    delta and could invert close me/them turns.
+    """
+    engine = _FakeWhisperXEngine(segments_per_call=[Segment(0.0, 1.0, "текст")])
+
+    segments = transcribe_live_chunk(
+        me_samples=_buzz_int16(48_000),
+        them_samples=_buzz_int16(48_000),
+        me_offset=10.0,
+        them_offset=12.5,
+        engine_key="local",
+        params=default_params(),
+        engine=engine,
+    )
+
+    by_speaker = {s.speaker: s for s in segments}
+    assert by_speaker["me"].start == pytest.approx(10.0)
+    assert by_speaker["them"].start == pytest.approx(12.5)
+
+
+def test_transcribe_live_chunk_resamples_each_channel_from_its_rate():
+    """A 44.1 kHz loopback window must be resampled from 44.1 kHz.
+
+    WASAPI loopback runs at the system mix format (often 44.1 kHz); treating
+    that buffer as 48 kHz compressed the track to 44100/48000 = 91.875% of
+    its real duration, shifting pitch and every live timestamp.
+    """
+    engine = _FakeWhisperXEngine(segments_per_call=[Segment(0.0, 1.0, "текст")])
+
+    transcribe_live_chunk(
+        me_samples=_buzz_int16(48_000),        # exactly 1 s of mic at 48 kHz
+        them_samples=_buzz_int16(44_100),      # exactly 1 s of loopback at 44.1 kHz
+        me_offset=0.0,
+        them_offset=0.0,
+        engine_key="local",
+        params=default_params(),
+        engine=engine,
+        me_sample_rate=48_000,
+        them_sample_rate=44_100,
+    )
+
+    # Both channels must arrive at the engine as ~1 s of 16 kHz audio.
+    assert engine.calls[0].size == pytest.approx(16_000, abs=4)
+    assert engine.calls[1].size == pytest.approx(16_000, abs=4)

@@ -242,7 +242,8 @@ def test_live_and_final_calls_are_serialized_on_shared_engine(tmp_path):
         kwargs={
             "me_samples": samples,
             "them_samples": samples,
-            "t_offset": 0.0,
+            "me_offset": 0.0,
+            "them_offset": 0.0,
             "engine_key": "local",
             "params": params,
             "engine": engine,
@@ -1067,3 +1068,44 @@ def test_live_drain_once_stale_generation_skips_state(monkeypatch):
     assert me_next > 0 and them_next > 0
     assert api._live_segments == []
     assert not any(e["kind"] == "partial" for e in api.poll())
+
+
+def test_live_drain_once_uses_per_channel_offsets_and_rates(monkeypatch):
+    """The drain wires each channel's own clock and sample rate through."""
+    from audio import devices as audio_devices
+    from audio.capture import CapturedStream, Chunk
+
+    api = _make_api(monkeypatch)
+    buzz = np.zeros(480, dtype=np.int16) + 1000
+    mic_chunks = [Chunk(t_start=0.0, t_end=0.01, samples=buzz)]
+    lb_chunks = [Chunk(t_start=0.05, t_end=0.06, samples=buzz)]
+    lb_device = audio_devices.DeviceInfo(
+        index=1, name=" Speakers (loopback)", hostapi="PyAudioWPatch",
+        max_input_channels=0, max_output_channels=2,
+        default_sample_rate=44_100.0, is_loopback=True,
+    )
+    lb_stream = CapturedStream(
+        label="them", device=lb_device, sample_rate=44_100, channels=1
+    )
+    lb_stream.chunks = lb_chunks
+    session = SimpleNamespace(
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=mic_chunks)),
+        loopback=SimpleNamespace(stream=lb_stream),
+    )
+
+    captured = {}
+
+    def fake_chunk(**kwargs):
+        captured.update(kwargs)
+        return [Segment(0.0, 1.0, "окно", speaker=None)]
+
+    monkeypatch.setattr("transcribe.live.transcribe_live_chunk", fake_chunk)
+
+    api._live_drain_once(
+        session, object(), "local", default_params(), "stem", 0, 0
+    )
+
+    assert captured["me_offset"] == pytest.approx(0.0)
+    assert captured["them_offset"] == pytest.approx(0.05)
+    assert captured["me_sample_rate"] == 48_000
+    assert captured["them_sample_rate"] == 44_100

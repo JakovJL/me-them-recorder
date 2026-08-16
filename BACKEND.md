@@ -573,7 +573,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Call/Online-room. `gui.web_api` runs it when live transcription is enabled
   with `live_transcription_method="chunked"`: every `live_chunk_seconds` it
   drains new audio via `audio.io.collect_chunk_samples`, transcribes it through
-  the hot engine from `engine_pool`, and emits `partial` events.
+  the hot engine from `engine_pool`, and emits `partial` events. Each channel
+  is resampled from its own capture rate and carries its own timeline offset:
+  WASAPI loopback follows the system mix format (often 44.1 kHz) and its clock
+  starts with a different device latency, so one shared rate would compress
+  the loopback track to 44100/48000 = 91.875% of its real duration (pitch and
+  every timestamp shift), and one shared offset would shift every them line by
+  the inter-device delta.
   `streaming.py` is the true-streaming alternative described above. On Stop
   either live method finalizes from the stable chunk snapshot and saves the
   continuous source tracks. A successful live result becomes a complete Quick

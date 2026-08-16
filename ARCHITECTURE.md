@@ -179,7 +179,10 @@ not pin the language of the next one.
 
 Call/Online-room live transcription has three user-selectable states: Off,
 Periodic chunks, and Streaming. Periodic chunks retain the existing cached
-WhisperX/Groq worker and configurable window size. Streaming uses the separate
+WhisperX/Groq worker and configurable window size; each channel's window is
+resampled from that channel's own capture rate and carries its own timeline
+offset, because WASAPI loopback runs at the system mix format (often 44.1 kHz)
+on an independently started clock. Streaming uses the separate
 `MeThemLiveRuntime.exe` sidecar (`transcribe.cpp`) with one loaded Nemotron GGUF
 model and two decoder states: microphone is always `me`, loopback is always
 `them`. The coordinator resamples each channel to 16 kHz PCM16, feeds about
