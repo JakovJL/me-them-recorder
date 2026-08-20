@@ -7,7 +7,10 @@ setupPywebviewMock();
 
 const { modelsState, modelDownload, settings } = await import('../src/lib/store.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
-const { selectWhisperModel } = await import('../src/lib/local-models.js');
+const {
+  modelCapabilityReadiness,
+  selectWhisperModel,
+} = await import('../src/lib/local-models.js');
 const { confirmRequest, resolveConfirm } = await import('../src/lib/confirm.js');
 
 describe('local models', () => {
@@ -147,5 +150,53 @@ describe('modelDownloadRelevant', () => {
     assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'local', mode: 'online' }), true);
     assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'groq', mode: 'call' }), false);
     assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'local', mode: 'call' }), false);
+  });
+});
+
+describe('modelCapabilityReadiness', () => {
+  const state = {
+    active_whisper: 'medium',
+    models: [
+      { kind: 'whisper', size_id: 'medium', downloaded: true },
+      { kind: 'pyannote', downloaded: true },
+    ],
+    live_streaming: {
+      runtime: { ready: true },
+      models: [{ id: 'nemotron-q4', downloaded: true }],
+    },
+  };
+
+  test('Groq recognition is not ready without its required credential', () => {
+    const flow = {
+      engine: 'groq',
+      live_transcription: false,
+      analysis_provider: 'openrouter',
+    };
+    assert.equal(
+      modelCapabilityReadiness(flow, state, { groq: false, openrouter: true }).recognition,
+      false,
+    );
+    assert.equal(
+      modelCapabilityReadiness(flow, state, { groq: true, openrouter: true }).recognition,
+      true,
+    );
+  });
+
+  test('keyless Custom API is ready when its saved endpoint and model exist', () => {
+    const flow = {
+      engine: 'local',
+      live_transcription: true,
+      live_transcription_method: 'streaming',
+      live_streaming_model: 'nemotron-q4',
+      analysis_provider: 'custom',
+      custom_api_base_url: 'http://127.0.0.1:1234/v1',
+      custom_api_model: 'local-model',
+    };
+    assert.deepEqual(
+      modelCapabilityReadiness(flow, state, {
+        groq: false, openrouter: false, custom: false,
+      }),
+      { recognition: true, live: true, speakers: true, ai: true },
+    );
   });
 });

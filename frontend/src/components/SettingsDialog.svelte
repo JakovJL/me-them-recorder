@@ -9,8 +9,11 @@
   import Expandable from './Expandable.svelte';
   import TemplateManagerDialog from './TemplateManagerDialog.svelte';
   import { normalizeTemplateEntries } from '../lib/glossary.js';
+  import { modelCapabilityReadiness } from '../lib/local-models.js';
   import {
+    AlertTriangle,
     Check,
+    CheckCircle2,
     ChevronDown,
     Copy,
     Cpu,
@@ -50,6 +53,7 @@
   // (SETTINGS → MODELS) so you always know which bay you are in.
   const sectionLabels = {
     models: 'settings.models',
+    ai: 'settings.aiModels',
     transcription: 'settings.transcription',
     appearance: 'settings.appearance',
     keys: 'settings.keys',
@@ -168,6 +172,43 @@
   };
   $: liveDownload = liveStreaming.download || null;
   $: liveModels = liveStreaming.models || [];
+
+  // Models-tab status strip: one glance at the state of each capability
+  // group (recognition, live, speakers, AI). Each item links to its block
+  // so a newcomer never has to hunt for what is missing.
+  $: activeWhisper = ($modelsState.models || []).find(
+    (m) => m.kind === 'whisper' && m.size_id === $modelsState.active_whisper,
+  ) || null;
+  $: recognitionLabel = $settings.engine === 'groq'
+    ? $settings.groq_model
+    : (activeWhisper?.name || $settings.whisper_model);
+  $: capabilityReadiness = modelCapabilityReadiness(
+    $settings,
+    $modelsState,
+    {
+      groq: Boolean(groqReal),
+      openrouter: Boolean(openrouterReal),
+      custom: Boolean(customApiKeyReal),
+    },
+  );
+  $: recognitionOk = capabilityReadiness.recognition;
+  $: liveLabel = !$settings.live_transcription
+    ? $t('sidebar.liveOff')
+    : $settings.live_transcription_method === 'streaming'
+      ? $t('settings.liveMethodStreaming')
+      : $t('settings.liveMethodChunked');
+  $: liveOk = capabilityReadiness.live;
+  $: speakersOk = capabilityReadiness.speakers;
+  $: speakersLabel = speakersOk
+    ? $t('settings.localModelsOnDisk')
+    : $t('settings.localModelsNotDownloaded');
+  $: aiProvider = providers.find((p) => p.key === $settings.analysis_provider) || null;
+  $: aiLabel = aiProvider ? aiProvider.label : $settings.analysis_provider;
+  $: aiOk = capabilityReadiness.ai;
+
+  function scrollToGroup(id) {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
   function meterDots(value) {
     return [1, 2, 3].map((step) => step <= value);
@@ -794,6 +835,14 @@
             <span class="nav-label">{$t('settings.models')}</span>
           </button>
           <button
+            class:active={activeSection === 'ai'}
+            on:click={() => activeSection = 'ai'}
+            aria-current={activeSection === 'ai' ? 'page' : undefined}
+          >
+            <i class="led" aria-hidden="true"></i>
+            <span class="nav-label">{$t('settings.aiModels')}</span>
+          </button>
+          <button
             class:active={activeSection === 'transcription'}
             on:click={() => activeSection = 'transcription'}
             aria-current={activeSection === 'transcription' ? 'page' : undefined}
@@ -829,9 +878,39 @@
 
         <div class="settings-content">
           {#key activeSection}
-          {#if activeSection === 'models'}
+          {#if activeSection === 'models' || activeSection === 'ai'}
             <div class="tab-body mount-fade">
-            <div class="pref-group">
+            <div class="status-strip" hidden={activeSection === 'ai'}>
+              <button class="status-item" on:click={() => scrollToGroup('models-recognition')}>
+                {#if recognitionOk}<CheckCircle2 size={15} class="ok" />{:else}<AlertTriangle size={15} class="warn" />{/if}
+                <span class="status-copy">
+                  <strong>{$t('settings.statusRecognition')}</strong>
+                  <small>{recognitionLabel}</small>
+                </span>
+              </button>
+              <button class="status-item" on:click={() => scrollToGroup('models-live')}>
+                {#if liveOk}<CheckCircle2 size={15} class="ok" />{:else}<AlertTriangle size={15} class="warn" />{/if}
+                <span class="status-copy">
+                  <strong>{$t('settings.statusLive')}</strong>
+                  <small>{liveLabel}</small>
+                </span>
+              </button>
+              <button class="status-item" on:click={() => scrollToGroup('models-speakers')}>
+                {#if speakersOk}<CheckCircle2 size={15} class="ok" />{:else}<AlertTriangle size={15} class="warn" />{/if}
+                <span class="status-copy">
+                  <strong>{$t('settings.statusSpeakers')}</strong>
+                  <small>{speakersLabel}</small>
+                </span>
+              </button>
+              <button class="status-item" on:click={() => activeSection = 'ai'}>
+                {#if aiOk}<CheckCircle2 size={15} class="ok" />{:else}<AlertTriangle size={15} class="warn" />{/if}
+                <span class="status-copy">
+                  <strong>{$t('settings.statusAI')}</strong>
+                  <small>{aiLabel}</small>
+                </span>
+              </button>
+            </div>
+            <div class="pref-group" id="models-live" hidden={activeSection === 'ai'}>
               <span class="pref-group-label local-label">
                 {$t('settings.liveResources')}
                 <span class="models-total">{$t('settings.localModelsTotal', { bytes: formatBytes(liveStreaming.total_bytes || 0, $t) })}</span>
@@ -839,6 +918,7 @@
               <span class="hint">{$t('settings.liveResourcesDesc')}</span>
               {#if liveStreaming.cache_path}<p class="hint">{liveStreaming.cache_path}</p>{/if}
 
+              {#if $settings.live_transcription}
               <div class="model-group">
                 <span class="model-group-label">{$t('settings.liveRuntime')}</span>
                 <div class="model-card" class:active={liveStreaming.runtime?.ready}>
@@ -881,7 +961,7 @@
                     <div class="model-line">
                       <span class="model-name-wrap">
                         <span class="model-name">Nemotron 3.5 Streaming · {model.quant.replace('_K_M', '').replace('_0', '')}</span>
-                        {#if active}<span class="model-active"><i class="led"></i>{$t('settings.localModelsActive')}</span>{/if}
+                        {#if active}<span class="model-active model-badge-live"><i class="led"></i>{$t('settings.badgeLive')}</span>{/if}
                         <small>{model.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')} · {formatBytes(model.download_bytes, $t)} · {model.license}</small>
                       </span>
                     </div>
@@ -913,13 +993,12 @@
                   </div>
                 {/each}
               </div>
-              <div class="notice warning live-quality-warning" role="note">
-                <strong>{$t('settings.liveLanguageBetaTitle')}</strong>
-                <span>{$t('settings.liveLanguageBetaDesc')}</span>
-              </div>
+              {:else}
+                <span class="hint">{$t('settings.liveDisabledInModels')}</span>
+              {/if}
             </div>
 
-            <div class="pref-group">
+            <div class="pref-group" hidden={activeSection === 'models'}>
               <span class="pref-group-label">{$t('settings.aiModels')}</span>
               <div class="provider-list" aria-label={$t('settings.aiModels')}>
               {#each providers as p (p.key)}
@@ -1221,7 +1300,7 @@
               </div>
             </div>
 
-            <div class="pref-group">
+            <div class="pref-group" id="models-local" hidden={activeSection === 'ai'}>
               <span class="pref-group-label local-label">{$t('settings.localModels')}<span class="models-total">{$t('settings.localModelsTotal', { bytes: formatBytes($modelsState.total_bytes, $t) })}</span></span>
               <span class="hint">{$t('settings.localModelsDesc')}</span>
               <p class="hint">{$modelsState.cache_path}</p>
@@ -1255,7 +1334,7 @@
                 {/if}
               </div>
 
-              <div class="model-group">
+              <div class="model-group" id="models-recognition">
                 <span class="model-group-label">{$t('settings.localModelsWhisperGroup')}<em>{$t('settings.localModelsWhisperHint')}</em></span>
                 {#each whisperModels as m (m.id)}
                   {@const isActive = m.size_id === $modelsState.active_whisper}
@@ -1266,7 +1345,7 @@
                       <span class="model-name-wrap">
                         <span class="model-name">{m.name}</span>
                         {#if isActive && m.downloaded}
-                          <span class="model-active"><i class="led"></i>{$t('settings.localModelsActive')}</span>
+                          <span class="model-active model-badge-recognition"><i class="led"></i>{$t('settings.badgeRecognition')}</span>
                         {/if}
                       </span>
                       <span class="model-size">
@@ -1313,7 +1392,7 @@
                 {/each}
               </div>
 
-              <div class="model-group">
+              <div class="model-group" id="models-speakers">
                 <span class="model-group-label">{$t('settings.localModelsPyannoteGroup')}<em>{$t('settings.localModelsPyannoteHint')}</em></span>
                 {#each pyannoteModels as m (m.id)}
                   {@const dl = activeDownload && activeDownload.model_id === m.id ? activeDownload : null}
@@ -1857,6 +1936,26 @@
   .tab-body {
     display: flex; flex-direction: column; gap: 13px; max-width: 540px;
   }
+
+  /* Models-tab status strip: one glance at each capability group's state. */
+  .status-strip {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;
+  }
+  .status-item {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+    padding: 9px 10px; border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--card-bg); color: var(--text); text-align: left; cursor: pointer;
+  }
+  .status-item:hover { border-color: var(--accent); }
+  .status-item :global(svg.ok) { color: var(--success-text); flex: 0 0 auto; }
+  .status-item :global(svg.warn) { color: var(--warning-text); flex: 0 0 auto; }
+  .status-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .status-copy strong { font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); }
+  .status-copy small {
+    color: var(--text-dim); font-size: var(--font-size-caption);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .pref-group[hidden], .status-strip[hidden] { display: none; }
 
   .settings-content { min-width: 0; overflow-y: auto; padding: 20px 22px 24px; }
   .provider-list { display: flex; flex-direction: column; gap: 8px; }

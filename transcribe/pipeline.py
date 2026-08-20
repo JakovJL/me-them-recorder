@@ -18,6 +18,57 @@ from transcribe.types import DiarizationFailure, Segment
 
 log = logging.getLogger(__name__)
 
+# A Call/Online track whose windows never reach speech-level energy is treated
+# as silent. Whisper is prone to hallucinating short phrases ("Obrigado.",
+# "Thank you.") on near-silent tracks — the live streaming draft VAD-gates
+# such tracks, so the full-source improve pass must behave the same way
+# instead of inventing lines that were never spoken.
+_SILENCE_WINDOW_SECONDS = 1.0
+# Match the capture-health boundary: quieter sustained material is already
+# reported as weak, while anything above this floor remains potentially usable
+# after the engine's bounded normalization and must not be discarded here.
+_SILENCE_FLOOR_DBFS = -50.0
+_SILENCE_MIN_RATIO = 0.01      # >= 1% of 1-second windows above the floor
+_SILENCE_MIN_SPEECH_SECONDS = 5.0  # ...or at least this much total speech
+
+
+def track_has_speech(path: Path) -> bool:
+    """True when ``path`` contains audible speech-like energy.
+
+    The check runs on the raw signal (no peak normalization, which would
+    amplify quiet room tone up to speech level) and counts 1-second windows
+    whose RMS exceeds a conservative floor. Unreadable files count as speech
+    so the engine surfaces the real decode error instead of silently
+    dropping a track.
+    """
+    try:
+        from audio.io import load_audio_mono
+        from config import MODEL_SAMPLE_RATE
+        import numpy as np
+
+        samples = load_audio_mono(path, normalize=False)
+    except Exception:
+        return True
+    if samples is None or samples.size == 0:
+        return False
+    window = max(1, int(round(MODEL_SAMPLE_RATE * _SILENCE_WINDOW_SECONDS)))
+    full_count = samples.size // window
+    if full_count == 0:
+        return True  # shorter than one window — leave the decision to ASR
+    frames = samples[: full_count * window].reshape(full_count, window)
+    rms = np.sqrt(np.mean(np.square(frames.astype(np.float32)), axis=1))
+    remainder = samples[full_count * window :]
+    if remainder.size:
+        tail_rms = np.sqrt(np.mean(np.square(remainder.astype(np.float32))))
+        rms = np.append(rms, tail_rms)
+    count = int(rms.size)
+    floor = 10.0 ** (_SILENCE_FLOOR_DBFS / 20.0)
+    speech_windows = int(np.count_nonzero(rms > floor))
+    return (
+        speech_windows / count >= _SILENCE_MIN_RATIO
+        or speech_windows >= _SILENCE_MIN_SPEECH_SECONDS
+    )
+
 
 def transcribe_call(
     me_wav: Path,
@@ -47,6 +98,14 @@ def transcribe_call(
 
     def run_phase(path: Path, label: str) -> list[Segment]:
         nonlocal phase
+        if not track_has_speech(path):
+            log.info(
+                "pipeline: %s track has no audible speech (%s); skipping "
+                "transcription to avoid hallucinated lines",
+                label, Path(path).name,
+            )
+            phase += 1
+            return []
         cb = None
         if progress is not None:
             phase_index = phase
@@ -184,18 +243,35 @@ def transcribe_online(
     with operation:
         if stage is not None:
             stage("transcribing")
-        me_segments = engine.transcribe(
-            me_wav, params, progress=phase_progress(), stage=stage,
-        )
+        if not track_has_speech(me_wav):
+            log.info(
+                "pipeline: mic track has no audible speech (%s); skipping "
+                "transcription to avoid hallucinated lines",
+                Path(me_wav).name,
+            )
+            me_segments = []
+        else:
+            me_segments = engine.transcribe(
+                me_wav, params, progress=phase_progress(), stage=stage,
+            )
         for segment in me_segments:
             segment.speaker = "me"
         phase += 1
         try:
-            them_segments = _room_segments(
-                them_wav, engine_key, params, phase_progress(), max_speakers, engine,
-                engine_model=engine_model,
-                stage=stage,
-            )
+            if not track_has_speech(them_wav):
+                log.info(
+                    "pipeline: system track has no audible speech (%s); "
+                    "skipping transcription and diarization to avoid "
+                    "hallucinated remote speakers",
+                    Path(them_wav).name,
+                )
+                them_segments = []
+            else:
+                them_segments = _room_segments(
+                    them_wav, engine_key, params, phase_progress(), max_speakers, engine,
+                    engine_model=engine_model,
+                    stage=stage,
+                )
         except DiarizationFailure as exc:
             for segment in exc.segments:
                 if not segment.speaker or segment.speaker == "unknown":

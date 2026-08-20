@@ -373,7 +373,10 @@ string lives in the frontend dictionary.
 - `src/lib/local-models.js` — direct missing-Whisper selection flow: resolves
   the catalog entry, asks a localized name/size-aware confirmation, preserves
   the previous selection on cancel/failure, and starts the explicit bridge
-  download after consent.
+  download after consent. Its pure `modelCapabilityReadiness` helper also
+  derives the Settings status strip from the selected flow, downloaded assets,
+  and credential requirements: Groq/OpenRouter require their keys, while a
+  Custom API may intentionally use a keyless localhost URL/model pair.
 - `src/lib/glossary.js` — pure `normalizeGlossary(values)` (trim, collapse
   whitespace, per-term and total-count caps, case-insensitive de-duplication)
   shared by the Settings global glossary and the Recorder per-meeting chips so
@@ -664,8 +667,12 @@ string lives in the frontend dictionary.
    `status.questionCancelled` toast is shown; styled with the danger palette).
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
    verification status (Groq + HF + OpenRouter, plus optional Custom API key),
-   organized into five tabs — Models, Transcription,
-    Appearance, API keys, and General. The dialog is styled as a console
+   organized into six tabs — Models, AI models, Transcription, Appearance, API
+   keys, and General. Models opens with a four-item readiness strip for
+   recognition, live, speakers, and AI; each local capability links to its
+   resource group and AI opens the dedicated provider tab. Active Whisper and
+   native-streaming cards use role-specific badges rather than one ambiguous
+   Active label. The dialog is styled as a console
     service panel: the left nav is a channel-strip patch bay where each
     section is a silk-screened mono label (uppercase, tracked) with a lamp
     LED that lights amber when the section is patched (active), and the

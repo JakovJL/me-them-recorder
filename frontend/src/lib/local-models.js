@@ -100,3 +100,42 @@ export function modelDownloadRelevant(download, flowSettings) {
   if (id.startsWith('pyannote')) return ['room', 'online'].includes(mode);
   return false;
 }
+
+// Readiness behind the four compact status items in Settings → Models.
+// Keep it pure so credentials and optional key semantics cannot drift between
+// the visual strip and focused tests. In particular, Groq transcription needs
+// a key, while a Custom API may intentionally be an unauthenticated localhost
+// endpoint and is ready once its saved URL/model pair exists.
+export function modelCapabilityReadiness(flowSettings, state, credentials = {}) {
+  const models = state?.models || [];
+  const activeWhisper = models.find(
+    (model) => model.kind === 'whisper'
+      && model.size_id === state?.active_whisper,
+  );
+  const live = state?.live_streaming || {};
+  const liveModelReady = (live.models || []).some(
+    (model) => model.id === flowSettings?.live_streaming_model
+      && model.downloaded,
+  );
+  const analysisProvider = flowSettings?.analysis_provider;
+
+  return {
+    recognition: flowSettings?.engine === 'groq'
+      ? Boolean(credentials.groq)
+      : Boolean(activeWhisper?.downloaded),
+    live: !flowSettings?.live_transcription
+      || flowSettings?.live_transcription_method !== 'streaming'
+      || Boolean(live.runtime?.ready && liveModelReady),
+    speakers: models.some(
+      (model) => model.kind === 'pyannote' && model.downloaded,
+    ),
+    ai: analysisProvider === 'openrouter'
+      ? Boolean(credentials.openrouter)
+      : analysisProvider === 'custom'
+        ? Boolean(
+          flowSettings?.custom_api_base_url
+          && flowSettings?.custom_api_model,
+        )
+        : false,
+  };
+}

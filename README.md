@@ -65,6 +65,12 @@ explicitly choose cloud transcription, summary, or Q&A.
   Any track that already completed its atomic write is kept instead of deleted.
   Long final passes show an indeterminate processing pulse while a model or
   cloud chunk is still running instead of leaving an old percentage on screen.
+  The final Call/Online pass skips a channel that contains only raw digital
+  silence or very low room tone, preventing Whisper from inventing lines on an
+  unused input while preserving quiet speech and short closing replies. When a
+  Quick draft gives concrete Russian-language evidence, an Auto Improve pass
+  reuses that hint instead of misdetecting code-mixed Russian as English; other
+  Cyrillic languages remain on automatic detection.
   An active re-transcription can be stopped from the same progress panel: the
   previous transcript and meeting context return immediately, late worker
   results are discarded, and source audio stays available for retry.
@@ -109,8 +115,10 @@ explicitly choose cloud transcription, summary, or Q&A.
   taskbar button while recording and background work continue. `Alt+R` starts
   recording and `Alt+S` stops it by default; both can be changed or disabled in
   Settings. The tray tooltip shows Recording, Saving, or the idle version.
-- **Live audio health meters** and a persistent warning if a channel is silent
-  or missing, so an incomplete recording never looks successful.
+- **Live audio health meters** and a persistent warning if a channel is silent,
+  missing, or its captured timeline finishes over a minute short of the meeting;
+  the final warning reports the approximate amount of missing audio so an
+  interrupted capture never looks successful.
 - **Meeting meta during recording** — set the meeting name and the
   interlocutor's name in the right sidebar before or during the call
   (paused included). The name applies to the final transcript, the title is
@@ -126,7 +134,9 @@ explicitly choose cloud transcription, summary, or Q&A.
   exports. Exporting the current meeting includes its generated summary even if
   the separate analysis files have not yet been saved.
 - **Local model management** — download, activate, and delete Whisper and
-  pyannote models from Settings → Models, with progress, cancel, and
+  pyannote models from Settings → Models, while AI providers have their own
+  Settings → AI models tab. A compact status strip links to recognition, live,
+  speaker, and AI readiness. Local downloads include progress, cancel, and
   a Compute device selector (Auto / NVIDIA GPU / CPU), plus a detected-device
   hint and an explicit Room/Online-room guard for CPU runtime,
   an explicit `start_recording` gate that refuses to record when the active
@@ -311,7 +321,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 748 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 755 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -373,6 +383,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.151** (the single source of truth is
+Current release: **v0.1.0-alpha.152** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

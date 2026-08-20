@@ -438,8 +438,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `loopback_device` identity.
 - The GUI health monitor marks a channel `missing` after 3 seconds without any
   callback block and `silent` after 15 seconds below -50 dBFS. These states are
-  warnings only: recording, source persistence, and transcription continue. Final
-  logs include device, block count, peak RMS, duration, and state.
+  warnings only: recording, source persistence, and transcription continue. At
+  Stop, a non-empty channel whose compact captured timeline is more than 60 s
+  shorter than the pause-adjusted meeting duration gets a separate localized
+  interruption warning with the approximate missing minutes. Because callback
+  timestamps remain compact if a device later recovers, the warning does not
+  claim where the gap occurred. Final logs include device, block count, peak
+  RMS, duration, and state.
 - `gui.web_api` reports the total size/count of direct WAV/FLAC/Opus files
   files against a 5 GiB warning threshold. `clear_recordings()` is blocked
   while recording/saving/transcribing/analyzing/answering or while the current
@@ -488,7 +493,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `_start_transcription` emits `transcription_state=running` for retries and
   re-transcription alike. The final `done` payload includes `duration`, the
   maximum end timestamp of the newly produced segments, so the frontend can
-  replace a loaded meeting's previous duration after a successful pass.
+  replace a loaded meeting's previous duration after a successful pass. For an
+  Auto-language Call/Online Improve, `_draft_language_hint` pins the final pass
+  to Russian only when the Quick draft metadata says `ru` or its script is
+  Cyrillic-dominant with Russian-specific evidence and no conflicting Cyrillic
+  markers. Other Cyrillic and Latin/mixed drafts remain on engine auto-detection.
 - `pipeline.py`: `transcribe_call` / `transcribe_room` / `transcribe_online` orchestrate mode →
   engine. `transcribe_call` tags by channel; `transcribe_room` + pyannote
   (source Local: corrected one-pass `WhisperXEngine.align_and_diarize`;
@@ -503,7 +512,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   speaker pass to `runtime_diarize`, so the
   published v3 runtime needs no rebuild for the integration repair or
   `max_speakers` hint. The worker itself uses the normal in-process
-  `WhisperXEngine` and `pyannote_diar` paths.
+  `WhisperXEngine` and `pyannote_diar` paths. Before Call/Online ASR, both raw
+  channels receive the same conservative one-second energy preflight: tracks
+  that never exceed -50 dBFS for at least 1% of windows or five windows are
+  skipped to prevent silence hallucinations, while unreadable files, sub-second
+  files, quiet usable speech, and a final partial window still reach the engine.
   `transcribe_room(with_diarization=False)` skips pyannote and returns segments
   with `speaker=None` — the path the "Transcribe a chosen audio file" importer
   uses for a Groq/Call setup with no local models. `_start_transcription` and

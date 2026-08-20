@@ -9,6 +9,7 @@ import pytest
 from gui.web_api import (
     DeviceChoice,
     WebApi,
+    _draft_language_hint,
     _recordings_storage_state,
     _stream_health,
 )
@@ -292,6 +293,74 @@ def test_empty_loopback_produces_persistent_result_warning():
     assert api.poll() == []
     api._set_capture_warning(warning)
     assert api.poll() == [{"kind": "capture_warning", "payload": warning}]
+
+
+def test_final_health_warns_when_capture_stalled_mid_session():
+    """A channel whose chunks stop well before the session end lost its tail."""
+    base = {
+        "me": {"state": "ok", "peak_dbfs": -20.0, "chunks": 100, "duration": 300.0, "last_chunk_end": 299.0},
+        "them": {"state": "ok", "peak_dbfs": -15.0, "chunks": 50, "duration": 300.0, "last_chunk_end": 100.0},
+    }
+
+    warning = WebApi._warning_from_health(base, final=True)
+
+    assert {"key": "warn.themCaptureStopped", "params": {"minutes": 3}} in warning
+    assert not any(w["key"] == "warn.themNotRecorded" for w in warning)
+
+    # Normal trailing silence shorter than the threshold is not a stall.
+    base["them"]["last_chunk_end"] = 250.0
+    warning = WebApi._warning_from_health(base, final=True)
+    assert not any(w["key"] == "warn.themCaptureStopped" for w in warning)
+
+    # A stalled mic channel is reported separately.
+    base["me"]["last_chunk_end"] = 50.0
+    warning = WebApi._warning_from_health(base, final=True)
+    assert {"key": "warn.micCaptureStopped", "params": {"minutes": 4}} in warning
+
+    # Mid-recording snapshots never flag a stall (the silent state already
+    # shows live); only the final health does.
+    warning = WebApi._warning_from_health(base, final=False)
+    assert not any("CaptureStopped" in w["key"] for w in warning)
+
+
+def test_draft_language_hint_forces_russian_on_cyrillic_draft():
+    """A clearly Cyrillic draft pins the improve pass to Russian."""
+    from transcribe.types import Segment
+
+    ru = [
+        Segment(0, 1, "Аккумулятор и элемент — это параметры стрима."),
+        Segment(1, 2, "Пять умножить на восемь будет сорок."),
+    ]
+    assert _draft_language_hint(ru) == "ru"
+
+    # English keeps auto-detect: script cannot tell en from de/fr.
+    en = [Segment(0, 1, "The accumulator collects all these numbers.")]
+    assert _draft_language_hint(en) is None
+
+    # Latin-dominant code-mixed text stays auto too.
+    mixed = [Segment(0, 1, "Accumulator equals five. Аккумулятор равен пяти.")]
+    assert _draft_language_hint(mixed) is None
+
+    # One long Russian side must not force the other, English-speaking Call
+    # channel through the Russian tokenizer.
+    bilingual = [
+        Segment(
+            0, 2,
+            "Щётчик объектов и аккумулятор должны обновляться после каждого шага.",
+            speaker="me",
+        ),
+        Segment(2, 3, "Please send the final report tomorrow.", speaker="them"),
+    ]
+    assert _draft_language_hint(bilingual) is None
+
+    # Cyrillic is not synonymous with Russian.  Distinct Ukrainian letters
+    # keep Whisper auto-detection active instead of forcing the wrong tokenizer.
+    uk = [Segment(0, 1, "Це український текст, у якому є літера ї та ґ.")]
+    assert _draft_language_hint(uk) is None
+
+    # Empty drafts and text without letters keep auto-detect.
+    assert _draft_language_hint([]) is None
+    assert _draft_language_hint([Segment(0, 1, "!!! ?")]) is None
 
 
 def test_empty_channel_warning_does_not_block_automatic_transcription(monkeypatch, tmp_path):

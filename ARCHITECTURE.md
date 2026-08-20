@@ -286,9 +286,20 @@ The callback and health monitor share that stream's lock, so live snapshots do
 not race with chunk appends.
 No callbacks for 3 seconds is `missing`; 15 seconds below -50 dBFS is `silent`.
 These states warn the user but never stop recording or automatic transcription.
+At Stop, a non-empty channel whose compact captured timeline is over 60 seconds
+shorter than the pause-adjusted session gets another localized warning with the
+approximate missing duration. A recovered callback stream remains compact, so
+the app reports the amount without pretending to know whether the gap was in
+the middle or at the end.
 The persistent warning is a list of message-key payloads (one per affected
 channel); an empty list is normalized to the absence sentinel before it crosses
 the bridge, preventing a blank warning banner.
+Before the final Call/Online ASR pass, each raw channel is checked without peak
+normalization. Digital silence and very low room tone skip Whisper/diarization
+to avoid hallucinated speakers, while the -50 dBFS boundary, short files, and a
+final partial analysis window preserve quiet or closing speech. An Auto-language
+Improve pass can reuse a concrete Russian Quick-draft hint; distinct non-Russian
+Cyrillic markers leave language detection automatic.
 
 ## Threading model (important)
 

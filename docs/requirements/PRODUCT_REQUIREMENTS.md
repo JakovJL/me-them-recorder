@@ -33,7 +33,7 @@ release, and **P2** is useful but can be deferred.
 | REC-003 | P1 | The user can pause and resume an active recording, and paused time is excluded from the meeting duration. |
 | REC-004 | P0 | Stop freezes capture, the timer, and recording controls immediately; the remaining captured audio is still saved and processed. |
 | REC-005 | P0 | If the final transcription fails, the draft remains visible and the source audio remains available for retry. |
-| CAP-001 | P1 | The app warns when a Call channel is missing or silent without silently claiming that the capture is complete. |
+| CAP-001 | P1 | The app warns when a Call channel is missing, silent, or finishes materially shorter than the meeting, without silently claiming that the capture is complete. |
 | TRN-001 | P0 | The user can transcribe with the Local engine when the required runtime and models are installed. |
 | TRN-002 | P0 | The user can choose Groq transcription and is informed that audio will be uploaded. |
 | TRN-003 | P1 | In Call/Online room, the user can choose live transcription Off, Periodic chunks, or true native Streaming. Live channel identity is `me` for microphone and `them` for loopback; Room never claims live speaker separation. |
@@ -42,6 +42,7 @@ release, and **P2** is useful but can be deferred.
 | TRN-006 | P1 | The user can configure a global glossary and a per-meeting glossary. Terms are normalized, bounded, and used only for transcription prompts. |
 | TRN-007 | P1 | After live Stop, the user can keep a complete Quick transcript, ask before further work, or improve automatically. While source audio exists, Improve can re-run the selected WhisperX/Groq engine with no glossary, current terms, or a template and supported diarization without erasing Quick on failure/cancel. |
 | TRN-008 | P1 | Native streaming runtime and selectable Q4/Q5/Q8 GGUF models are independent, explicit, size/SHA-256-verified downloads. An absent component blocks Streaming Start with setup guidance, not a silent fallback. |
+| TRN-009 | P1 | A final Call/Online pass does not invent transcript lines for a raw silent channel, does not discard quiet or short closing speech, and may reuse only an unambiguous Quick-draft language hint when Auto detection is unreliable. |
 | OUT-001 | P0 | Saving a completed transcript writes both a human-readable `.txt` file and a machine-readable `.json` file. |
 | OUT-002 | P1 | The user can search, reopen, and copy saved meetings from local history. Malformed history files do not break the history list. |
 | OUT-005 | P2 | In history, the user can browse saved meetings on a per-day calendar. Days with meetings show a heat intensity, and choosing a day filters the list to that day. |
@@ -54,6 +55,7 @@ release, and **P2** is useful but can be deferred.
 | ANA-004 | P0 | Analysis privacy settings are explicit. The app does not automatically switch providers or paid models after a failure. |
 | SET-001 | P1 | Accepted settings changes persist across restart, while invalid or partial settings safely fall back to validated defaults. |
 | SET-002 | P1 | All user-facing UI text and backend message payloads work in each supported interface language. Settings exposes a Language group (Appearance tab) listing all supported locales; changing the language updates visible messages immediately. |
+| SET-003 | P2 | Settings separates local recording/live resources from AI providers and shows honest readiness for recognition, live, speaker separation, and the selected AI provider. |
 | APP-001 | P1 | Closing the window hides it to the Windows tray without stopping recording or background work; an explicit Exit performs a safe shutdown. |
 | APP-002 | P1 | Updates require user approval and a size/hash verification before installation. Installation is blocked while recording or processing is active. |
 | APP-003 | P1 | A CPU local runtime supports Call mode and prevents an unsupported Room configuration. |

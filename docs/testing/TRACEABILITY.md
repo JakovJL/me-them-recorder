@@ -12,9 +12,10 @@ expanded.
 | REC-003 | — | TC-REC-002 | Automated: recording state tests |
 | REC-004 | AC-REC-002 | TC-REC-001 | Automated: Stop state tests; manual device coverage required |
 | REC-005 | AC-REC-003 | TC-REC-005 | Automated: transcription failure/retry tests |
-| CAP-001 | AC-CAP-001 | TC-REC-003 | Target: add end-to-end health-monitor case |
+| CAP-001 | AC-CAP-001 | TC-REC-003 | Automated: missing/silent and final compact-timeline interruption warnings; manual device recovery coverage required |
 | TRN-003, TRN-007 | AC-REC-005 | TC-REC-004, TC-REC-007, TC-REC-008 | Automated: settings migration, live delta, Quick lifecycle, Improve/cancel/failure tests; native timing/audio quality manual coverage required |
 | TRN-008, NFR-008 | AC-TRN-005 | TC-TRN-007 | Automated: catalog, downloader, archive/path/protocol and crash-fallback contracts; Target: native build plus full corpus/hardware/update audit |
+| TRN-009 | AC-TRN-006 | TC-TRN-008 | Automated: raw silence/room-tone/quiet/final-tail classification, Call/Online channel skipping, and conservative Russian draft hint |
 | TRN-004 | AC-TRN-001 | TC-TRN-001, TC-TRN-002 | Automated: setup/model guard tests |
 | TRN-005 | AC-TRN-003 | TC-TRN-006 | Automated: audio I/O tests; manual installed-build coverage required |
 | TRN-006 | — | TC-SET-001 | Automated: glossary tests |
@@ -28,6 +29,7 @@ expanded.
 | ANA-003, ANA-004 | AC-ANA-002 | TC-ANA-003, TC-ANA-004 | Automated: estimate/retry/privacy tests |
 | SET-001 | AC-SET-001 | TC-SET-001 | Automated: settings/WebApi tests |
 | SET-002 | AC-SET-001 | TC-SET-002 | Automated: i18n/event tests; full locale manual pass required |
+| SET-003 | AC-SET-002 | TC-SET-003 | Automated: pure model-capability readiness matrix; manual Settings navigation pass required |
 | APP-001 | AC-APP-001 | TC-APP-001 | Target: native tray smoke test |
 | APP-002 | AC-APP-002 | TC-APP-002 | Automated: updater tests; release channel manual coverage required |
 | APP-003 | AC-TRN-004 | TC-TRN-004 | Automated: device/mode guard tests |

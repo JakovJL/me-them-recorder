@@ -86,6 +86,9 @@ manual or automated tests without changing their meaning.
   silence threshold
 - **When** the health monitor detects the condition
 - **Then** a persistent localized warning identifies the affected channel.
+- **And** if the final captured timeline is more than 60 seconds shorter than
+  the meeting, the warning reports the approximate amount missing without
+  claiming where the interruption occurred.
 - **And** the app does not silently discard the recording or claim that the
   channel was healthy.
 
@@ -145,6 +148,20 @@ manual or automated tests without changing their meaning.
 - **And** a native crash cannot terminate capture; source audio remains playable.
 - **And** publishing the assets remains blocked while any mandatory streaming
   audit gate is `not_run` or failed.
+
+### AC-TRN-006 — Honest final channel transcription
+
+**Covers:** TRN-009.
+
+- **Given** a final Call/Online source channel contains digital silence or only
+  very low room tone
+- **When** the full-source transcription or Improve pass runs
+- **Then** that channel does not enter ASR/diarization and contributes no
+  hallucinated speaker lines.
+- **And** speech at the capture-health boundary, a sub-second file, or a short
+  reply in the final partial analysis window still reaches ASR.
+- **And** Auto Improve pins Russian only from concrete draft metadata or
+  Russian-specific script evidence; other Cyrillic and mixed drafts stay Auto.
 
 ## Output and history
 
@@ -254,6 +271,17 @@ manual or automated tests without changing their meaning.
   tab) of Settings that lists all supported locales.
 - **And** visible status, warning, and error messages use the newly selected
   language without changing their stable backend message keys.
+
+### AC-SET-002 — Model capability map
+
+**Covers:** SET-003.
+
+- **Given** the user opens Settings → Models
+- **When** local assets, selected engines/providers, or credentials differ
+- **Then** recognition, live, speakers, and AI show their actual readiness and
+  link to the relevant local group or dedicated AI models tab.
+- **And** Groq/OpenRouter are not marked ready without required credentials,
+  while a saved keyless Custom API URL/model pair may be ready.
 
 ### AC-APP-001 — Tray and safe exit
 

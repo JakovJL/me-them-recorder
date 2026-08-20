@@ -264,3 +264,141 @@ def test_room_uses_injected_or_created_local_engine(monkeypatch):
             Path("room-groq.wav"), "groq", default_params("en")
         )
     assert [segment.text for segment in failure.value.segments] == ["groq"]
+
+
+def _write_audio(path: Path, samples) -> Path:
+    import numpy as np
+    import soundfile as sf
+
+    sf.write(str(path), np.asarray(samples, dtype=np.float32), 16_000)
+    return path
+
+
+def test_track_has_speech_classifies_quiet_tracks_as_silent(tmp_path):
+    """Near-silent tracks (the incident mic channel) must be skipped."""
+    import numpy as np
+
+    silent = _write_audio(
+        tmp_path / "silent.wav", np.zeros(16_000 * 30, dtype=np.float32)
+    )
+    assert pipeline.track_has_speech(silent) is False
+
+    rng = np.random.default_rng(0)
+    room_tone = _write_audio(
+        tmp_path / "room-tone.wav", rng.normal(0, 0.002, 16_000 * 30)
+    )
+    assert pipeline.track_has_speech(room_tone) is False
+
+    t = np.arange(16_000 * 30) / 16_000.0
+    speech = _write_audio(
+        tmp_path / "speech.wav", 0.05 * np.sin(2 * np.pi * 220 * t)
+    )
+    assert pipeline.track_has_speech(speech) is True
+
+    # Capture health accepts speech down to -50 dBFS.  A quiet but usable
+    # voice around -45 dBFS must reach Whisper too instead of being silently
+    # dropped by a stricter prefilter.
+    quiet_speech = _write_audio(
+        tmp_path / "quiet-speech.wav", 0.008 * np.sin(2 * np.pi * 220 * t)
+    )
+    assert pipeline.track_has_speech(quiet_speech) is True
+
+    # A track that is mostly silence but contains a few seconds of real
+    # speech is kept: the absolute floor protects short utterances.
+    mix = np.zeros(16_000 * 60, dtype=np.float32)
+    mix[10_000:15_000] = 0.05 * np.sin(2 * np.pi * 220 * (np.arange(5_000) / 16_000.0))
+    assert pipeline.track_has_speech(_write_audio(tmp_path / "mix.wav", mix)) is True
+
+    # Do not trim away a final partial window: a short closing reply can be
+    # the only speech on an otherwise silent channel.
+    tail = np.zeros(16_000 * 2 + 8_000, dtype=np.float32)
+    tail[-8_000:] = 0.05 * np.sin(2 * np.pi * 220 * (np.arange(8_000) / 16_000.0))
+    assert pipeline.track_has_speech(_write_audio(tmp_path / "tail.wav", tail)) is True
+
+
+def test_call_skips_silent_track_but_transcribes_the_other(tmp_path):
+    """Improve must not invent "Obrigado."-style lines for a silent mic."""
+    import numpy as np
+
+    silent = _write_audio(tmp_path / "me.wav", np.zeros(16_000 * 5, dtype=np.float32))
+    t = np.arange(16_000 * 5) / 16_000.0
+    loud = _write_audio(
+        tmp_path / "them.wav", 0.1 * np.sin(2 * np.pi * 440 * t)
+    )
+
+    class FakeEngine:
+        def __init__(self):
+            self.calls = []
+
+        def transcribe(self, path, params, progress=None, stage=None):
+            self.calls.append(path)
+            return [Segment(0.0, 1.0, path.stem)]
+
+    engine = FakeEngine()
+    result = pipeline.transcribe_call(
+        silent, loud, "local", default_params("en"), engine=engine,
+    )
+
+    assert engine.calls == [loud]
+    assert [segment.speaker for segment in result] == ["them"]
+
+
+def test_online_skips_silent_mic_track(monkeypatch, tmp_path):
+    import numpy as np
+
+    silent = _write_audio(tmp_path / "me.wav", np.zeros(16_000 * 5, dtype=np.float32))
+    t = np.arange(16_000 * 5) / 16_000.0
+    loud = _write_audio(
+        tmp_path / "them.wav", 0.1 * np.sin(2 * np.pi * 440 * t)
+    )
+
+    class FakeEngine:
+        def __init__(self):
+            self.calls = []
+
+        def transcribe(self, path, params, progress=None, stage=None):
+            self.calls.append(path)
+            return [Segment(0.0, 1.0, path.stem)]
+
+    captured = {}
+
+    def fake_room(path, engine_key, params, progress, max_speakers, shared, **kwargs):
+        captured["path"] = path
+        return [Segment(0.0, 1.0, "remote", speaker="SPEAKER_00")]
+
+    monkeypatch.setattr(pipeline, "_room_segments", fake_room)
+    result = pipeline.transcribe_online(
+        silent, loud, "groq", default_params("en"), engine=FakeEngine(),
+    )
+
+    assert captured["path"] == loud
+    assert [segment.speaker for segment in result] == ["SPEAKER_00"]
+
+
+def test_online_skips_silent_system_track(monkeypatch, tmp_path):
+    """Online mode must not hallucinate remote speakers from digital silence."""
+    import numpy as np
+
+    t = np.arange(16_000 * 5) / 16_000.0
+    loud = _write_audio(
+        tmp_path / "me.wav", 0.1 * np.sin(2 * np.pi * 440 * t)
+    )
+    silent = _write_audio(
+        tmp_path / "them.wav", np.zeros(16_000 * 5, dtype=np.float32)
+    )
+
+    class FakeEngine:
+        def transcribe(self, path, params, progress=None, stage=None):
+            return [Segment(0.0, 1.0, path.stem)]
+
+    def unexpected_room(*_args, **_kwargs):
+        raise AssertionError("silent system audio must not enter ASR/diarization")
+
+    monkeypatch.setattr(pipeline, "_room_segments", unexpected_room)
+    result = pipeline.transcribe_online(
+        loud, silent, "local", default_params("en"), engine=FakeEngine(),
+    )
+
+    assert [(segment.speaker, segment.text) for segment in result] == [
+        ("me", "me")
+    ]

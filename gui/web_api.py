@@ -79,6 +79,12 @@ POLL_MS = 200
 MISSING_CALLBACK_GRACE_SECONDS = 3.0
 QUIET_SIGNAL_GRACE_SECONDS = 15.0
 QUIET_SIGNAL_DBFS = -50.0
+# A channel whose captured timeline is this far shorter than the session
+# stalled during recording (e.g. a WASAPI loopback that stopped feeding).
+# Capture timestamps are compact, so a later recovery cannot locate the exact
+# gap; the writer pads the missing duration with silence at the end. Surface
+# the amount of lost audio instead of claiming a complete transcript.
+CAPTURE_STALL_WARNING_SECONDS = 60.0
 EMPTY_SIGNAL_DBFS = -80.0
 MAX_SPEAKER_NAME_CHARS = 60
 # Matches the frontend meeting-name input maxlength.
@@ -335,12 +341,83 @@ def _recordings_storage_state() -> dict:
     }
 
 
+def _draft_language_hint(draft: list) -> str | None:
+    """Concrete language for the improve pass inferred from draft text.
+
+    Returns ``"ru"`` when segment metadata already says Russian or the text
+    is both Cyrillic-dominant and carries Russian-specific evidence, else None
+    to keep auto-detect. Cyrillic alone is insufficient because Ukrainian,
+    Belarusian, Serbian, Macedonian, and Bulgarian must not be forced through
+    the Russian tokenizer. Whisper's own auto language detection samples only
+    the first ~30 s and can pick the wrong language on code-mixed speech — a
+    Russian lecture with English terms ("stream", "accumulator") gets
+    detected as English with low confidence and is then forced through the
+    English tokenizer, producing garbled text and repetition hallucinations
+    while the draft (transcribed from the same audio) is clean. Script
+    dominance is a cheap, reliable signal for that case; every populated
+    speaker/channel must pass it so a bilingual call is not forced to Russian.
+    Latin scripts are left to auto because script cannot tell English, German
+    or French apart.
+    """
+    if not draft:
+        return None
+    text_segments = [
+        segment for segment in draft
+        if (getattr(segment, "text", None) or "").strip()
+    ]
+    languages = [
+        str(getattr(segment, "language", "") or "").strip().lower()
+        for segment in text_segments
+    ]
+    concrete_languages = [value for value in languages if value not in ("", "auto")]
+    if concrete_languages and len(concrete_languages) == len(text_segments):
+        return "ru" if set(concrete_languages) == {"ru"} else None
+    if any(value != "ru" for value in concrete_languages):
+        return None
+
+    text_by_speaker: dict[str, list[str]] = {}
+    for segment in text_segments:
+        text = (getattr(segment, "text", None) or "").strip()
+        speaker = str(getattr(segment, "speaker", None) or "__draft__")
+        text_by_speaker.setdefault(speaker, []).append(text)
+    text = " ".join(
+        part for parts in text_by_speaker.values() for part in parts
+    )
+    letters = [ch for ch in text if ch.isalpha()]
+    if not letters:
+        return None
+    cyrillic = sum(1 for ch in letters if "\u0400" <= ch <= "\u04ff")
+    lowered = text.lower()
+    other_cyrillic_markers = set("іїєґўјљњћџѓќѕ")
+    if any(ch in other_cyrillic_markers for ch in lowered):
+        return None
+    for parts in text_by_speaker.values():
+        speaker_letters = [
+            ch for ch in " ".join(parts) if ch.isalpha()
+        ]
+        if not speaker_letters:
+            continue
+        speaker_cyrillic = sum(
+            1 for ch in speaker_letters if "\u0400" <= ch <= "\u04ff"
+        )
+        if speaker_cyrillic / len(speaker_letters) < 0.6:
+            return None
+    russian_markers = set("ыэёъщ")
+    return (
+        "ru"
+        if cyrillic / len(letters) >= 0.6
+        and any(ch in russian_markers for ch in lowered)
+        else None
+    )
+
+
 def _stream_health(stream, elapsed: float) -> dict:
     """Build a lightweight health snapshot from callback-time RMS metadata."""
     with stream.lock:
         chunks = stream.chunks
         count = len(chunks)
         latest_rms = float(chunks[-1].rms) if chunks else 0.0
+        last_chunk_end = float(chunks[-1].t_end) if chunks else 0.0
         cutoff = max(0.0, elapsed - QUIET_SIGNAL_GRACE_SECONDS)
         recent_peak = 0.0
         for chunk in reversed(chunks):
@@ -372,6 +449,7 @@ def _stream_health(stream, elapsed: float) -> dict:
         "rms_dbfs": round(_dbfs(latest_rms), 1),
         "peak_dbfs": round(_dbfs(peak_rms), 1),
         "duration": round(duration, 3),
+        "last_chunk_end": round(last_chunk_end, 3),
         "device": stream.device.name,
     }
 
@@ -3693,6 +3771,26 @@ class WebApi:
             warnings.append(_msg("warn.micNotRecorded"))
         if them_empty:
             warnings.append(_msg("warn.themNotRecorded"))
+        if final:
+            # A channel whose compact captured timeline is shorter than the
+            # session lost audio. The exact gap may be in the middle if the
+            # device resumed, so report the amount without claiming that the
+            # missing content was necessarily the final tail.
+            for label, channel in (("me", me), ("them", them)):
+                if channel is None or not channel.get("chunks"):
+                    continue
+                missing = float(channel.get("duration", 0.0)) - float(
+                    channel.get("last_chunk_end", 0.0)
+                )
+                if missing > CAPTURE_STALL_WARNING_SECONDS:
+                    warnings.append(
+                        _msg(
+                            "warn.micCaptureStopped"
+                            if label == "me"
+                            else "warn.themCaptureStopped",
+                            minutes=max(1, int(round(missing / 60.0))),
+                        )
+                    )
         return warnings
 
     def _set_capture_warning(self, warning: str | list[dict]) -> None:
@@ -5419,6 +5517,23 @@ class WebApi:
         )
         recovery_is_draft = preserved_quality == "draft"
         draft_snapshot = list(draft_segments or [])
+        # Whisper's auto language detection samples only the first ~30 s and
+        # can pick the wrong language on code-mixed speech: a Russian lecture
+        # with English technical terms gets detected as "en" at ~0.4
+        # confidence and is then forced through the English tokenizer,
+        # garbling the transcript and adding repetition hallucinations, while
+        # the live draft (already transcribed from the same audio) is clean.
+        # When the draft carries Russian-specific evidence, hand the improve
+        # pass a concrete language instead of trusting that guess. Other
+        # Cyrillic and Latin/mixed drafts keep auto.
+        if language == "auto" and mode_key in ("call", "online"):
+            draft_hint = _draft_language_hint(draft_snapshot)
+            if draft_hint:
+                language = draft_hint
+                log.info(
+                    "transcription: language auto -> %s (draft is %s-dominant)",
+                    draft_hint, "cyrillic",
+                )
         # A Quick transcript is a complete meeting boundary, so its pending
         # Recorder fields have already been cleared. Capture the frozen Call
         # speaker name from the visible transcript before replacing it; this
