@@ -9,7 +9,7 @@ participant gets a numbered identity.
 from __future__ import annotations
 
 import logging
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -30,6 +30,56 @@ _SILENCE_WINDOW_SECONDS = 1.0
 _SILENCE_FLOOR_DBFS = -50.0
 _SILENCE_MIN_RATIO = 0.01      # >= 1% of 1-second windows above the floor
 _SILENCE_MIN_SPEECH_SECONDS = 5.0  # ...or at least this much total speech
+
+
+@contextmanager
+def _engine_operation_scope(engine: object, *, shared: bool):
+    """Serialize a full engine pass and bound its auxiliary GPU lifetime.
+
+    The cached WhisperX engine keeps its CTranslate2 ASR model hot, but
+    alignment/pyannote allocations must not survive between Online/Room
+    operations on 4 GB GPUs.  Releasing before the pass handles state retained
+    by older runs; releasing in ``finally`` also covers cancellation, CUDA OOM,
+    and diarization failures.
+    """
+    if shared:
+        from transcribe.engine_pool import engine_operation
+
+        operation = engine_operation(engine)
+    else:
+        operation = nullcontext()
+    release_auxiliary = getattr(engine, "release_auxiliary_models", None)
+    with operation:
+        if callable(release_auxiliary):
+            release_auxiliary()
+        try:
+            yield
+        finally:
+            if callable(release_auxiliary):
+                release_auxiliary()
+
+
+def _release_external_diarization_runtime(engine: object | None = None) -> None:
+    """Terminate the published Local Runtime after a GPU diarization pass.
+
+    Local Runtime v3 predates operation-scoped auxiliary cleanup and caches
+    pyannote inside its persistent worker.  Ending that worker is the only
+    backward-compatible way for the lightweight app to return its CUDA memory
+    without rebuilding the multi-gigabyte runtime.  A future request starts a
+    fresh worker and reloads the ASR model normally.
+    """
+    try:
+        from local_runtime_client import shutdown_runtime_client
+
+        shutdown_runtime_client()
+    except Exception:  # noqa: BLE001
+        log.warning(
+            "pipeline: could not release Local Runtime after diarization",
+            exc_info=True,
+        )
+    mark_released = getattr(engine, "runtime_released", None)
+    if callable(mark_released):
+        mark_released()
 
 
 def track_has_speech(path: Path) -> bool:
@@ -126,12 +176,7 @@ def transcribe_call(
         phase += 1
         return segs
 
-    if shared_engine is not None:
-        from transcribe.engine_pool import engine_operation
-        operation = engine_operation(engine)
-    else:
-        operation = nullcontext()
-    with operation:
+    with _engine_operation_scope(engine, shared=shared_engine is not None):
         me_segments = run_phase(me_wav, "me")
         them_segments = run_phase(them_wav, "them")
 
@@ -179,12 +224,7 @@ def transcribe_room(
     shared_engine = engine
     if engine_key == "local":
         engine = engine or _create_engine(engine_key, engine_model)
-    if shared_engine is not None:
-        from transcribe.engine_pool import engine_operation
-        operation = engine_operation(engine)
-    else:
-        operation = nullcontext()
-    with operation:
+    with _engine_operation_scope(engine, shared=shared_engine is not None):
         return _room_segments(
             mono_wav, engine_key, params, progress, max_speakers, engine,
             engine_model=engine_model,
@@ -234,13 +274,7 @@ def transcribe_online(
 
         return cb
 
-    if shared_engine is not None:
-        from transcribe.engine_pool import engine_operation
-        operation = engine_operation(engine)
-    else:
-        operation = nullcontext()
-
-    with operation:
+    with _engine_operation_scope(engine, shared=shared_engine is not None):
         if stage is not None:
             stage("transcribing")
         if not track_has_speech(me_wav):
@@ -337,6 +371,8 @@ def _room_segments(
                 )
             except LocalRuntimeWorkerError as exc:
                 raise DiarizationFailure(str(exc), segments) from exc
+            finally:
+                _release_external_diarization_runtime(engine)
             merge_mod.merge(segments, turns)
             return segments
         # WhisperX's fused path both aligns and separates speakers in one pass;
@@ -372,7 +408,10 @@ def _room_segments(
         if use_external_runtime():
             from local_runtime_client import runtime_diarize
 
-            turns = runtime_diarize(mono_wav, max_speakers=max_speakers)
+            try:
+                turns = runtime_diarize(mono_wav, max_speakers=max_speakers)
+            finally:
+                _release_external_diarization_runtime(engine)
         else:
             turns = pyannote_diar.diarize(mono_wav, max_speakers=max_speakers)
         merge_mod.merge(segments, turns)

@@ -14,6 +14,7 @@ VRAM strategy (item 7):
 """
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import threading
@@ -95,6 +96,43 @@ class WhisperXEngine:
         # (live worker + post-stop worker) share a single whisperx.load_model
         # instead of racing into a double CUDA init that OOMs/segfaults.
         self._model_lock = threading.Lock()
+
+    def release_auxiliary_models(self) -> None:
+        """Release operation-scoped alignment/diarization CUDA memory.
+
+        The process-wide engine pool deliberately keeps the CTranslate2 ASR
+        model hot.  Wav2Vec2 alignment and pyannote are different: retaining
+        either after an Online/Room pass leaves too little transient VRAM for
+        the next ASR encoder allocation on a 4 GB GPU.  Alignment models are
+        reachable through ``_align_model_cache``; pyannote is operation-local
+        and becomes collectible when the pipeline calls this method after the
+        fused operation unwinds.
+
+        Cleanup is best-effort and must never replace a transcription result
+        (or its original error) with an allocator-maintenance failure.
+        """
+        cached_align_models = len(self._align_model_cache)
+        self._align_model_cache.clear()
+        gc.collect()
+
+        device = self._device_choice
+        if device is None or device.device != "cuda":
+            return
+        try:
+            import torch  # type: ignore
+
+            torch.cuda.empty_cache()
+        except Exception:  # noqa: BLE001
+            log.warning(
+                "whisperx: could not release auxiliary CUDA cache",
+                exc_info=True,
+            )
+            return
+        if cached_align_models:
+            log.info(
+                "whisperx: released %d cached alignment model(s) from CUDA",
+                cached_align_models,
+            )
 
     @property
     def device_choice(self) -> DeviceChoice:

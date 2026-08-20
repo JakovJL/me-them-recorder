@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import os
 import sys
 from contextlib import nullcontext
@@ -112,6 +113,29 @@ def test_cached_tokenizer_is_reused_for_same_forced_language():
     engine._transcribe_audio(np.zeros(160, dtype=np.float32), default_params("en"))
 
     assert model.tokenizer_at_call is original_tokenizer
+
+
+def test_release_auxiliary_models_clears_cuda_alignment_cache(monkeypatch):
+    empty_cache_calls = []
+    collect_calls = []
+    fake_torch = SimpleNamespace(
+        cuda=SimpleNamespace(empty_cache=lambda: empty_cache_calls.append(True))
+    )
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setattr(gc, "collect", lambda: collect_calls.append(True) or 0)
+
+    engine = WhisperXEngine()
+    engine._device_choice = DeviceChoice("cuda", "int8_float16", "test")
+    engine._align_model_cache = {
+        "en": (object(), {}),
+        "ru": (object(), {}),
+    }
+
+    engine.release_auxiliary_models()
+
+    assert engine._align_model_cache == {}
+    assert collect_calls == [True]
+    assert empty_cache_calls == [True]
 
 
 def test_load_audio_mono_decodes_and_resamples_without_external_ffmpeg(

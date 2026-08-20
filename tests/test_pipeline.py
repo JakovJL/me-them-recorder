@@ -181,6 +181,55 @@ def test_online_no_remote_boundaries_falls_back_to_them(monkeypatch):
     ]
 
 
+def test_online_bounds_auxiliary_gpu_models_to_one_operation(monkeypatch):
+    events = []
+
+    class FakeEngine:
+        def release_auxiliary_models(self):
+            events.append("release")
+
+        def transcribe(self, path, params, progress=None, stage=None):
+            events.append("transcribe")
+            return [Segment(0.0, 1.0, "me")]
+
+    def fake_room(*_args, **_kwargs):
+        events.append("diarize")
+        return [Segment(1.0, 2.0, "remote", speaker="SPEAKER_00")]
+
+    monkeypatch.setattr(pipeline, "_room_segments", fake_room)
+    pipeline.transcribe_online(
+        Path("me.wav"),
+        Path("them.wav"),
+        "local",
+        default_params("en"),
+        engine=FakeEngine(),
+    )
+
+    assert events == ["release", "transcribe", "diarize", "release"]
+
+
+def test_online_releases_auxiliary_gpu_models_after_cuda_failure():
+    releases = []
+
+    class FailingEngine:
+        def release_auxiliary_models(self):
+            releases.append(True)
+
+        def transcribe(self, path, params, progress=None, stage=None):
+            raise RuntimeError("CUDA failed with error out of memory")
+
+    with pytest.raises(RuntimeError, match="out of memory"):
+        pipeline.transcribe_online(
+            Path("me.wav"),
+            Path("them.wav"),
+            "local",
+            default_params("en"),
+            engine=FailingEngine(),
+        )
+
+    assert releases == [True, True]
+
+
 def test_room_uses_injected_or_created_local_engine(monkeypatch):
     class FakeEngine:
         def __init__(self):
@@ -225,6 +274,12 @@ def test_room_uses_injected_or_created_local_engine(monkeypatch):
     from diarize.merge import SpeakerTurn
 
     monkeypatch.setattr(runtime_manager, "use_external_runtime", lambda: True)
+    runtime_shutdowns = []
+    monkeypatch.setattr(
+        local_runtime_client,
+        "shutdown_runtime_client",
+        lambda: runtime_shutdowns.append(True),
+    )
     runtime_hints = {}
     monkeypatch.setattr(
         local_runtime_client,
@@ -245,6 +300,7 @@ def test_room_uses_injected_or_created_local_engine(monkeypatch):
     assert runtime_engine.transcribe_calls == [Path("room-runtime.wav")]
     assert runtime_hints["max_speakers"] == 2
     assert runtime_result[0].speaker == "SPEAKER_01"
+    assert runtime_shutdowns == [True]
 
     monkeypatch.setattr(
         local_runtime_client,
@@ -264,6 +320,7 @@ def test_room_uses_injected_or_created_local_engine(monkeypatch):
             Path("room-groq.wav"), "groq", default_params("en")
         )
     assert [segment.text for segment in failure.value.segments] == ["groq"]
+    assert runtime_shutdowns == [True, True]
 
 
 def _write_audio(path: Path, samples) -> Path:

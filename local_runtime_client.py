@@ -367,6 +367,10 @@ class LocalRuntimeEngine:
         # on the first cold call, not on every live chunk.
         self._model_loaded = False
 
+    def runtime_released(self) -> None:
+        """Mark the proxy cold after its persistent worker was terminated."""
+        self._model_loaded = False
+
     def _ensure_model(
         self,
         params: TranscribeParams,

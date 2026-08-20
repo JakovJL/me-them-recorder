@@ -143,10 +143,17 @@ Both are created via `transcribe/pipeline._create_engine` and share the
 build, `LocalRuntimeEngine` preserves that interface over a versioned JSON-lines
 protocol to `MeThemLocalRuntime.exe`; live arrays travel through short-lived
 `.npy` files, while source-audio paths and progress events travel directly.
-The persistent worker keeps the selected WhisperX engine hot. Its client uses
-a bounded five-minute no-response wait and terminates protocol-desynchronized
-workers before a later request can reuse them. Installed Local + Room and Groq
-+ Room send the local diarization pass through that worker. A diarization
+The persistent worker keeps the selected WhisperX engine hot for ordinary
+Call work. Full source operations bound auxiliary GPU lifetime: source runs
+drop cached alignment models and collect unused Torch CUDA blocks before and
+after each serialized engine pass while retaining the CTranslate2 ASR model;
+installed Room/Online diarization terminates the backward-compatible Local
+Runtime v3 worker afterward because that published protocol cannot selectively
+release its process-cached pyannote model. The next local operation starts a
+clean worker. Its client uses a bounded five-minute no-response wait and
+terminates protocol-desynchronized workers before a later request can reuse
+them. Installed Local + Room and Groq + Room send the local diarization pass
+through that worker. A diarization
 failure preserves the plain transcript, publishes a persistent localized
 warning, and never masquerades as a successful one-speaker split. The immutable
 `cu121-v1` runtime was

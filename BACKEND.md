@@ -311,7 +311,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   concurrent first callers invoke `whisperx.load_model` exactly once.
   `engine_pool.engine_operation` separately serializes each complete live
   window against the shared post-stop full-source pass, because both WhisperX and
-  Groq engine instances must not be invoked concurrently.
+  Groq engine instances must not be invoked concurrently. The pipeline's
+  operation scope calls `WhisperXEngine.release_auxiliary_models()` before and
+  after every complete pass: the pooled CTranslate2 ASR model stays hot, while
+  stale Wav2Vec2 alignment references are dropped, pyannote cycles are
+  collected, and Torch's unused CUDA blocks are returned. Cleanup also runs in
+  `finally` after cancellation, diarization failure, or CUDA OOM. Published
+  Local Runtime v3 has no auxiliary-release protocol and caches pyannote inside
+  its process, so Room/Online diarization terminates that worker afterward and
+  marks the proxy cold; the next operation starts a clean worker and reports
+  model loading normally. This keeps sequential Online/Room Improve passes
+  within the 4 GB GPU budget without rebuilding the immutable runtime.
 - `_stop_live_worker` joins the worker with a ~2 s grace instead of 60 s,
   so a wedged live request does not pin the JS bridge. A late live result is
   retained in the draft buffer but cannot emit `partial` over the final UI;
