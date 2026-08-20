@@ -108,6 +108,35 @@ function Remove-WorkspaceDirectory {
     }
 }
 
+function Wait-FileUnlocked {
+    param(
+        [string]$Path,
+        [int]$TimeoutSeconds = 15
+    )
+    $Deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    while ($true) {
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+            throw "Ожидаемый файл исчез до проверки блокировки: $Path"
+        }
+        try {
+            $Handle = [IO.File]::Open(
+                $Path,
+                [IO.FileMode]::Open,
+                [IO.FileAccess]::Read,
+                [IO.FileShare]::None
+            )
+            $Handle.Dispose()
+            return
+        }
+        catch [IO.IOException] {
+            if ([DateTime]::UtcNow -ge $Deadline) {
+                throw "Файл не освободился за $TimeoutSeconds с: $Path"
+            }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+}
+
 function Find-InnoCompiler {
     if ($env:ISCC_PATH -and (Test-Path -LiteralPath $env:ISCC_PATH)) {
         return $env:ISCC_PATH
@@ -225,6 +254,10 @@ function Invoke-InstallerSmoke {
             $InstallerSmokeRoot `
             $InstallerSmokeData `
             "Проверяем приложение, установленное из Setup"
+        # WaitForExit can beat the final Windows/antivirus executable-handle
+        # release. Starting Inno uninstall in that window makes it report
+        # success while leaving only MeThemRecorder.exe behind.
+        Wait-FileUnlocked $InstalledExe
     }
     catch {
         $PrimaryError = $_

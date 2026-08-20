@@ -188,7 +188,10 @@ app is merely slow.
 
 After Inno Setup finishes, the release pipeline silently installs that exact
 Setup into `build/installer-smoke-app`, repeats the frozen smoke test from the
-installed path with isolated user data, and runs the generated uninstaller.
+installed path with isolated user data, waits up to 15 seconds for Windows or
+antivirus scanning to release the installed executable, and runs the generated
+uninstaller. This bounded pre-uninstall check prevents a successful Inno
+process from leaving only a transiently locked `MeThemRecorder.exe` behind.
 The smoke AppId is distinct from the product AppId, and the pipeline verifies
 that the installed executable is gone before checksums and the release manifest
 are written.
