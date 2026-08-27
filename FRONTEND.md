@@ -408,6 +408,11 @@ string lives in the frontend dictionary.
   *currently selected* flow: a Whisper download or prewarm matters only on the
    Local engine, a pyannote download only in Room/Online room modes. This is what lets the
   user flip to Groq/Call and record at once while a local model keeps warming.
+- `src/lib/guide.js` — pure first-run-guide step machine consumed by the
+  first-run wizard: `GUIDE_STEPS` (`scenario` → `mic` → `path`), `nextStep`
+  (next step id or `null` past the last), and `canAdvance(step, facts)`
+  which gates each step on its own fact — the scenario step needs a `call` /
+  `room` mode, mic needs `micSeen`, path needs `pathReady`.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
   (inline theme-aware `Logo.svelte`, title, and compact version), persistent
   available-update badge, native window drag, minimize, and × buttons. The × action hides to the system tray;
