@@ -15,6 +15,7 @@ import {
   updateStatus,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
+  guideState, micTestLevel,
   exitConfirmOpen,
 } from './store.js';
 
@@ -508,10 +509,20 @@ export function sanitizeRoleName(value) {
   return ['them', 'me'].includes(name.toLowerCase()) ? '' : name;
 }
 
+// Map the backend's startup first-run offer ("fresh" | "stuck" | null/absent)
+// onto the guide store: an offer opens the wizard with that variant, anything
+// else leaves it closed. Exported so Node tests drive it directly; init()
+// feeds it get_initial_state().first_run_offer.
+export function applyFirstRunOffer(offer) {
+  const variant = offer === 'fresh' || offer === 'stuck' ? offer : null;
+  guideState.update((s) => ({ ...s, variant, open: Boolean(variant) }));
+}
+
 export function applyEvent(ev) {
   switch (ev.kind) {
     case 'status': status.set(ev.payload || ''); break;
     case 'level': level.set(ev.payload); break;
+    case 'mic_test_level': micTestLevel.set(Number(ev.payload) || 0); break;
     case 'channel_health': channelHealth.set(ev.payload); break;
     case 'capture_warning':
       captureWarning.set(Array.isArray(ev.payload) && ev.payload.length === 0 ? '' : (ev.payload || ''));
@@ -998,6 +1009,9 @@ export async function init() {
     localSetup.set(s.local_setup);
     if (s.local_setup.prompt_on_start) showLocalSetup(s.local_setup, 'initial');
   }
+  // Startup first-run guide offer; absent in the dev mock, so undefined
+  // normalizes to "no offer" inside the helper.
+  applyFirstRunOffer(s.first_run_offer ?? null);
   applyTheme(initialTheme);
   applyThemeStyle(initialStyle);
   pollLoop();

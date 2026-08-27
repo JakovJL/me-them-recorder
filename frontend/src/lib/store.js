@@ -137,6 +137,28 @@ export const themName = writable('');
 // name typed mid-call does not rewrite already-displayed lines; the final
 // transcript applies the current name instead.
 export const liveThemName = writable('');
+// First-run guide wizard state (the pure step machine lives in lib/guide.js).
+// ``variant`` is the backend's startup offer ("fresh" | "stuck"), the
+// Settings-replayed "settings" card, or null while closed; ``step`` tracks the
+// scenario → mic → path machine; ``mode`` is the chosen call/room scenario;
+// ``micSeen`` flips once the mic check produced a level; ``pathKind`` /
+// ``pathReady`` carry the local/cloud choice and its readiness;
+// ``handoffPending`` marks the moment the wizard hands off to Local setup or
+// Settings so the shell can keep it above other modals.
+export const guideState = writable({
+  open: false,
+  variant: null,
+  step: 'scenario',
+  mode: '',
+  micSeen: false,
+  pathKind: '',
+  pathReady: false,
+  handoffPending: false,
+});
+// RMS level (0..1) of the non-recording mic probe behind the guide's mic-check
+// step; driven by backend ``mic_test_level`` events and reset to 0 when the
+// probe stops emitting.
+export const micTestLevel = writable(0);
 // Ephemeral inline-card state for the "transcribe a chosen audio file" flow:
 // after the native picker returns, Recorder shows a compact card with the
 // selected filename and (when available) a "split speakers" toggle, maximum-

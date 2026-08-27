@@ -158,6 +158,10 @@ Two directions, both thread-safe:
    initial state). `live_state` toggles `streaming` / `processing` so the live
    drawer can time a window's inference. Initial state also seeds
    `glossary_templates`; its event replaces that store snapshot after CRUD.
+   Initial state's `first_run_offer` (`"fresh"` / `"stuck"` / `null`, absent in
+   the dev mock) is mapped by the exported `bridge.applyFirstRunOffer(offer)`
+   onto `guideState`: an offer opens the first-run guide wizard with that
+   variant, anything else leaves it closed.
    `exit_confirm` asks the frontend to
    open the exit-confirm modal while analysis or Q&A is running.
    `update` is a single structured state with `idle` / `checking` /
@@ -333,7 +337,7 @@ string lives in the frontend dictionary.
     `liveUnstable`,
     `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`,
     `glossaryTemplates`,
-    `themName`, …),
+    `themName`, `guideState`, `micTestLevel`, …),
     plus `resetRecordingUi()`. The explicit **New recording** action calls this
     reset to clear the previous timer, levels, warning, transcript, analysis/Q&A,
     save flags, and current-meeting identity before returning to the recorder.
@@ -344,7 +348,12 @@ string lives in the frontend dictionary.
     ready, subscribes to it so every edit and every reset is mirrored to the
     backend via `set_meeting_glossary` — keeping the prompt in sync without a
     store→bridge import cycle or a readiness race. The `settings` default
-    includes `me_name: ''` (global "me" display name).
+    includes `me_name: ''` (global "me" display name). `guideState` drives the
+    first-run guide wizard (`open`, `variant` fresh/stuck/settings, the
+    scenario → mic → path step-machine fields of `lib/guide.js`, and the
+    local/cloud path choice); `bridge.applyFirstRunOffer(offer)` maps
+    `get_initial_state().first_run_offer` onto it at startup, and `micTestLevel`
+    mirrors the mic probe's `mic_test_level` RMS events for the mic-check step.
  - `src/lib/speaker.js` — pure speaker resolver: a custom `speaker_name` wins;
    Room/import `speaker_id` values fall back to `Speaker N` (localized by the
    transcript component), and Call segments retain the live `meName` /
