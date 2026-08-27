@@ -112,6 +112,7 @@ export default {
   'error.deleteFailed': 'Не удалось удалить: {{names}}',
   'error.noSegmentsRemap': 'Нет сегментов для переназначения.',
   'error.saveFailed': 'Не удалось сохранить исходное аудио: {{message}}',
+  'error.micTestFailed': 'Не удалось открыть микрофон: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': 'Ошибка копирования: {{message}}',
   'error.importMissingFile': 'Выбранный аудиофайл не найден.',

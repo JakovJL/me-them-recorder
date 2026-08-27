@@ -118,6 +118,7 @@ export default {
   'error.deleteFailed': 'Não foi possível excluir: {{names}}',
   'error.noSegmentsRemap': 'Não há segmentos para remapear.',
   'error.saveFailed': 'Falha ao salvar o áudio de origem: {{message}}',
+  'error.micTestFailed': 'Could not open the microphone: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': 'Falha ao copiar: {{message}}',
   'error.importMissingFile': 'O arquivo de áudio selecionado não foi encontrado.',

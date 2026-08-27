@@ -125,6 +125,10 @@ Two directions, both thread-safe:
    `get_local_setup_plan`, `download_local_setup`, `cancel_local_setup`,
    `defer_local_setup`, and `complete_first_run_guide` (sets
    `first_run_guide_done` and `local_runtime_prompt_seen`, persisting both).
+   The first-run guide's mic-check step uses `test_microphone_start(device=None)`
+   / `test_microphone_stop()`: a non-recording probe whose RMS levels arrive as
+   `mic_test_level` events (float 0..1); a start failure returns the
+   locale-agnostic `error.micTestFailed` payload.
 - **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
   timer, which drains the queue and returns a list of
   `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,
@@ -137,7 +141,7 @@ Two directions, both thread-safe:
   `question_error`, `question_done`, `question_reset`, `question_restore`, `meeting_history`,
    `meeting_loaded`, `meeting_context`, `transcript_draft`, `draft_saved`, `update`,
    `models_state`, `model_download`, `live_download`, `local_setup`,
-   `glossary_templates`, and
+   `glossary_templates`, `mic_test_level`, and
    `exit_confirm`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`). The dispatcher
    is exported as `applyEvent` for

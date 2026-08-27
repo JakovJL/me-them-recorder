@@ -118,6 +118,7 @@ export default {
   'error.deleteFailed': '削除できませんでした：{{names}}',
   'error.noSegmentsRemap': '再割り当てするセグメントがありません。',
   'error.saveFailed': 'ソース音声を保存できませんでした：{{message}}',
+  'error.micTestFailed': 'Could not open the microphone: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': 'コピーに失敗しました：{{message}}',
   'error.importMissingFile': '選択されたオーディオファイルが見つかりませんでした。',

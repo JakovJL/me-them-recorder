@@ -118,6 +118,7 @@ export default {
   'error.deleteFailed': '삭제할 수 없습니다: {{names}}',
   'error.noSegmentsRemap': '재지정할 세그먼트가 없습니다.',
   'error.saveFailed': '원본 오디오를 저장할 수 없습니다: {{message}}',
+  'error.micTestFailed': 'Could not open the microphone: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': '복사 실패: {{message}}',
   'error.importMissingFile': '선택한 오디오 파일을 찾을 수 없습니다.',

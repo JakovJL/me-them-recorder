@@ -424,6 +424,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 ## Audio (`audio/`)
 - `devices.py`: enumerates input + loopback devices (`list_input_devices`,
   `list_loopback_devices`). Raises `DeviceError` on failure.
+- `mic_test.py`: `MicTest` — the first-run guide's non-recording microphone
+  probe. `start(device, on_level)` opens one 16 kHz mono float32 input stream
+  and pushes a 0..1 level per callback block (RMS × 4, clamped); `stop()`
+  closes it. Nothing is buffered or written to disk — this is not a recording
+  session. The `gui.web_api` bridge wraps it as `test_microphone_start(device=None)`
+  / `test_microphone_stop()`: start refuses while the configuration is locked
+  and is idempotent while a probe is already open; an open failure (sounddevice
+  raises `OSError` on missing/blocked devices) returns the locale-agnostic
+  `error.micTestFailed` payload; each level is published as a `mic_test_level`
+  event rounded to 3 decimals.
 - `capture.py`: `RecordingSession` — `start` / `pause` / `resume` / `stop`,
   holds mic + loopback streams, `elapsed()`, `streams()`. Capture is mono,
   48 kHz (`CAPTURE_SAMPLE_RATE`), resampled to 16 kHz (`MODEL_SAMPLE_RATE`)

@@ -118,6 +118,7 @@ export default {
   'error.deleteFailed': 'Konnte nicht gelöscht werden: {{names}}',
   'error.noSegmentsRemap': 'Keine Segmente zum Neu-Zuordnen.',
   'error.saveFailed': 'Quellaudio konnte nicht gespeichert werden: {{message}}',
+  'error.micTestFailed': 'Could not open the microphone: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': 'Kopieren fehlgeschlagen: {{message}}',
   'error.importMissingFile': 'Die ausgewählte Audiodatei konnte nicht gefunden werden.',

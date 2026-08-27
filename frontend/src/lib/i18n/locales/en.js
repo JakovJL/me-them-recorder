@@ -112,6 +112,7 @@ export default {
   'error.deleteFailed': 'Could not delete: {{names}}',
   'error.noSegmentsRemap': 'No segments to remap.',
   'error.saveFailed': 'Failed to save source audio: {{message}}',
+  'error.micTestFailed': 'Could not open the microphone: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': 'Copy failed: {{message}}',
   'error.importMissingFile': 'The selected audio file could not be found.',

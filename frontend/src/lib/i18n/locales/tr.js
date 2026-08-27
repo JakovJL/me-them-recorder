@@ -118,6 +118,7 @@ export default {
   'error.deleteFailed': 'Silinemedi: {{names}}',
   'error.noSegmentsRemap': 'Yeniden eşlenecek segment yok.',
   'error.saveFailed': 'Kaynak ses kaydedilemedi: {{message}}',
+  'error.micTestFailed': 'Could not open the microphone: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': 'Kopyalama başarısız: {{message}}',
   'error.importMissingFile': 'Seçilen ses dosyası bulunamadı.',

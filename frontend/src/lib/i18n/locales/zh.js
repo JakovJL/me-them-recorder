@@ -118,6 +118,7 @@ export default {
   'error.deleteFailed': '无法删除：{{names}}',
   'error.noSegmentsRemap': '没有可重新映射的片段。',
   'error.saveFailed': '无法保存源音频：{{message}}',
+  'error.micTestFailed': 'Could not open the microphone: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': '复制失败：{{message}}',
   'error.importMissingFile': '找不到所选的音频文件。',

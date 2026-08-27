@@ -118,6 +118,7 @@ export default {
   'error.deleteFailed': 'Không thể xóa: {{names}}',
   'error.noSegmentsRemap': 'Không có phân đoạn để ánh xạ lại.',
   'error.saveFailed': 'Không thể lưu âm thanh nguồn: {{message}}',
+  'error.micTestFailed': 'Could not open the microphone: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': 'Sao chép thất bại: {{message}}',
   'error.importMissingFile': 'Không tìm thấy tệp âm thanh đã chọn.',

@@ -118,6 +118,7 @@ export default {
   'error.deleteFailed': 'Tidak dapat menghapus: {{names}}',
   'error.noSegmentsRemap': 'Tidak ada segmen untuk dipetakan ulang.',
   'error.saveFailed': 'Gagal menyimpan audio sumber: {{message}}',
+  'error.micTestFailed': 'Could not open the microphone: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': 'Gagal menyalin: {{message}}',
   'error.importMissingFile': 'File audio yang dipilih tidak ditemukan.',

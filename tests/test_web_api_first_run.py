@@ -37,6 +37,7 @@ def api(monkeypatch):
     api._has_transcript = False
     api._transcription_state = "idle"
     api._capture_warning = ""
+    api._mic_test = None
     return api
 
 
@@ -97,3 +98,40 @@ def test_complete_guide_refuses_while_busy(api, monkeypatch):
     monkeypatch.setattr(api, "_configuration_locked", lambda: True)
     result = api.complete_first_run_guide()
     assert result["ok"] is False
+
+
+# ------------------------------------------------------ microphone test probe
+
+
+def test_microphone_test_lifecycle(api, monkeypatch):
+    started = {}
+
+    class FakeMicTest:
+        def start(self, device, on_level):
+            started["device"] = device
+            on_level(0.5)
+
+        def stop(self):
+            started["stopped"] = True
+
+    monkeypatch.setattr("gui.web_api.MicTest", FakeMicTest)
+    assert api.test_microphone_start() == {"ok": True}
+    assert started["device"] is None
+    # The level callback is published as a mic_test_level event (Task 8 reads it).
+    assert any(
+        event == {"kind": "mic_test_level", "payload": 0.5}
+        for event in api.poll()
+    )
+    assert api.test_microphone_stop() == {"ok": True}
+    assert started["stopped"] is True
+
+
+def test_microphone_test_start_error(api, monkeypatch):
+    class Boom:
+        def start(self, device, on_level):
+            raise OSError("no device")
+
+    monkeypatch.setattr("gui.web_api.MicTest", Boom)
+    result = api.test_microphone_start()
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.micTestFailed"

@@ -118,6 +118,7 @@ export default {
   'error.deleteFailed': 'Nie udało się usunąć: {{names}}',
   'error.noSegmentsRemap': 'Brak segmentów do ponownego przypisania.',
   'error.saveFailed': 'Nie udało się zapisać źródłowego audio: {{message}}',
+  'error.micTestFailed': 'Could not open the microphone: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': 'Kopiowanie nie powiodło się: {{message}}',
   'error.importMissingFile': 'Nie można odnaleźć wybranego pliku audio.',

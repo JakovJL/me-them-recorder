@@ -72,6 +72,7 @@ from templates import (
 )
 
 from analysis.core import AnalysisCancelled as _AnalysisCancelled
+from audio.mic_test import MicTest
 
 log = logging.getLogger(__name__)
 
@@ -662,6 +663,9 @@ class WebApi:
         self._local_setup_lock = threading.Lock()
         self._local_setup_thread: Optional[threading.Thread] = None
         self._local_setup_cancel = threading.Event()
+        # Non-recording microphone probe for the first-run guide's mic-check
+        # step. None while no probe is running.
+        self._mic_test: MicTest | None = None
         self._local_setup_state: dict = {
             "state": "idle",
             "stage": "",
@@ -1192,6 +1196,31 @@ class WebApi:
         self.settings.first_run_guide_done = True
         self.settings.local_runtime_prompt_seen = True
         self._persist_settings()
+        return {"ok": True}
+
+    def test_microphone_start(self, device=None) -> dict:
+        """Open a non-recording mic probe and stream levels to the UI."""
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        if self._mic_test is not None:
+            return {"ok": True}
+        test = MicTest()
+
+        def on_level(value: float) -> None:
+            self._put("mic_test_level", round(float(value), 3))
+
+        try:
+            test.start(None if device in (None, "") else int(device), on_level)
+        except Exception as exc:  # sounddevice raises OSError on missing/blocked devices
+            return {"ok": False, "error": {"key": "error.micTestFailed", "params": {"message": str(exc)}}}
+        self._mic_test = test
+        return {"ok": True}
+
+    def test_microphone_stop(self) -> dict:
+        """Close the mic probe (idempotent: no probe means success)."""
+        if self._mic_test is not None:
+            self._mic_test.stop()
+            self._mic_test = None
         return {"ok": True}
 
     def download_local_setup(self, engine: str = "local", mode: str = "call") -> dict:

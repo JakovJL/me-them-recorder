@@ -118,6 +118,7 @@ export default {
   'error.deleteFailed': 'Не вдалося видалити: {{names}}',
   'error.noSegmentsRemap': 'Немає сегментів для перепризначення.',
   'error.saveFailed': 'Не вдалося зберегти вихідне аудіо: {{message}}',
+  'error.micTestFailed': 'Could not open the microphone: {{message}}',
   'error.unexpected': '{{message}}',
   'error.copyFailed': 'Копіювання не вдалося: {{message}}',
   'error.importMissingFile': 'Вибраний аудіофайл не знайдено.',
