@@ -497,6 +497,17 @@ export function showToast(message, kind = 'info') {
   }, 4000);
 }
 
+// Call meetings freeze the bare role token as the display name when no name
+// was set (diarize/assign.py). In the sidebar field that token must not read
+// as if the interlocutor is literally named "Them" — treat it as "no name".
+// Transcripts keep the role token as their label by design (the app's brand).
+// Exported because the set_them_name response echo in RightSidebar applies it
+// too: a backend-side "them" (restored draft) must not re-enter the field.
+export function sanitizeRoleName(value) {
+  const name = String(value || '').trim();
+  return ['them', 'me'].includes(name.toLowerCase()) ? '' : name;
+}
+
 export function applyEvent(ev) {
   switch (ev.kind) {
     case 'status': status.set(ev.payload || ''); break;
@@ -740,7 +751,7 @@ export function applyEvent(ev) {
     case 'transcript_quality': transcriptQuality.set(ev.payload || ''); break;
     case 'meeting_context':
       meetingGlossary.set(ev.payload?.meeting_glossary || []);
-      themName.set(ev.payload?.them_name || '');
+      themName.set(sanitizeRoleName(ev.payload?.them_name));
       meetingTitle.set(ev.payload?.meeting_title || '');
       // ``loaded`` marks a saved meeting open in the workspace: the sidebar
       // fields then edit that meeting (persisted) instead of pending context.

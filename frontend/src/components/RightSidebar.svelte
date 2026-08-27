@@ -5,7 +5,7 @@
   import { get } from 'svelte/store';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { formatDuration, formatBytes } from '../lib/format.js';
-  import { call, showToast } from '../lib/bridge.js';
+  import { call, showToast, sanitizeRoleName } from '../lib/bridge.js';
   import {
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
@@ -77,12 +77,12 @@
         // ``them_name`` is authoritative on the backend: it restores the field
         // when there is no "them" identity to rename (one-sided call), and is
         // a no-op otherwise (the field already holds the confirmed value).
-        if (current && typeof result?.them_name === 'string') themName.set(result.them_name);
+        if (current && typeof result?.them_name === 'string') themName.set(sanitizeRoleName(result.them_name));
         return;
       }
       // Loaded-meeting writes are authoritative on the backend; restore the
       // field when the persist failed so it cannot drift from disk.
-      if (current && typeof result?.them_name === 'string') themName.set(result.them_name);
+      if (current && typeof result?.them_name === 'string') themName.set(sanitizeRoleName(result.them_name));
       if (result?.error) showToast($msg(result.error), 'error');
     } catch { /* bridge not ready */ }
   }

@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.153** (standalone Windows
+- Current release: **v0.1.0-alpha.155** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -353,6 +353,7 @@ and update the affected one(s) in the same commit as the code:
 - **Processing / backend:** [`BACKEND.md`](./BACKEND.md)
 - **User-facing overview:** [`README.md`](./README.md)
 - **Product requirements and QA:** [`docs/README.md`](./docs/README.md)
+- **Confluence article automation:** [`docs/CONFLUENCE_PUBLICATION_WORKFLOW.md`](./docs/CONFLUENCE_PUBLICATION_WORKFLOW.md) — read and follow before changing any Confluence article; draft approval and publication approval are separate gates.
 
 ## Review gate (`cmdc`)
 

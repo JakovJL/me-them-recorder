@@ -24,12 +24,12 @@
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target.isContentEditable) return;
     if ($settingsOpen || $localSetupDialog.open) return;
     event.preventDefault();
-    if ($recState === 'recording' || $recState === 'paused') stop();
-    else start();
+    if ($recState === 'recording' || $recState === 'paused') stop('keyboard');
+    else start('keyboard');
   }
 
-  function onHotkeyStart() { start(); }
-  function onHotkeyStop() { stop(); }
+  function onHotkeyStart() { start('hotkey'); }
+  function onHotkeyStop() { stop('hotkey'); }
 </script>
 
 <svelte:window

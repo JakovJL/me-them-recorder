@@ -197,7 +197,7 @@
         {:else if estimate}
           <div>
             <span><Layers3 size={15} />{$t('summary.volume')}</span>
-            <strong>{$nt('summary.part', estimate.parts)} · {$nt('summary.request', estimate.requests)}</strong>
+            <strong>{estimate.parts === 1 ? $t('summary.shortTranscript') : $nt('summary.part', estimate.parts)} · {$nt('summary.request', estimate.requests)}</strong>
           </div>
           <div>
             <span><Clock3 size={15} />{$t('summary.usual')}</span>
@@ -351,7 +351,9 @@
   .estimate-card > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .estimate-card > div > span { display: flex; align-items: center; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .estimate-card strong { font-size: var(--font-size-control); line-height: var(--line-height-tight); }
-  .estimate-card > small { grid-column: 1 / -1; margin: 0; line-height: 1.4; }
+  /* Explicit 11px: the cost/token disclaimer is the one line users actually
+     read before paying, and the inherited 10px micro size was too small. */
+  .estimate-card > small { grid-column: 1 / -1; margin: 0; line-height: 1.4; font-size: 11px; }
   .estimate-loading { grid-column: 1 / -1; align-self: center; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--text-dim); font-size: var(--font-size-control); }
   .loading-state { margin-top: 18px; overflow: hidden; }
   .loading-copy { display: flex; align-items: center; gap: 12px; }

@@ -8,6 +8,9 @@
   // Tally lamp: like a camera's REC light, it stays lit for the whole
   // session wherever the user navigates (history, workspace, settings).
   $: tallyOn = ['recording', 'paused', 'saving'].includes($recState);
+  // Rendered only while actually lit: an unlit "REC" chip read as a brand
+  // sticker in idle and diluted the one indicator that must never be ignored.
+  // No lamp means not recording.
   // While actively recording the red transport, the timer and the tally lamp
   // already say it — a "Recording…" breadcrumb would be a fifth repetition.
   // The status line still carries pause, saving, transcription and errors.
@@ -32,9 +35,11 @@
     <span class="logo"><Logo /></span>
     <span class="title">Me/Them Recorder</span>
     <span class="version">v{$settings.version}</span>
-    <span class="tally" class:on={tallyOn} title={$t(tallyOn ? 'topbar.rec' : 'topbar.idle')} aria-hidden="true">
-      <span class="tally-dot"></span><span class="tally-text">REC</span>
-    </span>
+    {#if tallyOn}
+      <span class="tally on" title={$t('topbar.rec')} aria-hidden="true">
+        <span class="tally-dot"></span><span class="tally-text">REC</span>
+      </span>
+    {/if}
     {#if ['available', 'downloading', 'ready', 'error'].includes($updateStatus.state) && $updateStatus.available_version}
       <button class="update" on:mousedown|stopPropagation on:click={() => updateDialogOpen.set(true)} title={$t('update.open')}>
         <Download size={11} /> v{$updateStatus.available_version}

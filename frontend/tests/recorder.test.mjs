@@ -11,6 +11,7 @@ const {
   roomMaxSpeakers, analysisFocus, batch, batchChoice, meetingTitle, liveThemName,
   meetingMetaLoaded, meetingMetaMode, modelDownload, transcript,
   transcriptDraft, transcriptQuality, transcriptionState, hasWav, liveTranscript, liveUnstable,
+  toasts,
 } = await import('../src/lib/store.js');
 const {
   start, stop, retrySave, analyze, save, transcribeImportedBatch, cancelBatch,
@@ -50,6 +51,30 @@ describe('recorder', () => {
     assert.equal(calls, 1);
     finishStart({ ok: true });
     await Promise.all([first, second]);
+  });
+
+  test('mouse stop shows the stop-hotkey toast once per session', async () => {
+    window.pywebview.api.stop_recording = async () => ({ ok: true });
+    settings.update((state) => ({
+      ...state, global_hotkey_start: 'alt+r', global_hotkey_stop: 'alt+s',
+    }));
+    toasts.set([]); // earlier tests may have left toasts (dismissal is timer-driven)
+
+    recState.set('recording');
+    await stop('mouse');
+    let messages = get(toasts).map((toast) => toast.message);
+    assert.equal(messages.length, 1, 'the first mouse stop teaches the stop hotkey');
+    assert.match(messages[0], /Alt\+S/);
+
+    recState.set('recording');
+    await stop('mouse');
+    messages = get(toasts).map((toast) => toast.message);
+    assert.equal(messages.length, 1, 'the hint is capped at once per session');
+
+    recState.set('recording');
+    await stop('hotkey');
+    messages = get(toasts).map((toast) => toast.message);
+    assert.equal(messages.length, 1, 'hotkey stops never show a hint');
   });
 
   test('analyze sends the current summary focus with the request', async () => {

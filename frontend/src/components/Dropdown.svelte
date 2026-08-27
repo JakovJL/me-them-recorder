@@ -105,6 +105,8 @@
     aria-haspopup="listbox"
     aria-expanded={open}
     aria-label={ariaLabel || undefined}
+    /* Truncated selected labels (long device names) stay readable on hover. */
+    title={selected?.label || undefined}
     on:click={toggle}
     on:keydown={onKeydown}
   >

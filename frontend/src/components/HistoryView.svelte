@@ -225,8 +225,8 @@
           <button
             class="btn btn-icon copy-btn"
             on:click={(e) => copyMeeting(meeting, e)}
-            aria-label={$t('transcript.copy')}
-            title={$t('transcript.copy')}
+            aria-label={$t('history.copyAll')}
+            title={$t('history.copyAll')}
           ><Copy size={14} /></button>
           <button
             class="btn btn-icon rename-btn"

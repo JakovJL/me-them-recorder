@@ -100,6 +100,26 @@
     batchChoice.set(null);
   }
 
+  // The dial button's one handler: stop/retry/start with an explicit mouse
+  // origin (a bare `start` here would receive the click event as the origin).
+  function onRecordClick() {
+    if (recording || paused) stop('mouse');
+    else if (saveError) retrySave();
+    else start('mouse');
+  }
+
+  // Tooltip mirrors the aria-label and, while idle, advertises the configured
+  // global start hotkey in display form ("Alt+R"). Hover-only, so the stage
+  // stays text-free.
+  function fmtBindingDisplay(binding) {
+    return String(binding || '').trim()
+      .split('+')
+      .map((part) => (part ? part.charAt(0).toUpperCase() + part.slice(1) : part))
+      .join('+');
+  }
+  $: recordTitle = $t(recording || paused ? 'rightbar.stop' : saveError ? 'recorder.retry' : 'recorder.ariaRecord')
+    + (idle && $settings.global_hotkey_start ? ` · ${fmtBindingDisplay($settings.global_hotkey_start)}` : '');
+
   async function startBatchTranscription() {
     const choice = get(batchChoice);
     if (!choice) return;
@@ -739,7 +759,8 @@
         on:pointerleave={onPressEnd}
         on:animationend={onLatchEnd}
         disabled={!recording && !paused && !saveError && (saving || transcribing || modelPreparing)}
-        on:click={recording || paused ? stop : saveError ? retrySave : start}
+        on:click={onRecordClick}
+        title={recordTitle}
         aria-label={$t(recording || paused ? 'rightbar.stop' : saveError ? 'recorder.retry' : 'recorder.ariaRecord')}
       >
         {#if recording || paused}<Square size={40} color="#fff" />

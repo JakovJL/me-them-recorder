@@ -135,14 +135,19 @@
   }
 
   .calendar-panel {
-    /* Golden heat ramp for the day numbers (dark theme). The light theme
-       override below swaps in darker golds that stay readable on white. */
-    --heat-1: #c9a24b;
-    --heat-2: #dfb257;
-    --heat-3: #efc05e;
-    --heat-4: #ffd97a;
+    /* Heat digits follow the ACTIVE style's accent-as-text ink — indigo in
+       the indigo themes, amber in the studio console — instead of a fixed
+       gold ramp that fought the indigo palette. Weak steps mix the ink
+       toward text-dim; the top step is the full ink carried by weight, glow
+       and cell tint, so both themes keep AA-readable digits. */
+    --heat-1: color-mix(in srgb, var(--accent-ink) 45%, var(--text-dim));
+    --heat-2: color-mix(in srgb, var(--accent-ink) 70%, var(--text-dim));
+    --heat-3: var(--accent-ink);
+    --heat-4: var(--accent-ink);
     width: min(340px, 100%);
-    margin-top: 10px;
+    /* Centered in the column: at full window width the plate otherwise hugs
+       the left edge and strands ~400px of empty space to its right. */
+    margin: 10px auto 0;
     padding: 12px;
     /* The same engraved module face as the sidebar racks: card fill, hairline
        top highlight, soft shadow — the calendar reads as a desk plate rather
@@ -151,12 +156,6 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(var(--track-rgb), 0.05);
-  }
-  :global(:root[data-theme="light"]) .calendar-panel {
-    --heat-1: #8f6c1e;
-    --heat-2: #a67c22;
-    --heat-3: #bf8f26;
-    --heat-4: #d19f2c;
   }
   .cal-head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
   .cal-head strong {
@@ -211,12 +210,12 @@
   .day:hover:not(.blank) { background: var(--surface-subtle); }
   .day.today { box-shadow: inset 0 0 0 1px var(--accent); }
   .day.selected { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
-  /* Heat lives on the number only: the more meetings in a day, the warmer and
-     brighter the digit, with a soft glow on the busiest days. The cell
-     background stays neutral, so busy days read as golden numbers instead of
-     yellow blocks. */
-  .day.heat-1 { color: var(--heat-1); }
-  .day.heat-2 { color: var(--heat-2); }
-  .day.heat-3 { color: var(--heat-3); font-weight: var(--font-weight-medium); }
-  .day.heat-4 { color: var(--heat-4); font-weight: var(--font-weight-semibold); text-shadow: 0 0 7px color-mix(in srgb, var(--heat-4) 55%, transparent); }
+  /* Heat lives on the number first: the more meetings in a day, the warmer and
+     brighter the digit. A faint cell tint of the same gold adds a second,
+     luminance-independent cue (the digit color alone was easy to misread),
+     kept weak enough that busy days stay golden numbers, not yellow blocks. */
+  .day.heat-1 { color: var(--heat-1); background: color-mix(in srgb, var(--heat-1) 8%, transparent); }
+  .day.heat-2 { color: var(--heat-2); background: color-mix(in srgb, var(--heat-2) 14%, transparent); }
+  .day.heat-3 { color: var(--heat-3); font-weight: var(--font-weight-medium); background: color-mix(in srgb, var(--heat-3) 22%, transparent); }
+  .day.heat-4 { color: var(--heat-4); font-weight: var(--font-weight-semibold); text-shadow: 0 0 7px color-mix(in srgb, var(--heat-4) 55%, transparent); background: color-mix(in srgb, var(--heat-4) 30%, transparent); }
 </style>

@@ -10,16 +10,28 @@ import { tNow as t, msgNow as msg } from './i18n.svelte.js';
 import { modelDownloadRelevant, offerActiveWhisperDownload } from './local-models.js';
 
 let startRequest = null;
+// Where a start came from: 'mouse' (record button), 'keyboard' (in-app Space
+// shortcut) or 'hotkey' (global hotkey). Only a mouse click may mean the user
+// has never met the global hotkeys, so only that path offers the hint.
+const HOTKEY_HINT_KEY = 'mt.hotkeyHintRetired';
+// One toast per action per session; the permanent retire flag covers both.
+let hotkeyHintShown = { start: false, stop: false };
+const hintStore = typeof localStorage === 'undefined' ? null : localStorage;
 
-export function start() {
+export function start(origin = 'mouse') {
   if (startRequest) return startRequest;
-  startRequest = startOnce().finally(() => {
+  if (origin === 'hotkey') {
+    // The user already drives recording from the keyboard: retire the hint
+    // for good, even if this particular start is rejected.
+    retireHotkeyHint();
+  }
+  startRequest = startOnce(origin).finally(() => {
     startRequest = null;
   });
   return startRequest;
 }
 
-async function startOnce() {
+async function startOnce(origin) {
   const st = get(recState);
   if (['recording', 'paused', 'saving', 'save_error'].includes(st)) return;
   if (get(transcriptionState) === 'running') return;
@@ -56,11 +68,42 @@ async function startOnce() {
     showToast(r.error, 'error');
     return;
   }
+  maybeHotkeyToast('start', origin);
 }
 
-export async function stop() {
+// After a mouse click on start/stop, teach the keyboard path for the action
+// just performed: click start → the start hotkey, click stop → the stop
+// hotkey. Shown at most once per action per session, retired for good the
+// first time the user acts from the keyboard, and skipped entirely while
+// either hotkey is disabled (empty binding).
+function maybeHotkeyToast(action, origin) {
+  if (origin !== 'mouse' || hotkeyHintShown[action]) return;
+  const ownKey = String(get(settings)[action === 'start' ? 'global_hotkey_start' : 'global_hotkey_stop'] || '').trim();
+  const otherKey = String(get(settings)[action === 'start' ? 'global_hotkey_stop' : 'global_hotkey_start'] || '').trim();
+  if (!ownKey || !otherKey) return;
+  try {
+    if (hintStore && hintStore.getItem(HOTKEY_HINT_KEY) === '1') return;
+  } catch { /* storage unavailable */ }
+  hotkeyHintShown[action] = true;
+  showToast(t(action === 'start' ? 'recorder.hotkeyStartHint' : 'recorder.hotkeyStopHint', { key: fmtBinding(ownKey) }), 'info');
+}
+
+function retireHotkeyHint() {
+  try { hintStore.setItem(HOTKEY_HINT_KEY, '1'); } catch { /* storage unavailable */ }
+}
+
+// "alt+r" → "Alt+R" for display.
+function fmtBinding(binding) {
+  return String(binding)
+    .split('+')
+    .map((part) => (part ? part.charAt(0).toUpperCase() + part.slice(1) : part))
+    .join('+');
+}
+
+export async function stop(origin = 'mouse') {
   const previousState = get(recState);
   if (!['recording', 'paused'].includes(previousState)) return;
+  if (origin === 'hotkey') retireHotkeyHint();
   // pywebview may serialize a long-running bridge call. Reflect the accepted
   // Stop intent immediately; the backend publishes the same authoritative
   // state before it closes devices and saves the source-audio files.
@@ -70,7 +113,9 @@ export async function stop() {
     if (!r.ok) {
       recState.set(r.retryable ? 'save_error' : previousState);
       showToast(r.error, 'error');
+      return;
     }
+    maybeHotkeyToast('stop', origin);
   } catch (error) {
     recState.set(previousState);
     showToast(t('error.unexpected', { message: error?.message || error }), 'error');

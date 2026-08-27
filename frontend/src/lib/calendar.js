@@ -74,11 +74,21 @@ export function dayHeat(count) {
 // Monday..Sunday day indexes for the weekday header row (monthGrid is Monday-start).
 const WEEKDAY_INDEXES = [1, 2, 3, 4, 5, 6, 0];
 
-/** Narrow weekday labels (M, T, ...) localized for the header row. */
+/**
+ * Weekday labels for the header row. Narrow glyphs (M, п, 月) are the compact
+ * voice, but in several languages they collide — ru п/в/с each appear twice,
+ * en has duplicate T and S. When the seven narrow labels are not all distinct,
+ * fall back to the unambiguous short forms (пн, Mon); CJK narrow sets like
+ * 月火水木金土日 are distinct and stay.
+ */
 export function weekdayLabels(locale) {
-  const fmt = new Intl.DateTimeFormat(intlLocale(locale), { weekday: 'narrow' });
+  const fmt = (style) => new Intl.DateTimeFormat(intlLocale(locale), { weekday: style });
   // 2026-01-04 is a Sunday; adding the index yields Mon..Sun.
-  return WEEKDAY_INDEXES.map((index) => fmt.format(new Date(2026, 0, 4 + index)));
+  const narrow = WEEKDAY_INDEXES.map((index) => fmt('narrow').format(new Date(2026, 0, 4 + index)));
+  const distinct = new Set(narrow).size === WEEKDAY_INDEXES.length;
+  return distinct
+    ? narrow
+    : WEEKDAY_INDEXES.map((index) => fmt('short').format(new Date(2026, 0, 4 + index)));
 }
 
 /** Localized month + year heading, e.g. "August 2026". */

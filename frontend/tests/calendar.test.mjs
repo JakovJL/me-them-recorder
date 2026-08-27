@@ -171,15 +171,20 @@ describe('labels', () => {
     assert.equal(monthLabel(2026, 7, 'ja'), '2026年8月');
     assert.match(monthLabel(2026, 7, 'ru'), /август 2026/);
   });
-  test('weekdayLabels returns 7 narrow labels starting on Monday', () => {
+  test('weekdayLabels returns 7 short labels when narrow initials collide (en)', () => {
     const labels = weekdayLabels('en');
     assert.equal(labels.length, 7);
-    assert.equal(labels[0], 'M');
+    // en narrow initials duplicate T and S, so the header falls back to short.
+    assert.deepEqual(labels, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
   });
   test('weekdayLabels stays Monday-first and localized for CJK locales', () => {
     assert.deepEqual(weekdayLabels('zh'), ['一', '二', '三', '四', '五', '六', '日']);
     assert.deepEqual(weekdayLabels('ja'), ['月', '火', '水', '木', '金', '土', '日']);
-    assert.deepEqual(weekdayLabels('pl'), ['P', 'W', 'Ś', 'C', 'P', 'S', 'N']);
+  });
+  test('weekdayLabels falls back to short forms where narrow initials collide', () => {
+    // ru narrow (п в с ч п с в) repeats three letters; short forms disambiguate.
+    assert.deepEqual(weekdayLabels('ru'), ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']);
+    assert.deepEqual(weekdayLabels('pl'), ['pon.', 'wt.', 'śr.', 'czw.', 'pt.', 'sob.', 'niedz.']);
   });
 });
 

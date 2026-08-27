@@ -269,7 +269,12 @@ payload carries the three values (`meeting_glossary`, `them_name`,
 context for the next recording" from "editing the saved meeting that is open":
 for a loaded meeting the fields are prefilled from the saved files and each
 change is persisted straight into that meeting (`set_them_name` rewrites the
-Call "them" role segments; `set_meeting_title` writes the `.meta.json`).
+saved Call "them" role segments; `set_meeting_title` writes the
+`.meta.json`). A `them_name` that is literally `them`/`me` is the frozen role
+token for "no name was set" (see `diarize/assign.py`); the bridge sanitizes it
+to an empty value (`sanitizeRoleName`) so the sidebar field shows its
+placeholder instead of reading as if the interlocutor is named "Them".
+Transcripts keep the role token as their visible label by design.
 
 User-facing events (`status`, `warn`, `error`, `capture_warning`) and method-error
 returns (`{"ok": False, "error": ...}`) carry **locale-agnostic message payloads**
@@ -341,7 +346,13 @@ string lives in the frontend dictionary.
    `themName` fallback. Internal role keys are never renamed.
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
   `retrySave` / `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
-  `askQuestion`). Transcript saving exposes `idle` / `saving` / `saved` UI
+  `askQuestion`). `start` / `stop` take an explicit origin (`'mouse'` record
+  button / `'keyboard'` in-app Space / `'hotkey'` global hotkey): a mouse
+  start shows the start-hotkey toast, a mouse stop the stop-hotkey toast
+  (`recorder.hotkeyStartHint` / `recorder.hotkeyStopHint`, the user's actual
+  binding), each capped once per session and retired for good the first time
+  the user acts from the keyboard; skipped while either hotkey is disabled.
+  Transcript saving exposes `idle` / `saving` / `saved` UI
   feedback and reports `saved` only after the bridge confirms both output
   files. Concurrent button, Space-key, and global-hotkey starts share one
   in-flight bridge promise; the backend independently rejects a concurrent
@@ -365,7 +376,10 @@ string lives in the frontend dictionary.
 - `src/lib/calendar.js` — pure calendar helpers for the history view:
   `meetingDay` / `meetingsByDay` (per-day heat counts), `monthGrid` (Monday-start
   grid), `dayHeat` (fixed month-independent heat buckets), and localized
-  `weekdayLabels` / `monthLabel` / `dateLabel`.
+  `weekdayLabels` / `monthLabel` / `dateLabel`. `weekdayLabels` prefers the
+  compact `narrow` glyphs but falls back to `short` forms (пн, Mon) whenever
+  the seven narrow labels collide (ru п/в/с, en T/S); CJK narrow sets such as
+  月火水木金土日 are distinct and stay.
 - `src/lib/transcription.js` — pure helpers for the processing UI:
   `decodeTranscriptionProgress` (phase + overall percent from the backend's
   per-phase 1000-unit progress pairs) and `transcriptionLabelKey` (i18n key for
@@ -392,7 +406,9 @@ string lives in the frontend dictionary.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
   (inline theme-aware `Logo.svelte`, title, and compact version), persistent
   available-update badge, native window drag, minimize, and × buttons. The × action hides to the system tray;
-  it does not stop an active recording or background operation.
+  it does not stop an active recording or background operation. The tally lamp
+  (`topbar.rec`) renders only while a session is actually live
+  (recording/paused/saving) — idle shows no lamp at all.
 - `src/components/Dialog.svelte` — shared modal shell (title/subtitle, icon,
   footer slots, backdrop/close wiring, focus handling); the exit-confirm,
   settings, update, and local-setup dialogs build on it.
@@ -553,8 +569,10 @@ string lives in the frontend dictionary.
   i18n keys supply the labels.
 - `src/components/MeetingsCalendar.svelte` — month heat calendar in the history
   view; each day's intensity reflects the number of meetings saved that day
-  (fixed month-independent buckets), with month navigation and localized
-  weekday/month labels. Styled as a desk date plate: engraved module face
+  (fixed month-independent buckets): a warm digit plus a faint same-hue cell
+  tint (8–30%) as a luminance-independent cue, with month navigation and
+  localized weekday/month labels. The 340px plate is centered in its column.
+  Styled as a desk date plate: engraved module face
   (same as the sidebar racks), IBM Plex Mono day numerals and month readout,
   silk-screen weekday initials, and a `.mount-fade` replayed on month
   changes (killed by `motion-off` / `prefers-reduced-motion`).
@@ -817,7 +835,9 @@ string lives in the frontend dictionary.
   native `<select>` for the sidebar mode/engine/model/language and mic/loopback
   pickers. Click to open, check-mark on the chosen item, rotating chevron,
   keyboard navigation (arrows/Enter/Escape), disabled options, click-outside dismissal, and a
-  reduced-motion-safe pop animation. Emits `change` with the selected value.
+  reduced-motion-safe pop animation. The trigger carries a `title` tooltip with
+  the full selected label, so truncated device names stay readable on hover.
+  Emits `change` with the selected value.
 - `src/components/Toasts.svelte` — transient notifications.
 - `src/styles/theme.css` — CSS variables for light/dark themes and the shared
   semantic typography scale. Two visual styles share the token names: the
@@ -861,8 +881,8 @@ string lives in the frontend dictionary.
   sizes; body copy shares a `1.5` line height and medium/semibold/bold weights.
 - The recorder is a two-channel console: vertical segmented VU strips for ME
   and THEM flank the transport, the timecode is mono, and the top rail carries
-  a tally lamp (``topbar.rec`` / ``topbar.idle``) that stays lit while
-  recording in any view. The ``eyebrow``/``silkscreen`` utility classes in
+  a tally lamp (``topbar.rec``) rendered only while a session is live —
+  recording, paused, or saving; idle shows no lamp. The ``eyebrow``/``silkscreen`` utility classes in
   `theme.css` are the shared mono-label language for section heads and
   console markings; ``mount-fade`` is the shared quiet entrance for
   `{#key}`-swapped content (Settings sections, main views), disabled by the
