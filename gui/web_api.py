@@ -707,6 +707,11 @@ class WebApi:
                 )
             ):
                 self._start_update_check(manual=False)
+        # Count this launch so the first-run guide can tell a fresh install
+        # (launch 1) from a user who keeps launching without saving anything
+        # (launch >= 3 while history stays empty).
+        self.settings.launch_count = int(self.settings.launch_count or 0) + 1
+        self._persist_settings()
 
     # ---------------------------------------------------------- events
     def poll(self) -> list[dict]:
@@ -788,6 +793,7 @@ class WebApi:
             "update": self._update_snapshot(),
             "models_state": self._models_snapshot(),
             "local_setup": self._initial_local_setup_plan(),
+            "first_run_offer": self._first_run_offer(),
             "glossary": list(self.settings.glossary),
             "glossary_templates": self._templates_snapshot(),
             "meeting_glossary": list(getattr(self, "_meeting_glossary", [])),
@@ -1134,6 +1140,23 @@ class WebApi:
         ):
             return self.get_local_setup_plan("local", self.settings.mode)
         return self.get_local_setup_plan()
+
+    def _first_run_offer(self) -> str | None:
+        """Fresh install -> "fresh"; repeated empty launches -> "stuck" card."""
+        if self.settings.first_run_guide_done:
+            return None
+        from output import list_saved_meetings
+
+        try:
+            if list_saved_meetings():
+                return None
+        except OSError:
+            pass
+        if self.settings.launch_count <= 1:
+            return "fresh"
+        if self.settings.launch_count >= 3:
+            return "stuck"
+        return None
 
     def _emit_local_setup(self, engine: str, mode: str) -> None:
         self._put("local_setup", self.get_local_setup_plan(engine, mode))

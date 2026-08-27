@@ -54,6 +54,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `"ask"`. Existing files without the action migrate to `auto_improve` to
   preserve the pre-streaming full pass; the sentinel itself is never written
   back by the UI. Existing installations without a method remain `chunked`.
+- Every `WebApi` launch increments `launch_count` at the end of `__init__` and
+  persists it immediately through the same atomic save as every preference
+  change. `get_initial_state()["first_run_offer"]` is computed by
+  `WebApi._first_run_offer()`: `None` once `first_run_guide_done` is set or any
+  saved meeting exists, `"fresh"` while `launch_count <= 1`, `"stuck"` from the
+  third launch (still with an empty meeting history), and `None` on the second
+  launch. A history scan that fails with `OSError` degrades to the launch-count
+  checks instead of failing the initial state.
 - `auto_save_transcript` defaults to `true` for new settings. Existing settings
   files keep their explicit value when merged over the new defaults.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or

@@ -1,0 +1,81 @@
+import queue
+import threading
+
+import pytest
+
+import output
+from gui.web_api import WebApi
+from settings import Settings
+
+
+@pytest.fixture
+def api(monkeypatch):
+    # WebApi construction fixture copied from tests/test_web_api_glossary.py,
+    # extended with the minimal plumbing get_initial_state() touches (see
+    # tests/test_web_api_misc.py's _api_with_initial_state usage).
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    monkeypatch.setattr("gui.web_api.save_templates", lambda store: None)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._settings_save_lock = threading.Lock()
+    api._events = queue.Queue()
+    api._templates = {"version": 1, "templates": []}
+    api._templates_lock = threading.RLock()
+    api._transcribe_state_lock = threading.RLock()
+    api._content_gen = 0
+    api._last_segments_raw = []
+    api._last_analysis = None
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
+    api._transcript_content_dirty = False
+    api._input_choices = []
+    api._loopback_choices = []
+    api._last_wavs = {}
+    api._has_transcript = False
+    api._transcription_state = "idle"
+    api._capture_warning = ""
+    return api
+
+
+# ------------------------------------------------------ first-run guide offer
+
+
+def test_offer_fresh_on_first_launch(api, monkeypatch):
+    monkeypatch.setattr(output, "list_saved_meetings", lambda *a, **k: [])
+    api.settings.launch_count = 1
+    assert api._first_run_offer() == "fresh"
+
+
+def test_offer_none_on_second_launch(api, monkeypatch):
+    monkeypatch.setattr(output, "list_saved_meetings", lambda *a, **k: [])
+    api.settings.launch_count = 2
+    assert api._first_run_offer() is None
+
+
+def test_offer_stuck_from_third_launch(api, monkeypatch):
+    monkeypatch.setattr(output, "list_saved_meetings", lambda *a, **k: [])
+    api.settings.launch_count = 3
+    assert api._first_run_offer() == "stuck"
+
+
+def test_offer_none_with_history(api, monkeypatch):
+    monkeypatch.setattr(output, "list_saved_meetings", lambda *a, **k: [{"stem": "x"}])
+    for count in (1, 5):
+        api.settings.launch_count = count
+        assert api._first_run_offer() is None
+
+
+def test_offer_none_when_flag_set(api, monkeypatch):
+    monkeypatch.setattr(output, "list_saved_meetings", lambda *a, **k: [])
+    api.settings.launch_count = 1
+    api.settings.first_run_guide_done = True
+    assert api._first_run_offer() is None
+
+
+def test_initial_state_carries_offer(api, monkeypatch):
+    monkeypatch.setattr(output, "list_saved_meetings", lambda *a, **k: [])
+    api.settings.launch_count = 1
+    assert api.get_initial_state()["first_run_offer"] == "fresh"
