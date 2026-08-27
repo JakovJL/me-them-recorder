@@ -161,6 +161,11 @@ class Settings:
     # Whether the installed-build local setup choice has been shown.  Source
     # runs do not use the separate runtime and ignore this flag.
     local_runtime_prompt_seen: bool = False
+    # Whether the first-run guide has been completed. False keeps the guide
+    # eligible to show on the next launch.
+    first_run_guide_done: bool = False
+    # How many times the app has been launched; paces the first-run guide.
+    launch_count: int = 0
     # Compute-device preference for local inference: "auto" | "cuda" | "cpu".
     # "auto" picks CUDA when an NVIDIA GPU is detected and CPU otherwise.
     local_device: str = "auto"
@@ -214,6 +219,10 @@ class Settings:
             problems.append("automatic_update_checks должно быть true или false")
         if not isinstance(self.local_runtime_prompt_seen, bool):
             problems.append("local_runtime_prompt_seen должно быть true или false")
+        if not isinstance(self.first_run_guide_done, bool):
+            problems.append("first_run_guide_done должно быть true или false")
+        if not isinstance(self.launch_count, int) or isinstance(self.launch_count, bool):
+            problems.append("launch_count должно быть целым числом")
         if self.local_device not in LOCAL_DEVICES:
             problems.append(f"Неизвестное устройство локального инференса: {self.local_device!r}")
         if (
@@ -363,6 +372,10 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["automatic_update_checks"] = True
     if not isinstance(merged.get("local_runtime_prompt_seen"), bool):
         merged["local_runtime_prompt_seen"] = False
+    if not isinstance(merged.get("first_run_guide_done"), bool):
+        merged["first_run_guide_done"] = False
+    if not isinstance(merged.get("launch_count"), int) or isinstance(merged.get("launch_count"), bool):
+        merged["launch_count"] = 0
     if merged.get("local_device") not in LOCAL_DEVICES:
         merged["local_device"] = "auto"
     if merged.get("recording_audio_format") not in RECORDING_AUDIO_FORMATS:

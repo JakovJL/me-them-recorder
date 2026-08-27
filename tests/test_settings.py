@@ -414,3 +414,30 @@ def test_invalid_saved_live_draft_settings_migrate_safely(tmp_path):
     assert settings.live_streaming_model.endswith("Q4_K_M")
     assert settings.post_stop_transcription == "auto_improve"
     assert settings.validate() == []
+
+
+def test_first_run_guide_defaults(tmp_path):
+    path = tmp_path / "settings.json"
+    assert not path.exists()
+    settings = load(path)
+    assert settings.first_run_guide_done is False
+    assert settings.launch_count == 0
+
+
+def test_first_run_guide_migrated_from_legacy_file(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"mode": "call"}), encoding="utf-8")
+    settings = load(path)
+    assert settings.first_run_guide_done is False
+    assert settings.launch_count == 0
+
+
+def test_first_run_guide_rejects_wrong_types(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"first_run_guide_done": "yes", "launch_count": "3"}),
+        encoding="utf-8",
+    )
+    settings = load(path)
+    assert settings.first_run_guide_done is False
+    assert settings.launch_count == 0

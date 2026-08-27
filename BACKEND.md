@@ -35,6 +35,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
     source-audio format/deletion behavior, automatic transcript saving, theme,
     the interface language
     (`ui_language`), the first-run `local_runtime_prompt_seen` choice, the
+    first-run-guide keys `first_run_guide_done` (bool, default `false`) and
+    `launch_count` (int, default 0; non-bool/non-int stored values migrate to
+    the defaults), the
     Local Runtime `local_device` preference (`auto`, `cuda`, or `cpu`), the global
     transcription `glossary` (names and terms to recognise exactly), the global
     `me_name` display name for the local "me" speaker (empty shows "me"),
