@@ -122,8 +122,9 @@ Two directions, both thread-safe:
    `delete_model`, `clear_all_models`, `activate_model`,
    `get_live_streaming_setup`, `download_live_runtime`, `download_live_model`,
    `cancel_live_download`, `delete_live_model`,
-   `get_local_setup_plan`, `download_local_setup`, `cancel_local_setup`, and
-   `defer_local_setup`.
+   `get_local_setup_plan`, `download_local_setup`, `cancel_local_setup`,
+   `defer_local_setup`, and `complete_first_run_guide` (sets
+   `first_run_guide_done` and `local_runtime_prompt_seen`, persisting both).
 - **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
   timer, which drains the queue and returns a list of
   `{"kind": ..., "payload": ...}`. Events: `status`, `timer`, `level`,

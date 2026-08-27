@@ -1185,6 +1185,15 @@ class WebApi:
             "needs_groq_key": not bool(self._groq_key),
         }
 
+    def complete_first_run_guide(self) -> dict:
+        """The guide (or its explicit dismissal) owns the cold-start prompts."""
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        self.settings.first_run_guide_done = True
+        self.settings.local_runtime_prompt_seen = True
+        self._persist_settings()
+        return {"ok": True}
+
     def download_local_setup(self, engine: str = "local", mode: str = "call") -> dict:
         if engine not in {item.key for item in ENGINES} or mode not in {
             item.key for item in MODES

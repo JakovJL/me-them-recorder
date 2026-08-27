@@ -79,3 +79,21 @@ def test_initial_state_carries_offer(api, monkeypatch):
     monkeypatch.setattr(output, "list_saved_meetings", lambda *a, **k: [])
     api.settings.launch_count = 1
     assert api.get_initial_state()["first_run_offer"] == "fresh"
+
+
+# ------------------------------------------------------ complete guide
+
+
+def test_complete_guide_sets_flags(api):
+    api.settings.first_run_guide_done = False
+    api.settings.local_runtime_prompt_seen = False
+    result = api.complete_first_run_guide()
+    assert result == {"ok": True}
+    assert api.settings.first_run_guide_done is True
+    assert api.settings.local_runtime_prompt_seen is True
+
+
+def test_complete_guide_refuses_while_busy(api, monkeypatch):
+    monkeypatch.setattr(api, "_configuration_locked", lambda: True)
+    result = api.complete_first_run_guide()
+    assert result["ok"] is False
