@@ -828,15 +828,20 @@ string lives in the frontend dictionary.
   the mic step runs the `test_microphone_start/stop` probe with a live meter fed
   by `micTestLevel` (`micSeen` unlocks the step at the first level above 0.02;
   the probe stops on advancing past the step *and* on every dismissal), and the
-  path step offers Local (`set_engine('local')` + `set_model('small')` +
-  `download_model('whisper-small')`, `pathReady` once the download starts, live
-  progress from `modelDownload`, disclosure from `get_local_setup_plan`) or
-  Cloud (Groq key verified via `verify_credentials`, then `set_engine('groq')`).
+  path step offers Local (`set_engine('local')` + `set_model('small')` (with
+  the store's `settings.model` synced, since `set_model` emits no `settings`
+  event) + `download_model('whisper-small')`, `pathReady` once the download
+  starts, live progress from `modelDownload`, disclosure from
+  `get_local_setup_plan`) or Cloud (Groq key saved via `save_credentials` —
+  it persists to `.env` and refreshes the backend key, so first Stop
+  authenticates; a failed save or an unverified key shows the backend's
+  reason inline — then `set_engine('groq')`).
   The compact `stuck` variant offers the setup or a permanent "Not now"; both
   it and the finish button call `complete_first_run_guide`, and finishing sets
   `guideState.handoffPending` for the Recorder hand-off. Needs-local-setup
-  responses from `set_mode`/`set_engine` fall back to the shared
-  LocalSetupDialog.
+  responses from `set_mode`/`set_engine` close the guide first, then fall back
+  to the shared LocalSetupDialog (the guide layers above the fallback, so
+  opening it underneath would leave it unclickable).
 - `src/components/ImproveTranscriptDialog.svelte` — keeps the Quick transcript
   visible while the user chooses no glossary, current meeting glossary, or a
   template and optional supported diarization, then calls `improve_transcript`.

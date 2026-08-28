@@ -90,6 +90,15 @@
     micTestLevel.set(0);
   }
 
+  // The guide layers above every other dialog, so a needs_local_setup
+  // fallback opened while it stays up would sit underneath and be
+  // unclickable. Close the guide first (stopping any live mic probe with
+  // it), then hand the flow to the app-wide Local-setup dialog.
+  function openLocalSetup(fallback) {
+    close();
+    showLocalSetup(fallback, 'selection');
+  }
+
   function acceptStuck() {
     acceptedStuck = true;
   }
@@ -135,7 +144,7 @@
     if (result && result.needs_local_setup) {
       // Runtime present but components missing: the app-wide Local-setup
       // fallback handles the download; the user re-picks the card after.
-      showLocalSetup(result.local_setup, 'selection');
+      openLocalSetup(result.local_setup);
       return;
     }
     if (result && result.ok === false) {
@@ -172,7 +181,7 @@
 
       const switched = await call('set_engine', 'local');
       if (switched && switched.needs_local_setup) {
-        showLocalSetup(switched.local_setup, 'selection');
+        openLocalSetup(switched.local_setup);
         return;
       }
       if (switched && switched.ok === false) {
@@ -180,6 +189,10 @@
         return;
       }
       await call('set_model', 'small');
+      // set_model emits no settings event, so the store would keep the stale
+      // previous selection and relevance checks (modelDownloadRelevant, the
+      // preparing-model gate) would misjudge the small-model download.
+      settings.update((s) => ({ ...s, model: 'small' }));
       if (entry && entry.downloaded) {
         guideState.update((s) => ({ ...s, pathReady: true }));
         return;
@@ -220,17 +233,25 @@
     if (cloudBusy) return;
     cloudBusy = true;
     cloudError = null;
-    // An empty field verifies the stored key (backend keeps it), so a user
-    // with a saved Groq key passes without retyping anything.
-    const result = await call('verify_credentials', cloudKey.trim(), '');
+    // save_credentials (not verify-only) persists the key to .env and
+    // refreshes the backend's in-memory key, so the first Stop after the
+    // guide can actually authenticate. An empty field keeps the stored key
+    // (backend resolves it) — same semantics as the Settings card.
+    const result = await call('save_credentials', cloudKey.trim(), '');
     cloudBusy = false;
-    if (!result || !result.groq || result.groq.ok === false) {
-      cloudError = (result && result.groq && result.groq.message) || null;
+    if (!result || result.ok === false) {
+      // The save itself failed (locked configuration, .env write error).
+      cloudError = (result && result.error) || null;
+      return;
+    }
+    if (result.groq && result.groq.ok === false) {
+      // Saved, but the key did not verify: show the backend's reason inline.
+      cloudError = result.groq.message || null;
       return;
     }
     const switched = await call('set_engine', 'groq');
     if (switched && switched.needs_local_setup) {
-      showLocalSetup(switched.local_setup, 'selection');
+      openLocalSetup(switched.local_setup);
       return;
     }
     if (switched && switched.ok === false) {
@@ -348,6 +369,7 @@
             <input
               type="password"
               placeholder={$t('guide.keyPlaceholder')}
+              aria-label={$t('guide.keyPlaceholder')}
               bind:value={cloudKey}
               disabled={cloudBusy || cloudDone}
               on:keydown={(event) => { if (event.key === 'Enter') verifyCloudKey(); }}
