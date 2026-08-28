@@ -797,7 +797,9 @@ string lives in the frontend dictionary.
    same safe copy operations. A final "Run setup again" card (`settings.runSetupAgain`,
    secondary `btn` style) re-opens the first-run guide in replay mode by resetting
    `guideState` to the exact fresh shape with `variant: 'settings'` and
-   `step: 'scenario'`; the wizard (z-index 150) renders above the Settings dialog.
+   `step: 'scenario'`; the button fills the card (`run-setup`, full hit area) so
+   clicks aimed at the row center land on it, and the wizard (z-index 170)
+   renders above the Settings dialog.
   Model, policy, theme, cleanup, and global-hotkey choices persist across app
   restarts as soon
   as they are changed.

@@ -1893,8 +1893,8 @@
               </div>
 
               <div class="pref-group">
-                <div class="preference-card horizontal">
-                  <button class="btn" on:click={runSetupAgain}>{$t('settings.runSetupAgain')}</button>
+                <div class="preference-card horizontal run-setup-card">
+                  <button class="btn run-setup" on:click={runSetupAgain}>{$t('settings.runSetupAgain')}</button>
                 </div>
               </div>
             </div>
@@ -2104,6 +2104,12 @@
 
   .preference-card { display: flex; flex-direction: column; gap: 12px; }
   .preference-card.horizontal { flex-direction: row; align-items: center; justify-content: space-between; gap: 20px; }
+  /* The setup-again action spans the whole card: a wide inert card around a
+     small button read as "dead" to clicks aimed at the row center, while
+     every neighboring card (contact links, hotkey labels) is interactive
+     across its full area. No dead space left to absorb real clicks. */
+  .run-setup-card { padding: 6px; }
+  .run-setup { flex: 1; width: 100%; }
   .text-input { width: 100%; padding: 8px 12px; }
   .hotkey-input { width: 140px; flex: 0 0 140px; }
   .update-card { align-items: stretch; }
