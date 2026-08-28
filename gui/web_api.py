@@ -3727,6 +3727,10 @@ class WebApi:
             loopback = self._choice_info("loopback", self._current_device_label("loopback"))
             if loopback is None:
                 return {"ok": False, "error": _msg("error.needLoopback")}
+        # A live first-run mic probe holds the input device: close it before
+        # capture opens so a global-hotkey start cannot contend with the probe.
+        if getattr(self, "_mic_test", None) is not None:
+            self.test_microphone_stop()
         try:
             self.session = RecordingSession(mic_device=mic, loopback_device=loopback)
             self.session.start()

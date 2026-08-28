@@ -436,7 +436,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   and is idempotent while a probe is already open; an open failure (sounddevice
   raises `OSError` on missing/blocked devices) returns the locale-agnostic
   `error.micTestFailed` payload; each level is published as a `mic_test_level`
-  event rounded to 3 decimals.
+  event rounded to 3 decimals. `start_recording` closes an open probe before
+  capture opens, so a global-hotkey start cannot contend with the probe for
+  the input device.
 - `capture.py`: `RecordingSession` — `start` / `pause` / `resume` / `stop`,
   holds mic + loopback streams, `elapsed()`, `streams()`. Capture is mono,
   48 kHz (`CAPTURE_SAMPLE_RATE`), resampled to 16 kHz (`MODEL_SAMPLE_RATE`)
