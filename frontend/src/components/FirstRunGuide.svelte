@@ -30,6 +30,7 @@
   let cloudKey = '';
   let cloudError = null; // backend message from a failed Groq key check
   let cloudBusy = false;
+  let localBusy = false; // a local-path setup is in flight; blocks re-entry
   let localError = null; // backend payload from a failed local-path call
   let plan = null; // get_local_setup_plan('local', mode) disclosure payload
   let wasOpen = false;
@@ -62,6 +63,7 @@
       cloudKey = '';
       cloudError = null;
       cloudBusy = false;
+      localBusy = false;
       localError = null;
       plan = null;
       if ($guideState.step === 'mic') startMicTest();
@@ -146,57 +148,67 @@
   }
 
   async function pickLocal() {
-    const state = get(guideState);
-    localError = null;
-    guideState.update((s) => ({ ...s, pathKind: 'local' }));
-    const entry = whisperModelEntry('small');
-    if (
-      state.pathReady
-      && ((download && localProgress) || (entry && entry.downloaded))
-    ) {
-      return; // already started (or done); progress keeps running in background
-    }
+    // Re-entry guard: a rapid second click while the first setup's bridge
+    // calls are still in flight must not re-run them — the second
+    // download_model would be refused (modelDownloadRunning) and its
+    // refusal path would clear the first call's optimistic progress seed.
+    if (localBusy) return;
+    localBusy = true;
+    try {
+      const state = get(guideState);
+      localError = null;
+      guideState.update((s) => ({ ...s, pathKind: 'local' }));
+      const entry = whisperModelEntry('small');
+      if (
+        state.pathReady
+        && (localProgress || (entry && entry.downloaded))
+      ) {
+        return; // already started (or done); progress keeps running in background
+      }
 
-    // Disclosure payload first: component names + sizes the card renders
-    // while the download runs.
-    plan = await call('get_local_setup_plan', 'local', state.mode || 'call');
+      // Disclosure payload first: component names + sizes the card renders
+      // while the download runs.
+      plan = await call('get_local_setup_plan', 'local', state.mode || 'call');
 
-    const switched = await call('set_engine', 'local');
-    if (switched && switched.needs_local_setup) {
-      showLocalSetup(switched.local_setup, 'selection');
-      return;
+      const switched = await call('set_engine', 'local');
+      if (switched && switched.needs_local_setup) {
+        showLocalSetup(switched.local_setup, 'selection');
+        return;
+      }
+      if (switched && switched.ok === false) {
+        localError = switched.error || null;
+        return;
+      }
+      await call('set_model', 'small');
+      if (entry && entry.downloaded) {
+        guideState.update((s) => ({ ...s, pathReady: true }));
+        return;
+      }
+      // Mirror the intent before awaiting the bridge (same as
+      // selectWhisperModel): a fast download may clear the store before the
+      // promise resolves, and the card must not flash an empty progress bar.
+      if (entry) {
+        modelDownload.set({
+          model_id: entry.id,
+          state: 'running',
+          done_bytes: 0,
+          total_bytes: entry.approx_bytes,
+          speed_bps: 0,
+          eta_seconds: 0,
+          error: null,
+        });
+      }
+      const started = await call('download_model', 'whisper-small');
+      if (started && started.ok !== false) {
+        guideState.update((s) => ({ ...s, pathReady: true }));
+        return;
+      }
+      modelDownload.set(null);
+      localError = (started && started.error) || null;
+      if (localError) showToast(localError, 'error');
+    } finally {
+      localBusy = false;
     }
-    if (switched && switched.ok === false) {
-      localError = switched.error || null;
-      return;
-    }
-    await call('set_model', 'small');
-    if (entry && entry.downloaded) {
-      guideState.update((s) => ({ ...s, pathReady: true }));
-      return;
-    }
-    // Mirror the intent before awaiting the bridge (same as
-    // selectWhisperModel): a fast download may clear the store before the
-    // promise resolves, and the card must not flash an empty progress bar.
-    if (entry) {
-      modelDownload.set({
-        model_id: entry.id,
-        state: 'running',
-        done_bytes: 0,
-        total_bytes: entry.approx_bytes,
-        speed_bps: 0,
-        eta_seconds: 0,
-        error: null,
-      });
-    }
-    const started = await call('download_model', 'whisper-small');
-    if (started && started.ok !== false) {
-      guideState.update((s) => ({ ...s, pathReady: true }));
-      return;
-    }
-    modelDownload.set(null);
-    localError = (started && started.error) || null;
-    if (localError) showToast(localError, 'error');
   }
 
   function pickCloud() {
@@ -349,7 +361,7 @@
             </button>
           </div>
           {#if cloudError}
-            <p class="card-error" role="alert">{$msg(cloudError, 'guide.pathCloud')}</p>
+            <p class="card-error" role="alert">{$msg(cloudError, 'error.unexpected')}</p>
           {/if}
         </div>
       </div>
@@ -358,7 +370,7 @@
       {#if !stuckCard}
         <button
           class="btn btn-primary"
-          disabled={!micError && !canAdvance($guideState.step, $guideState)}
+          disabled={!micError && (localBusy || !canAdvance($guideState.step, $guideState))}
           on:click={advance}
         >
           {$t($guideState.step === 'path' ? 'guide.finish' : 'guide.continue')}
