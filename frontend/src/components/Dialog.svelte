@@ -108,6 +108,8 @@
   .body { display: flex; flex-direction: column; }
   .modal-xl .body { flex: 1; min-height: 0; }
   .foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+  /* A slot that renders nothing (conditional footer content) must not add a gap. */
+  .foot:empty { display: none; }
   .foot button { padding: 9px 14px; }
   @media (max-width: 640px) {
     .modal, .modal-lg, .modal-wide { width: calc(100vw - 24px); padding: 18px; }

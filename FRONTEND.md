@@ -59,7 +59,7 @@ TopBar                                    (title + window controls: drag/min/hid
 │          │      ├─ Summary tab    │          │
 │          │      └─ Questions tab  │          │
 └──────────┴────────────────────────┴──────────┘
-SettingsDialog / UpdateDialog / LocalSetupDialog (modal overlays)
+SettingsDialog / UpdateDialog / LocalSetupDialog / FirstRunGuide (modal overlays)
 Toasts (global feedback layer above dialogs)
 ```
 
@@ -299,8 +299,9 @@ string lives in the frontend dictionary.
 
 - `src/App.svelte` — layout: `TopBar` + `Sidebar` + `content` (`Recorder` /
   `HistoryView` / `MeetingWorkspace`, toggled by the `view` store) + `RightSidebar` +
-  `SettingsDialog`, `UpdateDialog`, `LocalSetupDialog`, and the single global
-  `Toasts` feedback layer above modal dialogs. Switching `view` replays a
+  `SettingsDialog`, `UpdateDialog`, `LocalSetupDialog`, `FirstRunGuide`, and the
+  single global `Toasts` feedback layer above modal dialogs. The Space-bar
+  start/stop shortcut is suppressed while the first-run guide is open. Switching `view` replays a
   quiet 180 ms fade-and-rise on the content via the shared `.mount-fade`
   utility; it is killed by the `motion-off` kill-list and
   `prefers-reduced-motion`.
@@ -430,7 +431,9 @@ string lives in the frontend dictionary.
   (recording/paused/saving) — idle shows no lamp at all.
 - `src/components/Dialog.svelte` — shared modal shell (title/subtitle, icon,
   footer slots, backdrop/close wiring, focus handling); the exit-confirm,
-  settings, update, and local-setup dialogs build on it.
+  settings, update, local-setup, and first-run-guide dialogs build on it. An
+  empty footer slot renders no footer strip (`:empty`), so conditional
+  footer content does not leave a gap.
 - `src/components/ActionRow.svelte` — row-style action button (icon + title +
   subtitle, primary/secondary/wav variants) used by the right sidebar's stage
   card for its primary actions.
@@ -812,6 +815,23 @@ string lives in the frontend dictionary.
   a repeat prompt preserves the current working selection. If the completed
   setup cannot persist its settings, the previous engine/mode is restored and
   the dialog reports an error instead of claiming success.
+- `src/components/FirstRunGuide.svelte` — the first-run guide wizard, mounted in
+  `App.svelte` and opened by `guideState` (backend `first_run_offer` mapped at
+  startup, or the Settings replay). Three steps driven by the pure machine in
+  `src/lib/guide.js` (`GUIDE_STEPS`/`nextStep`/`canAdvance`): scenario cards call
+  `set_mode` (a GPU-blocked Room rejection renders inline and keeps the step),
+  the mic step runs the `test_microphone_start/stop` probe with a live meter fed
+  by `micTestLevel` (`micSeen` unlocks the step at the first level above 0.02;
+  the probe stops on advancing past the step *and* on every dismissal), and the
+  path step offers Local (`set_engine('local')` + `set_model('small')` +
+  `download_model('whisper-small')`, `pathReady` once the download starts, live
+  progress from `modelDownload`, disclosure from `get_local_setup_plan`) or
+  Cloud (Groq key verified via `verify_credentials`, then `set_engine('groq')`).
+  The compact `stuck` variant offers the setup or a permanent "Not now"; both
+  it and the finish button call `complete_first_run_guide`, and finishing sets
+  `guideState.handoffPending` for the Recorder hand-off. Needs-local-setup
+  responses from `set_mode`/`set_engine` fall back to the shared
+  LocalSetupDialog.
 - `src/components/ImproveTranscriptDialog.svelte` — keeps the Quick transcript
   visible while the user chooses no glossary, current meeting glossary, or a
   template and optional supported diarization, then calls `improve_transcript`.

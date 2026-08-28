@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { view, recState, settingsOpen, localSetupDialog } from './lib/store.js';
+  import { view, recState, settingsOpen, localSetupDialog, guideState } from './lib/store.js';
   import { init } from './lib/bridge.js';
   import { start, stop } from './lib/recorder.js';
   import TopBar from './components/TopBar.svelte';
@@ -12,6 +12,7 @@
   import SettingsDialog from './components/SettingsDialog.svelte';
   import UpdateDialog from './components/UpdateDialog.svelte';
   import LocalSetupDialog from './components/LocalSetupDialog.svelte';
+  import FirstRunGuide from './components/FirstRunGuide.svelte';
   import ExitConfirmDialog from './components/ExitConfirmDialog.svelte';
   import ConfirmHost from './components/ConfirmHost.svelte';
   import Toasts from './components/Toasts.svelte';
@@ -22,7 +23,7 @@
     if (event.code !== 'Space' || event.repeat) return;
     const tag = event.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target.isContentEditable) return;
-    if ($settingsOpen || $localSetupDialog.open) return;
+    if ($settingsOpen || $localSetupDialog.open || $guideState.open) return;
     event.preventDefault();
     if ($recState === 'recording' || $recState === 'paused') stop('keyboard');
     else start('keyboard');
@@ -60,6 +61,7 @@
   <SettingsDialog />
   <UpdateDialog />
   <LocalSetupDialog />
+  <FirstRunGuide />
   <ExitConfirmDialog />
   <ConfirmHost />
   <Toasts />

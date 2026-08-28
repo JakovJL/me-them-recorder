@@ -1,0 +1,459 @@
+<script>
+  // First-run guide wizard: scenario -> mic check -> transcription path,
+  // rendered on the shared Dialog shell. The pure step machine lives in
+  // lib/guide.js; durable wizard progress lives in the guideState store.
+  // This component owns only ephemeral per-open state (inline errors, the
+  // local-setup disclosure, the cloud key field) and the bridge calls that
+  // produce each step's one fact (mode picked, mic seen, path ready).
+  import { get } from 'svelte/store';
+  import { Cloud, Loader, PhoneCall, ShieldCheck, Users } from 'lucide-svelte';
+  import Dialog from './Dialog.svelte';
+  import { call, showToast } from '../lib/bridge.js';
+  import { canAdvance, nextStep } from '../lib/guide.js';
+  import { formatBytes } from '../lib/format.js';
+  import { msg, t } from '../lib/i18n.svelte.js';
+  import { whisperModelEntry } from '../lib/local-models.js';
+  import {
+    devices,
+    guideState,
+    micTestLevel,
+    modelDownload,
+    settings,
+    showLocalSetup,
+  } from '../lib/store.js';
+
+  // Presentation-only: the "stuck" offer unfolds into the full flow once the
+  // user accepts; the store keeps the backend's variant untouched.
+  let acceptedStuck = false;
+  let micError = null; // backend payload from a failed test_microphone_start
+  let roomError = null; // backend payload when set_mode('room') is GPU-blocked
+  let cloudKey = '';
+  let cloudError = null; // backend message from a failed Groq key check
+  let cloudBusy = false;
+  let localError = null; // backend payload from a failed local-path call
+  let plan = null; // get_local_setup_plan('local', mode) disclosure payload
+  let wasOpen = false;
+
+  $: stuckCard = $guideState.variant === 'stuck'
+    && $guideState.step === 'scenario'
+    && !acceptedStuck;
+  $: cloudDone = $guideState.pathKind === 'cloud' && $guideState.pathReady;
+  $: meterPct = Math.round(Math.min(100, Math.max(8, $micTestLevel * 100)));
+  $: download = $modelDownload;
+  $: localProgress = download
+    && download.state === 'running'
+    && download.model_id === 'whisper-small';
+  $: downloadPct = localProgress && download.total_bytes > 0
+    ? Math.min(100, Math.round((download.done_bytes / download.total_bytes) * 100))
+    : 0;
+
+  // First level above silence proves the mic works and unlocks the step.
+  $: if ($micTestLevel > 0.02 && !$guideState.micSeen) {
+    guideState.update((s) => ({ ...s, micSeen: true }));
+  }
+
+  // Every open starts with clean ephemeral state; a reopen that lands
+  // mid-flow on the mic step restarts the probe the close dismissed.
+  $: {
+    if ($guideState.open && !wasOpen) {
+      acceptedStuck = false;
+      micError = null;
+      roomError = null;
+      cloudKey = '';
+      cloudError = null;
+      cloudBusy = false;
+      localError = null;
+      plan = null;
+      if ($guideState.step === 'mic') startMicTest();
+    }
+    wasOpen = $guideState.open;
+  }
+
+  // X / Escape stops the probe but never completes the guide: the backend
+  // re-offers on a later empty launch. Only "Not now" (stuck) or the finish
+  // button call complete_first_run_guide.
+  function close() {
+    stopMicTest();
+    guideState.update((s) => ({ ...s, open: false }));
+  }
+
+  async function startMicTest() {
+    micError = null;
+    const result = await call('test_microphone_start');
+    if (result && result.ok === false) micError = result.error || null;
+  }
+
+  function stopMicTest() {
+    call('test_microphone_stop');
+    micTestLevel.set(0);
+  }
+
+  function acceptStuck() {
+    acceptedStuck = true;
+  }
+
+  async function declineStuck() {
+    // "Not now" is forever: completing the guide stops future offers.
+    const result = await call('complete_first_run_guide');
+    if (result && result.ok === false) {
+      showToast(result.error, 'error');
+      return;
+    }
+    guideState.update((s) => ({ ...s, open: false }));
+  }
+
+  async function finish() {
+    const result = await call('complete_first_run_guide');
+    if (result && result.ok === false) {
+      showToast(result.error, 'error');
+      return;
+    }
+    guideState.update((s) => ({ ...s, open: false, handoffPending: true }));
+  }
+
+  async function advance() {
+    const state = get(guideState);
+    // A probe that never started cannot produce micSeen; the brief keeps
+    // Continue available so a machine without a working mic can still pass.
+    const micSkipped = state.step === 'mic' && Boolean(micError);
+    if (!micSkipped && !canAdvance(state.step, state)) return;
+    if (state.step === 'path') {
+      await finish();
+      return;
+    }
+    if (state.step === 'mic') stopMicTest();
+    guideState.update((cur) => ({ ...cur, step: nextStep(cur.step) }));
+    if (get(guideState).step === 'mic') await startMicTest();
+  }
+
+  async function pickScenario(mode) {
+    if (get(guideState).mode === mode) return;
+    roomError = null;
+    const result = await call('set_mode', mode);
+    if (result && result.needs_local_setup) {
+      // Runtime present but components missing: the app-wide Local-setup
+      // fallback handles the download; the user re-picks the card after.
+      showLocalSetup(result.local_setup, 'selection');
+      return;
+    }
+    if (result && result.ok === false) {
+      if (mode === 'room') roomError = result.error || null;
+      else showToast(result.error, 'error');
+      return;
+    }
+    guideState.update((s) => ({ ...s, mode }));
+    settings.update((current) => ({ ...current, mode }));
+  }
+
+  async function pickLocal() {
+    const state = get(guideState);
+    localError = null;
+    guideState.update((s) => ({ ...s, pathKind: 'local' }));
+    const entry = whisperModelEntry('small');
+    if (
+      state.pathReady
+      && ((download && localProgress) || (entry && entry.downloaded))
+    ) {
+      return; // already started (or done); progress keeps running in background
+    }
+
+    // Disclosure payload first: component names + sizes the card renders
+    // while the download runs.
+    plan = await call('get_local_setup_plan', 'local', state.mode || 'call');
+
+    const switched = await call('set_engine', 'local');
+    if (switched && switched.needs_local_setup) {
+      showLocalSetup(switched.local_setup, 'selection');
+      return;
+    }
+    if (switched && switched.ok === false) {
+      localError = switched.error || null;
+      return;
+    }
+    await call('set_model', 'small');
+    if (entry && entry.downloaded) {
+      guideState.update((s) => ({ ...s, pathReady: true }));
+      return;
+    }
+    // Mirror the intent before awaiting the bridge (same as
+    // selectWhisperModel): a fast download may clear the store before the
+    // promise resolves, and the card must not flash an empty progress bar.
+    if (entry) {
+      modelDownload.set({
+        model_id: entry.id,
+        state: 'running',
+        done_bytes: 0,
+        total_bytes: entry.approx_bytes,
+        speed_bps: 0,
+        eta_seconds: 0,
+        error: null,
+      });
+    }
+    const started = await call('download_model', 'whisper-small');
+    if (started && started.ok !== false) {
+      guideState.update((s) => ({ ...s, pathReady: true }));
+      return;
+    }
+    modelDownload.set(null);
+    localError = (started && started.error) || null;
+    if (localError) showToast(localError, 'error');
+  }
+
+  function pickCloud() {
+    cloudError = null;
+    guideState.update((s) => ({ ...s, pathKind: 'cloud' }));
+  }
+
+  async function verifyCloudKey() {
+    if (cloudBusy) return;
+    cloudBusy = true;
+    cloudError = null;
+    // An empty field verifies the stored key (backend keeps it), so a user
+    // with a saved Groq key passes without retyping anything.
+    const result = await call('verify_credentials', cloudKey.trim(), '');
+    cloudBusy = false;
+    if (!result || !result.groq || result.groq.ok === false) {
+      cloudError = (result && result.groq && result.groq.message) || null;
+      return;
+    }
+    const switched = await call('set_engine', 'groq');
+    if (switched && switched.needs_local_setup) {
+      showLocalSetup(switched.local_setup, 'selection');
+      return;
+    }
+    if (switched && switched.ok === false) {
+      cloudError = switched.error || null;
+      return;
+    }
+    guideState.update((s) => ({ ...s, pathKind: 'cloud', pathReady: true }));
+  }
+</script>
+
+{#if $guideState.open}
+  <Dialog
+    title={stuckCard ? $t('guide.stuckTitle') : $t('guide.title')}
+    onClose={close}
+    size="md"
+    zIndex={150}
+    backdropClickable={false}
+    closeAriaLabel={$t('guide.close')}
+  >
+    {#if stuckCard}
+      <p class="lead">{$t('guide.stuckLead')}</p>
+      <div class="stuck-actions">
+        <button class="btn btn-primary" on:click={acceptStuck}>{$t('guide.continue')}</button>
+        <button class="btn btn-ghost" on:click={declineStuck}>{$t('guide.stuckNo')}</button>
+      </div>
+    {:else if $guideState.step === 'scenario'}
+      <p class="lead">{$t('guide.scenarioLead')}</p>
+      <div class="choices">
+        <button
+          class="choice-card"
+          class:selected={$guideState.mode === 'call'}
+          on:click={() => pickScenario('call')}
+        >
+          <span class="choice-icon"><PhoneCall size={18} /></span>
+          <span class="choice-copy"><strong>{$t('guide.scenarioCall')}</strong></span>
+        </button>
+        <div class="choice">
+          <button
+            class="choice-card"
+            class:selected={$guideState.mode === 'room'}
+            on:click={() => pickScenario('room')}
+          >
+            <span class="choice-icon"><Users size={18} /></span>
+            <span class="choice-copy"><strong>{$t('guide.scenarioRoom')}</strong></span>
+          </button>
+          {#if roomError}
+            <p class="card-error" role="alert">{$msg(roomError, 'guide.roomBlocked')}</p>
+          {/if}
+        </div>
+      </div>
+    {:else if $guideState.step === 'mic'}
+      <p class="lead">{$t('guide.micLead')}</p>
+      <div class="mic-row">
+        <div class="meter" aria-hidden="true">
+          <div class="meter-fill" class:active={$micTestLevel > 0.02} style={`height:${meterPct}%`}></div>
+        </div>
+        <div class="mic-copy">
+          <strong>{$devices.mic || $t('guide.micLead')}</strong>
+          <small>{$t('guide.micHint')}</small>
+          {#if micError}
+            <p class="card-error" role="alert">
+              {$msg(micError, 'error.micTestFailed')}
+              {' '}{$t('guide.micSilent')}
+            </p>
+          {:else if !$guideState.micSeen}
+            <small class="dim">{$t('guide.micSilent')}</small>
+          {/if}
+        </div>
+      </div>
+    {:else}
+      <p class="lead">{$t('guide.pathLead')}</p>
+      <div class="choices">
+        <div class="choice">
+          <button
+            class="choice-card"
+            class:selected={$guideState.pathKind === 'local'}
+            on:click={pickLocal}
+          >
+            <span class="choice-icon"><ShieldCheck size={18} /></span>
+            <span class="choice-copy">
+              <strong>{$t('guide.pathLocal')}</strong>
+              <small>{$t('guide.pathLocalQuality')}</small>
+            </span>
+          </button>
+          {#if plan && plan.components && plan.components.length}
+            <ul class="plan">
+              {#each plan.components as component}
+                <li>
+                  <span>{$t(component.name_key, { name: component.name || '' })}</span>
+                  <small>{formatBytes(component.download_bytes, $t)}</small>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#if $guideState.pathKind === 'local' && localProgress}
+            <div class="download">
+              <div class="download-head"><Loader size={14} /><span>{downloadPct}%</span></div>
+              <div class="track"><div class="fill" style={`width:${downloadPct}%`}></div></div>
+            </div>
+          {/if}
+          {#if localError}
+            <p class="card-error" role="alert">{$msg(localError, 'error.unexpected')}</p>
+          {/if}
+        </div>
+        <div class="choice">
+          <button
+            class="choice-card"
+            class:selected={$guideState.pathKind === 'cloud'}
+            on:click={pickCloud}
+          >
+            <span class="choice-icon"><Cloud size={18} /></span>
+            <span class="choice-copy"><strong>{$t('guide.pathCloud')}</strong></span>
+          </button>
+          <div class="cloud-key">
+            <input
+              type="password"
+              placeholder={$t('guide.keyPlaceholder')}
+              bind:value={cloudKey}
+              disabled={cloudBusy || cloudDone}
+              on:keydown={(event) => { if (event.key === 'Enter') verifyCloudKey(); }}
+            />
+            <button
+              class="btn btn-ghost"
+              disabled={cloudBusy || cloudDone}
+              on:click={verifyCloudKey}
+            >
+              {cloudBusy ? $t('settings.verifying') : $t('settings.verifyOnly')}
+            </button>
+          </div>
+          {#if cloudError}
+            <p class="card-error" role="alert">{$msg(cloudError, 'guide.pathCloud')}</p>
+          {/if}
+        </div>
+      </div>
+    {/if}
+    <svelte:fragment slot="footer">
+      {#if !stuckCard}
+        <button
+          class="btn btn-primary"
+          disabled={!micError && !canAdvance($guideState.step, $guideState)}
+          on:click={advance}
+        >
+          {$t($guideState.step === 'path' ? 'guide.finish' : 'guide.continue')}
+        </button>
+      {/if}
+    </svelte:fragment>
+  </Dialog>
+{/if}
+
+<style>
+  .lead { margin: 2px 0 12px; color: var(--text); }
+
+  .stuck-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+  .stuck-actions button { padding: 9px 14px; }
+
+  .choices { display: grid; gap: 9px; }
+  .choice { display: flex; flex-direction: column; gap: 6px; }
+
+  .choice-card {
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-elev-2);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .choice-card:hover { border-color: var(--accent); }
+  .choice-card.selected {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--bg-elev-2));
+  }
+  .choice-icon {
+    display: grid; place-items: center;
+    width: 33px; height: 33px; flex: 0 0 33px;
+    border-radius: var(--radius-sm);
+    background: rgba(var(--accent-rgb), 0.17);
+    color: var(--accent-ink);
+  }
+  .choice-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+  .choice-copy strong {
+    font-size: var(--font-size-body);
+    line-height: var(--line-height-tight);
+    font-weight: var(--font-weight-semibold);
+    color: var(--text);
+  }
+  .choice-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+
+  .plan { margin: 0; padding: 0 12px; list-style: none; display: grid; gap: 4px; }
+  .plan li { display: flex; justify-content: space-between; gap: 12px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .plan small { font-variant-numeric: tabular-nums; }
+
+  .download { display: flex; flex-direction: column; gap: 5px; padding: 0 12px; }
+  .download-head { display: flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .track { height: 7px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-elev-2); }
+  .fill { height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.2s ease; }
+
+  .cloud-key { display: flex; gap: 9px; padding: 0 12px; }
+  .cloud-key input {
+    flex: 1; min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elev-2);
+    color: var(--text);
+  }
+
+  .mic-row { display: flex; align-items: center; gap: 14px; }
+  .meter {
+    width: 14px; height: 72px; flex: 0 0 14px;
+    display: flex; align-items: flex-end;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elev-2);
+    overflow: hidden;
+  }
+  .meter-fill { width: 100%; background: var(--vu-green); transition: height 0.12s ease; }
+  .meter-fill.active { background: var(--accent); }
+  .mic-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
+  .mic-copy strong { font-size: var(--font-size-body); color: var(--text); }
+  .mic-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .mic-copy small.dim { opacity: 0.85; }
+
+  .card-error {
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--danger-border);
+    border-radius: var(--radius-sm);
+    color: var(--danger-text);
+    font-size: var(--font-size-caption);
+    line-height: 1.45;
+  }
+</style>
