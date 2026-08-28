@@ -1137,13 +1137,24 @@ class WebApi:
         }
 
     def _initial_local_setup_plan(self) -> dict:
-        """Make the first installed-build choice explicitly Local or Groq."""
-        if (
-            runtime_manager.use_external_runtime()
-            and not self.settings.local_runtime_prompt_seen
-        ):
-            return self.get_local_setup_plan("local", self.settings.mode)
-        return self.get_local_setup_plan()
+        """Make the first installed-build choice explicitly Local or Groq.
+
+        While a first-run-guide offer is live the startup consent stays
+        suppressed (``prompt_on_start`` falsy): the guide owns launch 1, and
+        an X-dismissed guide resurfaces the consent on the NEXT launch instead
+        of stacking a second modal on top of it.
+        """
+        plan = (
+            self.get_local_setup_plan("local", self.settings.mode)
+            if (
+                runtime_manager.use_external_runtime()
+                and not self.settings.local_runtime_prompt_seen
+            )
+            else self.get_local_setup_plan()
+        )
+        if plan["prompt_on_start"] and self._first_run_offer() is not None:
+            plan["prompt_on_start"] = False
+        return plan
 
     def _first_run_offer(self) -> str | None:
         """Fresh install -> "fresh"; repeated empty launches -> "stuck" card."""

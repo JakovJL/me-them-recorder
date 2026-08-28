@@ -82,6 +82,65 @@ def test_initial_state_carries_offer(api, monkeypatch):
     assert api.get_initial_state()["first_run_offer"] == "fresh"
 
 
+# ---------------------------------------------- startup consent vs guide offer
+
+
+def _installed_build_plan(api, monkeypatch):
+    """Shape an installed build: external runtime present, components missing."""
+    monkeypatch.setattr(
+        "gui.web_api.runtime_manager.use_external_runtime", lambda: True
+    )
+    monkeypatch.setattr(
+        "gui.web_api.runtime_manager.runtime_snapshot",
+        lambda: {
+            "installed": False,
+            "device": "cpu",
+            "download_bytes": 10,
+            "disk_bytes": 10,
+        },
+    )
+
+    class Info:
+        id = "whisper-small"
+        name = "Whisper small"
+        approx_bytes = 10
+
+    monkeypatch.setattr("gui.web_api.model_manager.find_model", lambda model_id: Info())
+    monkeypatch.setattr(
+        "gui.web_api.model_manager.is_whisper_downloaded", lambda *a, **k: False
+    )
+    monkeypatch.setattr(
+        "gui.web_api.model_manager.is_pyannote_downloaded", lambda *a, **k: True
+    )
+    monkeypatch.setattr(output, "list_saved_meetings", lambda *a, **k: [])
+    api.settings.local_runtime_prompt_seen = False
+
+
+def test_initial_plan_suppresses_startup_prompt_while_offer_live(api, monkeypatch):
+    # Launch 1 with a live guide offer: the consent must NOT also fire at
+    # startup (the guide owns the choice; two stacked modals would compete).
+    _installed_build_plan(api, monkeypatch)
+    api.settings.launch_count = 1
+    assert api._first_run_offer() == "fresh"
+    plan = api._initial_local_setup_plan()
+    assert plan["supported"] is True
+    assert plan["ready"] is False  # components missing; prompt would fire alone
+    assert not plan["prompt_on_start"]
+
+
+def test_initial_plan_keeps_startup_prompt_after_guide_done(api, monkeypatch):
+    # Guide completed (or dismissed on an earlier launch): the consent behaves
+    # exactly as before and opens at startup on this launch.
+    _installed_build_plan(api, monkeypatch)
+    api.settings.launch_count = 1
+    api.settings.first_run_guide_done = True
+    assert api._first_run_offer() is None
+    plan = api._initial_local_setup_plan()
+    assert plan["supported"] is True
+    assert plan["ready"] is False
+    assert plan["prompt_on_start"] is True
+
+
 # ------------------------------------------------------ complete guide
 
 

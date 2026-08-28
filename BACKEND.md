@@ -150,7 +150,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   gates. The runtime component is labeled and sized for the resolved CUDA or
   CPU variant. `set_engine`, `set_mode`, and `start_recording` return
   `needs_local_setup` without mutating the selected setting when that plan is
-  incomplete.
+  incomplete. `_initial_local_setup_plan` (initial state) suppresses
+  `prompt_on_start` while a first-run-guide offer is live, so the guide owns
+  launch 1; a guide dismissed with X resurfaces the consent on the next
+  launch instead of stacking a second modal beneath it.
 - CPU Local Runtime uses the CPU Torch wheels and CTranslate2/WhisperX int8.
   Room and Online room modes are rejected on a CPU runtime for both Local and Groq transcription;
   changing the device to CPU while either is selected switches the saved mode to
