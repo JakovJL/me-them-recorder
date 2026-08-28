@@ -246,7 +246,7 @@
     title={stuckCard ? $t('guide.stuckTitle') : $t('guide.title')}
     onClose={close}
     size="md"
-    zIndex={150}
+    zIndex={170}
     backdropClickable={false}
     closeAriaLabel={$t('guide.close')}
   >
