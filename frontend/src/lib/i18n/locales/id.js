@@ -610,7 +610,7 @@ export default {
   'guide.keyPlaceholder': 'Tempel kunci API Groq Anda',
   'guide.continue': 'Lanjut',
   'guide.finish': 'Selesai — mulai merekam',
-  'guide.handoff': 'Tekan titik untuk merekam {{key}}',
+  'guide.handoff': 'Tekan titik untuk merekam{{key}}',
   'guide.stuckLead': 'Anda sudah beberapa kali membuka aplikasi tetapi belum ada rekaman — jalankan penyiapan satu menit?',
   'guide.stuckNo': 'Nanti saja',
   'guide.roomBlocked': 'Mode Room memerlukan GPU NVIDIA — komputer ini tidak memilikinya.',

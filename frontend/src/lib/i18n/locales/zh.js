@@ -610,7 +610,7 @@ export default {
   'guide.keyPlaceholder': '粘贴您的 Groq API 密钥',
   'guide.continue': '继续',
   'guide.finish': '完成 — 开始录音',
-  'guide.handoff': '按圆点开始录制 {{key}}',
+  'guide.handoff': '按圆点开始录制{{key}}',
   'guide.stuckLead': '您已多次打开应用，但还没有录音 — 要花一分钟完成设置吗？',
   'guide.stuckNo': '暂不',
   'guide.roomBlocked': 'Room 模式需要 NVIDIA GPU — 此计算机没有。',

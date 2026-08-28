@@ -610,7 +610,7 @@ export default {
   'guide.keyPlaceholder': 'Вставте Groq API-ключ',
   'guide.continue': 'Далі',
   'guide.finish': 'Готово — до запису',
-  'guide.handoff': 'Тисніть на крапку, щоб записати {{key}}',
+  'guide.handoff': 'Тисніть на крапку, щоб записати{{key}}',
   'guide.stuckLead': 'Ви вже відкривали застосунок, але записів ще немає — пройти налаштування за хвилину?',
   'guide.stuckNo': 'Не зараз',
   'guide.roomBlocked': 'Режим кімнати потребує NVIDIA GPU — на цьому комп’ютері його немає.',

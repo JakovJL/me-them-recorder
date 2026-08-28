@@ -610,7 +610,7 @@ export default {
   'guide.keyPlaceholder': 'Groq API キーを貼り付け',
   'guide.continue': '次へ',
   'guide.finish': '完了 — 録音を開始',
-  'guide.handoff': 'ポイントを押して録音 {{key}}',
+  'guide.handoff': 'ポイントを押して録音{{key}}',
   'guide.stuckLead': 'アプリを何度か開いていますが、まだ録音がありません — 1 分のセットアップをしますか？',
   'guide.stuckNo': '後で',
   'guide.roomBlocked': 'Room モードには NVIDIA GPU が必要です — このコンピューターにはありません。',

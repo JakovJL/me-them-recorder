@@ -610,7 +610,7 @@ export default {
   'guide.keyPlaceholder': 'Wklej klucz API Groq',
   'guide.continue': 'Dalej',
   'guide.finish': 'Gotowe — rozpocznij nagrywanie',
-  'guide.handoff': 'Naciśnij kropkę, aby nagrać {{key}}',
+  'guide.handoff': 'Naciśnij kropkę, aby nagrać{{key}}',
   'guide.stuckLead': 'Aplikacja była już otwierana kilka razy, ale nie ma jeszcze nagrania — skonfigurować wszystko w minutę?',
   'guide.stuckNo': 'Nie teraz',
   'guide.roomBlocked': 'Tryb Room wymaga karty graficznej NVIDIA — ten komputer jej nie ma.',

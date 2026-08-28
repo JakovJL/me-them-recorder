@@ -610,7 +610,7 @@ export default {
   'guide.keyPlaceholder': 'Groq-API-Schlüssel einfügen',
   'guide.continue': 'Weiter',
   'guide.finish': 'Fertig — Aufnahme starten',
-  'guide.handoff': 'Drücken Sie den Punkt, um die Aufnahme zu starten {{key}}',
+  'guide.handoff': 'Drücken Sie den Punkt, um die Aufnahme zu starten{{key}}',
   'guide.stuckLead': 'Sie haben die App schon einige Male geöffnet, aber noch keine Aufnahme — Einrichtung in einer Minute starten?',
   'guide.stuckNo': 'Nicht jetzt',
   'guide.roomBlocked': 'Der Room-Modus benötigt eine NVIDIA-GPU — dieser Computer hat keine.',

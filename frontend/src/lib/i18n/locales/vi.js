@@ -610,7 +610,7 @@ export default {
   'guide.keyPlaceholder': 'Dán khóa API Groq của bạn',
   'guide.continue': 'Tiếp tục',
   'guide.finish': 'Xong — bắt đầu ghi',
-  'guide.handoff': 'Nhấn chấm để ghi {{key}}',
+  'guide.handoff': 'Nhấn chấm để ghi{{key}}',
   'guide.stuckLead': 'Bạn đã mở ứng dụng vài lần nhưng chưa có bản ghi nào — muốn thiết lập trong một phút không?',
   'guide.stuckNo': 'Để sau',
   'guide.roomBlocked': 'Chế độ Room cần GPU NVIDIA — máy tính này không có.',

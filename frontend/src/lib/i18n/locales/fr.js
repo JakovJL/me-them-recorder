@@ -610,7 +610,7 @@ export default {
   'guide.keyPlaceholder': 'Collez votre clé API Groq',
   'guide.continue': 'Continuer',
   'guide.finish': 'Terminé — lancer l’enregistrement',
-  'guide.handoff': 'Appuyez sur le point pour enregistrer {{key}}',
+  'guide.handoff': 'Appuyez sur le point pour enregistrer{{key}}',
   'guide.stuckLead': 'Vous avez déjà ouvert l’application plusieurs fois, mais aucun enregistrement pour l’instant — voulez-vous la configuration en une minute ?',
   'guide.stuckNo': 'Pas maintenant',
   'guide.roomBlocked': 'Le mode Room nécessite un GPU NVIDIA — cet ordinateur n’en a pas.',

@@ -131,7 +131,7 @@
     handoffPulseDone = true;
     guideState.update((s) => ({ ...s, handoffPending: false }));
     const startKey = String($settings.global_hotkey_start || '').trim();
-    showToast($t('guide.handoff', { key: startKey ? startKey.toUpperCase() : '' }), 'info');
+    showToast($t('guide.handoff', { key: startKey ? ' · ' + startKey.toUpperCase() : '' }), 'info');
     if (!reducedMotion) {
       ignite = true;
       igniteStart = performance.now();
