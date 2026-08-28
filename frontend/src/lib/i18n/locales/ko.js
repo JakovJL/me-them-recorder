@@ -222,6 +222,7 @@ export default {
   'settings.sectionLive': '실시간 전사',
   'settings.sectionUpdates': '업데이트',
   'settings.sectionSupport': '지원',
+  'settings.runSetupAgain': '설정 다시 실행',
   'settings.localModels': '로컬 모델',
   'settings.localModelsDesc': '음성 모델이 이 컴퓨터에 다운로드됩니다. 인식은 로컬에서 실행되며 클라우드를 사용하지 않습니다.',
   'settings.localModelsTotal': '사용됨: {{bytes}}',

@@ -222,6 +222,7 @@ export default {
   'settings.sectionLive': 'Phiên âm trực tiếp',
   'settings.sectionUpdates': 'Cập nhật',
   'settings.sectionSupport': 'Hỗ trợ',
+  'settings.runSetupAgain': 'Chạy lại thiết lập',
   'settings.localModels': 'Mô hình cục bộ',
   'settings.localModelsDesc': 'Mô hình giọng nói được tải xuống máy tính này. Nhận dạng chạy cục bộ, không dùng đám mây.',
   'settings.localModelsTotal': 'Đã dùng: {{bytes}}',

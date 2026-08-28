@@ -222,6 +222,7 @@ export default {
   'settings.sectionLive': 'ライブ文字起こし',
   'settings.sectionUpdates': '更新',
   'settings.sectionSupport': 'サポート',
+  'settings.runSetupAgain': 'セットアップをやり直す',
   'settings.localModels': 'ローカルモデル',
   'settings.localModelsDesc': '音声モデルはこのコンピューターにダウンロードされます。認識はローカルで実行され、クラウドは使用しません。',
   'settings.localModelsTotal': '使用済み：{{bytes}}',

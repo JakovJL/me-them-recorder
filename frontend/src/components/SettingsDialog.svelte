@@ -1,5 +1,5 @@
 <script>
-  import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState, desiredSettingsSection, glossaryTemplates } from '../lib/store.js';
+  import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState, desiredSettingsSection, glossaryTemplates, guideState } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
   import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
@@ -665,6 +665,23 @@
     settings.update((s) => ({ ...s, ui_language: value }));
     applyLocale(value);
     callSetUiLanguage(value);
+  }
+
+  // Re-run the first-run guide from Settings (Settings → General). The exact
+  // reset shape restarts the scenario → mic → path wizard from scratch;
+  // FirstRunGuide renders the full wizard for the 'settings' variant (only
+  // 'stuck' at the scenario step shows the compact card).
+  function runSetupAgain() {
+    guideState.set({
+      open: true,
+      variant: 'settings',
+      step: 'scenario',
+      mode: '',
+      micSeen: false,
+      pathKind: '',
+      pathReady: false,
+      handoffPending: false,
+    });
   }
 
   function setAnimations(e) {
@@ -1872,6 +1889,12 @@
                       <Copy class="copy-glyph" size={14} />
                     </button>
                   </div>
+                </div>
+              </div>
+
+              <div class="pref-group">
+                <div class="preference-card horizontal">
+                  <button class="btn" on:click={runSetupAgain}>{$t('settings.runSetupAgain')}</button>
                 </div>
               </div>
             </div>

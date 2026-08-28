@@ -794,7 +794,10 @@ string lives in the frontend dictionary.
    consistent copy buttons for Telegram and email through the allowlisted
    bridge methods. Copy success is confirmed by a localized toast; the legacy
    `open_telegram_contact` / `open_email_contact` bridge aliases perform the
-   same safe copy operations.
+   same safe copy operations. A final "Run setup again" card (`settings.runSetupAgain`,
+   secondary `btn` style) re-opens the first-run guide in replay mode by resetting
+   `guideState` to the exact fresh shape with `variant: 'settings'` and
+   `step: 'scenario'`; the wizard (z-index 150) renders above the Settings dialog.
   Model, policy, theme, cleanup, and global-hotkey choices persist across app
   restarts as soon
   as they are changed.

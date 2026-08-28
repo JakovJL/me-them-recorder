@@ -222,6 +222,7 @@ export default {
   'settings.sectionLive': 'Live-Transkription',
   'settings.sectionUpdates': 'Updates',
   'settings.sectionSupport': 'Support',
+  'settings.runSetupAgain': 'Einrichtung erneut ausführen',
   'settings.localModels': 'Lokale Modelle',
   'settings.localModelsDesc': 'Sprachmodelle werden auf diesen Computer heruntergeladen. Die Erkennung läuft lokal, es wird keine Cloud verwendet.',
   'settings.localModelsTotal': 'Belegt: {{bytes}}',

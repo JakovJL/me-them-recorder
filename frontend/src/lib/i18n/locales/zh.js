@@ -222,6 +222,7 @@ export default {
   'settings.sectionLive': '实时转录',
   'settings.sectionUpdates': '更新',
   'settings.sectionSupport': '支持',
+  'settings.runSetupAgain': '重新运行设置',
   'settings.localModels': '本地模型',
   'settings.localModelsDesc': '语音模型将下载到此计算机。识别在本地运行，不使用云端。',
   'settings.localModelsTotal': '已使用：{{bytes}}',

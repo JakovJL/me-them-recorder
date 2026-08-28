@@ -222,6 +222,7 @@ export default {
   'settings.sectionLive': 'Transkripsi langsung',
   'settings.sectionUpdates': 'Pembaruan',
   'settings.sectionSupport': 'Dukungan',
+  'settings.runSetupAgain': 'Ulangi penyiapan',
   'settings.localModels': 'Model lokal',
   'settings.localModelsDesc': 'Model ucapan diunduh ke komputer ini. Pengenalan berjalan secara lokal, tanpa cloud.',
   'settings.localModelsTotal': 'Terpakai: {{bytes}}',

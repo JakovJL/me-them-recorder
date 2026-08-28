@@ -219,6 +219,7 @@ export default {
   'settings.hotkeyStop': 'Горячая клавиша остановки записи',
   'settings.sectionUpdates': 'Обновления',
   'settings.sectionSupport': 'Поддержка',
+  'settings.runSetupAgain': 'Пройти настройку заново',
   'settings.localModels': 'Локальные модели',
   'settings.localModelsDesc': 'Модели речи скачиваются на этот компьютер. Распознавание идёт локально, облако не используется.',
   'settings.localModelsTotal': 'Занято: {{bytes}}',

@@ -222,6 +222,7 @@ export default {
   'settings.sectionLive': 'Transcripción en vivo',
   'settings.sectionUpdates': 'Actualizaciones',
   'settings.sectionSupport': 'Soporte',
+  'settings.runSetupAgain': 'Repetir la configuración',
   'settings.localModels': 'Modelos locales',
   'settings.localModelsDesc': 'Los modelos de voz se descargan en este equipo. El reconocimiento se ejecuta localmente, sin usar la nube.',
   'settings.localModelsTotal': 'Usado: {{bytes}}',

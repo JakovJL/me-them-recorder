@@ -222,6 +222,7 @@ export default {
   'settings.sectionLive': 'Транскрипція наживо',
   'settings.sectionUpdates': 'Оновлення',
   'settings.sectionSupport': 'Підтримка',
+  'settings.runSetupAgain': 'Пройти налаштування знову',
   'settings.localModels': 'Локальні моделі',
   'settings.localModelsDesc': 'Моделі мовлення завантажуються на цей комп’ютер. Розпізнавання працює локально, без хмари.',
   'settings.localModelsTotal': 'Зайнято: {{bytes}}',

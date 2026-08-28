@@ -219,6 +219,7 @@ export default {
   'settings.hotkeyStop': 'Stop recording hotkey',
   'settings.sectionUpdates': 'Updates',
   'settings.sectionSupport': 'Support',
+  'settings.runSetupAgain': 'Run setup again',
   'settings.localModels': 'Local models',
   'settings.localModelsDesc': 'Speech models are downloaded to this computer. Recognition runs locally, no cloud is used.',
   'settings.localModelsTotal': 'Used: {{bytes}}',

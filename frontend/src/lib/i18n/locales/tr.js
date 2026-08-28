@@ -222,6 +222,7 @@ export default {
   'settings.sectionLive': 'Canlı transkripsiyon',
   'settings.sectionUpdates': 'Güncellemeler',
   'settings.sectionSupport': 'Destek',
+  'settings.runSetupAgain': 'Kurulumu yeniden çalıştır',
   'settings.localModels': 'Yerel modeller',
   'settings.localModelsDesc': 'Konuşma modelleri bu bilgisayara indirilir. Tanıma yerel olarak çalışır, bulut kullanılmaz.',
   'settings.localModelsTotal': 'Kullanılan: {{bytes}}',
