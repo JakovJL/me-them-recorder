@@ -1,7 +1,7 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, recState, recordingElapsed, transcriptionState, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers } from '../lib/store.js';
+  import { level, channelHealth, recState, recordingElapsed, transcriptionState, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { start, stop, retrySave, pause, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
   import { _hhmmss } from '../lib/format.js';
@@ -119,6 +119,24 @@
   }
   $: recordTitle = $t(recording || paused ? 'rightbar.stop' : saveError ? 'recorder.retry' : 'recorder.ariaRecord')
     + (idle && $settings.global_hotkey_start ? ` · ${fmtBindingDisplay($settings.global_hotkey_start)}` : '');
+
+  // One-shot hand-off: when the first-run guide finishes it sets
+  // ``handoffPending``; the moment the transport is idle, greet the real
+  // screen — the same lens-click + dial ignition flash the prewarm ends with
+  // (skipped under reduced motion, like every decorative wave) and a toast
+  // naming the configured global start hotkey. The latch fires exactly once,
+  // so a later remount or a view switch cannot replay the greeting.
+  let handoffPulseDone = false;
+  $: if ($guideState.handoffPending && !handoffPulseDone && idle) {
+    handoffPulseDone = true;
+    guideState.update((s) => ({ ...s, handoffPending: false }));
+    const startKey = String($settings.global_hotkey_start || '').trim();
+    showToast($t('guide.handoff', { key: startKey ? startKey.toUpperCase() : '' }), 'info');
+    if (!reducedMotion) {
+      ignite = true;
+      igniteStart = performance.now();
+    }
+  }
 
   async function startBatchTranscription() {
     const choice = get(batchChoice);
