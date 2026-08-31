@@ -428,15 +428,17 @@ Run: `cd frontend && npm run build` — zero errors.
 - [ ] **Step 5: Review gate**
 
 ```bash
-git add -A && tools/review.sh
+git add config.py README.md AGENTS.md FRONTEND.md BACKEND.md docs/ && tools/review.sh
 ```
+
+Stage explicitly — the tree carries unrelated dirty files (the Confluence workflow doc, its README index line, `screenshots/`, `.playwright-mcp/`) that must not enter this batch.
 
 Act on findings per AGENTS.md policy (fix real ones; advisory exit 2 → one run, then proceed).
 
 - [ ] **Step 6: Squash into one batch commit**
 
 ```bash
-git reset --soft 559041b
+git reset --soft 4f378da
 git commit -m "feat: onboarding v2 — OS-language start, mic-first guide, plain mode labels
 
 Fresh installs seed the UI language from Windows and can switch it inside
@@ -445,4 +447,4 @@ in the sidebar), and sidebar mode labels describe outcomes instead of
 NLP terms. Bump 0.1.0-alpha.156 -> 0.1.0-alpha.157."
 ```
 
-`559041b` is the spec commit — the batch lands on top of it. If the review gate returned real findings fixed after Step 5, include those fixes in this final tree.
+`4f378da` is the last docs commit (plan fixups, sitting on the plan and spec commits) — the squash folds the five task commits into one feat commit and leaves all docs commits separate. If the review gate returned real findings fixed after Step 5, include those fixes in this final tree.
