@@ -266,7 +266,10 @@ was made; deleting the runtime does not silently change it, and selecting Local
 or Room prompts again when components are missing. `first_run_guide_done`
 remembers that the first-run guide was completed and `launch_count` counts app
 launches to pace it; both default to off/zero and old settings files receive
-those defaults automatically. `local_device` stores
+those defaults automatically. A fresh install (no `settings.json` yet) seeds
+`ui_language` from the Windows display language when it is one of the 15
+supported UI languages; upgraded installs without an explicit choice stay on
+English, and any saved choice always wins. `local_device` stores
 `auto`, `cuda`, or `cpu`; Auto prefers NVIDIA when the Windows PCI registry
 detects it.
 
@@ -330,7 +333,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 773 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 778 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -392,6 +395,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.156** (the single source of truth is
+Current release: **v0.1.0-alpha.157** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

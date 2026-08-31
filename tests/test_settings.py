@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import settings as settings_mod
 from gui.web_api import DeviceChoice, WebApi, _label_for
 from settings import Settings, load, save
 
@@ -183,12 +184,31 @@ def test_invalid_or_incomplete_custom_provider_migrates_to_openrouter(tmp_path, 
     assert load(path).analysis_provider == "openrouter"
 
 
-def test_fresh_install_defaults_ui_language_to_en(tmp_path):
+def test_fresh_install_detects_os_ui_language(tmp_path, monkeypatch):
+    monkeypatch.setattr("settings.detect_os_ui_language", lambda: "ru")
     path = tmp_path / "settings.json"
     assert not path.exists()
     settings = load(path)
-    assert settings.ui_language == "en"
+    assert settings.ui_language == "ru"
     assert settings.validate() == []
+
+
+def test_fresh_install_unsupported_os_language_falls_back_to_en(tmp_path, monkeypatch):
+    monkeypatch.setattr("settings.detect_os_ui_language", lambda: "cs")
+    assert load(tmp_path / "settings.json").ui_language == "en"
+
+
+def test_detect_os_ui_language_falls_back_when_windows_api_missing(monkeypatch):
+    def boom():
+        raise RuntimeError("not win32")
+
+    monkeypatch.setattr("settings._windows_ui_language", boom)
+    assert settings_mod.detect_os_ui_language() == "en"
+
+
+def test_detect_os_ui_language_maps_windows_locale_name(monkeypatch):
+    monkeypatch.setattr("settings._windows_ui_language", lambda: "pt_BR")
+    assert settings_mod.detect_os_ui_language() == "pt"
 
 
 def test_global_hotkey_defaults_and_invalid_saved_values_migrate(tmp_path):

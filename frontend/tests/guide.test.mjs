@@ -5,27 +5,24 @@ import { GUIDE_STEPS, nextStep, canAdvance } from '../src/lib/guide.js';
 import { guideState, micTestLevel } from '../src/lib/store.js';
 import { applyEvent, applyFirstRunOffer } from '../src/lib/bridge.js';
 
-test('steps flow scenario -> mic -> path -> null', () => {
-  assert.deepEqual(GUIDE_STEPS, ['scenario', 'mic', 'path']);
-  assert.equal(nextStep('scenario'), 'mic');
+test('steps flow mic -> path -> null', () => {
+  assert.deepEqual(GUIDE_STEPS, ['mic', 'path']);
   assert.equal(nextStep('mic'), 'path');
   assert.equal(nextStep('path'), null);
 });
 
 test('canAdvance gates each step on its own fact', () => {
-  assert.equal(canAdvance('scenario', { mode: 'call' }), true);
-  assert.equal(canAdvance('scenario', { mode: 'room' }), true);
-  assert.equal(canAdvance('scenario', { mode: '' }), false);
   assert.equal(canAdvance('mic', { micSeen: true }), true);
   assert.equal(canAdvance('mic', { micSeen: false }), false);
   assert.equal(canAdvance('path', { pathReady: true }), true);
   assert.equal(canAdvance('path', { pathReady: false }), false);
+  assert.equal(canAdvance('unknown', {}), false);
 });
 
 // Reset to the exact initial shape so store assertions are order-independent.
 function resetGuide() {
   guideState.set({
-    open: false, variant: null, step: 'scenario', mode: '',
+    open: false, variant: null, step: 'mic',
     micSeen: false, pathKind: '', pathReady: false, handoffPending: false,
   });
 }

@@ -668,15 +668,14 @@
   }
 
   // Re-run the first-run guide from Settings (Settings → General). The exact
-  // reset shape restarts the scenario → mic → path wizard from scratch;
-  // FirstRunGuide renders the full wizard for the 'settings' variant (only
-  // 'stuck' at the scenario step shows the compact card).
+  // reset shape restarts the mic → path wizard from scratch; FirstRunGuide
+  // renders the full wizard for the 'settings' variant (only 'stuck' at the
+  // mic step shows the compact card).
   function runSetupAgain() {
     guideState.set({
       open: true,
       variant: 'settings',
-      step: 'scenario',
-      mode: '',
+      step: 'mic',
       micSeen: false,
       pathKind: '',
       pathReady: false,

@@ -68,7 +68,7 @@ did not exist, so it can never override either.
 
 ### 2. Language selector in the guide (frontend, `FirstRunGuide.svelte`)
 
-- A small dropdown in the top-right corner of the guide dialog, visible on
+- A small dropdown in the left side of the guide dialog footer, visible on
   every step (including the stuck card). Options come from the existing
   `UI_LANGUAGES` (native labels: "Русский", "English", …) — native names
   need no translations and add no i18n keys.
@@ -76,9 +76,9 @@ did not exist, so it can never override either.
 - Changing it mirrors the existing Settings handler exactly:
   optimistic `settings.update`, `applyLocale(v)`, `call('set_ui_language',
   v)`. No new bridge methods, no duplicated logic.
-- Tray strings stay in the language configured at launch (the tray is
-  configured once in `init()`); the tray refreshes on the next launch —
-  identical to today's Settings behavior. Not a regression, not in scope.
+- Tray labels update live: the shared bridge `setUiLanguage`
+  (`bridge.js:1032`) reconfigures the tray immediately with the new locale,
+  so the guide selector needs no extra tray work.
 
 ### 3. Mic-first guide
 

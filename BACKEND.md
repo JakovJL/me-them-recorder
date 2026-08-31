@@ -71,6 +71,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    settings/API compatibility but apply to every supported source format.
 - `ui_language` is `"en"` whenever `settings.json` has no explicit language
    preference, including files migrated from a release that predates the key.
+   A fresh install (no `settings.json` yet) seeds `ui_language` from the
+   Windows display language (`settings.detect_os_ui_language`, via
+   `GetUserDefaultUILanguage`) when its language code is one of the supported
+   UI languages; existing files keep English until the user picks a language,
+   and any saved choice always wins over detection.
    Any value from `config.UI_LANGUAGES` is retained. The
    WebApi exposes it in `get_initial_state()["ui_language"]` and persists changes
    through the `set_ui_language(value)` method (allowed values come from the

@@ -1,17 +1,18 @@
 <script>
-  // First-run guide wizard: scenario -> mic check -> transcription path,
-  // rendered on the shared Dialog shell. The pure step machine lives in
-  // lib/guide.js; durable wizard progress lives in the guideState store.
-  // This component owns only ephemeral per-open state (inline errors, the
-  // local-setup disclosure, the cloud key field) and the bridge calls that
-  // produce each step's one fact (mode picked, mic seen, path ready).
+  // First-run guide wizard: mic check -> transcription path, rendered on
+  // the shared Dialog shell. The pure step machine lives in lib/guide.js;
+  // durable wizard progress lives in the guideState store. This component
+  // owns only ephemeral per-open state (inline errors, the local-setup
+  // disclosure, the cloud key field) and the bridge calls that produce each
+  // step's one fact (mic seen, path ready).
   import { get } from 'svelte/store';
-  import { Cloud, Loader, PhoneCall, ShieldCheck, Users } from 'lucide-svelte';
+  import { Cloud, Loader, ShieldCheck } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
-  import { call, showToast } from '../lib/bridge.js';
+  import { call, showToast, setUiLanguage } from '../lib/bridge.js';
   import { canAdvance, nextStep } from '../lib/guide.js';
   import { formatBytes } from '../lib/format.js';
-  import { msg, t } from '../lib/i18n.svelte.js';
+  import { applyLocale, locale, msg, t } from '../lib/i18n.svelte.js';
+  import { UI_LANGUAGES } from '../lib/i18n/index.js';
   import { whisperModelEntry } from '../lib/local-models.js';
   import {
     devices,
@@ -26,17 +27,16 @@
   // user accepts; the store keeps the backend's variant untouched.
   let acceptedStuck = false;
   let micError = null; // backend payload from a failed test_microphone_start
-  let roomError = null; // backend payload when set_mode('room') is GPU-blocked
   let cloudKey = '';
   let cloudError = null; // backend message from a failed Groq key check
   let cloudBusy = false;
   let localBusy = false; // a local-path setup is in flight; blocks re-entry
   let localError = null; // backend payload from a failed local-path call
-  let plan = null; // get_local_setup_plan('local', mode) disclosure payload
+  let plan = null; // get_local_setup_plan('local', settings.mode) disclosure payload
   let wasOpen = false;
 
   $: stuckCard = $guideState.variant === 'stuck'
-    && $guideState.step === 'scenario'
+    && $guideState.step === 'mic'
     && !acceptedStuck;
   $: cloudDone = $guideState.pathKind === 'cloud' && $guideState.pathReady;
   $: meterPct = Math.round(Math.min(100, Math.max(8, $micTestLevel * 100)));
@@ -59,7 +59,6 @@
     if ($guideState.open && !wasOpen) {
       acceptedStuck = false;
       micError = null;
-      roomError = null;
       cloudKey = '';
       cloudError = null;
       cloudBusy = false;
@@ -103,6 +102,15 @@
     acceptedStuck = true;
   }
 
+  // Same path as Settings → Appearance: optimistic store, reactive UI,
+  // bridge persists and reconfigures the tray in the new language.
+  function changeLanguage(event) {
+    const value = event.target.value;
+    settings.update((s) => ({ ...s, ui_language: value }));
+    applyLocale(value);
+    setUiLanguage(value);
+  }
+
   async function declineStuck() {
     // "Not now" is forever: completing the guide stops future offers.
     const result = await call('complete_first_run_guide');
@@ -110,6 +118,9 @@
       showToast(result.error, 'error');
       return;
     }
+    // Decline bypasses close(), so the probe running behind the stuck card
+    // must be stopped here — same semantics as close().
+    stopMicTest();
     guideState.update((s) => ({ ...s, open: false }));
   }
 
@@ -137,25 +148,6 @@
     if (get(guideState).step === 'mic') await startMicTest();
   }
 
-  async function pickScenario(mode) {
-    if (get(guideState).mode === mode) return;
-    roomError = null;
-    const result = await call('set_mode', mode);
-    if (result && result.needs_local_setup) {
-      // Runtime present but components missing: the app-wide Local-setup
-      // fallback handles the download; the user re-picks the card after.
-      openLocalSetup(result.local_setup);
-      return;
-    }
-    if (result && result.ok === false) {
-      if (mode === 'room') roomError = result.error || null;
-      else showToast(result.error, 'error');
-      return;
-    }
-    guideState.update((s) => ({ ...s, mode }));
-    settings.update((current) => ({ ...current, mode }));
-  }
-
   async function pickLocal() {
     // Re-entry guard: a rapid second click while the first setup's bridge
     // calls are still in flight must not re-run them — the second
@@ -176,8 +168,10 @@
       }
 
       // Disclosure payload first: component names + sizes the card renders
-      // while the download runs.
-      plan = await call('get_local_setup_plan', 'local', state.mode || 'call');
+      // while the download runs. Mode lives in settings now (v2 dropped the
+      // scenario step), so a Settings re-run by a room-mode user keeps the
+      // honest pyannote component list.
+      plan = await call('get_local_setup_plan', 'local', get(settings).mode || 'call');
 
       const switched = await call('set_engine', 'local');
       if (switched && switched.needs_local_setup) {
@@ -277,31 +271,6 @@
         <button class="btn btn-primary" on:click={acceptStuck}>{$t('guide.continue')}</button>
         <button class="btn btn-ghost" on:click={declineStuck}>{$t('guide.stuckNo')}</button>
       </div>
-    {:else if $guideState.step === 'scenario'}
-      <p class="lead">{$t('guide.scenarioLead')}</p>
-      <div class="choices">
-        <button
-          class="choice-card"
-          class:selected={$guideState.mode === 'call'}
-          on:click={() => pickScenario('call')}
-        >
-          <span class="choice-icon"><PhoneCall size={18} /></span>
-          <span class="choice-copy"><strong>{$t('guide.scenarioCall')}</strong></span>
-        </button>
-        <div class="choice">
-          <button
-            class="choice-card"
-            class:selected={$guideState.mode === 'room'}
-            on:click={() => pickScenario('room')}
-          >
-            <span class="choice-icon"><Users size={18} /></span>
-            <span class="choice-copy"><strong>{$t('guide.scenarioRoom')}</strong></span>
-          </button>
-          {#if roomError}
-            <p class="card-error" role="alert">{$msg(roomError, 'guide.roomBlocked')}</p>
-          {/if}
-        </div>
-      </div>
     {:else if $guideState.step === 'mic'}
       <p class="lead">{$t('guide.micLead')}</p>
       <div class="mic-row">
@@ -389,6 +358,16 @@
       </div>
     {/if}
     <svelte:fragment slot="footer">
+      <select
+        class="guide-lang"
+        value={$locale}
+        on:change={changeLanguage}
+        aria-label={$t('settings.interfaceLanguage')}
+      >
+        {#each UI_LANGUAGES as lang (lang.key)}
+          <option value={lang.key}>{lang.label}</option>
+        {/each}
+      </select>
       {#if !stuckCard}
         <button
           class="btn btn-primary"
@@ -404,6 +383,15 @@
 
 <style>
   .lead { margin: 2px 0 12px; color: var(--text); }
+
+  .guide-lang {
+    margin-right: auto;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elev-2);
+    color: var(--text);
+  }
 
   .stuck-actions { display: flex; flex-wrap: wrap; gap: 9px; }
   .stuck-actions button { padding: 9px 14px; }

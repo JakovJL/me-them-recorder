@@ -140,16 +140,14 @@ export const liveThemName = writable('');
 // First-run guide wizard state (the pure step machine lives in lib/guide.js).
 // ``variant`` is the backend's startup offer ("fresh" | "stuck"), the
 // Settings-replayed "settings" card, or null while closed; ``step`` tracks the
-// scenario → mic → path machine; ``mode`` is the chosen call/room scenario;
-// ``micSeen`` flips once the mic check produced a level; ``pathKind`` /
-// ``pathReady`` carry the local/cloud choice and its readiness;
+// mic → path machine; ``micSeen`` flips once the mic check produced a level;
+// ``pathKind`` / ``pathReady`` carry the local/cloud choice and its readiness;
 // ``handoffPending`` marks the moment the wizard hands off to Local setup or
 // Settings so the shell can keep it above other modals.
 export const guideState = writable({
   open: false,
   variant: null,
-  step: 'scenario',
-  mode: '',
+  step: 'mic',
   micSeen: false,
   pathKind: '',
   pathReady: false,

@@ -279,17 +279,43 @@ class Settings:
         return asdict(self)
 
 
+def _windows_ui_language() -> str:
+    """Windows display language like "ru_RU"; raises anywhere else."""
+    import ctypes
+    import locale
+
+    lcid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+    return locale.windows_locale.get(int(lcid), "")
+
+
+def detect_os_ui_language() -> str:
+    """Best-effort OS UI language for fresh installs; falls back to "en"."""
+    try:
+        name = _windows_ui_language()
+    except Exception:
+        return "en"
+    code = name.split("_")[0].lower()
+    return code if code in UI_LANGUAGES else "en"
+
+
 def load(path: Path = SETTINGS_FILE) -> Settings:
     """Load settings from disk, falling back to defaults on any error.
 
     Missing keys are filled from defaults, so a partial or old settings.json
-    still loads. Corrupt JSON is treated as "no file" — we     never raise from
-    here; a GUI should be able to call this unconditionally on startup.
+    still loads. A missing file seeds `ui_language` from the OS (fresh-install
+    autodetect); a corrupt file is an *existing* file and keeps the default
+    `"en"`. We never raise from here; a GUI should be able to call this
+    unconditionally on startup.
     """
     file_existed = path.exists()
     if not file_existed:
         log.info("settings: file missing, using defaults -> %s", path)
-        return Settings()
+        language = detect_os_ui_language()
+        # Defensive: detect_os_ui_language() normally validates, but never
+        # let an unsupported code reach Settings on a fresh install.
+        return Settings(
+            ui_language=language if language in UI_LANGUAGES else "en"
+        )
 
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))

@@ -351,7 +351,7 @@ string lives in the frontend dictionary.
     store→bridge import cycle or a readiness race. The `settings` default
     includes `me_name: ''` (global "me" display name). `guideState` drives the
     first-run guide wizard (`open`, `variant` fresh/stuck/settings, the
-    scenario → mic → path step-machine fields of `lib/guide.js`, and the
+    mic → path step-machine fields of `lib/guide.js`, and the
     local/cloud path choice); `bridge.applyFirstRunOffer(offer)` maps
     `get_initial_state().first_run_offer` onto it at startup, and `micTestLevel`
     mirrors the mic probe's `mic_test_level` RMS events for the mic-check step.
@@ -418,11 +418,12 @@ string lives in the frontend dictionary.
   *currently selected* flow: a Whisper download or prewarm matters only on the
    Local engine, a pyannote download only in Room/Online room modes. This is what lets the
   user flip to Groq/Call and record at once while a local model keeps warming.
-- `src/lib/guide.js` — pure first-run-guide step machine consumed by the
-  first-run wizard: `GUIDE_STEPS` (`scenario` → `mic` → `path`), `nextStep`
+- `src/lib/guide.js` — pure first-run-guide step machine (mic → path)
+  consumed by the first-run wizard: `GUIDE_STEPS` (`mic` → `path`), `nextStep`
   (next step id or `null` past the last), and `canAdvance(step, facts)`
-  which gates each step on its own fact — the scenario step needs a `call` /
-  `room` mode, mic needs `micSeen`, path needs `pathReady`.
+  which gates each step on its own fact — mic needs `micSeen`, path needs
+  `pathReady`. The v1 scenario step is gone: mode stays whatever settings
+  saved (call by default), and Room is picked in the sidebar.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
   (inline theme-aware `Logo.svelte`, title, and compact version), persistent
   available-update badge, native window drag, minimize, and × buttons. The × action hides to the system tray;
@@ -797,7 +798,7 @@ string lives in the frontend dictionary.
    same safe copy operations. A final "Run setup again" card (`settings.runSetupAgain`,
    secondary `btn` style) re-opens the first-run guide in replay mode by resetting
    `guideState` to the exact fresh shape with `variant: 'settings'` and
-   `step: 'scenario'`; the button fills the card (`run-setup`, full hit area) so
+   `step: 'mic'`; the button fills the card (`run-setup`, full hit area) so
    clicks aimed at the row center land on it, and the wizard (z-index 170)
    renders above the Settings dialog.
   Model, policy, theme, cleanup, and global-hotkey choices persist across app
@@ -822,24 +823,28 @@ string lives in the frontend dictionary.
   the dialog reports an error instead of claiming success.
 - `src/components/FirstRunGuide.svelte` — the first-run guide wizard, mounted in
   `App.svelte` and opened by `guideState` (backend `first_run_offer` mapped at
-  startup, or the Settings replay). Three steps driven by the pure machine in
-  `src/lib/guide.js` (`GUIDE_STEPS`/`nextStep`/`canAdvance`): scenario cards call
-  `set_mode` (a GPU-blocked Room rejection renders inline and keeps the step),
-  the mic step runs the `test_microphone_start/stop` probe with a live meter fed
+  startup, or the Settings replay). Two steps driven by the pure machine in
+  `src/lib/guide.js` (`GUIDE_STEPS`/`nextStep`/`canAdvance`): the mic step runs
+  the `test_microphone_start/stop` probe with a live meter fed
   by `micTestLevel` (`micSeen` unlocks the step at the first level above 0.02;
   the probe stops on advancing past the step *and* on every dismissal), and the
   path step offers Local (`set_engine('local')` + `set_model('small')` (with
   the store's `settings.model` synced, since `set_model` emits no `settings`
   event) + `download_model('whisper-small')`, `pathReady` once the download
   starts, live progress from `modelDownload`, disclosure from
-  `get_local_setup_plan`) or Cloud (Groq key saved via `save_credentials` —
-  it persists to `.env` and refreshes the backend key, so first Stop
-  authenticates; a failed save or an unverified key shows the backend's
-  reason inline — then `set_engine('groq')`).
+  `get_local_setup_plan` with the settings mode) or Cloud (Groq key saved via
+  `save_credentials` — it persists to `.env` and refreshes the backend key, so
+  first Stop authenticates; a failed save or an unverified key shows the
+  backend's reason inline — then `set_engine('groq')`). The v1 scenario step is
+  gone: the guide never calls `set_mode`, mode stays whatever settings saved
+  (call by default), and Room is picked in the sidebar like any other time.
+  A footer language `<select>` applies a UI-language change immediately
+  (optimistic store + locale) and persists it via `set_ui_language`, which also
+  reconfigures the tray; the choice survives restarts.
   The compact `stuck` variant offers the setup or a permanent "Not now"; both
   it and the finish button call `complete_first_run_guide`, and finishing sets
   `guideState.handoffPending` for the Recorder hand-off. Needs-local-setup
-  responses from `set_mode`/`set_engine` close the guide first, then fall back
+  responses from `set_engine` close the guide first, then fall back
   to the shared LocalSetupDialog (the guide layers above the fallback, so
   opening it underneath would leave it unclickable).
 - `src/components/ImproveTranscriptDialog.svelte` — keeps the Quick transcript
