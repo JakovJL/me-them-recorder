@@ -419,6 +419,7 @@ string lives in the frontend dictionary.
    Local engine, a pyannote download only in Room/Online room modes. This is what lets the
   user flip to Groq/Call and record at once while a local model keeps warming.
 - `src/lib/guide.js` — pure first-run-guide step machine (mic → path)
+- `src/lib/meeting-visual.js` — stable per-meeting hue/glyph pick for history rows (FNV-1a of the meeting stem; no randomness across visits)
   consumed by the first-run wizard: `GUIDE_STEPS` (`mic` → `path`), `nextStep`
   (next step id or `null` past the last), and `canAdvance(step, facts)`
   which gates each step on its own fact — mic needs `micSeen`, path needs
