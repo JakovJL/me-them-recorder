@@ -828,11 +828,13 @@ string lives in the frontend dictionary.
   the `test_microphone_start/stop` probe with a live meter fed
   by `micTestLevel` (`micSeen` unlocks the step at the first level above 0.02;
   the probe stops on advancing past the step *and* on every dismissal), and the
-  path step offers Local (`set_engine('local')` + `set_model('small')` (with
-  the store's `settings.model` synced, since `set_model` emits no `settings`
-  event) + `download_model('whisper-small')`, `pathReady` once the download
-  starts, live progress from `modelDownload`, disclosure from
-  `get_local_setup_plan` with the settings mode) or Cloud (Groq key saved via
+  path step offers Local (clicking the card only selects it and loads the
+  `get_local_setup_plan` disclosure with the settings mode; the zone's
+  "Download" button is the consent and performs `set_engine('local')` +
+  `set_model('small')` (with the store's `settings.model` synced, since
+  `set_model` emits no `settings` event) + `download_model('whisper-small')`,
+  `pathReady` once the download starts, live progress from `modelDownload`)
+  or Cloud (Groq key saved via
   `save_credentials` — it persists to `.env` and refreshes the backend key, so
   first Stop authenticates; a failed save or an unverified key shows the
   backend's reason inline — then `set_engine('groq')`). The v1 scenario step is

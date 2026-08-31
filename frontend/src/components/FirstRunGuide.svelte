@@ -47,6 +47,10 @@
   $: downloadPct = localProgress && download.total_bytes > 0
     ? Math.min(100, Math.round((download.done_bytes / download.total_bytes) * 100))
     : 0;
+  // Consent button label: the plan's components sum to what will download.
+  $: localTotalBytes = plan && Array.isArray(plan.components)
+    ? plan.components.reduce((sum, component) => sum + (component.download_bytes || 0), 0)
+    : 0;
 
   // First level above silence proves the mic works and unlocks the step.
   $: if ($micTestLevel > 0.02 && !$guideState.micSeen) {
@@ -149,29 +153,45 @@
   }
 
   async function pickLocal() {
-    // Re-entry guard: a rapid second click while the first setup's bridge
-    // calls are still in flight must not re-run them — the second
-    // download_model would be refused (modelDownloadRunning) and its
-    // refusal path would clear the first call's optimistic progress seed.
+    // Clicking the card is interest, not consent: select it and load the
+    // size disclosure. The download itself waits for the zone's button.
     if (localBusy) return;
     localBusy = true;
     try {
-      const state = get(guideState);
       localError = null;
       guideState.update((s) => ({ ...s, pathKind: 'local' }));
       const entry = whisperModelEntry('small');
       if (
-        state.pathReady
+        get(guideState).pathReady
         && (localProgress || (entry && entry.downloaded))
       ) {
         return; // already started (or done); progress keeps running in background
       }
 
-      // Disclosure payload first: component names + sizes the card renders
-      // while the download runs. Mode lives in settings now (v2 dropped the
+      // Disclosure payload first: component names + sizes the zone renders
+      // before the user consents. Mode lives in settings (v2 dropped the
       // scenario step), so a Settings re-run by a room-mode user keeps the
       // honest pyannote component list.
       plan = await call('get_local_setup_plan', 'local', get(settings).mode || 'call');
+    } finally {
+      localBusy = false;
+    }
+  }
+
+  async function confirmLocalDownload() {
+    // The zone's button is the consent: only here does the engine switch and
+    // the download start — a curious click on the card must never download.
+    if (localBusy) return;
+    localBusy = true;
+    try {
+      localError = null;
+      const entry = whisperModelEntry('small');
+      if (
+        get(guideState).pathReady
+        && (localProgress || (entry && entry.downloaded))
+      ) {
+        return;
+      }
 
       const switched = await call('set_engine', 'local');
       if (switched && switched.needs_local_setup) {
@@ -300,29 +320,37 @@
             on:click={pickLocal}
           >
             <span class="choice-icon"><ShieldCheck size={18} /></span>
-            <span class="choice-copy">
-              <strong>{$t('guide.pathLocal')}</strong>
-              <small>{$t('guide.pathLocalQuality')}</small>
-            </span>
+            <span class="choice-copy"><strong>{$t('guide.pathLocal')}</strong></span>
           </button>
-          {#if plan && plan.components && plan.components.length}
-            <ul class="plan">
-              {#each plan.components as component}
-                <li>
-                  <span>{$t(component.name_key, { name: component.name || '' })}</span>
-                  <small>{formatBytes(component.download_bytes, $t)}</small>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          {#if $guideState.pathKind === 'local' && localProgress}
-            <div class="download">
-              <div class="download-head"><Loader size={14} /><span>{downloadPct}%</span></div>
-              <div class="track"><div class="fill" style={`width:${downloadPct}%`}></div></div>
-            </div>
-          {/if}
-          {#if localError}
-            <p class="card-error" role="alert">{$msg(localError, 'error.unexpected')}</p>
+          {#if $guideState.pathKind === 'local'}
+            <p class="choice-note">{$t('guide.pathLocalQuality')}</p>
+            {#if plan && plan.components && plan.components.length}
+              <ul class="plan">
+                {#each plan.components as component}
+                  <li>
+                    <span>{$t(component.name_key, { name: component.name || '' })}</span>
+                    <small>{formatBytes(component.download_bytes, $t)}</small>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            {#if localProgress}
+              <div class="download">
+                <div class="download-head"><Loader size={14} /><span>{downloadPct}%</span></div>
+                <div class="track"><div class="fill" style={`width:${downloadPct}%`}></div></div>
+              </div>
+            {:else if !$guideState.pathReady}
+              <button
+                class="btn btn-primary dl-btn"
+                disabled={localBusy}
+                on:click={confirmLocalDownload}
+              >
+                {$t('guide.startDownload', { size: formatBytes(localTotalBytes, $t) })}
+              </button>
+            {/if}
+            {#if localError}
+              <p class="card-error" role="alert">{$msg(localError, 'error.unexpected')}</p>
+            {/if}
           {/if}
         </div>
         <div class="choice">
@@ -334,25 +362,27 @@
             <span class="choice-icon"><Cloud size={18} /></span>
             <span class="choice-copy"><strong>{$t('guide.pathCloud')}</strong></span>
           </button>
-          <div class="cloud-key">
-            <input
-              type="password"
-              placeholder={$t('guide.keyPlaceholder')}
-              aria-label={$t('guide.keyPlaceholder')}
-              bind:value={cloudKey}
-              disabled={cloudBusy || cloudDone}
-              on:keydown={(event) => { if (event.key === 'Enter') verifyCloudKey(); }}
-            />
-            <button
-              class="btn btn-ghost"
-              disabled={cloudBusy || cloudDone}
-              on:click={verifyCloudKey}
-            >
-              {cloudBusy ? $t('settings.verifying') : $t('settings.verifyOnly')}
-            </button>
-          </div>
-          {#if cloudError}
-            <p class="card-error" role="alert">{$msg(cloudError, 'error.unexpected')}</p>
+          {#if $guideState.pathKind === 'cloud'}
+            <div class="cloud-key">
+              <input
+                type="password"
+                placeholder={$t('guide.keyPlaceholder')}
+                aria-label={$t('guide.keyPlaceholder')}
+                bind:value={cloudKey}
+                disabled={cloudBusy || cloudDone}
+                on:keydown={(event) => { if (event.key === 'Enter') verifyCloudKey(); }}
+              />
+              <button
+                class="btn btn-ghost"
+                disabled={cloudBusy || cloudDone}
+                on:click={verifyCloudKey}
+              >
+                {cloudBusy ? $t('settings.verifying') : $t('settings.verifyOnly')}
+              </button>
+            </div>
+            {#if cloudError}
+              <p class="card-error" role="alert">{$msg(cloudError, 'error.unexpected')}</p>
+            {/if}
           {/if}
         </div>
       </div>
@@ -396,8 +426,10 @@
   .stuck-actions { display: flex; flex-wrap: wrap; gap: 9px; }
   .stuck-actions button { padding: 9px 14px; }
 
-  .choices { display: grid; gap: 9px; }
+  .choices { display: grid; gap: 12px; }
   .choice { display: flex; flex-direction: column; gap: 6px; }
+  .choice-note { margin: 0; padding: 0 12px; color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .dl-btn { align-self: flex-start; margin-left: 12px; padding: 9px 14px; }
 
   .choice-card {
     width: 100%;
@@ -432,7 +464,6 @@
     font-weight: var(--font-weight-semibold);
     color: var(--text);
   }
-  .choice-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
 
   .plan { margin: 0; padding: 0 12px; list-style: none; display: grid; gap: 4px; }
   .plan li { display: flex; justify-content: space-between; gap: 12px; color: var(--text-dim); font-size: var(--font-size-caption); }
@@ -443,15 +474,16 @@
   .track { height: 7px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-elev-2); }
   .fill { height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.2s ease; }
 
-  .cloud-key { display: flex; gap: 9px; padding: 0 12px; }
+  .cloud-key { display: flex; gap: 9px; }
   .cloud-key input {
     flex: 1; min-width: 0;
-    padding: 8px 10px;
+    height: 44px; padding: 0 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--bg-elev-2);
     color: var(--text);
   }
+  .cloud-key button { height: 44px; padding: 0 14px; flex: 0 0 auto; }
 
   .mic-row { display: flex; align-items: center; gap: 14px; }
   .meter {

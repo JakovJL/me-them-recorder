@@ -608,6 +608,7 @@ export default {
   'guide.keyPlaceholder': 'Pegue su clave de API de Groq',
   'guide.continue': 'Continuar',
   'guide.finish': 'Listo — empezar a grabar',
+  'guide.startDownload': 'Descargar — {{size}}',
   'guide.handoff': 'Pulse el punto para grabar{{key}}',
   'guide.stuckLead': 'Ya ha abierto la aplicación varias veces, pero aún no hay grabaciones — ¿quiere hacer la configuración de un minuto?',
   'guide.stuckNo': 'Ahora no',

@@ -605,6 +605,7 @@ export default {
   'guide.keyPlaceholder': 'Paste your Groq API key',
   'guide.continue': 'Continue',
   'guide.finish': 'Done — start recording',
+  'guide.startDownload': 'Download — {{size}}',
   'guide.handoff': 'Press the dot to record{{key}}',
   'guide.stuckLead': 'You opened the app a few times but no recording yet — want the 1-minute setup?',
   'guide.stuckNo': 'Not now',

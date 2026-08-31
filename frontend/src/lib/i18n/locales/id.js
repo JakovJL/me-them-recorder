@@ -608,6 +608,7 @@ export default {
   'guide.keyPlaceholder': 'Tempel kunci API Groq Anda',
   'guide.continue': 'Lanjut',
   'guide.finish': 'Selesai — mulai merekam',
+  'guide.startDownload': 'Unduh — {{size}}',
   'guide.handoff': 'Tekan titik untuk merekam{{key}}',
   'guide.stuckLead': 'Anda sudah beberapa kali membuka aplikasi tetapi belum ada rekaman — jalankan penyiapan satu menit?',
   'guide.stuckNo': 'Nanti saja',

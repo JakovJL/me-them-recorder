@@ -608,6 +608,7 @@ export default {
   'guide.keyPlaceholder': 'Groq API 키를 붙여넣으세요',
   'guide.continue': '계속',
   'guide.finish': '완료 — 녹음 시작',
+  'guide.startDownload': '다운로드 — {{size}}',
   'guide.handoff': '점을 눌러 녹음을 시작하세요{{key}}',
   'guide.stuckLead': '앱을 여러 번 열었지만 아직 녹음이 없습니다 — 1분 설정을 진행하시겠습니까?',
   'guide.stuckNo': '나중에',

@@ -605,6 +605,7 @@ export default {
   'guide.keyPlaceholder': 'Вставьте Groq API-ключ',
   'guide.continue': 'Дальше',
   'guide.finish': 'Готово — к записи',
+  'guide.startDownload': 'Скачать — {{size}}',
   'guide.handoff': 'Жмите на точку, чтобы записать{{key}}',
   'guide.stuckLead': 'Вы уже открывали приложение, но записей пока нет — пройти настройку за минуту?',
   'guide.stuckNo': 'Не сейчас',

@@ -608,6 +608,7 @@ export default {
   'guide.keyPlaceholder': 'Wklej klucz API Groq',
   'guide.continue': 'Dalej',
   'guide.finish': 'Gotowe — rozpocznij nagrywanie',
+  'guide.startDownload': 'Pobierz — {{size}}',
   'guide.handoff': 'Naciśnij kropkę, aby nagrać{{key}}',
   'guide.stuckLead': 'Aplikacja była już otwierana kilka razy, ale nie ma jeszcze nagrania — skonfigurować wszystko w minutę?',
   'guide.stuckNo': 'Nie teraz',

@@ -608,6 +608,7 @@ export default {
   'guide.keyPlaceholder': 'Groq API anahtarınızı yapıştırın',
   'guide.continue': 'Devam',
   'guide.finish': 'Tamam — kaydı başlat',
+  'guide.startDownload': 'İndir — {{size}}',
   'guide.handoff': 'Kaydetmek için noktaya basın{{key}}',
   'guide.stuckLead': 'Uygulamayı birkaç kez açtınız ama henüz kayıt yok — bir dakikalık kurulum yapılsın mı?',
   'guide.stuckNo': 'Şimdi değil',
