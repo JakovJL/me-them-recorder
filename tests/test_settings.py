@@ -358,6 +358,20 @@ def test_animations_defaults_on_and_invalid_saved_value_migrates(tmp_path):
     assert load(path).animations is False
 
 
+def test_history_icon_variety_defaults_on_and_invalid_saved_value_migrates(tmp_path):
+    assert Settings().history_icon_variety is True
+    assert Settings(history_icon_variety=False).validate() == []
+    assert Settings(history_icon_variety="yes").validate(), "non-bool must be flagged"
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"history_icon_variety": "yes"}), encoding="utf-8")
+    assert load(path).history_icon_variety is True
+    assert load(path).validate() == []
+
+    path.write_text(json.dumps({"history_icon_variety": False}), encoding="utf-8")
+    assert load(path).history_icon_variety is False
+
+
 def test_live_draft_settings_defaults_and_validation():
     settings = Settings()
 

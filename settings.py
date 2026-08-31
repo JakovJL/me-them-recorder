@@ -131,6 +131,9 @@ class Settings:
     # reduced-motion mode (an in-app override of prefers-reduced-motion,
     # default on). Essential feedback (spinners, meters, state colors) stays.
     animations: bool = True
+    # Whether history meeting rows get a stable per-meeting icon color and
+    # glyph. False restores the uniform accent notebook chip.
+    history_icon_variety: bool = True
     # Output directory override; None = config.OUTPUT_DIR.
     output_dir: Any = None
     # Live (semi-streaming) transcription: transcribe Call/Online audio in
@@ -270,6 +273,8 @@ class Settings:
             problems.append(f"Неизвестный стиль темы: {self.theme_style!r}")
         if not isinstance(self.animations, bool):
             problems.append("animations должно быть true или false")
+        if not isinstance(self.history_icon_variety, bool):
+            problems.append("history_icon_variety должно быть true или false")
         if self.ui_language not in UI_LANGUAGES:
             problems.append("Неизвестный язык интерфейса: %r" % (self.ui_language,))
         return problems
@@ -369,6 +374,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["theme_style"] = "studio"
     if not isinstance(merged.get("animations"), bool):
         merged["animations"] = True
+    if not isinstance(merged.get("history_icon_variety"), bool):
+        merged["history_icon_variety"] = True
     if not isinstance(merged.get("live_transcription"), bool):
         merged["live_transcription"] = False
     if merged.get("live_transcription_method") not in LIVE_TRANSCRIPTION_METHODS:

@@ -14,7 +14,7 @@
   // lib/meeting-visual.js, so each meeting keeps its look across visits.
   const MEETING_GLYPHS = [FileText, NotebookText, Mic, Users, Briefcase, Coffee, AudioLines, BookOpen];
   import {
-    meetings, recState, transcriptionState, analysisState, questionState,
+    meetings, recState, settings, transcriptionState, analysisState, questionState,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
@@ -216,7 +216,11 @@
             date: formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate'),
           })}
         >
-          <span class="file-icon mv-{visual.hue}"><svelte:component this={MeetingGlyph} size={20} /></span>
+          {#if $settings.history_icon_variety !== false}
+            <span class="file-icon mv-{visual.hue}"><svelte:component this={MeetingGlyph} size={20} /></span>
+          {:else}
+            <span class="file-icon"><FileText size={20} /></span>
+          {/if}
           <span class="meeting-copy">
             <strong>{meeting.title || formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate')}</strong>
             <span class="meta">

@@ -88,7 +88,7 @@ Two directions, both thread-safe:
    `{speaker_id: custom_name}` mapping for finalized Room/import/Online-room voices),
    `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
-  `set_analysis_provider`, `set_animations`, `set_language`, `set_local_device`,
+  `set_analysis_provider`, `set_animations`, `set_history_icon_variety`, `set_language`, `set_local_device`,
   `set_theme`, `set_theme_style`, `set_recording_audio_format`, `set_delete_wav`,
   `set_auto_save_transcript`, `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,

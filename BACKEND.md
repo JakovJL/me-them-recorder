@@ -33,6 +33,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
     OpenRouter model/privacy policy, Custom API base URL/model, language,
     microphone/loopback identity and Auto mode,
     source-audio format/deletion behavior, automatic transcript saving, theme,
+    decorative preferences (`animations`, `history_icon_variety`),
     the interface language
     (`ui_language`), the first-run `local_runtime_prompt_seen` choice, the
     first-run-guide keys `first_run_guide_done` (bool, default `false`) and

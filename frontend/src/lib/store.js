@@ -12,6 +12,7 @@ export const settings = writable({
   theme: 'dark',
   theme_style: 'studio',
   animations: true,
+  history_icon_variety: true,
   live_transcription: false,
   live_transcription_method: 'chunked',
   live_streaming_model: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
