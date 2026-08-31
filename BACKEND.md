@@ -33,7 +33,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
     OpenRouter model/privacy policy, Custom API base URL/model, language,
     microphone/loopback identity and Auto mode,
     source-audio format/deletion behavior, automatic transcript saving, theme,
-    decorative preferences (`animations`, `history_icon_variety`),
+    theme,
     the interface language
     (`ui_language`), the first-run `local_runtime_prompt_seen` choice, the
     first-run-guide keys `first_run_guide_done` (bool, default `false`) and
@@ -898,7 +898,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   unchanged.
 - `list_saved_meetings` scans transcript JSON files newest-first and returns
   compact history metadata including unique display speaker names; malformed
-  files are logged and skipped.
+  files are logged and skipped. Each row also carries a validated
+  `analysis_icon` (a known id or `null`) for the frontend icon render. The
+  analysis schema itself has an optional `icon` field: the summary model picks
+  one of `analysis.core.ICON_IDS` (`doc`, `notebook`, `mic`, `people`, `work`,
+  `coffee`, `audio`, `book`) during generation; unknown ids normalize away,
+  and a merged long meeting falls back to the first partial with a valid one.
   `load_saved_meeting` validates the exact filename stem, reconstructs the
   stable `Segment` objects (reading `speaker_name` back; missing → `None`), and
   loads optional `.analysis.json`. The bridge

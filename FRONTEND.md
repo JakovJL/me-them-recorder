@@ -88,7 +88,7 @@ Two directions, both thread-safe:
    `{speaker_id: custom_name}` mapping for finalized Room/import/Online-room voices),
    `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
-  `set_analysis_provider`, `set_animations`, `set_history_icon_variety`, `set_language`, `set_local_device`,
+  `set_analysis_provider`, `set_animations`, `set_language`, `set_local_device`,
   `set_theme`, `set_theme_style`, `set_recording_audio_format`, `set_delete_wav`,
   `set_auto_save_transcript`, `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
@@ -419,7 +419,6 @@ string lives in the frontend dictionary.
    Local engine, a pyannote download only in Room/Online room modes. This is what lets the
   user flip to Groq/Call and record at once while a local model keeps warming.
 - `src/lib/guide.js` — pure first-run-guide step machine (mic → path)
-- `src/lib/meeting-visual.js` — stable per-meeting hue/glyph pick for history rows (FNV-1a of the meeting stem; no randomness across visits)
   consumed by the first-run wizard: `GUIDE_STEPS` (`mic` → `path`), `nextStep`
   (next step id or `null` past the last), and `canAdvance(step, facts)`
   which gates each step on its own fact — mic needs `micSeen`, path needs

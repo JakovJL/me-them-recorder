@@ -748,7 +748,6 @@ class WebApi:
             "theme": self.settings.theme,
             "theme_style": self.settings.theme_style,
             "animations": self.settings.animations,
-            "history_icon_variety": self.settings.history_icon_variety,
             "live_transcription": self.settings.live_transcription,
             "live_transcription_method": self.settings.live_transcription_method,
             "live_streaming_model": self.settings.live_streaming_model,
@@ -3321,11 +3320,6 @@ class WebApi:
         self.settings.animations = bool(enabled)
         self._persist_settings()
         self._put("settings", {"animations": bool(enabled)})
-
-    def set_history_icon_variety(self, enabled: bool) -> None:
-        self.settings.history_icon_variety = bool(enabled)
-        self._persist_settings()
-        self._put("settings", {"history_icon_variety": bool(enabled)})
 
     def set_delete_wav(self, value: bool) -> None:
         if self._reject_locked_configuration():

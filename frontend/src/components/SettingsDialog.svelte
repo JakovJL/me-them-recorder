@@ -689,11 +689,6 @@
     call('set_animations', enabled);
   }
 
-  function setIconVariety(e) {
-    const enabled = e.target.checked;
-    settings.update((s) => ({ ...s, history_icon_variety: enabled }));
-    call('set_history_icon_variety', enabled);
-  }
 
   function setDeleteWav(e) {
     const checked = e.target.checked;
@@ -1750,19 +1745,6 @@
                 </div>
               </div>
 
-              <div class="pref-group">
-                <span class="pref-group-label">{$t('settings.sectionIcons')}</span>
-                <div class="preference-card horizontal">
-                  <div>
-                    <strong>{$t('settings.iconVariety')}</strong>
-                    <span>{$t('settings.iconVarietyDesc')}</span>
-                  </div>
-                  <label class="checkbox compact">
-                    <input type="checkbox" checked={$settings.history_icon_variety !== false} on:change={setIconVariety} />
-                    {$settings.history_icon_variety !== false ? $t('common.yes') : $t('common.no')}
-                  </label>
-                </div>
-              </div>
 
               <div class="pref-group">
                 <span class="pref-group-label">{$t('settings.sectionBrightness')}</span>

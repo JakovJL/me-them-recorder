@@ -8,7 +8,7 @@ import urllib.request
 
 import pytest
 
-from analysis import openrouter
+from analysis import core, openrouter
 from analysis.openrouter import AnalysisError, analyze_transcript, answer_question
 from transcribe.types import Segment
 
@@ -185,6 +185,70 @@ def test_model_list_includes_text_models_without_structured_json(monkeypatch):
     assert models[3]["is_free"] is False
     assert models[3]["prompt_price"] == 1.0
     assert models[3]["completion_price"] == 3.0
+
+
+def test_analysis_schema_pins_icon_enum():
+    assert core._ANALYSIS_SCHEMA["properties"]["icon"]["enum"] == list(core.ICON_IDS)
+    assert "icon" in core._ANALYSIS_SCHEMA["required"]
+
+
+def test_normalize_keeps_only_known_icon_ids():
+    good = core._normalize_analysis({"summary": "s", "icon": "mic"})
+    assert good["icon"] == "mic"
+    for icon in ("rocket", 7, None):
+        result = core._normalize_analysis({"summary": "s", "icon": icon})
+        assert "icon" not in result
+    assert "icon" not in core._normalize_analysis({"summary": "s"})
+
+
+def test_single_part_analysis_carries_model_icon(monkeypatch):
+    def fake_request(payload, key):
+        value = _analysis("Кратко")
+        value["icon"] = "mic"
+        return {"model": "m", "choices": [{"message": {"content": json.dumps(value)}}]}
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+
+    result = analyze_transcript([Segment(0, 2, "Обсудим релиз", speaker="me")], "key")
+
+    assert result["icon"] == "mic"
+
+
+def test_single_part_analysis_invalid_icon_falls_back_to_no_icon(monkeypatch):
+    def fake_request(payload, key):
+        value = _analysis("Кратко")
+        value["icon"] = "rocket"
+        return {"model": "m", "choices": [{"message": {"content": json.dumps(value)}}]}
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+
+    result = analyze_transcript([Segment(0, 2, "Обсудим релиз", speaker="me")], "key")
+
+    assert "icon" not in result
+
+
+def test_long_transcript_merge_falls_back_to_first_part_icon(monkeypatch):
+    calls = []
+
+    def fake_request(payload, key):
+        calls.append(payload)
+        value = _analysis(summary=f"Ответ {len(calls)}")
+        if len(calls) == 1:
+            value["icon"] = "coffee"
+        # The merge response (call 3) carries no icon at all.
+        return {"model": "m", "choices": [{"message": {"content": json.dumps(value)}}]}
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+    segments = [
+        Segment(0, 1, "а" * 13_000, speaker="me"),
+        Segment(60, 61, "б" * 13_000, speaker="them"),
+    ]
+
+    result = analyze_transcript(segments, "key")
+
+    assert len(calls) == 3
+    assert "Keep the icon" in calls[-1]["messages"][1]["content"]
+    assert result["icon"] == "coffee"
 
 
 def test_single_part_analysis_uses_strict_schema_and_reports_model(monkeypatch):

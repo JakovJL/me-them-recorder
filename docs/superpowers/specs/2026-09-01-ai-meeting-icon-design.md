@@ -11,16 +11,18 @@ history icon — semantic, not hash-based: a client call gets the mic, a retro
 gets the people glyph, a coffee break the coffee cup. Until a summary exists
 the meeting keeps the current stable stem-hash icon.
 
-## Decisions (approved by the user)
+## Decisions (approved by the user, revised 2026-09-01 after live review)
 
-1. **The model picks the glyph only** (first variant). The chip hue stays
-   derived from the meeting stem, so colors never flicker across summary
-   regenerations.
-2. **Default fallback is mandatory:** if the summarizer fails to return a
-   valid icon id (missing, unknown, schema fallback mode), the app silently
-   falls back to the current stem-hash glyph. No error surface, no empty chip.
-3. The variety toggle (`history_icon_variety`, Settings → Icons) stays the
-   master switch: off → uniform accent notebook regardless of AI icons.
+1. **Everything else stays as it always was:** every chip is the uniform
+   accent FileText look. The stem-hash hue/glyph variety was rejected in live
+   review ("32 shades of rainbow") and removed entirely — no per-meeting
+   colors, no hash glyphs.
+2. **The ONLY change:** a meeting with a generated summary shows the
+   model-picked glyph on that same uniform accent chip. No summary → the
+   default FileText look.
+3. **Default fallback is mandatory:** a missing/unknown icon id renders the
+   default FileText chip. No error surface, no empty chip. No settings
+   toggle — the behavior is always on.
 
 ## Design (settled against the code)
 

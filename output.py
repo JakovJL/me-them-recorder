@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Iterable
 
 from config import OUTPUT_DIR
+from analysis.core import ICON_IDS as ANALYSIS_ICON_IDS
 from transcribe.types import Segment, segment_speaker_label
 
 log = logging.getLogger(__name__)
@@ -156,6 +157,10 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
                 if speaker not in seen_speakers:
                     seen_speakers.add(speaker)
                     speakers.append(speaker)
+            analysis = loaded.get("analysis")
+            analysis_icon = (
+                analysis.get("icon") if isinstance(analysis, dict) else None
+            )
             meetings.append({
                 "stem": path.stem,
                 "saved_at": saved_at,
@@ -167,6 +172,12 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
                 "has_qa": (out_dir / f"{path.stem}.qa.json").is_file(),
                 "title": load_meeting_title(path.stem, out_dir=out_dir),
                 "speakers": speakers,
+                "analysis_icon": (
+                    analysis_icon
+                    if isinstance(analysis_icon, str)
+                    and analysis_icon in ANALYSIS_ICON_IDS
+                    else None
+                ),
             })
         except (OSError, ValueError) as exc:
             log.warning("skipping invalid saved meeting %s: %s", path, exc)

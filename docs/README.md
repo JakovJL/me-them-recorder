@@ -21,6 +21,7 @@ implementation details:
 | [`PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`](PRODUCT_ROADMAP_KNOWLEDGE_BASE.md) | Proposed roadmap for turning the recorder into a local knowledge base. |
 | [`design/GLOSSARY_TEMPLATES.md`](design/GLOSSARY_TEMPLATES.md) | Implemented design for named glossary templates (canonical term + variants, apply before/after/re-transcribe). |
 | [`design/STREAMING_LIVE_TRANSCRIPTION.md`](design/STREAMING_LIVE_TRANSCRIPTION.md) | Proposed user-controlled quick transcript, native streaming runtime, model selection, and optional Whisper/Groq improvement. |
+| [`CONFLUENCE_PUBLICATION_WORKFLOW.md`](CONFLUENCE_PUBLICATION_WORKFLOW.md) | Safe two-stage workflow for drafting, automating, verifying, and handing off Confluence articles without publishing them. |
 | [`superpowers/plans/2026-08-12-streaming-live-transcription.md`](superpowers/plans/2026-08-12-streaming-live-transcription.md) | Staged implementation plan for the quick-transcript lifecycle and native Call streaming. |
 
 ## Working rules

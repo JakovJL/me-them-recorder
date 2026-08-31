@@ -7,14 +7,16 @@
   import EmptyState from './EmptyState.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { meetingDay, dateLabel } from '../lib/calendar.js';
-  import { meetingVisual } from '../lib/meeting-visual.js';
 
-  // Glyph pool for the per-meeting history chip; the hue lives in CSS
-  // (.mv-0 … .mv-9). Indexes come from the stable stem hash in
-  // lib/meeting-visual.js, so each meeting keeps its look across visits.
-  const MEETING_GLYPHS = [FileText, NotebookText, Mic, Users, Briefcase, Coffee, AudioLines, BookOpen];
+  // The summary model's icon ids (analysis "icon" field, mirroring
+  // analysis.core.ICON_IDS) map onto glyphs for the meeting chip. A meeting
+  // without a generated summary keeps the default FileText look.
+  const GLYPH_BY_ID = {
+    doc: FileText, notebook: NotebookText, mic: Mic, people: Users,
+    work: Briefcase, coffee: Coffee, audio: AudioLines, book: BookOpen,
+  };
   import {
-    meetings, recState, settings, transcriptionState, analysisState, questionState,
+    meetings, recState, transcriptionState, analysisState, questionState,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
@@ -200,8 +202,7 @@
   {:else}
     <div class="meeting-list">
       {#each filtered as meeting (meeting.stem)}
-        {@const visual = meetingVisual(meeting.stem)}
-        {@const MeetingGlyph = MEETING_GLYPHS[visual.glyph]}
+        {@const glyph = GLYPH_BY_ID[meeting.analysis_icon] || FileText}
         <div
           class="meeting card"
           role="button"
@@ -216,11 +217,7 @@
             date: formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate'),
           })}
         >
-          {#if $settings.history_icon_variety !== false}
-            <span class="file-icon mv-{visual.hue}"><svelte:component this={MeetingGlyph} size={20} /></span>
-          {:else}
-            <span class="file-icon"><FileText size={20} /></span>
-          {/if}
+          <span class="file-icon"><svelte:component this={glyph} size={20} /></span>
           <span class="meeting-copy">
             <strong>{meeting.title || formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate')}</strong>
             <span class="meta">
@@ -307,28 +304,6 @@
   .meeting { width: 100%; padding: 14px; display: flex; align-items: center; gap: 13px; color: var(--text); text-align: left; box-shadow: var(--shadow-soft); }
   .meeting:hover:not(:disabled) { border-color: rgba(var(--accent-rgb), 0.55); transform: translateY(-1px); }
   .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(var(--accent-rgb), 0.13); color: var(--accent-ink); }
-  /* Per-meeting hues (stable stem hash, lib/meeting-visual.js): 400-series
-     tints on dark, 600-series on light — decorative, sized for both themes. */
-  .file-icon.mv-0 { background: rgba(96, 165, 250, 0.16); color: rgb(96, 165, 250); }
-  .file-icon.mv-1 { background: rgba(74, 222, 128, 0.16); color: rgb(74, 222, 128); }
-  .file-icon.mv-2 { background: rgba(251, 191, 36, 0.16); color: rgb(251, 191, 36); }
-  .file-icon.mv-3 { background: rgba(251, 146, 60, 0.16); color: rgb(251, 146, 60); }
-  .file-icon.mv-4 { background: rgba(192, 132, 252, 0.16); color: rgb(192, 132, 252); }
-  .file-icon.mv-5 { background: rgba(244, 114, 182, 0.16); color: rgb(244, 114, 182); }
-  .file-icon.mv-6 { background: rgba(45, 212, 191, 0.16); color: rgb(45, 212, 191); }
-  .file-icon.mv-7 { background: rgba(129, 140, 248, 0.16); color: rgb(129, 140, 248); }
-  .file-icon.mv-8 { background: rgba(251, 113, 133, 0.16); color: rgb(251, 113, 133); }
-  .file-icon.mv-9 { background: rgba(56, 189, 248, 0.16); color: rgb(56, 189, 248); }
-  :global([data-theme='light']) .file-icon.mv-0 { background: rgba(37, 99, 235, 0.12); color: rgb(37, 99, 235); }
-  :global([data-theme='light']) .file-icon.mv-1 { background: rgba(22, 163, 74, 0.12); color: rgb(22, 163, 74); }
-  :global([data-theme='light']) .file-icon.mv-2 { background: rgba(217, 119, 6, 0.12); color: rgb(217, 119, 6); }
-  :global([data-theme='light']) .file-icon.mv-3 { background: rgba(234, 88, 12, 0.12); color: rgb(234, 88, 12); }
-  :global([data-theme='light']) .file-icon.mv-4 { background: rgba(124, 58, 237, 0.12); color: rgb(124, 58, 237); }
-  :global([data-theme='light']) .file-icon.mv-5 { background: rgba(219, 39, 119, 0.12); color: rgb(219, 39, 119); }
-  :global([data-theme='light']) .file-icon.mv-6 { background: rgba(13, 148, 136, 0.12); color: rgb(13, 148, 136); }
-  :global([data-theme='light']) .file-icon.mv-7 { background: rgba(79, 70, 229, 0.12); color: rgb(79, 70, 229); }
-  :global([data-theme='light']) .file-icon.mv-8 { background: rgba(225, 29, 72, 0.12); color: rgb(225, 29, 72); }
-  :global([data-theme='light']) .file-icon.mv-9 { background: rgba(8, 145, 178, 0.12); color: rgb(8, 145, 178); }
   .meeting-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
   .meeting-copy strong { font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
   .meta { display: flex; align-items: center; gap: 11px; color: var(--text-dim); font-size: var(--font-size-caption); }

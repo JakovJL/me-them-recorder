@@ -367,7 +367,36 @@ def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
         "has_qa": False,
         "title": "",
         "speakers": ["me", "them"],
+        "analysis_icon": None,
     }]
+
+
+def test_saved_meeting_history_exposes_validated_analysis_icon(tmp_path):
+    segments = [Segment(0, 3, "Кофе и разговоры", speaker="me")]
+    write_both(segments, "meeting_2026-07-18_09-00-00", out_dir=tmp_path)
+    write_analysis(
+        {"summary": "Кофе", "decisions": [], "icon": "coffee"},
+        "meeting_2026-07-18_09-00-00", out_dir=tmp_path,
+    )
+    write_analysis(
+        {"summary": "Плохой id", "decisions": [], "icon": "rocket"},
+        "meeting_2026-07-18_10-00-00", out_dir=tmp_path,
+    )
+    (tmp_path / "meeting_2026-07-18_10-00-00.json").write_text(
+        json.dumps({
+            "saved_at": "2026-07-18 10:00:00",
+            "segments": [{"start": 0.0, "end": 2.0, "text": "Текст"}],
+        }),
+        encoding="utf-8",
+    )
+
+    icons = {
+        item["stem"]: item["analysis_icon"]
+        for item in list_saved_meetings(out_dir=tmp_path)
+    }
+
+    assert icons["meeting_2026-07-18_09-00-00"] == "coffee"
+    assert icons["meeting_2026-07-18_10-00-00"] is None
 
 
 def test_saved_meeting_history_skips_invalid_transcript(tmp_path):
