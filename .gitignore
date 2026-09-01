@@ -83,3 +83,6 @@ screenshots/
 
 .codex-tmp/
 frontend/tests/.compiled.lock
+
+# --- Experiment scratch ---
+scratch/
