@@ -77,6 +77,9 @@ frontend/tests/.compiled/
 .pid
 app_*.png
 app_*.jpg
+screenshots/
+.playwright-mcp/
+.smoke-data/
 
 .codex-tmp/
 frontend/tests/.compiled.lock
