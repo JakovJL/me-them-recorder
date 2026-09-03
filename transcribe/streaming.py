@@ -174,15 +174,17 @@ class StreamingCoordinator:
         with self._lock:
             return list(self._segments)
 
-    def start(self, model_path, *, backend: str, language: str) -> None:
+    def start(
+        self, model_path, *, backend: str, language: str, context_right: int = 0
+    ) -> None:
         locale = LANGUAGE_LOCALES.get(language)
         if locale is None:
             raise ValueError(f"unsupported streaming language: {language}")
         self.client.hello()
         self.client.load_model(model_path, backend)
         try:
-            self.client.begin("me", locale)
-            self.client.begin("them", locale)
+            self.client.begin("me", locale, context_right=context_right or None)
+            self.client.begin("them", locale, context_right=context_right or None)
         except Exception:
             self.client.unload_model()
             raise

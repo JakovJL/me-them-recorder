@@ -96,7 +96,7 @@ class SimClient:
     def load_model(self, _path, _backend):
         pass
 
-    def begin(self, _stream, _language):
+    def begin(self, _stream, _language, context_right=None):
         pass
 
     def feed(self, stream, _samples):

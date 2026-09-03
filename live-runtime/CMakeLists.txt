@@ -49,6 +49,11 @@ target_compile_features(MeThemLiveRuntime PRIVATE cxx_std_17)
 target_link_libraries(MeThemLiveRuntime PRIVATE transcribe)
 if(MSVC)
     target_compile_options(MeThemLiveRuntime PRIVATE /W4 /utf-8)
+    # Resolve the Vulkan loader on first backend use: a machine without any
+    # vendor GPU driver must still start and fall back to the CPU backend
+    # instead of failing process creation on a missing vulkan-1.dll.
+    target_link_options(MeThemLiveRuntime PRIVATE "/DELAYLOAD:vulkan-1.dll")
+    target_link_libraries(MeThemLiveRuntime PRIVATE delayimp)
 else()
     target_compile_options(MeThemLiveRuntime PRIVATE -Wall -Wextra -Wpedantic)
 endif()

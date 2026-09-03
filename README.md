@@ -43,17 +43,25 @@ explicitly choose cloud transcription, summary, or Q&A.
 - **Three capture modes** — *Call* (mic + system sound, perfect me/them split),
   *Room* (single mic, speakers separated by pyannote), and *Online room* (your
   mic plus system sound, with remote participants separated by pyannote).
-- **Two transcription engines** — *Local* (WhisperX, offline) or *Groq*
-  (cloud, very fast). Local Runtime offers CUDA/NVIDIA GPU and CPU variants;
-  CPU uses an efficient int8 path and supports Call mode only.
+- **Three transcription engines** — *Local* (WhisperX, offline), *Groq*
+  (cloud, very fast), and *Nemotron* (fast local: instant streaming draft on
+  any GPU or the processor, then a faster-than-realtime offline decode after
+  Stop; on Room recordings the final falls back to the Whisper pipeline
+  because speaker separation needs it). Local Runtime offers CUDA/NVIDIA GPU
+  and CPU variants; CPU uses an efficient int8 path and supports Call mode
+  only.
 - **Choose how live text appears** in Call and Online room modes: true native
   streaming with selectable Nemotron 3.5 Q4/Q5/Q8 GGUF, the existing periodic
   WhisperX/Groq chunks, or Off. Streaming keeps one model loaded with independent
   `Me` (microphone) and `Them` (system audio) states; Online room combines remote
   voices under `Them`, while Room remains a post-Stop diarization workflow.
   Stop immediately freezes capture, the timer, and controls, then produces a
-  complete **Quick transcript**. Ask, always improve, or keep Quick is the user's
-  choice. **Improve transcript** can later re-run WhisperX/Groq from retained
+  complete **Quick transcript**. On the Nemotron engine the post-Stop default
+  instead runs a fast **offline decode** of the saved tracks (a better draft,
+  honestly labeled — one click on **Improve** still reaches full WhisperX/Groq
+  accuracy with a glossary); Ask offers three actions: keep the quick draft,
+  run the offline decode, or Improve. Ask, always improve, or keep Quick is
+  the user's choice on every engine. **Improve transcript** can later re-run WhisperX/Groq from retained
   source audio with no glossary, the current meeting glossary, or a template,
   and optional supported speaker separation. Quick stays usable unless and until
   the improved result succeeds. Concurrent Start actions from the button,
@@ -187,10 +195,14 @@ explicitly choose cloud transcription, summary, or Q&A.
 2. It installs for the current user, adds a Start-menu entry, and offers a
    desktop shortcut. No Python, Node.js, or CUDA Toolkit needed on the target
    machine.
-3. Launch **Me/Them Recorder** from the Start menu. The first launch offers the
-   optional Local Runtime plus the selected Whisper model (about 3.3 GiB combined
-   with the default Medium model). Choose **Later** for the smaller Groq-only
-   setup; Groq requires internet and an API key and receives the recorded audio.
+3. Launch **Me/Them Recorder** from the Start menu. The first-run guide picks
+   the local path by hardware: an NVIDIA GPU keeps Whisper (about 3.3 GiB
+   combined with the default Medium model), while a processor-only machine
+   gets the light Nemotron card (~570 MB — Live Runtime plus a 0.6B model, no
+   Torch stack, no keys; honest "slower on processor" note) with the Whisper
+   card still one reveal away. Choose **Later** for the smaller Groq-only
+   setup; Groq requires internet and an API key and receives the recorded
+   audio.
 
 Requirements: Windows 10 22H2 (64-bit) or later. The local engine can use a
 supported NVIDIA GPU/driver or the CPU Local Runtime; Auto detects NVIDIA from
@@ -217,8 +229,10 @@ processing job is active. Source/dev runs do not contact the update service.
 
 ## How to use it
 
-1. Pick a **mode** (Call / Room / Online room) and **engine** (Local / Groq). If local
-   components are missing, confirm the component-and-size-aware setup dialog.
+1. Pick a **mode** (Call / Room / Online room) and **engine** (Local /
+   Nemotron / Groq). If local components are missing, confirm the
+   component-and-size-aware setup dialog (on Nemotron the components are the
+   native Live Runtime plus the selected quant).
    **Later** keeps the current selection on repeat prompts; on first launch it
    explicitly selects Call + Groq.
 2. Additional Whisper sizes and the pyannote bundle remain manageable in
@@ -333,7 +347,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 784 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 831 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -376,7 +390,7 @@ live_runtime_manager.py native Live Runtime release/download/atomic install
 live_runtime_client.py JSON-lines proxy to MeThemLiveRuntime.exe
 live-runtime/       pinned transcribe.cpp C++ sidecar source
 audio/              device enumeration, capture, WAV/FLAC/Ogg Opus I/O
-transcribe/         WhisperX + Groq engines, pipeline, chunk/native live coordination
+transcribe/         WhisperX + Groq + Nemotron engines, pipeline, chunk/native live coordination, offline replay
 diarize/            pyannote diarization, merge, me/them assignment
 analysis/           shared analysis core + OpenRouter/Custom API transports
 output.py           transcript + analysis file writing, source-audio cleanup
@@ -395,6 +409,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.162** (the single source of truth is
+Current release: **v0.1.0-alpha.163** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

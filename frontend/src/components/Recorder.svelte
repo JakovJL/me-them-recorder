@@ -55,6 +55,12 @@
   let importSplit = true;
   let importMaxSpeakers = null;
   const speakerLimits = Array.from({ length: 9 }, (_, index) => index + 2);
+  // The Nemotron engine cannot diarize an import (its replay is a plain
+  // single-stream decode), so the split toggle is hidden and the request is
+  // always sent without diarization — otherwise the backend's synchronous
+  // ``error.nemotronNoDiarization`` refusal would greet a default-on toggle
+  // the UI never showed.
+  $: nemotronEngine = $settings.engine === 'nemotron';
 
   // Glossary template picker: the "Use template" button opens a modal listing
   // the stored templates; choosing one seeds the per-meeting chips below
@@ -141,7 +147,7 @@
   async function startBatchTranscription() {
     const choice = get(batchChoice);
     if (!choice) return;
-    const withDiarization = choice.diarization_available ? importSplit : false;
+    const withDiarization = choice.diarization_available && !nemotronEngine ? importSplit : false;
     // The optimistic ``batch=running`` snapshot + rollback lives in the
     // ``transcribeImportedBatch`` wrapper, so the batch panel appears
     // immediately while a synchronous rejection restores the idle section.
@@ -178,7 +184,7 @@
   async function startImportTranscription() {
     const choice = get(importChoice);
     if (!choice) return;
-    const withDiarization = choice.diarization_available ? importSplit : false;
+    const withDiarization = choice.diarization_available && !nemotronEngine ? importSplit : false;
     importChoice.set(null);
     // The optimistic ``transcription_state=running`` + rollback lives in the
     // ``transcribeImportedFile`` wrapper (mirroring ``stop``), so the idle
@@ -940,7 +946,7 @@
             <strong>{$t('import.title')}</strong>
           </div>
           <p class="import-file">{$t('import.selectedFile', { name: $importChoice.name })}</p>
-          {#if $importChoice.diarization_available}
+          {#if $importChoice.diarization_available && !nemotronEngine}
             <label class="import-split">
               <input type="checkbox" bind:checked={importSplit} />
               <span>
@@ -986,7 +992,7 @@
               <li title={file.name}><FileAudio size={14} /><span>{file.name}</span></li>
             {/each}
           </ul>
-          {#if $batchChoice.diarization_available}
+          {#if $batchChoice.diarization_available && !nemotronEngine}
             <label class="import-split">
               <input type="checkbox" bind:checked={importSplit} />
               <span>

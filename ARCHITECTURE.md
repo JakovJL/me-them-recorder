@@ -15,7 +15,7 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
 ▼
                   ┌────────────── Transcribe ──────────────┐
    _me.<audio> ──►│ transcribe/pipeline.transcribe_call    │
-   _them.<audio> ─►│   + engine (local | groq)              │
+   _them.<audio> ─►│   + engine (local | groq | nemotron)   │
                   └────► list[Segment] (speaker = me/them) ─┐
                                                             │
    single audio ─► transcribe/pipeline.transcribe_room ────┤
@@ -108,6 +108,13 @@ from another meeting's segments.
    stable `speaker_N` identities. If separation fails, remote segments fall
    back to the compatible `them` role with a persistent warning. It uses the
    same Auto / maximum 2..10 hint and captures both tracks like Call mode.
+   On the `nemotron` engine the routing differs: Room recordings fall back to
+   the local WhisperX pipeline for the final (with a persistent
+   `warn.nemotronRoomFallback` banner — the offline replay cannot split one
+   mixed track into voices), while Online room keeps the Nemotron offline
+   final with all remote voices combined under `them` (`remote_speakers_combined`
+   provenance), matching exactly what its live draft already shows; the Ask
+   choice offers keep-quick, the offline final, or Improve.
   `transcribe_room(with_diarization=False)` skips pyannote entirely and emits a
   plain transcript with `speaker=None` segments; the "Transcribe a chosen audio
   file" importer (`pick_audio_file` + `transcribe_imported_file`) uses this so a
@@ -131,12 +138,13 @@ from another meeting's segments.
   published as `batch` / `batch_progress` events, and the batch is exclusive
   with recording and ordinary transcription (they share the engine pool).
 
-## Two engines
+## Three engines
 
 | Engine | Key | Notes |
 |---|---|---|
 | WhisperX (local) | `local` | Offline; source runs use the corrected in-process aligned diarization path. Installed builds reuse Local Runtime v3's existing `transcribe` + `diarize(max_speakers)` methods and merge by timestamp, avoiding a runtime rebuild; CPU runtime is Call-only. |
 | Groq API | `groq` | Cloud; audio leaves the machine; VAD-based chunking in `groq_engine.py`; each upload reports an indeterminate in-flight stage |
+| Nemotron (fast local) | `nemotron` | The native streaming model as a full engine: instant live draft plus a faster-than-realtime offline final (`transcribe/offline.py` replays the saved tracks through `StreamingCoordinator` at `context_right=13`, capability-gated on the livefix2 runtime); no glossary on this path — Improve owns glossaries; Room falls back to the `local` pipeline and imports transcribe as plain text. |
 
 Both are created via `transcribe/pipeline._create_engine` and share the
 `engine.transcribe(path, params, progress=...)` interface. In an installed
@@ -217,16 +225,35 @@ saved transcript. The owning worker immediately drains the next available
 capture snapshot after each feed and sleeps only 10 ms while audio is arriving
 (100 ms when idle); the previous unconditional 100-ms poll could make Q8 lose
 real time even when native inference itself was faster than the 320-ms window.
+The same coordinator powers the `nemotron` engine's post-Stop offline final
+(`transcribe/offline.py.decode_recording`): a dedicated worker loads each saved
+track as 16 kHz mono (`audio.io.load_audio_mono`), feeds it through a fresh
+coordinator faster than real time in 1-second chunks, and finalizes — replaying
+the identical segmentation/timestamping/me-them-pairing code rather than a
+second ASR implementation. The replay starts the streams with
+`context_right=13` (Nemotron's trained maximum right-context: −5…−7 pp WER and
+a faster decode versus the live R=0) only when the installed Live Runtime
+manifest advertises the `offline-context` capability (livefix2, protocol
+unchanged at 1 — the optional field is omitted, so a preserved livefix1
+runtime still decodes, degraded at R=0); failures surface as one
+`OfflineDecodeError` contract with the quick transcript kept usable and
+source audio retained for retry.
 
 Stop freezes capture and the timer, performs the last live drain/finalize, saves
 the uninterrupted source tracks, and commits the resulting text as a normal
 `quality=quick` transcript. `post_stop_transcription` then either asks the user,
 keeps that result, or automatically runs the existing full-source
-WhisperX/Groq pipeline. Its default is method-aware: the `"auto"` sentinel
-resolves to `keep_quick` when the live method is streaming (the native draft is
+WhisperX/Groq pipeline. Its default is method- and engine-aware: the `"auto"`
+sentinel resolves to `keep_quick` when the live method is streaming (the native draft is
 already a complete transcript, so the same recording is not transcribed a
-second time by default) and to `ask` for chunked; explicit choices and the
-`auto_improve` migration value pass through unchanged. A later **Improve** action offers no glossary, the current
+second time by default), to `ask` for chunked, and — when the engine is
+`nemotron` — to the internal `nemotron_final` action that spawns the offline
+replay worker (its success rewrites segments as `quality="final"`,
+`method="offline"`, with the quant's `model_id`; failure or cancel leaves the
+quick transcript usable and keeps the source audio). Explicit choices and the
+`auto_improve` migration value pass through unchanged (a `nemotron` + Room
+recording routes `auto_improve`/`nemotron_final` through the local WhisperX
+pipeline fallback regardless). A later **Improve** action offers no glossary, the current
 meeting glossary, or a selected template, plus supported final diarization. The
 quick transcript stays usable until improvement succeeds. A live-runtime error
 or timeout never promotes partial text to Quick: the ordinary full-source pass

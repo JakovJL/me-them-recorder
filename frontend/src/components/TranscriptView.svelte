@@ -4,7 +4,7 @@
   import {
     transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
     transcriptDraft, transcriptQuality, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
-    glossaryTemplates, hasWav, modelsState,
+    glossaryTemplates, hasWav, modelsState, localSetup,
   } from '../lib/store.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
   import { _hhmmss } from '../lib/format.js';
@@ -12,6 +12,8 @@
   import { itemTimestamp } from '../lib/meeting.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
+  import { transcribe, improveTranscript } from '../lib/recorder.js';
+  import { improveOptions } from '../lib/local-models.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import Expandable from './Expandable.svelte';
   import TemplatePickerDialog from './TemplatePickerDialog.svelte';
@@ -40,12 +42,21 @@
   // switches to progress + Cancel and never auto-hides.
   let quickDismissed = false;
   let quickTimer;
+  // The final (offline-decode) provenance card is a decision surface like the
+  // nemotron quick notice: dismissed only explicitly, never on a timer.
+  let finalDismissed = false;
   let moreOpen = false;
 
   $: quickReady = $transcriptQuality === 'quick' && $transcriptionState !== 'running';
   $: quickImproving = $transcriptQuality === 'quick' && $transcriptionState === 'running';
+  // Nemotron provenance: its quick draft can still be upgraded by a fast
+  // offline full-file decode (``transcribe_last`` re-runs the saved sources
+  // through the settings engine), so the quick notice carries that action
+  // and — being a decision, not just a notification — does not auto-dismiss.
+  $: nemotronEngine = $settings.engine === 'nemotron';
+  $: finalReady = $transcriptQuality === 'final';
   $: {
-    if (quickReady) {
+    if (quickReady && !nemotronEngine) {
       clearTimeout(quickTimer);
       quickTimer = setTimeout(() => { quickDismissed = true; }, 8000);
     } else {
@@ -54,6 +65,9 @@
     // Any non-quick quality (a fresh recording, an improved final transcript)
     // resets the dismissal so the next quick transcript notifies again.
     if ($transcriptQuality !== 'quick') quickDismissed = false;
+    // Likewise, leaving the final tier (a new recording or an Improve pass
+    // committing) re-arms the offline-decode provenance card.
+    if ($transcriptQuality !== 'final') finalDismissed = false;
   }
   $: transcriptBusy = $transcript.length === 0
     || $transcriptDraft
@@ -71,14 +85,13 @@
   // Groq final ASR can still use the local pyannote pass, so availability comes
   // from the backend's exact runtime/device/model check rather than engine type.
   $: diarizationAvailable = Boolean($modelsState.diarization_available);
+  // One-off improve engines for the Improve dialog: every downloaded Whisper
+  // model plus Groq when its key is saved (the localSetup plan reports the
+  // key). Nemotron is never offered — the backend refuses it for improve.
+  $: improveChoices = improveOptions($modelsState.models, Boolean($localSetup.has_groq_key));
 
-  async function improveTranscript(options) {
-    const result = await call(
-      'improve_transcript',
-      options.glossaryMode,
-      options.templateName,
-      options.withDiarization,
-    );
+  async function onImproveSubmit(options) {
+    const result = await improveTranscript(options);
     if (!result?.ok) {
       showToast($msg(result?.error), 'error');
       return;
@@ -422,7 +435,9 @@
 
   <!-- The quick notice is transient: ready shows once and auto-dismisses
        (timer / first scroll / ×), leaving the Improve action in the head row;
-       improving is live progress and stays until the replacement ASR ends. -->
+       improving is live progress and stays until the replacement ASR ends.
+       On the Nemotron engine the notice instead carries the offline-decode
+       decision, so it never auto-dismisses (manual × only). -->
   <Expandable open={quickReady && !quickDismissed}>
     {#if quickReady && !quickDismissed}
       <div class="quick-notice" role="status">
@@ -432,6 +447,14 @@
           {#if !$hasWav}<small>{$t('quick.noSource')}</small>{/if}
           {#if $transcriptMode === 'online'}<small>{$t('quick.remoteCombined')}</small>{/if}
         </div>
+        <!-- The offline decode re-runs the saved sources through the settings
+             engine (``transcribe_last``); it needs the retained audio, so the
+             action only appears while the sources still exist. -->
+        {#if nemotronEngine && $hasWav}
+          <button class="btn btn-primary btn-sm" on:click={() => transcribe()}>
+            {$t('quick.runFinal')}
+          </button>
+        {/if}
         <!-- Improve lives in the head row above, so the notification itself
              stays informational: text + dismiss only. -->
         <button
@@ -455,7 +478,40 @@
     {/if}
   </Expandable>
 
-  <div class="transcript-body" on:scroll={() => { if (quickReady) quickDismissed = true; }}>
+  <!-- The offline-decode provenance card: the Nemotron final is an honest
+       middle tier — a fast full-file decode, better than the live quick
+       draft, still short of a glossary Improve — so the copy names exactly
+       what produced the text and hands off to the same Improve flow. It sits
+       between the quick notice and the (head-row-only) improved state, and
+       dismisses only explicitly (×), like the decision cards above. -->
+  <Expandable open={finalReady && !finalDismissed}>
+    {#if finalReady && !finalDismissed}
+      <div class="quick-notice final-notice" role="status">
+        <div class="quick-copy">
+          <strong>{$t('final.title')}</strong>
+          <span>{$t('final.desc')}</span>
+        </div>
+        {#if improveVisible}
+          <button
+            class="btn btn-ghost improve"
+            on:click={() => (improveOpen = true)}
+            disabled={transcriptBusy}
+            title={transcriptBusy ? undefined : $t('improve.subtitle')}
+          >
+            <Sparkles size={15} />{$t('quick.improve')}
+          </button>
+        {/if}
+        <button
+          class="btn btn-ghost btn-icon"
+          on:click={() => (finalDismissed = true)}
+          aria-label={$t('dialog.cancel')}
+          title={$t('dialog.cancel')}
+        ><X size={15} /></button>
+      </div>
+    {/if}
+  </Expandable>
+
+  <div class="transcript-body" on:scroll={() => { if (quickReady && !nemotronEngine) quickDismissed = true; }}>
     {#each filtered as segment}
       <article
         class="line {speakerClass(segment.speaker)}"
@@ -488,8 +544,10 @@
     language={$settings.language}
     mode={$transcriptMode || $settings.mode}
     templates={$glossaryTemplates}
+    {improveChoices}
+    activeWhisper={$modelsState.active_whisper || ''}
     {diarizationAvailable}
-    onImprove={improveTranscript}
+    onImprove={onImproveSubmit}
     onClose={() => (improveOpen = false)}
   />
 </section>
@@ -530,6 +588,9 @@
   .draft-notice.error { border-color: var(--danger-border); background: color-mix(in srgb, var(--danger-border) 10%, transparent); }
   .draft-notice.error strong { color: var(--danger-text); }
   .quick-notice { margin-top: 12px; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid color-mix(in srgb, var(--accent) 48%, var(--border)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent) 9%, var(--card-bg)); }
+  /* The offline-decode tier reads calmer than the quick flash: the same card
+     geometry in a quieter green tint — settled output, still improvable. */
+  .final-notice { border-color: color-mix(in srgb, var(--vu-green) 40%, var(--border)); background: color-mix(in srgb, var(--vu-green) 8%, var(--card-bg)); }
   .quick-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .quick-copy span, .quick-copy small { color: var(--text-dim); font-size: var(--font-size-caption); }
   .quick-copy small { color: var(--warning-text); }

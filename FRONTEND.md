@@ -105,7 +105,13 @@ Two directions, both thread-safe:
   `clear_recordings`, `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact`, `copy_email_contact`, the backward-compatible
   `open_telegram_contact` / `open_email_contact` aliases, `copy_transcript`,
-  `remap_speakers`, `improve_transcript`, `minimize_window`, `close_window`, `configure_tray`,
+  `remap_speakers`,
+  `improve_transcript(glossary_mode, template_name, with_diarization,
+  engine=None, model=None)` (the trailing pair is a one-off engine/model
+  override from the Improve dialog's picker — `local` + Whisper size or
+  `groq`; `nemotron` is refused by the backend because its offline final
+  already produced the text, and no override runs the configured engine),
+  `minimize_window`, `close_window`, `configure_tray`,
   `cancel_exit_confirm`, `exit_now`, `exit_wait_and_save`, `prepare_close`,
    `set_live_transcription`, `set_live_transcription_method`,
    `set_live_streaming_model`, `set_post_stop_transcription`,
@@ -113,8 +119,11 @@ Two directions, both thread-safe:
    (the post-Stop choice has a method-aware default: the store seeds
    `post_stop_transcription` as `"auto"`, and `SettingsDialog` highlights the
    radio that matches the active live method — streaming → keep quick,
-   chunked → ask — until the user picks one explicitly; the backend resolves
-   the sentinel via `config.resolve_post_stop_action`),
+   chunked → ask — until the user picks one explicitly, except on the
+   `nemotron` engine whose `auto` runs the offline final (no visible radio:
+   nothing is highlighted, via `effectivePostStopChoice` from
+   `lib/transcription.js`, which mirrors the backend's
+   `config.resolve_post_stop_action` sentinel resolution)),
    `set_global_hotkey_stop`, `set_ui_language`,
    `check_for_updates`, `download_update`, `cancel_update_download`,
    `install_update`, `set_automatic_update_checks`,
@@ -242,7 +251,8 @@ refreshes the selectors when Auto resolves a new Windows output.
 ### Initial state & payload shapes
 
 `get_initial_state()` returns the full UI state. Mode and engine are returned as
-**keys** (`mode` = `"call"`/`"room"`/`"online"`, `engine` = `"local"`/`"groq"`), and the
+**keys** (`mode` = `"call"`/`"room"`/`"online"`,
+`engine` = `"local"`/`"groq"`/`"nemotron"`), and the
 selectable options are **key lists** (`mode_values`, `engine_values`). Device
 lists are arrays of objects `{name, automatic}` (`mic_values` / `loopback_values`),
 with the currently chosen device name in `mic` / `loopback` and an Auto flag in
@@ -310,11 +320,16 @@ string lives in the frontend dictionary.
    initial settings. The fake browser API exists only behind Vite's compile-time
    `DEV` flag after a short grace period, so it is removed from production
    bundles and cannot replace restored preferences with development defaults.
-- `src/lib/i18n/` — **single source of truth** for all UI text, split into:
+ - `src/lib/i18n/` — **single source of truth** for all UI text, split into:
    `index.js` (public API: `messages`, `UI_LANGUAGES`, `translate`, `translatePlural`,
    `translateMsg`), `interpolate.js` (`{{param}}` and `{{#if n > 1}}…{{/if}}`
    resolution), `plural.js` (locale-specific plural rule table), and one flat
-   key-value dictionary per supported locale under `locales/`. Pluralization
+   key-value dictionary per supported locale under `locales/`. Feature-scoped
+   blocks keep cross-locale contracts reviewable in one file — the
+   Nemotron-engine strings (engine label, guide hardware detection/card,
+   offline-final status/provenance, room-fallback warning, improve-picker and
+   setup-component keys) live in `locales/nemotron-feature.js` and spread into
+   all 15 locale dictionaries. Pluralization
    covers the supported one/few/many/other rules; East Asian, Indonesian, and
    Vietnamese use `other`. Adding a language requires a dictionary, a plural
    rule, `UI_LANGUAGES`, and the matching backend `config.UI_LANGUAGES` entry.
@@ -405,7 +420,12 @@ string lives in the frontend dictionary.
   download after consent. Its pure `modelCapabilityReadiness` helper also
   derives the Settings status strip from the selected flow, downloaded assets,
   and credential requirements: Groq/OpenRouter require their keys, while a
-  Custom API may intentionally use a keyless localhost URL/model pair.
+  Custom API may intentionally use a keyless localhost URL/model pair. It
+  also exports the pure Nemotron-engine helpers: `nemotronModelOptions`
+  (sidebar quant labels from the live-model snapshot) and the improve-picker
+  trio `improveOptions` (downloaded Whisper sizes + Groq when a key exists;
+  Nemotron is never listed) / `defaultImproveChoice` (effective default,
+  resolving a nemotron settings engine through the snapshot's Whisper model).
 - `src/lib/glossary.js` — pure `normalizeGlossary(values)` (trim, collapse
   whitespace, per-term and total-count caps, case-insensitive de-duplication)
   shared by the Settings global glossary and the Recorder per-meeting chips so
@@ -422,7 +442,12 @@ string lives in the frontend dictionary.
   consumed by the first-run wizard: `GUIDE_STEPS` (`mic` → `path`), `nextStep`
   (next step id or `null` past the last), and `canAdvance(step, facts)`
   which gates each step on its own fact — mic needs `micSeen`, path needs
-  `pathReady`. The v1 scenario step is gone: mode stays whatever settings
+  `pathReady`. It also owns the hardware-matched local card facts:
+  `guideLocalCardKind(hasNvidia)` returns `'whisper'` on an NVIDIA machine
+  and `'nemotron'` otherwise, while `guideNemotronQuant(current, models)`
+  keeps the current quant only when the live-streaming snapshot shows it
+  downloaded and otherwise falls back to the Q4_K_M fresh-install default.
+  The v1 scenario step is gone: mode stays whatever settings
   saved (call by default), and Room is picked in the sidebar.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
   (inline theme-aware `Logo.svelte`, title, and compact version), persistent
@@ -469,6 +494,15 @@ string lives in the frontend dictionary.
   crosses the 5 GiB warning, and the card border gently pulses once over
    the limit. The Room and Online room options are disabled with a localized hint when the active
   runtime reports the CPU variant.
+  Nemotron engine coupling: when `engine === 'nemotron'` an informational hint
+  (`sidebar.nemotronEngineHint`) appears under Engine, the Model dropdown
+  becomes the quant picker (`nemotronModelOptions` over the live-streaming
+  model snapshot, writing `live_streaming_model` via
+  `set_live_streaming_model`), the live-method group collapses to
+  Streaming|Off (Periodic chunks is a dead control on this engine and the
+  live section's own model picker is hidden — one source of truth), and
+  missing-runtime/missing-GGUF states reuse the existing inline install rows
+  behind the shared live-download machinery.
 - `src/components/Recorder.svelte` — tape-transport record button: a dark
   standby lens with a dim amber dot when idle, a lit red transport with the
   stop square while capturing (and briefly while saving), a mechanical
@@ -548,7 +582,10 @@ string lives in the frontend dictionary.
    and a non-CPU runtime make speaker diarization available) a "Separate
    speakers" toggle plus the same Auto/maximum selector, then starts via
    `transcribe_imported_file(path, with_diarization, max_speakers)`. When diarization is
-   unavailable the card notes a plain-text transcript and the toggle is hidden.
+   unavailable the card notes a plain-text transcript and the toggle is hidden —
+   including on the Nemotron engine, whose imports decode through the offline
+   replay as plain text (the backend also refuses a forced split with
+   `error.nemotronNoDiarization`).
    The chosen file is copied into `recordings/` as `import_<unix_ts>_me.<ext>`,
    so retry, save, and cleanup stay compatible with the normal recording flow.
    The same button opens the picker with multi-select: picking several files
@@ -679,6 +716,14 @@ string lives in the frontend dictionary.
     source-audio re-transcription. A `quality=quick` provenance card explains
     that the text is complete but can be improved, shows its live method/model,
     and opens `ImproveTranscriptDialog` while retained source audio exists.
+    Provenance has three tiers: on the Nemotron engine the quick notice
+    instead offers **Decode offline (better draft)** (`quick.runFinal`, shown
+    while source audio exists) which triggers the offline final pass, and a
+    `quality=final` provenance card (`final.title`/`final.desc`, an
+    explicit-dismiss decision surface like the quick notice, never on a timer)
+    presents the offline decode honestly — a faster, more accurate draft with
+    Improve one click away for glossary-grade accuracy, never a Whisper-parity
+    claim; leaving the final tier resets the dismissal.
     These controls are disabled during analysis
     or Q&A as well as recording/transcription/save work.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
@@ -729,7 +774,10 @@ string lives in the frontend dictionary.
      preference group with a "me" display-name input persisted via `set_me_name`
      (empty shows the default "me"), the per-meeting field on the recorder, and
      the **Live transcription** group. It offers Off, Periodic chunks, or
-     Streaming; the post-Stop policy (Ask, auto-improve, keep Quick); the chunk
+     Streaming (Periodic chunks is hidden on the `nemotron` engine, mirroring
+     the Sidebar's Streaming|Off collapse); the post-Stop policy (Ask,
+     auto-improve, keep Quick — with nothing highlighted for the `auto`
+     sentinel on `nemotron`); the chunk
      cadence only for Periodic mode; and the active native model for Streaming.
      English, Russian, Spanish, German, French, and Portuguese are primary live
      choices; Japanese and Chinese are labeled beta. The **Local models** group starts with a
@@ -837,7 +885,19 @@ string lives in the frontend dictionary.
   or Cloud (Groq key saved via
   `save_credentials` — it persists to `.env` and refreshes the backend key, so
   first Stop authenticates; a failed save or an unverified key shows the
-  backend's reason inline — then `set_engine('groq')`). The v1 scenario step is
+  backend's reason inline — then `set_engine('groq')`). The local card is
+  hardware-matched: a detection line reads `modelsState.runtime.nvidia_gpu`
+  (`guide.detectedGpu` / `guide.detectedCpu`), `guideLocalCardKind` keeps the
+  Whisper card on NVIDIA machines and shows the light Nemotron card
+  (`guide.nemotronTitle`/`guide.nemotronDesc` — ~570 MB total, no Torch, no
+  keys, honest "slower on processor") on processor-only machines, and a
+  reveal toggle (`guide.showOtherLocal`) swaps to the other local option
+  either way. The Nemotron consent performs `set_engine('nemotron')`, keeps
+  an already downloaded quant via `guideNemotronQuant` (a Q8 user re-running
+  the guide is not yanked back to the Q4 fresh-install default), applies it
+  through `set_live_streaming_model`, and lets the nemotron local-setup
+  machinery own the Live Runtime + model downloads (progress from
+  `live_download`), marking `pathReady` on start. The v1 scenario step is
   gone: the guide never calls `set_mode`, mode stays whatever settings saved
   (call by default), and Room is picked in the sidebar like any other time.
   A footer language `<select>` applies a UI-language change immediately
@@ -852,6 +912,16 @@ string lives in the frontend dictionary.
 - `src/components/ImproveTranscriptDialog.svelte` — keeps the Quick transcript
   visible while the user chooses no glossary, current meeting glossary, or a
   template and optional supported diarization, then calls `improve_transcript`.
+  It now carries an **Improve with** model picker (cards, not a bare select):
+  every downloaded Whisper size plus Groq when a key exists
+  (`improveOptions` from `lib/local-models.js`; Nemotron is never offered —
+  its replay already produced the final text). The default follows the
+  effective current engine/model (`defaultImproveChoice`, resolving a
+  nemotron settings engine through the snapshot's `whisper_model` because the
+  settings `model` then holds the live GGUF id), falling back to Groq when no
+  Whisper model is downloaded; an empty option list hides the picker and the
+  pass uses the backend's configured engine. The choice is passed as the
+  one-off `engine`/`model` override arguments and never mutates settings.
   A failed or cancelled pass cannot erase Quick or the source audio.
 - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
    Recorder during a Call/Online-room recording when live transcription is enabled;

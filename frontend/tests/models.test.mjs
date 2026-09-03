@@ -10,6 +10,9 @@ const { applyEvent } = await import('../src/lib/bridge.js');
 const {
   modelCapabilityReadiness,
   selectWhisperModel,
+  nemotronModelOptions,
+  improveOptions,
+  defaultImproveChoice,
 } = await import('../src/lib/local-models.js');
 const { confirmRequest, resolveConfirm } = await import('../src/lib/confirm.js');
 
@@ -115,6 +118,87 @@ describe('local models', () => {
         'running',
         'accepted download must lock model/record controls before the next poll',
       );
+    });
+  });
+
+  describe('improveOptions', () => {
+    test('improveOptions lists downloaded whisper and groq-with-key only', () => {
+      const models = [
+        { id: 'whisper-small', downloaded: true },
+        { id: 'whisper-medium', downloaded: false },
+      ];
+      assert.deepEqual(improveOptions(models, false), [
+        { engine: 'local', model: 'small', label: 'WhisperX · small' },
+      ]);
+      assert.equal(improveOptions(models, true).at(-1).engine, 'groq');
+    });
+
+    test('improveOptions never offers nemotron, pyannote, or an empty catalog', () => {
+      const models = [
+        { id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', downloaded: true },
+        { id: 'pyannote-3.1', downloaded: true },
+      ];
+      assert.deepEqual(improveOptions(models, true), [
+        { engine: 'groq', model: null, label: 'Groq' },
+      ]);
+      assert.deepEqual(improveOptions(null, true), [
+        { engine: 'groq', model: null, label: 'Groq' },
+      ]);
+      assert.deepEqual(improveOptions(null, false), []);
+    });
+  });
+
+  describe('defaultImproveChoice', () => {
+    const choices = [
+      { engine: 'local', model: 'small', label: 'WhisperX · small' },
+      { engine: 'local', model: 'medium', label: 'WhisperX · medium' },
+      { engine: 'groq', model: null, label: 'Groq' },
+    ];
+
+    test('nemotron settings engine resolves the whisper model via active_whisper, not the GGUF id', () => {
+      assert.equal(
+        defaultImproveChoice(choices, 'nemotron', 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', 'medium'),
+        choices[1],
+        'a nemotron user improves through local Whisper, so the default must be their configured whisper model');
+    });
+
+    test('non-nemotron engine with a matching model selects it', () => {
+      assert.equal(defaultImproveChoice(choices, 'local', 'small', 'medium'), choices[0]);
+      assert.equal(
+        defaultImproveChoice(choices, 'groq', 'whisper-large-v3-turbo', 'medium'),
+        choices[2],
+        'the groq match is by engine — its choice carries no model');
+    });
+
+    test('nothing matching falls back to the first choice; an empty list to none', () => {
+      assert.equal(defaultImproveChoice(choices, 'local', 'large-v3', 'medium'), choices[0]);
+      assert.equal(
+        defaultImproveChoice(choices, 'nemotron', 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', ''),
+        choices[0],
+        'an unloaded models snapshot cannot resolve the whisper model');
+      assert.equal(
+        defaultImproveChoice([choices[0], choices[1]], 'groq', 'whisper-large-v3-turbo', ''),
+        choices[0],
+        'groq settings without a key (no groq choice) default to the first local choice');
+      assert.equal(defaultImproveChoice([], 'local', 'small', 'small'), null);
+    });
+  });
+
+  describe('nemotronModelOptions', () => {
+    test('nemotronModelOptions maps catalog quants to labels', () => {
+      const options = nemotronModelOptions([
+        { id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', quant: 'Q4_K_M' },
+        { id: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', quant: 'Q8_0' },
+      ]);
+      assert.deepEqual(options, [
+        { value: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', label: 'Nemotron 3.5 0.6B · Q4' },
+        { value: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', label: 'Nemotron 3.5 0.6B · Q8' },
+      ]);
+    });
+
+    test('nemotronModelOptions tolerates a missing catalog', () => {
+      assert.deepEqual(nemotronModelOptions(null), []);
+      assert.deepEqual(nemotronModelOptions(undefined), []);
     });
   });
 });

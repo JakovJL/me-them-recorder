@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { get } from 'svelte/store';
-import { GUIDE_STEPS, nextStep, canAdvance } from '../src/lib/guide.js';
+import { GUIDE_STEPS, nextStep, canAdvance, guideLocalCardKind, guideNemotronQuant } from '../src/lib/guide.js';
 import { guideState, micTestLevel } from '../src/lib/store.js';
 import { applyEvent, applyFirstRunOffer } from '../src/lib/bridge.js';
 
@@ -9,6 +9,40 @@ test('steps flow mic -> path -> null', () => {
   assert.deepEqual(GUIDE_STEPS, ['mic', 'path']);
   assert.equal(nextStep('mic'), 'path');
   assert.equal(nextStep('path'), null);
+});
+
+test('guideLocalCardKind follows detected hardware', () => {
+  assert.equal(guideLocalCardKind(true), 'whisper');
+  assert.equal(guideLocalCardKind(false), 'nemotron');
+});
+
+test('guideNemotronQuant keeps a downloaded quant and falls back to Q4', () => {
+  const models = [
+    { id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', downloaded: true },
+    { id: 'nemotron-3.5-asr-streaming-0.6b-Q5_K_M', downloaded: false },
+    { id: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', downloaded: true },
+  ];
+  // Current quant already downloaded: keep it (a guide re-run must not
+  // yank a Q8 user back to the Q4 fresh-install default).
+  assert.equal(
+    guideNemotronQuant('nemotron-3.5-asr-streaming-0.6b-Q8_0', models),
+    'nemotron-3.5-asr-streaming-0.6b-Q8_0',
+  );
+  // Current quant valid but not downloaded: fall back to Q4.
+  assert.equal(
+    guideNemotronQuant('nemotron-3.5-asr-streaming-0.6b-Q5_K_M', models),
+    'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+  );
+  // Current value not in the catalog at all: Q4.
+  assert.equal(
+    guideNemotronQuant('nemo-broken', models),
+    'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+  );
+  // Snapshot not loaded yet (store default is an empty list): Q4.
+  assert.equal(
+    guideNemotronQuant('nemotron-3.5-asr-streaming-0.6b-Q8_0', []),
+    'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+  );
 });
 
 test('canAdvance gates each step on its own fact', () => {

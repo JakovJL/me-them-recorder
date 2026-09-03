@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.162"
+APP_VERSION = "0.1.0-alpha.163"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
@@ -89,7 +89,7 @@ RUNTIME_DOWNLOADS_DIR = DATA_DIR / "runtime-downloads"
 LIVE_MODELS_DIR = MODELS_CACHE / "live"
 LIVE_RUNTIME_DIR = DATA_DIR / "live-runtimes"
 LIVE_DOWNLOADS_DIR = DATA_DIR / "live-downloads"
-LIVE_RUNTIME_VERSION = "transcribe-cpp-0.2.0-856d7c1-protocol-1-livefix1"
+LIVE_RUNTIME_VERSION = "transcribe-cpp-0.2.0-856d7c1-protocol-1-livefix2"
 
 # The optional local inference stack is shipped independently from the small
 # application installer.  Keeping these identifiers stable lets users reuse the
@@ -195,20 +195,19 @@ LIVE_STREAMING_MODELS = (
 DEFAULT_LIVE_STREAMING_MODEL = LIVE_STREAMING_MODELS[0]
 
 
-def resolve_post_stop_action(action: str, live_method: str) -> str:
-    """Resolve the method-aware post-Stop default to a concrete action.
+def resolve_post_stop_action(action: str, live_method: str, engine: str = "local") -> str:
+    """Resolve the method/engine-aware post-Stop default to a concrete action.
 
     ``"auto"`` is the fresh-install default and is deliberately not a visible
-    radio choice: it means "respect the default for the active live method".
-    For the native streaming method the live draft is already a complete
-    transcript, so the default is to keep it and skip the second full pass;
-    the chunked method keeps the historical ``ask`` default so a fresh install
-    is never silently re-transcribed. Explicit choices (including the
-    ``auto_improve`` migration value used by pre-streaming settings files) and
-    any value already persisted pass through unchanged.
+    radio choice. Streaming keeps its quick transcript on other engines; the
+    Nemotron engine instead runs its fast offline full-file decode, which is
+    measurably better than the live draft. Explicit choices (including the
+    ``auto_improve`` migration value) pass through unchanged.
     """
     if action != "auto":
         return action
+    if engine == "nemotron":
+        return "nemotron_final"
     return "keep_quick" if live_method == "streaming" else "ask"
 
 # --- Whisper / diarization defaults ---------------------------------------
@@ -287,6 +286,7 @@ class ChoiceMeta:
 ENGINES = (
     ChoiceMeta("local", "Локально (WhisperX)"),
     ChoiceMeta("groq", "Groq API"),
+    ChoiceMeta("nemotron", "Nemotron (локально)"),
 )
 
 

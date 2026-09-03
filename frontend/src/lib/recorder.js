@@ -146,6 +146,21 @@ export async function transcribe() {
   if (!r.ok) showToast(r.error, 'error');
 }
 
+// One-off improve pass over the retained source audio. ``engine``/``model``
+// come from the Improve dialog's picker and override the configured engine
+// for this pass only; null keeps the backend's configured engine (which
+// defaults a nemotron settings engine to local Whisper).
+export async function improveTranscript(options) {
+  return call(
+    'improve_transcript',
+    options.glossaryMode,
+    options.templateName,
+    options.withDiarization,
+    options.engine ?? null,
+    options.model ?? null,
+  );
+}
+
 export async function transcribeFile() {
   const st = get(recState);
   if (['recording', 'paused', 'saving', 'save_error'].includes(st)) return null;

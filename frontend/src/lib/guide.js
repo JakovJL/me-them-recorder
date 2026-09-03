@@ -14,3 +14,20 @@ export function canAdvance(step, { micSeen = false, pathReady = false } = {}) {
   if (step === 'path') return Boolean(pathReady);
   return false;
 }
+
+export function guideLocalCardKind(hasNvidia) {
+  // GPU machines keep the Whisper path; everyone else gets the light
+  // Nemotron card that works on the processor.
+  return hasNvidia ? 'whisper' : 'nemotron';
+}
+
+export function guideNemotronQuant(current, models) {
+  // A guide re-run must not yank a user who already downloaded a different
+  // verified quant back to the Q4 fresh-install default: keep the current
+  // selection only when the live-streaming snapshot shows it downloaded,
+  // otherwise fall back to Q4.
+  const downloaded = (models || []).some(
+    (model) => model && model.downloaded && model.id === current,
+  );
+  return downloaded ? current : 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M';
+}

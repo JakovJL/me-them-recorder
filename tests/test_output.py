@@ -611,3 +611,16 @@ def test_transcription_metadata_rejects_unknown_quality(tmp_path):
             "meeting_x", "mystery", "chunked", "model", "en",
             out_dir=tmp_path,
         )
+
+
+def test_transcription_metadata_accepts_final_quality(tmp_path):
+    from output import load_transcription_metadata, save_transcription_metadata
+
+    save_transcription_metadata(
+        "meeting_x", "final", "offline",
+        "nemotron-3.5-asr-streaming-0.6b-Q8_0", "ru",
+        out_dir=tmp_path,
+    )
+    meta = load_transcription_metadata("meeting_x", out_dir=tmp_path)
+    assert meta["quality"] == "final"
+    assert meta["method"] == "offline"

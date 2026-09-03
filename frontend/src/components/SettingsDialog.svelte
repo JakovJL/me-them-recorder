@@ -10,6 +10,7 @@
   import TemplateManagerDialog from './TemplateManagerDialog.svelte';
   import { normalizeTemplateEntries } from '../lib/glossary.js';
   import { modelCapabilityReadiness } from '../lib/local-models.js';
+  import { effectivePostStopChoice } from '../lib/transcription.js';
   import {
     AlertTriangle,
     Check,
@@ -813,10 +814,15 @@
 
   // The post-Stop choice has a method-aware default ("auto"): until the user
   // picks one explicitly, the highlighted radio follows the active live
-  // method — streaming keeps the quick transcript, chunked asks.
-  $: effectivePostStop = $settings.post_stop_transcription === 'auto'
-    ? ($settings.live_transcription_method === 'streaming' ? 'keep_quick' : 'ask')
-    : $settings.post_stop_transcription;
+  // method — streaming keeps the quick transcript, chunked asks. On the
+  // nemotron engine "auto" resolves to the offline final (no visible radio):
+  // highlight nothing rather than mislabel it "keep quick"
+  // (effectivePostStopChoice in lib/transcription.js mirrors the backend).
+  $: effectivePostStop = effectivePostStopChoice(
+    $settings.post_stop_transcription,
+    $settings.live_transcription_method,
+    $settings.engine,
+  );
 
   function setPostStopTranscription(value) {
     settings.update((s) => ({ ...s, post_stop_transcription: value }));
@@ -1610,10 +1616,12 @@
               {#if $settings.live_transcription && !isRoom}
                 <div class="choice-card" role="radiogroup" aria-label={$t('settings.liveMethod')}>
                   <strong>{$t('settings.liveMethod')}</strong>
-                  <label>
-                    <input type="radio" checked={$settings.live_transcription_method === 'chunked'} on:change={() => setLiveMethod('chunked')} disabled={modelsLocked} />
-                    <span><b>{$t('settings.liveMethodChunked')}</b><small>{$t('settings.liveMethodChunkedDesc')}</small></span>
-                  </label>
+                  {#if $settings.engine !== 'nemotron'}
+                    <label>
+                      <input type="radio" checked={$settings.live_transcription_method === 'chunked'} on:change={() => setLiveMethod('chunked')} disabled={modelsLocked} />
+                      <span><b>{$t('settings.liveMethodChunked')}</b><small>{$t('settings.liveMethodChunkedDesc')}</small></span>
+                    </label>
+                  {/if}
                   <label>
                     <input type="radio" checked={$settings.live_transcription_method === 'streaming'} on:change={() => setLiveMethod('streaming')} disabled={modelsLocked} />
                     <span><b>{$t('settings.liveMethodStreaming')}</b><small>{$t('settings.liveMethodStreamingDesc')}</small></span>

@@ -30,8 +30,8 @@ class FakeClient:
     def load_model(self, path, backend):
         self.calls.append(("load", path, backend))
 
-    def begin(self, stream, language):
-        self.calls.append(("begin", stream, language))
+    def begin(self, stream, language, context_right=None):
+        self.calls.append(("begin", stream, language, context_right))
 
     def feed(self, stream, samples):
         self.calls.append(("feed", stream, len(samples)))
@@ -65,8 +65,8 @@ def test_streaming_uses_one_model_two_sessions_and_emits_deltas(tmp_path):
         ("hello",), ("load", tmp_path / "model.gguf"), ("begin", "me"), ("begin", "them")
     ]
     assert client.calls[2:4] == [
-        ("begin", "me", "en-US"),
-        ("begin", "them", "en-US"),
+        ("begin", "me", "en-US", None),
+        ("begin", "them", "en-US", None),
     ]
     # Committed deltas are buffered and flushed as complete lines, not one
     # segment per recognizer commit.
@@ -82,6 +82,23 @@ def test_streaming_uses_one_model_two_sessions_and_emits_deltas(tmp_path):
     )
     assert all(event["generation"] == 7 for event in events)
     assert client.calls[-1] == ("unload",)
+
+
+def test_start_passes_offline_context_right(tmp_path):
+    client = FakeClient()
+    coordinator = StreamingCoordinator(client, lambda event: None, generation=1)
+    coordinator.start(
+        tmp_path / "m.gguf", backend="cpu", language="ru", context_right=13
+    )
+    assert client.calls[2] == ("begin", "me", "ru-RU", 13)
+    assert client.calls[3] == ("begin", "them", "ru-RU", 13)
+    coordinator.abort()
+
+
+def test_live_runtime_manager_offline_context_capability():
+    import live_runtime_manager
+
+    assert live_runtime_manager.supports_offline_context() in (True, False)
 
 
 def test_streaming_resamples_and_flushes_short_tail(tmp_path):
@@ -149,7 +166,7 @@ def test_streaming_flushes_sentences_not_fragments(tmp_path):
         def load_model(self, _path, _backend):
             pass
 
-        def begin(self, _stream, _language):
+        def begin(self, _stream, _language, context_right=None):
             pass
 
         def _next(self, stream):
@@ -207,7 +224,7 @@ def test_streaming_splits_multiple_sentences_in_one_commit(tmp_path):
         def load_model(self, _path, _backend):
             pass
 
-        def begin(self, _stream, _language):
+        def begin(self, _stream, _language, context_right=None):
             pass
 
         def _next(self, stream):
@@ -261,7 +278,7 @@ def test_streaming_shows_unpunctuated_tail_before_finalize(tmp_path):
         def load_model(self, _path, _backend):
             pass
 
-        def begin(self, _stream, _language):
+        def begin(self, _stream, _language, context_right=None):
             pass
 
         def _next(self, stream):
@@ -337,7 +354,7 @@ def test_streaming_breaks_lines_at_pauses(tmp_path):
         def load_model(self, _path, _backend):
             pass
 
-        def begin(self, _stream, _language):
+        def begin(self, _stream, _language, context_right=None):
             pass
 
         def feed(self, _stream, _samples):
@@ -402,7 +419,7 @@ def test_streaming_finalize_commit_does_not_stretch_to_recording_end(tmp_path):
         def load_model(self, _path, _backend):
             pass
 
-        def begin(self, _stream, _language):
+        def begin(self, _stream, _language, context_right=None):
             pass
 
         def feed(self, _stream, _samples):
@@ -482,7 +499,7 @@ def test_streaming_late_tail_fragment_capped_at_last_speech(tmp_path):
         def load_model(self, _path, _backend):
             pass
 
-        def begin(self, _stream, _language):
+        def begin(self, _stream, _language, context_right=None):
             pass
 
         def feed(self, _stream, _samples):
@@ -540,7 +557,7 @@ def test_streaming_deep_pause_flushes_short_reply(tmp_path):
         def load_model(self, _path, _backend):
             pass
 
-        def begin(self, _stream, _language):
+        def begin(self, _stream, _language, context_right=None):
             pass
 
         def _next(self, stream):
@@ -616,7 +633,7 @@ def test_streaming_sparse_line_starts_at_new_speech_onset(tmp_path):
         def load_model(self, _path, _backend):
             pass
 
-        def begin(self, _stream, _language):
+        def begin(self, _stream, _language, context_right=None):
             pass
 
         def _next(self, stream):
@@ -741,7 +758,7 @@ def test_streaming_first_line_starts_at_speech_onset(tmp_path):
         def load_model(self, _path, _backend):
             pass
 
-        def begin(self, _stream, _language):
+        def begin(self, _stream, _language, context_right=None):
             pass
 
         def feed(self, _stream, _samples):
@@ -801,7 +818,7 @@ def test_streaming_finalize_rejoins_word_split_across_pending_feed(tmp_path):
         def load_model(self, _path, _backend):
             pass
 
-        def begin(self, _stream, _language):
+        def begin(self, _stream, _language, context_right=None):
             pass
 
         def _next(self, stream):

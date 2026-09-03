@@ -280,7 +280,7 @@ def _normalized_metadata_glossary(value: object) -> list:
 def load_transcription_metadata(
     stem: str, out_dir: Path = OUTPUT_DIR
 ) -> dict[str, object]:
-    """Load normalized quick/improved provenance for one meeting.
+    """Load normalized quick/final/improved provenance for one meeting.
 
     Missing or invalid metadata belongs to a legacy finalized meeting. The
     transcript JSON schema stays a plain segment array; provenance is optional
@@ -290,7 +290,7 @@ def load_transcription_metadata(
     payload = _load_meeting_metadata_payload(safe_stem, out_dir)
     value = payload.get("transcription")
     if not isinstance(value, dict) or value.get("quality") not in {
-        "quick", "improved"
+        "quick", "improved", "final"
     }:
         return {**_DEFAULT_TRANSCRIPTION_METADATA, "meeting_glossary": []}
     return {
@@ -319,7 +319,7 @@ def save_transcription_metadata(
     meeting_glossary: object = None,
 ) -> Path:
     """Atomically persist transcript provenance beside the meeting title."""
-    if quality not in {"quick", "improved"}:
+    if quality not in {"quick", "improved", "final"}:
         raise ValueError(f"invalid transcription quality: {quality!r}")
     safe_stem = _safe_stem(stem)
     meta_path = out_dir / f"{safe_stem}.meta.json"

@@ -6,10 +6,10 @@
   // disclosure, the cloud key field) and the bridge calls that produce each
   // step's one fact (mic seen, path ready).
   import { get } from 'svelte/store';
-  import { Cloud, Loader, ShieldCheck } from 'lucide-svelte';
+  import { Cloud, Loader, ShieldCheck, Zap } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
   import { call, showToast, setUiLanguage } from '../lib/bridge.js';
-  import { canAdvance, nextStep } from '../lib/guide.js';
+  import { canAdvance, nextStep, guideLocalCardKind, guideNemotronQuant } from '../lib/guide.js';
   import { formatBytes } from '../lib/format.js';
   import { applyLocale, locale, msg, t } from '../lib/i18n.svelte.js';
   import { UI_LANGUAGES } from '../lib/i18n/index.js';
@@ -19,6 +19,7 @@
     guideState,
     micTestLevel,
     modelDownload,
+    modelsState,
     settings,
     showLocalSetup,
   } from '../lib/store.js';
@@ -32,7 +33,9 @@
   let cloudBusy = false;
   let localBusy = false; // a local-path setup is in flight; blocks re-entry
   let localError = null; // backend payload from a failed local-path call
-  let plan = null; // get_local_setup_plan('local', settings.mode) disclosure payload
+  let plan = null; // get_local_setup_plan(engine, settings.mode) disclosure payload
+  let showAltLocal = false; // reveal toggle: swap the local card to the other local engine
+  let selectedLocal = null; // which local variant the user clicked: 'whisper' | 'nemotron'
   let wasOpen = false;
 
   $: stuckCard = $guideState.variant === 'stuck'
@@ -52,6 +55,30 @@
     ? plan.components.reduce((sum, component) => sum + (component.download_bytes || 0), 0)
     : 0;
 
+  // Hardware branch: the backend reports CUDA presence in the models
+  // snapshot's runtime block (runtime.nvidia_gpu). GPU machines keep the
+  // Whisper card primary (the flow they always had); CPU machines lead with
+  // the light Nemotron card that runs on the processor. The reveal toggle
+  // swaps the single local card slot to the other option.
+  $: nvidia = Boolean($modelsState?.runtime?.nvidia_gpu);
+  $: primaryCard = guideLocalCardKind(nvidia);
+  $: revealedCard = primaryCard === 'whisper' ? 'nemotron' : 'whisper';
+  $: localCardKind = showAltLocal ? revealedCard : primaryCard;
+  $: liveStreaming = $modelsState?.live_streaming || {};
+  $: nemotronReady = Boolean(
+    liveStreaming.runtime?.ready
+    && (liveStreaming.models || []).some(
+      (model) => model.downloaded && model.id === liveStreaming.active_model,
+    ),
+  );
+  // A reopen that lands mid-path with the local path already picked has no
+  // click to name the variant: assume the visible card (showAltLocal resets
+  // with every open, so that is the hardware-appropriate primary).
+  $: if ($guideState.open && $guideState.step === 'path'
+    && $guideState.pathKind === 'local' && selectedLocal === null) {
+    selectedLocal = localCardKind;
+  }
+
   // First level above silence proves the mic works and unlocks the step.
   $: if ($micTestLevel > 0.02 && !$guideState.micSeen) {
     guideState.update((s) => ({ ...s, micSeen: true }));
@@ -69,6 +96,8 @@
       localBusy = false;
       localError = null;
       plan = null;
+      showAltLocal = false;
+      selectedLocal = null;
       if ($guideState.step === 'mic') startMicTest();
     }
     wasOpen = $guideState.open;
@@ -160,6 +189,7 @@
     try {
       localError = null;
       guideState.update((s) => ({ ...s, pathKind: 'local' }));
+      selectedLocal = 'whisper';
       const entry = whisperModelEntry('small');
       if (
         get(guideState).pathReady
@@ -173,6 +203,25 @@
       // scenario step), so a Settings re-run by a room-mode user keeps the
       // honest pyannote component list.
       plan = await call('get_local_setup_plan', 'local', get(settings).mode || 'call');
+    } finally {
+      localBusy = false;
+    }
+  }
+
+  async function pickNemotron() {
+    // Same contract as pickLocal: clicking selects and loads the disclosure
+    // (Live Runtime + GGUF components), the download waits for the zone's
+    // button.
+    if (localBusy) return;
+    localBusy = true;
+    try {
+      localError = null;
+      guideState.update((s) => ({ ...s, pathKind: 'local' }));
+      selectedLocal = 'nemotron';
+      if (get(guideState).pathReady && nemotronReady) {
+        return; // already installed and completed; the consent button finishes setup
+      }
+      plan = await call('get_local_setup_plan', 'nemotron', get(settings).mode || 'call');
     } finally {
       localBusy = false;
     }
@@ -233,6 +282,43 @@
       modelDownload.set(null);
       localError = (started && started.error) || null;
       if (localError) showToast(localError, 'error');
+    } finally {
+      localBusy = false;
+    }
+  }
+
+  async function confirmNemotronDownload() {
+    // Mirrors confirmLocalDownload: the consent button switches the engine
+    // and lets the setup machinery own the downloads. When components are
+    // missing, set_engine refuses with needs_local_setup and the shared
+    // LocalSetupDialog installs them (persisting the engine on success) —
+    // direct download calls here would be unreachable in the common fresh
+    // case. When everything is already installed the switch succeeds and
+    // only the quant selection remains.
+    if (localBusy) return;
+    localBusy = true;
+    try {
+      localError = null;
+      const switched = await call('set_engine', 'nemotron');
+      if (switched?.needs_local_setup) { openLocalSetup(switched.local_setup); return; }
+      if (switched?.ok === false) { localError = switched.error || null; return; }
+      // Keep the quant the user already downloaded (a Q8 user re-running
+      // the guide must not be switched to an undownloaded Q4); Q4 stays
+      // the fresh-install default. The bridge answer is checked: a refused
+      // switch (locked config, invalid id) surfaces inline instead of
+      // marking the path ready with settings pointing at an undownloaded
+      // quant.
+      const quant = guideNemotronQuant(
+        get(settings).live_streaming_model,
+        liveStreaming.models || [],
+      );
+      const applied = await call('set_live_streaming_model', quant);
+      if (applied && applied.ok === false) {
+        localError = applied.error || null;
+        return;
+      }
+      settings.update((s) => ({ ...s, engine: 'nemotron', live_streaming_model: quant }));
+      guideState.update((s) => ({ ...s, pathKind: 'local', pathReady: true }));
     } finally {
       localBusy = false;
     }
@@ -312,17 +398,24 @@
       </div>
     {:else}
       <p class="lead">{$t('guide.pathLead')}</p>
+      <div class="hw-verdict">
+        <span class="hw-text">{$t(nvidia ? 'guide.detectedGpu' : 'guide.detectedCpu')}</span>
+        <button class="hw-toggle" on:click={() => { showAltLocal = !showAltLocal; }}>
+          {$t('guide.showOtherLocal')}
+        </button>
+      </div>
       <div class="choices">
         <div class="choice">
+          {#if localCardKind === 'whisper'}
           <button
             class="choice-card"
-            class:selected={$guideState.pathKind === 'local'}
+            class:selected={$guideState.pathKind === 'local' && selectedLocal === 'whisper'}
             on:click={pickLocal}
           >
             <span class="choice-icon"><ShieldCheck size={18} /></span>
             <span class="choice-copy"><strong>{$t('guide.pathLocal')}</strong></span>
           </button>
-          {#if $guideState.pathKind === 'local'}
+          {#if $guideState.pathKind === 'local' && selectedLocal === 'whisper'}
             <p class="choice-note">{$t('guide.pathLocalQuality')}</p>
             {#if plan && plan.components && plan.components.length}
               <ul class="plan">
@@ -350,6 +443,41 @@
             {/if}
             {#if localError}
               <p class="card-error" role="alert">{$msg(localError, 'error.unexpected')}</p>
+            {/if}
+          {/if}
+          {:else}
+            <button
+              class="choice-card"
+              class:selected={$guideState.pathKind === 'local' && selectedLocal === 'nemotron'}
+              on:click={pickNemotron}
+            >
+              <span class="choice-icon"><Zap size={18} /></span>
+              <span class="choice-copy"><strong>{$t('guide.nemotronTitle')}</strong></span>
+            </button>
+            {#if $guideState.pathKind === 'local' && selectedLocal === 'nemotron'}
+              <p class="choice-note">{$t('guide.nemotronDesc')}</p>
+              {#if plan && plan.components && plan.components.length}
+                <ul class="plan">
+                  {#each plan.components as component}
+                    <li>
+                      <span>{$t(component.name_key, { name: component.name || '' })}</span>
+                      <small>{formatBytes(component.download_bytes, $t)}</small>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+              {#if !$guideState.pathReady}
+                <button
+                  class="btn btn-primary dl-btn"
+                  disabled={localBusy}
+                  on:click={confirmNemotronDownload}
+                >
+                  {$t('guide.startDownload', { size: formatBytes(localTotalBytes, $t) })}
+                </button>
+              {/if}
+              {#if localError}
+                <p class="card-error" role="alert">{$msg(localError, 'error.unexpected')}</p>
+              {/if}
             {/if}
           {/if}
         </div>
@@ -413,6 +541,30 @@
 
 <style>
   .lead { margin: 2px 0 12px; color: var(--text); }
+
+  .hw-verdict {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0 0 12px;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elev-2);
+  }
+  .hw-text { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .hw-toggle {
+    padding: 3px 8px;
+    border: none;
+    border-radius: var(--radius-full);
+    background: rgba(var(--accent-rgb), 0.17);
+    color: var(--accent-ink);
+    font-size: var(--font-size-caption);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .hw-toggle:hover { filter: brightness(1.1); }
 
   .guide-lang {
     margin-right: auto;

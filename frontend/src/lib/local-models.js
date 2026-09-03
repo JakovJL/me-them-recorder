@@ -12,6 +12,54 @@ export function whisperModelEntry(value) {
   ) || null;
 }
 
+// Options for the Model dropdown on the Nemotron engine: the quant catalog
+// (live-streaming GGUF models) is the engine's model list, so the plain Model
+// field and the streaming picker share one label format. Pure on purpose so
+// the label mapping is unit-testable without stores.
+export function nemotronModelOptions(models) {
+  return (models || []).map((model) => ({
+    value: model.id,
+    label: `Nemotron 3.5 0.6B · ${String(model.quant || '').replace('_K_M', '').replace('_0', '')}`,
+  }));
+}
+
+// Options for the Improve dialog's engine/model picker: every downloaded
+// Whisper model is a valid one-off improve engine, and Groq joins the list only
+// when its key is saved. Nemotron is never offered — the backend refuses it as
+// an improve engine because its offline replay already produced the final text.
+// Pure on purpose so the choice list is unit-testable without stores.
+export function improveOptions(models, hasGroqKey) {
+  const options = (models || [])
+    .filter((m) => m.id?.startsWith('whisper-') && m.downloaded)
+    .map((m) => ({
+      engine: 'local',
+      model: m.id.replace('whisper-', ''),
+      label: `WhisperX · ${m.id.replace('whisper-', '')}`,
+    }));
+  if (hasGroqKey) options.push({ engine: 'groq', model: null, label: 'Groq' });
+  return options;
+}
+
+// The Improve dialog's default pick: the choice matching the engine this pass
+// would actually use. A nemotron settings engine improves through local
+// Whisper (the backend refuses nemotron for improve and defaults to the
+// settings whisper_model), and for such a user the settings ``model`` holds
+// the engine's live GGUF id — so the local match resolves through
+// ``activeWhisper`` (the models snapshot's mirror of whisper_model) instead.
+// Returns the first choice when nothing matches and null for an empty list.
+// Pure on purpose so the default selection is unit-testable without stores.
+export function defaultImproveChoice(choices, engine, model, activeWhisper = '') {
+  const list = choices || [];
+  if (list.length === 0) return null;
+  const effectiveEngine = engine === 'nemotron' ? 'local' : engine;
+  const wanted = engine === 'nemotron' ? activeWhisper : model;
+  const match = list.find(
+    (choice) => choice.engine === effectiveEngine
+      && (effectiveEngine === 'groq' || choice.model === wanted),
+  );
+  return match || list[0];
+}
+
 export async function selectWhisperModel(value) {
   const current = get(settings);
   const previous = current.model;

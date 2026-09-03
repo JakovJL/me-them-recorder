@@ -1,5 +1,6 @@
 import queue
 import threading
+import time
 from types import SimpleNamespace
 
 from gui.web_api import DeviceChoice, WebApi
@@ -240,6 +241,342 @@ def test_local_setup_rolls_back_selection_when_settings_cannot_be_saved(monkeypa
     assert api.settings.mode == "call"
     assert api._local_setup_state["state"] == "error"
     assert api._local_setup_thread is None
+
+
+def _api_with_live_setup(monkeypatch, runtime_ready=False, model_downloaded=False):
+    """Bare WebApi plus a stubbed live-streaming setup snapshot."""
+    api = _api_with_settings(monkeypatch)
+    api._hf_key = ""
+    api.get_live_streaming_setup = lambda validate=True: {
+        "ready": runtime_ready and model_downloaded,
+        "missing": []
+        if (runtime_ready and model_downloaded)
+        else (["runtime"] if not runtime_ready else [])
+        + ([] if model_downloaded else [api.settings.live_streaming_model]),
+        "runtime": {"ready": runtime_ready},
+        "model": (
+            {"id": api.settings.live_streaming_model, "downloaded": True}
+            if model_downloaded
+            else None
+        ),
+    }
+    return api
+
+
+def test_local_setup_plan_nemotron_lists_live_components(monkeypatch):
+    import live_model_manager
+
+    api = _api_with_live_setup(monkeypatch)
+
+    plan = api.get_local_setup_plan("nemotron", "call")
+
+    assert plan["supported"] is True
+    assert plan["ready"] is False
+    assert [item["id"] for item in plan["components"]] == [
+        "live-runtime",
+        api.settings.live_streaming_model,
+    ]
+    runtime_component, model_component = plan["components"]
+    assert runtime_component["name_key"] == "localSetup.componentLiveRuntime"
+    assert runtime_component["download_bytes"] == 81_000_000
+    assert runtime_component["disk_bytes"] == 81_000_000
+    info = live_model_manager.find_live_model(api.settings.live_streaming_model)
+    assert model_component["name_key"] == "localSetup.componentNemotron"
+    assert model_component["name"] == f"Nemotron 3.5 0.6B {info.quant}"
+    assert model_component["download_bytes"] == info.download_bytes
+    assert model_component["disk_bytes"] == info.download_bytes
+    assert plan["download_bytes"] == 81_000_000 + info.download_bytes
+    assert plan["disk_bytes"] == 81_000_000 + info.download_bytes
+
+
+def test_local_setup_plan_nemotron_room_also_lists_torch_runtime(monkeypatch):
+    import live_model_manager
+
+    api = _api_with_live_setup(monkeypatch)
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "test",
+            "installed": False,
+            "download_bytes": 100,
+            "disk_bytes": 300,
+        },
+    )
+    monkeypatch.setattr("model_manager.is_pyannote_downloaded", lambda *args: True)
+
+    plan = api.get_local_setup_plan("nemotron", "room")
+
+    quant_bytes = live_model_manager.find_live_model(
+        api.settings.live_streaming_model
+    ).download_bytes
+    assert [item["id"] for item in plan["components"]] == [
+        "live-runtime",
+        api.settings.live_streaming_model,
+        "runtime",
+    ]
+    assert plan["ready"] is False
+    assert plan["download_bytes"] == 81_000_000 + quant_bytes + 100
+    assert plan["disk_bytes"] == 81_000_000 + quant_bytes + 300
+
+
+def test_local_setup_plan_nemotron_online_excludes_torch_runtime(monkeypatch):
+    """Decision 7: the nemotron online final is the native replay itself,
+    so its plan carries ONLY the live components — no Torch runtime and no
+    pyannote (only Room's Whisper-pipeline fallback needs those)."""
+    api = _api_with_live_setup(monkeypatch)
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "test",
+            "installed": False,
+            "download_bytes": 100,
+            "disk_bytes": 300,
+        },
+    )
+    monkeypatch.setattr("model_manager.is_pyannote_downloaded", lambda *args: False)
+
+    plan = api.get_local_setup_plan("nemotron", "online")
+
+    assert [item["id"] for item in plan["components"]] == [
+        "live-runtime",
+        api.settings.live_streaming_model,
+    ]
+    assert plan["ready"] is False
+
+
+def _nemotron_plan_fully_installed(monkeypatch, api):
+    """Everything a nemotron Room plan can need is present except Whisper."""
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {"version": "test", "installed": True},
+    )
+    monkeypatch.setattr("model_manager.is_pyannote_downloaded", lambda *args: True)
+    return api
+
+
+def test_local_setup_plan_nemotron_room_also_lists_whisper_model(monkeypatch):
+    """Room finals on nemotron fall back to the local Whisper pipeline, so
+    the plan must carry the active Whisper model when it is missing — a
+    "complete" plan without it would let Stop later refuse on the model."""
+    api = _api_with_live_setup(
+        monkeypatch, runtime_ready=True, model_downloaded=True
+    )
+    _nemotron_plan_fully_installed(monkeypatch, api)
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: False)
+
+    plan = api.get_local_setup_plan("nemotron", "room")
+
+    assert [item["id"] for item in plan["components"]] == [
+        f"whisper-{api.settings.whisper_model}"
+    ]
+    assert plan["ready"] is False
+    assert plan["components"][0]["name_key"] == "localSetup.componentWhisper"
+    assert plan["download_bytes"] > 0
+
+
+def test_local_setup_plan_nemotron_room_ready_when_whisper_downloaded(monkeypatch):
+    api = _api_with_live_setup(
+        monkeypatch, runtime_ready=True, model_downloaded=True
+    )
+    _nemotron_plan_fully_installed(monkeypatch, api)
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: True)
+
+    plan = api.get_local_setup_plan("nemotron", "room")
+
+    assert plan["components"] == []
+    assert plan["ready"] is True
+
+
+def test_local_setup_plan_nemotron_call_excludes_whisper_model(monkeypatch):
+    """The Call final is the native replay — Whisper is never required, so
+    a missing Whisper model must not keep a nemotron Call plan ready."""
+    api = _api_with_live_setup(
+        monkeypatch, runtime_ready=True, model_downloaded=True
+    )
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: False)
+
+    plan = api.get_local_setup_plan("nemotron", "call")
+
+    assert plan["components"] == []
+    assert plan["ready"] is True
+
+
+def test_required_models_nemotron_online_ready_without_torch_runtime(monkeypatch):
+    """Same scoping at the recording gate: a nemotron online start must not
+    demand the Torch runtime (the replay never touches it)."""
+    api = _api_with_live_setup(
+        monkeypatch, runtime_ready=True, model_downloaded=True
+    )
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr("runtime_manager.validate_runtime", lambda: False)
+    monkeypatch.setattr("runtime_manager.active_runtime_device", lambda: "cuda")
+    monkeypatch.setattr("model_manager.is_pyannote_downloaded", lambda *args: False)
+    api.settings.engine = "nemotron"
+
+    assert api._check_required_models_ready(mode_key="online") is None
+
+
+def test_required_models_nemotron_room_still_needs_torch_runtime(monkeypatch):
+    """Room genuinely runs the Whisper fallback final, so its gate keeps
+    demanding the Torch runtime on the nemotron engine."""
+    api = _api_with_live_setup(
+        monkeypatch, runtime_ready=True, model_downloaded=True
+    )
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr("runtime_manager.validate_runtime", lambda: False)
+    monkeypatch.setattr("runtime_manager.active_runtime_device", lambda: "cuda")
+    api.settings.engine = "nemotron"
+
+    result = api._check_required_models_ready(mode_key="room")
+
+    assert result == {"key": "error.localRuntimeNotInstalled", "params": {}}
+
+
+def _api_ready_for_nemotron_download(monkeypatch):
+    api = _api_with_live_setup(monkeypatch)
+    api._events = queue.Queue()
+    api._models_lock = threading.Lock()
+    api._download_thread = None
+    api._prewarm_thread = None
+    api._local_setup_lock = threading.Lock()
+    api._local_setup_thread = None
+    api._live_download_lock = threading.Lock()
+    api._live_download_thread = None
+    api._live_download_state = None
+    api._models_snapshot = lambda: {}
+    api._persist_settings = lambda: True
+    return api
+
+
+def _wait_setup_job_settled(api) -> None:
+    deadline = time.monotonic() + 5
+    while api._local_setup_state["state"] == "running" and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
+def test_download_local_setup_nemotron_drives_live_downloads(monkeypatch):
+    api = _api_ready_for_nemotron_download(monkeypatch)
+    started = []
+
+    def fake_live_download(component):
+        started.append(component)
+        return {"ok": True}
+
+    monkeypatch.setattr(api, "_start_live_download", fake_live_download)
+
+    result = api.download_local_setup("nemotron", "call")
+
+    assert result["ok"] is True
+    _wait_setup_job_settled(api)
+    assert started == ["runtime", api.settings.live_streaming_model]
+    assert api._local_setup_state["state"] == "complete"
+    assert api._local_setup_thread is None
+    assert api.settings.engine == "nemotron"
+    assert api.settings.mode == "call"
+    assert api.settings.local_runtime_prompt_seen is True
+
+
+def test_download_local_setup_nemotron_aborts_on_bad_component(monkeypatch):
+    api = _api_ready_for_nemotron_download(monkeypatch)
+    api.settings.engine = "local"
+    api.settings.live_streaming_model = "nemotron-broken-quant"
+    api.get_live_streaming_setup = lambda validate=True: {
+        "ready": False,
+        "missing": ["nemotron-broken-quant"],
+        "runtime": {"ready": True},
+        "model": None,
+    }
+    calls = []
+
+    def fake_live_download(component):
+        calls.append(component)
+        return {
+            "ok": False,
+            "error": {
+                "key": "error.modelNotFound",
+                "params": {"value": repr(component)},
+            },
+        }
+
+    monkeypatch.setattr(api, "_start_live_download", fake_live_download)
+
+    result = api.download_local_setup("nemotron", "call")
+
+    assert result["ok"] is True
+    _wait_setup_job_settled(api)
+    assert calls == ["nemotron-broken-quant"]
+    assert api._local_setup_state["state"] == "error"
+    assert api._local_setup_state["error"]["key"] == "error.modelNotFound"
+    assert api._local_setup_thread is None
+    assert api.settings.engine == "local"
+
+
+def test_download_local_setup_nemotron_coerces_chunked_to_streaming(monkeypatch):
+    """The setup completion point owns set_engine's chunked->streaming
+    coercion: selecting the engine returned needs_local_setup before
+    set_engine could apply it, so persisting engine=nemotron without the
+    coercion would leave a dead live method in settings."""
+    api = _api_ready_for_nemotron_download(monkeypatch)
+    api.settings.engine = "local"
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "chunked"
+    monkeypatch.setattr(
+        api, "_start_live_download", lambda component: {"ok": True}
+    )
+
+    result = api.download_local_setup("nemotron", "call")
+
+    assert result["ok"] is True
+    _wait_setup_job_settled(api)
+    assert api._local_setup_state["state"] == "complete"
+    assert api.settings.engine == "nemotron"
+    assert api.settings.live_transcription_method == "streaming"
+    settings_events = [
+        event for event in api.poll() if event["kind"] == "settings"
+    ]
+    assert any(
+        event["payload"].get("live_transcription_method") == "streaming"
+        for event in settings_events
+    )
+
+
+def test_download_local_setup_nemotron_room_downloads_whisper_model(monkeypatch):
+    """A Room plan's whisper component installs through the same managed
+    model download the local branch uses, and success persists the engine."""
+    api = _api_ready_for_nemotron_download(monkeypatch)
+    api.get_live_streaming_setup = lambda validate=True: {
+        "ready": True,
+        "missing": [],
+        "runtime": {"ready": True},
+        "model": {"id": api.settings.live_streaming_model, "downloaded": True},
+    }
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr("runtime_manager.active_runtime_device", lambda: "cuda")
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {"version": "test", "installed": True},
+    )
+    monkeypatch.setattr("model_manager.is_pyannote_downloaded", lambda *args: True)
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: False)
+    downloads = []
+    monkeypatch.setattr(
+        "model_manager.download_model",
+        lambda model_id, **kwargs: downloads.append(model_id),
+    )
+
+    result = api.download_local_setup("nemotron", "room")
+
+    assert result["ok"] is True
+    _wait_setup_job_settled(api)
+    assert downloads == [f"whisper-{api.settings.whisper_model}"]
+    assert api._local_setup_state["state"] == "complete"
+    assert api._local_setup_thread is None
+    assert api.settings.engine == "nemotron"
+    assert api.settings.mode == "room"
 
 
 def test_set_engine_requests_setup_before_selecting_missing_local(monkeypatch):

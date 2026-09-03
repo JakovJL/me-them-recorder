@@ -385,6 +385,30 @@ def test_resolve_post_stop_action_defaults_per_live_method():
     assert resolve_post_stop_action("keep_quick", "chunked") == "keep_quick"
 
 
+def test_resolve_post_stop_action_nemotron_engine():
+    from config import resolve_post_stop_action
+
+    assert (
+        resolve_post_stop_action("auto", "streaming", engine="nemotron")
+        == "nemotron_final"
+    )
+    assert (
+        resolve_post_stop_action("auto", "off", engine="nemotron")
+        == "nemotron_final"
+    )
+    assert resolve_post_stop_action("auto", "streaming") == "keep_quick"
+    assert (
+        resolve_post_stop_action("keep_quick", "streaming", engine="nemotron")
+        == "keep_quick"
+    )
+
+
+def test_settings_accepts_nemotron_engine():
+    from config import ENGINES
+
+    assert "nemotron" in {e.key for e in ENGINES}
+
+
 def test_existing_settings_preserve_chunked_automatic_final_pass(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(

@@ -2,6 +2,7 @@
   import { Sparkles } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
   import { t } from '../lib/i18n.svelte.js';
+  import { defaultImproveChoice } from '../lib/local-models.js';
 
   export let open = false;
   export let engine = 'local';
@@ -10,25 +11,53 @@
   export let mode = 'call';
   export let templates = [];
   export let diarizationAvailable = false;
+  // One-off improve engines (downloaded Whisper sizes + Groq with a key) from
+  // improveOptions(); empty means nothing usable is installed, the picker is
+  // hidden, and the pass falls back to the backend's configured engine.
+  export let improveChoices = [];
+  // The models snapshot's whisper_model. A nemotron settings engine improves
+  // through local Whisper, and its settings ``model`` then holds the live GGUF
+  // id — defaultImproveChoice resolves the local default through this instead.
+  export let activeWhisper = '';
   export let onImprove = null;
   export let onClose = null;
 
   let glossaryMode = 'meeting';
   let templateName = '';
   let withDiarization = true;
+  // The picker's one-off engine/model. Null means "no explicit choice": the
+  // bridge call omits the override and the backend uses its configured engine
+  // (a nemotron settings engine improves through local Whisper there).
+  let selectedEngine = null;
+  let selectedModel = null;
   let wasOpen = false;
 
   $: if (open && !wasOpen) {
     glossaryMode = 'meeting';
     templateName = templates[0]?.name || '';
     withDiarization = mode !== 'call' && diarizationAvailable;
+    // Default to the choice matching the current effective engine/model (a
+    // nemotron settings engine resolves through activeWhisper), else the
+    // first offered choice; null only when nothing is offered at all.
+    const fallback = defaultImproveChoice(improveChoices, engine, model, activeWhisper);
+    selectedEngine = fallback?.engine ?? null;
+    selectedModel = fallback?.model ?? null;
   }
   $: wasOpen = open;
   $: canSubmit = glossaryMode !== 'template' || Boolean(templateName);
+  // The engine-card reflects the engine this pass will actually use: the
+  // picked choice when the picker is offered, otherwise the settings-derived
+  // effective engine (never "Nemotron", which the backend refuses for improve).
+  $: cardEngine = selectedEngine ?? (engine === 'nemotron' ? 'local' : engine);
+  $: cardModel = selectedEngine === 'groq'
+    ? (engine === 'groq' ? model : null)
+    : (selectedEngine === 'local'
+      ? selectedModel
+      : (engine === 'nemotron' ? activeWhisper : model));
 
   function submit() {
     if (!canSubmit) return;
-    onImprove?.({ glossaryMode, templateName, withDiarization });
+    onImprove?.({ glossaryMode, templateName, withDiarization, engine: selectedEngine, model: selectedModel });
   }
 </script>
 
@@ -42,10 +71,27 @@
     <div class="improve-body">
       <div class="engine-card">
         <strong>{$t('improve.finalEngine')}</strong>
-        <span>{engine === 'groq' ? $t('engine.groq') : $t('engine.local')} · {model || '—'} · {language}</span>
+        <span>{cardEngine === 'groq' ? $t('engine.groq') : $t('engine.local')} · {cardModel || '—'} · {language}</span>
       </div>
 
-      {#if engine === 'groq'}
+      {#if improveChoices.length > 0}
+        <fieldset>
+          <legend>{$t('improve.engine')}</legend>
+          {#each improveChoices as choice (`${choice.engine}:${choice.model ?? ''}`)}
+            <label>
+              <input
+                type="radio"
+                name="improve-engine"
+                checked={selectedEngine === choice.engine && (selectedModel ?? null) === (choice.model ?? null)}
+                on:change={() => { selectedEngine = choice.engine; selectedModel = choice.model; }}
+              />
+              {choice.label}
+            </label>
+          {/each}
+        </fieldset>
+      {/if}
+
+      {#if cardEngine === 'groq'}
         <div class="cloud-note" role="note">
           <strong>{$t('improve.cloudTitle')}</strong>
           <span>{$t('improve.cloudDesc')}</span>

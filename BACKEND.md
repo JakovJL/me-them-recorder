@@ -29,7 +29,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 ## Settings (`settings.py`)
 - `Settings` is the stable schema for `settings.json`: recording mode,
-    transcription engine and Whisper/Groq models, `analysis_provider`, selected
+    transcription engine (`local` | `groq` | `nemotron`; the allowlist in
+    `settings.py` and `config.ENGINES` gained `nemotron`, old files keep
+    local/groq unchanged and `get_initial_state()["engine_values"]` follows)
+    and Whisper/Groq models, `analysis_provider`, selected
     OpenRouter model/privacy policy, Custom API base URL/model, language,
     microphone/loopback identity and Auto mode,
     source-audio format/deletion behavior, automatic transcript saving, theme,
@@ -50,9 +53,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `live_streaming_model` is one pinned catalog ID, and
   `post_stop_transcription` is `"auto"`, `"ask"`, `"auto_improve"`, or
   `"keep_quick"`. `"auto"` is the fresh-install default and resolves per live
-  method (`config.resolve_post_stop_action`): streaming keeps the native quick
-  transcript (`"keep_quick"`, no second pass), chunked keeps the historical
-  `"ask"`. Existing files without the action migrate to `auto_improve` to
+  method and engine (`config.resolve_post_stop_action(action, live_method,
+  engine="local")`): streaming keeps the native quick transcript
+  (`"keep_quick"`, no second pass), chunked keeps the historical `"ask"`, and
+  the `nemotron` engine instead resolves to the internal `"nemotron_final"`
+  action (the offline replay — measurably better than the live draft). On the
+  nemotron engine the sidebar Model field edits `live_streaming_model`
+  directly (the quant is the engine's model; the live section's separate
+  picker is hidden and Periodic chunks is unavailable). Existing files without
+  the action migrate to `auto_improve` to
   preserve the pre-streaming full pass; the sentinel itself is never written
   back by the UI. Existing installations without a method remain `chunked`.
 - Every `WebApi` launch increments `launch_count` at the end of `__init__` and
@@ -151,8 +160,26 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   console worker `MeThemLocalRuntime.exe`; `ME_THEM_RUNTIME_WORKER=1` prevents
   proxy recursion inside that worker.
 - `get_local_setup_plan(engine, mode)` reports only missing requirements:
-  runtime for Local, Room, or Online room, the active Whisper model for Local,
-  and pyannote for Room/Online room. It includes combined download/on-disk estimates and credential
+  runtime for Local, Room, or Online room, the active Whisper model for Local
+  and for nemotron Room, and pyannote for Room/Online room. The `nemotron`
+  branch PREPENDS the
+  engine's own components — the native Live Runtime (~81 MB) when its snapshot
+  is not ready, plus the selected GGUF quant when not downloaded — and falls
+  through to the shared external branches, which on that engine are scoped to
+  Room ONLY (Room's Whisper-pipeline fallback final needs the Torch runtime +
+  pyannote + the active Whisper model, so a complete plan can actually run
+  that final; the Call/Online final is the replay itself and needs none of
+  the three), so
+  `set_engine`, `set_mode`, `start_recording`, and imports on this engine
+  return the same structured `needs_local_setup` response.
+  `_check_required_models_ready` applies the same Room-only Torch-runtime
+  scoping on `nemotron`. `download_local_setup` runs the
+  nemotron plan through a sequential `_run_nemotron_setup` worker that drives
+  the existing live-download machinery (`download_live_runtime` then the
+  model), with no credential gates, and applies `set_engine`'s
+  chunked→streaming coercion at its persistence point (selecting the engine
+  returned `needs_local_setup` before `set_engine` could coerce). It includes
+  combined download/on-disk estimates and credential
   gates. The runtime component is labeled and sized for the resolved CUDA or
   CPU variant. `set_engine`, `set_mode`, and `start_recording` return
   `needs_local_setup` without mutating the selected setting when that plan is
@@ -367,7 +394,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   version directory. The runtime and GGUF models are separate components.
 - `live_runtime_client.py` owns the persistent JSON-lines child process. Protocol
   v1 supports `hello`, model load/unload, two stream begin/feed/finalize calls,
-  and shutdown. Stdout is reserved for bounded protocol responses; stderr is
+  and shutdown. `begin(stream_id, language, context_right=None)` adds the
+  livefix2 optional field: it is omitted unless a positive trained value is
+  requested AND the installed runtime's manifest advertises the
+  `offline-context` capability (`live_runtime_manager.supports_offline_context`),
+  so a preserved livefix1 runtime keeps its exact wire shape and decodes at
+  R=0. `config.LIVE_RUNTIME_VERSION` is
+  `transcribe-cpp-0.2.0-856d7c1-protocol-1-livefix2`; the protocol stays 1
+  (additive optional field). Stdout is reserved for bounded protocol responses; stderr is
   drained to the main log. A timeout, mismatched response ID, or process exit
   closes the worker rather than reusing a desynchronized client.
 - `WebApi.start_recording` uses a non-blocking admission lock around readiness,
@@ -409,9 +443,26 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   chunks); this avoids adding a fixed polling delay to every Q8 inference call
   and prevents a small per-window deficit from accumulating into multi-second
   live lag.
-- The native sidecar uses an eager generic stable-prefix policy and sets the
-  Nemotron/Parakeet right-context `R` to `0` (no lookahead). It also keeps the
-  last three native `full_text` hypotheses and exposes their common complete-
+- `transcribe/offline.py` is the nemotron engine's offline replay:
+  `decode_recording(paths, model_id, language, context_right=13, progress,
+  cancel)` validates the live model, decodes every saved track to mono 16 kHz
+  PCM16 (`audio.io.load_audio_mono`), starts a fresh `StreamingCoordinator`
+  with `context_right=13` (dropped to 0 when the installed runtime lacks the
+  `offline-context` capability), feeds 1-second chunks faster than real time
+  with a cooperative cancel check, and returns `finalize()`'s segments. Every
+  failure collapses into one `OfflineDecodeError` contract (model missing,
+  runtime failure, undecodable audio); cancellation raises
+  `OfflineDecodeError`-adjacent `OfflineDecodeCancelled` so the stop flow can
+  keep the quick transcript and the retained source audio. `gui.web_api`
+  wraps it as the post-Stop `nemotron_final` worker (progress as
+  fed-seconds/total, Cancel through the ordinary transcription-cancel path
+  restoring Quick) and reuses it for imports.
+- The native sidecar uses an eager generic stable-prefix policy and pins the
+  Nemotron/Parakeet right-context `R` to `0` (no lookahead) for live streams;
+  `begin` also accepts an optional `context_right` restricted to the trained
+  values {0, 3, 6, 13} (absent keeps `R=0`, so live callers are unaffected) so
+  a later offline full-file decode can trade latency for accuracy. It also
+  keeps the last three native `full_text` hypotheses and exposes their common complete-
   word prefix as `committed`; the remaining raw hypothesis is the replaceable
   `tentative` tail. This supplements the model's native segment boundary, which
   otherwise leaves a long continuous utterance in one tail. Finalize still
@@ -423,7 +474,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   zero-duration second line.
 - The native source under `live-runtime/` pins transcribe.cpp commit
   `856d7c10a1a864b900e066b7c9801edf373f5148`, builds CPU+Vulkan by default,
-  repairs the pinned upstream target's standalone-only include path when it is
+  delay-loads `vulkan-1.dll` so a machine with no vendor GPU driver still
+  starts and falls back to the CPU backend, repairs the pinned upstream
+  target's standalone-only include path when it is
   embedded through CMake `FetchContent`,
   confines model paths to the app live-model root, and bounds control/base64
   input before allocating. `BuildLiveRuntime.cmd` packages the executable,
@@ -583,6 +636,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `DiarizationFailure` carries the already-produced transcript back to the
   bridge, which completes in `ready` with one unsplit identity plus a persistent
   `transcription_warning` instead of silently claiming diarization succeeded.
+  On the `nemotron` engine, single-file imports and every batch file route to
+  the offline replay as plain text (`with_diarization=True` is refused with
+  `error.nemotronNoDiarization` before any mode dispatch); readiness is the
+  live runtime + selected quant (the same `needs_local_setup` plan), and a
+  completed import records `quality="final"`, `method="offline"` provenance.
 - `whisperx_engine.py`: `WhisperXEngine` — local GPU inference, `int8_float16`
   compute type with VRAM-aware fallback. App-owned WAV/FLAC/Ogg Opus files are
   decoded in-process with `soundfile` and the shared preprocessor, so standalone builds
@@ -659,7 +717,25 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   continuous source tracks. A successful live result becomes a complete Quick
   transcript; `ask` and `keep_quick` do not start a hidden second pass, while
   `auto_improve` starts the normal full-source pipeline and preserves Quick on
-  screen. Committing the Quick transcript also adopts the live drawer's Q&A
+  screen. On the `nemotron` engine the resolved `nemotron_final` action
+  routes by mode: Call/Online spawn the offline replay worker
+  (`_replay_offline`) which rewrites segments with
+  `quality="final"`, `method="offline"`, the quant `model_id`, and — Online —
+  `remote_speakers_combined` provenance; Room instead runs the local WhisperX
+  pipeline through the ordinary `_start_transcription` (the replay cannot
+  split one mixed track) with the persisted `whisper_model` and a persistent
+  `warn.nemotronRoomFallback` banner, keyed on engine+mode so explicit legacy
+  `auto_improve` values follow the same rule. An explicit `auto_improve`
+  keeps its full-source WhisperX/Groq meaning on every engine: with a
+  nemotron settings engine the pass pins the LOCAL engine (model from
+  `whisper_model`) so it cannot silently degrade into the identical replay
+  without the glossary. The same engine+mode rule governs `transcribe_last`
+  (Retry / "Transcribe again"): a Room meeting under a nemotron settings
+  engine re-runs the Whisper pipeline with the fallback banner instead of a
+  mono replay "final". The fallback banner also persists into
+  `_transcription_warning` (like diarization warnings), not just the event
+  stream. Failure or cancellation of the
+  replay leaves the quick transcript usable and retains source audio. Committing the Quick transcript also adopts the live drawer's Q&A
   thread into the workspace (with a `question_restore` event) and into the
   saved `.qa.json`, so Keep Quick and Ask keep the answers asked during the
   call just like the improve path; the later `_start_transcription` adoption
@@ -678,12 +754,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   through `context_prompt`; the post-stop full-source path does not use rolling
   context.
 - `gui.web_api.improve_transcript(glossary_mode, template_name,
-  with_diarization)` re-runs the currently selected WhisperX/Groq engine from
-  retained source audio. It accepts no glossary, current meeting terms, or a
+  with_diarization, engine=None, model=None)` re-runs a full ASR engine from
+  retained source audio. `engine`/`model` are one-off overrides for that pass
+  only (the post-Stop "Improve with" choice) and never rewrite settings:
+  `engine` accepts `local` (with a Whisper size in `model`) or `groq`; unknown
+  values are refused (`error.invalidImproveEngine`, `error.unknownModel`), a
+  Groq pass without a key is refused, and `nemotron` is refused outright
+  because its offline replay already produced the final text — with no explicit
+  engine, a nemotron *settings* engine defaults the pass to local Whisper via
+  the independently persisted `whisper_model` (the sidebar quant lives in
+  `live_streaming_model`). It accepts no glossary, current meeting terms, or a
   named template; optional diarization follows Call/Room/Online rules. On success
   it marks `quality=improved`, invalidates derived analysis/Q&A, and only then
   applies the source deletion preference. Cancellation/failure restores the
-  usable Quick result. Deterministic template Apply/Undo remains a separate
+  usable Quick/final result. Deterministic template Apply/Undo remains a separate
   text-only workflow.
 - `gui.web_api` admits only one transcription worker at a time. Its public
   state is `idle` / `running` / `ready` / `error`; failures release the lock,
@@ -844,12 +928,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   source audio (`delete_wav`, legacy name). Draft saves never delete retryable
   source audio, and audio is never deleted on a write failure.
 - `<stem>.meta.json` retains the title and a nested `transcription` provenance
-  block (`quality`, `method`, `model_id`, `language`, optional
-  `remote_speakers_combined`, and the normalized per-meeting glossary needed by
-  a later Quick improvement). Old sidecars without it load as improved.
-  Automatic source deletion is suppressed for `quality=quick`, because Improve
-  needs the original tracks; an explicit cleanup confirmation warns that this
-  removes the improvement path.
+  block (`quality` ∈ `quick`/`final`/`improved`, `method`, `model_id`,
+  `language`, optional `remote_speakers_combined`, and the normalized
+  per-meeting glossary needed by a later Quick improvement). Old sidecars
+  without it load as improved; loaders treat unknown/missing quality as
+  `improved`. `final` is the nemotron offline decode (method `"offline"`).
+  Automatic source deletion is suppressed for `quality=quick` and
+  `quality=final`, because Improve needs the original tracks; the deletion
+  preference applies only after `quality=improved`, and an explicit cleanup
+  confirmation warns that this removes the improvement path.
   The bridge freezes display names onto segments (via `apply_display_names`)
   immediately before calling `write_both`, for both manual and auto save.
   `delete_saved_analysis` removes only derived analysis/summary/Markdown

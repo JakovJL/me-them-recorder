@@ -443,11 +443,20 @@ private:
         if (transcribe_model_accepts_ext_kind(
                 model_.get(), TRANSCRIBE_EXT_SLOT_STREAM,
                 TRANSCRIBE_EXT_KIND_PARAKEET_STREAM)) {
-            // Nemotron 3.5 was trained for R={0,3,6,13}. R=0 removes the
-            // right-context lookahead so native commit boundaries reach the
-            // live drawer promptly; finalization remains authoritative for
-            // the saved transcript.
-            parakeet_stream.att_context_right = 0;
+            // Nemotron 3.5 was trained for R={0,3,6,13}. Live streams pin
+            // R=0 so commit boundaries reach the drawer promptly; an
+            // offline full-file decode may pass a larger trained value for
+            // accuracy through the optional context_right parameter.
+            const Json & context = params.at("context_right");
+            int att_context_right = 0;
+            if (context.kind == Json::Kind::Number) {
+                att_context_right = static_cast<int>(context.number);
+                if (!(att_context_right == 0 || att_context_right == 3
+                        || att_context_right == 6 || att_context_right == 13)) {
+                    throw std::runtime_error("invalid context_right");
+                }
+            }
+            parakeet_stream.att_context_right = att_context_right;
             stream_params.family = &parakeet_stream.ext;
         }
         const transcribe_status started = transcribe_stream_begin(

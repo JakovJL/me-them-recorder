@@ -292,6 +292,10 @@ def _exception_msg(exc: Exception) -> dict:
 
 
 def _model_values(engine_key: str) -> list[str]:
+    if engine_key == "nemotron":
+        import live_model_manager
+
+        return [item.id for item in live_model_manager.LIVE_MODEL_CATALOG]
     return list(GROQ_MODELS if engine_key == "groq" else WHISPER_MODELS)
 
 
@@ -737,10 +741,7 @@ class WebApi:
             "version": APP_VERSION,
             "mode": self.settings.mode,
             "engine": self.settings.engine,
-            "model": (
-                self.settings.groq_model if self.settings.engine == "groq"
-                else self.settings.whisper_model
-            ),
+            "model": self._current_model_value(),
             "language": self.settings.language,
             "recording_audio_format": self.settings.recording_audio_format,
             "delete_wav_after": self.settings.delete_wav_after,
@@ -920,7 +921,12 @@ class WebApi:
         }
 
     def _start_live_download(self, component: str) -> dict:
-        if self._configuration_locked():
+        # The nemotron local-setup worker drives these downloads from the
+        # setup thread itself; it is the configuration lock holder by
+        # definition, so only callers outside that worker are refused.
+        if self._configuration_locked() and threading.current_thread() is not getattr(
+            self, "_local_setup_thread", None
+        ):
             return {"ok": False, "error": _msg("error.modelsBusy")}
         import live_model_manager
 
@@ -1059,7 +1065,60 @@ class WebApi:
         download_bytes = 0
         disk_bytes = 0
 
-        if external and (engine_key == "local" or mode_key in ("room", "online")):
+        # Nemotron engine: readiness is gated by its live components — the
+        # native Live Runtime plus the selected GGUF quant — for BOTH Call
+        # and Online (the online final is the replay itself: mic = me,
+        # loopback = one combined them). Only Room mode additionally runs
+        # the local Whisper-pipeline fallback final, so ONLY its plan also
+        # carries the regular Torch local-runtime component (plus pyannote
+        # and the active Whisper model, which that fallback transcribes on)
+        # exactly as for any other engine — a "complete" Room plan without
+        # the Whisper model would be deceptive: Stop would later refuse on
+        # the missing model. Decision: this branch only PREPENDS the live
+        # components and falls through to the shared external branches below
+        # instead of returning early, so the Torch components reuse the
+        # existing external logic verbatim.
+        if engine_key == "nemotron":
+            import live_model_manager
+
+            setup = self.get_live_streaming_setup(validate=False)
+            if not setup["runtime"].get("ready"):
+                component = {
+                    "id": "live-runtime",
+                    "name_key": "localSetup.componentLiveRuntime",
+                    # Approximate archive size; download_live_runtime
+                    # reports the exact progress while installing.
+                    "download_bytes": 81_000_000,
+                    "disk_bytes": 81_000_000,
+                }
+                components.append(component)
+                download_bytes += component["download_bytes"]
+                disk_bytes += component["disk_bytes"]
+            selected_model = setup.get("model")
+            if selected_model is None or not selected_model.get("downloaded"):
+                info = live_model_manager.find_live_model(
+                    self.settings.live_streaming_model
+                )
+                component = {
+                    "id": self.settings.live_streaming_model,
+                    "name_key": "localSetup.componentNemotron",
+                    "name": f"Nemotron 3.5 0.6B {info.quant}" if info else "",
+                    "download_bytes": info.download_bytes if info else 0,
+                    "disk_bytes": info.download_bytes if info else 0,
+                }
+                components.append(component)
+                download_bytes += component["download_bytes"]
+                disk_bytes += component["disk_bytes"]
+
+        # Torch runtime requirement: Local always; Room/Online for every
+        # OTHER engine (their diarizing pipelines run through it). Nemotron
+        # scopes it to Room ONLY — its Call/Online final is the native
+        # replay and never touches Torch (a later Improve validates its own
+        # path).
+        needs_torch_runtime = engine_key == "local" or mode_key in ("room", "online")
+        if engine_key == "nemotron":
+            needs_torch_runtime = mode_key == "room"
+        if external and needs_torch_runtime:
             runtime = runtime_manager.runtime_snapshot()
             if not runtime["installed"]:
                 component = {
@@ -1076,7 +1135,15 @@ class WebApi:
                 download_bytes += component["download_bytes"]
                 disk_bytes += component["disk_bytes"]
 
-        if external and engine_key == "local":
+        # Whisper model: required by the local engine everywhere, and by
+        # nemotron in Room ONLY — its final falls back to this exact local
+        # Whisper pipeline (engine_override="local"), which refuses at Stop
+        # when the model is missing. Nemotron Call/Online never touch
+        # Whisper (the native replay is the final).
+        whisper_engine = engine_key == "local" or (
+            engine_key == "nemotron" and mode_key == "room"
+        )
+        if external and whisper_engine:
             model_id = f"whisper-{self.settings.whisper_model}"
             info = model_manager.find_model(model_id)
             if (
@@ -1096,9 +1163,12 @@ class WebApi:
                 download_bytes += component["download_bytes"]
                 disk_bytes += component["disk_bytes"]
 
+        # pyannote requirement: Room/Online for every other engine, but
+        # Room ONLY under nemotron (the online replay never diarizes).
+        pyannote_modes = ("room",) if engine_key == "nemotron" else ("room", "online")
         if (
             external
-            and mode_key in ("room", "online")
+            and mode_key in pyannote_modes
             and not model_manager.is_pyannote_downloaded(MODELS_CACHE)
         ):
             info = model_manager.find_model("pyannote-3.1")
@@ -1116,10 +1186,14 @@ class WebApi:
                 disk_bytes += component["disk_bytes"]
 
         ready = not components
+        # The nemotron engine brings its own native Live Runtime, so its
+        # setup stays supported even where the Torch runtime is not external
+        # (dev runs); every other engine still follows the runtime packaging.
+        supported = external or engine_key == "nemotron"
         with getattr(self, "_local_setup_lock", threading.Lock()):
             setup_state = copy.deepcopy(getattr(self, "_local_setup_state", {"state": "idle"}))
         return {
-            "supported": external,
+            "supported": supported,
             "ready": ready,
             "prompt_on_start": bool(
                 external
@@ -1272,8 +1346,17 @@ class WebApi:
                 "total_bytes": plan["download_bytes"],
                 "error": None,
             }
+            # The nemotron engine installs through the shared live-download
+            # slot (native runtime + GGUF) instead of the Torch runtime
+            # installer; it keeps this exact job-state machine — state dict,
+            # guards, and thread slot — via its own worker below.
+            worker = (
+                self._run_nemotron_setup
+                if engine == "nemotron"
+                else self._run_local_setup
+            )
             thread = threading.Thread(
-                target=self._run_local_setup,
+                target=worker,
                 args=(engine, mode, cancel),
                 name="local-runtime-setup",
                 daemon=True,
@@ -1378,6 +1461,181 @@ class WebApi:
             self._put("models_state", self._models_snapshot())
             if engine == "local":
                 self._prewarm_local_engine(self.settings.whisper_model)
+        self._emit_local_setup(engine, mode)
+
+    def _run_nemotron_setup(
+        self, engine: str, mode: str, cancel: threading.Event
+    ) -> None:
+        """Install the nemotron engine's missing components sequentially.
+
+        The live components (native Live Runtime and the selected GGUF quant)
+        go through the shared live-download slot — the same serialized worker
+        the Settings → Models page uses — joining it between components, with
+        every start result checked so a malformed quant id surfaces
+        ``error.modelNotFound`` instead of vanishing. A Room plan also carries
+        the regular Torch runtime, pyannote, and the active Whisper model
+        components (its fallback final); each installs exactly like the local
+        branch does — runtime via ``install_runtime``, models via the shared
+        ``model_manager.download_model`` call. Success
+        persists the target engine — applying set_engine's chunked→streaming
+        coercion, which the earlier ``needs_local_setup`` return had skipped —
+        with the same rollback-on-save-failure contract.
+        """
+
+        def update(stage: str, component: str, done: int, total: int) -> None:
+            with self._local_setup_lock:
+                self._local_setup_state.update({
+                    "state": "running",
+                    "stage": stage,
+                    "component": component,
+                    "done_bytes": done,
+                    "total_bytes": total,
+                    "error": None,
+                })
+            self._emit_local_setup(engine, mode)
+
+        error: Optional[dict] = None
+        cancelled = False
+        try:
+            plan = self.get_local_setup_plan(engine, mode)
+            for component in plan["components"]:
+                if cancel.is_set():
+                    cancelled = True
+                    break
+                component_id = component["id"]
+                # Route by plan identity, not a catalog lookup: a corrupted
+                # live_streaming_model value must go back through
+                # _start_live_download so its modelNotFound error surfaces.
+                is_live_component = (
+                    component_id == "live-runtime"
+                    or component_id == self.settings.live_streaming_model
+                )
+                if is_live_component:
+                    live_id = (
+                        "runtime" if component_id == "live-runtime" else component_id
+                    )
+                    started = self._start_live_download(live_id)
+                    if not started.get("ok"):
+                        error = started.get("error") or _msg(
+                            "error.liveDownloadFailed", message=live_id
+                        )
+                        break
+                    while True:
+                        with self._live_download_lock:
+                            live_thread = self._live_download_thread
+                            live_state = (
+                                dict(self._live_download_state)
+                                if self._live_download_state
+                                else None
+                            )
+                        if live_thread is None or not live_thread.is_alive():
+                            break
+                        if cancel.is_set():
+                            # Propagate the setup cancel into the live slot
+                            # so this join cannot wait out a whole download.
+                            self._live_download_cancel.set()
+                        if live_state is not None:
+                            update(
+                                "live_download",
+                                component_id,
+                                live_state.get("done_bytes", 0),
+                                live_state.get("total_bytes", 0),
+                            )
+                        live_thread.join(timeout=0.2)
+                    with self._live_download_lock:
+                        failed = self._live_download_state or {}
+                    if failed.get("state") == "error":
+                        error = failed.get("error") or _msg(
+                            "error.liveDownloadFailed", message=live_id
+                        )
+                        break
+                    if cancel.is_set():
+                        cancelled = True
+                        break
+                elif component_id == "runtime":
+                    runtime_manager.install_runtime(
+                        cancel,
+                        lambda stage, done, total: update(
+                            f"runtime_{stage}", component_id, done, total
+                        ),
+                        device=self.settings.local_device,
+                    )
+                else:
+                    model_manager.download_model(
+                        component_id,
+                        token=self._hf_key,
+                        cache=MODELS_CACHE,
+                        progress=lambda done, total, cid=component_id: update(
+                            "model_download", cid, done, total
+                        ),
+                        cancel=cancel,
+                    )
+        except runtime_manager.RuntimeCancelled:
+            cancelled = True
+        except model_manager.ModelError as exc:
+            cancelled = exc.reason == "cancelled"
+            if not cancelled:
+                error = _models_error_msg(exc)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("nemotron local setup failed")
+            key = getattr(exc, "message_key", "error.localRuntimeUnexpected")
+            detail = getattr(exc, "detail", "") or str(exc)
+            error = _msg(key, message=detail)
+
+        coerced_live_method = False
+        with self._local_setup_lock:
+            if error:
+                self._local_setup_state.update(state="error", error=error)
+            elif cancelled:
+                self._local_setup_state.update(state="cancelled", error=None)
+            else:
+                previous = (
+                    self.settings.local_runtime_prompt_seen,
+                    self.settings.engine,
+                    self.settings.mode,
+                    self.settings.live_transcription_method,
+                )
+                self.settings.local_runtime_prompt_seen = True
+                self.settings.engine = engine
+                self.settings.mode = mode
+                if (
+                    engine == "nemotron"
+                    and self.settings.live_transcription
+                    and self.settings.live_transcription_method == "chunked"
+                ):
+                    # Mirror set_engine's nemotron coercion here: selecting
+                    # the engine returned needs_local_setup before set_engine
+                    # could coerce, so the setup completion point owns it.
+                    self.settings.live_transcription_method = "streaming"
+                    coerced_live_method = True
+                if self._persist_settings():
+                    self._local_setup_state.update(
+                        state="complete", stage="complete", component="", error=None
+                    )
+                else:
+                    (
+                        self.settings.local_runtime_prompt_seen,
+                        self.settings.engine,
+                        self.settings.mode,
+                        self.settings.live_transcription_method,
+                    ) = previous
+                    error = _msg(
+                        "error.localRuntimeUnexpected",
+                        message="settings could not be saved",
+                    )
+                    self._local_setup_state.update(state="error", error=error)
+            self._local_setup_thread = None
+        if not error and not cancelled:
+            settings_payload = {
+                "mode": mode,
+                "engine": engine,
+                "model_values": _model_values(engine),
+                "model": self._current_model_for(engine),
+            }
+            if coerced_live_method:
+                settings_payload["live_transcription_method"] = "streaming"
+            self._put("settings", settings_payload)
+            self._put("models_state", self._models_snapshot())
         self._emit_local_setup(engine, mode)
 
     def cancel_local_setup(self) -> dict:
@@ -1565,6 +1823,11 @@ class WebApi:
         ask/auto_improve, Room mode, missing streaming components) keeps the
         warm.
         """
+        if self.settings.engine == "nemotron":
+            # The Nemotron engine never runs WhisperX in this session; its
+            # final is the native replay. Room mode falls back to Whisper,
+            # but that path loads on demand exactly like a later Improve.
+            return True
         if self.settings.mode not in ("call", "online"):
             return False
         if not self.settings.live_transcription:
@@ -1575,6 +1838,7 @@ class WebApi:
             resolve_post_stop_action(
                 self.settings.post_stop_transcription,
                 self.settings.live_transcription_method,
+                engine=self.settings.engine,
             )
             != "keep_quick"
         ):
@@ -1716,12 +1980,27 @@ class WebApi:
             and self._room_blocked_by_device()
         ):
             return _msg("error.roomNeedsGpu")
+        # Same scoping as get_local_setup_plan: nemotron needs the Torch
+        # runtime only in Room (its Whisper-pipeline fallback). The
+        # Call/Online final is the native replay, which never touches the
+        # Torch runtime; a later Improve pass validates its own path.
+        needs_torch_runtime = engine_key == "local" or mode_key in ("room", "online")
+        if engine_key == "nemotron":
+            needs_torch_runtime = mode_key == "room"
         if (
             runtime_manager.use_external_runtime()
-            and (engine_key == "local" or mode_key in ("room", "online"))
+            and needs_torch_runtime
             and not runtime_manager.validate_runtime()
         ):
             return _msg("error.localRuntimeNotInstalled")
+        if engine_key == "nemotron":
+            if mode_key == "room":
+                engine_key = "local"  # Room falls back to the Whisper pipeline
+            else:
+                setup = self.get_live_streaming_setup(validate=True)
+                if not setup["ready"]:
+                    return _msg("error.liveStreamingNotReady")
+                return None
         if engine_key == "local":
             size = self.settings.whisper_model
             if not model_manager.is_whisper_downloaded(size, MODELS_CACHE):
@@ -2127,16 +2406,19 @@ class WebApi:
         # Pick a valid model for the new engine; the old model label does not
         # exist in the other engine's list (e.g. "medium" is not a Groq model).
         model_values = _model_values(key)
-        new_model = (
-            self.settings.groq_model if key == "groq"
-            else self.settings.whisper_model
-        )
+        new_model = self._current_model_for(key)
         if not new_model or new_model not in model_values:
             new_model = model_values[0]
             if key == "groq":
                 self.settings.groq_model = new_model
+            elif key == "nemotron":
+                self.settings.live_streaming_model = new_model
             else:
                 self.settings.whisper_model = new_model
+        if key == "nemotron" and self.settings.live_transcription \
+                and self.settings.live_transcription_method == "chunked":
+            self.settings.live_transcription_method = "streaming"
+            self._put("settings", {"live_transcription_method": "streaming"})
         self._persist_settings()
         self._put("settings", {
             "engine": key,
@@ -2664,12 +2946,22 @@ class WebApi:
         glossary_mode: str = "meeting",
         template_name: str = "",
         with_diarization: bool = True,
+        engine: object = None,
+        model: object = None,
     ) -> dict:
         """Run the configured final ASR while preserving the visible transcript.
 
         The current quick/improved workspace is the cancellation snapshot and
         remains visible until the replacement commits. Source audio is never
         deleted on failure or cancellation.
+
+        ``engine``/``model`` are one-off overrides for this pass only (the
+        post-Stop "Improve with" choice): the settings are never rewritten.
+        Only full ASR engines may improve — ``nemotron`` is refused because
+        its offline replay already produced the final text the pass would
+        rebuild, and with no explicit engine a nemotron *settings* engine
+        defaults the pass to local Whisper for the same reason (the
+        ``whisper_model`` setting persists independently).
         """
         if getattr(self, "session", None) is not None:
             return {"ok": False, "error": _msg("error.stopRecordingFirst")}
@@ -2683,6 +2975,40 @@ class WebApi:
             self, "_asking_question", False
         ):
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
+
+        engine_key_requested = (
+            str(engine).strip() if engine is not None else ""
+        )
+        engine_override = engine_key_requested or None
+        if engine_override is not None and engine_override not in (
+            "local",
+            "groq",
+        ):
+            return {"ok": False, "error": _msg("error.invalidImproveEngine")}
+        if engine_override is None and self.settings.engine == "nemotron":
+            # An improve pass cannot run on nemotron: its offline final is
+            # exactly the text this pass would re-produce, so default the
+            # effective engine to local (whisper_model persists
+            # independently of the nemotron live-streaming model).
+            engine_override = "local"
+        model_override = (
+            str(model).strip() if model is not None else ""
+        ) or None
+        if model_override is not None or engine_override is not None:
+            chosen = engine_override or self.settings.engine
+            values = _model_values(chosen)
+            candidate = model_override or self._current_model_for(chosen)
+            if candidate not in values:
+                return {"ok": False, "error": _msg("error.unknownModel")}
+            model_override = candidate
+        if (engine_override or self.settings.engine) == "groq" and not getattr(
+            self, "_groq_key", ""
+        ):
+            # No existing locale-agnostic missing-key payload fits (the Groq
+            # engine path only fails asynchronously via probe_cloud with a
+            # raw reason string), so this refuses synchronously with its own
+            # key instead of starting a pass that is guaranteed to error.
+            return {"ok": False, "error": _msg("error.groqKeyMissing")}
 
         mode = str(glossary_mode or "meeting")
         if mode not in {"none", "meeting", "template"}:
@@ -2735,6 +3061,8 @@ class WebApi:
             max_speakers=getattr(self, "_last_max_speakers", None),
             invalidate_saved_analysis=True,
             glossary_prompt_override=glossary_prompt,
+            engine_override=engine_override,
+            model_override=model_override,
         )
         if not started:
             return {"ok": False, "error": _msg("error.transcriptionStartFailed")}
@@ -3291,10 +3619,14 @@ class WebApi:
         return {"ok": True, "enabled": enabled}
 
     def _current_model_value(self) -> str:
-        return (
-            self.settings.groq_model if self.settings.engine == "groq"
-            else self.settings.whisper_model
-        )
+        return self._current_model_for(self.settings.engine)
+
+    def _current_model_for(self, engine_key: str) -> str:
+        if engine_key == "groq":
+            return self.settings.groq_model
+        if engine_key == "nemotron":
+            return self.settings.live_streaming_model
+        return self.settings.whisper_model
 
     def set_language(self, value: str) -> None:
         if self._reject_locked_configuration():
@@ -4038,6 +4370,16 @@ class WebApi:
                 "completed_tracks": completed_tracks,
             }
         self._live_attempted = False
+        # Room + Nemotron needs the Whisper pipeline for the final no matter
+        # which post-Stop action resolved: the replay cannot split a single
+        # mixed track into voices. Key the fallback on engine+mode rather
+        # than the resolved action — the resolver passes explicit values
+        # (e.g. legacy installs migrated to ``auto_improve``) through
+        # unchanged, and those must follow the same Room rule.
+        nemotron_room = (
+            self.settings.engine == "nemotron"
+            and mode_key == "room"
+        )
         if paths and not getattr(self, "_closing", False):
             if live_attempted and not live_failed and live_draft:
                 live_method = getattr(
@@ -4057,17 +4399,40 @@ class WebApi:
                     mode_key=mode_key,
                     remote_speakers_combined=mode_key == "online",
                 )
-                if (
-                    resolve_post_stop_action(
-                        self.settings.post_stop_transcription,
-                        getattr(
-                            self.settings,
-                            "live_transcription_method",
-                            "chunked",
+                action = resolve_post_stop_action(
+                    self.settings.post_stop_transcription,
+                    live_method,
+                    self.settings.engine,
+                )
+                if action in ("auto_improve", "nemotron_final") and nemotron_room:
+                    # Room has no channel identity: keep the Whisper pipeline
+                    # for the final and say so.
+                    from transcribe.glossary import build_glossary_prompt
+
+                    started = self._start_transcription(
+                        paths,
+                        stem,
+                        mode_key=mode_key,
+                        draft_segments=live_draft,
+                        preserved_quality="quick",
+                        reuse_cached_engine=live_method == "chunked",
+                        max_speakers=max_speakers,
+                        glossary_prompt_override=build_glossary_prompt(
+                            self.settings.glossary,
+                            getattr(self, "_last_meeting_glossary", []),
                         ),
+                        engine_override="local",
+                        persistent_warning=_msg("warn.nemotronRoomFallback"),
                     )
-                    == "auto_improve"
-                ):
+                    if started:
+                        # After the call: ``_start_transcription`` resets the
+                        # warning channel while starting the pass, and this
+                        # banner must outlive that reset.
+                        self._put(
+                            "transcription_warning",
+                            _msg("warn.nemotronRoomFallback"),
+                        )
+                elif action == "auto_improve":
                     from transcribe.glossary import build_glossary_prompt
 
                     self._start_transcription(
@@ -4082,15 +4447,65 @@ class WebApi:
                             self.settings.glossary,
                             getattr(self, "_last_meeting_glossary", []),
                         ),
+                        # Decision 4: the migrated ``auto_improve`` value
+                        # keeps meaning the full-source WhisperX/Groq pass.
+                        # On a nemotron settings engine the worker would
+                        # otherwise resolve the settings engine and replay
+                        # the identical offline text without the glossary,
+                        # so pin the LOCAL engine here too (its model comes
+                        # from the independently persisted ``whisper_model``;
+                        # a missing model surfaces the same honest
+                        # localModelNotDownloaded refusal as the Room path).
+                        engine_override=(
+                            "local"
+                            if self.settings.engine == "nemotron"
+                            else None
+                        ),
+                    )
+                elif action == "nemotron_final":
+                    self._start_transcription(
+                        paths,
+                        stem,
+                        mode_key=mode_key,
+                        draft_segments=live_draft,
+                        preserved_quality="quick",
+                        engine_override="nemotron",
                     )
             else:
-                self._start_transcription(
-                    paths,
-                    stem,
-                    mode_key=mode_key,
-                    draft_segments=live_draft or None,
-                    max_speakers=max_speakers,
-                )
+                # No quick draft to upgrade: the post-Stop action still does
+                # not apply, but the Nemotron engine rule does — the replay
+                # needs the saved channels, so Room keeps the Local pipeline.
+                if nemotron_room:
+                    started = self._start_transcription(
+                        paths,
+                        stem,
+                        mode_key=mode_key,
+                        draft_segments=live_draft or None,
+                        max_speakers=max_speakers,
+                        engine_override="local",
+                        persistent_warning=_msg("warn.nemotronRoomFallback"),
+                    )
+                    if started:
+                        self._put(
+                            "transcription_warning",
+                            _msg("warn.nemotronRoomFallback"),
+                        )
+                elif self.settings.engine == "nemotron":
+                    self._start_transcription(
+                        paths,
+                        stem,
+                        mode_key=mode_key,
+                        draft_segments=live_draft or None,
+                        engine_override="nemotron",
+                    )
+                else:
+                    self._start_transcription(
+                        paths,
+                        stem,
+                        mode_key=mode_key,
+                        draft_segments=live_draft or None,
+                        max_speakers=max_speakers,
+                    )
         return {"ok": True, "paths": paths}
 
     def _commit_quick_transcript(
@@ -4682,6 +5097,15 @@ class WebApi:
             if getattr(self, "_last_transcript_is_draft", False)
             else None
         )
+        # Decision 7 also governs the Retry path: a Room meeting under a
+        # nemotron settings engine must re-run the Whisper pipeline (the
+        # replay cannot split one mixed track), not silently succeed as a
+        # mono "final" — worst case after a localModelNotDownloaded failure.
+        resolved_mode = self._last_mode or self.settings.mode
+        nemotron_room_retry = (
+            self.settings.engine == "nemotron"
+            and resolved_mode == "room"
+        )
         started = self._start_transcription(
             existing, self._last_stem or Path(next(iter(existing.values()))).stem,
             mode_key=self._last_mode,
@@ -4689,12 +5113,23 @@ class WebApi:
             reuse_cached_engine=draft_segments is not None,
             with_diarization=getattr(self, "_last_with_diarization", True),
             max_speakers=getattr(self, "_last_max_speakers", None),
+            engine_override="local" if nemotron_room_retry else None,
+            persistent_warning=(
+                _msg("warn.nemotronRoomFallback") if nemotron_room_retry else None
+            ),
         )
         if not started:
             return {
                 "ok": False,
                 "error": _msg("error.transcriptionStartFailed"),
             }
+        if nemotron_room_retry:
+            # Same placement as the stop-flow Room fallback: after the
+            # start, so the banner outlives the warning-channel reset.
+            self._put(
+                "transcription_warning",
+                _msg("warn.nemotronRoomFallback"),
+            )
         return {"ok": True}
 
     def pick_audio_file(self) -> dict:
@@ -4823,6 +5258,12 @@ class WebApi:
             normalized_max_speakers = self._normalize_max_speakers(max_speakers)
         except ValueError:
             return {"ok": False, "error": _msg("error.invalidSpeakerLimit")}
+        if self.settings.engine == "nemotron" and with_diarization:
+            # The Nemotron replay never diarizes an imported file. Refuse
+            # before any copy or workspace mutation (Task 6 review rule: a
+            # Nemotron final is never routed into a diarizing pipeline), so
+            # no orphaned import copy or clobbered retryable source remains.
+            return {"ok": False, "error": _msg("error.nemotronNoDiarization")}
         if not with_diarization:
             normalized_max_speakers = None
         ext = src.suffix.lower()
@@ -4882,13 +5323,26 @@ class WebApi:
                 "mode": "room",
             },
         )
-        started = self._start_transcription(
-            {"me": str(dest)},
-            stem,
-            mode_key="room",
-            with_diarization=with_diarization,
-            max_speakers=normalized_max_speakers,
-        )
+        if self.settings.engine == "nemotron":
+            # Plain import on Nemotron: the Task 6 replay branch (keyed on
+            # engine_key == "nemotron" before the mode dispatch) decodes the
+            # copied file as one "me" stream and commits the final/offline
+            # transcript. The Room fallback to the Local pipeline lives at
+            # the Stop call sites only — it never applies to imports.
+            started = self._start_transcription(
+                {"me": str(dest)},
+                stem,
+                mode_key="room",
+                engine_override="nemotron",
+            )
+        else:
+            started = self._start_transcription(
+                {"me": str(dest)},
+                stem,
+                mode_key="room",
+                with_diarization=with_diarization,
+                max_speakers=normalized_max_speakers,
+            )
         if not started:
             self._last_wavs = prev_wavs
             self._last_stem = prev_stem
@@ -4965,16 +5419,31 @@ class WebApi:
         # Preflight the whole batch like the single-file flow preflights its
         # one file: refuse before starting when the engine/model cannot run at
         # all, so the user gets one clear error instead of N per-file failures.
-        from transcribe.fallback import probe_cloud
+        if self.settings.engine == "nemotron":
+            # Nemotron imports replay through the live runtime, never the
+            # Room Whisper pipeline: no cloud probe is bound, and readiness
+            # is the live streaming setup (the same check
+            # ``_check_required_models_ready`` applies to non-Room Nemotron).
+            # A with_diarization request is not part of this preflight — the
+            # batch driver refuses it per file so the queue keeps draining.
+            setup = self.get_live_streaming_setup(validate=True)
+            model_error = (
+                None if setup["ready"] else _msg("error.liveStreamingNotReady")
+            )
+        else:
+            from transcribe.fallback import probe_cloud
 
-        probe = probe_cloud(self.settings.engine)
-        if not probe.ok:
-            return {"ok": False, "error": _msg("error.unexpected", message=probe.reason)}
-        model_error = self._check_required_models_ready(
-            engine_key=self.settings.engine,
-            mode_key="room",
-            with_diarization=with_diarization,
-        )
+            probe = probe_cloud(self.settings.engine)
+            if not probe.ok:
+                return {
+                    "ok": False,
+                    "error": _msg("error.unexpected", message=probe.reason),
+                }
+            model_error = self._check_required_models_ready(
+                engine_key=self.settings.engine,
+                mode_key="room",
+                with_diarization=with_diarization,
+            )
         if model_error is not None:
             return {"ok": False, "error": model_error}
         # Copy every source up front (streamed, like the single import) so a
@@ -5109,12 +5578,39 @@ class WebApi:
                     job = self._batch_jobs[pending]
                 self._put("batch", self._batch_snapshot())
                 try:
-                    segments, diarization_warning = self._transcribe_imported_audio(
-                        job["dest"],
-                        with_diarization=with_diarization,
-                        max_speakers=max_speakers,
-                        progress_cb=self._batch_progress_cb(pending),
-                    )
+                    if self.settings.engine == "nemotron":
+                        if with_diarization:
+                            # The same refusal as the single-file import,
+                            # isolated to this file: the replay never
+                            # diarizes, but one bad request must not kill
+                            # the queue.
+                            raise _BatchFileError(
+                                _msg("error.nemotronNoDiarization")
+                            )
+                        # Plain import on Nemotron: replay the copied file
+                        # through the live runtime as one "me" stream. The
+                        # status sink is a no-op — batch progress flows only
+                        # through the per-file progress callback, and the
+                        # fresh Event keeps the whole-file decode uncancellable
+                        # (the batch stops between files, not mid-file).
+                        segments = self._replay_offline(
+                            {"me": job["dest"]},
+                            self.settings.language,
+                            lambda *args: None,
+                            threading.Event(),
+                            self._batch_progress_cb(pending),
+                            self._current_model_for("nemotron"),
+                        )
+                        diarization_warning = None
+                    else:
+                        segments, diarization_warning = (
+                            self._transcribe_imported_audio(
+                                job["dest"],
+                                with_diarization=with_diarization,
+                                max_speakers=max_speakers,
+                                progress_cb=self._batch_progress_cb(pending),
+                            )
+                        )
                 except _BatchFileError as exc:
                     job["status"] = "failed"
                     job["error"] = exc.payload
@@ -5555,6 +6051,43 @@ class WebApi:
         send("transcription_state", state)
         send("has_transcript", has_transcript)
 
+    def _replay_offline(
+        self, wavs, language, put, cancel_event, progress, model_id
+    ):
+        """Decode the saved channels into the Nemotron offline final.
+
+        Replaces the Whisper/Groq pipeline for the ``nemotron`` engine: the
+        same live streaming model that drew the Quick draft replays over the
+        full source files, so the final pass reuses one proven
+        segmentation/timestamping implementation instead of a second engine.
+        """
+        from transcribe.offline import OfflineDecodeCancelled, decode_recording
+
+        # Match the pipeline's entry contract: a call/online recording must
+        # carry both channels. Dropping an empty path silently would commit
+        # a "final" transcript missing half the meeting.
+        missing = [
+            key for key in ("me", "them") if key in wavs and not wavs[key]
+        ]
+        if missing:
+            raise RuntimeError("missing channel for offline decode")
+        paths = {key: Path(value) for key, value in wavs.items() if value}
+        put("status", _msg("status.nemotronFinalizing"))
+        try:
+            return decode_recording(
+                paths,
+                model_id,
+                language,
+                progress=lambda fraction: progress(
+                    int(fraction * 1000), 1000
+                ),
+                cancel=cancel_event,
+            )
+        except OfflineDecodeCancelled:
+            raise _TranscriptionCancelled()
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(str(exc)) from exc
+
     def _start_transcription(
         self,
         wavs,
@@ -5567,14 +6100,24 @@ class WebApi:
         invalidate_saved_analysis: bool = False,
         preserved_quality: str | None = None,
         glossary_prompt_override: str | None = None,
+        engine_override: Optional[str] = None,
+        model_override: Optional[str] = None,
+        persistent_warning: str | dict | None = None,
     ) -> bool:
         if getattr(self, "_batch_running", False):
             self._put("error", _msg("error.batchRunning"))
             return False
         from credentials import activate_tokens
-        engine_key = self.settings.engine
+        # The stop flow and the improve entry points can pin the engine of a
+        # pass (the Nemotron final replays through the live runtime; Room
+        # falls back to the Local pipeline because it has no channel split).
+        # ``persistent_warning`` rides along into the worker commit so a
+        # pass-level banner (the Room fallback notice) persists in
+        # ``_transcription_warning`` exactly like a diarization warning,
+        # instead of living only in the event stream.
+        engine_key = engine_override or self.settings.engine
         language = self.settings.language
-        engine_model = self._current_model_value()
+        engine_model = model_override or self._current_model_for(engine_key)
         mode_key = mode_key or self.settings.mode
         if mode_key in ("call", "online"):
             if "me" not in wavs or "them" not in wavs:
@@ -5588,7 +6131,7 @@ class WebApi:
         has_draft = bool(draft_segments)
         preserved_quality = (
             preserved_quality
-            if preserved_quality in {"quick", "improved"}
+            if preserved_quality in {"quick", "improved", "final"}
             else ("draft" if has_draft else "")
         )
         recovery_is_draft = preserved_quality == "draft"
@@ -5709,7 +6252,7 @@ class WebApi:
                 "draft": recovery_is_draft,
                 "finalizing": True,
             }
-            if preserved_quality in {"quick", "improved"}:
+            if preserved_quality in {"quick", "improved", "final"}:
                 done_meta["quality"] = preserved_quality
             put("done", (
                 stem,
@@ -5721,20 +6264,23 @@ class WebApi:
                 done_meta,
             ))
 
-        try:
-            activate_tokens(self._groq_key, self._hf_key, self._openrouter_key)
-        except Exception as exc:  # noqa: BLE001
-            log.exception("credential activation failed")
-            put("error", _msg("error.keysFailed", message=str(exc)))
-            put("status", _msg("status.transcriptionError"))
-            self._finish_transcription(
-                "error", has_draft, put,
-                generation=gen,
-                draft_segments=(draft_snapshot if recovery_is_draft else []),
-                stem=stem,
-                wavs=wav_snapshot,
-            )
-            return False
+        if engine_key != "nemotron":
+            # The offline replay binds no cloud credentials (no Groq/OpenRouter
+            # call is ever made), so activation is a pipeline-only concern.
+            try:
+                activate_tokens(self._groq_key, self._hf_key, self._openrouter_key)
+            except Exception as exc:  # noqa: BLE001
+                log.exception("credential activation failed")
+                put("error", _msg("error.keysFailed", message=str(exc)))
+                put("status", _msg("status.transcriptionError"))
+                self._finish_transcription(
+                    "error", has_draft, put,
+                    generation=gen,
+                    draft_segments=(draft_snapshot if recovery_is_draft else []),
+                    stem=stem,
+                    wavs=wav_snapshot,
+                )
+                return False
 
         put(
             "status",
@@ -5748,48 +6294,6 @@ class WebApi:
         def worker():
             try:
                 diarization_warning = None
-                from transcribe.fallback import probe_cloud
-                probe = probe_cloud(engine_key)
-                if not probe.ok:
-                    put(
-                        "error",
-                        _msg("error.unexpected", message=probe.reason),
-                    )
-                    put("status", _msg("status.transcriptionError"))
-                    self._finish_transcription(
-                        "error", has_draft, put,
-                        generation=gen,
-                        draft_segments=(draft_snapshot if recovery_is_draft else []),
-                        stem=stem,
-                        wavs=wav_snapshot,
-                    )
-                    return
-                model_error = self._check_required_models_ready(
-                    engine_key=engine_key,
-                    mode_key=mode_key,
-                    with_diarization=with_diarization,
-                )
-                if model_error is not None:
-                    put("error", model_error)
-                    put("status", _msg("status.transcriptionError"))
-                    self._finish_transcription(
-                        "error", has_draft, put,
-                        generation=gen,
-                        draft_segments=(draft_snapshot if recovery_is_draft else []),
-                        stem=stem,
-                        wavs=wav_snapshot,
-                    )
-                    return
-                from transcribe.params import default_params
-                from transcribe import pipeline
-                params = default_params(
-                    language,
-                    self._glossary_prompt()
-                    if glossary_prompt_override is None
-                    else glossary_prompt_override,
-                )
-                if engine_key == "local":
-                    put("status", _msg("status.transcribing"))
 
                 def progress(done, total):
                     if cancel_event.is_set():
@@ -5797,91 +6301,163 @@ class WebApi:
                     if total:
                         put("progress", (done, total))
 
-                # The pipeline reports coarse stages (transcribing vs. speaker
-                # separation) that granular (done, total) progress cannot
-                # express — pyannote/runtime diarization emits no progress of
-                # its own, so the UI needs the stage to stay truthful.
-                def stage(key: str) -> None:
-                    if cancel_event.is_set():
-                        raise _TranscriptionCancelled()
-                    put("transcription_stage", key)
-
-                if mode_key == "call":
-                    cached_engine = None
-                    if reuse_cached_engine or engine_key == "local":
-                        from transcribe.engine_pool import get_engine
-                        cached_engine = get_engine(engine_key, engine_model)
-                    segments = pipeline.transcribe_call(
-                        *args,
-                        params=params,
-                        progress=progress,
-                        stage=stage,
-                        engine_model=engine_model,
-                        engine=cached_engine,
+                if engine_key == "nemotron":
+                    # The Nemotron final is a replay of the saved channels
+                    # through the live runtime: no cloud probe, no
+                    # credential-bound Whisper pipeline, no cached engine.
+                    segments = self._replay_offline(
+                        wav_snapshot,
+                        language,
+                        put,
+                        cancel_event,
+                        progress,
+                        engine_model,
                     )
-                elif mode_key == "online":
-                    cached_engine = None
-                    if reuse_cached_engine or engine_key == "local":
-                        from transcribe.engine_pool import get_engine
-                        cached_engine = get_engine(engine_key, engine_model)
-                    try:
-                        segments = pipeline.transcribe_online(
-                            *args,
-                            params=params,
-                            progress=progress,
-                            stage=stage,
-                            engine_model=engine_model,
-                            engine=cached_engine,
-                            max_speakers=max_speakers,
-                        )
-                    except pipeline.DiarizationFailure as exc:
-                        segments = list(exc.segments)
-                        diarization_warning = _msg(
-                            "warn.diarizationFailed",
-                            message=str(exc),
-                        )
                 else:
-                    cached_engine = None
+                    from transcribe.fallback import probe_cloud
+                    probe = probe_cloud(engine_key)
+                    if not probe.ok:
+                        put(
+                            "error",
+                            _msg("error.unexpected", message=probe.reason),
+                        )
+                        put("status", _msg("status.transcriptionError"))
+                        self._finish_transcription(
+                            "error", has_draft, put,
+                            generation=gen,
+                            draft_segments=(draft_snapshot if recovery_is_draft else []),
+                            stem=stem,
+                            wavs=wav_snapshot,
+                        )
+                        return
+                    model_error = self._check_required_models_ready(
+                        engine_key=engine_key,
+                        mode_key=mode_key,
+                        with_diarization=with_diarization,
+                    )
+                    if model_error is not None:
+                        put("error", model_error)
+                        put("status", _msg("status.transcriptionError"))
+                        self._finish_transcription(
+                            "error", has_draft, put,
+                            generation=gen,
+                            draft_segments=(draft_snapshot if recovery_is_draft else []),
+                            stem=stem,
+                            wavs=wav_snapshot,
+                        )
+                        return
+                    from transcribe.params import default_params
+                    from transcribe import pipeline
+                    params = default_params(
+                        language,
+                        self._glossary_prompt()
+                        if glossary_prompt_override is None
+                        else glossary_prompt_override,
+                    )
                     if engine_key == "local":
-                        from transcribe.engine_pool import get_engine
-                        cached_engine = get_engine(engine_key, engine_model)
-                    try:
-                        segments = pipeline.transcribe_room(
+                        put("status", _msg("status.transcribing"))
+
+                    # The pipeline reports coarse stages (transcribing vs.
+                    # speaker separation) that granular (done, total) progress
+                    # cannot express — pyannote/runtime diarization emits no
+                    # progress of its own, so the UI needs the stage to stay
+                    # truthful.
+                    def stage(key: str) -> None:
+                        if cancel_event.is_set():
+                            raise _TranscriptionCancelled()
+                        put("transcription_stage", key)
+
+                    if mode_key == "call":
+                        cached_engine = None
+                        if reuse_cached_engine or engine_key == "local":
+                            from transcribe.engine_pool import get_engine
+                            cached_engine = get_engine(engine_key, engine_model)
+                        segments = pipeline.transcribe_call(
                             *args,
                             params=params,
                             progress=progress,
                             stage=stage,
                             engine_model=engine_model,
                             engine=cached_engine,
-                            with_diarization=with_diarization,
-                            max_speakers=max_speakers,
                         )
-                    except pipeline.DiarizationFailure as exc:
-                        segments = list(exc.segments)
-                        diarization_warning = _msg(
-                            "warn.diarizationFailed",
-                            message=str(exc),
+                    elif mode_key == "online":
+                        cached_engine = None
+                        if reuse_cached_engine or engine_key == "local":
+                            from transcribe.engine_pool import get_engine
+                            cached_engine = get_engine(engine_key, engine_model)
+                        try:
+                            segments = pipeline.transcribe_online(
+                                *args,
+                                params=params,
+                                progress=progress,
+                                stage=stage,
+                                engine_model=engine_model,
+                                engine=cached_engine,
+                                max_speakers=max_speakers,
+                            )
+                        except pipeline.DiarizationFailure as exc:
+                            segments = list(exc.segments)
+                            diarization_warning = _msg(
+                                "warn.diarizationFailed",
+                                message=str(exc),
+                            )
+                    else:
+                        cached_engine = None
+                        if engine_key == "local":
+                            from transcribe.engine_pool import get_engine
+                            cached_engine = get_engine(engine_key, engine_model)
+                        try:
+                            segments = pipeline.transcribe_room(
+                                *args,
+                                params=params,
+                                progress=progress,
+                                stage=stage,
+                                engine_model=engine_model,
+                                engine=cached_engine,
+                                with_diarization=with_diarization,
+                                max_speakers=max_speakers,
+                            )
+                        except pipeline.DiarizationFailure as exc:
+                            segments = list(exc.segments)
+                            diarization_warning = _msg(
+                                "warn.diarizationFailed",
+                                message=str(exc),
+                            )
+                    if (
+                        with_diarization
+                        and mode_key in ("room", "online")
+                        and segments
+                        and not any(
+                            segment.speaker
+                            and (
+                                segment.speaker not in {"unknown", "me", "them"}
+                                if mode_key == "online"
+                                else segment.speaker != "unknown"
+                            )
+                            for segment in segments
                         )
-                if (
-                    with_diarization
-                    and mode_key in ("room", "online")
-                    and segments
-                    and not any(
-                        segment.speaker
-                        and (
-                            segment.speaker not in {"unknown", "me", "them"}
-                            if mode_key == "online"
-                            else segment.speaker != "unknown"
-                        )
-                        for segment in segments
-                    )
-                    and diarization_warning is None
-                ):
-                    diarization_warning = _msg("warn.diarizationNoSpeakers")
+                        and diarization_warning is None
+                    ):
+                        diarization_warning = _msg("warn.diarizationNoSpeakers")
                 if mode_key in ("room", "online"):
                     from diarize.assign import assign_speaker_ids
 
                     assign_speaker_ids(segments)
+                # Committed inside the state lock below, before any ``done``
+                # event, so the payload and the auto-save read the same
+                # provenance. The Nemotron replay is the offline final.
+                quality = "final" if engine_key == "nemotron" else "improved"
+                quality_method = (
+                    "offline" if engine_key == "nemotron" else "final"
+                )
+                # The offline replay never diarizes: for Nemotron the online
+                # loopback is inherently one combined remote voice, so the
+                # pipeline's ``not with_diarization`` factor is implicitly
+                # false and does not apply.
+                remote_speakers_combined = bool(
+                    mode_key == "online"
+                    and (engine_key == "nemotron" or not with_diarization)
+                )
                 with self._transcribe_state_lock:
                     if not self._transcription_generation_current(gen):
                         return
@@ -5894,16 +6470,18 @@ class WebApi:
                     self._last_segments = segments
                     self._last_stem = stem
                     self._last_transcript_is_draft = False
-                    self._last_transcript_quality = "improved"
-                    self._last_transcription_method = "final"
+                    self._last_transcript_quality = quality
+                    self._last_transcription_method = quality_method
                     self._last_transcription_model_id = engine_model
                     self._last_transcription_language = language
-                    self._last_remote_speakers_combined = bool(
-                        mode_key == "online" and not with_diarization
-                    )
+                    self._last_remote_speakers_combined = remote_speakers_combined
                     if invalidate_saved_analysis:
                         self._transcript_content_dirty = True
-                    self._transcription_warning = diarization_warning or ""
+                    # A diarization warning describes the pass itself, so it
+                    # wins over the pass-level fallback banner.
+                    self._transcription_warning = (
+                        diarization_warning or persistent_warning or ""
+                    )
                 if mode_key == "room" and with_diarization:
                     from diarize.assign import assign_me_them
                     assign_me_them(segments)
@@ -5949,13 +6527,11 @@ class WebApi:
                         "draft": False,
                         "finalizing": False,
                         "duration": duration,
-                        "quality": "improved",
-                        "remote_speakers_combined": bool(
-                            mode_key == "online" and not with_diarization
-                        ),
+                        "quality": quality,
+                        "remote_speakers_combined": remote_speakers_combined,
                     },
                 ))
-                put("transcript_quality", "improved")
+                put("transcript_quality", quality)
                 if diarization_warning:
                     put("transcription_warning", diarization_warning)
                     put("warn", diarization_warning)
@@ -5972,7 +6548,7 @@ class WebApi:
                             stem=stem,
                             wavs=wav_snapshot,
                             generation=gen,
-                            quality="improved",
+                            quality=quality,
                         )
                     )
                 # The pending title is consumed only when a save actually
@@ -6046,7 +6622,7 @@ class WebApi:
             preserve_existing=True,
         )
         quality = getattr(self, "_last_transcript_quality", "") or "improved"
-        delete_source = bool(delete_wav) and quality == "improved"
+        delete_source = bool(delete_wav) and quality not in {"quick", "final"}
         try:
             with self._output_guard():
                 paths = write_both(
@@ -6125,7 +6701,8 @@ class WebApi:
         source_wavs = wavs if wavs is not None else getattr(self, "_last_wavs", {})
         try:
             delete_wav = (
-                self.settings.delete_wav_after and quality == "improved"
+                self.settings.delete_wav_after
+                and quality not in {"quick", "final"}
             )
             # Hold the transcription state lock through the final write. This
             # gives cancel_transcription an atomic boundary: it either bumps

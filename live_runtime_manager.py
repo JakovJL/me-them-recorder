@@ -139,6 +139,11 @@ def snapshot(directory: Path = LIVE_RUNTIME_DIR) -> dict:
         }
 
 
+def supports_offline_context(directory: Path = LIVE_RUNTIME_DIR) -> bool:
+    """Whether the installed runtime accepts the offline context_right field."""
+    return "offline-context" in snapshot(directory).get("capabilities", [])
+
+
 def _download(
     url: str,
     target: Path,

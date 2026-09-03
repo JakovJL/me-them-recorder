@@ -192,6 +192,83 @@ def test_improvement_uses_frozen_quick_meeting_glossary(tmp_path):
     assert "Nemotron" in started[0][1]["glossary_prompt_override"]
 
 
+def test_improve_rejects_nemotron_engine():
+    """Nemotron cannot run an improve pass: its offline replay already
+    produced the final text the pass would rebuild, so the engine is
+    refused up front instead of silently re-replaying the audio."""
+    api = _api()
+    result = api.improve_transcript(engine="nemotron")
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.invalidImproveEngine"
+
+
+def test_improve_rejects_unknown_engine():
+    api = _api()
+    result = api.improve_transcript(engine="turbo")
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.invalidImproveEngine"
+
+
+def test_improve_local_model_override(tmp_path):
+    """An explicit engine/model pair reaches _start_transcription as one-off
+    overrides without touching the persisted settings."""
+    api = _api()
+    source = tmp_path / "source.wav"
+    source.write_bytes(b"audio")
+    api._last_wavs = {"me": str(source)}
+    started = []
+    api._start_transcription = lambda *args, **kwargs: started.append(
+        (args, kwargs)
+    ) or True
+
+    result = api.improve_transcript(engine="local", model="medium")
+
+    assert result == {"ok": True}
+    assert started[0][1]["engine_override"] == "local"
+    assert started[0][1]["model_override"] == "medium"
+    # One-off overrides must never rewrite the settings engine/model.
+    assert api.settings.engine == "local"
+    assert api.settings.whisper_model == "large-v3-turbo"
+
+
+def test_improve_without_engine_on_nemotron_settings_defaults_to_local(tmp_path):
+    """No-args improve under a nemotron settings engine must not replay the
+    offline final again: the effective engine defaults to local Whisper."""
+    api = _api()
+    api.settings.engine = "nemotron"
+    source = tmp_path / "source.wav"
+    source.write_bytes(b"audio")
+    api._last_wavs = {"me": str(source)}
+    started = []
+    api._start_transcription = lambda *args, **kwargs: started.append(
+        (args, kwargs)
+    ) or True
+
+    result = api.improve_transcript()
+
+    assert result == {"ok": True}
+    assert started[0][1]["engine_override"] == "local"
+    assert started[0][1]["model_override"] == api.settings.whisper_model
+    # The settings engine itself is untouched.
+    assert api.settings.engine == "nemotron"
+
+
+def test_improve_rejects_unknown_model():
+    api = _api()
+    result = api.improve_transcript(engine="local", model="gpt-4o")
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.unknownModel"
+
+
+def test_improve_groq_engine_without_key_is_refused():
+    api = _api()
+    api.settings.engine = "groq"
+    api._groq_key = ""
+    result = api.improve_transcript(engine="groq")
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.groqKeyMissing"
+
+
 def test_cancel_recovery_pass_keeps_live_draft_and_new_handles(monkeypatch):
     """Cancelling a failed-live recovery pass must not lose the live text.
 

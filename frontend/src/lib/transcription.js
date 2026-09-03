@@ -33,3 +33,18 @@ export function transcriptionLabelKey(stage, phase, phaseTotal) {
   if (phaseTotal > 1) return phase === 0 ? 'transcribingMic' : 'transcribingSystem';
   return 'transcribing';
 }
+
+/**
+ * Which post-Stop radio (if any) SettingsDialog highlights for the stored
+ * value. Explicit choices highlight themselves. The ``auto`` sentinel is
+ * resolved the way the backend resolves it for the Stop flow — streaming
+ * keeps the quick transcript, chunked asks — EXCEPT on the nemotron engine,
+ * whose ``auto`` runs the offline final (a better draft, not a visible
+ * radio): highlight nothing there instead of mislabeling it "keep quick".
+ * Returns '' when no radio matches.
+ */
+export function effectivePostStopChoice(postStop, liveMethod, engine) {
+  if (postStop !== 'auto') return postStop || '';
+  if (engine === 'nemotron') return '';
+  return liveMethod === 'streaming' ? 'keep_quick' : 'ask';
+}

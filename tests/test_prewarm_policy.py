@@ -135,3 +135,23 @@ def test_explicit_prewarm_is_not_suppressed_in_idle_config(monkeypatch):
     _join(api)
 
     assert engine_calls == ["get", "warm"]
+
+
+def test_nemotron_engine_never_prewarms_whisper(monkeypatch):
+    """The Nemotron engine never runs WhisperX in the session: its final is
+    the native replay. Startup must not warm Whisper even when the live
+    setup is missing, and regardless of the recording mode (Room falls
+    back to Whisper, but that path loads on demand like a later Improve)."""
+    api = _api(engine="nemotron")
+    engine_calls: list = []
+    _idle_setup(monkeypatch, ready=False, engine_calls=engine_calls)
+
+    assert api._local_engine_idle_at_startup() is True
+    api.settings.mode = "room"
+    assert api._local_engine_idle_at_startup() is True
+
+    api._prewarm_at_startup()
+    _join(api)
+
+    assert engine_calls == []
+    assert api._prewarm_thread is None

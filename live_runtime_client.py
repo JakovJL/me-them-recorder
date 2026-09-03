@@ -204,8 +204,16 @@ class LiveRuntimeClient:
     def unload_model(self) -> dict:
         return self._request("unload_model", {})
 
-    def begin(self, stream_id: str, language: str) -> dict:
-        return self._request("begin", {"stream": stream_id, "language": language})
+    def begin(
+        self, stream_id: str, language: str, context_right: int | None = None
+    ) -> dict:
+        params: dict = {"stream": stream_id, "language": language}
+        # Truthiness is deliberate: 0 and None both omit the field, which the
+        # runtime treats identically (absent -> R=0). Only a positive trained
+        # value crosses the wire.
+        if context_right:
+            params["context_right"] = int(context_right)
+        return self._request("begin", params)
 
     def feed(self, stream_id: str, pcm16: np.ndarray) -> dict:
         samples = np.asarray(pcm16, dtype="<i2").reshape(-1)

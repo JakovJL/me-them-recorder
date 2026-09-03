@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   decodeTranscriptionProgress,
   transcriptionLabelKey,
+  effectivePostStopChoice,
 } from '../src/lib/transcription.js';
 import { translate } from '../src/lib/i18n/index.js';
 
@@ -108,5 +109,26 @@ describe('analysis/search titlebar status keys', () => {
       const out = translate(locale, progress[0], { percent: 7 });
       assert.equal(out, `${base} 7%`, `${locale}: analyzingProgress should extend analyzing`);
     }
+  });
+});
+
+describe('effectivePostStopChoice', () => {
+  test('the auto sentinel resolves by live method on full-ASR engines', () => {
+    assert.equal(effectivePostStopChoice('auto', 'streaming', 'local'), 'keep_quick');
+    assert.equal(effectivePostStopChoice('auto', 'chunked', 'groq'), 'ask');
+  });
+
+  test('auto on the nemotron engine highlights nothing', () => {
+    // Nemotron resolves auto to the offline final — a better draft that no
+    // visible radio represents; highlighting keep_quick would mislabel it.
+    assert.equal(effectivePostStopChoice('auto', 'streaming', 'nemotron'), '');
+    assert.equal(effectivePostStopChoice('auto', 'chunked', 'nemotron'), '');
+  });
+
+  test('explicit choices highlight themselves on every engine', () => {
+    assert.equal(effectivePostStopChoice('keep_quick', 'chunked', 'nemotron'), 'keep_quick');
+    assert.equal(effectivePostStopChoice('auto_improve', 'streaming', 'local'), 'auto_improve');
+    assert.equal(effectivePostStopChoice('ask', 'streaming', 'groq'), 'ask');
+    assert.equal(effectivePostStopChoice(undefined, 'streaming', 'local'), '');
   });
 });

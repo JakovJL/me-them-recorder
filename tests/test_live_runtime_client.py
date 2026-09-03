@@ -51,6 +51,25 @@ def test_client_sends_two_streams_and_pcm16(monkeypatch, tmp_path):
     assert calls[4][1]["pcm16"] == "//8AAAEA"
 
 
+def test_begin_omits_context_right_unless_requested():
+    import live_runtime_client as lrc
+
+    recorded = {}
+
+    class Fake(lrc.LiveRuntimeClient):
+        def _request(self, method, params, timeout=None):
+            recorded["call"] = (method, dict(params))
+            return {}
+
+    fake = Fake()
+    fake.begin("me", "ru-RU")
+    assert recorded["call"] == ("begin", {"stream": "me", "language": "ru-RU"})
+    fake.begin("me", "ru-RU", context_right=13)
+    assert recorded["call"] == (
+        "begin", {"stream": "me", "language": "ru-RU", "context_right": 13},
+    )
+
+
 def test_client_rejects_model_outside_root(monkeypatch, tmp_path):
     root = tmp_path / "models"
     root.mkdir()

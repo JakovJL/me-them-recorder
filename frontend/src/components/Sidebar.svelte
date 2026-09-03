@@ -11,7 +11,7 @@
   import { confirmDialog } from '../lib/confirm.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
-  import { modelDownloadRelevant, selectWhisperModel } from '../lib/local-models.js';
+  import { modelDownloadRelevant, nemotronModelOptions, selectWhisperModel } from '../lib/local-models.js';
 
   export let collapsed = false;
 
@@ -152,17 +152,26 @@
   $: liveStreaming = $modelsState.live_streaming || {
     models: [], runtime: {}, download: null, total_bytes: 0, cache_path: '',
   };
+  // The Nemotron engine's "model" is a streaming quant: the main Model field
+  // becomes the quant picker (writing live_streaming_model) and the live
+  // module collapses to Streaming|Off — chunked live and a second picker
+  // would be dead controls for this engine.
+  $: nemotronEngine = m.engine === 'nemotron';
   $: liveRuntimeReady = Boolean(liveStreaming.runtime?.ready);
   $: liveDownload = liveStreaming.download || null;
   $: liveDownloading = liveDownload?.state === 'running';
   $: liveLocked = locked || liveDownloading;
   $: isRoom = m.mode === 'room';
-  $: streamingModelLocked = liveLocked || m.live_transcription_method !== 'streaming';
+  $: streamingModelLocked = liveLocked
+    || (!nemotronEngine && m.live_transcription_method !== 'streaming');
   $: activeLiveModel = liveStreaming.models.find((model) => model.id === m.live_streaming_model) || null;
   $: liveModelOptions = (liveStreaming.models.length
     ? liveStreaming.models
     : FALLBACK_LIVE_MODELS
   ).map((model) => ({ value: model.id, label: liveModelLabel(model) }));
+  $: nemotronModelValues = nemotronModelOptions(
+    liveStreaming.models.length ? liveStreaming.models : FALLBACK_LIVE_MODELS,
+  );
 
   function liveModelLabel(model) {
     return `Nemotron 3.5 Streaming · ${String(model.quant || '').replace('_K_M', '').replace('_0', '')}`;
@@ -273,17 +282,31 @@
         on:change={(e) => changeSetting('set_engine', 'engine', e.detail)}
       />
     </div>
+    {#if nemotronEngine}
+      <p class="engine-hint" role="note">{$t('sidebar.nemotronEngineHint')}</p>
+    {/if}
 
     <div class="field">
       <label for="model">{$t('sidebar.model')}</label>
-      <Dropdown
-        id="model"
-        value={m.model}
-        options={m.model_values}
-        disabled={modelLocked}
-        ariaLabel={$t('sidebar.model')}
-        on:change={(e) => changeModel(e.detail)}
-      />
+      {#if nemotronEngine}
+        <Dropdown
+          id="model"
+          value={m.live_streaming_model}
+          options={nemotronModelValues}
+          disabled={modelLocked}
+          ariaLabel={$t('sidebar.model')}
+          on:change={(e) => setLiveStreamingModel(e.detail)}
+        />
+      {:else}
+        <Dropdown
+          id="model"
+          value={m.model}
+          options={m.model_values}
+          disabled={modelLocked}
+          ariaLabel={$t('sidebar.model')}
+          on:change={(e) => changeModel(e.detail)}
+        />
+      {/if}
     </div>
     {#if activeWhisperMissing}
       <p class="model-missing" role="alert">{$t('settings.localModelsNotDownloaded')}</p>
@@ -307,19 +330,21 @@
       <span>{$t('settings.liveTranscription')}</span>
       <button class="link" on:click={openLiveSettings} disabled={locked}>{$t('sidebar.liveSettings')}</button>
     </div>
-    <div class="live-seg" role="group" aria-label={$t('settings.liveMethod')}>
+    <div class="live-seg" class:two={nemotronEngine} role="group" aria-label={$t('settings.liveMethod')}>
       <button
         class:active={!m.live_transcription}
         disabled={liveLocked}
         aria-pressed={!m.live_transcription}
         on:click={() => setLiveMode('off')}
       >{$t('sidebar.liveOff')}</button>
-      <button
-        class:active={m.live_transcription && m.live_transcription_method === 'chunked'}
-        disabled={liveLocked || isRoom}
-        aria-pressed={m.live_transcription && m.live_transcription_method === 'chunked'}
-        on:click={() => setLiveMode('chunked')}
-      >{$t('settings.liveMethodChunked')}</button>
+      {#if !nemotronEngine}
+        <button
+          class:active={m.live_transcription && m.live_transcription_method === 'chunked'}
+          disabled={liveLocked || isRoom}
+          aria-pressed={m.live_transcription && m.live_transcription_method === 'chunked'}
+          on:click={() => setLiveMode('chunked')}
+        >{$t('settings.liveMethodChunked')}</button>
+      {/if}
       <button
         class:active={m.live_transcription && m.live_transcription_method === 'streaming'}
         disabled={liveLocked || isRoom}
@@ -331,18 +356,20 @@
       <p class="live-note" role="note">{$t('settings.liveOnlyCall')}</p>
     {/if}
     {#if m.live_transcription && !isRoom}
-      <div class="field">
-        <label for="live-model">{$t('settings.liveModel')}</label>
-        <Dropdown
-          id="live-model"
-          value={m.live_streaming_model}
-          options={liveModelOptions}
-          disabled={streamingModelLocked}
-          ariaLabel={$t('settings.liveModel')}
-          on:change={(e) => setLiveStreamingModel(e.detail)}
-        />
-      </div>
-      {#if m.live_transcription_method === 'chunked'}
+      {#if !nemotronEngine}
+        <div class="field">
+          <label for="live-model">{$t('settings.liveModel')}</label>
+          <Dropdown
+            id="live-model"
+            value={m.live_streaming_model}
+            options={liveModelOptions}
+            disabled={streamingModelLocked}
+            ariaLabel={$t('settings.liveModel')}
+            on:change={(e) => setLiveStreamingModel(e.detail)}
+          />
+        </div>
+      {/if}
+      {#if m.live_transcription_method === 'chunked' && !nemotronEngine}
         <p class="live-note live-blocked" role="note">{$t('sidebar.liveModelBlocked')}</p>
       {:else}
         {#if !liveRuntimeReady}
@@ -479,6 +506,9 @@
   }
   .model-missing { margin: 0; color: var(--danger-text); font-size: var(--font-size-caption); }
   .mode-device-hint { margin: 0; color: var(--warning-text); font-size: var(--font-size-caption); line-height: 1.35; }
+  /* The Nemotron engine note under Engine: informational, not a warning, so
+     it reads as guidance rather than an alarm. */
+  .engine-hint { margin: 0; color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.35; }
   .link { background: none; color: var(--accent-ink); padding: 0; }
   .row-head {
     display: flex;
@@ -515,6 +545,9 @@
   .live-seg button:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
   .live-seg button.active { background: rgba(var(--accent-rgb), 0.16); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
   .live-seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+  /* Nemotron collapses the live methods to Streaming|Off (chunked is a dead
+     control there), so the segmented control sheds its third column. */
+  .live-seg.two { grid-template-columns: 1fr 1fr; }
   .live-note { margin: 0; color: var(--warning-text); font-size: var(--font-size-caption); line-height: 1.35; }
   .live-note.live-blocked { color: var(--danger-text); }
   .live-install {

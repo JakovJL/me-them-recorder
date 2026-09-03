@@ -73,7 +73,7 @@ class Settings:
 
     # Recording mode: "call" | "room" | "online" (see config.MODES)
     mode: str = "call"
-    # Transcription engine: "local" | "groq" (see config.ENGINES)
+    # Transcription engine: "local" | "groq" | "nemotron" (see config.ENGINES)
     engine: str = "local"
     # Local Whisper model size.
     whisper_model: str = "large-v3-turbo"
