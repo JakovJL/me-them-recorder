@@ -1,8 +1,10 @@
 // First-run guide step machine: pure, node-testable. The wizard cannot
 // advance past a step until that step produced its one fact. Scenario choice
 // left onboarding in v2: mode stays whatever settings saved (call by default),
-// Room is picked in the sidebar like any other time.
-export const GUIDE_STEPS = ['mic', 'path'];
+// Room is picked in the sidebar like any other time. The final personalize
+// step carries only optional appearance/saving choices with defaults, so it
+// never gates.
+export const GUIDE_STEPS = ['mic', 'path', 'personalize'];
 
 export function nextStep(step) {
   const index = GUIDE_STEPS.indexOf(step);
@@ -12,6 +14,7 @@ export function nextStep(step) {
 export function canAdvance(step, { micSeen = false, pathReady = false } = {}) {
   if (step === 'mic') return Boolean(micSeen);
   if (step === 'path') return Boolean(pathReady);
+  if (step === 'personalize') return true;
   return false;
 }
 

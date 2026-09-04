@@ -1,14 +1,14 @@
 <script>
-  // First-run guide wizard: mic check -> transcription path, rendered on
-  // the shared Dialog shell. The pure step machine lives in lib/guide.js;
-  // durable wizard progress lives in the guideState store. This component
-  // owns only ephemeral per-open state (inline errors, the local-setup
-  // disclosure, the cloud key field) and the bridge calls that produce each
-  // step's one fact (mic seen, path ready).
+  // First-run guide wizard: mic check -> transcription path -> appearance &
+  // saving, rendered on the shared Dialog shell. The pure step machine lives
+  // in lib/guide.js; durable wizard progress lives in the guideState store.
+  // This component owns only ephemeral per-open state (inline errors, the
+  // local-setup disclosure, the cloud key field) and the bridge calls that
+  // produce each step's one fact (mic seen, path ready).
   import { get } from 'svelte/store';
   import { Cloud, Loader, ShieldCheck, Zap } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
-  import { call, showToast, setUiLanguage } from '../lib/bridge.js';
+  import { applyTheme, call, showToast, setUiLanguage } from '../lib/bridge.js';
   import { canAdvance, nextStep, guideLocalCardKind, guideNemotronQuant } from '../lib/guide.js';
   import { formatBytes } from '../lib/format.js';
   import { applyLocale, locale, msg, t } from '../lib/i18n.svelte.js';
@@ -172,7 +172,7 @@
     // Continue available so a machine without a working mic can still pass.
     const micSkipped = state.step === 'mic' && Boolean(micError);
     if (!micSkipped && !canAdvance(state.step, state)) return;
-    if (state.step === 'path') {
+    if (state.step === 'personalize') {
       await finish();
       return;
     }
@@ -372,6 +372,39 @@
     }
     guideState.update((s) => ({ ...s, pathKind: 'cloud', pathReady: true }));
   }
+
+  // ---- personalize step ---------------------------------------------------
+  // Every control applies immediately through its existing setter (same as
+  // Settings), so leaving the step via «Дальше» needs no extra commit and
+  // the defaults are always a complete answer.
+  function setGuideTheme(value) {
+    settings.update((s) => ({ ...s, theme: value }));
+    applyTheme(value);
+    call('set_theme', value);
+  }
+
+  function setGuideAutoSaveSummary(event) {
+    const checked = event.target.checked;
+    settings.update((s) => ({ ...s, auto_save_analysis: checked }));
+    call('set_auto_save_analysis', checked);
+  }
+
+  function setGuideDeleteWav(value) {
+    settings.update((s) => ({ ...s, delete_wav_after: value }));
+    call('set_delete_wav', value);
+  }
+
+  async function setGuideMeName(event) {
+    const name = (event.currentTarget.value || '').trim();
+    const previous = get(settings).me_name || '';
+    settings.update((s) => ({ ...s, me_name: name }));
+    const result = await call('set_me_name', name);
+    if (!result || result.ok === false) {
+      settings.update((s) => ({ ...s, me_name: previous }));
+      return;
+    }
+    settings.update((s) => ({ ...s, me_name: result.me_name }));
+  }
 </script>
 
 {#if $guideState.open}
@@ -408,7 +441,7 @@
           {/if}
         </div>
       </div>
-    {:else}
+    {:else if $guideState.step === 'path'}
       <p class="lead">{$t('guide.pathLead')}</p>
       <div class="hw-verdict">
         <span class="hw-text">{$t(nvidia ? 'guide.detectedGpu' : 'guide.detectedCpu')}</span>
@@ -526,6 +559,76 @@
           {/if}
         </div>
       </div>
+    {:else if $guideState.step === 'personalize'}
+      <p class="lead">{$t('guide.personalizeLead')}</p>
+      <div class="pers">
+        <div class="pers-row">
+          <div class="pers-copy">
+            <strong>{$t('guide.themeLabel')}</strong>
+          </div>
+          <div class="pers-pair">
+            <button
+              class="pers-opt"
+              class:selected={$settings.theme !== 'light'}
+              aria-pressed={$settings.theme !== 'light'}
+              on:click={() => setGuideTheme('dark')}
+            >{$t('guide.themeDark')}</button>
+            <button
+              class="pers-opt"
+              class:selected={$settings.theme === 'light'}
+              aria-pressed={$settings.theme === 'light'}
+              on:click={() => setGuideTheme('light')}
+            >{$t('guide.themeLight')}</button>
+          </div>
+        </div>
+        <div class="pers-row">
+          <div class="pers-copy">
+            <strong>{$t('guide.autoSaveSummary')}</strong>
+            <small>{$t('guide.autoSaveSummaryHint')}</small>
+          </div>
+          <label class="pers-toggle">
+            <input
+              type="checkbox"
+              checked={$settings.auto_save_analysis}
+              on:change={setGuideAutoSaveSummary}
+            />
+            {$settings.auto_save_analysis ? $t('common.yes') : $t('common.no')}
+          </label>
+        </div>
+        <div class="pers-row">
+          <div class="pers-copy">
+            <strong>{$t('guide.sourceAudioLabel')}</strong>
+            <small>{$t('guide.sourceAudioHint')}</small>
+          </div>
+          <div class="pers-pair">
+            <button
+              class="pers-opt"
+              class:selected={!$settings.delete_wav_after}
+              aria-pressed={!$settings.delete_wav_after}
+              on:click={() => setGuideDeleteWav(false)}
+            >{$t('guide.sourceAudioKeep')}</button>
+            <button
+              class="pers-opt"
+              class:selected={$settings.delete_wav_after}
+              aria-pressed={$settings.delete_wav_after}
+              on:click={() => setGuideDeleteWav(true)}
+            >{$t('guide.sourceAudioDelete')}</button>
+          </div>
+        </div>
+        <div class="pers-row">
+          <div class="pers-copy">
+            <strong>{$t('guide.meNameLabel')}</strong>
+          </div>
+          <input
+            class="pers-name"
+            type="text"
+            value={$settings.me_name || ''}
+            placeholder={$t('guide.meNamePlaceholder')}
+            aria-label={$t('guide.meNameLabel')}
+            on:change={setGuideMeName}
+          />
+        </div>
+      </div>
     {/if}
     <svelte:fragment slot="footer">
       <select
@@ -544,7 +647,7 @@
           disabled={!micError && (localBusy || !canAdvance($guideState.step, $guideState))}
           on:click={advance}
         >
-          {$t($guideState.step === 'path' ? 'guide.finish' : 'guide.continue')}
+          {$t($guideState.step === 'personalize' ? 'guide.finish' : 'guide.continue')}
         </button>
       {/if}
     </svelte:fragment>
@@ -553,6 +656,36 @@
 
 <style>
   .lead { margin: 2px 0 12px; color: var(--text); }
+
+  /* Personalize step: label + control rows, everything preselected so the
+     step never blocks. Selection highlights with the action color like the
+     path cards above. */
+  .pers { display: grid; gap: 10px; }
+  .pers-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--bg-elev);
+    padding: 10px 12px;
+  }
+  .pers-copy { display: grid; gap: 2px; min-width: 0; }
+  .pers-copy strong { color: var(--text); font-size: var(--font-size-controls); }
+  .pers-copy small { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .pers-pair { display: flex; gap: 6px; flex: 0 0 auto; }
+  .pers-opt {
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: transparent; color: var(--text-dim);
+    padding: 5px 10px; font-size: var(--font-size-controls); cursor: pointer;
+  }
+  .pers-opt.selected { border-color: var(--accent); color: var(--text); }
+  .pers-toggle {
+    display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
+    color: var(--text-dim); font-size: var(--font-size-controls);
+  }
+  .pers-name {
+    width: 140px; border: 1px solid var(--border); border-radius: var(--radius);
+    background: transparent; color: var(--text);
+    padding: 5px 10px; font-size: var(--font-size-controls);
+  }
 
   .hw-verdict {
     display: flex;

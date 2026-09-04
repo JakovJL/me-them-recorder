@@ -3704,6 +3704,13 @@ class WebApi:
         self._persist_settings()
         self._put("settings", {"auto_save_transcript": self.settings.auto_save_transcript})
 
+    def set_auto_save_analysis(self, value: bool) -> None:
+        if self._reject_locked_configuration():
+            return
+        self.settings.auto_save_analysis = bool(value)
+        self._persist_settings()
+        self._put("settings", {"auto_save_analysis": self.settings.auto_save_analysis})
+
     def set_live_transcription(self, value: bool) -> None:
         if self._reject_locked_configuration():
             return
@@ -7215,6 +7222,37 @@ class WebApi:
         self._put("status", _msg("status.analysisAutosaved", stem=stem))
         self._emit_meeting_history()
 
+    def _persist_fresh_analysis(self, result: dict, stem: str) -> bool:
+        """Auto-save a just-completed summary the user is looking at.
+
+        Called on the live-publish path when ``auto_save_analysis`` is on.
+        Same on-disk rules as ``_autosave_stale_analysis`` (attach only to a
+        saved transcript, one output lock), but the status announces the
+        auto-save itself. A failed write keeps the ``ready`` result so the
+        manual Save still works — it must never fail the job.
+        """
+        if not stem:
+            return False
+        from config import OUTPUT_DIR
+        from output import write_analysis
+
+        summary_name = ""
+        with self._output_lock:
+            if not (OUTPUT_DIR / f"{stem}.json").is_file():
+                log.info(
+                    "fresh analysis for %s not autosaved (transcript not saved)", stem
+                )
+                return False
+            try:
+                paths = write_analysis(result, stem=stem, out_dir=OUTPUT_DIR)
+                summary_name = paths["summary"].name
+            except Exception:  # noqa: BLE001
+                log.exception("could not autosave analysis for %s", stem)
+                return False
+        self._put("status", _msg("status.analysisSaved", name=summary_name))
+        self._emit_meeting_history()
+        return True
+
     def analyze_transcript(self, focus=None) -> dict:
         """Generate the meeting summary for the current transcript.
 
@@ -7347,7 +7385,15 @@ class WebApi:
                     return
                 self._last_analysis = result
                 self._put("analysis_done", result)
-                self._put("status", _msg("status.analysisReady"))
+                # The auto-save status replaces "Резюме готово" — the summary
+                # is already on disk. A skipped or failed write (setting off,
+                # unsaved transcript, I/O error) falls back to the ordinary
+                # ready status and the manual Save.
+                if not (
+                    self.settings.auto_save_analysis
+                    and self._persist_fresh_analysis(result, job_stem)
+                ):
+                    self._put("status", _msg("status.analysisReady"))
                 self._finish_analysis("ready")
             except _AnalysisCancelled:
                 # Explicit user cancel observed at a checkpoint: the cancel

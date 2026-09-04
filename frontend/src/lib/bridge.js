@@ -96,6 +96,7 @@ function installDevApi() {
     recording_audio_format: 'opus',
     delete_wav_after: false,
     auto_save_transcript: true,
+    auto_save_analysis: true,
     theme: 'dark',
     theme_style: 'studio',
     animations: true,
@@ -220,6 +221,10 @@ function installDevApi() {
       set_auto_save_transcript: async (value) => {
         state.auto_save_transcript = Boolean(value);
         return { ok: true, value: state.auto_save_transcript };
+      },
+      set_auto_save_analysis: async (value) => {
+        state.auto_save_analysis = Boolean(value);
+        return { ok: true, value: state.auto_save_analysis };
       },
       set_live_transcription: async (value) => ({ ok: true, value }),
       set_live_transcription_method: async (value) => ({ ok: true, value }),

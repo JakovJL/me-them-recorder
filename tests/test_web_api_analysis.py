@@ -385,6 +385,7 @@ def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
+    api._output_lock = threading.Lock()
     api._content_gen = 0
     api._transcribing = False
     api._analyzing = False
@@ -645,6 +646,9 @@ def test_analysis_publishes_live_when_user_returns_to_same_meeting(monkeypatch, 
     import gui.web_api as web_api
 
     api = _stale_api(monkeypatch, tmp_path)  # _last_stem == "meeting_left"
+    # This test pins live publishing versus the STALE autosave; the fresh
+    # auto-save has its own tests below.
+    api.settings.auto_save_analysis = False
     payload = {"summary": "Итоги", "model": "model:free"}
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
@@ -664,6 +668,122 @@ def test_analysis_publishes_live_when_user_returns_to_same_meeting(monkeypatch, 
     assert api._analyzing is False
     assert api._last_analysis == payload  # published to the current workspace
     assert not (tmp_path / "meeting_left.analysis.json").exists()  # not auto-saved
+
+
+def test_fresh_analysis_autosaves_to_the_open_meeting(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)  # default settings: auto_save_analysis
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+    payload = {"summary": "Итоги", "model": "model:free"}
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None):
+        return payload  # the user stays on this meeting the whole time
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    events = api.poll()
+
+    assert api._analyzing is False
+    assert api._last_analysis == payload  # still published to the workspace
+    assert (tmp_path / "meeting_left.analysis.json").is_file()
+    assert (tmp_path / "meeting_left.summary.md").is_file()
+    assert any(
+        e["kind"] == "status"
+        and e["payload"] == {"key": "status.analysisSaved",
+                             "params": {"name": "meeting_left.summary.md"}}
+        for e in events
+    )
+
+
+def test_fresh_analysis_autosave_disabled_keeps_manual_save(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)
+    api.settings.auto_save_analysis = False
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None):
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    events = api.poll()
+
+    assert api._last_analysis is not None
+    assert not (tmp_path / "meeting_left.analysis.json").exists()
+    assert any(
+        e["kind"] == "status"
+        and e["payload"].get("key") == "status.analysisReady"
+        for e in events
+    )
+
+
+def test_fresh_analysis_autosave_skipped_without_saved_transcript(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)  # no meeting_left.json on disk
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None):
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    events = api.poll()
+
+    assert api._analysis_state == "ready"
+    assert not (tmp_path / "meeting_left.analysis.json").exists()
+    assert any(
+        e["kind"] == "status"
+        and e["payload"].get("key") == "status.analysisReady"
+        for e in events
+    )
+
+
+def test_fresh_analysis_autosave_failure_keeps_ready(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    import output as output_module
+
+    api = _stale_api(monkeypatch, tmp_path)
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+
+    def broken_write(result, stem, out_dir=None):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(output_module, "write_analysis", broken_write)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None):
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    # The failed write must not fail the job: the result stays ready for a
+    # manual Save and the ordinary ready status is announced instead.
+    assert api._analysis_state == "ready"
+    assert api._last_analysis is not None
+    events = api.poll()
+    assert any(
+        e["kind"] == "status"
+        and e["payload"].get("key") == "status.analysisReady"
+        for e in events
+    )
 
 
 def test_analysis_progress_suppressed_after_user_leaves(monkeypatch):
@@ -1153,6 +1273,7 @@ def test_analyze_transcript_forwards_focus_to_provider(monkeypatch):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
+    api._output_lock = threading.Lock()
     api._content_gen = 0
     api._transcribing = False
     api._analyzing = False

@@ -1,9 +1,11 @@
 import liveFeature from './live-feature.js';
 import nemotronFeature from './nemotron-feature.js';
+import personalizeFeature from './personalize-feature.js';
 
 export default {
   ...liveFeature.ru,
   ...nemotronFeature.ru,
+  ...personalizeFeature.ru,
   'dialog.cancel': 'Отмена',
   'dialog.download': 'Скачать',
   'dialog.delete': 'Удалить',

@@ -91,6 +91,17 @@ def test_auto_save_transcript_defaults_true():
     assert Settings().auto_save_transcript is True
 
 
+def test_auto_save_analysis_defaults_true_and_validates_bool():
+    from settings import Settings
+
+    settings = Settings()
+    assert settings.auto_save_analysis is True
+    settings.auto_save_analysis = "yes"
+    assert any(
+        "auto_save_analysis" in problem for problem in settings.validate()
+    )
+
+
 def test_global_hotkey_setters_persist_and_reregister(monkeypatch):
     from settings import Settings
 

@@ -714,6 +714,12 @@
     call('set_auto_save_transcript', checked);
   }
 
+  function setAutoSaveSummary(e) {
+    const checked = e.target.checked;
+    settings.update((s) => ({ ...s, auto_save_analysis: checked }));
+    call('set_auto_save_analysis', checked);
+  }
+
   async function setGlobalHotkey(field, method, event) {
     const previous = $settings[field] || '';
     const value = event.currentTarget.value.trim().toLowerCase();
@@ -1808,6 +1814,16 @@
                   <label class="checkbox compact">
                     <input type="checkbox" checked={$settings.auto_save_transcript} on:change={setAutoSaveTranscript} />
                     {$settings.auto_save_transcript ? $t('common.yes') : $t('common.no')}
+                  </label>
+                </div>
+                <div class="preference-card horizontal">
+                  <div>
+                    <strong>{$t('settings.autoSaveSummary')}</strong>
+                    <span>{$t('settings.autoSaveSummaryDesc')}</span>
+                  </div>
+                  <label class="checkbox compact">
+                    <input type="checkbox" checked={$settings.auto_save_analysis} on:change={setAutoSaveSummary} />
+                    {$settings.auto_save_analysis ? $t('common.yes') : $t('common.no')}
                   </label>
                 </div>
               </div>

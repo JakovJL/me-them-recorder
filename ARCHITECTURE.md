@@ -373,7 +373,9 @@ a speaker remap, or deleting the current meeting — and deliberately NOT when
 merely opening another saved meeting. On completion a job publishes live when the
 user is still on the same transcript (same stem, same content generation, not
 recording/transcribing); this includes browsing away to another meeting and back.
-A job whose transcript the user has left persists its analysis to the original
+With `auto_save_analysis` (default on) a completed summary is written to the
+meeting's analysis sidecars immediately, while the user is looking at it; the
+manual Save stays as an idempotent overwrite. A job whose transcript the user has left persists its analysis to the original
 meeting's saved transcript (`<stem>.analysis.json` + `.summary.md`, only when that
 transcript is saved) and emits a `status.analysisAutosaved` notice, while a stale
 Q&A result is dropped. Loading a meeting whose summary is still generating shows

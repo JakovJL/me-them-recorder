@@ -90,7 +90,7 @@ Two directions, both thread-safe:
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
   `set_analysis_provider`, `set_animations`, `set_language`, `set_local_device`,
   `set_theme`, `set_theme_style`, `set_recording_audio_format`, `set_delete_wav`,
-  `set_auto_save_transcript`, `list_devices`, `set_devices`,
+  `set_auto_save_transcript`, `set_auto_save_analysis`, `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
   `delete_credential`, `start_recording(max_speakers?)`, `pause_recording`,
   `stop_recording`, `transcribe_last`, `pick_audio_file`,
@@ -447,7 +447,7 @@ string lives in the frontend dictionary.
    Local engine, a pyannote download only in Room/Online room modes. This is what lets the
   user flip to Groq/Call and record at once while a local model keeps warming.
 - `src/lib/guide.js` — pure first-run-guide step machine (mic → path)
-  consumed by the first-run wizard: `GUIDE_STEPS` (`mic` → `path`), `nextStep`
+  consumed by the first-run wizard: `GUIDE_STEPS` (`mic` → `path` → `personalize`), `nextStep`
   (next step id or `null` past the last), and `canAdvance(step, facts)`
   which gates each step on its own fact — mic needs `micSeen`, path needs
   `pathReady`. It also owns the hardware-matched local card facts:
@@ -839,7 +839,7 @@ string lives in the frontend dictionary.
   and parks while idle.
   The **General** tab is organized into four labeled
   groups — Recording (source-audio format,
-   deletion, auto-save),
+   deletion, transcript and summary auto-save),
   Hotkeys (global start/stop shortcuts), Updates, and Support — each headed by
   a small uppercase group label so the
    flat preference list reads as distinct clusters. The recording-format selector
@@ -883,7 +883,7 @@ string lives in the frontend dictionary.
   the dialog reports an error instead of claiming success.
 - `src/components/FirstRunGuide.svelte` — the first-run guide wizard, mounted in
   `App.svelte` and opened by `guideState` (backend `first_run_offer` mapped at
-  startup, or the Settings replay). Two steps driven by the pure machine in
+  startup, or the Settings replay). Three steps driven by the pure machine in
   `src/lib/guide.js` (`GUIDE_STEPS`/`nextStep`/`canAdvance`): the mic step runs
   the `test_microphone_start/stop` probe with a live meter fed
   by `micTestLevel` (`micSeen` unlocks the step at the first level above 0.02;
@@ -926,7 +926,14 @@ string lives in the frontend dictionary.
   `guideState.handoffPending` for the Recorder hand-off. Needs-local-setup
   responses from `set_engine` close the guide first, then fall back
   to the shared LocalSetupDialog (the guide layers above the fallback, so
-  opening it underneath would leave it unclickable).
+  opening it underneath would leave it unclickable). The final
+  `personalize` step never gates (`canAdvance` is always true): theme
+  dark/light swatches applying live (`set_theme` + `applyTheme`), the
+  summary auto-save toggle (`set_auto_save_analysis`), source-audio
+  keep/delete (`set_delete_wav`, with an honest note that keeping audio is
+  what enables Improve), and the "me" display name (`set_me_name`) — every
+  control applies immediately through its existing setter, and finishing
+  still calls `complete_first_run_guide`.
 - `src/components/ImproveTranscriptDialog.svelte` — keeps the Quick transcript
   visible while the user chooses no glossary, current meeting glossary, or a
   template and optional supported diarization, then calls `improve_transcript`.

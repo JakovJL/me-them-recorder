@@ -112,7 +112,8 @@ explicitly choose cloud transcription, summary, or Q&A.
   to the output folder under the source filename and listed in meeting history.
 - **Meeting analysis & Q&A** via OpenRouter or any compatible Custom API
   (opt-in), with adaptive recovery from truncated or incompatible model
-  responses. A **Cancel** button aborts an in-flight summary or question at the
+  responses. Finished summaries are saved to the meeting automatically
+  (toggle in Settings → General), so there is no extra Save click. A **Cancel** button aborts an in-flight summary or question at the
   next cooperative checkpoint (between chunk parts, between retries, or right
   after the provider responds); transcripts, analysis, and `.env` tokens are
   written atomically (temp file + rename) so a crash mid-write can never
@@ -201,7 +202,10 @@ explicitly choose cloud transcription, summary, or Q&A.
    a processor-only machine
    gets the light Nemotron card (~570 MB — Live Runtime plus a 0.6B model, no
    Torch stack, no keys; honest "slower on processor" note) with the Whisper
-   card still one reveal away. Choose **Later** for the smaller Groq-only
+   card still one reveal away. A final step picks the theme, summary
+   auto-save, source-audio retention, and your display name — every choice
+   has a default, so continuing is always a complete answer. Choose
+   **Later** for the smaller Groq-only
    setup; Groq requires internet and an API key and receives the recorded
    audio.
 
@@ -348,7 +352,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 835 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 841 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -410,6 +414,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.165** (the single source of truth is
+Current release: **v0.1.0-alpha.166** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

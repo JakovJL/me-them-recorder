@@ -74,6 +74,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   checks instead of failing the initial state.
 - `auto_save_transcript` defaults to `true` for new settings. Existing settings
   files keep their explicit value when merged over the new defaults.
+- `auto_save_analysis` (default `true`) writes a completed summary to the
+  meeting's `.summary.md`/`.analysis.json` sidecars the moment it completes on
+  the live-publish path — under the output lock, and only when the transcript
+  pair is already on disk (the same rule as the stale autosave). A failed or
+  skipped write keeps the `ready` state for a manual Save; the stale/shutdown
+  persist stays unconditional (it is loss prevention, not convenience), and a
+  cancelled job still persists nothing. `set_auto_save_analysis` mirrors the
+  transcript toggle's persist-and-emit contract.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
    `"wav"`. `set_recording_audio_format(value)` persists the choice for new
    recordings; old source files are neither converted nor hidden. The legacy
@@ -896,7 +904,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   another meeting, so a job publishes live when the user is still on the same
   transcript — including browsing away and back — and otherwise a stale analysis
   is auto-saved to its original meeting's saved transcript (`write_analysis`, only
-  when that transcript exists on disk) with a `status.analysisAutosaved` notice,
+  when that transcript exists on disk) with a `status.analysisAutosaved` notice;
+  with `auto_save_analysis` (default on) a live-published result is additionally
+  written at once under `status.analysisSaved`,
   while a stale Q&A result is dropped. `load_meeting` reflects a still-running job
   for the opened meeting as the `running` state. Questions keep at most 50 runtime
   history entries; the last six exchanges provide follow-up context but are not

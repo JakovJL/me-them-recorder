@@ -1,9 +1,11 @@
 import liveFeature from './live-feature.js';
 import nemotronFeature from './nemotron-feature.js';
+import personalizeFeature from './personalize-feature.js';
 
 export default {
   ...liveFeature.it,
   ...nemotronFeature.it,
+  ...personalizeFeature.it,
   'dialog.cancel': 'Annulla',
   'dialog.download': 'Scarica',
   'dialog.delete': 'Elimina',

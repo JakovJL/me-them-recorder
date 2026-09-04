@@ -9,6 +9,7 @@ export const settings = writable({
   recording_audio_format: 'opus',
   delete_wav_after: false,
   auto_save_transcript: true,
+  auto_save_analysis: true,
   theme: 'dark',
   theme_style: 'studio',
   animations: true,

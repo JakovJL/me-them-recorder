@@ -24,6 +24,18 @@ def test_set_delete_wav(monkeypatch):
     assert api.settings.delete_wav_after is False
 
 
+def test_set_auto_save_analysis(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    api.set_auto_save_analysis(False)
+
+    assert api.settings.auto_save_analysis is False
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["settings"]["auto_save_analysis"] is False
+
+
 def test_set_engine_updates_model_values(monkeypatch):
     from config import ENGINES, GROQ_MODELS, WHISPER_MODELS
 

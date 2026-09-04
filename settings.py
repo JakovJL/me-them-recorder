@@ -121,6 +121,9 @@ class Settings:
     # Automatically save the transcript (TXT + JSON) after transcription
     # completes without requiring a manual Save click.
     auto_save_transcript: bool = True
+    # Automatically write a generated summary (analysis sidecars) to the
+    # meeting as soon as it completes, without a manual Save click.
+    auto_save_analysis: bool = True
     # UI color theme: "dark" | "light".
     theme: str = "dark"
     # Visual style of the UI, independent of the dark/light theme:
@@ -194,6 +197,8 @@ class Settings:
             problems.append("me_name должно быть строкой")
         if not isinstance(self.live_transcription, bool):
             problems.append("live_transcription должно быть true или false")
+        if not isinstance(self.auto_save_analysis, bool):
+            problems.append("auto_save_analysis должно быть true или false")
         if self.live_transcription_method not in LIVE_TRANSCRIPTION_METHODS:
             problems.append(
                 "Неизвестный метод живой транскрипции: "
