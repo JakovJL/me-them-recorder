@@ -17,7 +17,11 @@ test('concurrent component-cache builds serialize through the lock', () => {
   const workers = [1, 2, 3].map(() =>
     spawnSync(process.execPath, [fixture], {
       encoding: 'utf8',
-      timeout: 30_000,
+      // The workers serialize through the lock, so the last one waits for
+      // two full cache compiles before its own. A loaded machine (release
+      // pipeline running the whole suite) pushes that past a short budget
+      // and the SIGKILL masquerades as a lock failure.
+      timeout: 120_000,
       killSignal: 'SIGKILL',
     }),
   );
