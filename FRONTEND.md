@@ -271,9 +271,17 @@ includes `analysis_provider`, `openrouter_model`, `custom_api_base_url`,
 `local_setup` describes optional local requirements, and
 `get_credentials()` separately returns the masked-field
 sources including optional `CUSTOM_API_KEY`. `set_mode` / `set_engine` take a
-**key**. In installed builds they may return
+**key**; `set_engine` additionally accepts an optional second `model`
+argument — a validated model for the *target* engine (the first-run guide's
+`set_engine('local', 'small')`), selected and persisted before the readiness
+plan is built, so the returned dialog and its installer price the promised
+model; invalid values are ignored and `needs_local_setup` never switches the
+engine. In installed builds they may return
 `{ok: false, needs_local_setup: true, local_setup}` without changing the
-current selection. `set_ui_language` takes a locale key and persists it. The
+current selection. `get_local_setup_plan(engine, mode, whisper_model?)`
+prices an optional explicit Whisper size in its disclosure without
+persisting it (the guide's card promises whisper-small while the settings
+default is large-v3-turbo). `set_ui_language` takes a locale key and persists it. The
 initial state also returns the configured global hotkeys
 (`global_hotkey_start` and `global_hotkey_stop`; an empty value disables that
 action), the global `glossary` list and the ephemeral,
@@ -877,10 +885,16 @@ string lives in the frontend dictionary.
   by `micTestLevel` (`micSeen` unlocks the step at the first level above 0.02;
   the probe stops on advancing past the step *and* on every dismissal), and the
   path step offers Local (clicking the card only selects it and loads the
-  `get_local_setup_plan` disclosure with the settings mode; the zone's
-  "Download" button is the consent and performs `set_engine('local')` +
-  `set_model('small')` (with the store's `settings.model` synced, since
-  `set_model` emits no `settings` event) + `download_model('whisper-small')`,
+  `get_local_setup_plan` disclosure with the settings mode and an explicit
+  `whisper_model='small'` override, so the priced components match the
+  card's promise; the zone's
+  "Download" button is the consent and performs `set_engine('local', 'small')`
+  — which selects and persists the promised size before any plan is built,
+  so the fallback dialog downloads whisper-small even on the fresh-install
+  needs_local_setup path — then `set_model('small')` (with the store's
+  `settings.model` synced, since
+  `set_model` emits no `settings` event; it also prewarms now that the
+  engine is local) + `download_model('whisper-small')`,
   `pathReady` once the download starts, live progress from `modelDownload`)
   or Cloud (Groq key saved via
   `save_credentials` — it persists to `.env` and refreshes the backend key, so

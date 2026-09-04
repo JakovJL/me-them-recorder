@@ -196,8 +196,9 @@ explicitly choose cloud transcription, summary, or Q&A.
    desktop shortcut. No Python, Node.js, or CUDA Toolkit needed on the target
    machine.
 3. Launch **Me/Them Recorder** from the Start menu. The first-run guide picks
-   the local path by hardware: an NVIDIA GPU keeps Whisper (about 3.3 GiB
-   combined with the default Medium model), while a processor-only machine
+   the local path by hardware: an NVIDIA GPU keeps the Whisper card (Whisper
+   small, ≈0.5 GB, downloads first; larger sizes stay in the sidebar), while
+   a processor-only machine
    gets the light Nemotron card (~570 MB — Live Runtime plus a 0.6B model, no
    Torch stack, no keys; honest "slower on processor" note) with the Whisper
    card still one reveal away. Choose **Later** for the smaller Groq-only
@@ -318,9 +319,9 @@ without changing the transcript files.
   sooner but have less speech context; 30–60 seconds is recommended. Native
   streaming drains available audio without an extra 100-ms delay after every
   frame, which keeps the Q8 model from accumulating avoidable backlog. Native
-  streaming Japanese/Chinese are beta. Runtime/model assets must not be
-  published until the recorded quality, latency, stability, licensing, and
-  installed-update audit gates pass.
+  streaming Japanese/Chinese are beta. The native Live Runtime is published
+  under the immutable `live-runtime-v1` release tag and is SHA-256-verified
+  by the app before install.
 - **Clock drift** between mic and loopback can reach ~50 ms per hour on long
   meetings; it is compensated but not perfectly.
 - **Bluetooth HFP** headsets expose no loopback — the app warns when selected.
@@ -347,7 +348,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 831 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 835 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -409,6 +410,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.163** (the single source of truth is
+Current release: **v0.1.0-alpha.164** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

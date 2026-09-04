@@ -1056,10 +1056,18 @@ class WebApi:
         self,
         engine: Optional[str] = None,
         mode: Optional[str] = None,
+        whisper_model: Optional[str] = None,
     ) -> dict:
-        """Describe only the missing downloads for a requested local flow."""
+        """Describe only the missing downloads for a requested local flow.
+
+        ``whisper_model`` prices a specific Whisper size without persisting
+        it — the first-run guide's card promises whisper-small while the
+        settings default is large-v3-turbo, and the disclosure must match
+        what the consent will actually install.
+        """
         engine_key = engine or self.settings.engine
         mode_key = mode or self.settings.mode
+        requested_whisper = whisper_model or self.settings.whisper_model
         external = runtime_manager.use_external_runtime()
         components: list[dict] = []
         download_bytes = 0
@@ -1144,12 +1152,12 @@ class WebApi:
             engine_key == "nemotron" and mode_key == "room"
         )
         if external and whisper_engine:
-            model_id = f"whisper-{self.settings.whisper_model}"
+            model_id = f"whisper-{requested_whisper}"
             info = model_manager.find_model(model_id)
             if (
                 info is not None
                 and not model_manager.is_whisper_downloaded(
-                    self.settings.whisper_model, MODELS_CACHE
+                    requested_whisper, MODELS_CACHE
                 )
             ):
                 component = {
@@ -2392,13 +2400,30 @@ class WebApi:
             "mode": self.settings.mode,
         }
 
-    def set_engine(self, value: str) -> dict:
+    def set_engine(self, value: str, model: Optional[str] = None) -> dict:
         if self._reject_locked_configuration():
             return {"ok": False, "error": _msg("warn.settingsLocked")}
         if value not in {e.key for e in ENGINES}:
             self._put("error", _msg("error.unknownEngine", value=repr(value)))
             return {"ok": False, "error": _msg("error.unknownEngine", value=repr(value))}
         key = value
+        # Optional explicit model for the target engine (the first-run
+        # guide's Whisper card promises whisper-small). It must be selected
+        # BEFORE the readiness plan is built, so the returned LocalSetupDialog
+        # disclosure and its installer price and download the promised model
+        # instead of the previous selection. The model is part of the engine
+        # intent: a user who cancels the setup dialog keeps the promised
+        # local size, which no other engine reads. Invalid values are
+        # ignored and the historical selection logic applies unchanged.
+        requested = model if (model is not None and model in _model_values(key)) else None
+        if requested is not None:
+            if key == "groq":
+                self.settings.groq_model = requested
+            elif key == "nemotron":
+                self.settings.live_streaming_model = requested
+            else:
+                self.settings.whisper_model = requested
+            self._persist_settings()
         plan = self.get_local_setup_plan(key, self.settings.mode)
         if plan["supported"] and not plan["ready"]:
             return {"ok": False, "needs_local_setup": True, "local_setup": plan}

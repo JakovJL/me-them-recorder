@@ -201,8 +201,12 @@
       // Disclosure payload first: component names + sizes the zone renders
       // before the user consents. Mode lives in settings (v2 dropped the
       // scenario step), so a Settings re-run by a room-mode user keeps the
-      // honest pyannote component list.
-      plan = await call('get_local_setup_plan', 'local', get(settings).mode || 'call');
+      // honest pyannote component list. The card promises whisper-small,
+      // so the Whisper line is priced explicitly — the settings default is
+      // large-v3-turbo and must not leak into the disclosure. (Clicking is
+      // not consent: nothing is persisted here; confirmLocalDownload
+      // selects small through set_engine.)
+      plan = await call('get_local_setup_plan', 'local', get(settings).mode || 'call', 'small');
     } finally {
       localBusy = false;
     }
@@ -242,7 +246,13 @@
         return;
       }
 
-      const switched = await call('set_engine', 'local');
+      // The engine switch carries the promised model: set_engine('local',
+      // 'small') selects and persists small BEFORE the needs_local_setup
+      // plan is built, so the fallback dialog and its installer download
+      // the card's model, not the large-v3-turbo settings default. (The
+      // old set_engine → set_model order lost the selection whenever the
+      // fresh-install dialog path returned early.)
+      const switched = await call('set_engine', 'local', 'small');
       if (switched && switched.needs_local_setup) {
         openLocalSetup(switched.local_setup);
         return;
@@ -251,10 +261,12 @@
         localError = switched.error || null;
         return;
       }
-      await call('set_model', 'small');
       // set_model emits no settings event, so the store would keep the stale
       // previous selection and relevance checks (modelDownloadRelevant, the
-      // preparing-model gate) would misjudge the small-model download.
+      // preparing-model gate) would misjudge the small-model download. The
+      // model itself is already selected; this call also prewarms it now
+      // that the engine is local.
+      await call('set_model', 'small');
       settings.update((s) => ({ ...s, model: 'small' }));
       if (entry && entry.downloaded) {
         guideState.update((s) => ({ ...s, pathReady: true }));

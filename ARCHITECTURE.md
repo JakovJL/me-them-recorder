@@ -651,6 +651,6 @@ network, and the separate writable data root survives the upgrade unchanged.
 - **Live transcription is Call/Online-room only:** channel identity supplies the
   immediate `Me`/`Them` split. Online quick text combines all remote voices as
   `Them`; Room still needs post-Stop pyannote because the native model does not
-  diarize. Japanese and Chinese streaming choices are visibly beta and native
-  distribution remains blocked until the recorded corpus, latency, stability,
-  integrity, licensing, and installed-update gates in the streaming design pass.
+  diarize. Japanese and Chinese streaming choices are visibly beta. The native
+  Live Runtime is published under the immutable `live-runtime-v1` release tag;
+  the app verifies its SHA-256 index before install.

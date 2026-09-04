@@ -159,9 +159,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   use `LocalRuntimeEngine`, a WhisperX-compatible proxy to the separately frozen
   console worker `MeThemLocalRuntime.exe`; `ME_THEM_RUNTIME_WORKER=1` prevents
   proxy recursion inside that worker.
-- `get_local_setup_plan(engine, mode)` reports only missing requirements:
+- `get_local_setup_plan(engine, mode, whisper_model=None)` reports only
+  missing requirements:
   runtime for Local, Room, or Online room, the active Whisper model for Local
-  and for nemotron Room, and pyannote for Room/Online room. The `nemotron`
+  and for nemotron Room, and pyannote for Room/Online room. The optional
+  `whisper_model` prices a specific Whisper size without persisting it (the
+  first-run guide's disclosure promises whisper-small while the settings
+  default is large-v3-turbo). The `nemotron`
   branch PREPENDS the
   engine's own components — the native Live Runtime (~81 MB) when its snapshot
   is not ready, plus the selected GGUF quant when not downloaded — and falls
@@ -172,6 +176,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   the three), so
   `set_engine`, `set_mode`, `start_recording`, and imports on this engine
   return the same structured `needs_local_setup` response.
+  `set_engine(value, model=None)` additionally accepts an optional model for
+  the *target* engine (validated against its list, invalid values ignored);
+  it is selected and persisted BEFORE the plan is built, so the returned
+  LocalSetupDialog and its installer download the requested model — the
+  guide's `set_engine('local', 'small')` makes the fresh-install path
+  fetch whisper-small, not the large-v3-turbo default — while
+  `needs_local_setup` still never switches the engine itself.
   `_check_required_models_ready` applies the same Room-only Torch-runtime
   scoping on `nemotron`. `download_local_setup` runs the
   nemotron plan through a sequential `_run_nemotron_setup` worker that drives
@@ -480,8 +491,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   embedded through CMake `FetchContent`,
   confines model paths to the app live-model root, and bounds control/base64
   input before allocating. `BuildLiveRuntime.cmd` packages the executable,
-  manifest, archive, and release index. This repository change does not publish
-  those assets; release remains blocked by the recorded audit gates.
+  manifest, archive, and release index; the livefix2 package is published
+  under the immutable `live-runtime-v1` tag (zip + SHA-256 index, validated
+  with `install_archive` and the end-to-end download path before upload).
 
 ## Audio (`audio/`)
 - `devices.py`: enumerates input + loopback devices (`list_input_devices`,

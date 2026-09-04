@@ -141,6 +141,106 @@ def test_local_setup_plan_labels_cpu_runtime(monkeypatch):
     assert plan["components"][0]["name_key"] == "localSetup.componentRuntimeCpu"
 
 
+def test_local_setup_plan_can_price_whisper_small(monkeypatch):
+    api = _api_with_settings(monkeypatch)
+    api._hf_key = ""
+    import model_manager
+
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "test",
+            "installed": False,
+            "download_bytes": 100,
+            "disk_bytes": 300,
+        },
+    )
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: False)
+
+    plan = api.get_local_setup_plan("local", "call", whisper_model="small")
+
+    assert [item["id"] for item in plan["components"]] == [
+        "runtime", "whisper-small"
+    ]
+    assert (
+        plan["components"][1]["download_bytes"]
+        == model_manager.find_model("whisper-small").approx_bytes
+    )
+    # The disclosure override prices a size without persisting it.
+    assert api.settings.whisper_model == "large-v3-turbo"
+
+
+def test_set_engine_selects_promised_model_before_setup_dialog(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "groq"
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "test",
+            "installed": False,
+            "download_bytes": 100,
+            "disk_bytes": 300,
+        },
+    )
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: False)
+
+    result = api.set_engine("local", "small")
+
+    assert result["needs_local_setup"] is True
+    assert [item["id"] for item in result["local_setup"]["components"]] == [
+        "runtime", "whisper-small"
+    ]
+    # The promised model is part of the engine intent: it is selected even
+    # on the dialog path (the installer rereads it from settings), routed
+    # by the TARGET engine, and never switches the engine itself.
+    assert api.settings.whisper_model == "small"
+    assert api.settings.groq_model == "whisper-large-v3-turbo"
+    assert api.settings.engine == "groq"
+
+
+def test_set_engine_applies_promised_model_on_ready_switch(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "groq"
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "test",
+            "installed": True,
+            "download_bytes": 0,
+            "disk_bytes": 0,
+        },
+    )
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: True)
+
+    result = api.set_engine("local", "small")
+
+    assert result["ok"] is True
+    assert result["engine"] == "local"
+    assert result["model"] == "small"
+    assert api.settings.whisper_model == "small"
+
+
+def test_set_engine_ignores_model_invalid_for_target_engine(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "local"
+
+    result = api.set_engine("groq", "small")
+
+    assert result["ok"] is True
+    assert api.settings.engine == "groq"
+    assert api.settings.groq_model == "whisper-large-v3-turbo"
+    assert api.settings.whisper_model == "large-v3-turbo"
+
+
 def test_set_local_device_switches_room_to_call_on_cpu(monkeypatch):
     monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
