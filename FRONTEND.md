@@ -510,7 +510,10 @@ string lives in the frontend dictionary.
   Streaming|Off (Periodic chunks is a dead control on this engine and the
   live section's own model picker is hidden — one source of truth), and
   missing-runtime/missing-GGUF states reuse the existing inline install rows
-  behind the shared live-download machinery.
+  behind the shared live-download machinery. Its scrollbar is a thin 6 px
+  hairline rail (`var(--border)`, brightening to `var(--text-dim)` on panel
+  hover/focus-within) instead of the global 10 px scrollbar — the right
+  sidebar carries the same rail.
 - `src/components/Recorder.svelte` — tape-transport record button: a dark
   standby lens with a dim amber dot when idle, a lit red transport with the
   stop square while capturing (and briefly while saving), a mechanical
@@ -645,7 +648,8 @@ string lives in the frontend dictionary.
   silk-screen weekday initials, and a `.mount-fade` replayed on month
   changes (killed by `motion-off` / `prefers-reduced-motion`).
 - `src/components/RightSidebar.svelte` — a **Meeting details** block plus a
-  single context **stage panel**. The meeting block holds the meeting-name
+  single context **stage panel**, scrolling with the same thin 6 px hairline
+  rail as the left sidebar. The meeting block holds the meeting-name
   input and (Call mode only) the interlocutor-name input; both are editable
   while idle, recording, or paused, hidden during saving, `save_error`, and the
   final transcription pass (the Stop freeze), and cleared via `meeting_context` for

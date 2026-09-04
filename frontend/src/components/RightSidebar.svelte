@@ -321,7 +321,14 @@
     display: flex; flex-direction: column; gap: 11px; overflow-y: auto;
     border-left: 1px solid var(--border);
     background: linear-gradient(180deg, var(--bg-elev), var(--panel-gradient-end));
+    /* Same thin rack rail as the left sidebar: hairline-colored 6px thumb
+       that brightens on hover/focus (::-webkit-scrollbar on purpose, see
+       Sidebar.svelte). */
   }
+  .right::-webkit-scrollbar { width: 6px; }
+  .right::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+  .right:hover::-webkit-scrollbar-thumb,
+  .right:focus-within::-webkit-scrollbar-thumb { background: var(--text-dim); }
   .stage-card {
     padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
     background: var(--card-bg); box-shadow: var(--shadow-soft);
