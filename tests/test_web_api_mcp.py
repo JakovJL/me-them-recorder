@@ -18,7 +18,13 @@ def test_get_mcp_state_lists_known_clients(monkeypatch, tmp_path):
 
     state = _api().get_mcp_state()
 
-    assert [client["id"] for client in state["clients"]] == ["claude", "cursor"]
+    assert [client["id"] for client in state["clients"]] == [
+        "claude",
+        "cursor",
+        "zcode",
+        "opencode",
+        "codex",
+    ]
     assert json.loads(state["manual_json"])["mcpServers"]["me-them-recorder"]
 
 

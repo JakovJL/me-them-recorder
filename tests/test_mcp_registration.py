@@ -40,14 +40,23 @@ def test_register_and_state_roundtrip(tmp_path):
 
     registration.register_client("claude", config_path=config)
     state = registration.clients_state(
-        config_paths={"claude": config, "cursor": tmp_path / "mcp.json"}
+        config_paths={
+            "claude": config,
+            "cursor": tmp_path / "mcp.json",
+            "zcode": tmp_path / "agents-mcp.json",
+            "opencode": tmp_path / "opencode.json",
+            "codex": tmp_path / "config.toml",
+        }
     )
 
     assert json.loads(config.read_text(encoding="utf-8"))["mcpServers"]["me-them-recorder"]
-    claude = next(client for client in state if client["id"] == "claude")
-    cursor = next(client for client in state if client["id"] == "cursor")
-    assert claude["registered"] is True
-    assert cursor["registered"] is False
+    by_id = {client["id"]: client for client in state}
+    assert set(by_id) == {"claude", "cursor", "zcode", "opencode", "codex"}
+    assert by_id["claude"]["registered"] is True
+    assert by_id["cursor"]["registered"] is False
+    assert by_id["zcode"]["registered"] is False
+    assert by_id["opencode"]["registered"] is False
+    assert by_id["codex"]["registered"] is False
 
 
 def test_register_preserves_other_servers_and_writes_backup(tmp_path):
@@ -89,3 +98,109 @@ def test_unknown_client_is_rejected(tmp_path):
     with pytest.raises(registration.McpRegistrationError) as raised:
         registration.register_client("zeta", config_path=tmp_path / "x.json")
     assert raised.value.key == "error.mcpUnknownClient"
+
+
+def test_register_zcode_uses_agents_compatibility_file(tmp_path):
+    config = tmp_path / "mcp.json"
+
+    registration.register_client("zcode", config_path=config)
+
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    entry = payload["mcpServers"]["me-them-recorder"]
+    assert entry["command"] == sys.executable
+    assert entry["args"] == ["-m", "mcp"]
+
+
+def test_register_opencode_uses_local_mcp_entries(tmp_path):
+    config = tmp_path / "opencode.json"
+    config.write_text(
+        json.dumps({"model": "anthropic/claude-sonnet-4-5"}), encoding="utf-8"
+    )
+
+    registration.register_client("opencode", config_path=config)
+
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    entry = payload["mcp"]["me-them-recorder"]
+    assert entry["type"] == "local"
+    assert entry["command"] == [sys.executable, "-m", "mcp"]
+    assert entry["enabled"] is True
+    assert payload["model"] == "anthropic/claude-sonnet-4-5"  # neighbors preserved
+
+
+def test_disconnect_opencode_removes_only_our_entry(tmp_path):
+    config = tmp_path / "opencode.json"
+    config.write_text(
+        json.dumps(
+            {
+                "mcp": {
+                    "other": {"type": "remote", "url": "https://x.example"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    registration.register_client("opencode", config_path=config)
+    registration.disconnect_client("opencode", config_path=config)
+
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    assert "other" in payload["mcp"]
+    assert "me-them-recorder" not in payload["mcp"]
+
+
+def test_register_codex_writes_valid_toml_table(tmp_path):
+    config = tmp_path / "config.toml"
+    config.write_text(
+        'model = "gpt-5-codex"\n\n[mcp_servers.other]\ncommand = "uvx"\nargs = ["srv"]\n',
+        encoding="utf-8",
+    )
+
+    registration.register_client("codex", config_path=config)
+
+    import tomllib
+
+    data = tomllib.loads(config.read_text(encoding="utf-8"))
+    assert data["model"] == "gpt-5-codex"
+    entry = data["mcp_servers"]["me-them-recorder"]
+    assert entry["command"] == sys.executable
+    assert entry["args"] == ["-m", "mcp"]
+    assert data["mcp_servers"]["other"] == {"command": "uvx", "args": ["srv"]}
+
+
+def test_register_codex_updates_existing_table_in_place(tmp_path):
+    import tomllib
+
+    config = tmp_path / "config.toml"
+    registration.register_client("codex", config_path=config)
+    before = config.read_text(encoding="utf-8")
+
+    registration.register_client("codex", config_path=config)  # refresh, not duplicate
+
+    data = tomllib.loads(config.read_text(encoding="utf-8"))
+    assert list(data["mcp_servers"]) == ["me-them-recorder"]
+    assert config.read_text(encoding="utf-8").count("[mcp_servers.me-them-recorder]") == 1
+    assert "[mcp_servers.me-them-recorder]" in before
+
+
+def test_disconnect_codex_removes_table_and_keeps_neighbors(tmp_path):
+    import tomllib
+
+    config = tmp_path / "config.toml"
+    registration.register_client("codex", config_path=config)
+
+    registration.disconnect_client("codex", config_path=config)
+
+    data = tomllib.loads(config.read_text(encoding="utf-8"))
+    assert "mcp_servers" not in data or "me-them-recorder" not in data["mcp_servers"]
+    registration.disconnect_client("codex", config_path=config)  # idempotent
+
+
+def test_codex_refuses_to_touch_unparseable_toml(tmp_path):
+    config = tmp_path / "config.toml"
+    config.write_text("this is = not toml [", encoding="utf-8")
+
+    with pytest.raises(registration.McpRegistrationError) as raised:
+        registration.register_client("codex", config_path=config)
+
+    assert raised.value.key == "error.mcpConfigUnreadable"
+    assert config.read_text(encoding="utf-8") == "this is = not toml ["
