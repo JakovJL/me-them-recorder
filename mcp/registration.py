@@ -188,21 +188,26 @@ def _rewrite_toml_table(
 
 
 def _write_toml_config(path: Path, entry: dict, client: str) -> None:
+    label = _CLIENT_LABELS[client]
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        original_text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        try:
+            original_text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        except UnicodeError as exc:
+            raise McpRegistrationError("error.mcpConfigUnreadable", client=label) from exc
         if path.is_file():
             try:
                 tomllib.loads(original_text)  # refuse to touch a file we can't parse
             except tomllib.TOMLDecodeError as exc:
-                raise McpRegistrationError(
-                    "error.mcpConfigUnreadable", client=_CLIENT_LABELS[client]
-                ) from exc
+                raise McpRegistrationError("error.mcpConfigUnreadable", client=label) from exc
         backup = path.with_name(path.name + ".bak")
         updated = _rewrite_toml_table(
             original_text, SERVER_KEY, _render_mcp_server_table(SERVER_KEY, entry), client
         )
-        tomllib.loads(updated)  # verify the rewrite parses before touching disk
+        try:
+            tomllib.loads(updated)  # verify the rewrite parses before touching disk
+        except tomllib.TOMLDecodeError as exc:
+            raise McpRegistrationError("error.mcpConfigWriteFailed", client=label) from exc
         if path.is_file():
             shutil.copy2(path, backup)
         temp_path = path.with_name(path.name + ".tmp")
@@ -210,13 +215,13 @@ def _write_toml_config(path: Path, entry: dict, client: str) -> None:
         os.replace(temp_path, path)
         try:
             tomllib.loads(path.read_text(encoding="utf-8"))
-        except tomllib.TOMLDecodeError:
+        except (tomllib.TOMLDecodeError, UnicodeError) as exc:
             shutil.copy2(backup, path)  # rollback on the improbable race
-            raise
+            raise McpRegistrationError("error.mcpConfigWriteFailed", client=label) from exc
+    except McpRegistrationError:
+        raise
     except OSError as exc:
-        raise McpRegistrationError(
-            "error.mcpConfigWriteFailed", client=_CLIENT_LABELS[client]
-        ) from exc
+        raise McpRegistrationError("error.mcpConfigWriteFailed", client=label) from exc
 
 
 def register_client(client: str, config_path: Path | None = None) -> Path:
@@ -268,27 +273,29 @@ def disconnect_client(client: str, config_path: Path | None = None) -> Path:
 def _disconnect_codex(path: Path) -> None:
     if not path.is_file():
         return
+    label = _CLIENT_LABELS["codex"]
     try:
         text = path.read_text(encoding="utf-8")
-        tomllib.loads(text)
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise McpRegistrationError("error.mcpConfigUnreadable", client=label) from exc
+    except UnicodeError as exc:
+        raise McpRegistrationError("error.mcpConfigUnreadable", client=label) from exc
+    except OSError as exc:
+        raise McpRegistrationError("error.mcpConfigWriteFailed", client=label) from exc
+    servers = data.get("mcp_servers")
+    if not (isinstance(servers, dict) and SERVER_KEY in servers):
+        return  # nothing of ours to remove
+    try:
         updated = _rewrite_toml_table(text, SERVER_KEY, "", "codex")
         tomllib.loads(updated)
-    except (OSError, tomllib.TOMLDecodeError, UnicodeError) as exc:
-        raise McpRegistrationError(
-            "error.mcpConfigWriteFailed", client=_CLIENT_LABELS["codex"]
-        ) from exc
-    if SERVER_KEY not in text:
-        return
-    try:
         backup = path.with_name(path.name + ".bak")
         shutil.copy2(path, backup)
         temp_path = path.with_name(path.name + ".tmp")
         temp_path.write_text(updated, encoding="utf-8")
         os.replace(temp_path, path)
-    except OSError as exc:
-        raise McpRegistrationError(
-            "error.mcpConfigWriteFailed", client=_CLIENT_LABELS["codex"]
-        ) from exc
+    except (OSError, tomllib.TOMLDecodeError, UnicodeError) as exc:
+        raise McpRegistrationError("error.mcpConfigWriteFailed", client=label) from exc
 
 
 def _load_config(path: Path, client: str) -> dict:
