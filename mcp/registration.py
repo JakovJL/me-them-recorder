@@ -34,7 +34,7 @@ _CLIENT_LABELS = {
     "cursor": "Cursor",
     "zcode": "ZCode",
     "opencode": "OpenCode",
-    "codex": "Codex CLI",
+    "codex": "Codex",
 }
 
 
