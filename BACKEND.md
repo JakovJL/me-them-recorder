@@ -1031,5 +1031,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - The `done` events carry both `speaker_id` and `speaker_name`. Room/import
   custom names follow `speaker_id` across retry and legacy role remapping.
 
+## MCP server (`mcp/`)
+- A read-only Model Context Protocol surface over saved meetings.
+  `mcp/queries.py` wraps `output.py` reads into `list_meetings` /
+  `search_meetings` / `get_meeting`; `mcp/server.py` implements the
+  newline-delimited JSON-RPC 2.0 subset (`initialize`, `tools/list`,
+  `tools/call`, `ping`) with no dependencies; `python -m mcp` (source) or the
+  bundled `MeThemRecorder-mcp.exe` (frozen, built by `packaging/McpServer.spec`)
+  runs it over stdio so assistant clients can read `output/` even when the GUI
+  is closed. `mcp/registration.py` read-modify-writes the Claude Desktop
+  (`%APPDATA%\Claude\claude_desktop_config.json`) and Cursor
+  (`~/.cursor/mcp.json`) configs with a `.bak` backup. Bridge methods:
+  `get_mcp_state`, `connect_mcp_client`, `disconnect_mcp_client`.
+
 ## Logging (`logger.py`)
 - Rotating handler to `logs/app.log` (5 MB × 3). Use `logging.getLogger(__name__)`.

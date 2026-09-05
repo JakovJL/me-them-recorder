@@ -53,6 +53,11 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
                                     └─► grounded Q&A + timestamped evidence
 ```
 
+Saved meetings are additionally exposed read-only to external AI assistants:
+a local MCP server (`mcp/`; stdio JSON-RPC via `MeThemRecorder-mcp.exe` or
+`python -m mcp`, registered into Claude Desktop/Cursor from Settings) can list,
+search, and read `output/` — the surface never writes meeting artifacts.
+
 ## Core data model
 
 `transcribe/types.Segment` is the single currency between stages:

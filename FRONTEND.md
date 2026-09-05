@@ -59,7 +59,10 @@ TopBar                                    (title + window controls: drag/min/hid
 │          │      ├─ Summary tab    │          │
 │          │      └─ Questions tab  │          │
 └──────────┴────────────────────────┴──────────┘
-SettingsDialog / UpdateDialog / LocalSetupDialog / FirstRunGuide (modal overlays)
+SettingsDialog / UpdateDialog / LocalSetupDialog / FirstRunGuide (modal overlays;
+SettingsDialog's nav sections: models, ai, transcription, appearance, keys,
+assistants (per-client Claude Desktop/Cursor MCP registration + manual JSON
+copy), general)
 Toasts (global feedback layer above dialogs)
 ```
 
@@ -106,6 +109,9 @@ Two directions, both thread-safe:
   `copy_telegram_contact`, `copy_email_contact`, the backward-compatible
   `open_telegram_contact` / `open_email_contact` aliases, `copy_transcript`,
   `remap_speakers`,
+  `get_mcp_state()` (→ `{clients, manual_json}`), `connect_mcp_client(client)`
+  / `disconnect_mcp_client(client)` (→ `{ok, clients}` or
+  `{ok: false, error}`),
   `improve_transcript(glossary_mode, template_name, with_diarization,
   engine=None, model=None)` (the trailing pair is a one-off engine/model
   override from the Improve dialog's picker — `local` + Whisper size or

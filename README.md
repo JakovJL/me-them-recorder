@@ -22,6 +22,9 @@ explicitly choose cloud transcription, summary, or Q&A.
   tasks, key questions, and timestamped chapters.
 - **Ask your meeting.** Type a question and get an answer grounded in the
   transcript, with the exact quote and timestamp.
+- **Plug your meetings into AI assistants.** One click registers a local,
+  read-only MCP server (stdio) that lets Claude Desktop or Cursor list,
+  search, and quote your saved meetings — nothing leaves your machine.
 - **Ask during the call.** While live transcription is running, ask a question
   about the draft right from the recorder drawer; the answer stays in the
   meeting's Questions tab, and the whole Q&A chat is saved with the meeting
@@ -352,7 +355,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 841 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 874 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/models.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -378,6 +381,7 @@ app.py              entry point → gui.host.run()
 BuildRelease.cmd    lightweight app/Setup release
 BuildRuntime.cmd    rare full CUDA + CPU Local Runtime release
 gui/                pywebview host, localized Windows tray, and web bridge
+mcp/                read-only meeting queries, dependency-free stdio MCP server, Claude/Cursor registration
 hotkey.py           configurable Windows global recording hotkeys
 frontend/           Vite + Svelte 5 web UI (recorder + transcript/summary/Q&A workspace)
 config.py           paths, sample rates, constants, APP_VERSION
@@ -402,6 +406,7 @@ output.py           transcript + analysis file writing, source-audio cleanup
 logger.py           rotating logs (logs/app.log)
 tests/              pytest suite
 docs/               product requirements, acceptance criteria, test plan, and manual scenarios
+PLANS.md            roadmap working notes (agreed feature priorities)
 tools/ | packaging/ installers, release builder, review gate, Inno Setup
 ```
 
@@ -414,6 +419,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.166** (the single source of truth is
+Current release: **v0.1.0-alpha.167** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.
