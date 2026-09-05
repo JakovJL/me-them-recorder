@@ -1816,6 +1816,29 @@ import { copyText } from '../lib/clipboard.js';
                 </div>
               </div>
             </div>
+          {:else if activeSection === 'assistants'}
+            <div class="pref-group">
+              <p class="assistants-desc">{$t('assistants.desc')}</p>
+              {#each mcpClients as client (client.id)}
+                <div class="assistants-row">
+                  <div class="assistants-copy">
+                    <strong>{$t(`assistants.${client.id}`)}</strong>
+                    <small>{client.registered ? $t('assistants.registered') : $t('assistants.notRegistered')}</small>
+                  </div>
+                  {#if client.registered}
+                    <button on:click={() => disconnectMcp(client.id)}>{$t('assistants.disconnect')}</button>
+                  {:else}
+                    <button on:click={() => connectMcp(client.id)}>{$t('assistants.connect')}</button>
+                  {/if}
+                </div>
+              {/each}
+              <div class="assistants-row">
+                <div class="assistants-copy">
+                  <strong>{$t('assistants.manualJson')}</strong>
+                </div>
+                <button on:click={copyMcpJson}><Copy class="copy-glyph" size={14} /></button>
+              </div>
+            </div>
           {:else}
             <div class="tab-body mount-fade">
             <div class="pref-group">
@@ -1963,30 +1986,6 @@ import { copyText } from '../lib/clipboard.js';
                 <div class="preference-card horizontal run-setup-card">
                   <button class="btn run-setup" on:click={runSetupAgain}>{$t('settings.runSetupAgain')}</button>
                 </div>
-              </div>
-            </div>
-          {/if}
-          {#if activeSection === 'assistants'}
-            <div class="pref-group">
-              <p class="assistants-desc">{$t('assistants.desc')}</p>
-              {#each mcpClients as client (client.id)}
-                <div class="assistants-row">
-                  <div class="assistants-copy">
-                    <strong>{$t(`assistants.${client.id}`)}</strong>
-                    <small>{client.registered ? $t('assistants.registered') : $t('assistants.notRegistered')}</small>
-                  </div>
-                  {#if client.registered}
-                    <button on:click={() => disconnectMcp(client.id)}>{$t('assistants.disconnect')}</button>
-                  {:else}
-                    <button on:click={() => connectMcp(client.id)}>{$t('assistants.connect')}</button>
-                  {/if}
-                </div>
-              {/each}
-              <div class="assistants-row">
-                <div class="assistants-copy">
-                  <strong>{$t('assistants.manualJson')}</strong>
-                </div>
-                <button on:click={copyMcpJson}><Copy class="copy-glyph" size={14} /></button>
               </div>
             </div>
           {/if}
