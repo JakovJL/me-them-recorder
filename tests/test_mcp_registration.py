@@ -9,10 +9,21 @@ import pytest
 from mcp import registration
 
 
-def test_server_command_runs_the_module_in_source_mode():
+def test_server_command_runs_the_launcher_script_in_source_mode():
     command = registration.server_command()
     assert command[0] == sys.executable
-    assert command[1:] == ["-m", "mcp"]
+    assert command[1].endswith("mcp\\stdio.py") or command[1].endswith("mcp/stdio.py")
+
+
+def test_server_command_forces_console_python_over_pythonw(monkeypatch, tmp_path):
+    fake_gui = tmp_path / "pythonw.exe"
+    console = tmp_path / "python.exe"
+    console.write_text("")
+    monkeypatch.setattr(registration.sys, "executable", str(fake_gui))
+
+    command = registration.server_command()
+
+    assert command[0] == str(console)  # never the console-less pythonw
 
 
 def test_server_command_uses_sibling_exe_when_frozen(monkeypatch):
@@ -25,7 +36,7 @@ def test_manual_json_source_mode_has_command_and_args():
     payload = json.loads(registration.manual_json())
     entry = payload["mcpServers"]["me-them-recorder"]
     assert entry["command"] == sys.executable
-    assert entry["args"] == ["-m", "mcp"]
+    assert entry["args"][0].endswith("stdio.py")
 
 
 def test_manual_json_frozen_mode_has_command_only(monkeypatch):
@@ -108,7 +119,7 @@ def test_register_zcode_uses_agents_compatibility_file(tmp_path):
     payload = json.loads(config.read_text(encoding="utf-8"))
     entry = payload["mcpServers"]["me-them-recorder"]
     assert entry["command"] == sys.executable
-    assert entry["args"] == ["-m", "mcp"]
+    assert entry["args"][0].endswith("stdio.py")
 
 
 def test_register_opencode_uses_local_mcp_entries(tmp_path):
@@ -122,7 +133,8 @@ def test_register_opencode_uses_local_mcp_entries(tmp_path):
     payload = json.loads(config.read_text(encoding="utf-8"))
     entry = payload["mcp"]["me-them-recorder"]
     assert entry["type"] == "local"
-    assert entry["command"] == [sys.executable, "-m", "mcp"]
+    assert entry["command"][0] == sys.executable
+    assert entry["command"][1].endswith("stdio.py")
     assert entry["enabled"] is True
     assert payload["model"] == "anthropic/claude-sonnet-4-5"  # neighbors preserved
 
@@ -163,7 +175,7 @@ def test_register_codex_writes_valid_toml_table(tmp_path):
     assert data["model"] == "gpt-5-codex"
     entry = data["mcp_servers"]["me-them-recorder"]
     assert entry["command"] == sys.executable
-    assert entry["args"] == ["-m", "mcp"]
+    assert entry["args"][0].endswith("stdio.py")
     assert data["mcp_servers"]["other"] == {"command": "uvx", "args": ["srv"]}
 
 

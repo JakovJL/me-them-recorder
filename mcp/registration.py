@@ -70,11 +70,25 @@ def codex_config_path() -> Path:
 
 
 def server_command() -> list[str]:
-    """Command the assistant client should spawn (stdio transport)."""
+    """Command the assistant client should spawn (stdio transport).
+
+    In source/dev mode we must not record the GUI's ``pythonw.exe`` (it has
+    no console stdio, so the server would die at spawn with "connection
+    closed"), and ``python -m mcp`` only works from the app root — clients
+    spawn from their own cwd. So: force the console interpreter that lives
+    next to the recorded one and run the path-independent launcher script
+    ``mcp/stdio.py``. Frozen mode stays a single sibling exe.
+    """
     if getattr(sys, "frozen", False):
         exe = Path(sys.executable).resolve().parent / "MeThemRecorder-mcp.exe"
         return [str(exe)]
-    return [sys.executable, "-m", "mcp"]
+    interpreter = Path(sys.executable)
+    if interpreter.name.lower() == "pythonw.exe":
+        console = interpreter.with_name("python.exe")
+        if console.is_file():
+            interpreter = console
+    launcher = Path(__file__).resolve().parent / "stdio.py"
+    return [str(interpreter), str(launcher)]
 
 
 def _server_entry() -> dict:

@@ -1034,12 +1034,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 ## MCP server (`mcp/`)
 - A read-only Model Context Protocol surface over saved meetings.
   `mcp/queries.py` wraps `output.py` reads into `list_meetings` /
-  `search_meetings` / `get_meeting`; `mcp/server.py` implements the
+  `search_meetings` / `get_meeting`;  `mcp/server.py` implements the
   newline-delimited JSON-RPC 2.0 subset (`initialize`, `tools/list`,
-  `tools/call`, `ping`) with no dependencies; `python -m mcp` (source) or the
-  bundled `MeThemRecorder-mcp.exe` (frozen, built by `packaging/McpServer.spec`)
-  runs it over stdio so assistant clients can read `output/` even when the GUI
-  is closed. `mcp/registration.py` read-modify-writes five client configs with
+  `tools/call`, `ping`) with no dependencies; in source mode clients spawn
+  `python mcp/stdio.py` (a cwd-independent launcher that also forces the
+  console interpreter over the GUI's `pythonw.exe`), frozen releases ship the
+  bundled one-file `MeThemRecorder-mcp.exe` (`packaging/McpServer.spec`), and
+  both run over stdio so assistant clients can read `output/` even when the
+  GUI is closed. `mcp/registration.py` read-modify-writes five client configs with
   a `.bak` backup and atomic writes: Claude Desktop
   (`%APPDATA%\Claude\claude_desktop_config.json`) and Cursor
   (`~/.cursor/mcp.json`) and ZCode (`~/.agents/mcp.json`) under the `mcpServers`
