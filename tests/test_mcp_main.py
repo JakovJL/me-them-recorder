@@ -37,3 +37,30 @@ def test_main_reports_parse_error_and_keeps_going():
     lines = [json.loads(line) for line in out.getvalue().splitlines()]
     assert lines[0]["error"]["code"] == -32700
     assert lines[1]["id"] == 5
+
+
+def test_main_survives_a_handler_crash_and_keeps_going():
+    stdin = io.StringIO(
+        json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "search_meetings",
+                    "arguments": {"query": "x", "limit": "abc"},
+                },
+            }
+        )
+        + "\n"
+        + json.dumps({"jsonrpc": "2.0", "id": 4, "method": "ping"})
+        + "\n"
+    )
+    out = io.StringIO()
+
+    main(stdin=stdin, stdout=out)
+
+    lines = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert lines[0]["id"] == 3
+    assert lines[0]["result"]["content"][0]["type"] == "text"
+    assert lines[1]["id"] == 4  # the loop is still alive

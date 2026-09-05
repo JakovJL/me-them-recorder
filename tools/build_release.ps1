@@ -574,8 +574,7 @@ $BundleExe = Join-Path $BundleDir "MeThemRecorder.exe"
 if (-not (Test-Path -LiteralPath $BundleExe)) {
     throw "PyInstaller не создал ожидаемый файл: $BundleExe"
 }
-$McpBundleDir = Join-Path $DistDir "MeThemRecorderMcp"
-$McpBundleExe = Join-Path $McpBundleDir "MeThemRecorder-mcp.exe"
+$McpBundleExe = Join-Path $DistDir "MeThemRecorder-mcp.exe"
 if (-not (Test-Path -LiteralPath $McpBundleExe)) {
     throw "PyInstaller не создал ожидаемый файл: $McpBundleExe"
 }

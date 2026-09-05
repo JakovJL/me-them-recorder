@@ -30,7 +30,17 @@ def main(stdin=None, stdout=None) -> int:
                 "error": {"code": -32700, "message": "Parse error"},
             }
         else:
-            response = handle_message(request, queries)
+            # One bad request must never kill the stdio loop: an unexpected
+            # error becomes a JSON-RPC internal-error response instead.
+            try:
+                response = handle_message(request, queries)
+            except Exception:
+                request_id = request.get("id") if isinstance(request, dict) else None
+                response = {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "error": {"code": -32603, "message": "Internal error"},
+                }
         if response is not None:
             stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
             stdout.flush()

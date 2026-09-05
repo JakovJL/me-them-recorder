@@ -85,13 +85,17 @@ def _load_config(path: Path, client: str) -> dict:
 
 
 def _write_config(path: Path, payload: dict, client: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_file():
-        shutil.copy2(path, path.with_name(path.name + ".bak"))
+    # Backup, then write atomically (temp file + same-directory rename) so a
+    # crash mid-write can never leave a truncated third-party config behind.
     try:
-        path.write_text(
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_file():
+            shutil.copy2(path, path.with_name(path.name + ".bak"))
+        temp_path = path.with_name(path.name + ".tmp")
+        temp_path.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
+        os.replace(temp_path, path)
     except OSError as exc:
         raise McpRegistrationError(
             "error.mcpConfigWriteFailed", client=_CLIENT_LABELS[client]

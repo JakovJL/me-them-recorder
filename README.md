@@ -24,7 +24,9 @@ explicitly choose cloud transcription, summary, or Q&A.
   transcript, with the exact quote and timestamp.
 - **Plug your meetings into AI assistants.** One click registers a local,
   read-only MCP server (stdio) that lets Claude Desktop or Cursor list,
-  search, and quote your saved meetings — nothing leaves your machine.
+  search, and quote your saved meetings. The server itself never sends
+  anything anywhere — though a connected cloud assistant will, of course,
+  process what it reads with its own model.
 - **Ask during the call.** While live transcription is running, ask a question
   about the draft right from the recorder drawer; the answer stays in the
   meeting's Questions tab, and the whole Q&A chat is saved with the meeting

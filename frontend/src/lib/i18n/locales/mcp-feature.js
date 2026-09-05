@@ -3,7 +3,7 @@
 const feature = {
   en: {
     'settings.assistants': 'AI assistants',
-    'assistants.desc': 'Let Claude Desktop or Cursor read your saved meetings locally. Nothing is uploaded — the assistant runs on your machine and reads the output folder on demand.',
+    'assistants.desc': 'Let Claude Desktop or Cursor read your saved meetings through a local MCP server. The server runs on your machine and reads the output folder on demand; note that the assistant itself may send retrieved text to its cloud model.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': 'Connected',
@@ -18,7 +18,7 @@ const feature = {
   },
   ru: {
     'settings.assistants': 'ИИ-ассистенты',
-    'assistants.desc': 'Позвольте Claude Desktop или Cursor читать сохранённые встречи локально. Ничего не загружается в интернет — ассистент работает на вашей машине и по запросу читает папку output.',
+    'assistants.desc': 'Позвольте Claude Desktop или Cursor читать сохранённые встречи через локальный MCP-сервер. Сервер работает на вашей машине и по запросу читает папку output; учтите, что сам ассистент может отправлять полученный текст в свою облачную модель.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': 'Подключено',
@@ -33,7 +33,7 @@ const feature = {
   },
   de: {
     'settings.assistants': 'KI-Assistenten',
-    'assistants.desc': 'Erlauben Sie Claude Desktop oder Cursor, Ihre gespeicherten Meetings lokal zu lesen. Nichts wird hochgeladen — der Assistent läuft auf Ihrem Rechner und liest den Output-Ordner bei Bedarf.',
+    'assistants.desc': 'Erlauben Sie Claude Desktop oder Cursor, Ihre gespeicherten Meetings über einen lokalen MCP-Server zu lesen. Der Server läuft auf Ihrem Rechner und liest den Output-Ordner bei Bedarf; beachten Sie, dass der Assistent selbst abgerufene Texte an sein Cloud-Modell senden kann.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': 'Verbunden',
@@ -48,7 +48,7 @@ const feature = {
   },
   es: {
     'settings.assistants': 'Asistentes de IA',
-    'assistants.desc': 'Permite que Claude Desktop o Cursor lean tus reuniones guardadas de forma local. No se sube nada: el asistente se ejecuta en tu equipo y lee la carpeta de salida cuando lo necesitas.',
+    'assistants.desc': 'Permite que Claude Desktop o Cursor lean tus reuniones guardadas a través de un servidor MCP local. El servidor se ejecuta en tu equipo y lee la carpeta de salida cuando hace falta; ten en cuenta que el propio asistente puede enviar el texto obtenido a su modelo en la nube.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': 'Conectado',
@@ -63,7 +63,7 @@ const feature = {
   },
   fr: {
     'settings.assistants': 'Assistants IA',
-    'assistants.desc': 'Permettez à Claude Desktop ou à Cursor de lire vos réunions enregistrées localement. Rien n’est envoyé en ligne — l’assistant s’exécute sur votre machine et lit le dossier de sortie à la demande.',
+    'assistants.desc': 'Permettez à Claude Desktop ou à Cursor de lire vos réunions enregistrées via un serveur MCP local. Le serveur s’exécute sur votre machine et lit le dossier de sortie à la demande ; notez que l’assistant lui-même peut envoyer le texte récupéré à son modèle cloud.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': 'Connecté',
@@ -78,7 +78,7 @@ const feature = {
   },
   pt: {
     'settings.assistants': 'Assistentes de IA',
-    'assistants.desc': 'Permita que o Claude Desktop ou o Cursor leiam suas reuniões salvas localmente. Nada é enviado para a internet — o assistente roda no seu computador e lê a pasta de saída sob demanda.',
+    'assistants.desc': 'Permita que o Claude Desktop ou o Cursor leiam suas reuniões salvas por meio de um servidor MCP local. O servidor roda no seu computador e lê a pasta de saída sob demanda; lembre-se de que o próprio assistente pode enviar o texto obtido ao seu modelo na nuvem.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': 'Conectado',
@@ -93,7 +93,7 @@ const feature = {
   },
   zh: {
     'settings.assistants': 'AI 助手',
-    'assistants.desc': '允许 Claude Desktop 或 Cursor 在本地读取已保存的会议。不会上传任何内容——助手在您的电脑上运行，并按需读取输出文件夹。',
+    'assistants.desc': '允许 Claude Desktop 或 Cursor 通过本地 MCP 服务器读取已保存的会议。服务器在您的电脑上运行，并按需读取输出文件夹；请注意，助手本身可能会将获取的文本发送到其云端模型。',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': '已连接',
@@ -108,7 +108,7 @@ const feature = {
   },
   ja: {
     'settings.assistants': 'AI アシスタント',
-    'assistants.desc': 'Claude Desktop や Cursor が保存済みの会議をローカルで読み取れるようにします。何もアップロードされません — アシスタントはあなたの PC 上で動作し、必要に応じて出力フォルダを読み取ります。',
+    'assistants.desc': 'Claude Desktop や Cursor がローカル MCP サーバー経由で保存済みの会議を読み取れるようにします。サーバーはあなたの PC 上で動作し、必要に応じて出力フォルダを読み取ります。取得したテキストをアシスタント自身がクラウドモデルへ送る可能性がある点にはご注意ください。',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': '接続済み',
@@ -123,7 +123,7 @@ const feature = {
   },
   ko: {
     'settings.assistants': 'AI 어시스턴트',
-    'assistants.desc': 'Claude Desktop 또는 Cursor가 저장된 회의를 로컬에서 읽도록 허용합니다. 아무것도 업로드되지 않습니다 — 어시스턴트는 사용자의 컴퓨터에서 실행되며 필요할 때 출력 폴더를 읽습니다.',
+    'assistants.desc': 'Claude Desktop 또는 Cursor가 로컬 MCP 서버를 통해 저장된 회의를 읽도록 허용합니다. 서버는 사용자의 컴퓨터에서 실행되며 필요할 때 출력 폴더를 읽습니다. 가져온 텍스트를 어시스턴트 자체가 클라우드 모델로 보낼 수 있다는 점에 유의하세요.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': '연결됨',
@@ -138,7 +138,7 @@ const feature = {
   },
   tr: {
     'settings.assistants': 'Yapay zekâ asistanları',
-    'assistants.desc': 'Claude Desktop veya Cursor’un kayıtlı toplantılarınızı yerel olarak okumasına izin verin. Hiçbir şey internete yüklenmez — asistan sizin bilgisayarınızda çalışır ve çıktı klasörünü talep üzerine okur.',
+    'assistants.desc': 'Claude Desktop veya Cursor’un kayıtlı toplantılarınızı yerel bir MCP sunucusu üzerinden okumasına izin verin. Sunucu sizin bilgisayarınızda çalışır ve çıktı klasörünü talep üzerine okur; asistanın kendisi alınan metni bulut modeline gönderebileceğinden haberdar olun.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': 'Bağlı',
@@ -153,7 +153,7 @@ const feature = {
   },
   it: {
     'settings.assistants': 'Assistenti IA',
-    'assistants.desc': 'Consenti a Claude Desktop o Cursor di leggere le tue riunioni salvate in locale. Nulla viene caricato online: l’assistente gira sul tuo computer e legge la cartella di output su richiesta.',
+    'assistants.desc': 'Consenti a Claude Desktop o Cursor di leggere le tue riunioni salvate tramite un server MCP locale. Il server gira sul tuo computer e legge la cartella di output su richiesta; ricorda che l’assistente stesso può inviare il testo recuperato al suo modello cloud.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': 'Connesso',
@@ -168,7 +168,7 @@ const feature = {
   },
   pl: {
     'settings.assistants': 'Asystenci AI',
-    'assistants.desc': 'Zezwól Claude Desktop lub Cursor na lokalne czytanie zapisanych spotkań. Nic nie jest wysyłane do internetu — asystent działa na Twoim komputerze i na żądanie czyta folder wyjściowy.',
+    'assistants.desc': 'Zezwól Claude Desktop lub Cursor na czytanie zapisanych spotkań przez lokalny serwer MCP. Serwer działa na Twoim komputerze i na żądanie czyta folder wyjściowy; pamiętaj, że sam asystent może wysłać pobrany tekst do swojego modelu w chmurze.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': 'Połączono',
@@ -183,7 +183,7 @@ const feature = {
   },
   uk: {
     'settings.assistants': 'ШІ-асистенти',
-    'assistants.desc': 'Дозвольте Claude Desktop або Cursor читати збережені зустрічі локально. Нічого не завантажується в інтернет — асистент працює на вашому комп’ютері й за запитом читає папку output.',
+    'assistants.desc': 'Дозвольте Claude Desktop або Cursor читати збережені зустрічі через локальний MCP-сервер. Сервер працює на вашому комп’ютері й за запитом читає папку output; зверніть увагу, що сам асистент може надсилати отриманий текст у свою хмарну модель.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': 'Підключено',
@@ -198,7 +198,7 @@ const feature = {
   },
   id: {
     'settings.assistants': 'Asisten AI',
-    'assistants.desc': 'Izinkan Claude Desktop atau Cursor membaca rapat tersimpan Anda secara lokal. Tidak ada yang diunggah — asisten berjalan di komputer Anda dan membaca folder output sesuai permintaan.',
+    'assistants.desc': 'Izinkan Claude Desktop atau Cursor membaca rapat tersimpan Anda melalui server MCP lokal. Server berjalan di komputer Anda dan membaca folder output sesuai permintaan; perlu diingat bahwa asisten itu sendiri dapat mengirim teks yang diambil ke model cloud-nya.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': 'Terhubung',
@@ -213,7 +213,7 @@ const feature = {
   },
   vi: {
     'settings.assistants': 'Trợ lý AI',
-    'assistants.desc': 'Cho phép Claude Desktop hoặc Cursor đọc các cuộc họp đã lưu của bạn cục bộ. Không có gì được tải lên — trợ lý chạy trên máy của bạn và đọc thư mục đầu ra khi cần.',
+    'assistants.desc': 'Cho phép Claude Desktop hoặc Cursor đọc các cuộc họp đã lưu của bạn qua máy chủ MCP cục bộ. Máy chủ chạy trên máy của bạn và đọc thư mục đầu ra khi cần; lưu ý rằng chính trợ lý có thể gửi văn bản đã lấy tới mô hình đám mây của nó.',
     'assistants.claude': 'Claude Desktop',
     'assistants.cursor': 'Cursor',
     'assistants.registered': 'Đã kết nối',

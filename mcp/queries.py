@@ -135,7 +135,10 @@ class McpQueries:
         needle = str(query or "").strip().casefold()
         if not needle:
             return []
-        limit = max(1, min(int(limit or 20), 50))
+        try:
+            limit = max(1, min(int(limit), 50))
+        except (TypeError, ValueError):
+            limit = 20
         results: list[dict] = []
         for summary in list_saved_meetings(out_dir=self.out_dir):
             if len(results) >= limit:

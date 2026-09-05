@@ -44,25 +44,24 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
+# Onefile: the whole server is a single self-contained exe, shipped as a
+# sibling of MeThemRecorder.exe without a _internal dependency folder.
 exe = EXE(
     pyz,
     a.scripts,
+    a.binaries,
+    a.datas,
     [],
-    exclude_binaries=True,
     name="MeThemRecorder-mcp",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
+    runtime_tmpdir=None,
     console=True,
-)
-
-coll = COLLECT(
-    exe,
-    a.binaries,
-    a.datas,
-    strip=False,
-    upx=False,
-    upx_exclude=[],
-    name="MeThemRecorderMcp",
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
 )
