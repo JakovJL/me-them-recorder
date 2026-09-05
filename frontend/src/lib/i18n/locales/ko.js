@@ -1,11 +1,13 @@
 import liveFeature from './live-feature.js';
 import nemotronFeature from './nemotron-feature.js';
 import personalizeFeature from './personalize-feature.js';
+import mcpFeature from './mcp-feature.js';
 
 export default {
   ...liveFeature.ko,
   ...nemotronFeature.ko,
   ...personalizeFeature.ko,
+  ...mcpFeature.ko,
   'dialog.cancel': '취소',
   'dialog.download': '다운로드',
   'dialog.delete': '삭제',

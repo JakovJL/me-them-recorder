@@ -2,6 +2,7 @@
   import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState, desiredSettingsSection, glossaryTemplates, guideState } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
+import { copyText } from '../lib/clipboard.js';
   import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask, formatBytes } from '../lib/format.js';
   import VariantChipInput from './VariantChipInput.svelte';
@@ -58,10 +59,43 @@
     transcription: 'settings.transcription',
     appearance: 'settings.appearance',
     keys: 'settings.keys',
+    assistants: 'settings.assistants',
     general: 'settings.general',
   };
   $: sectionLabel = $t(sectionLabels[activeSection] || 'settings.models');
   let activeProvider = null;
+  let mcpClients = [];
+  let mcpManualJson = '';
+
+  async function refreshMcp() {
+    const state = await call('get_mcp_state');
+    mcpClients = state?.clients || [];
+    mcpManualJson = state?.manual_json || '';
+  }
+
+  async function connectMcp(client) {
+    const result = await call('connect_mcp_client', client);
+    if (result?.ok === false) {
+      showToast($msg(result.error), 'error');
+      return;
+    }
+    showToast($t('assistants.registered'), 'ok');
+    await refreshMcp();
+  }
+
+  async function disconnectMcp(client) {
+    const result = await call('disconnect_mcp_client', client);
+    if (result?.ok === false) {
+      showToast($msg(result.error), 'error');
+      return;
+    }
+    await refreshMcp();
+  }
+
+  async function copyMcpJson() {
+    await copyText(mcpManualJson);
+    showToast($t('assistants.manualJsonCopied'), 'ok');
+  }
   // Accordion: clicking a provider button expands its settings panel and
   // collapses any other; clicking the open one again collapses it (null).
   // Starts collapsed so the AI-models section shows only the button column.
@@ -894,6 +928,14 @@
           >
             <i class="led" aria-hidden="true"></i>
             <span class="nav-label">{$t('settings.keys')}</span>
+          </button>
+          <button
+            class:active={activeSection === 'assistants'}
+            on:click={() => { activeSection = 'assistants'; refreshMcp(); }}
+            aria-current={activeSection === 'assistants' ? 'page' : undefined}
+          >
+            <i class="led" aria-hidden="true"></i>
+            <span class="nav-label">{$t('settings.assistants')}</span>
           </button>
           <button
             class:active={activeSection === 'general'}
@@ -1924,6 +1966,30 @@
               </div>
             </div>
           {/if}
+          {#if activeSection === 'assistants'}
+            <div class="pref-group">
+              <p class="assistants-desc">{$t('assistants.desc')}</p>
+              {#each mcpClients as client (client.id)}
+                <div class="assistants-row">
+                  <div class="assistants-copy">
+                    <strong>{$t(client.id === 'claude' ? 'assistants.claude' : 'assistants.cursor')}</strong>
+                    <small>{client.registered ? $t('assistants.registered') : $t('assistants.notRegistered')}</small>
+                  </div>
+                  {#if client.registered}
+                    <button on:click={() => disconnectMcp(client.id)}>{$t('assistants.disconnect')}</button>
+                  {:else}
+                    <button on:click={() => connectMcp(client.id)}>{$t('assistants.connect')}</button>
+                  {/if}
+                </div>
+              {/each}
+              <div class="assistants-row">
+                <div class="assistants-copy">
+                  <strong>{$t('assistants.manualJson')}</strong>
+                </div>
+                <button on:click={copyMcpJson}><Copy class="copy-glyph" size={14} /></button>
+              </div>
+            </div>
+          {/if}
           {/key}
         </div>
     </div>
@@ -2254,6 +2320,14 @@
   .contact-link:hover { color: var(--accent-ink); border-color: var(--accent); }
   .contact-link > span { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
   .contact-link :global(.copy-glyph) { flex: 0 0 auto; color: var(--text-dim); }
+  .assistants-desc { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; margin: 0 0 10px; }
+  .assistants-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 8px 0; border-top: 1px solid var(--border-dim);
+  }
+  .assistants-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .assistants-copy strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
+  .assistants-copy small { color: var(--text-dim); font-size: var(--font-size-caption); }
   .contact-link strong { font-size: var(--font-size-control); }
   .contact-link small { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-micro); text-overflow: ellipsis; white-space: nowrap; }
 

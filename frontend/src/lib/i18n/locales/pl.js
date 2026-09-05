@@ -1,11 +1,13 @@
 import liveFeature from './live-feature.js';
 import nemotronFeature from './nemotron-feature.js';
 import personalizeFeature from './personalize-feature.js';
+import mcpFeature from './mcp-feature.js';
 
 export default {
   ...liveFeature.pl,
   ...nemotronFeature.pl,
   ...personalizeFeature.pl,
+  ...mcpFeature.pl,
   'dialog.cancel': 'Anuluj',
   'dialog.download': 'Pobierz',
   'dialog.delete': 'Usuń',
