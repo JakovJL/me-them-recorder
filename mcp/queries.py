@@ -35,6 +35,8 @@ def _analysis_items(value: object, text_key: str = "text", *extra: str) -> list[
         if not isinstance(item, dict):
             continue
         entry: dict = {"text": str(item.get(text_key) or "").strip()}
+        if text_key != "text":
+            entry[text_key] = entry["text"]
         timestamp = (
             item.get("timestamp") if item.get("timestamp") is not None else item.get("start")
         )
@@ -102,3 +104,79 @@ class McpQueries:
             }
             for meeting in list_saved_meetings(out_dir=self.out_dir)
         ]
+
+    def get_meeting(self, stem: str) -> dict:
+        """One meeting in full. Raises ValueError for missing/invalid stems."""
+        loaded = load_saved_meeting(stem, out_dir=self.out_dir)
+        segments = _segments(loaded.get("segments"))
+        return {
+            "stem": loaded["stem"],
+            "title": load_meeting_title(str(loaded["stem"]), out_dir=self.out_dir),
+            "saved_at": loaded["saved_at"],
+            "day": loaded["day"],
+            "draft": loaded["draft"],
+            "duration_seconds": round(max((s.end for s in segments), default=0.0), 3),
+            "speakers": _speakers_in_order(segments),
+            "transcript": [
+                {
+                    "start": segment.start,
+                    "end": segment.end,
+                    "speaker": segment_speaker_label(segment),
+                    "text": segment.text,
+                }
+                for segment in segments
+            ],
+            "analysis": _analysis_payload(loaded.get("analysis")),
+        }
+
+    def search_meetings(self, query: str, limit: int = 20) -> list[dict]:
+        """Case-insensitive substring search over titles, transcript text,
+        and analysis prose (summary, decisions, tasks, questions)."""
+        needle = str(query or "").strip().casefold()
+        if not needle:
+            return []
+        limit = max(1, min(int(limit or 20), 50))
+        results: list[dict] = []
+        for summary in list_saved_meetings(out_dir=self.out_dir):
+            if len(results) >= limit:
+                break
+            stem = str(summary["stem"])
+            title = str(summary["title"] or "")
+            loaded = load_saved_meeting(stem, out_dir=self.out_dir)
+            segments = _segments(loaded.get("segments"))
+            match: tuple[str, int, float | str | None] | None = None
+            for segment in segments:
+                position = segment.text.casefold().find(needle)
+                if position >= 0:
+                    match = (segment.text, position, segment.start)
+                    break
+            if match is None:
+                for text, timestamp in _analysis_texts(loaded.get("analysis")):
+                    position = text.casefold().find(needle)
+                    if position >= 0:
+                        match = (text, position, timestamp)
+                        break
+            title_hit = needle in (title or stem).casefold()
+            if match is None and not title_hit:
+                continue
+            if match is not None:
+                text, position, timestamp = match
+                start = max(0, position - 40)
+                snippet = (
+                    ("…" if start else "")
+                    + text[start : position + 80].strip()
+                    + ("…" if position + 80 < len(text) else "")
+                )
+            else:
+                snippet = str(summary["excerpt"] or "")[:120]
+                timestamp = None
+            results.append(
+                {
+                    "stem": stem,
+                    "title": title,
+                    "saved_at": summary["saved_at"],
+                    "snippet": snippet,
+                    "timestamp": timestamp,
+                }
+            )
+        return results

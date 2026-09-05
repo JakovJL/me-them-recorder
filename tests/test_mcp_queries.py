@@ -42,3 +42,87 @@ def test_list_meetings_maps_saved_fields(tmp_path):
     assert meeting["duration_seconds"] == 4.5
     assert meeting["has_analysis"] is True
     assert meeting["excerpt"].startswith("Привет")
+
+
+def test_get_meeting_returns_transcript_and_analysis(tmp_path):
+    _meeting(tmp_path)
+
+    meeting = McpQueries(tmp_path).get_meeting("meeting_2026-09-01_10-30-00")
+
+    assert meeting["title"] == "Kickoff"
+    assert meeting["speakers"] == ["me", "Аня"]
+    assert meeting["transcript"][1] == {
+        "start": 2.0,
+        "end": 4.5,
+        "speaker": "Аня",
+        "text": "Здорово, начинаем",
+    }
+    assert meeting["analysis"]["summary"] == "Краткое резюме"
+    assert meeting["analysis"]["tasks"][0]["assignee"] == "Аня"
+    assert meeting["analysis"]["chapters"][0]["title"] == "Вступление"
+
+
+def test_get_meeting_without_analysis_has_none(tmp_path):
+    write_both(
+        [Segment(0.0, 1.0, "привет", speaker="me")],
+        "meeting_2026-09-02_09-00-00",
+        out_dir=tmp_path,
+    )
+
+    meeting = McpQueries(tmp_path).get_meeting("meeting_2026-09-02_09-00-00")
+
+    assert meeting["analysis"] is None
+    assert meeting["speakers"] == ["me"]
+
+
+def test_get_meeting_propagates_invalid_stem(tmp_path):
+    with pytest.raises(ValueError):
+        McpQueries(tmp_path).get_meeting("../escape")
+
+
+def test_search_matches_transcript_text(tmp_path):
+    _meeting(tmp_path)
+
+    hits = McpQueries(tmp_path).search_meetings("начинаем")
+
+    assert len(hits) == 1
+    assert hits[0]["stem"] == "meeting_2026-09-01_10-30-00"
+    assert "начинаем" in hits[0]["snippet"].casefold()
+    assert hits[0]["timestamp"] == 2.0
+
+
+def test_search_matches_analysis_task_text(tmp_path):
+    _meeting(tmp_path)
+
+    hits = McpQueries(tmp_path).search_meetings("договор")
+
+    assert len(hits) == 1
+    assert "договор" in hits[0]["snippet"].casefold()
+
+
+def test_search_matches_title_case_insensitively(tmp_path):
+    _meeting(tmp_path)
+
+    hits = McpQueries(tmp_path).search_meetings("kickoff")
+
+    assert len(hits) == 1
+    assert hits[0]["title"] == "Kickoff"
+
+
+def test_search_respects_limit(tmp_path):
+    for index in range(3):
+        write_both(
+            [Segment(0.0, 1.0, f"текст про запуск {index}", speaker="me")],
+            f"meeting_2026-09-0{index + 1}_09-00-00",
+            out_dir=tmp_path,
+        )
+
+    hits = McpQueries(tmp_path).search_meetings("запуск", limit=2)
+
+    assert len(hits) == 2
+
+
+def test_search_empty_query_returns_empty(tmp_path):
+    _meeting(tmp_path)
+
+    assert McpQueries(tmp_path).search_meetings("   ") == []
