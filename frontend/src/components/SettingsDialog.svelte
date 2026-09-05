@@ -1972,7 +1972,7 @@ import { copyText } from '../lib/clipboard.js';
               {#each mcpClients as client (client.id)}
                 <div class="assistants-row">
                   <div class="assistants-copy">
-                    <strong>{$t(client.id === 'claude' ? 'assistants.claude' : 'assistants.cursor')}</strong>
+                    <strong>{$t(`assistants.${client.id}`)}</strong>
                     <small>{client.registered ? $t('assistants.registered') : $t('assistants.notRegistered')}</small>
                   </div>
                   {#if client.registered}
