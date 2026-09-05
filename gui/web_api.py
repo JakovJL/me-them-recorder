@@ -28,6 +28,7 @@ import model_manager
 import runtime_manager
 
 from credentials import current_tokens, delete_token, TOKEN_NAMES
+from mcp import registration as mcp_registration
 
 from config import (
     ANALYSIS_PROVIDERS,
@@ -8062,6 +8063,28 @@ class WebApi:
                 "error": _msg("error.copyFailed", message=str(exc)),
             }
         return {"ok": True}
+
+    # ------------------------------------------------ MCP (AI assistants)
+    def get_mcp_state(self) -> dict:
+        """Registration status of known MCP clients plus the manual JSON."""
+        return {
+            "clients": mcp_registration.clients_state(),
+            "manual_json": mcp_registration.manual_json(),
+        }
+
+    def connect_mcp_client(self, client: str) -> dict:
+        try:
+            mcp_registration.register_client(client)
+        except mcp_registration.McpRegistrationError as exc:
+            return {"ok": False, "error": _msg(exc.key, **exc.params)}
+        return {"ok": True, "clients": mcp_registration.clients_state()}
+
+    def disconnect_mcp_client(self, client: str) -> dict:
+        try:
+            mcp_registration.disconnect_client(client)
+        except mcp_registration.McpRegistrationError as exc:
+            return {"ok": False, "error": _msg(exc.key, **exc.params)}
+        return {"ok": True, "clients": mcp_registration.clients_state()}
 
     def copy_telegram_contact(self) -> dict:
         return self._copy_contact_value(CONTACT_TELEGRAM, "Telegram")
