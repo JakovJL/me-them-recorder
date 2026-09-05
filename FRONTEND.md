@@ -61,8 +61,8 @@ TopBar                                    (title + window controls: drag/min/hid
 └──────────┴────────────────────────┴──────────┘
 SettingsDialog / UpdateDialog / LocalSetupDialog / FirstRunGuide (modal overlays;
 SettingsDialog's nav sections: models, ai, transcription, appearance, keys,
-assistants (per-client Claude Desktop/Cursor MCP registration + manual JSON
-copy), general)
+MCP (per-client registration for Claude Desktop, Cursor, ZCode, OpenCode,
+Codex CLI + manual JSON copy), general)
 Toasts (global feedback layer above dialogs)
 ```
 

@@ -1039,10 +1039,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `tools/call`, `ping`) with no dependencies; `python -m mcp` (source) or the
   bundled `MeThemRecorder-mcp.exe` (frozen, built by `packaging/McpServer.spec`)
   runs it over stdio so assistant clients can read `output/` even when the GUI
-  is closed. `mcp/registration.py` read-modify-writes the Claude Desktop
+  is closed. `mcp/registration.py` read-modify-writes five client configs with
+  a `.bak` backup and atomic writes: Claude Desktop
   (`%APPDATA%\Claude\claude_desktop_config.json`) and Cursor
-  (`~/.cursor/mcp.json`) configs with a `.bak` backup. Bridge methods:
-  `get_mcp_state`, `connect_mcp_client`, `disconnect_mcp_client`.
+  (`~/.cursor/mcp.json`) and ZCode (`~/.agents/mcp.json`) under the `mcpServers`
+  JSON key, OpenCode (`~/.config/opencode/opencode.json`) under `mcp` as
+  `{type: "local", command: [...], enabled: true}`, and Codex CLI
+  (`~/.codex/config.toml`) as a `[mcp_servers.<key>]` TOML table (rewritten
+  with a full-file parse-verify and rollback — the stdlib has no TOML writer).
+  Bridge methods: `get_mcp_state`, `connect_mcp_client`, `disconnect_mcp_client`.
 
 ## Logging (`logger.py`)
 - Rotating handler to `logs/app.log` (5 MB × 3). Use `logging.getLogger(__name__)`.
