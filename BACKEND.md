@@ -1049,10 +1049,23 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `{command, args, env}` (connecting also removes any stale legacy entry from
   the `~/.agents/mcp.json` fallback so it cannot resurrect the server after a
   disconnect), OpenCode (`~/.config/opencode/opencode.json`) under `mcp` as
-  `{type: "local", command: [...], enabled: true}`, and Codex CLI
+  `{type: "local", command: [...], enabled: true}` (verified against the
+  installed OpenCode Desktop 1.18 bundle, which merges `config.json` →
+  `opencode.json` → `opencode.jsonc` and reads the flat `mcp` map; OpenCode 2
+  normalizes this V1 shape in memory, so no `mcp.servers` rewrite is needed),
+  and Codex CLI
   (`~/.codex/config.toml`) as a `[mcp_servers.<key>]` TOML table (rewritten
-  with a full-file parse-verify and rollback — the stdlib has no TOML writer).
+  with a full-file parse-verify and rollback — the stdlib has no TOML writer;
+  verified against `codex mcp list/add/remove` 0.153.4, which reads and writes
+  the same table).
   Bridge methods: `get_mcp_state`, `connect_mcp_client`, `disconnect_mcp_client`.
+- Claude Desktop is documented (not verified live on a machine without the
+  app): `%APPDATA%\Claude\claude_desktop_config.json`, `mcpServers` key,
+  restart required after connect.
+- `output.list_saved_meetings` skips `.meta.json` and `.qa.json` sidecars in
+  addition to `.analysis.json`, so sidecar files sharing a transcript stem are
+  neither logged as invalid meetings nor scanned as transcripts (this also
+  keeps the MCP stdio server's stderr free of protocol-irrelevant warnings).
 
 ## Logging (`logger.py`)
 - Rotating handler to `logs/app.log` (5 MB × 3). Use `logging.getLogger(__name__)`.

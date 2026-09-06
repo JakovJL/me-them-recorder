@@ -21,6 +21,7 @@ from output import (
     write_json,
     write_text,
 )
+from output import write_qa_history  # noqa: E402  (sidecar regression test below)
 from transcribe.types import Segment
 
 
@@ -413,6 +414,25 @@ def test_saved_meeting_history_skips_invalid_transcript(tmp_path):
     history = list_saved_meetings(out_dir=tmp_path)
 
     assert [item["stem"] for item in history] == ["ok"]
+
+
+def test_saved_meeting_history_skips_meta_and_qa_sidecars(tmp_path):
+    # .meta.json / .qa.json share the transcript stem and must never be
+    # mistaken for transcripts (they only produced warnings and slow scans).
+    write_json([Segment(0, 1, "Рабочий", speaker="me")], tmp_path / "ok.json")
+    (tmp_path / "ok.meta.json").write_text(
+        json.dumps({"title": "Заголовок"}), encoding="utf-8"
+    )
+    write_qa_history(
+        [{"question": "q", "answer": {"answer": "a"}}], "ok", out_dir=tmp_path
+    )
+    (tmp_path / "lonely.meta.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "lonely.qa.json").write_text("{}", encoding="utf-8")
+
+    history = list_saved_meetings(out_dir=tmp_path)
+
+    assert [item["stem"] for item in history] == ["ok"]
+    assert history[0]["has_qa"] is True
 
 
 def test_saved_meeting_history_includes_unique_speaker_names(tmp_path):

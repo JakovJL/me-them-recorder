@@ -138,7 +138,9 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
         log.warning("meeting history scan failed: %s", exc)
         return meetings
     for path in paths:
-        if path.name.endswith(".analysis.json"):
+        # Sidecars share the transcript stem but are not transcripts; loading
+        # one only produces a warning and slows large output directories.
+        if path.name.endswith((".analysis.json", ".meta.json", ".qa.json")):
             continue
         try:
             loaded = load_saved_meeting(path.stem, out_dir=out_dir)
