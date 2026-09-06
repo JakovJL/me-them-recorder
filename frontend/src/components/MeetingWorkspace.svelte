@@ -1,5 +1,5 @@
 <script>
-  import { FileText, FolderOpen, MessageCircle, Sparkles } from 'lucide-svelte';
+  import { BarChart3, FileText, FolderOpen, MessageCircle, Sparkles } from 'lucide-svelte';
   import {
     meetingTab, transcript, analysis, analysisState,
     questionHistory, questionState, currentMeeting, meetings, meetingTitle,
@@ -11,6 +11,7 @@
   import TranscriptView from './TranscriptView.svelte';
   import SummaryView from './SummaryView.svelte';
   import QuestionsView from './QuestionsView.svelte';
+  import ParticipationView from './ParticipationView.svelte';
 
   $: questionCount = $questionHistory.length;
 
@@ -104,6 +105,15 @@
       {#if questionCount > 0}<span class="count">{questionCount}</span>{/if}
       {#if $questionState === 'running'}<span class="activity" title={$t('workspace.searchingAnswer')}></span>{/if}
     </button>
+    <button
+      class:active={$meetingTab === 'participation'}
+      aria-selected={$meetingTab === 'participation'}
+      role="tab"
+      on:click={() => meetingTab.set('participation')}
+    >
+      <BarChart3 size={16} />
+      {$t('workspace.participation')}
+    </button>
   </div>
 
   <div class="panel card">
@@ -115,6 +125,9 @@
     </div>
     <div class="pane" class:active={$meetingTab === 'questions'} role="tabpanel">
       <QuestionsView />
+    </div>
+    <div class="pane" class:active={$meetingTab === 'participation'} role="tabpanel">
+      <ParticipationView />
     </div>
   </div>
 </section>

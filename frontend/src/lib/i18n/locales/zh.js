@@ -2,12 +2,14 @@ import liveFeature from './live-feature.js';
 import nemotronFeature from './nemotron-feature.js';
 import personalizeFeature from './personalize-feature.js';
 import mcpFeature from './mcp-feature.js';
+import participationFeature from './participation-feature.js';
 
 export default {
   ...liveFeature.zh,
   ...nemotronFeature.zh,
   ...personalizeFeature.zh,
   ...mcpFeature.zh,
+  ...participationFeature.zh,
   'dialog.cancel': '取消',
   'dialog.download': '下载',
   'dialog.delete': '删除',

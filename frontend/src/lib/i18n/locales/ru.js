@@ -2,12 +2,14 @@ import liveFeature from './live-feature.js';
 import nemotronFeature from './nemotron-feature.js';
 import personalizeFeature from './personalize-feature.js';
 import mcpFeature from './mcp-feature.js';
+import participationFeature from './participation-feature.js';
 
 export default {
   ...liveFeature.ru,
   ...nemotronFeature.ru,
   ...personalizeFeature.ru,
   ...mcpFeature.ru,
+  ...participationFeature.ru,
   'dialog.cancel': 'Отмена',
   'dialog.download': 'Скачать',
   'dialog.delete': 'Удалить',

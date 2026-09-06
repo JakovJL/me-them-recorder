@@ -2,12 +2,14 @@ import liveFeature from './live-feature.js';
 import nemotronFeature from './nemotron-feature.js';
 import personalizeFeature from './personalize-feature.js';
 import mcpFeature from './mcp-feature.js';
+import participationFeature from './participation-feature.js';
 
 export default {
   ...liveFeature.en,
   ...nemotronFeature.en,
   ...personalizeFeature.en,
   ...mcpFeature.en,
+  ...participationFeature.en,
   'dialog.cancel': 'Cancel',
   'dialog.download': 'Download',
   'dialog.delete': 'Delete',

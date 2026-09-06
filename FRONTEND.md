@@ -76,7 +76,7 @@ Toasts (global feedback layer above dialogs)
 store toggles `content` between
 `Recorder`, `HistoryView`, and `MeetingWorkspace`; the right workflow sidebar
 is hidden on the history screen. The separate `meetingTab` store switches
-between transcript, summary, and Q&A without mixing their content.
+between transcript, summary, Q&A, and participation without mixing their content.
 
 ### Bridge contract
 
@@ -712,11 +712,19 @@ string lives in the frontend dictionary.
   (color alone signals capture; paused turns amber) so the recording screen keeps
   a single motion anchor — the capstan arc around the center button.
   - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
-    transcript, summary, and question views; tab badges expose analysis progress,
+    transcript, summary, question, and participation views; tab badges expose analysis progress,
     summary readiness, and question count. Workspace actions export the saved
     meeting as one Markdown file (including the current generated analysis even
     before its separate save) and open the results folder containing the
     generated `.export.md` file.
+ - `src/components/ParticipationView.svelte` — read-only talk-time analytics
+   (the fourth "Participation" tab), computed purely in the frontend by
+   `src/lib/talktime.js` from the transcript segments already in memory:
+   per-speaker speech seconds, share %, words, words/min, questions, and turn
+   count, a hero me/them balance bar (N slices in Room mode), and a timeline
+   ribbon of color-coded spans. Nothing is written to disk, sent over the
+   bridge, or included in analysis prompts/exports by construction; a
+   transcript without speaker labels shows an explanatory empty card.
  - `src/components/TranscriptView.svelte` — focused transcript with search,
    copy, explicitly enabled native text selection, and one unified Room/import
    naming editor. It lists every detected `speaker_id` separately as localized
