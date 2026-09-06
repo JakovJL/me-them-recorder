@@ -65,7 +65,9 @@ MCP (per-client registration for Claude Desktop, Cursor, ZCode, OpenCode,
 Codex CLI + manual JSON copy; each client renders as a card row with a
 green/gray connection LED, a primary Connect or ghost Disconnect button with
 plug/unplug glyphs and a per-row spinner, all reusing the shared .btn
-variants from theme.css), general)
+variants from theme.css; the manual-JSON entry is its own card whose header
+toggles an expandable panel with the raw JSON and a labeled Copy button with
+inline copied feedback), general)
 Toasts (global feedback layer above dialogs)
 ```
 

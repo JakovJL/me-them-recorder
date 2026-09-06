@@ -2,8 +2,7 @@
   import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState, desiredSettingsSection, glossaryTemplates, guideState } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
-import { copyText } from '../lib/clipboard.js';
-  import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
+import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask, formatBytes } from '../lib/format.js';
   import VariantChipInput from './VariantChipInput.svelte';
   import Dialog from './Dialog.svelte';
@@ -14,6 +13,7 @@ import { copyText } from '../lib/clipboard.js';
   import { effectivePostStopChoice } from '../lib/transcription.js';
   import {
     AlertTriangle,
+    Braces,
     Check,
     CheckCircle2,
     ChevronDown,
@@ -68,6 +68,9 @@ import { copyText } from '../lib/clipboard.js';
   let activeProvider = null;
   let mcpClients = [];
   let mcpManualJson = '';
+  let manualJsonOpen = false;
+  let mcpJsonCopied = false;
+  let mcpJsonCopiedTimer;
   let mcpBusy = ''; // client id while its connect/disconnect call is in flight
 
   async function refreshMcp() {
@@ -107,6 +110,9 @@ import { copyText } from '../lib/clipboard.js';
 
   async function copyMcpJson() {
     await copyText(mcpManualJson);
+    mcpJsonCopied = true;
+    clearTimeout(mcpJsonCopiedTimer);
+    mcpJsonCopiedTimer = setTimeout(() => (mcpJsonCopied = false), 2000);
     showToast($t('assistants.manualJsonCopied'), 'ok');
   }
   // Accordion: clicking a provider button expands its settings panel and
@@ -1853,11 +1859,30 @@ import { copyText } from '../lib/clipboard.js';
                 </div>
               {/each}
               <div class="assistants-row manual">
-                <span class="assistants-led" aria-hidden="true"></span>
-                <div class="assistants-copy">
-                  <strong>{$t('assistants.manualJson')}</strong>
-                </div>
-                <button class="btn btn-icon btn-sm" aria-label={$t('assistants.manualJson')} on:click={copyMcpJson}><Copy size={13} /></button>
+                <button
+                  class="manual-toggle"
+                  aria-expanded={manualJsonOpen}
+                  aria-controls="manual-json-panel"
+                  on:click={() => manualJsonOpen = !manualJsonOpen}
+                >
+                  <Braces size={13} aria-hidden="true" />
+                  <span class="manual-copy">{$t('assistants.manualJson')}</span>
+                  <small class="manual-hint">{manualJsonOpen ? $t('assistants.manualJsonHide') : $t('assistants.manualJsonShow')}</small>
+                  <ChevronDown size={14} class="chev" aria-hidden="true" />
+                </button>
+                <Expandable open={manualJsonOpen}>
+                  <div class="manual-json-panel" id="manual-json-panel">
+                    {#if mcpManualJson}
+                      <pre>{mcpManualJson}</pre>
+                      <button class="btn btn-ghost btn-sm" on:click={copyMcpJson}>
+                        {#if mcpJsonCopied}<Check size={13} />{:else}<Copy size={13} />{/if}
+                        {mcpJsonCopied ? $t('assistants.manualJsonCopied') : $t('assistants.manualJsonCopy')}
+                      </button>
+                    {:else}
+                      <span class="manual-empty">{$t('assistants.manualJsonEmpty')}</span>
+                    {/if}
+                  </div>
+                </Expandable>
               </div>
             </div>
           {:else}
@@ -2360,6 +2385,29 @@ import { copyText } from '../lib/clipboard.js';
   .assistants-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
   .assistants-copy strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
   .assistants-copy small { color: var(--text-dim); font-size: var(--font-size-caption); }
+  /* Manual-JSON card: a toggle header (provider-accordion style) that expands
+     into a JSON panel with a labeled copy action, so the action is discoverable
+     and the raw JSON stays tucked away until needed. */
+  .assistants-row.manual { flex-direction: column; align-items: stretch; gap: 0; padding: 6px; }
+  .manual-toggle {
+    display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 9px;
+    background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer;
+    color: var(--text); font-size: var(--font-size-control); text-align: left;
+  }
+  .manual-toggle:hover { background: var(--bg-elev-2); }
+  .manual-toggle :global(svg) { flex: 0 0 auto; color: var(--text-dim); }
+  .manual-toggle .chev { margin-left: auto; transition: transform 0.18s ease; }
+  .manual-toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  .manual-copy { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .manual-hint { flex: 0 0 auto; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .manual-json-panel { display: flex; flex-direction: column; gap: 9px; padding: 9px; }
+  .manual-json-panel pre {
+    margin: 0; padding: 9px 11px; overflow-x: auto;
+    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    color: var(--text); font-family: var(--font-mono); font-size: var(--font-size-caption); line-height: 1.5;
+  }
+  .manual-json-panel .btn { align-self: flex-end; }
+  .manual-empty { color: var(--text-dim); font-size: var(--font-size-caption); }
   .contact-link strong { font-size: var(--font-size-control); }
   .contact-link small { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-micro); text-overflow: ellipsis; white-space: nowrap; }
 
