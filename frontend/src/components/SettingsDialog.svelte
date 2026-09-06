@@ -25,9 +25,11 @@ import { copyText } from '../lib/clipboard.js';
     Loader,
     Mail,
     MessageCircle,
+    Plug2,
     RefreshCw,
     Save,
     Trash2,
+    Unplug,
     X,
   } from 'lucide-svelte';
 
@@ -66,6 +68,7 @@ import { copyText } from '../lib/clipboard.js';
   let activeProvider = null;
   let mcpClients = [];
   let mcpManualJson = '';
+  let mcpBusy = ''; // client id while its connect/disconnect call is in flight
 
   async function refreshMcp() {
     const state = await call('get_mcp_state');
@@ -74,22 +77,32 @@ import { copyText } from '../lib/clipboard.js';
   }
 
   async function connectMcp(client) {
-    const result = await call('connect_mcp_client', client);
-    if (result?.ok === false) {
-      showToast($msg(result.error), 'error');
-      return;
+    mcpBusy = client;
+    try {
+      const result = await call('connect_mcp_client', client);
+      if (result?.ok === false) {
+        showToast($msg(result.error), 'error');
+        return;
+      }
+      showToast($t('assistants.registered'), 'ok');
+      await refreshMcp();
+    } finally {
+      mcpBusy = '';
     }
-    showToast($t('assistants.registered'), 'ok');
-    await refreshMcp();
   }
 
   async function disconnectMcp(client) {
-    const result = await call('disconnect_mcp_client', client);
-    if (result?.ok === false) {
-      showToast($msg(result.error), 'error');
-      return;
+    mcpBusy = client;
+    try {
+      const result = await call('disconnect_mcp_client', client);
+      if (result?.ok === false) {
+        showToast($msg(result.error), 'error');
+        return;
+      }
+      await refreshMcp();
+    } finally {
+      mcpBusy = '';
     }
-    await refreshMcp();
   }
 
   async function copyMcpJson() {
@@ -1820,23 +1833,31 @@ import { copyText } from '../lib/clipboard.js';
             <div class="pref-group">
               <p class="assistants-desc">{$t('assistants.desc')}</p>
               {#each mcpClients as client (client.id)}
-                <div class="assistants-row">
+                <div class="assistants-row" class:connected={client.registered}>
+                  <span class="assistants-led" aria-hidden="true"></span>
                   <div class="assistants-copy">
                     <strong>{$t(`assistants.${client.id}`)}</strong>
                     <small>{client.registered ? $t('assistants.registered') : $t('assistants.notRegistered')}</small>
                   </div>
                   {#if client.registered}
-                    <button on:click={() => disconnectMcp(client.id)}>{$t('assistants.disconnect')}</button>
+                    <button class="btn btn-ghost btn-sm" disabled={mcpBusy === client.id} on:click={() => disconnectMcp(client.id)}>
+                      {#if mcpBusy === client.id}<span class="spin"><Loader size={12} /></span>{:else}<Unplug size={13} />{/if}
+                      {$t('assistants.disconnect')}
+                    </button>
                   {:else}
-                    <button on:click={() => connectMcp(client.id)}>{$t('assistants.connect')}</button>
+                    <button class="btn btn-primary btn-sm" disabled={mcpBusy === client.id} on:click={() => connectMcp(client.id)}>
+                      {#if mcpBusy === client.id}<span class="spin"><Loader size={12} /></span>{:else}<Plug2 size={13} />{/if}
+                      {$t('assistants.connect')}
+                    </button>
                   {/if}
                 </div>
               {/each}
-              <div class="assistants-row">
+              <div class="assistants-row manual">
+                <span class="assistants-led" aria-hidden="true"></span>
                 <div class="assistants-copy">
                   <strong>{$t('assistants.manualJson')}</strong>
                 </div>
-                <button on:click={copyMcpJson}><Copy class="copy-glyph" size={14} /></button>
+                <button class="btn btn-icon btn-sm" aria-label={$t('assistants.manualJson')} on:click={copyMcpJson}><Copy size={13} /></button>
               </div>
             </div>
           {:else}
@@ -2321,10 +2342,22 @@ import { copyText } from '../lib/clipboard.js';
   .contact-link :global(.copy-glyph) { flex: 0 0 auto; color: var(--text-dim); }
   .assistants-desc { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; margin: 0 0 10px; }
   .assistants-row {
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 12px; padding: 8px 0; border-top: 1px solid var(--border-dim);
+    display: flex; align-items: center; gap: 10px; min-width: 0;
+    padding: 10px 12px; margin-bottom: 8px;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--surface-subtle);
   }
-  .assistants-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .assistants-row:last-child { margin-bottom: 0; }
+  .assistants-led {
+    width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%;
+    background: var(--border);
+    transition: background 0.15s ease, box-shadow 0.15s ease;
+  }
+  .assistants-row.connected .assistants-led {
+    background: var(--success-text);
+    box-shadow: 0 0 5px color-mix(in srgb, var(--success-text) 70%, transparent);
+  }
+  .assistants-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
   .assistants-copy strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
   .assistants-copy small { color: var(--text-dim); font-size: var(--font-size-caption); }
   .contact-link strong { font-size: var(--font-size-control); }

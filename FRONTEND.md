@@ -62,7 +62,10 @@ TopBar                                    (title + window controls: drag/min/hid
 SettingsDialog / UpdateDialog / LocalSetupDialog / FirstRunGuide (modal overlays;
 SettingsDialog's nav sections: models, ai, transcription, appearance, keys,
 MCP (per-client registration for Claude Desktop, Cursor, ZCode, OpenCode,
-Codex CLI + manual JSON copy), general)
+Codex CLI + manual JSON copy; each client renders as a card row with a
+green/gray connection LED, a primary Connect or ghost Disconnect button with
+plug/unplug glyphs and a per-row spinner, all reusing the shared .btn
+variants from theme.css), general)
 Toasts (global feedback layer above dialogs)
 ```
 
