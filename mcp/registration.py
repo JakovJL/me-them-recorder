@@ -10,8 +10,10 @@ Supported clients and config shapes:
 
 - ``claude`` — JSON ``%APPDATA%/Claude/claude_desktop_config.json``, key ``mcpServers``
 - ``cursor`` — JSON ``~/.cursor/mcp.json``, key ``mcpServers``
-- ``zcode``  — JSON ``~/.agents/mcp.json`` (documented compatibility file),
-  key ``mcpServers``
+- ``zcode``  — JSON ``~/.zcode/cli/config.json``, key ``mcp`` → ``servers`` with
+  ``{command, args, env}`` entries (ZCode's native user config; its documented
+  ``~/.agents/mcp.json`` fallback is only loaded when ``.zcode`` defines no
+  servers, so our legacy entry there is cleaned up on connect/disconnect)
 - ``opencode`` — JSON ``~/.config/opencode/opencode.json``, key ``mcp`` with
   ``{type: "local", command: [...], enabled: true}`` entries
 - ``codex``  — TOML ``~/.codex/config.toml``, table ``[mcp_servers.<key>]``
@@ -57,6 +59,13 @@ def cursor_config_path() -> Path:
 
 
 def zcode_config_path() -> Path:
+    """ZCode's native user-scope config (the file the ZCode UI itself edits)."""
+    return Path.home() / ".zcode" / "cli" / "config.json"
+
+
+def zcode_legacy_agents_path() -> Path:
+    """Legacy ``.agents`` compatibility file; kept clean so the fallback
+    can never re-register a stale copy of our server."""
     return Path.home() / ".agents" / "mcp.json"
 
 
@@ -103,6 +112,53 @@ def _opencode_entry() -> dict:
     parts = server_command()
     entry: dict = {"type": "local", "command": parts, "enabled": True}
     return entry
+
+
+def _zcode_entry() -> dict:
+    """Entry shape documented by ZCode: ``{command, args?, env}``."""
+    parts = server_command()
+    entry: dict = {"command": parts[0], "env": {}}
+    if len(parts) > 1:
+        entry["args"] = parts[1:]
+    return entry
+
+
+def _zcode_servers(payload: dict, client: str) -> dict:
+    """The ``mcp.servers`` dict inside a ZCode native config, created if absent."""
+    label = _CLIENT_LABELS[client]
+    mcp = payload.get("mcp")
+    if mcp is None:
+        mcp = {}
+        payload["mcp"] = mcp
+    if not isinstance(mcp, dict):
+        raise McpRegistrationError("error.mcpConfigUnreadable", client=label)
+    servers = mcp.get("servers")
+    if servers is None:
+        servers = {}
+        mcp["servers"] = servers
+    if not isinstance(servers, dict):
+        raise McpRegistrationError("error.mcpConfigUnreadable", client=label)
+    return servers
+
+
+def _drop_legacy_zcode_entry() -> None:
+    """Best-effort removal of our entry from the ``.agents`` fallback file.
+
+    The native ``.zcode`` config now owns registration. Because ZCode skips
+    ``.agents`` only while ``.zcode`` defines any server, a leftover fallback
+    entry would resurrect our server after a disconnect (and duplicate it for
+    other generic ``.agents`` consumers). Failures here are non-fatal: the
+    primary native config was already written successfully.
+    """
+    try:
+        path = zcode_legacy_agents_path()
+        payload = _load_config(path, "zcode")
+        servers = payload.get("mcpServers")
+        if isinstance(servers, dict) and SERVER_KEY in servers:
+            del servers[SERVER_KEY]
+            _write_json_config(path, payload, "zcode")
+    except (McpRegistrationError, OSError):
+        pass
 
 
 def manual_json() -> str:
@@ -245,6 +301,12 @@ def register_client(client: str, config_path: Path | None = None) -> Path:
         _write_toml_config(path, _server_entry(), client)
         return path
     payload = _load_config(path, client)
+    if client == "zcode":
+        servers = _zcode_servers(payload, client)
+        servers[SERVER_KEY] = _zcode_entry()
+        _write_json_config(path, payload, client)
+        _drop_legacy_zcode_entry()
+        return path
     if client == "opencode":
         servers = payload.get("mcp")
         if servers is None:
@@ -276,6 +338,14 @@ def disconnect_client(client: str, config_path: Path | None = None) -> Path:
         _disconnect_codex(path)
         return path
     payload = _load_config(path, client)
+    if client == "zcode":
+        mcp = payload.get("mcp")
+        servers = mcp.get("servers") if isinstance(mcp, dict) else None
+        if isinstance(servers, dict) and SERVER_KEY in servers:
+            del servers[SERVER_KEY]
+            _write_json_config(path, payload, client)
+        _drop_legacy_zcode_entry()
+        return path
     container_key = "mcp" if client == "opencode" else "mcpServers"
     servers = payload.get(container_key)
     if isinstance(servers, dict) and SERVER_KEY in servers:
@@ -339,6 +409,10 @@ def _is_registered(client: str, path: Path) -> bool:
         payload = _load_config(path, client)
     except (McpRegistrationError, tomllib.TOMLDecodeError, OSError, UnicodeError):
         return False
+    if client == "zcode":
+        mcp = payload.get("mcp")
+        servers = mcp.get("servers") if isinstance(mcp, dict) else None
+        return isinstance(servers, dict) and SERVER_KEY in servers
     container_key = "mcp" if client == "opencode" else "mcpServers"
     servers = payload.get(container_key)
     return isinstance(servers, dict) and SERVER_KEY in servers

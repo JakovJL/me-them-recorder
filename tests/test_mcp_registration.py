@@ -111,15 +111,95 @@ def test_unknown_client_is_rejected(tmp_path):
     assert raised.value.key == "error.mcpUnknownClient"
 
 
-def test_register_zcode_uses_agents_compatibility_file(tmp_path):
-    config = tmp_path / "mcp.json"
+def test_register_zcode_uses_native_cli_config(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"plugins": {"enabled": True}}), encoding="utf-8")
 
     registration.register_client("zcode", config_path=config)
 
     payload = json.loads(config.read_text(encoding="utf-8"))
-    entry = payload["mcpServers"]["me-them-recorder"]
+    entry = payload["mcp"]["servers"]["me-them-recorder"]
     assert entry["command"] == sys.executable
     assert entry["args"][0].endswith("stdio.py")
+    assert entry["env"] == {}
+    assert payload["plugins"] == {"enabled": True}  # neighbors preserved
+
+
+def test_disconnect_zcode_removes_native_entry_only(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(
+        json.dumps(
+            {
+                "mcp": {"servers": {"other": {"command": "npx"}}},
+                "provider": "glm",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    registration.register_client("zcode", config_path=config)
+    registration.disconnect_client("zcode", config_path=config)
+
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    assert "other" in payload["mcp"]["servers"]
+    assert "me-them-recorder" not in payload["mcp"]["servers"]
+    assert payload["provider"] == "glm"
+
+
+def test_zcode_state_checks_native_config(tmp_path):
+    config = tmp_path / "config.json"
+    state = lambda: next(
+        client
+        for client in registration.clients_state(config_paths={"zcode": config})
+        if client["id"] == "zcode"
+    )
+
+    assert state()["registered"] is False
+
+    registration.register_client("zcode", config_path=config)
+
+    assert state()["registered"] is True
+
+
+def test_register_zcode_cleans_legacy_agents_entry(tmp_path, monkeypatch):
+    """A stale .agents fallback copy must not resurrect the server later."""
+    native = tmp_path / "zcode-cli-config.json"
+    legacy = tmp_path / "agents-mcp.json"
+    legacy.write_text(
+        json.dumps({"mcpServers": {"me-them-recorder": {"command": "old"}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(registration, "zcode_legacy_agents_path", lambda: legacy)
+
+    registration.register_client("zcode", config_path=native)
+
+    payload = json.loads(legacy.read_text(encoding="utf-8"))
+    assert "me-them-recorder" not in payload.get("mcpServers", {})
+
+
+def test_register_zcode_succeeds_even_if_legacy_cleanup_fails(tmp_path, monkeypatch):
+    native = tmp_path / "zcode-cli-config.json"
+
+    def _boom():
+        raise OSError("locked")
+
+    monkeypatch.setattr(registration, "zcode_legacy_agents_path", _boom)
+
+    path = registration.register_client("zcode", config_path=native)
+
+    assert path == native
+    assert json.loads(native.read_text(encoding="utf-8"))["mcp"]["servers"]
+
+
+def test_zcode_refuses_to_touch_unparseable_config(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text("{ not json", encoding="utf-8")
+
+    with pytest.raises(registration.McpRegistrationError) as raised:
+        registration.register_client("zcode", config_path=config)
+
+    assert raised.value.key == "error.mcpConfigUnreadable"
+    assert config.read_text(encoding="utf-8") == "{ not json"
 
 
 def test_register_opencode_uses_local_mcp_entries(tmp_path):

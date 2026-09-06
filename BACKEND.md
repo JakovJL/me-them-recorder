@@ -1044,8 +1044,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   GUI is closed. `mcp/registration.py` read-modify-writes five client configs with
   a `.bak` backup and atomic writes: Claude Desktop
   (`%APPDATA%\Claude\claude_desktop_config.json`) and Cursor
-  (`~/.cursor/mcp.json`) and ZCode (`~/.agents/mcp.json`) under the `mcpServers`
-  JSON key, OpenCode (`~/.config/opencode/opencode.json`) under `mcp` as
+  (`~/.cursor/mcp.json`) under the `mcpServers` JSON key, ZCode in its native
+  user config (`~/.zcode/cli/config.json`) under `mcp.servers` as
+  `{command, args, env}` (connecting also removes any stale legacy entry from
+  the `~/.agents/mcp.json` fallback so it cannot resurrect the server after a
+  disconnect), OpenCode (`~/.config/opencode/opencode.json`) under `mcp` as
   `{type: "local", command: [...], enabled: true}`, and Codex CLI
   (`~/.codex/config.toml`) as a `[mcp_servers.<key>]` TOML table (rewritten
   with a full-file parse-verify and rollback — the stdlib has no TOML writer).
