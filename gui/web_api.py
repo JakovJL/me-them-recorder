@@ -3339,6 +3339,7 @@ class WebApi:
         return [
             {
                 "start": segment.start,
+                "end": segment.end,
                 "speaker": segment.speaker,
                 "speaker_name": segment.speaker_name,
                 "speaker_id": getattr(segment, "speaker_id", None),

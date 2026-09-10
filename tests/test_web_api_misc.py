@@ -569,6 +569,9 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
     # The done event must carry the real capture mode (not a literal "saved")
     # so the right-sidebar meta never renders an untranslated i18n key.
     assert done_event["payload"][2] == "call"
+    # Talk-time ("Participation") skips segments without a numeric end, so the
+    # published segments must carry the end timestamp they already hold.
+    assert [segment["end"] for segment in done_event["payload"][1]] == [5]
     assert any(
         event["kind"] == "meeting_loaded" and event["payload"] == meeting
         for event in events
