@@ -62,7 +62,7 @@
   >
     <Calendar size={15} />
     <span>{$t('history.calendar')}</span>
-    {#if selectedDate}<span class="filter-dot" aria-hidden="true"></span>{/if}
+    {#if selectedDate}<span class="lamp accent" aria-hidden="true"></span>{/if}
   </button>
 
   <Expandable open={open}>
@@ -129,10 +129,6 @@
   .calendar-toggle { align-self: flex-start; }
   .calendar-toggle:hover:not(:disabled), .calendar-toggle.open { border-color: var(--accent); }
   .calendar-toggle.has-filter { color: var(--accent-ink); border-color: rgba(var(--accent-rgb), 0.55); }
-  .filter-dot {
-    width: 7px; height: 7px; border-radius: 50%;
-    background: var(--accent);
-  }
 
   .calendar-panel {
     /* Heat digits follow the ACTIVE style's accent-as-text ink — indigo in

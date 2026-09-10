@@ -207,7 +207,7 @@
     {#key stage}
       <div class="stage-body">
         {#if recording || paused}
-          <span class="action-icon live"><span class="dot" class:paused></span></span>
+          <span class="action-icon live"><span class="lamp lamp-lg" class:danger={!paused} class:pause={paused}></span></span>
           <span class="button-copy">
             <strong>{$t(paused ? 'rightbar.recordingPaused' : 'rightbar.recordingOn')}</strong>
           </span>
@@ -351,8 +351,6 @@
   .action-icon.danger { background: color-mix(in srgb, var(--danger-border) 22%, transparent); color: var(--danger-text); }
   .action-icon.success { background: color-mix(in srgb, var(--success-text) 14%, transparent); color: var(--success-text); }
   .action-icon.live { background: rgba(var(--record-rgb), 0.16); }
-  .action-icon.live .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--record-color); }
-  .action-icon.live .dot.paused { background: var(--pause-color); }
 
   .button-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
   .button-copy.grow { gap: 5px; }

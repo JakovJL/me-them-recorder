@@ -451,6 +451,35 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   .status-pill.danger { color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 14%, transparent); }
   .status-pill.accent { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
+  /* --- Indicator lamps: one status dot ---------------------------------------
+     One 7px round lamp for every persistent state: off is the neutral border
+     grey, and the tone modifier carries the meaning — ok (connected/ready),
+     warn (notice), danger (recording/fault), accent (selected/active), pause.
+     Lit tones share one soft glow, and daylight themes drop the glow entirely
+     (the flat-surface rule). .lamp-lg is the 12px transport dot (recording /
+     pause) used by the right stage panel. */
+  .lamp {
+    display: inline-block;
+    width: 7px; height: 7px; flex: 0 0 7px;
+    border-radius: 50%;
+    background: var(--lamp-color, var(--border));
+    transition: background 0.15s ease, box-shadow 0.15s ease;
+  }
+  .lamp.ok { --lamp-color: var(--success-text); }
+  .lamp.warn { --lamp-color: var(--warning-text); }
+  .lamp.danger { --lamp-color: var(--record-color); }
+  .lamp.accent { --lamp-color: var(--accent); }
+  .lamp.pause { --lamp-color: var(--pause-color); }
+  .lamp.ok,
+  .lamp.warn,
+  .lamp.danger,
+  .lamp.accent,
+  .lamp.pause {
+    box-shadow: 0 0 5px color-mix(in srgb, var(--lamp-color) 70%, transparent);
+  }
+  .lamp-lg { width: 12px; height: 12px; flex-basis: 12px; }
+  :root[data-theme="light"] .lamp { box-shadow: none; }
+
   /* --- Progress bars: one bar recipe ----------------------------------------
      .progress is the track, .progress-fill the lit portion; size modifiers
      cover the thin (analysis) and tall (download) cases. Live signal meters

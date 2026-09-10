@@ -37,7 +37,7 @@
     <span class="version">v{$settings.version}</span>
     {#if tallyOn}
       <span class="tally on" title={$t('topbar.rec')} aria-hidden="true">
-        <span class="tally-dot"></span><span class="tally-text">REC</span>
+        <span class="lamp danger"></span><span class="tally-text">REC</span>
       </span>
     {/if}
     {#if ['available', 'downloading', 'ready', 'error'].includes($updateStatus.state) && $updateStatus.available_version}
@@ -58,7 +58,7 @@
         aria-label={$t('messages.open')}
       >
         <AlertTriangle size={11} />
-        {#if $messagesUnread > 0}<span class="log-dot" aria-hidden="true"></span>{/if}
+        {#if $messagesUnread > 0}<span class="lamp warn" aria-hidden="true"></span>{/if}
         <span class="log-count">{$messages.length}</span>
       </button>
     {/if}
@@ -92,8 +92,8 @@
     color: var(--text);
   }
   .version { color: var(--text-dim); font-size: var(--font-size-micro); font-family: var(--font-mono); }
-  /* Tally lamp — the always-on recording indicator. Unlit it is a dim
-     dead lamp; lit it is record-red like a broadcast monitor. */
+  /* Tally lamp — the always-on recording indicator: record-red like a
+     broadcast monitor, shown only while a session is live. */
   .tally {
     display: inline-flex;
     align-items: center;
@@ -105,19 +105,16 @@
     font-size: var(--font-size-micro);
     line-height: 1;
   }
-  .tally-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); }
   .tally-text { font-family: var(--font-mono); font-weight: var(--font-weight-semibold); letter-spacing: 0.08em; }
   .tally.on { background: rgba(var(--record-rgb), 0.14); color: var(--danger-text); }
-  .tally.on .tally-dot { background: var(--record-color); box-shadow: 0 0 6px rgba(var(--record-rgb), 0.8); }
   .update { display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-full); color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 12%, transparent); font-size: var(--font-size-micro); font-family: var(--font-mono); }
   .update:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
   /* Message-log chip: quiet when everything has been read, warning-toned while
-     unread entries wait. */
+     unread entries wait; the lamp carries the same warning tone. */
   .log { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--text-dim); background: var(--surface-subtle); font-size: var(--font-size-micro); font-family: var(--font-mono); }
   .log:hover { color: var(--text); border-color: var(--accent); }
   .log.unread { border-color: color-mix(in srgb, var(--warning-text) 45%, var(--border)); color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 10%, transparent); }
   .log-count { font-weight: var(--font-weight-semibold); }
-  .log-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--record-color); box-shadow: 0 0 6px rgba(var(--record-rgb), 0.8); }
   /* Transient status breadcrumb (backend + bridge publish into the ``status``
      store): finalizing transcript, saved segments, transcription progress.
      Subtle by design — the stage card in the right sidebar carries the

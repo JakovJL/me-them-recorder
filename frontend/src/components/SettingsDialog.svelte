@@ -942,7 +942,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               }}
               aria-current={activeSection === section.key ? 'page' : undefined}
             >
-              <i class="led" aria-hidden="true"></i>
+              <i class="lamp" aria-hidden="true"></i>
               <span class="eyebrow">{$t(section.labelKey)}</span>
             </button>
           {/each}
@@ -998,7 +998,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <span class="model-name-wrap">
                       <span class="model-name">transcribe.cpp · {liveStreaming.runtime?.version || 'protocol 1'}</span>
                       {#if liveStreaming.runtime?.ready}
-                        <span class="eyebrow model-active"><i class="led"></i>{$t('settings.localModelsOnDisk')}</span>
+                        <span class="eyebrow model-active"><i class="lamp accent"></i>{$t('settings.localModelsOnDisk')}</span>
                       {:else}
                         <small>{$t('settings.localModelsNotDownloaded')}</small>
                       {/if}
@@ -1033,7 +1033,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <div class="model-line">
                       <span class="model-name-wrap">
                         <span class="model-name">Nemotron 3.5 Streaming · {model.quant.replace('_K_M', '').replace('_0', '')}</span>
-                        {#if active}<span class="eyebrow model-active model-badge-live"><i class="led"></i>{$t('settings.badgeLive')}</span>{/if}
+                        {#if active}<span class="eyebrow model-active model-badge-live"><i class="lamp accent"></i>{$t('settings.badgeLive')}</span>{/if}
                         <small>{model.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')} · {formatBytes(model.download_bytes, $t)} · {model.license}</small>
                       </span>
                     </div>
@@ -1395,7 +1395,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                       <span class="model-name-wrap">
                         <span class="model-name">{m.name}</span>
                         {#if isActive && m.downloaded}
-                          <span class="eyebrow model-active model-badge-recognition"><i class="led"></i>{$t('settings.badgeRecognition')}</span>
+                          <span class="eyebrow model-active model-badge-recognition"><i class="lamp accent"></i>{$t('settings.badgeRecognition')}</span>
                         {/if}
                       </span>
                       <span class="model-size">
@@ -1802,7 +1802,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               <p class="hint assistants-desc">{$t('assistants.desc')}</p>
               {#each mcpClients as client (client.id)}
                 <div class="assistants-row" class:connected={client.registered}>
-                  <span class="assistants-led" aria-hidden="true"></span>
+                  <span class="lamp" class:ok={client.registered} aria-hidden="true"></span>
                   <div class="assistants-copy">
                     <strong>{$t(`assistants.${client.id}`)}</strong>
                     <small class="hint">{client.registered ? $t('assistants.registered') : $t('assistants.notRegistered')}</small>
@@ -2051,13 +2051,11 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   /* The shared label recipe owns the typography; the row's state owns the ink,
      so the label inherits hover/active colors instead of freezing grey. */
   .settings-nav .eyebrow { color: inherit; }
-  .settings-nav .led {
-    width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%;
-    background: var(--border);
+  .settings-nav .lamp {
     transition: background 0.15s ease, box-shadow 0.15s ease;
   }
-  .settings-nav button:hover .led { background: var(--text-dim); }
-  .settings-nav button.active .led {
+  .settings-nav button:hover .lamp { background: var(--text-dim); }
+  .settings-nav button.active .lamp {
     background: var(--on-accent);
     opacity: 0.75;
     box-shadow: none;
@@ -2293,15 +2291,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     background: var(--surface-subtle);
   }
   .assistants-row:last-child { margin-bottom: 0; }
-  .assistants-led {
-    width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%;
-    background: var(--border);
-    transition: background 0.15s ease, box-shadow 0.15s ease;
-  }
-  .assistants-row.connected .assistants-led {
-    background: var(--success-text);
-    box-shadow: 0 0 5px color-mix(in srgb, var(--success-text) 70%, transparent);
-  }
   .assistants-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
   .assistants-copy strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
   /* Manual-JSON card: a toggle header (provider-accordion style) that expands
@@ -2398,10 +2387,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .model-name { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
   .model-active {
     display: inline-flex; align-items: center; gap: 5px;
-  }
-  .model-active .led {
-    width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto;
-    background: var(--accent); box-shadow: 0 0 5px rgba(var(--accent-rgb), 0.8);
   }
   .model-size { font-size: var(--font-size-control); color: var(--text-dim); font-variant-numeric: tabular-nums; text-align: right; }
   .model-size small { display: block; font-size: var(--font-size-micro); opacity: 0.7; }

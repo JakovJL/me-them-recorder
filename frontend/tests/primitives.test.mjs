@@ -565,6 +565,52 @@ describe('theme.css status pills', () => {
   });
 });
 
+// --- theme.css indicator lamps -------------------------------------------------
+
+describe('theme.css indicator lamps', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('defines one lamp recipe with semantic tones and a transport size', () => {
+    assert.match(css, /\.lamp \{[^}]*width: 7px; height: 7px;[^}]*border-radius: 50%/);
+    for (const tone of ['ok', 'warn', 'danger', 'accent', 'pause']) {
+      assert.match(css, new RegExp(`\\.lamp\\.${tone} \\{`));
+    }
+    assert.match(css, /\.lamp-lg \{[^}]*width: 12px; height: 12px;/);
+  });
+
+  test('lit lamps share one soft glow, removed in daylight', () => {
+    assert.match(css, /\.lamp\.ok,[\s\S]{0,220}?box-shadow: 0 0 5px color-mix\(in srgb, var\(--lamp-color\) 70%, transparent\)/);
+    assert.match(css, /:root\[data-theme="light"\] \.lamp \{ box-shadow: none; \}/);
+  });
+
+  test('components compose the shared lamp instead of local dot recipes', () => {
+    for (const name of [
+      'SettingsDialog.svelte', 'TopBar.svelte', 'RightSidebar.svelte', 'MeetingsCalendar.svelte',
+    ]) {
+      assert.match(component(name), /class="[^"]*\blamp\b/, `${name} uses the shared lamp`);
+    }
+    assert.doesNotMatch(component('SettingsDialog.svelte'), /\.assistants-led\s*\{/);
+    assert.doesNotMatch(component('SettingsDialog.svelte'), /\.model-active \.led\s*\{/);
+    assert.doesNotMatch(component('TopBar.svelte'), /\.tally-dot\s*\{/);
+    assert.doesNotMatch(component('TopBar.svelte'), /\.log-dot\s*\{/);
+    assert.doesNotMatch(component('RightSidebar.svelte'), /\.action-icon\.live \.dot\s*\{/);
+    assert.doesNotMatch(component('MeetingsCalendar.svelte'), /\.filter-dot\s*\{/);
+  });
+
+  test('the unread dot matches its warning chip; recording keeps the large lamp', () => {
+    assert.match(component('TopBar.svelte'), /class="lamp warn"/);
+    assert.match(component('TopBar.svelte'), /class="lamp danger"/);
+    assert.match(component('RightSidebar.svelte'), /class="lamp lamp-lg/);
+  });
+
+  test('the tab activity pulse is gone', () => {
+    assert.doesNotMatch(component('MeetingWorkspace.svelte'), /class="activity"/);
+    assert.doesNotMatch(component('MeetingWorkspace.svelte'), /\.activity\s*\{/);
+    assert.doesNotMatch(component('MeetingWorkspace.svelte'), /@keyframes pulse/);
+  });
+});
+
 // --- theme.css light-theme surfaces -------------------------------------------
 
 describe('theme.css light-theme surfaces', () => {

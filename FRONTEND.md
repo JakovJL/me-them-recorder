@@ -522,12 +522,14 @@ string lives in the frontend dictionary.
   saved (call by default), and Room is picked in the sidebar.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
   (inline theme-aware `Logo.svelte`, title, and compact version), persistent
-  available-update badge, and the message-log chip (count + unread dot, shown
-  only once the log is non-empty; opens `MessagesDialog`), native window drag,
+  available-update badge, and the message-log chip (count + warning-toned
+  unread lamp, shown only once the log is non-empty; opens `MessagesDialog`),
+  native window drag,
   minimize, and × buttons. The × action hides to the system tray;
   it does not stop an active recording or background operation. The tally lamp
   (`topbar.rec`) renders only while a session is actually live
-  (recording/paused/saving) — idle shows no lamp at all.
+  (recording/paused/saving) — idle shows no lamp at all. Both the tally and
+  unread lamps compose the shared `.lamp` recipe.
 - `src/components/Dialog.svelte` — shared modal shell (title/subtitle, icon,
   footer slots, backdrop/close wiring, focus handling); the exit-confirm,
   settings, update, local-setup, and first-run-guide dialogs build on it. An
@@ -765,12 +767,15 @@ string lives in the frontend dictionary.
   icon turns into a check only after a successful write; draft transcripts keep
   Save disabled with the draft-blocked hint. The source-ready action is a flat row
   inside the stage card, avoiding a redundant nested card frame while retaining
-  hover and keyboard-focus feedback. The live-recording indicator dot is static
-  (color alone signals capture; paused turns amber) so the recording screen keeps
+  hover and keyboard-focus feedback. The live-recording indicator is the shared
+  large lamp (12px): record-red while capturing, pause-amber on pause,
+  static (color alone signals capture) so the recording screen keeps
   a single motion anchor — the capstan arc around the center button.
   - `src/components/MeetingWorkspace.svelte` — persistent tab shell for the
-    transcript, summary, question, and participation views; tab badges expose analysis progress,
-    summary readiness, and question count. Workspace actions export the saved
+    transcript, summary, question, and participation views; tab badges expose
+    summary readiness and question count. A running analysis or Q&A is narrated
+    in the right stage panel and the titlebar status line, and is deliberately
+    not repeated as a pulsing tab lamp. Workspace actions export the saved
     meeting as one Markdown file (including the current generated analysis even
     before its separate save) and open the results folder containing the
     generated `.export.md` file.
@@ -1133,7 +1138,14 @@ string lives in the frontend dictionary.
   modifiers (`.ok`, `.warn`, `.danger`, `.accent`) that paint the ink and tint
   the plate with the same role color, plus a `.status-pill-sm` counter size;
   the titlebar keeps its own bordered mono chips because they are interactive
-  chrome. Progress bars share `.progress` / `.progress-fill` with
+  chrome. Indicator lamps share `.lamp` — one 7px round dot with semantic
+  tones (`.ok` connected/ready, `.warn` notice, `.danger` recording/fault,
+  `.accent` selected/active, `.pause` paused), one neutral off state, one soft
+  glow that daylight themes drop like every other glow, and a `.lamp-lg` 12px
+  transport size (the right-panel recording/pause lamp). Settings nav rows,
+  MCP connection rows, model badges, the titlebar tally and unread lamps, and
+  the calendar filter lamp all compose it; only the transport button's lens and
+  the live signal meters keep their own language. Progress bars share `.progress` / `.progress-fill` with
   `.progress-sm` (analysis) and `.progress-lg` (downloads) sizes, used by
   model download, transcription, update, local-setup, and batch meters; live
   signal meters (VU strips, mic level) stay component-local. Every dropdown

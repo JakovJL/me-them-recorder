@@ -1,8 +1,8 @@
 <script>
   import { BarChart3, FileText, FolderOpen, MessageCircle, Sparkles } from 'lucide-svelte';
   import {
-    meetingTab, transcript, analysis, analysisState,
-    questionHistory, questionState, currentMeeting, meetings, meetingTitle,
+    meetingTab, transcript, analysis,
+    questionHistory, currentMeeting, meetings, meetingTitle,
   } from '../lib/store.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
   import { formatDateTime } from '../lib/format.js';
@@ -88,9 +88,7 @@
     >
       <Sparkles size={16} />
       {$t('workspace.summary')}
-      {#if $analysisState === 'running'}
-        <span class="activity" title={$t('workspace.summaryCreating')}></span>
-      {:else if $analysis}
+      {#if $analysis}
         <span class="status-pill status-pill-sm ok" title={$t('workspace.summaryReady')}>✓</span>
       {/if}
     </button>
@@ -103,7 +101,6 @@
       <MessageCircle size={16} />
       {$t('workspace.questions')}
       {#if questionCount > 0}<span class="status-pill status-pill-sm">{questionCount}</span>{/if}
-      {#if $questionState === 'running'}<span class="activity" title={$t('workspace.searchingAnswer')}></span>{/if}
     </button>
     <button
       class:active={$meetingTab === 'participation'}
@@ -164,9 +161,7 @@
   }
   .tabs button:hover { color: var(--text); background: rgba(var(--accent-rgb), 0.07); }
   .tabs button.active { color: var(--text); background: var(--bg-elev); border-color: var(--border); }
-  .activity { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1.15s ease-in-out infinite; }
   .panel { flex: 1; min-height: 0; overflow: hidden; }
   .pane { display: none; width: 100%; height: 100%; min-height: 0; }
   .pane.active { display: flex; }
-  @keyframes pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
 </style>
