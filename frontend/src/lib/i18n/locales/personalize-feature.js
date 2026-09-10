@@ -15,7 +15,7 @@ const feature = {
     'guide.meNameLabel': 'How should we label you?',
     'guide.meNamePlaceholder': 'me',
     'settings.autoSaveSummary': 'Auto-save summaries',
-    'settings.autoSaveSummaryDesc': 'Write the summary to the meeting as soon as it is generated.',
+    'settings.autoSaveSummaryDesc': 'Saves the finished summary with the meeting automatically; generating it stays manual.',
     'status.analysisSaved': 'Summary saved: {{name}}',
   },
   ru: {
@@ -32,7 +32,7 @@ const feature = {
     'guide.meNameLabel': 'Как вас подписывать?',
     'guide.meNamePlaceholder': 'я',
     'settings.autoSaveSummary': 'Автосохранение резюме',
-    'settings.autoSaveSummaryDesc': 'Записывать резюме к встрече сразу после генерации.',
+    'settings.autoSaveSummaryDesc': 'Готовое резюме автоматически сохраняется к встрече; запуск создания — вручную.',
     'status.analysisSaved': 'Резюме сохранено: {{name}}',
   },
   de: {
@@ -49,7 +49,7 @@ const feature = {
     'guide.meNameLabel': 'Wie sollen wir dich bezeichnen?',
     'guide.meNamePlaceholder': 'ich',
     'settings.autoSaveSummary': 'Auto-Speichern für Zusammenfassungen',
-    'settings.autoSaveSummaryDesc': 'Schreibt die Zusammenfassung direkt nach der Generierung in die Besprechung.',
+    'settings.autoSaveSummaryDesc': 'Speichert die fertige Zusammenfassung automatisch in der Besprechung; das Erstellen bleibt manuell.',
     'status.analysisSaved': 'Zusammenfassung gespeichert: {{name}}',
   },
   es: {
@@ -66,7 +66,7 @@ const feature = {
     'guide.meNameLabel': '¿Cómo te etiquetamos?',
     'guide.meNamePlaceholder': 'yo',
     'settings.autoSaveSummary': 'Autoguardado de resúmenes',
-    'settings.autoSaveSummaryDesc': 'Escribe el resumen en la reunión en cuanto se genera.',
+    'settings.autoSaveSummaryDesc': 'Guarda el resumen terminado en la reunión automáticamente; generarlo sigue siendo manual.',
     'status.analysisSaved': 'Resumen guardado: {{name}}',
   },
   fr: {
@@ -83,7 +83,7 @@ const feature = {
     'guide.meNameLabel': 'Comment t’intituler ?',
     'guide.meNamePlaceholder': 'moi',
     'settings.autoSaveSummary': 'Enregistrement auto des résumés',
-    'settings.autoSaveSummaryDesc': 'Écrit le résumé dans la réunion dès sa génération.',
+    'settings.autoSaveSummaryDesc': 'Enregistre le résumé terminé dans la réunion automatiquement ; sa génération reste manuelle.',
     'status.analysisSaved': 'Résumé enregistré : {{name}}',
   },
   pt: {
@@ -100,7 +100,7 @@ const feature = {
     'guide.meNameLabel': 'Como devemos chamar você?',
     'guide.meNamePlaceholder': 'eu',
     'settings.autoSaveSummary': 'Salvamento automático de resumos',
-    'settings.autoSaveSummaryDesc': 'Grava o resumo na reunião assim que é gerado.',
+    'settings.autoSaveSummaryDesc': 'Salva o resumo pronto na reunião automaticamente; gerá-lo continua manual.',
     'status.analysisSaved': 'Resumo salvo: {{name}}',
   },
   zh: {
@@ -117,7 +117,7 @@ const feature = {
     'guide.meNameLabel': '我们该如何称呼你？',
     'guide.meNamePlaceholder': '我',
     'settings.autoSaveSummary': '自动保存摘要',
-    'settings.autoSaveSummaryDesc': '摘要生成后立即写入会议。',
+    'settings.autoSaveSummaryDesc': '摘要完成后会自动保存到会议；生成仍需手动。',
     'status.analysisSaved': '摘要已保存：{{name}}',
   },
   ja: {
@@ -134,7 +134,7 @@ const feature = {
     'guide.meNameLabel': 'あなたの名前はどう表示しますか？',
     'guide.meNamePlaceholder': '自分',
     'settings.autoSaveSummary': '要約の自動保存',
-    'settings.autoSaveSummaryDesc': '要約は生成されるとすぐに会議に書き込まれます。',
+    'settings.autoSaveSummaryDesc': '完成した要約は会議に自動保存されます。生成は手動のままです。',
     'status.analysisSaved': '要約を保存しました：{{name}}',
   },
   ko: {
@@ -151,7 +151,7 @@ const feature = {
     'guide.meNameLabel': '어떻게 표기할까요?',
     'guide.meNamePlaceholder': '나',
     'settings.autoSaveSummary': '요약 자동 저장',
-    'settings.autoSaveSummaryDesc': '요약이 생성되는 즉시 회의에 기록됩니다.',
+    'settings.autoSaveSummaryDesc': '완성된 요약은 회의에 자동 저장됩니다. 생성은 수동으로 시작합니다.',
     'status.analysisSaved': '요약 저장됨: {{name}}',
   },
   tr: {
@@ -168,7 +168,7 @@ const feature = {
     'guide.meNameLabel': 'Sizi nasıl adlandıralım?',
     'guide.meNamePlaceholder': 'ben',
     'settings.autoSaveSummary': 'Özet otomatik kaydı',
-    'settings.autoSaveSummaryDesc': 'Özet, oluşturulur oluşturulmaz toplantıya yazılır.',
+    'settings.autoSaveSummaryDesc': 'Tamamlanan özet toplantıya otomatik kaydedilir; oluşturmayı siz başlatırsınız.',
     'status.analysisSaved': 'Özet kaydedildi: {{name}}',
   },
   it: {
@@ -185,7 +185,7 @@ const feature = {
     'guide.meNameLabel': 'Come ti etichettiamo?',
     'guide.meNamePlaceholder': 'io',
     'settings.autoSaveSummary': 'Salvataggio automatico dei riepiloghi',
-    'settings.autoSaveSummaryDesc': 'Scrive il riepilogo nella riunione appena generato.',
+    'settings.autoSaveSummaryDesc': 'Salva il riepilogo completato nella riunione automaticamente; generarlo resta manuale.',
     'status.analysisSaved': 'Riepilogo salvato: {{name}}',
   },
   pl: {
@@ -202,7 +202,7 @@ const feature = {
     'guide.meNameLabel': 'Jak Cię podpisywać?',
     'guide.meNamePlaceholder': 'ja',
     'settings.autoSaveSummary': 'Autozapis podsumowań',
-    'settings.autoSaveSummaryDesc': 'Zapisuje podsumowanie w spotkaniu zaraz po wygenerowaniu.',
+    'settings.autoSaveSummaryDesc': 'Gotowe podsumowanie jest automatycznie zapisywane w spotkaniu; utworzenie pozostaje ręczne.',
     'status.analysisSaved': 'Podsumowanie zapisane: {{name}}',
   },
   uk: {
@@ -219,7 +219,7 @@ const feature = {
     'guide.meNameLabel': 'Як вас підписувати?',
     'guide.meNamePlaceholder': 'я',
     'settings.autoSaveSummary': 'Автозбереження резюме',
-    'settings.autoSaveSummaryDesc': 'Записує резюме до зустрічі одразу після генерації.',
+    'settings.autoSaveSummaryDesc': 'Готове резюме автоматично зберігається до зустрічі; запуск створення — вручну.',
     'status.analysisSaved': 'Резюме збережено: {{name}}',
   },
   id: {
@@ -236,7 +236,7 @@ const feature = {
     'guide.meNameLabel': 'Bagaimana kami harus menyebut Anda?',
     'guide.meNamePlaceholder': 'saya',
     'settings.autoSaveSummary': 'Simpan otomatis ringkasan',
-    'settings.autoSaveSummaryDesc': 'Menulis ringkasan ke rapat segera setelah dibuat.',
+    'settings.autoSaveSummaryDesc': 'Ringkasan yang selesai disimpan ke rapat secara otomatis; pembuatannya tetap manual.',
     'status.analysisSaved': 'Ringkasan disimpan: {{name}}',
   },
   vi: {
@@ -253,7 +253,7 @@ const feature = {
     'guide.meNameLabel': 'Chúng tôi nên gọi bạn là gì?',
     'guide.meNamePlaceholder': 'tôi',
     'settings.autoSaveSummary': 'Tự động lưu tóm tắt',
-    'settings.autoSaveSummaryDesc': 'Ghi bản tóm tắt vào cuộc họp ngay khi tạo xong.',
+    'settings.autoSaveSummaryDesc': 'Bản tóm tắt hoàn thành được tự động lưu vào cuộc họp; việc tạo vẫn do bạn bắt đầu.',
     'status.analysisSaved': 'Đã lưu tóm tắt: {{name}}',
   },
 };

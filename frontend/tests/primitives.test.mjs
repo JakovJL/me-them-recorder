@@ -614,3 +614,75 @@ describe('theme.css native controls', () => {
     assert.match(css, /input\[type="checkbox"\],\s*input\[type="radio"\] \{ accent-color: var\(--accent\); \}/);
   });
 });
+
+// --- theme.css label and hint recipes -----------------------------------------
+
+describe('theme.css label and hint recipes', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('defines one eyebrow family with strong and accent modifiers', () => {
+    assert.match(css, /\.eyebrow \{[^}]*font-family: var\(--font-mono\)/);
+    assert.match(css, /\.eyebrow \{[^}]*font-size: var\(--font-size-micro\)/);
+    assert.match(css, /\.eyebrow \{[^}]*text-transform: uppercase/);
+    assert.match(css, /\.eyebrow \{[^}]*letter-spacing: var\(--tracking-label\)/);
+    assert.match(css, /\.eyebrow\.strong \{[^}]*font-weight: var\(--font-weight-semibold\)/);
+    assert.match(css, /\.eyebrow\.accent \{[^}]*color: var\(--accent-ink\)/);
+  });
+
+  test('defines one hint recipe with warn and danger tones', () => {
+    assert.match(css, /\.hint \{[^}]*color: var\(--text-dim\)/);
+    assert.match(css, /\.hint \{[^}]*font-size: var\(--font-size-caption\)/);
+    assert.match(css, /\.hint \{[^}]*line-height: 1\.4/);
+    assert.match(css, /\.hint\.warn \{[^}]*color: var\(--warning-text\)/);
+    assert.match(css, /\.hint\.danger \{[^}]*color: var\(--danger-text\)/);
+  });
+
+  test('no component re-declares the caps label recipe', () => {
+    for (const name of [
+      'Sidebar.svelte', 'SettingsDialog.svelte', 'QuestionsView.svelte',
+      'LivePanel.svelte', 'VariantChipInput.svelte', 'Dropdown.svelte',
+    ]) {
+      assert.doesNotMatch(
+        component(name), /text-transform: uppercase/,
+        `${name} keeps no local caps recipe`,
+      );
+    }
+  });
+
+  test('micro text comes from the type scale', () => {
+    assert.doesNotMatch(component('VariantChipInput.svelte'), /font-size: 10px/);
+    assert.doesNotMatch(component('Recorder.svelte'), /font-size: 9px/);
+    assert.doesNotMatch(component('SummaryView.svelte'), /font-size: 11px/);
+  });
+
+  test('hint prose composes the shared recipe', () => {
+    for (const name of [
+      'ActionRow.svelte', 'FirstRunGuide.svelte', 'HistoryView.svelte',
+      'ImproveTranscriptDialog.svelte', 'LivePanel.svelte', 'ParticipationView.svelte',
+      'QuestionsView.svelte', 'Recorder.svelte', 'RightSidebar.svelte',
+      'SettingsDialog.svelte', 'Sidebar.svelte', 'SummaryView.svelte',
+    ]) {
+      assert.match(component(name), /class="[^"]*\bhint\b/, `${name} uses .hint`);
+    }
+  });
+
+  test('warning and error hints use the shared tones', () => {
+    assert.match(component('Sidebar.svelte'), /class="[^"]*\bhint warn\b/);
+    assert.match(component('Sidebar.svelte'), /class="[^"]*\bhint danger\b/);
+    assert.match(component('SettingsDialog.svelte'), /class="[^"]*\bhint warn\b/);
+  });
+
+  test('ANSWER and Q&A labels share the accent label family', () => {
+    assert.match(component('QuestionsView.svelte'), /class="[^"]*\beyebrow accent\b/);
+    assert.match(component('LivePanel.svelte'), /class="[^"]*\beyebrow accent\b/);
+  });
+
+  test('the calendar day labels share the family', () => {
+    assert.match(component('MeetingsCalendar.svelte'), /class="[^"]*\beyebrow\b/);
+  });
+
+  test('interactive eyebrow labels inherit their control state colors', () => {
+    assert.match(component('SettingsDialog.svelte'), /\.settings-nav \.eyebrow \{ color: inherit; \}/);
+  });
+});

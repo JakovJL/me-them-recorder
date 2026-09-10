@@ -133,7 +133,7 @@
           <button class="chip" class:on={$analysisFocus.sections.includes('questions')} on:click={() => toggleSection('questions')}>{$t('summary.questions')}</button>
           <button class="chip" class:on={$analysisFocus.sections.includes('chapters')} on:click={() => toggleSection('chapters')}>{$t('summary.chapters')}</button>
         </div>
-        <small class="focus-hint">{$t('summary.focusSummaryAlways')}</small>
+        <small class="hint focus-hint">{$t('summary.focusSummaryAlways')}</small>
       </div>
       <div class="focus-row">
         <span class="focus-label">{$t('summary.focusEmphasis')}</span>
@@ -168,7 +168,7 @@
         <div>
           <strong>{$t('summary.creating')}</strong>
           <span>{$t('summary.creatingDesc')}</span>
-          {#if estimate}<small>{$t('summary.usual')} {timeRange(estimate.seconds)} · {$nt('summary.request', estimate.requests)}</small>{/if}
+          {#if estimate}<small class="hint">{$t('summary.usual')} {timeRange(estimate.seconds)} · {$nt('summary.request', estimate.requests)}</small>{/if}
         </div>
         {#if $analysisProgress[1]}<b>{$analysisProgress[0]}/{$analysisProgress[1]}</b>{/if}
         <button class="btn btn-danger cancel" on:click={cancelAnalysis} title={$t('summary.cancel')}><X size={15} />{$t('summary.cancel')}</button>
@@ -196,24 +196,24 @@
           <span class="estimate-loading"><RefreshCw class="spin" size={15} />{$t('summary.estimating')}</span>
         {:else if estimate}
           <div>
-            <span><Layers3 size={15} />{$t('summary.volume')}</span>
+            <span class="hint"><Layers3 size={15} />{$t('summary.volume')}</span>
             <strong>{estimate.parts === 1 ? $t('summary.shortTranscript') : $nt('summary.part', estimate.parts)} · {$nt('summary.request', estimate.requests)}</strong>
           </div>
           <div>
-            <span><Clock3 size={15} />{$t('summary.usual')}</span>
+            <span class="hint"><Clock3 size={15} />{$t('summary.usual')}</span>
             <strong>{timeRange(estimate.seconds)}</strong>
           </div>
           <div>
-            <span><Coins size={15} />{$t('summary.cost')}</span>
+            <span class="hint"><Coins size={15} />{$t('summary.cost')}</span>
             <strong>{costRange(estimate.cost_usd)}</strong>
           </div>
-          <small>{$t('summary.tokensApprox', { tokens: tokenRange() })}</small>
+          <small class="hint">{$t('summary.tokensApprox', { tokens: tokenRange() })}</small>
         {:else}
           <span class="estimate-loading">{$t('summary.estimateUnavailable')}</span>
         {/if}
       </div>{/if}
       <button class="btn btn-primary create" on:click={analyze} disabled={asking || $transcriptDraft}><Sparkles size={16} />{$t('summary.createSummary')}</button>
-      <small class="sent-note">{$t('summary.sentToCloud')}</small>
+      <small class="hint sent-note">{$t('summary.sentToCloud')}</small>
     </EmptyState>
   {:else}
     <div class="summary-content">
@@ -251,7 +251,7 @@
                     <span>{item.text}</span>
                   </div>
                   {#if item.assignee || item.deadline}
-                    <span class="item-meta">
+                    <span class="hint item-meta">
                       {#if item.assignee}{$t('summary.assignee', { name: item.assignee })}{/if}{#if item.assignee && item.deadline} · {/if}{#if item.deadline}{$t('summary.deadline', { date: item.deadline })}{/if}
                     </span>
                   {/if}
@@ -297,7 +297,7 @@
         </section>
         {/if}
 
-        <footer class="model">{$t('summary.model', {
+        <footer class="hint model">{$t('summary.model', {
           model: displayModel($analysis.model_name, $analysis.model, $t),
           parts: $analysis.parts,
         })}</footer>
@@ -331,7 +331,7 @@
   }
   .chip:hover { border-color: var(--accent); color: var(--text); }
   .chip.on { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
-  .focus-hint { width: 100%; color: var(--text-dim); font-size: var(--font-size-micro); }
+  .focus-hint { width: 100%; }
   .focus-input { flex: 1 1 240px; min-width: 0; }
   .focus-input:focus { outline: none; border-color: var(--accent); }
   .focus-actions { display: flex; gap: 7px; }
@@ -342,14 +342,12 @@
   .empty-actions { margin-top: 17px; }
   .spark { width: 54px; height: 54px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-lg); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); }
   .create { margin-top: 18px; min-height: 38px; padding: 0 15px; }
-  .sent-note { margin-top: 10px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .sent-note { margin-top: 10px; }
   .estimate-card { width: 100%; min-height: 88px; margin-top: 18px; padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); text-align: left; }
   .estimate-card > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .estimate-card > div > span { display: flex; align-items: center; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .estimate-card > div > span { display: flex; align-items: center; gap: 5px; }
   .estimate-card strong { font-size: var(--font-size-control); line-height: var(--line-height-tight); }
-  /* Explicit 11px: the cost/token disclaimer is the one line users actually
-     read before paying, and the inherited 10px micro size was too small. */
-  .estimate-card > small { grid-column: 1 / -1; margin: 0; line-height: 1.4; font-size: 11px; }
+  .estimate-card > small { grid-column: 1 / -1; margin: 0; }
   .estimate-loading { grid-column: 1 / -1; align-self: center; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--text-dim); font-size: var(--font-size-control); }
   .loading-state { margin-top: 18px; overflow: hidden; }
   .loading-copy { display: flex; align-items: center; gap: 12px; }
@@ -357,7 +355,7 @@
   .loading-copy div { display: flex; flex-direction: column; gap: 3px; }
   .loading-copy strong { font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
   .loading-copy span { color: var(--text-dim); font-size: var(--font-size-control); }
-  .loading-copy small { margin-top: 2px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .loading-copy small { margin-top: 2px; }
   .loading-copy b { margin-left: auto; color: var(--text-dim); font-size: var(--font-size-control); }
   .loading-copy .cancel { margin-left: auto; align-self: center; }
   .progress { margin: 14px 0 16px; }
@@ -380,10 +378,10 @@
   .summary-section li:last-child { margin-bottom: 0; }
   .timestamp { min-height: auto; margin: 0 4px 0 0; padding: 0; border: none; background: transparent; color: var(--accent-ink); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; vertical-align: baseline; }
   .timestamp:hover { text-decoration: underline; }
-  .item-meta { display: block; margin-top: 2px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .item-meta { display: block; margin-top: 2px; }
   .chapters li + li { margin-top: 12px; }
   .chapters p { margin-top: 2px; color: var(--text-dim); }
   .nothing { color: var(--text-dim); font-size: var(--font-size-control); }
-  .model { padding: 12px 2px 2px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: var(--font-size-micro); }
+  .model { padding: 12px 2px 2px; border-top: 1px solid var(--border); }
   @keyframes shimmer { to { background-position-x: -220%; } }
 </style>

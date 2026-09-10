@@ -83,7 +83,7 @@
     {#if editing === index}
       <div class="entry-editor">
         <div class="editor-field">
-          <span class="editor-label">{$t('glossary.term')}</span>
+          <span class="eyebrow editor-label">{$t('glossary.term')}</span>
           <input
             class="chip-field"
             type="text"
@@ -93,7 +93,7 @@
           />
         </div>
         <div class="editor-field">
-          <span class="editor-label">{$t('glossary.alternativesLabel')}</span>
+          <span class="eyebrow editor-label">{$t('glossary.alternativesLabel')}</span>
           <input
             class="chip-field"
             type="text"
@@ -179,7 +179,7 @@
   .chip-variants {
     display: inline-flex; align-items: center; justify-content: center;
     min-width: 16px; height: 16px; padding: 0 4px;
-    border-radius: var(--radius-full); font-size: 10px;
+    border-radius: var(--radius-full); font-size: var(--font-size-micro);
     background: rgba(var(--track-rgb), 0.22); color: var(--text-dim);
   }
   .chip-action, .chip-remove {
@@ -203,7 +203,6 @@
   }
   .editor-field { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 12ch; }
   .editor-field .chip-field { height: 22px; }
-  .editor-label { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; }
   .editor-actions { display: inline-flex; gap: 4px; }
   .editor-actions .icon {
     display: inline-flex; align-items: center; justify-content: center;

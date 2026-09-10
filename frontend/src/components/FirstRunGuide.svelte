@@ -431,21 +431,21 @@
         </div>
         <div class="mic-copy">
           <strong>{$devices.mic || $t('guide.micLead')}</strong>
-          <small>{$t('guide.micHint')}</small>
+          <small class="hint">{$t('guide.micHint')}</small>
           {#if micError}
             <p class="card-error" role="alert">
               {$msg(micError, 'error.micTestFailed')}
               {' '}{$t('guide.micSilent')}
             </p>
           {:else if !$guideState.micSeen}
-            <small class="dim">{$t('guide.micSilent')}</small>
+            <small class="hint dim">{$t('guide.micSilent')}</small>
           {/if}
         </div>
       </div>
     {:else if $guideState.step === 'path'}
       <p class="lead">{$t('guide.pathLead')}</p>
       <div class="hw-verdict">
-        <span class="hw-text">{$t(nvidia ? 'guide.detectedGpu' : 'guide.detectedCpu')}</span>
+        <span class="hint hw-text">{$t(nvidia ? 'guide.detectedGpu' : 'guide.detectedCpu')}</span>
         <button class="hw-toggle" on:click={() => { showAltLocal = !showAltLocal; }}>
           {$t('guide.showOtherLocal')}
         </button>
@@ -462,11 +462,11 @@
             <span class="choice-copy"><strong>{$t('guide.pathLocal')}</strong></span>
           </button>
           {#if $guideState.pathKind === 'local' && selectedLocal === 'whisper'}
-            <p class="choice-note">{$t('guide.pathLocalQuality')}</p>
+            <p class="hint choice-note">{$t('guide.pathLocalQuality')}</p>
             {#if plan && plan.components && plan.components.length}
               <ul class="plan">
                 {#each plan.components as component}
-                  <li>
+                  <li class="hint">
                     <span>{$t(component.name_key, { name: component.name || '' })}</span>
                     <small>{formatBytes(component.download_bytes, $t)}</small>
                   </li>
@@ -501,11 +501,11 @@
               <span class="choice-copy"><strong>{$t('guide.nemotronTitle')}</strong></span>
             </button>
             {#if $guideState.pathKind === 'local' && selectedLocal === 'nemotron'}
-              <p class="choice-note">{$t('guide.nemotronDesc')}</p>
+              <p class="hint choice-note">{$t('guide.nemotronDesc')}</p>
               {#if plan && plan.components && plan.components.length}
                 <ul class="plan">
                   {#each plan.components as component}
-                    <li>
+                    <li class="hint">
                       <span>{$t(component.name_key, { name: component.name || '' })}</span>
                       <small>{formatBytes(component.download_bytes, $t)}</small>
                     </li>
@@ -586,7 +586,7 @@
         <div class="pers-row">
           <div class="pers-copy">
             <strong>{$t('guide.autoSaveSummary')}</strong>
-            <small>{$t('guide.autoSaveSummaryHint')}</small>
+            <small class="hint">{$t('guide.autoSaveSummaryHint')}</small>
           </div>
           <label class="pers-toggle">
             <input
@@ -600,7 +600,7 @@
         <div class="pers-row">
           <div class="pers-copy">
             <strong>{$t('guide.sourceAudioLabel')}</strong>
-            <small>{$t('guide.sourceAudioHint')}</small>
+            <small class="hint">{$t('guide.sourceAudioHint')}</small>
           </div>
           <div class="pers-pair">
             <button
@@ -668,13 +668,12 @@
     padding: 10px 12px;
   }
   .pers-copy { display: grid; gap: 2px; min-width: 0; }
-  .pers-copy strong { color: var(--text); font-size: var(--font-size-controls); }
-  .pers-copy small { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .pers-copy strong { color: var(--text); font-size: var(--font-size-control); }
   .pers-pair { display: flex; gap: 6px; flex: 0 0 auto; }
-  .pers-opt { border-radius: var(--radius); padding: 5px 10px; font-size: var(--font-size-controls); cursor: pointer; }
+  .pers-opt { border-radius: var(--radius); padding: 5px 10px; font-size: var(--font-size-control); cursor: pointer; }
   .pers-toggle {
     display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
-    color: var(--text-dim); font-size: var(--font-size-controls);
+    color: var(--text-dim); font-size: var(--font-size-control);
   }
   .pers-name { width: 140px; }
 
@@ -689,7 +688,6 @@
     border-radius: var(--radius-sm);
     background: var(--bg-elev-2);
   }
-  .hw-text { color: var(--text-dim); font-size: var(--font-size-caption); }
   .hw-toggle {
     padding: 3px 8px;
     border: none;
@@ -709,7 +707,7 @@
 
   .choices { display: grid; gap: 12px; }
   .choice { display: flex; flex-direction: column; gap: 6px; }
-  .choice-note { margin: 0; padding: 0 12px; color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .choice-note { margin: 0; padding: 0 12px; }
   .dl-btn { align-self: flex-start; margin-left: 12px; padding: 9px 14px; }
 
   .choice-card {
@@ -747,7 +745,7 @@
   }
 
   .plan { margin: 0; padding: 0 12px; list-style: none; display: grid; gap: 4px; }
-  .plan li { display: flex; justify-content: space-between; gap: 12px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .plan li { display: flex; justify-content: space-between; gap: 12px; }
   .plan small { font-variant-numeric: tabular-nums; }
 
   .download { display: flex; flex-direction: column; gap: 5px; padding: 0 12px; }
@@ -770,7 +768,6 @@
   .meter-fill.active { background: var(--accent); }
   .mic-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
   .mic-copy strong { font-size: var(--font-size-body); color: var(--text); }
-  .mic-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
   .mic-copy small.dim { opacity: 0.85; }
 
   .card-error {

@@ -184,7 +184,7 @@
 <aside class="right">
   {#if !metaLocked}
     <section class="meeting-meta">
-      <span class="meta-label">{$t('rightbar.meetingDetails')}</span>
+      <span class="eyebrow strong meta-label">{$t('rightbar.meetingDetails')}</span>
       <input
         class="input meta-input"
         bind:value={$meetingTitle}
@@ -225,14 +225,14 @@
           <span class="button-copy grow">
             <strong>{$t('rightbar.modelDownloading', { name: modelDlName })}</strong>
             <div class="progress"><span class="progress-fill" style="width: {modelDlPct}%"></span></div>
-            <small>{$t('rightbar.modelDownloadProgress', { percent: modelDlPct, done: formatBytes(modelDl.done_bytes, $t), total: formatBytes(modelDl.total_bytes, $t), speed: `${formatBytes(Math.round(modelDl.speed_bps), $t)}${$t('unit.perSecond')}` })}</small>
+            <small class="hint">{$t('rightbar.modelDownloadProgress', { percent: modelDlPct, done: formatBytes(modelDl.done_bytes, $t), total: formatBytes(modelDl.total_bytes, $t), speed: `${formatBytes(Math.round(modelDl.speed_bps), $t)}${$t('unit.perSecond')}` })}</small>
             <button class="btn btn-danger btn-sm retry" on:click={cancelModelDownload}>{$t('settings.localModelsCancel')}</button>
           </span>
         {:else if modelDlError}
           <span class="action-icon danger"><AlertTriangle size={18} /></span>
           <span class="button-copy grow">
             <strong>{$t('rightbar.modelDownloadError', { name: modelDlName })}</strong>
-            <small>{$msg(modelDl.error, 'error.modelDownloadFailed')}</small>
+            <small class="hint danger">{$msg(modelDl.error, 'error.modelDownloadFailed')}</small>
             <button class="btn btn-danger btn-sm retry" on:click={() => retryModelDownload(modelDl.model_id)}>{$t('recorder.retry')}</button>
           </span>
         {:else if prewarmingModel}
@@ -252,7 +252,7 @@
           <span class="action-icon danger"><AlertTriangle size={18} /></span>
           <span class="button-copy grow">
             <strong>{$t('status.transcriptionError')}</strong>
-            <small>{$msg($transcriptionError, 'recorder.unknownError')}</small>
+            <small class="hint danger">{$msg($transcriptionError, 'recorder.unknownError')}</small>
             <button class="btn btn-primary btn-sm retry" on:click={transcribe}>{$t('recorder.retry')}</button>
           </span>
         {:else if ready}
@@ -268,13 +268,13 @@
             </span>
             <span class="button-copy">
               <strong>{$t(savingTranscript ? 'rightbar.savingTranscript' : transcriptSaved ? 'rightbar.transcriptSaved' : 'rightbar.saveTranscript')}</strong>
-              <small>{$t($transcriptDraft ? 'rightbar.draftSaveBlocked' : transcriptSaved ? 'rightbar.resaveHint' : 'rightbar.saveFormatHintAlt')}</small>
+              <small class="hint">{$t($transcriptDraft ? 'rightbar.draftSaveBlocked' : transcriptSaved ? 'rightbar.resaveHint' : 'rightbar.saveFormatHintAlt')}</small>
             </span>
           </button>
           <button class="action-row secondary" on:click={transcribe} disabled={!$hasWav}>
             <span class="button-copy">
               <strong>{$t('rightbar.transcribeAgain')}</strong>
-              <small>{$t('rightbar.transcribeAgainHint')}</small>
+              <small class="hint">{$t('rightbar.transcribeAgainHint')}</small>
             </span>
           </button>
           <button class="btn btn-ghost folder" on:click={openFolder}>
@@ -285,14 +285,14 @@
             <span class="action-icon"><FileAudio size={18} /></span>
             <span class="button-copy">
               <strong>{$t('rightbar.transcribe')}</strong>
-              <small>{$t('rightbar.wavReady')}</small>
+              <small class="hint">{$t('rightbar.wavReady')}</small>
             </span>
           </button>
         {:else}
           <span class="action-icon idle"><Mic size={18} /></span>
           <span class="button-copy">
             <strong>{$t('rightbar.idleTitle')}</strong>
-            <small>{$t('rightbar.idleHint')} · {$t('mode.' + ($channelHealth?.mode || 'call'))}</small>
+            <small class="hint">{$t('rightbar.idleHint')} · {$t('mode.' + ($channelHealth?.mode || 'call'))}</small>
           </span>
         {/if}
       </div>
@@ -300,7 +300,7 @@
   </section>
 
   {#if analyzing || asking}
-    <div class="background-job">
+    <div class="hint background-job">
       <Loader2 class="spin" size={15} />
       <span class="bg-copy">
         <span class="bg-text">{$t(analyzing ? 'rightbar.analysisInSummary' : 'rightbar.answerInQuestions')} {#if bgPct !== null}· {bgPct}%{/if}</span>
@@ -338,7 +338,6 @@
     padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
     background: var(--card-bg); box-shadow: var(--shadow-soft);
   }
-  .meta-label { font-size: var(--font-size-caption); color: var(--text-dim); font-weight: var(--font-weight-semibold); }
   .meta-input { width: 100%; box-sizing: border-box; }
   .stage-body { display: flex; align-items: center; gap: 9px; animation: stageIn 0.16s ease; }
   .stage-body:has(.result-meta) { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -358,7 +357,6 @@
   .button-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
   .button-copy.grow { gap: 5px; }
   .button-copy strong { font-size: var(--font-size-body); line-height: var(--line-height-tight); font-weight: var(--font-weight-semibold); color: var(--text); }
-  .button-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
 
   .progress.indeterminate > span {
     width: 40% !important;
@@ -393,7 +391,7 @@
   .folder { width: 100%; min-height: 36px; padding: 0 9px; justify-content: flex-start; color: var(--text-dim); text-align: left; }
   .folder:hover { border-color: var(--accent); color: var(--text); }
 
-  .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(var(--accent-rgb), 0.25); border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.08); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(var(--accent-rgb), 0.25); border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.08); }
   .background-job .bg-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
   .background-job .bg-meter { width: 100%; }
   @media (max-height: 700px) { .right { gap: 8px; padding-top: 12px; } .stage-card { padding: 9px; } }

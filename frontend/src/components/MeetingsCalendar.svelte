@@ -81,12 +81,12 @@
           aria-label={$t('history.calendarNextMonth')}
           title={$t('history.calendarNextMonth')}
         ><ChevronRight size={15} /></button>
-        <button class="btn btn-sm btn-ghost today" on:click={goToday}>{$t('history.calendarToday')}</button>
+        <button class="btn btn-sm btn-ghost today eyebrow" on:click={goToday}>{$t('history.calendarToday')}</button>
       </header>
       {#key monthKey}
         <div class="cal-mount mount-fade">
           <div class="cal-weekdays" aria-hidden="true">
-            {#each weekdays as label}<span>{label}</span>{/each}
+            {#each weekdays as label}<span class="eyebrow">{label}</span>{/each}
           </div>
           <div class="cal-grid" role="grid" aria-label={monthLabel(cursor.year, cursor.month, $locale)}>
             {#each grid as cell, i (cell.key || `blank-${i}`)}
@@ -169,14 +169,6 @@
   }
   .nav { color: var(--text-dim); }
   .nav:hover { color: var(--text); }
-  .today {
-    color: var(--text-dim);
-    font-family: var(--font-mono);
-    font-size: var(--font-size-micro);
-    font-weight: var(--font-weight-medium);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-  }
   .today:hover { color: var(--accent-ink); }
 
   .cal-weekdays, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
@@ -185,12 +177,6 @@
      of the desk. */
   .cal-weekdays span {
     text-align: center;
-    font-family: var(--font-mono);
-    font-size: var(--font-size-micro);
-    font-weight: var(--font-weight-medium);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-    color: var(--text-dim);
   }
 
   .day {

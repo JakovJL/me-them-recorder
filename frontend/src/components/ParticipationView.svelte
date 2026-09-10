@@ -97,7 +97,7 @@
     </p>
 
     <div class="ribbon-block">
-      <div class="legend">
+      <div class="hint legend">
         {#each stats.speakers as bucket (bucket.key)}
           <span class="legend-item">
             <i class="dot" style="background:{hueFor(bucket)}"></i>
@@ -124,7 +124,7 @@
     </div>
 
     {#if stats.unreliableTotal > 0}
-      <p class="note">{$t('participation.unreliableNote', { count: stats.unreliableTotal })}</p>
+      <p class="hint note">{$t('participation.unreliableNote', { count: stats.unreliableTotal })}</p>
     {/if}
 
     {#if stats.speakers.length}
@@ -179,7 +179,7 @@
   .head-line { margin: 0; color: var(--text); font-size: var(--font-size-control); font-variant-numeric: tabular-nums; }
   .head-line .dim { color: var(--text-dim); }
   .ribbon-block { display: flex; flex-direction: column; gap: 6px; }
-  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
   .legend-item { display: inline-flex; align-items: center; gap: 6px; }
   .axis-end { margin-left: auto; font-size: var(--font-size-micro); font-variant-numeric: tabular-nums; }
   .dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; }
@@ -200,7 +200,7 @@
   }
   .tick:first-child { transform: none; }
   .tick:last-child { transform: translateX(-100%); }
-  .note { margin: 0; color: var(--text-dim); font-size: var(--font-size-micro); }
+  .note { margin: 0; }
   table { width: 100%; max-width: 760px; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
   th {
     padding: 4px 5px 6px; border-bottom: 1px solid var(--border);

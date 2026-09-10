@@ -225,7 +225,7 @@
           <span class="file-icon"><svelte:component this={glyph} size={20} /></span>
           <span class="meeting-copy">
             <strong>{meeting.title || formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate')}</strong>
-            <span class="meta">
+            <span class="hint meta">
               <span><Clock3 size={13} />{formatDuration(meeting.duration)}</span>
               <span>{$t('history.segments', { count: meeting.segment_count })}</span>
               {#if modelLabel}
@@ -316,7 +316,7 @@
   .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(var(--accent-rgb), 0.13); color: var(--accent-ink); }
   .meeting-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
   .meeting-copy strong { font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
-  .meta { display: flex; align-items: center; gap: 11px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .meta { display: flex; align-items: center; gap: 11px; }
   .meta span { display: inline-flex; align-items: center; gap: 4px; }
   .meta .summary { color: var(--accent-ink); }
   /* Which engine/model produced this transcript. Quieter than the summary/QA

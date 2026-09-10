@@ -251,9 +251,9 @@
   </nav>
 
   <section class="module capture">
-    <div class="row-head"><span>{$t('sidebar.capture')}</span></div>
+    <div class="row-head"><span class="eyebrow">{$t('sidebar.capture')}</span></div>
     <div class="field">
-      <label for="mode">{$t('sidebar.mode')}</label>
+      <label class="eyebrow" for="mode">{$t('sidebar.mode')}</label>
       <Dropdown
         id="mode"
         value={m.mode}
@@ -268,11 +268,11 @@
       />
     </div>
     {#if roomBlockedByDevice}
-      <p class="mode-device-hint" role="note">{$t('sidebar.roomCpuHint')}</p>
+      <p class="hint warn mode-device-hint" role="note">{$t('sidebar.roomCpuHint')}</p>
     {/if}
 
     <div class="field">
-      <label for="engine">{$t('sidebar.engine')}</label>
+      <label class="eyebrow" for="engine">{$t('sidebar.engine')}</label>
       <Dropdown
         id="engine"
         value={m.engine}
@@ -283,11 +283,11 @@
       />
     </div>
     {#if nemotronEngine}
-      <p class="engine-hint" role="note">{$t('sidebar.nemotronEngineHint')}</p>
+      <p class="hint engine-hint" role="note">{$t('sidebar.nemotronEngineHint')}</p>
     {/if}
 
     <div class="field">
-      <label for="model">{$t('sidebar.model')}</label>
+      <label class="eyebrow" for="model">{$t('sidebar.model')}</label>
       {#if nemotronEngine}
         <Dropdown
           id="model"
@@ -309,11 +309,11 @@
       {/if}
     </div>
     {#if activeWhisperMissing}
-      <p class="model-missing" role="alert">{$t('settings.localModelsNotDownloaded')}</p>
+      <p class="hint danger model-missing" role="alert">{$t('settings.localModelsNotDownloaded')}</p>
     {/if}
 
     <div class="field">
-      <label for="language">{$t('sidebar.language')}</label>
+      <label class="eyebrow" for="language">{$t('sidebar.language')}</label>
       <Dropdown
         id="language"
         value={m.language}
@@ -327,7 +327,7 @@
 
   <section class="module live">
     <div class="row-head">
-      <span>{$t('settings.liveTranscription')}</span>
+      <span class="eyebrow">{$t('settings.liveTranscription')}</span>
       <button class="btn-link" on:click={openLiveSettings} disabled={locked}>{$t('sidebar.liveSettings')}</button>
     </div>
     <div class="seg-control live-seg" class:two={nemotronEngine} role="group" aria-label={$t('settings.liveMethod')}>
@@ -353,12 +353,12 @@
       >{$t('settings.liveMethodStreaming')}</button>
     </div>
     {#if isRoom}
-      <p class="live-note" role="note">{$t('settings.liveOnlyCall')}</p>
+      <p class="hint warn live-note" role="note">{$t('settings.liveOnlyCall')}</p>
     {/if}
     {#if m.live_transcription && !isRoom}
       {#if !nemotronEngine}
         <div class="field">
-          <label for="live-model">{$t('settings.liveModel')}</label>
+          <label class="eyebrow" for="live-model">{$t('settings.liveModel')}</label>
           <Dropdown
             id="live-model"
             value={m.live_streaming_model}
@@ -370,7 +370,7 @@
         </div>
       {/if}
       {#if m.live_transcription_method === 'chunked' && !nemotronEngine}
-        <p class="live-note live-blocked" role="note">{$t('sidebar.liveModelBlocked')}</p>
+        <p class="hint danger live-note live-blocked" role="note">{$t('sidebar.liveModelBlocked')}</p>
       {:else}
         {#if !liveRuntimeReady}
           <div class="live-install">
@@ -400,11 +400,11 @@
 
   <section class="module devices">
     <div class="row-head">
-      <span>{$t('sidebar.devices')}</span>
+      <span class="eyebrow">{$t('sidebar.devices')}</span>
       <button class="btn-link" on:click={refreshDevices} disabled={locked}>{$t('sidebar.refresh')}</button>
     </div>
     <div class="field">
-      <label for="mic">{$t('sidebar.mic')}</label>
+      <label class="eyebrow" for="mic">{$t('sidebar.mic')}</label>
       <Dropdown
         id="mic"
         value={$devices.mic}
@@ -415,7 +415,7 @@
       />
     </div>
     <div class="field">
-      <label for="loopback">{$t('sidebar.systemSound')}</label>
+      <label class="eyebrow" for="loopback">{$t('sidebar.systemSound')}</label>
       <Dropdown
         id="loopback"
         value={$devices.loopback}
@@ -429,7 +429,7 @@
 
   <section class="module storage" class:over={$storage.over_limit}>
     <div class="row-head">
-      <span>{$t('sidebar.sourceRecordings')}</span>
+      <span class="eyebrow">{$t('sidebar.sourceRecordings')}</span>
       <span class="storage-value">{formatBytes($storage.bytes, $t)}</span>
     </div>
     <div
@@ -446,7 +446,7 @@
     </div>
     <div class="storage-meta">{$t('sidebar.storageMeta', { count: $storage.count, limit: formatBytes($storage.limit_bytes, $t) })}</div>
     {#if $storage.over_limit}
-      <p class="storage-warning" role="alert">{$t('sidebar.storageWarning', { path: $storage.path })}</p>
+      <p class="hint danger storage-warning" role="alert">{$t('sidebar.storageWarning', { path: $storage.path })}</p>
     {/if}
     <button class="btn btn-ghost btn-block cleanup" on:click={clearWavs} disabled={locked || $transcriptDraft || $storage.count === 0}>{$t('sidebar.cleanupWav')}</button>
   </section>
@@ -513,29 +513,15 @@
   :global([data-theme="light"]) .primary-nav button.active { box-shadow: none; }
   .primary-nav .settings-toggle { width: 34px; }
   .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
-  label {
-    font-family: var(--font-mono);
-    font-size: var(--font-size-micro);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--text-dim);
-    line-height: 1.2;
-  }
-  .model-missing { margin: 0; color: var(--danger-text); font-size: var(--font-size-caption); }
-  .mode-device-hint { margin: 0; color: var(--warning-text); font-size: var(--font-size-caption); line-height: 1.35; }
+  .model-missing { margin: 0; }
+  .mode-device-hint { margin: 0; }
   /* The Nemotron engine note under Engine: informational, not a warning, so
      it reads as guidance rather than an alarm. */
-  .engine-hint { margin: 0; color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.35; }
+  .engine-hint { margin: 0; }
   .row-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-family: var(--font-mono);
-    font-size: var(--font-size-micro);
-    font-weight: var(--font-weight-medium);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-label);
-    color: var(--text-dim);
     margin-bottom: 1px;
   }
   /* Live transcription: a three-state segmented control plus the streaming
@@ -546,8 +532,7 @@
   /* Nemotron collapses the live methods to Streaming|Off (chunked is a dead
      control there), so the segmented control sheds its third column. */
   .live-seg.two { grid-template-columns: 1fr 1fr; }
-  .live-note { margin: 0; color: var(--warning-text); font-size: var(--font-size-caption); line-height: 1.35; }
-  .live-note.live-blocked { color: var(--danger-text); }
+  .live-note { margin: 0; }
   .live-install {
     display: flex;
     align-items: center;
@@ -566,7 +551,7 @@
   .storage-track .seg { flex: 1; border-radius: 2px; background: rgba(var(--track-rgb), 0.1); transition: background 0.25s ease; }
   .storage-track .seg.on { background: var(--accent); }
   .storage-meta { color: var(--text-dim); font-size: var(--font-size-caption); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-  .storage-warning { margin: 2px 0; color: var(--danger-text); font-size: var(--font-size-caption); overflow-wrap: anywhere; }
+  .storage-warning { margin: 2px 0; overflow-wrap: anywhere; }
   .cleanup { margin-top: 2px; }
   .storage.over .cleanup { background: var(--record-color); border-color: transparent; color: #fff; }
   @keyframes storagePulse {

@@ -10,12 +10,14 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.189** (standalone Windows
+- Current release: **v0.1.0-alpha.192** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
   estimate, a visual pass — inline decision/task highlights, peak-hold meters,
-  continuous storage gauge — a context stage panel that centralizes
+  continuous storage gauge, a typography pass that funnels every section
+  head, field label, and hint into shared silk-screen and caption recipes —
+  a context stage panel that centralizes
   transcription progress and retry, human-friendly model names in analysis/Q&A output,
   a live in-recording transcript drawer with selectable Periodic chunks or a
   release-gated native transcribe.cpp/Nemotron Streaming implementation

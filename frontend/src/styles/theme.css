@@ -274,8 +274,10 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 }
 
 /* --- Silk-screen utilities -------------------------------------------------
-   .eyebrow — mono, uppercase, tracked micro-label (section heads, row heads).
-   .silkscreen — mono uppercase label for console markings (ME/THEM/REC). */
+   .eyebrow — mono, uppercase, tracked micro-label (section heads, row heads,
+   field labels); .strong marks group heads, .accent the lit in-content labels
+   (ANSWER, Q&A). .silkscreen — mono uppercase label for console markings
+   (ME/THEM/REC). */
 .eyebrow {
   font-family: var(--font-mono);
   font-size: var(--font-size-micro);
@@ -284,12 +286,25 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   letter-spacing: var(--tracking-label);
   color: var(--text-dim);
 }
+.eyebrow.strong { font-weight: var(--font-weight-semibold); }
+.eyebrow.accent { color: var(--accent-ink); }
 .silkscreen {
   font-family: var(--font-mono);
   font-weight: var(--font-weight-semibold);
   text-transform: uppercase;
   letter-spacing: var(--tracking-label);
 }
+
+/* --- Hint prose: one caption voice -----------------------------------------
+   Grey explanations under fields and cards. Tone modifiers carry warnings and
+   errors; components keep only layout (margins, alignment, truncation). */
+.hint {
+  color: var(--text-dim);
+  font-size: var(--font-size-caption);
+  line-height: 1.4;
+}
+.hint.warn { color: var(--warning-text); }
+.hint.danger { color: var(--danger-text); }
 
 /* --- Base controls: unified button and input language --------------------
    Components combine these: .btn (base) + one variant (.btn-primary / .btn-ghost /

@@ -18,7 +18,7 @@
   {#if $$slots.icon}<span class="action-icon" class:success={iconClass === 'success'}><slot name="icon" /></span>{/if}
   <span class="button-copy">
     <strong><slot name="title" /></strong>
-    {#if $$slots.subtitle}<small><slot name="subtitle" /></small>{/if}
+    {#if $$slots.subtitle}<small class="hint"><slot name="subtitle" /></small>{/if}
   </span>
 </button>
 
@@ -56,5 +56,4 @@
 
   .button-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
   .button-copy strong { font-size: var(--font-size-body); line-height: var(--line-height-tight); font-weight: var(--font-weight-semibold); color: var(--text); }
-  .button-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
 </style>

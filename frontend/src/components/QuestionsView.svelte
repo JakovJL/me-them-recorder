@@ -64,7 +64,7 @@
           <div class="assistant-mark"><MessageCircle size={15} /></div>
           <div class="answer-card" class:not-found={item.answer.not_found}>
             {#if item.draft}<span class="draft-badge">{$t('questions.draftBadge')}</span>{/if}
-            <div class="answer-label">{$t('questions.answerLabel')}</div>
+            <div class="eyebrow accent answer-label">{$t('questions.answerLabel')}</div>
             <div class="answer-text">{item.answer.answer}</div>
             {#if item.answer.evidence?.length}
               <div class="evidence">
@@ -77,7 +77,7 @@
                 {/each}
               </div>
             {/if}
-            <div class="model">{$t('questions.model', {
+            <div class="hint model">{$t('questions.model', {
               model: displayModel(item.answer.model_name, item.answer.model, $t, 'questions.notFound'),
               parts: item.answer.parts,
             })}</div>
@@ -90,7 +90,7 @@
       <div class="assistant-row loading-answer">
         <div class="assistant-mark"><MessageCircle size={15} /></div>
         <div class="answer-card">
-          <div class="answer-label">{$t('questions.searching')}</div>
+          <div class="eyebrow accent answer-label">{$t('questions.searching')}</div>
           <div class="typing"><span></span><span></span><span></span></div>
           {#if $questionProgress[1]}<div class="question-progress">{$t('questions.processed', { done: $questionProgress[0], total: $questionProgress[1] })}</div>{/if}
           <button class="btn btn-danger btn-sm cancel-question" on:click={cancelQuestion} title={$t('questions.cancel')}><X size={13} />{$t('questions.cancel')}</button>
@@ -119,7 +119,7 @@
       ></textarea>
       <button class="btn btn-primary send" on:click={() => submitQuestion()} disabled={asking || analyzing || $transcriptDraft || !questionText.trim()} aria-label={$t('questions.send')}><ArrowUp size={18} /></button>
     </div>
-    <div class="hint">{$t($transcriptDraft ? 'questions.draftHint' : 'questions.hint')}</div>
+    <div class="hint questions-hint">{$t($transcriptDraft ? 'questions.draftHint' : 'questions.hint')}</div>
   </footer>
 </section>
 
@@ -136,7 +136,6 @@
   .assistant-mark { width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center; border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); }
   .answer-card { min-width: 0; flex: 1; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm) 12px 12px 12px; background: var(--bg-elev-2); }
   .answer-card.not-found .answer-text { color: var(--text-dim); }
-  .answer-label { color: var(--accent-ink); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: 0.04em; }
   .draft-badge { display: inline-block; margin-bottom: 6px; padding: 3px 8px; border: 1px solid rgba(var(--accent-rgb), 0.4); border-radius: 999px; color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); }
   .answer-text { margin-top: 6px; white-space: pre-wrap; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .evidence { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--border); }
@@ -146,7 +145,7 @@
   .source-time { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; color: var(--accent-ink); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
   .source-text { min-width: 0; color: var(--text-dim); font-size: var(--font-size-control); line-height: var(--line-height-body); }
   .source-text strong { color: var(--text); }
-  .model { margin-top: 9px; color: var(--text-dim); font-size: var(--font-size-micro); }
+  .model { margin-top: 9px; }
   .typing { height: 25px; display: flex; align-items: center; gap: 4px; }
   .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); animation: typing 1s infinite ease-in-out; }
   .typing span:nth-child(2) { animation-delay: 0.15s; }
@@ -162,6 +161,6 @@
   .composer textarea { min-height: 38px; max-height: 110px; flex: 1; resize: none; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .send { width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center; }
   .send:disabled { opacity: 0.42; cursor: default; }
-  .hint { margin-top: 5px; color: var(--text-dim); font-size: var(--font-size-caption); text-align: right; }
+  .questions-hint { margin-top: 5px; text-align: right; }
   @keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-3px); opacity: 1; } }
 </style>

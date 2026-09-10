@@ -1143,7 +1143,13 @@ string lives in the frontend dictionary.
   `<select>` remains, and grouped options (Free/Paid) render as group
   headers — while text fields compose `.input` with layout-only local hooks;
   `color-scheme` is declared per theme for native menus, and checkboxes and
-  radios take `accent-color: var(--accent)`.
+  radios take `accent-color: var(--accent)`. Section heads, group labels, and
+  field labels share the silk-screen `.eyebrow` family (mono, uppercase,
+  tracked micro) with a `.strong` group-head weight and an `.accent` tone for
+  lit in-content labels (ANSWER, Q&A); the calendar month stays a mono date
+  readout. Hint prose shares `.hint` (caption, dim, 1.4 leading) with `.warn`
+  and `.danger` tones for warnings and errors; the hardcoded 9px/10px/11px
+  one-offs now come from the type scale.
 - Daylight surfaces are deliberately flat: in light themes `--panel-bg` and
   `--bar-bg` collapse to `--bg`, so sidebars, titlebar, and the desk share one
   tone and near-identical shades cannot read as smudges. Recessed wells

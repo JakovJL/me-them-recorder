@@ -72,7 +72,7 @@
     <div class="improve-body">
       <div class="engine-card">
         <strong>{$t('improve.finalEngine')}</strong>
-        <span>{cardEngine === 'groq' ? $t('engine.groq') : $t('engine.local')} · {cardModel || '—'} · {language}</span>
+        <span class="hint">{cardEngine === 'groq' ? $t('engine.groq') : $t('engine.local')} · {cardModel || '—'} · {language}</span>
       </div>
 
       {#if improveChoices.length > 0}
@@ -95,7 +95,7 @@
       {#if cardEngine === 'groq'}
         <div class="cloud-note" role="note">
           <strong>{$t('improve.cloudTitle')}</strong>
-          <span>{$t('improve.cloudDesc')}</span>
+          <span class="hint">{$t('improve.cloudDesc')}</span>
         </div>
       {/if}
 
@@ -121,7 +121,7 @@
           <input type="checkbox" bind:checked={withDiarization} disabled={!diarizationAvailable} />
           <span>
             <strong>{$t('improve.diarization')}</strong>
-            <small>{$t(diarizationAvailable ? 'improve.diarizationDesc' : 'improve.diarizationUnavailable')}</small>
+            <small class="hint">{$t(diarizationAvailable ? 'improve.diarizationDesc' : 'improve.diarizationUnavailable')}</small>
           </span>
         </label>
       {/if}
@@ -139,7 +139,7 @@
 <style>
   .improve-body { margin-top: 16px; display: flex; flex-direction: column; gap: 13px; }
   .engine-card, .cloud-note { padding: 11px 12px; display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
-  .engine-card span, .cloud-note span, .diarization-option small { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .engine-card strong, .cloud-note strong { font-size: var(--font-size-control); }
   .cloud-note { border-color: color-mix(in srgb, var(--warning-text) 45%, var(--border)); background: color-mix(in srgb, var(--warning-text) 9%, transparent); }
   fieldset { margin: 0; padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-md); }
   legend { padding: 0 5px; font-weight: 650; }

@@ -131,7 +131,7 @@
     <ul class="list" role="listbox" aria-activedescendant={id ? `${id}-opt-${activeIndex}` : undefined}>
       {#each items as item, i}
         {#if item.header}
-          <li class="opt-group" role="presentation">{item.label}</li>
+          <li class="eyebrow strong opt-group" role="presentation">{item.label}</li>
         {:else}
           <li
             id={id ? `${id}-opt-${i}` : undefined}
@@ -214,7 +214,7 @@
   }
   .list li.active { background: var(--surface-chip); }
   .list li.chosen { color: var(--accent); font-weight: var(--font-weight-semibold); }
-  .list li.opt-group { padding: 7px 8px 3px; color: var(--text-dim); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: 0.06em; cursor: default; }
+  .list li.opt-group { padding: 7px 8px 3px; cursor: default; }
   .list li.option-disabled { color: var(--text-dim); opacity: 0.45; cursor: not-allowed; }
   .list li.option-disabled.active { background: transparent; }
 

@@ -901,7 +901,7 @@
 
   {#if idle}
     {#if ['room', 'online'].includes($settings.mode) && !$importChoice}
-      <label class="speaker-limit">
+      <label class="hint speaker-limit">
         <span>{$t('diarization.maxSpeakers')}</span>
         <Dropdown
           value={$roomMaxSpeakers}
@@ -924,7 +924,7 @@
         ariaLabel={$t('recorder.glossaryTitle')}
         on:change={(e) => meetingGlossary.set(e.detail)}
       />
-      <span class="meeting-glossary-hint">{$t('recorder.glossaryHint')}</span>
+      <span class="hint meeting-glossary-hint">{$t('recorder.glossaryHint')}</span>
     </div>
 
     <div class="import-block">
@@ -940,7 +940,7 @@
             <FileAudio size={16} />
             <span>{$t('recorder.transcribeFile')}</span>
           </button>
-          <span class="import-hint">{$t('recorder.importHint')}</span>
+          <span class="hint import-hint">{$t('recorder.importHint')}</span>
         </div>
       </Expandable>
       <Expandable open={!!$importChoice}>
@@ -956,11 +956,11 @@
               <input type="checkbox" bind:checked={importSplit} />
               <span>
                 <span class="import-split-label">{$t('import.splitSpeakers')}</span>
-                <small>{$t('import.splitHint')}</small>
+                <small class="hint">{$t('import.splitHint')}</small>
               </span>
             </label>
             {#if importSplit}
-              <label class="speaker-limit import-speaker-limit">
+              <label class="hint speaker-limit import-speaker-limit">
                 <span>{$t('diarization.maxSpeakers')}</span>
                 <Dropdown
                   value={importMaxSpeakers}
@@ -972,7 +972,7 @@
               </label>
             {/if}
           {:else}
-            <p class="import-nosplit">{$t('import.noSplitHint')}</p>
+            <p class="hint import-nosplit">{$t('import.noSplitHint')}</p>
           {/if}
           <div class="import-actions">
             <button class="btn btn-ghost import-cancel" type="button" on:click={cancelImport}>
@@ -1002,11 +1002,11 @@
               <input type="checkbox" bind:checked={importSplit} />
               <span>
                 <span class="import-split-label">{$t('import.splitSpeakers')}</span>
-                <small>{$t('import.splitHint')}</small>
+                <small class="hint">{$t('import.splitHint')}</small>
               </span>
             </label>
             {#if importSplit}
-              <label class="speaker-limit import-speaker-limit">
+              <label class="hint speaker-limit import-speaker-limit">
                 <span>{$t('diarization.maxSpeakers')}</span>
                 <Dropdown
                   value={importMaxSpeakers}
@@ -1018,7 +1018,7 @@
               </label>
             {/if}
           {:else}
-            <p class="import-nosplit">{$t('import.noSplitHint')}</p>
+            <p class="hint import-nosplit">{$t('import.noSplitHint')}</p>
           {/if}
           <div class="import-actions">
             <button class="btn btn-ghost import-cancel" type="button" on:click={cancelBatchChoice}>
@@ -1046,9 +1046,9 @@
             <div class="progress" role="progressbar" aria-valuenow={batchPercent} aria-valuemin="0" aria-valuemax="100">
               <div class="progress-fill" style={`width: ${batchPercent}%`}></div>
             </div>
-            <p class="batch-summary">{$t('batch.progress', { done: batchPosition, total: $batch.total })}</p>
+            <p class="hint batch-summary">{$t('batch.progress', { done: batchPosition, total: $batch.total })}</p>
           {:else}
-            <p class="batch-summary">{$t('batch.complete', { done: $batch.done, failed: $batch.failed })}</p>
+            <p class="hint batch-summary">{$t('batch.complete', { done: $batch.done, failed: $batch.failed })}</p>
           {/if}
           <ul class="batch-list batch-results">
             {#each $batch.jobs as job, i}
@@ -1451,7 +1451,7 @@
   .live-channels { display: none; flex-direction: row; align-items: center; gap: 16px; }
   .recorder.live .live-channels { display: flex; }
   .mini-channel { display: flex; flex-direction: column; align-items: center; gap: 3px; }
-  .mini-label { font-size: 9px; }
+  .mini-label { font-size: var(--font-size-micro); }
   .mini-label.me { color: var(--me-color); }
   .mini-label.them { color: var(--them-color); }
   .mini-meter {
@@ -1479,7 +1479,7 @@
     transform: translateX(-50%);
   }
 
-  .speaker-limit { width: min(320px, 80%); display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); text-align: center; }
+  .speaker-limit { width: min(320px, 80%); display: flex; flex-direction: column; gap: 5px; text-align: center; }
   .speaker-limit > span { color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
   .speaker-limit small { line-height: 1.35; }
   .import-speaker-limit { width: 100%; text-align: left; }
@@ -1497,7 +1497,7 @@
   }
   .meeting-glossary :global(.variant-chip-input) { flex: 1 1 0%; min-width: 0; order: 1; }
   .glossary-apply { flex: 0 0 auto; white-space: nowrap; order: 2; }
-  .meeting-glossary-hint { flex-basis: 100%; order: 3; font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }
+  .meeting-glossary-hint { flex-basis: 100%; order: 3; text-align: center; }
   .meeting-glossary.has-terms { flex-direction: column; flex-wrap: nowrap; }
   .meeting-glossary.has-terms :global(.variant-chip-input) { flex: none; width: 100%; order: 0; }
   .meeting-glossary.has-terms .glossary-apply { order: -1; align-self: center; }
@@ -1511,7 +1511,7 @@
   }
   .import-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
   .import-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .import-hint { font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; margin-top: -6px; }
+  .import-hint { text-align: center; margin-top: -6px; }
   /* The recorder column is centered with a flex gap, so the pick button and
      the import card live inside a single flex item: a collapsed Expandable
      would otherwise add phantom gap space around itself. The Expandables
@@ -1537,8 +1537,7 @@
   .import-split input { margin-top: 3px; accent-color: var(--accent); }
   .import-split span { display: flex; flex-direction: column; gap: 2px; }
   .import-split-label { font-size: var(--font-size-control); color: var(--text); font-weight: var(--font-weight-semibold); }
-  .import-split small { font-size: var(--font-size-caption); color: var(--text-dim); line-height: 1.4; }
-  .import-nosplit { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-elev-2); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .import-nosplit { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-elev-2); }
   .import-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 2px; }
   .import-cancel {
     padding: 8px 14px; color: var(--text-dim); font-weight: var(--font-weight-semibold);
@@ -1575,7 +1574,7 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     color: var(--danger-color, #f87171);
   }
-  .batch-summary { margin: 0; font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }
+  .batch-summary { margin: 0; text-align: center; }
   .transport { display: flex; gap: 10px; margin-top: 2px; }
   .transport-pause {
     display: inline-flex; align-items: center; gap: 7px;
