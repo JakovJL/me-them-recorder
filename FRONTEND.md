@@ -852,12 +852,18 @@ string lives in the frontend dictionary.
    Active label. The dialog is styled as a console
     service panel: the left nav is a channel-strip patch bay where each
     section is a silk-screened mono label (uppercase, tracked) with a lamp
-    LED that lights amber when the section is patched (active), and the
-    dialog header shows the active section as a subtitle
-    (SETTINGS → MODELS). Switching sections replays a quiet 180 ms
+    LED that lights while the section is patched (active). The patched row is
+    a single sliding accent plate — the language-chip treatment: accent fill,
+    on-accent ink, soft lamp shadow — instead of a per-button accent strip:
+    `lib/settings-nav.js` owns the row order and the plate translates by
+    `--nav-active` over the 38px row + 4px gap stride (280 ms); the narrow
+    horizontal nav drops the plate for a static accent fill. Active model
+    cards and Appearance style cards keep the lighter accent hairline + 7%
+    tint, without a side strip. The dialog header shows the active section as
+    a subtitle (SETTINGS → MODELS). Switching sections replays a quiet 180 ms
     fade-and-rise on the content via the shared `.mount-fade` utility;
     it is killed by the app-wide `motion-off` kill-list and by
-    `prefers-reduced-motion`. The **Models**
+    `prefers-reduced-motion` (which also freezes the plate slide). The **Models**
     tab combines the AI-models provider list (below) with a **Local models**
     group. The Transcription tab holds the global structured glossary
      (a `VariantChipInput` of canonical names plus alternate spellings) and a
@@ -1111,7 +1117,10 @@ string lives in the frontend dictionary.
   `--them-color` (cool blue); decisions reuse the me hue, tasks the VU green.
   Components must use these roles instead of dark-only translucent white/black
   fills so disabled and secondary content keeps sufficient contrast in both
-  themes.
+  themes. Selection speaks the lit-lamp language: the Settings nav slides one
+  accent-filled plate between rows with on-accent ink (the language chips'
+  treatment), while large cards use an accent hairline plus a 7% accent tint
+  rather than a full fill or a left strip.
 - Typography comes from `theme.css`: **IBM Plex Sans** for display/body and
   **IBM Plex Mono** for silk-screen utility (`--font-mono`), bundled from
   `@fontsource` in `main.js` with full 15-locale coverage. The semantic scale

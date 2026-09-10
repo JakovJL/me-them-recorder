@@ -11,6 +11,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   import { normalizeTemplateEntries } from '../lib/glossary.js';
   import { modelCapabilityReadiness } from '../lib/local-models.js';
   import { effectivePostStopChoice } from '../lib/transcription.js';
+  import { SETTINGS_NAV, settingsNavIndex } from '../lib/settings-nav.js';
   import {
     AlertTriangle,
     Braces,
@@ -53,18 +54,11 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   ];
 
   let activeSection = 'models';
+  // Row index of the active section for the left menu's sliding tonal plate.
+  $: navIndex = settingsNavIndex(activeSection);
   // The dialog header shows the active section as a console path
   // (SETTINGS → MODELS) so you always know which bay you are in.
-  const sectionLabels = {
-    models: 'settings.models',
-    ai: 'settings.aiModels',
-    transcription: 'settings.transcription',
-    appearance: 'settings.appearance',
-    keys: 'settings.keys',
-    assistants: 'settings.assistants',
-    general: 'settings.general',
-  };
-  $: sectionLabel = $t(sectionLabels[activeSection] || 'settings.models');
+  $: sectionLabel = $t(SETTINGS_NAV[navIndex].labelKey);
   let activeProvider = null;
   let mcpClients = [];
   let mcpManualJson = '';
@@ -907,63 +901,20 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     closeAriaLabel={$t('settings.close')}
   >
     <div class="settings-layout">
-        <nav class="settings-nav" aria-label={$t('sidebar.nav')}>
-          <button
-            class:active={activeSection === 'models'}
-            on:click={() => activeSection = 'models'}
-            aria-current={activeSection === 'models' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.models')}</span>
-          </button>
-          <button
-            class:active={activeSection === 'ai'}
-            on:click={() => activeSection = 'ai'}
-            aria-current={activeSection === 'ai' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.aiModels')}</span>
-          </button>
-          <button
-            class:active={activeSection === 'transcription'}
-            on:click={() => activeSection = 'transcription'}
-            aria-current={activeSection === 'transcription' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.transcription')}</span>
-          </button>
-          <button
-            class:active={activeSection === 'appearance'}
-            on:click={() => activeSection = 'appearance'}
-            aria-current={activeSection === 'appearance' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.appearance')}</span>
-          </button>
-          <button
-            class:active={activeSection === 'keys'}
-            on:click={() => activeSection = 'keys'}
-            aria-current={activeSection === 'keys' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.keys')}</span>
-          </button>
-          <button
-            class:active={activeSection === 'assistants'}
-            on:click={() => { activeSection = 'assistants'; refreshMcp(); }}
-            aria-current={activeSection === 'assistants' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.assistants')}</span>
-          </button>
-          <button
-            class:active={activeSection === 'general'}
-            on:click={() => activeSection = 'general'}
-            aria-current={activeSection === 'general' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.general')}</span>
-          </button>
+        <nav class="settings-nav" style="--nav-active: {navIndex}" aria-label={$t('sidebar.nav')}>
+          {#each SETTINGS_NAV as section (section.key)}
+            <button
+              class:active={activeSection === section.key}
+              on:click={() => {
+                activeSection = section.key;
+                if (section.key === 'assistants') refreshMcp();
+              }}
+              aria-current={activeSection === section.key ? 'page' : undefined}
+            >
+              <i class="led" aria-hidden="true"></i>
+              <span class="nav-label">{$t(section.labelKey)}</span>
+            </button>
+          {/each}
         </nav>
 
         <div class="settings-content">
@@ -2051,26 +2002,40 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .icon.danger:hover { color: var(--record-deep); }
 
   .settings-layout { display: grid; grid-template-columns: 208px minmax(0, 1fr); flex: 1; min-height: 0; }
-  /* The nav is the patch-bay strip of the console: every section is a
-     channel strip — silk-screened label plus a lamp that lights amber when
-     the section is patched (active). Same voice as the CAPTURE / MODE /
-     ENGINE fields on the recorder desk. */
+  /* The nav is the patch-bay strip of the console: every section is a channel
+     strip — silk-screened label plus a lamp that lights when the section is
+     patched (active). The patched row is one sliding accent plate (the
+     language-chip treatment: accent fill, on-accent ink, soft lamp shadow) —
+     same rect as a row (38px + 4px gap = 42px stride), no side strip — so the
+     selection travels between bays instead of being stamped per button. */
   .settings-nav {
+    position: relative;
     display: flex; flex-direction: column; gap: 4px; padding: 12px;
     background: var(--bg-elev-2); border-right: 1px solid var(--border);
     box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08);
   }
+  .settings-nav::before {
+    content: ''; position: absolute; left: 12px; right: 12px; top: 12px; height: 38px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.32);
+    transform: translateY(calc(var(--nav-active, 0) * 42px));
+    transition: transform 0.28s cubic-bezier(0.22, 0.8, 0.24, 1);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .settings-nav::before { transition: none; }
+  }
   .settings-nav button {
+    position: relative; z-index: 1;
     display: flex; align-items: center; gap: 10px; width: 100%;
     min-height: 38px; padding: 0 12px;
     color: var(--text-dim); background: transparent; text-align: left; border-radius: var(--radius-sm);
     transition: background 0.15s ease, color 0.15s ease;
   }
   .settings-nav button:hover { background: var(--surface-chip); color: var(--text); }
-  .settings-nav button.active {
-    color: var(--text); background: var(--bg-elev);
-    box-shadow: inset 2px 0 0 var(--accent);
-  }
+  .settings-nav button.active,
+  .settings-nav button.active:hover { color: var(--on-accent); background: transparent; }
   .settings-nav .led {
     width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%;
     background: var(--border);
@@ -2078,8 +2043,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   }
   .settings-nav button:hover .led { background: var(--text-dim); }
   .settings-nav button.active .led {
-    background: var(--accent);
-    box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.9);
+    background: var(--on-accent);
+    opacity: 0.75;
+    box-shadow: none;
   }
   .settings-nav .nav-label {
     font-family: var(--font-mono);
@@ -2324,7 +2290,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .style-card.active {
     border-color: var(--accent);
     background: rgba(var(--accent-rgb), 0.07);
-    box-shadow: inset 3px 0 0 var(--accent);
   }
   /* Swatch preview: a fixed surface chip with the style's accent lamp. The
      colors are hardcoded brand previews, so they must not use the live CSS
@@ -2449,7 +2414,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
     .settings-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
     .settings-nav button { justify-content: center; min-height: 36px; padding: 0 12px; flex: 0 0 auto; }
-    .settings-nav button.active { box-shadow: inset 0 -2px 0 var(--accent); }
+    .settings-nav::before { display: none; }
+    .settings-nav button.active,
+    .settings-nav button.active:hover { background: var(--accent); color: var(--on-accent); }
     .settings-content { padding: 16px; }
     .model-toolbar { align-items: stretch; flex-direction: column; }
     .kind-filter button { flex: 1; }
@@ -2477,7 +2444,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     transition: border-color 0.15s ease, transform 0.15s ease;
   }
   .model-card:hover { border-color: var(--accent); transform: translateY(-1px); }
-  .model-card.active { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.07); box-shadow: inset 3px 0 0 var(--accent); }
+  .model-card.active {
+    border-color: var(--accent);
+    background: rgba(var(--accent-rgb), 0.07);
+  }
   .model-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
   .model-name-wrap { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
   .model-name { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }

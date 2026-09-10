@@ -27,6 +27,7 @@ const {
 } = await import('../src/lib/store.js');
 const { motionReduced } = await import('../src/lib/motion.js');
 const { spaceShortcutAllowed } = await import('../src/lib/shortcuts.js');
+const { SETTINGS_NAV, settingsNavIndex } = await import('../src/lib/settings-nav.js');
 
 let components;
 before(async () => {
@@ -480,6 +481,25 @@ describe('MessagesDialog focus trap', () => {
 
     clearMessages();
     document.body.innerHTML = '';
+  });
+});
+
+// --- settings-nav.js (nav order behind the sliding plate) ---------------------
+
+describe('settings-nav.js', () => {
+  test('the nav order is stable and every section maps to its row', () => {
+    assert.deepEqual(
+      SETTINGS_NAV.map((entry) => entry.key),
+      ['models', 'ai', 'transcription', 'appearance', 'keys', 'assistants', 'general'],
+    );
+    SETTINGS_NAV.forEach((entry, index) => {
+      assert.equal(settingsNavIndex(entry.key), index);
+      assert.ok(entry.labelKey.startsWith('settings.'));
+    });
+  });
+
+  test('an unknown section falls back to the first row', () => {
+    assert.equal(settingsNavIndex('nope'), 0);
   });
 });
 
