@@ -37,8 +37,8 @@
     <svelte:fragment slot="icon"><Download size={21} /></svelte:fragment>
 
       <div class="meta">
-        {#if $updateStatus.published_at}<span>{formatDateTime($updateStatus.published_at, $locale)}</span>{/if}
-        {#if total}<span>{formatBytes(total, $t)}</span>{/if}
+        {#if $updateStatus.published_at}<span class="status-pill">{formatDateTime($updateStatus.published_at, $locale)}</span>{/if}
+        {#if total}<span class="status-pill">{formatBytes(total, $t)}</span>{/if}
       </div>
 
       <div class="notes">
@@ -86,7 +86,6 @@
 
 <style>
   .meta { display: flex; gap: 8px; margin: 16px 0 10px; color: var(--text-dim); font-size: var(--font-size-caption); }
-  .meta span { padding: 3px 8px; border-radius: var(--radius-full); background: var(--surface-chip); }
   .notes { padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
   .notes strong { display: block; margin-bottom: 8px; }
   .notes div { max-height: 180px; overflow: auto; color: var(--text-dim); white-space: pre-wrap; user-select: text; }

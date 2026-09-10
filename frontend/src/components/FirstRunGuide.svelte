@@ -568,13 +568,13 @@
           </div>
           <div class="pers-pair">
             <button
-              class="pers-opt"
+              class="pers-opt choice-chip"
               class:selected={$settings.theme !== 'light'}
               aria-pressed={$settings.theme !== 'light'}
               on:click={() => setGuideTheme('dark')}
             >{$t('guide.themeDark')}</button>
             <button
-              class="pers-opt"
+              class="pers-opt choice-chip"
               class:selected={$settings.theme === 'light'}
               aria-pressed={$settings.theme === 'light'}
               on:click={() => setGuideTheme('light')}
@@ -602,13 +602,13 @@
           </div>
           <div class="pers-pair">
             <button
-              class="pers-opt"
+              class="pers-opt choice-chip"
               class:selected={!$settings.delete_wav_after}
               aria-pressed={!$settings.delete_wav_after}
               on:click={() => setGuideDeleteWav(false)}
             >{$t('guide.sourceAudioKeep')}</button>
             <button
-              class="pers-opt"
+              class="pers-opt choice-chip"
               class:selected={$settings.delete_wav_after}
               aria-pressed={$settings.delete_wav_after}
               on:click={() => setGuideDeleteWav(true)}
@@ -671,12 +671,7 @@
   .pers-copy strong { color: var(--text); font-size: var(--font-size-controls); }
   .pers-copy small { color: var(--text-dim); font-size: var(--font-size-caption); }
   .pers-pair { display: flex; gap: 6px; flex: 0 0 auto; }
-  .pers-opt {
-    border: 1px solid var(--border); border-radius: var(--radius);
-    background: transparent; color: var(--text-dim);
-    padding: 5px 10px; font-size: var(--font-size-controls); cursor: pointer;
-  }
-  .pers-opt.selected { border-color: var(--accent); color: var(--text); }
+  .pers-opt { border-radius: var(--radius); padding: 5px 10px; font-size: var(--font-size-controls); cursor: pointer; }
   .pers-toggle {
     display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
     color: var(--text-dim); font-size: var(--font-size-controls);

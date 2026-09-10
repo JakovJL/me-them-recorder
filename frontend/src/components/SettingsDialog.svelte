@@ -973,7 +973,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                       {/if}
                     </span>
                     {#if liveDownload?.component === 'runtime' && liveDownload.state === 'running'}
-                      <button class="linkish" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
+                      <button class="btn-link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
                     {:else if !liveStreaming.runtime?.ready}
                       <button class="btn btn-primary save" on:click={downloadLiveRuntime} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
                     {/if}
@@ -1020,7 +1020,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                             total: formatBytes(currentDownload.total_bytes, $t),
                             speed: '',
                           })}</span>
-                        {#if currentDownload.state === 'running'}<button class="linkish" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>{/if}
+                        {#if currentDownload.state === 'running'}<button class="btn-link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>{/if}
                       </div>
                     {/if}
                     <div class="model-actions">
@@ -1054,7 +1054,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <span class="provider-label">{p.label}</span>
                     <span class="provider-trailing">
                       {#if $settings.analysis_provider === p.key}
-                        <span class="active-provider">{$t('settings.activeProvider')}</span>
+                        <span class="status-pill ok active-provider">{$t('settings.activeProvider')}</span>
                       {/if}
                       <ChevronDown size={15} class="chev" aria-hidden="true" />
                     </span>
@@ -1076,7 +1076,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <strong>{$t('settings.addOpenrouterFirst')}</strong>
                     <span>{$t('settings.modelForSummary')}</span>
                   </div>
-                  <button on:click={() => activeSection = 'keys'}>{$t('settings.apiKeys')}</button>
+                  <button class="btn btn-primary" on:click={() => activeSection = 'keys'}>{$t('settings.apiKeys')}</button>
                 </div>
               {/if}
 
@@ -1090,13 +1090,13 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <small>{selectedOpenrouterModel.id}</small>
                   {/if}
                 </div>
-                <span class="model-type" class:paid={selectedModelIsPaid}>
+                <span class="status-pill" class:ok={!selectedModelIsPaid} class:warn={selectedModelIsPaid}>
                   {selectedModelIsPaid ? $t('settings.modelTypePaid') : $t('settings.modelTypeFree')}
                 </span>
               </div>
 
               <div class="model-toolbar">
-                <div class="kind-filter" aria-label={$t('settings.aiModels')}>
+                <div class="seg-control" aria-label={$t('settings.aiModels')}>
                   <button class:active={modelKind === 'all'} aria-pressed={modelKind === 'all'} on:click={() => modelKind = 'all'}>{$t('settings.all')}</button>
                   <button class:active={modelKind === 'free'} aria-pressed={modelKind === 'free'} on:click={() => modelKind = 'free'}>{$t('settings.free')}</button>
                   <button class:active={modelKind === 'paid'} aria-pressed={modelKind === 'paid'} on:click={() => modelKind = 'paid'}>{$t('settings.paid')}</button>
@@ -1177,9 +1177,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 <div class="hint model-error">{modelListError}</div>
               {:else}
                 <div class="catalog-hint">
-                  <span>{catalogFreeCount} {$t('settings.free')}</span>
-                  <span>{catalogPaidCount} {$t('settings.paid')}</span>
-                  <span>{$t('settings.underFilter', { count: freeModels.length + paidModels.length })}</span>
+                  <span class="status-pill">{catalogFreeCount} {$t('settings.free')}</span>
+                  <span class="status-pill">{catalogPaidCount} {$t('settings.paid')}</span>
+                  <span class="status-pill">{$t('settings.underFilter', { count: freeModels.length + paidModels.length })}</span>
                 </div>
               {/if}
 
@@ -1220,7 +1220,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   />
                   {$t('settings.allowStorageTraining')}
                 </label>
-                <button class="privacy-link" on:click={() => call('open_openrouter_privacy')}>
+                <button class="btn-link privacy-link" on:click={() => call('open_openrouter_privacy')}>
                   {$t('settings.privacyLink')}
                 </button>
               </div>
@@ -1404,13 +1404,13 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                         <div class="meter"><span style="width: {dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0}%"></span></div>
                         <div class="model-progress-meta">
                           <span>{$t('settings.localModelsProgress', { percent: dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0, done: formatBytes(dl.done_bytes, $t), total: formatBytes(dl.total_bytes, $t), speed: downloadSpeedText(dl) })}</span>
-                          <button class="linkish" on:click={cancelLocalModelDownload}>{$t('settings.localModelsCancel')}</button>
+                          <button class="btn-link" on:click={cancelLocalModelDownload}>{$t('settings.localModelsCancel')}</button>
                         </div>
                       </div>
                     {:else if failed}
                       <div class="notice warning">
                         <strong>{$msg(failed.error, 'error.modelDownloadFailed')}</strong>
-                        <span><button class="linkish" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsRetry')}</button></span>
+                        <span><button class="btn-link" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsRetry')}</button></span>
                       </div>
                     {:else}
                       <div class="model-actions">
@@ -1451,20 +1451,20 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     {#if gated}
                       <div class="notice warning">
                         <strong>{$t('settings.localModelsHfGate')}</strong>
-                        <span><button class="linkish" on:click={goToKeys}>{$t('settings.localModelsHfGateAction')}</button></span>
+                        <span><button class="btn-link" on:click={goToKeys}>{$t('settings.localModelsHfGateAction')}</button></span>
                       </div>
                     {:else if dl}
                       <div class="model-progress">
                         <div class="meter"><span style="width: {dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0}%"></span></div>
                         <div class="model-progress-meta">
                           <span>{$t('settings.localModelsProgress', { percent: dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0, done: formatBytes(dl.done_bytes, $t), total: formatBytes(dl.total_bytes, $t), speed: downloadSpeedText(dl) })}</span>
-                          <button class="linkish" on:click={cancelLocalModelDownload}>{$t('settings.localModelsCancel')}</button>
+                          <button class="btn-link" on:click={cancelLocalModelDownload}>{$t('settings.localModelsCancel')}</button>
                         </div>
                       </div>
                     {:else if failed}
                       <div class="notice warning">
                         <strong>{$msg(failed.error, 'error.modelDownloadFailed')}</strong>
-                        <span><button class="linkish" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsRetry')}</button></span>
+                        <span><button class="btn-link" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsRetry')}</button></span>
                       </div>
                     {:else}
                       <div class="model-actions">
@@ -1493,7 +1493,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               <div class="key-card">
                 <div class="key-head">
                   <div><strong>OpenRouter</strong><span>{$t('settings.openrouterDesc')}</span></div>
-                  <span class="saved-badge" class:ready={Boolean(openrouterReal)}>{openrouterReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
+                  <span class="status-pill" class:ok={Boolean(openrouterReal)}>{openrouterReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
                   <input id="openrouter" class="input" type={showOpenrouter ? 'text' : 'password'} bind:value={openrouter} placeholder={openrouterReal ? mask(openrouterReal) : 'sk-or-v1-…'} />
@@ -1513,7 +1513,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               <div class="key-card">
                 <div class="key-head">
                   <div><strong>Groq</strong><span>{$t('settings.groqDesc')}</span></div>
-                  <span class="saved-badge" class:ready={Boolean(groqReal)}>{groqReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
+                  <span class="status-pill" class:ok={Boolean(groqReal)}>{groqReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
                   <input id="groq" class="input" type={showGroq ? 'text' : 'password'} bind:value={groq} placeholder={groqReal ? mask(groqReal) : 'gsk_…'} />
@@ -1533,7 +1533,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               <div class="key-card">
                 <div class="key-head">
                   <div><strong>Hugging Face</strong><span>{$t('settings.huggingfaceDesc')}</span></div>
-                  <span class="saved-badge" class:ready={Boolean(hfReal)}>{hfReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
+                  <span class="status-pill" class:ok={Boolean(hfReal)}>{hfReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
                   <input id="hf" class="input" type={showHf ? 'text' : 'password'} bind:value={hf} placeholder={hfReal ? mask(hfReal) : 'hf_…'} />
@@ -1722,7 +1722,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 {#each UI_LANGUAGES as lang (lang.key)}
                   {@const active = $settings.ui_language === lang.key}
                   <button
-                    class="lang-chip"
+                    class="lang-chip choice-chip"
                     class:active
                     role="radio"
                     aria-checked={active}
@@ -1779,7 +1779,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <strong>{$t('settings.theme')}</strong>
                     <span>{$t('settings.themeDesc')}</span>
                   </div>
-                  <div class="seg" aria-label={$t('settings.theme')}>
+                  <div class="seg-control" aria-label={$t('settings.theme')}>
                     <button class:active={$settings.theme === 'dark'} on:click={() => setTheme('dark')}>{$t('settings.dark')}</button>
                     <button class:active={$settings.theme === 'light'} on:click={() => setTheme('light')}>{$t('settings.light')}</button>
                   </div>
@@ -1845,7 +1845,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <strong>{$t('settings.recordingFormat')}</strong>
                     <span>{$t('settings.recordingFormatDesc')}</span>
                   </div>
-                  <div class="seg recording-format" aria-label={$t('settings.recordingFormat')}>
+                  <div class="seg-control recording-format" aria-label={$t('settings.recordingFormat')}>
                     {#each recordingFormats as format}
                       <button
                         class:active={$settings.recording_audio_format === format.key}
@@ -1931,7 +1931,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     {:else if $updateStatus.state === 'error'}
                       <small class="update-result bad">{$msg($updateStatus.error)}</small>
                     {:else if ['available', 'downloading', 'ready'].includes($updateStatus.state)}
-                      <button class="update-link" on:click={openAvailableUpdate}>{$t('update.available', { version: $updateStatus.available_version })}</button>
+                      <button class="btn-link update-link" on:click={openAvailableUpdate}>{$t('update.available', { version: $updateStatus.available_version })}</button>
                     {:else if $updateStatus.state === 'unsupported'}
                       <small class="update-result">{$t('update.installedOnly')}</small>
                     {/if}
@@ -2026,6 +2026,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   @media (prefers-reduced-motion: reduce) {
     .settings-nav::before { transition: none; }
   }
+  :global([data-theme="light"]) .settings-nav::before { box-shadow: none; }
   .settings-nav button {
     position: relative; z-index: 1;
     display: flex; align-items: center; gap: 10px; width: 100%;
@@ -2103,11 +2104,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   }
   .provider-btn:hover .chev { color: var(--text); }
   .provider-btn.open .chev { color: var(--on-accent); transform: rotate(180deg); }
-  .active-provider {
-    flex: 0 0 auto; padding: 3px 7px; border-radius: var(--radius-full);
-    color: var(--success-text); background: var(--surface-chip);
-    font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold);
-  }
   .provider-btn.open .active-provider { color: var(--on-accent); background: rgba(38, 34, 27, 0.14); }
   .provider-panel {
     margin: 8px 0 4px; padding-left: 14px; border-left: 2px solid var(--border);
@@ -2140,7 +2136,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .setup-banner div { display: flex; flex-direction: column; gap: 2px; }
   .setup-banner strong { font-size: var(--font-size-body); }
   .setup-banner span { color: var(--text-dim); font-size: var(--font-size-caption); }
-  .setup-banner button { flex: 0 0 auto; padding: 7px 10px; color: var(--on-accent); background: var(--accent); border-radius: var(--radius-sm); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
 
   .current-model {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -2151,14 +2146,8 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .current-model div > span { color: var(--text-dim); font-size: var(--font-size-micro); text-transform: uppercase; letter-spacing: 0.06em; }
   .current-model strong { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-body); }
   .current-model small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font-size: var(--font-size-micro); }
-  .model-type { flex: 0 0 auto; padding: 4px 7px; border-radius: var(--radius-full); color: var(--success-text); background: var(--surface-chip); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); }
-  .model-type.paid { color: var(--warning-text); }
 
   .model-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-  .kind-filter { display: flex; padding: 3px; border-radius: var(--radius-sm); background: var(--bg-elev-2); }
-  .kind-filter button { padding: 6px 9px; color: var(--text-dim); background: transparent; border-radius: var(--radius-sm); font-size: var(--font-size-control); }
-  .kind-filter button:hover { color: var(--text); }
-  .kind-filter button.active { color: var(--on-accent); background: var(--accent); font-weight: var(--font-weight-semibold); }
   .sort-control { display: flex; flex-direction: column; gap: 3px; min-width: 150px; }
   .sort-control select { width: 100%; }
 
@@ -2175,7 +2164,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .model-input { width: 100%; }
   .model-error { color: var(--warning-text); }
   .catalog-hint { display: flex; flex-wrap: wrap; gap: 6px; color: var(--text-dim); font-size: var(--font-size-caption); }
-  .catalog-hint span { padding: 3px 7px; border-radius: var(--radius-full); background: var(--surface-chip); }
 
   .notice {
     display: flex; flex-direction: column; gap: 2px; padding: 9px 10px;
@@ -2192,16 +2180,13 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .privacy-card strong, .preference-card strong { font-size: var(--font-size-body); }
   .privacy-card span, .preference-card span { color: var(--text-dim); font-size: var(--font-size-caption); }
   .privacy-consent { justify-self: end; white-space: nowrap; }
-  .privacy-link { grid-column: 1 / -1; justify-self: start; padding: 0; color: var(--info-text); background: transparent; border-radius: 0; font-size: var(--font-size-control); }
-  .privacy-link:hover { text-decoration: underline; }
+  .privacy-link { grid-column: 1 / -1; justify-self: start; color: var(--info-text); }
 
   .key-card { display: flex; flex-direction: column; gap: 9px; }
   .key-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .key-head > div { display: flex; flex-direction: column; gap: 1px; }
   .key-head strong { font-size: var(--font-size-body); }
   .key-head div span { color: var(--text-dim); font-size: var(--font-size-caption); }
-  .saved-badge { flex: 0 0 auto; padding: 3px 7px; color: var(--text-dim); background: var(--surface-chip); border-radius: var(--radius-full); font-size: var(--font-size-micro); }
-  .saved-badge.ready { color: var(--success-text); }
   .row .icon { flex: 0 0 34px; height: 34px; border: 1px solid var(--border); background: var(--bg-elev-2); }
 
   .preference-card { display: flex; flex-direction: column; gap: 12px; }
@@ -2221,14 +2206,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   }
   .update-actions .checkbox { white-space: nowrap; }
   .update-actions .check { margin-left: auto; }
-  .update-link { align-self: flex-start; margin-top: 5px; padding: 0; color: var(--accent-ink); background: transparent; font-size: var(--font-size-control); }
-  .update-link:hover { text-decoration: underline; }
+  .update-link { align-self: flex-start; margin-top: 5px; }
   .update-result { display: block; margin-top: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .update-result.ok { color: var(--success-text); }
   .update-result.bad { color: var(--danger-text); }
-  .seg { display: flex; gap: 5px; padding: 3px; border-radius: var(--radius-sm); background: var(--bg-elev-2); }
-  .seg button { flex: 1; padding: 7px 12px; color: var(--text-dim); background: transparent; border-radius: var(--radius-sm); }
-  .seg button.active { color: var(--on-accent); background: var(--accent); font-weight: var(--font-weight-semibold); }
   .lang-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
@@ -2241,28 +2222,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     gap: 8px;
     min-height: 46px;
     padding: 10px 13px;
-    border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    background: var(--surface-subtle);
-    color: var(--text-dim);
     text-align: left;
-    transition: border-color .18s ease, background .18s ease, color .18s ease, transform .12s ease, box-shadow .2s ease;
   }
-  .lang-chip:hover {
-    color: var(--text);
-    background: var(--surface-chip);
-    border-color: var(--accent);
-    transform: translateY(-1px);
-    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
-  }
-  .lang-chip:active { transform: translateY(0); }
-  .lang-chip.active {
-    color: var(--on-accent);
-    background: var(--accent);
-    border-color: var(--accent);
-    box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.32);
-  }
-  .lang-chip.active:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
   .lang-native { font-size: var(--font-size-body); font-weight: var(--font-weight-medium); line-height: 1.2; }
   .lang-chip.active .lang-native { font-weight: var(--font-weight-semibold); }
   .lang-check { display: inline-flex; opacity: 0; transform: scale(0.5); transition: opacity .18s ease, transform .2s cubic-bezier(0.34, 1.56, 0.64, 1); }
@@ -2419,7 +2381,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     .settings-nav button.active:hover { background: var(--accent); color: var(--on-accent); }
     .settings-content { padding: 16px; }
     .model-toolbar { align-items: stretch; flex-direction: column; }
-    .kind-filter button { flex: 1; }
     .preference-card.horizontal { align-items: flex-start; flex-direction: column; }
     .contact-actions { grid-template-columns: 1fr; }
   }
@@ -2473,8 +2434,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .meter { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: rgba(var(--track-rgb), 0.16); }
   .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.2s linear; }
   .model-progress-meta { display: flex; justify-content: space-between; font-size: var(--font-size-caption); color: var(--text-dim); font-variant-numeric: tabular-nums; }
-  button.linkish { background: none; border: 0; padding: 0; color: var(--accent-ink); font-size: var(--font-size-caption); cursor: pointer; text-decoration: underline dotted; }
-  button.linkish:hover { color: var(--accent); }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
 
   .templates-manage-row {

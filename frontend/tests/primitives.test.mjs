@@ -1,5 +1,8 @@
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { get } from 'svelte/store';
 import { mount, unmount, tick } from './svelte-client.mjs';
 import { setupJsdom, loadComponents } from './svelte-components.mjs';
@@ -8,6 +11,8 @@ import {
   focusCycleIndex,
   restoreFocus,
 } from '../src/lib/focus-trap.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // --- DOM environment -------------------------------------------------------
 
@@ -521,5 +526,63 @@ describe('shortcuts.js', () => {
     assert.equal(spaceShortcutAllowed(element('TEXTAREA'), false), false);
     assert.equal(spaceShortcutAllowed(element('SELECT'), false), false);
     assert.equal(spaceShortcutAllowed(element('DIV', true), false), false);
+  });
+});
+
+// --- theme.css selection primitives ------------------------------------------
+
+describe('theme.css selection primitives', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('segmented tracks and chips share one lit active fill', () => {
+    assert.match(css, /\.seg-control\s*\{/);
+    assert.match(css, /\.choice-chip\s*\{/);
+    assert.match(css, /\.seg-control button\.active[\s\S]*?var\(--on-accent\)[\s\S]*?var\(--accent\)/);
+    assert.match(css, /\.choice-chip\.active[\s\S]*?var\(--on-accent\)[\s\S]*?var\(--accent\)/);
+  });
+
+  test('link buttons have one shared style', () => {
+    assert.match(css, /\.btn-link\s*\{/);
+  });
+});
+
+// --- theme.css status pills ---------------------------------------------------
+
+describe('theme.css status pills', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('defines one badge recipe with tone and counter variants', () => {
+    assert.match(css, /\.status-pill\s*\{/);
+    assert.match(css, /\.status-pill-sm\s*\{/);
+    for (const tone of ['ok', 'warn', 'danger', 'accent']) {
+      assert.match(css, new RegExp(`\\.status-pill\\.${tone}\\s*\\{`));
+    }
+  });
+
+  test('tones tint the plate with their own ink', () => {
+    assert.match(css, /\.status-pill\.ok\s*\{[^}]*color-mix\(in srgb, var\(--success-text\) 14%/);
+    assert.match(css, /\.status-pill\.warn\s*\{[^}]*color-mix\(in srgb, var\(--warning-text\) 14%/);
+  });
+});
+
+// --- theme.css light-theme surfaces -------------------------------------------
+
+describe('theme.css light-theme surfaces', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('panel and bar tokens collapse to the desk tone in light themes', () => {
+    assert.match(css, /:root\[data-theme="light"\] \{\s*--panel-bg: var\(--bg\);\s*--bar-bg: var\(--bg\);/);
+  });
+
+  test('segments drop the recessed well in daylight', () => {
+    assert.match(css, /:root\[data-theme="light"\] \.seg-control \{[^}]*background: transparent;[^}]*border: 1px solid var\(--border\);/);
+  });
+
+  test('active controls drop the lamp shadow in daylight', () => {
+    assert.match(css, /:root\[data-theme="light"\] \.choice-chip\.active,[\s\S]*?box-shadow: none;/);
+  });
+
+  test('studio light cards take the desk tone', () => {
+    assert.match(css, /:root\[data-theme="light"\] \{[\s\S]*?--card-bg: var\(--bg\)/);
   });
 });

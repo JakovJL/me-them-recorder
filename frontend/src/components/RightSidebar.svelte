@@ -253,7 +253,7 @@
           <span class="button-copy grow">
             <strong>{$t('status.transcriptionError')}</strong>
             <small>{$msg($transcriptionError, 'recorder.unknownError')}</small>
-            <button class="retry" on:click={transcribe}>{$t('recorder.retry')}</button>
+            <button class="btn btn-primary btn-sm retry" on:click={transcribe}>{$t('recorder.retry')}</button>
           </span>
         {:else if ready}
           <div class="result-meta">{resultMeta}</div>
@@ -320,7 +320,7 @@
     width: 258px; flex: 0 0 258px; padding: 14px;
     display: flex; flex-direction: column; gap: 11px; overflow-y: auto;
     border-left: 1px solid var(--border);
-    background: linear-gradient(180deg, var(--bg-elev), var(--panel-gradient-end));
+    background: var(--panel-bg);
     /* Same thin rack rail as the left sidebar: hairline-colored 6px thumb
        that brightens on hover/focus (::-webkit-scrollbar on purpose, see
        Sidebar.svelte). */

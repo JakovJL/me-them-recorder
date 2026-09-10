@@ -91,7 +91,7 @@
       {#if $analysisState === 'running'}
         <span class="activity" title={$t('workspace.summaryCreating')}></span>
       {:else if $analysis}
-        <span class="ready" title={$t('workspace.summaryReady')}>✓</span>
+        <span class="status-pill status-pill-sm ok" title={$t('workspace.summaryReady')}>✓</span>
       {/if}
     </button>
     <button
@@ -102,7 +102,7 @@
     >
       <MessageCircle size={16} />
       {$t('workspace.questions')}
-      {#if questionCount > 0}<span class="count">{questionCount}</span>{/if}
+      {#if questionCount > 0}<span class="status-pill status-pill-sm">{questionCount}</span>{/if}
       {#if $questionState === 'running'}<span class="activity" title={$t('workspace.searchingAnswer')}></span>{/if}
     </button>
     <button
@@ -164,19 +164,6 @@
   }
   .tabs button:hover { color: var(--text); background: rgba(var(--accent-rgb), 0.07); }
   .tabs button.active { color: var(--text); background: var(--bg-elev); border-color: var(--border); }
-  .count, .ready {
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-full);
-    background: var(--bg-elev-2);
-    color: var(--text-dim);
-    font-size: var(--font-size-micro);
-  }
-  .ready { color: var(--success-text); }
   .activity { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1.15s ease-in-out infinite; }
   .panel { flex: 1; min-height: 0; overflow: hidden; }
   .pane { display: none; width: 100%; height: 100%; min-height: 0; }

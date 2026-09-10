@@ -1061,7 +1061,7 @@
                 {#if job.status === 'running' && job.progress && job.progress[1]}
                   <span class="batch-pct">{Math.round((job.progress[0] / job.progress[1]) * 100)}%</span>
                 {:else if job.status === 'done' && job.stem}
-                  <button class="batch-open" type="button" on:click={() => openBatchResult(job.stem)}>
+                  <button class="btn-link batch-open" type="button" on:click={() => openBatchResult(job.stem)}>
                     {$t('batch.openResult')}
                   </button>
                 {:else if job.status === 'failed' && job.error}
@@ -1566,12 +1566,7 @@
   .batch-status-bad { color: var(--danger-color, #f87171); flex-shrink: 0; }
   .batch-status-dim { color: var(--text-dim); flex-shrink: 0; }
   .batch-pct { color: var(--accent-ink); font-family: var(--font-mono); flex-shrink: 0; }
-  .batch-open {
-    border: none; background: none; padding: 0;
-    color: var(--accent-ink); font-size: var(--font-size-caption);
-    font-weight: var(--font-weight-semibold); cursor: pointer; flex-shrink: 0;
-  }
-  .batch-open:hover { text-decoration: underline; }
+  .batch-open { flex-shrink: 0; }
   .batch-error {
     flex-shrink: 0; max-width: 45%;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

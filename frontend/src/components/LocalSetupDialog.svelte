@@ -108,8 +108,8 @@
       </section>
 
       <div class="totals">
-        <span><Download size={16} /> {$t('localSetup.downloadTotal', { size: formatBytes($localSetup.download_bytes, $t) })}</span>
-        <span><HardDrive size={16} /> {$t('localSetup.diskTotal', { size: formatBytes($localSetup.disk_bytes, $t) })}</span>
+        <span class="status-pill"><Download size={16} /> {$t('localSetup.downloadTotal', { size: formatBytes($localSetup.download_bytes, $t) })}</span>
+        <span class="status-pill"><HardDrive size={16} /> {$t('localSetup.diskTotal', { size: formatBytes($localSetup.disk_bytes, $t) })}</span>
       </div>
 
       <div class="privacy" role="note">
@@ -170,7 +170,6 @@
   .component > div:last-child { flex: 1; display: flex; justify-content: space-between; gap: 12px; }
   .component span { color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .totals { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-  .totals span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: var(--radius-full); color: var(--text-dim); background: var(--surface-chip); font-size: var(--font-size-caption); }
   .privacy, .cloud, .warning { display: flex; align-items: flex-start; gap: 9px; margin-top: 9px; padding: 10px 12px; border-radius: var(--radius-md); font-size: var(--font-size-control); }
   .privacy { color: var(--success-text); background: color-mix(in srgb, var(--success-text) 10%, transparent); }
   .cloud { color: var(--text-dim); background: var(--bg-elev-2); }

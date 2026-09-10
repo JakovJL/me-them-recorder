@@ -80,7 +80,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 0 10px;
-    background: var(--bg-elev);
+    background: var(--bar-bg);
     border-bottom: 1px solid var(--border);
     user-select: none;
   }

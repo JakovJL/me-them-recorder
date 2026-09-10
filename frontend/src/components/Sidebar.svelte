@@ -328,9 +328,9 @@
   <section class="module live">
     <div class="row-head">
       <span>{$t('settings.liveTranscription')}</span>
-      <button class="link" on:click={openLiveSettings} disabled={locked}>{$t('sidebar.liveSettings')}</button>
+      <button class="btn-link" on:click={openLiveSettings} disabled={locked}>{$t('sidebar.liveSettings')}</button>
     </div>
-    <div class="live-seg" class:two={nemotronEngine} role="group" aria-label={$t('settings.liveMethod')}>
+    <div class="seg-control live-seg" class:two={nemotronEngine} role="group" aria-label={$t('settings.liveMethod')}>
       <button
         class:active={!m.live_transcription}
         disabled={liveLocked}
@@ -377,7 +377,7 @@
             <span class="live-install-name">{$t('settings.liveRuntime')}</span>
             {#if liveDownload?.component === 'runtime' && liveDownloading}
               <span class="live-install-progress">{$t('settings.localModelsProgress', downloadProgress(liveDownload))}</span>
-              <button class="link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
+              <button class="btn-link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
             {:else}
               <button class="btn btn-primary btn-sm" on:click={downloadLiveRuntime} disabled={liveLocked}>{$t('settings.localModelsDownload')}</button>
             {/if}
@@ -388,7 +388,7 @@
             <span class="live-install-name">{liveModelLabel(activeLiveModel)} · {formatBytes(activeLiveModel.download_bytes, $t)}</span>
             {#if liveDownload?.component === activeLiveModel.id && liveDownloading}
               <span class="live-install-progress">{$t('settings.localModelsProgress', downloadProgress(liveDownload))}</span>
-              <button class="link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
+              <button class="btn-link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
             {:else}
               <button class="btn btn-primary btn-sm" on:click={() => downloadLiveModel(activeLiveModel.id)} disabled={liveLocked}>{$t('settings.localModelsDownload')}</button>
             {/if}
@@ -401,7 +401,7 @@
   <section class="module devices">
     <div class="row-head">
       <span>{$t('sidebar.devices')}</span>
-      <button class="link" on:click={refreshDevices} disabled={locked}>{$t('sidebar.refresh')}</button>
+      <button class="btn-link" on:click={refreshDevices} disabled={locked}>{$t('sidebar.refresh')}</button>
     </div>
     <div class="field">
       <label for="mic">{$t('sidebar.mic')}</label>
@@ -460,7 +460,7 @@
     /* The control surface is the rack under the transport: the same warm
        instrument-panel face as the right sidebar, so left and right frame
        the recorder desk. */
-    background: linear-gradient(180deg, var(--bg-elev), var(--panel-gradient-end));
+    background: var(--panel-bg);
     border-right: 1px solid var(--border);
     padding: 14px;
     display: flex;
@@ -502,7 +502,15 @@
   }
   .primary-nav { padding: 4px; display: grid; grid-template-columns: 34px 1fr 1fr; gap: 4px; border-radius: var(--radius-md); background: var(--bg-elev-2); box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08), 0 1px 0 rgba(0, 0, 0, 0.25); }
   .primary-nav button { min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; color: var(--text-dim); font-size: var(--font-size-control); }
-  .primary-nav button.active { background: rgba(var(--accent-rgb), 0.16); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
+  .primary-nav button.active { background: var(--accent); color: var(--on-accent); font-weight: var(--font-weight-semibold); box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.28); }
+  /* Daylight: the recessed well and lamp glow belong to the dark console;
+     in light the nav sits directly on the panel, framed by a hairline. */
+  :global([data-theme="light"]) .primary-nav {
+    background: transparent;
+    border: 1px solid var(--border);
+    box-shadow: none;
+  }
+  :global([data-theme="light"]) .primary-nav button.active { box-shadow: none; }
   .primary-nav .settings-toggle { width: 34px; }
   .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
   label {
@@ -518,7 +526,6 @@
   /* The Nemotron engine note under Engine: informational, not a warning, so
      it reads as guidance rather than an alarm. */
   .engine-hint { margin: 0; color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.35; }
-  .link { background: none; color: var(--accent-ink); padding: 0; }
   .row-head {
     display: flex;
     justify-content: space-between;
@@ -534,26 +541,8 @@
   /* Live transcription: a three-state segmented control plus the streaming
      model row. The model picker stays visible when chunked so the blocking
      note can explain the dependency instead of hiding it. */
-  .live-seg {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
-    gap: 3px;
-    padding: 3px;
-    border-radius: var(--radius-md);
-    background: var(--bg-elev-2);
-    box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08), 0 1px 0 rgba(0, 0, 0, 0.25);
-  }
-  .live-seg button {
-    min-height: 30px;
-    padding: 0 4px;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-dim);
-    font-size: var(--font-size-control);
-  }
-  .live-seg button:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
-  .live-seg button.active { background: rgba(var(--accent-rgb), 0.16); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
-  .live-seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .live-seg { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3px; }
+  .live-seg button { min-height: 30px; padding: 0 4px; }
   /* Nemotron collapses the live methods to Streaming|Off (chunked is a dead
      control there), so the segmented control sheds its third column. */
   .live-seg.two { grid-template-columns: 1fr 1fr; }

@@ -118,7 +118,7 @@ describe('sidebar live transcription module', () => {
 
   test('live settings link pre-selects the Transcription section', async () => {
     const { cleanup } = render();
-    document.querySelector('.module.live .row-head .link').click();
+    document.querySelector('.module.live .row-head .btn-link').click();
     await tick();
     assert.equal(get(settingsOpen), true);
     assert.equal(get(desiredSettingsSection), 'transcription');

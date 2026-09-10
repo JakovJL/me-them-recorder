@@ -137,7 +137,7 @@
       </div>
       <div class="focus-row">
         <span class="focus-label">{$t('summary.focusEmphasis')}</span>
-        <div class="focus-seg">
+        <div class="seg-control focus-seg">
           <button class:on={$analysisFocus.emphasis === 'concise'} on:click={() => setEmphasis('concise')}>{$t('summary.focusEmphasisConcise')}</button>
           <button class:on={$analysisFocus.emphasis === 'standard'} on:click={() => setEmphasis('standard')}>{$t('summary.focusEmphasisStandard')}</button>
           <button class:on={$analysisFocus.emphasis === 'detailed'} on:click={() => setEmphasis('detailed')}>{$t('summary.focusEmphasisDetailed')}</button>
@@ -324,13 +324,13 @@
   .focus-panel-inner { margin: 0 0 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
   .focus-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .focus-label { flex: 0 0 auto; min-width: 150px; color: var(--text-dim); font-size: var(--font-size-caption); }
-  .focus-chips, .focus-seg { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip, .focus-seg button {
+  .focus-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
     min-height: 28px; padding: 0 11px; border: 1px solid var(--border); border-radius: var(--radius-full);
     background: transparent; color: var(--text-dim); font-size: var(--font-size-control);
   }
-  .chip:hover, .focus-seg button:hover { border-color: var(--accent); color: var(--text); }
-  .chip.on, .focus-seg button.on { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
+  .chip:hover { border-color: var(--accent); color: var(--text); }
+  .chip.on { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
   .focus-hint { width: 100%; color: var(--text-dim); font-size: var(--font-size-micro); }
   .focus-input {
     flex: 1 1 240px; min-width: 0; min-height: 32px; padding: 0 10px;

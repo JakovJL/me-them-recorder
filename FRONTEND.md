@@ -859,7 +859,10 @@ string lives in the frontend dictionary.
     `--nav-active` over the 38px row + 4px gap stride (280 ms); the narrow
     horizontal nav drops the plate for a static accent fill. Active model
     cards and Appearance style cards keep the lighter accent hairline + 7%
-    tint, without a side strip. The dialog header shows the active section as
+    tint, without a side strip. The dialog's tracked controls (theme, dark/
+    light, recording format, AI-model filter) and the language chips compose
+    the shared `.seg-control` / `.choice-chip` primitives instead of local
+    copies. The dialog header shows the active section as
     a subtitle (SETTINGS → MODELS). Switching sections replays a quiet 180 ms
     fade-and-rise on the content via the shared `.mount-fade` utility;
     it is killed by the app-wide `motion-off` kill-list and by
@@ -1117,10 +1120,28 @@ string lives in the frontend dictionary.
   `--them-color` (cool blue); decisions reuse the me hue, tasks the VU green.
   Components must use these roles instead of dark-only translucent white/black
   fills so disabled and secondary content keeps sufficient contrast in both
-  themes. Selection speaks the lit-lamp language: the Settings nav slides one
-  accent-filled plate between rows with on-accent ink (the language chips'
-  treatment), while large cards use an accent hairline plus a 7% accent tint
-  rather than a full fill or a left strip.
+  themes. Selection speaks the lit-lamp language, defined once in
+  `theme.css`: `.seg-control` is the track of choose-one segments (theme,
+  recording format, live method, model filter, analysis focus) and
+  `.choice-chip` the standalone toggle card (interface language, person
+  presets) — neutral at rest, accent hairline on hover, accent fill with
+  on-accent ink and a soft lamp shadow when picked; the Settings nav slides
+  that same fill between rows as one plate. Large cards use an accent hairline
+  plus a 7% accent tint instead of a full fill or a left strip, and text
+  actions share `.btn-link`, so control chrome lives in the stylesheet rather
+  than in per-component copies. Status labels share `.status-pill` with tone
+  modifiers (`.ok`, `.warn`, `.danger`, `.accent`) that paint the ink and tint
+  the plate with the same role color, plus a `.status-pill-sm` counter size;
+  the titlebar keeps its own bordered mono chips because they are interactive
+  chrome.
+- Daylight surfaces are deliberately flat: in light themes `--panel-bg` and
+  `--bar-bg` collapse to `--bg`, so sidebars, titlebar, and the desk share one
+  tone and near-identical shades cannot read as smudges. Recessed wells
+  (`.primary-nav`, `.seg-control`) become a transparent hairline frame and
+  active lamp fills drop their glow; the recessed relief and glows stay in the
+  dark themes, where they read as depth. Cards in light studio take the desk
+  tone (`--card-bg: var(--bg)`), so blocks are read from their hairline border
+  and shadow instead of a lighter fill.
 - Typography comes from `theme.css`: **IBM Plex Sans** for display/body and
   **IBM Plex Mono** for silk-screen utility (`--font-mono`), bundled from
   `@fontsource` in `main.js` with full 15-locale coverage. The semantic scale
