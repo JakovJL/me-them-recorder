@@ -10,11 +10,22 @@
 
   const dispatch = createEventDispatcher();
 
-  $: items = options.map((o) =>
-    typeof o === 'string'
-      ? { value: o, label: o, disabled: false }
-      : { value: o.value, label: o.label, disabled: Boolean(o.disabled) }
-  );
+  $: items = options.flatMap((o) => {
+    if (o && typeof o === 'object' && Array.isArray(o.options)) {
+      const group = String(o.label ?? '');
+      return [
+        { value: `__group__${group}`, label: group, disabled: true, header: true },
+        ...o.options.map((child) =>
+          typeof child === 'string'
+            ? { value: child, label: child, disabled: false }
+            : { value: child.value, label: child.label, disabled: Boolean(child.disabled) }
+        ),
+      ];
+    }
+    return typeof o === 'string'
+      ? [{ value: o, label: o, disabled: false }]
+      : [{ value: o.value, label: o.label, disabled: Boolean(o.disabled) }];
+  });
   $: selected = items.find((o) => o.value === value) || null;
 
   let open = false;
@@ -119,20 +130,24 @@
   {#if open}
     <ul class="list" role="listbox" aria-activedescendant={id ? `${id}-opt-${activeIndex}` : undefined}>
       {#each items as item, i}
-        <li
-          id={id ? `${id}-opt-${i}` : undefined}
-          role="option"
-          aria-selected={item.value === value}
-          class:active={i === activeIndex}
-          class:chosen={item.value === value}
-          class:option-disabled={item.disabled}
-          aria-disabled={item.disabled ? 'true' : undefined}
-          on:mouseenter={() => { if (!item.disabled) activeIndex = i; }}
-          on:click={() => choose(item)}
-        >
-          <span class="opt-label">{item.label}</span>
-          {#if item.value === value}<Check size={14} class="opt-check" />{/if}
-        </li>
+        {#if item.header}
+          <li class="opt-group" role="presentation">{item.label}</li>
+        {:else}
+          <li
+            id={id ? `${id}-opt-${i}` : undefined}
+            role="option"
+            aria-selected={item.value === value}
+            class:active={i === activeIndex}
+            class:chosen={item.value === value}
+            class:option-disabled={item.disabled}
+            aria-disabled={item.disabled ? 'true' : undefined}
+            on:mouseenter={() => { if (!item.disabled) activeIndex = i; }}
+            on:click={() => choose(item)}
+          >
+            <span class="opt-label">{item.label}</span>
+            {#if item.value === value}<Check size={14} class="opt-check" />{/if}
+          </li>
+        {/if}
       {/each}
     </ul>
   {/if}
@@ -199,6 +214,7 @@
   }
   .list li.active { background: var(--surface-chip); }
   .list li.chosen { color: var(--accent); font-weight: var(--font-weight-semibold); }
+  .list li.opt-group { padding: 7px 8px 3px; color: var(--text-dim); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: 0.06em; cursor: default; }
   .list li.option-disabled { color: var(--text-dim); opacity: 0.45; cursor: not-allowed; }
   .list li.option-disabled.active { background: transparent; }
 

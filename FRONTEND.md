@@ -1136,7 +1136,14 @@ string lives in the frontend dictionary.
   chrome. Progress bars share `.progress` / `.progress-fill` with
   `.progress-sm` (analysis) and `.progress-lg` (downloads) sizes, used by
   model download, transcription, update, local-setup, and batch meters; live
-  signal meters (VU strips, mic level) stay component-local.
+  signal meters (VU strips, mic level) stay component-local. Every dropdown
+  is the shared `Dropdown` component (sidebar mode/engine/model/language,
+  model sort, OpenRouter and Custom API pickers, compute device, streaming
+  quant, speaker limits, glossary template, guide language) — no native
+  `<select>` remains, and grouped options (Free/Paid) render as group
+  headers — while text fields compose `.input` with layout-only local hooks;
+  `color-scheme` is declared per theme for native menus, and checkboxes and
+  radios take `accent-color: var(--accent)`.
 - Daylight surfaces are deliberately flat: in light themes `--panel-bg` and
   `--bar-bg` collapse to `--bg`, so sidebars, titlebar, and the desk share one
   tone and near-identical shades cannot read as smudges. Recessed wells

@@ -571,7 +571,7 @@ describe('theme.css light-theme surfaces', () => {
   const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
 
   test('panel and bar tokens collapse to the desk tone in light themes', () => {
-    assert.match(css, /:root\[data-theme="light"\] \{\s*--panel-bg: var\(--bg\);\s*--bar-bg: var\(--bg\);/);
+    assert.match(css, /:root\[data-theme="light"\] \{[\s\S]{0,160}?--panel-bg: var\(--bg\);\s*--bar-bg: var\(--bg\);/);
   });
 
   test('segments drop the recessed well in daylight', () => {
@@ -597,5 +597,20 @@ describe('theme.css progress bars', () => {
     assert.match(css, /\.progress-fill\s*\{[^}]*height: 100%;[^}]*background: var\(--accent\)/);
     assert.match(css, /\.progress-sm\s*\{ height: 4px; \}/);
     assert.match(css, /\.progress-lg\s*\{ height: 7px; \}/);
+  });
+});
+
+// --- theme.css native controls -------------------------------------------------
+
+describe('theme.css native controls', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('declares color-scheme per theme so native menus follow it', () => {
+    assert.match(css, /:root\[data-theme="dark"\] \{[\s\S]*?color-scheme: dark;/);
+    assert.match(css, /:root\[data-theme="light"\] \{[\s\S]*?color-scheme: light;/);
+  });
+
+  test('checkboxes and radios use the accent color', () => {
+    assert.match(css, /input\[type="checkbox"\],\s*input\[type="radio"\] \{ accent-color: var\(--accent\); \}/);
   });
 });

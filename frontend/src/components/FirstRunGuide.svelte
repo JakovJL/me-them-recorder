@@ -8,6 +8,7 @@
   import { get } from 'svelte/store';
   import { Cloud, Loader, ShieldCheck, Zap } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
+  import Dropdown from './Dropdown.svelte';
   import { applyTheme, call, showToast, setUiLanguage } from '../lib/bridge.js';
   import { canAdvance, nextStep, guideLocalCardKind, guideNemotronQuant } from '../lib/guide.js';
   import { formatBytes } from '../lib/format.js';
@@ -137,11 +138,11 @@
 
   // Same path as Settings → Appearance: optimistic store, reactive UI,
   // bridge persists and reconfigures the tray in the new language.
-  function changeLanguage(event) {
-    const value = event.target.value;
-    settings.update((s) => ({ ...s, ui_language: value }));
-    applyLocale(value);
-    setUiLanguage(value);
+  function changeLanguage(value) {
+    const next = typeof value === 'string' ? value : value.target.value;
+    settings.update((s) => ({ ...s, ui_language: next }));
+    applyLocale(next);
+    setUiLanguage(next);
   }
 
   async function declineStuck() {
@@ -538,6 +539,7 @@
           {#if $guideState.pathKind === 'cloud'}
             <div class="cloud-key">
               <input
+                class="input"
                 type="password"
                 placeholder={$t('guide.keyPlaceholder')}
                 aria-label={$t('guide.keyPlaceholder')}
@@ -620,7 +622,7 @@
             <strong>{$t('guide.meNameLabel')}</strong>
           </div>
           <input
-            class="pers-name"
+            class="input pers-name"
             type="text"
             value={$settings.me_name || ''}
             placeholder={$t('guide.meNamePlaceholder')}
@@ -631,16 +633,14 @@
       </div>
     {/if}
     <svelte:fragment slot="footer">
-      <select
-        class="guide-lang"
-        value={$locale}
-        on:change={changeLanguage}
-        aria-label={$t('settings.interfaceLanguage')}
-      >
-        {#each UI_LANGUAGES as lang (lang.key)}
-          <option value={lang.key}>{lang.label}</option>
-        {/each}
-      </select>
+      <div class="guide-lang">
+        <Dropdown
+          value={$locale}
+          options={UI_LANGUAGES.map((lang) => ({ value: lang.key, label: lang.label }))}
+          ariaLabel={$t('settings.interfaceLanguage')}
+          on:change={(e) => changeLanguage(e.detail)}
+        />
+      </div>
       {#if !stuckCard}
         <button
           class="btn btn-primary"
@@ -676,11 +676,7 @@
     display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
     color: var(--text-dim); font-size: var(--font-size-controls);
   }
-  .pers-name {
-    width: 140px; border: 1px solid var(--border); border-radius: var(--radius);
-    background: transparent; color: var(--text);
-    padding: 5px 10px; font-size: var(--font-size-controls);
-  }
+  .pers-name { width: 140px; }
 
   .hw-verdict {
     display: flex;
@@ -706,14 +702,7 @@
   }
   .hw-toggle:hover { filter: brightness(1.1); }
 
-  .guide-lang {
-    margin-right: auto;
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-elev-2);
-    color: var(--text);
-  }
+  .guide-lang { margin-right: auto; }
 
   .stuck-actions { display: flex; flex-wrap: wrap; gap: 9px; }
   .stuck-actions button { padding: 9px 14px; }
@@ -765,14 +754,7 @@
   .download-head { display: flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--font-size-caption); }
 
   .cloud-key { display: flex; gap: 9px; }
-  .cloud-key input {
-    flex: 1; min-width: 0;
-    height: 44px; padding: 0 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-elev-2);
-    color: var(--text);
-  }
+  .cloud-key input { flex: 1; min-width: 0; height: 44px; }
   .cloud-key button { height: 44px; padding: 0 14px; flex: 0 0 auto; }
 
   .mic-row { display: flex; align-items: center; gap: 14px; }

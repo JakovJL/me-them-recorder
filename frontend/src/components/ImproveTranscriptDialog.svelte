@@ -1,6 +1,7 @@
 <script>
   import { Sparkles } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
+  import Dropdown from './Dropdown.svelte';
   import { t } from '../lib/i18n.svelte.js';
   import { defaultImproveChoice } from '../lib/local-models.js';
 
@@ -104,12 +105,14 @@
         <label><input type="radio" bind:group={glossaryMode} value="meeting" /> {$t('improve.glossaryMeeting')}</label>
         <label><input type="radio" bind:group={glossaryMode} value="template" /> {$t('improve.glossaryTemplate')}</label>
         {#if glossaryMode === 'template'}
-          <select class="input" bind:value={templateName} aria-label={$t('improve.glossaryTemplate')}>
-            {#if templates.length === 0}<option value="">{$t('templates.empty')}</option>{/if}
-            {#each templates as template (template.name)}
-              <option value={template.name}>{template.name}</option>
-            {/each}
-          </select>
+          <Dropdown
+            value={templateName}
+            options={templates.length
+              ? templates.map((template) => ({ value: template.name, label: template.name }))
+              : [{ value: '', label: $t('templates.empty') }]}
+            ariaLabel={$t('improve.glossaryTemplate')}
+            on:change={(e) => (templateName = e.detail)}
+          />
         {/if}
       </fieldset>
 

@@ -7,6 +7,7 @@
   import { recordingReadout } from '../lib/format.js';
   import { Loader2, Pause, Square, Play, FileAudio, Files, Check, X, Layers3, RotateCcw } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
+  import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
@@ -55,6 +56,10 @@
   let importSplit = true;
   let importMaxSpeakers = null;
   const speakerLimits = Array.from({ length: 9 }, (_, index) => index + 2);
+  $: speakerOptions = [
+    { value: null, label: $t('diarization.auto') },
+    ...speakerLimits.map((count) => ({ value: count, label: $t('diarization.atMost', { count }) })),
+  ];
   // The Nemotron engine cannot diarize an import (its replay is a plain
   // single-stream decode), so the split toggle is hidden and the request is
   // always sent without diarization — otherwise the backend's synchronous
@@ -898,12 +903,12 @@
     {#if ['room', 'online'].includes($settings.mode) && !$importChoice}
       <label class="speaker-limit">
         <span>{$t('diarization.maxSpeakers')}</span>
-        <select bind:value={$roomMaxSpeakers} aria-label={$t('diarization.maxSpeakers')}>
-          <option value={null}>{$t('diarization.auto')}</option>
-          {#each speakerLimits as count}
-            <option value={count}>{$t('diarization.atMost', { count })}</option>
-          {/each}
-        </select>
+        <Dropdown
+          value={$roomMaxSpeakers}
+          options={speakerOptions}
+          ariaLabel={$t('diarization.maxSpeakers')}
+          on:change={(e) => roomMaxSpeakers.set(e.detail)}
+        />
         <small>{$t('diarization.limitHint')}</small>
       </label>
     {/if}
@@ -957,12 +962,12 @@
             {#if importSplit}
               <label class="speaker-limit import-speaker-limit">
                 <span>{$t('diarization.maxSpeakers')}</span>
-                <select bind:value={importMaxSpeakers} aria-label={$t('diarization.maxSpeakers')}>
-                  <option value={null}>{$t('diarization.auto')}</option>
-                  {#each speakerLimits as count}
-                    <option value={count}>{$t('diarization.atMost', { count })}</option>
-                  {/each}
-                </select>
+                <Dropdown
+                  value={importMaxSpeakers}
+                  options={speakerOptions}
+                  ariaLabel={$t('diarization.maxSpeakers')}
+                  on:change={(e) => (importMaxSpeakers = e.detail)}
+                />
                 <small>{$t('diarization.limitHint')}</small>
               </label>
             {/if}
@@ -1003,12 +1008,12 @@
             {#if importSplit}
               <label class="speaker-limit import-speaker-limit">
                 <span>{$t('diarization.maxSpeakers')}</span>
-                <select bind:value={importMaxSpeakers} aria-label={$t('diarization.maxSpeakers')}>
-                  <option value={null}>{$t('diarization.auto')}</option>
-                  {#each speakerLimits as count}
-                    <option value={count}>{$t('diarization.atMost', { count })}</option>
-                  {/each}
-                </select>
+                <Dropdown
+                  value={importMaxSpeakers}
+                  options={speakerOptions}
+                  ariaLabel={$t('diarization.maxSpeakers')}
+                  on:change={(e) => (importMaxSpeakers = e.detail)}
+                />
                 <small>{$t('diarization.limitHint')}</small>
               </label>
             {/if}
@@ -1476,8 +1481,6 @@
 
   .speaker-limit { width: min(320px, 80%); display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); text-align: center; }
   .speaker-limit > span { color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
-  .speaker-limit select { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); outline: none; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
-  .speaker-limit select:focus { border-color: var(--accent); }
   .speaker-limit small { line-height: 1.35; }
   .import-speaker-limit { width: 100%; text-align: left; }
   /* The glossary block flexes between two states. Empty field: input and the

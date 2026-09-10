@@ -6,6 +6,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   import { mask, formatBytes } from '../lib/format.js';
   import VariantChipInput from './VariantChipInput.svelte';
   import Dialog from './Dialog.svelte';
+  import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
   import TemplateManagerDialog from './TemplateManagerDialog.svelte';
   import { normalizeTemplateEntries } from '../lib/glossary.js';
@@ -205,6 +206,36 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     : openrouterModelChoice === CUSTOM_MODEL
       && openrouterModel !== RANDOM_MODEL
       && !openrouterModel.endsWith(':free');
+
+  $: openrouterModelOptions = [
+    { value: RANDOM_MODEL, label: $t('openrouter.randomModel') },
+    ...(selectedModelOutsideFilter
+      ? [{ label: $t('settings.outsideFilter'), options: [{ value: selectedOpenrouterModel.id, label: modelLabel(selectedOpenrouterModel, $t) }] }]
+      : []),
+    ...(freeModels.length
+      ? [{ label: $t('settings.freeModels'), options: freeModels.map((model) => ({ value: model.id, label: modelLabel(model, $t) })) }]
+      : []),
+    ...(paidModels.length
+      ? [{ label: $t('settings.paidModels'), options: paidModels.map((model) => ({ value: model.id, label: modelLabel(model, $t) })) }]
+      : []),
+    { value: CUSTOM_MODEL, label: $t('settings.customModelId') },
+  ];
+  $: customModelOptions = [
+    ...(!customModelsLoaded && customApiModel
+      ? [{ value: customApiModel, label: customApiModel }]
+      : !customModelsLoaded
+        ? [{ value: '', label: $t('settings.loadModelsFirst') }]
+        : []),
+    ...customModels.map((model) => ({
+      value: model.id,
+      label: model.name === model.id ? model.id : `${model.name} — ${model.id}`,
+    })),
+  ];
+  $: streamingModelOptions = [
+    { value: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', label: 'Nemotron 3.5 Streaming · Q4' },
+    { value: 'nemotron-3.5-asr-streaming-0.6b-Q5_K_M', label: 'Nemotron 3.5 Streaming · Q5' },
+    { value: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', label: 'Nemotron 3.5 Streaming · Q8' },
+  ];
 
   $: whisperModels = ($modelsState.models || []).filter((m) => m.kind === 'whisper');
   $: pyannoteModels = ($modelsState.models || []).filter((m) => m.kind === 'pyannote');
@@ -1103,12 +1134,17 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </div>
                 <label class="sort-control">
                   <span>{$t('settings.sortLabel')}</span>
-                  <select bind:value={modelSort} aria-label={$t('settings.sortLabel')}>
-                    <option value="name">{$t('settings.sortName')}</option>
-                    <option value="reliability">{$t('settings.sortReliability')}</option>
-                    <option value="context">{$t('settings.sortContext')}</option>
-                    <option value="price">{$t('settings.sortPrice')}</option>
-                  </select>
+                  <Dropdown
+                    value={modelSort}
+                    options={[
+                      { value: 'name', label: $t('settings.sortName') },
+                      { value: 'reliability', label: $t('settings.sortReliability') },
+                      { value: 'context', label: $t('settings.sortContext') },
+                      { value: 'price', label: $t('settings.sortPrice') },
+                    ]}
+                    ariaLabel={$t('settings.sortLabel')}
+                    on:change={(e) => (modelSort = e.detail)}
+                  />
                 </label>
               </div>
 
@@ -1133,39 +1169,18 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
               <label class="field-label" for="openrouter-model">{$t('settings.selectModel')}</label>
               <div class="model-row">
-                <select
+                <Dropdown
                   id="openrouter-model"
-                  aria-label={$t('settings.selectModel')}
-                  bind:value={openrouterModelChoice}
-                  on:change={chooseOpenrouterModel}
+                  ariaLabel={$t('settings.selectModel')}
+                  value={openrouterModelChoice}
+                  options={openrouterModelOptions}
                   disabled={modelListLoading}
-                >
-                  <option value={RANDOM_MODEL}>{$t('openrouter.randomModel')}</option>
-                  {#if selectedModelOutsideFilter}
-                    <optgroup label={$t('settings.outsideFilter')}>
-                      <option value={selectedOpenrouterModel.id}>{modelLabel(selectedOpenrouterModel, $t)}</option>
-                    </optgroup>
-                  {/if}
-                  {#if freeModels.length}
-                    <optgroup label={$t('settings.freeModels')}>
-                      {#each freeModels as model (model.id)}
-                        <option value={model.id}>{modelLabel(model, $t)}</option>
-                      {/each}
-                    </optgroup>
-                  {/if}
-                  {#if paidModels.length}
-                    <optgroup label={$t('settings.paidModels')}>
-                      {#each paidModels as model (model.id)}
-                        <option value={model.id}>{modelLabel(model, $t)}</option>
-                      {/each}
-                    </optgroup>
-                  {/if}
-                  <option value={CUSTOM_MODEL}>{$t('settings.customModelId')}</option>
-                </select>
+                  on:change={(e) => { openrouterModelChoice = e.detail; chooseOpenrouterModel(); }}
+                />
               </div>
               {#if openrouterModelChoice === CUSTOM_MODEL}
                 <input
-                  class="model-input"
+                  class="input model-input"
                   bind:value={openrouterModel}
                   on:change={() => saveOpenrouterModel(true)}
                   placeholder="provider/model"
@@ -1295,20 +1310,14 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
               <label class="field-label" for="custom-api-model">{$t('settings.selectModel')}</label>
               <div class="model-row">
-                <select
+                <Dropdown
                   id="custom-api-model"
-                  bind:value={customApiModel}
+                  value={customApiModel}
+                  options={customModelOptions}
                   disabled={!customModelsLoaded || customModelsLoading}
-                >
-                  {#if !customModelsLoaded && customApiModel}
-                    <option value={customApiModel}>{customApiModel}</option>
-                  {:else if !customModelsLoaded}
-                    <option value="">{$t('settings.loadModelsFirst')}</option>
-                  {/if}
-                  {#each customModels as model (model.id)}
-                    <option value={model.id}>{model.name === model.id ? model.id : `${model.name} — ${model.id}`}</option>
-                  {/each}
-                </select>
+                  ariaLabel={$t('settings.selectModel')}
+                  on:change={(e) => (customApiModel = e.detail)}
+                />
               </div>
 
               {#if customError}<div class="hint model-error">{customError}</div>{/if}
@@ -1358,17 +1367,17 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </div>
                 <div class="device-control">
                   <Cpu size={17} aria-hidden="true" />
-                  <select
-                    class="input text-input"
+                  <Dropdown
                     value={$settings.local_device || 'auto'}
-                    on:change={(event) => setLocalDevice(event.currentTarget.value)}
+                    options={[
+                      { value: 'auto', label: $t('settings.localDeviceAuto') },
+                      { value: 'cuda', label: $t('settings.localDeviceCuda') },
+                      { value: 'cpu', label: $t('settings.localDeviceCpu') },
+                    ]}
                     disabled={modelsLocked}
-                    aria-label={$t('settings.localDevice')}
-                  >
-                    <option value="auto">{$t('settings.localDeviceAuto')}</option>
-                    <option value="cuda">{$t('settings.localDeviceCuda')}</option>
-                    <option value="cpu">{$t('settings.localDeviceCpu')}</option>
-                  </select>
+                    ariaLabel={$t('settings.localDevice')}
+                    on:change={(e) => setLocalDevice(e.detail)}
+                  />
                 </div>
                 {#if ($settings.local_device || 'auto') === 'cpu'}
                   <span class="device-warning">{$t('settings.localDeviceCpuWarning')}</span>
@@ -1689,11 +1698,13 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <strong>{$t('settings.liveModel')}</strong>
                     <span>{$t('settings.liveModelDesc')}</span>
                   </div>
-                  <select class="input" value={$settings.live_streaming_model} on:change={setLiveStreamingModel} disabled={modelsLocked}>
-                    <option value="nemotron-3.5-asr-streaming-0.6b-Q4_K_M">Nemotron 3.5 Streaming · Q4</option>
-                    <option value="nemotron-3.5-asr-streaming-0.6b-Q5_K_M">Nemotron 3.5 Streaming · Q5</option>
-                    <option value="nemotron-3.5-asr-streaming-0.6b-Q8_0">Nemotron 3.5 Streaming · Q8</option>
-                  </select>
+                  <Dropdown
+                    value={$settings.live_streaming_model}
+                    options={streamingModelOptions}
+                    disabled={modelsLocked}
+                    ariaLabel={$t('settings.liveModel')}
+                    on:change={(e) => setLiveStreamingModel(e.detail)}
+                  />
                 </div>
               {/if}
 
@@ -2149,16 +2160,16 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
   .model-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
   .sort-control { display: flex; flex-direction: column; gap: 3px; min-width: 150px; }
-  .sort-control select { width: 100%; }
 
   .search-row, .model-row, .row { display: flex; gap: 7px; align-items: center; }
-  .search-row input, .model-row select, .row input, .model-input, .sort-control select {
+  .search-row input, .row input, .model-input {
     min-width: 0; height: 36px; padding: 7px 9px; color: var(--text);
     background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
     outline: none;
   }
-  .search-row input:focus, .model-row select:focus, .row input:focus, .model-input:focus, .sort-control select:focus { border-color: var(--accent); }
-  .search-row input, .model-row select, .row input { flex: 1; }
+  .search-row input:focus, .row input:focus, .model-input:focus { border-color: var(--accent); }
+  .search-row input, .row input { flex: 1; }
+  .model-row :global(.dropdown) { flex: 1; min-width: 0; }
   .search-row .refresh { flex: 0 0 36px; height: 36px; border: 1px solid var(--border); background: var(--bg-elev-2); }
   .field-label { margin-bottom: -8px; }
   .model-input { width: 100%; }
@@ -2346,7 +2357,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .device-copy { display: flex; flex-direction: column; gap: 2px; }
   .device-copy span { color: var(--text-dim); font-size: var(--font-size-caption); }
   .device-control { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); }
-  .device-control .text-input { color: var(--text); }
+  .device-control :global(.dropdown) { flex: 1; min-width: 0; }
   .device-warning { color: var(--warning-text); font-size: var(--font-size-caption); }
   .checkbox { display: flex; gap: 7px; align-items: center; color: var(--text); font-size: var(--font-size-control); }
   .checkbox input { accent-color: var(--accent); }

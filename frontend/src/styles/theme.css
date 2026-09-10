@@ -78,6 +78,7 @@
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #17140f;              /* desk surface */
   --bg-elev: #201c16;         /* instrument panel */
   --bg-elev-2: #29241c;       /* raised surface / recessed field */
@@ -221,6 +222,7 @@
    smudges in daylight, so light themes sit controls directly on the surface
    and let the hairline border do the framing. */
 :root[data-theme="light"] {
+  color-scheme: light;
   --panel-bg: var(--bg);
   --bar-bg: var(--bg);
 }
@@ -466,8 +468,9 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
-.input::placeholder { color: var(--text-dim); }
+  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .input::placeholder { color: var(--text-dim); }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 .spin { animation: spin 1s linear infinite; }
