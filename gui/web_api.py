@@ -1931,11 +1931,14 @@ class WebApi:
                 self._put("models_state", self._models_snapshot())
                 # A prewarm that ran through an engine switch lands in the pool
                 # after the switch already released it; drop it here or the
-                # memory the switch gave back comes straight back.
+                # memory the switch gave back comes straight back. Report the
+                # drop like the switch does: the user was told the model was
+                # unloaded, and the next local pass pays the cold load.
                 if self.settings.engine != "local":
                     from transcribe.engine_pool import release_local_engines
 
-                    release_local_engines()
+                    if release_local_engines():
+                        self._put("warn", _msg("warn.localEngineReleased"))
                 if next_size is not None:
                     self._prewarm_local_engine(next_size)
 
@@ -4459,7 +4462,14 @@ class WebApi:
                     method=live_method,
                     model_id=live_model,
                     mode_key=mode_key,
-                    engine=self.settings.engine,
+                    # Provenance follows the producer, not the settings engine:
+                    # a streaming draft is always a native-runtime product even
+                    # when the user keeps ``local`` for post-Stop work.
+                    engine=(
+                        "nemotron"
+                        if live_method == "streaming"
+                        else self.settings.engine
+                    ),
                     remote_speakers_combined=mode_key == "online",
                 )
                 action = resolve_post_stop_action(
@@ -4795,7 +4805,7 @@ class WebApi:
                 backend="auto",
                 language=self.settings.language,
             )
-            self._publish_live_start_conditions(coordinator)
+            self._log_live_start_conditions(coordinator)
             self._put("live_lag", 0.0)
             last_lag_at = 0.0
             lag_started = True
@@ -4873,9 +4883,11 @@ class WebApi:
                 self._live_stop_event = None
                 self._live_running = False
                 # The drawer only exists while recording; a stale lag would
-                # greet the next capture as if it were already behind.
-                self._put("live_lag", 0.0)
+                # greet the next capture as if it were already behind. A worker
+                # that failed before its first sample never published a reading
+                # and must not publish 0.0 as one either.
                 if lag_started:
+                    self._put("live_lag", 0.0)
                     # One number per recording: the drawer's strip only shows a
                     # problem live, so this is how a session's actual lag can be
                     # checked against what the user saw.
@@ -4900,19 +4912,33 @@ class WebApi:
         A laptop that drops to battery may power the discrete GPU down, which
         leaves the live runtime resolving ``auto`` to the CPU — and the CPU
         path is slower than real time. Recording it next to the backend turns
-        that from a guess into a log line.
+        that from a guess into a log line. The frozen app ships no psutil, so
+        this asks the OS directly (Windows is the only supported platform).
         """
-        try:
-            import psutil
-        except Exception:  # noqa: BLE001
-            return None
-        try:
-            battery = psutil.sensors_battery()
-        except Exception:  # noqa: BLE001
-            return None
-        return None if battery is None else bool(battery.power_plugged)
+        class SystemPowerStatus(ctypes.Structure):
+            _fields_ = [
+                ("ACLineStatus", wintypes.BYTE),
+                ("BatteryFlag", wintypes.BYTE),
+                ("BatteryLifePercent", wintypes.BYTE),
+                ("SystemStatusFlag", wintypes.BYTE),
+                ("BatteryLifeTime", wintypes.DWORD),
+                ("BatteryFullLifeTime", wintypes.DWORD),
+            ]
 
-    def _publish_live_start_conditions(self, coordinator) -> None:
+        try:
+            status = SystemPowerStatus()
+            ok = ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status))
+        except Exception:  # noqa: BLE001
+            return None
+        if not ok:
+            return None
+        if status.ACLineStatus == 1:
+            return True
+        if status.ACLineStatus == 0:
+            return False
+        return None
+
+    def _log_live_start_conditions(self, coordinator) -> None:
         """Record what the live model was actually given to run on.
 
         ``load_model`` reports the backend the runtime resolved for ``auto``,
@@ -4921,7 +4947,8 @@ class WebApi:
         faster than real time while the CPU path is slower than it. Alongside
         it, note whether a local WhisperX engine is still resident in the pool
         (it competes for the same device memory) and whether the machine is on
-        AC power.
+        AC power. This stays a log line: the frontend has no consumer for the
+        facts, and an unused bridge event is only dead payload.
         """
         from transcribe.engine_pool import has_cached
 
@@ -4937,14 +4964,6 @@ class WebApi:
             self.settings.live_streaming_model,
             resident,
             self._power_plugged(),
-        )
-        self._put(
-            "live_backend",
-            {
-                "backend": backend,
-                "architecture": architecture,
-                "local_engine_resident": resident,
-            },
         )
 
     def _streaming_drain_once(

@@ -334,8 +334,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   whether a model of that engine is resident (logged with the live start
   conditions — a resident WhisperX competes for the memory the live runtime
   needs), and `release_local_engines()` drops the `local` entries and hands
-  their device memory back (`gc.collect()`, then `torch.cuda.empty_cache()` when
-  torch is present — best-effort, since the frozen CPU build ships without it).
+  their device memory back: under the external runtime it asks the persistent
+  Local Runtime worker that actually owns the model to stop (keyed on worker
+  residency, so a model deletion or one-off pass cannot leave it resident with
+  an empty pool; deferred to a daemon thread when a request is in flight, so
+  an engine switch on the bridge thread never waits out a model load), then
+  runs `gc.collect()` and `torch.cuda.empty_cache()` when torch is present —
+  best-effort, since the frozen CPU build ships without it, and the reclaim
+  happens only after the dropped references are gone.
   `WebApi.set_engine` calls it when the user leaves the local engine, and the
   prewarm thread calls it on completion if the engine changed while it ran, so a
   load that outlived the switch cannot put the memory back. Both paths publish

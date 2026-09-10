@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte';
   import { AlertTriangle, AlertCircle, Bell, Trash2 } from 'lucide-svelte';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
   import { formatDateTime } from '../lib/format.js';
@@ -6,7 +7,12 @@
     messages, messagesOpen, markMessagesRead, clearMessages,
     view, meetingTab, recState, transcriptionState,
   } from '../lib/store.js';
+  import { firstActionableIndex, focusCycleIndex, restoreFocus } from '../lib/focus-trap.js';
   import Dialog from './Dialog.svelte';
+
+  let modal;
+  let opener = null;
+  let wasOpen = false;
 
   // Same lock the left sidebar applies to navigation: while a capture or a
   // transcription is in flight the user must not be pulled away from it, so a
@@ -17,6 +23,44 @@
   // Reading the log clears the badge. Opening the dialog is the read action, so
   // an entry that arrives afterwards raises the count again.
   $: if ($messagesOpen) markMessagesRead();
+
+  // The shared Dialog shell owns Escape; focus management is the caller's job
+  // (same contract as ConfirmDialog / ExitConfirmDialog).
+  $: if ($messagesOpen && !wasOpen) {
+    wasOpen = true;
+    opener = document.activeElement;
+    tick().then(() => {
+      if (!$messagesOpen || !modal) return;
+      const controls = actionableControls();
+      const index = firstActionableIndex(controls);
+      controls[index]?.focus();
+    });
+  }
+
+  $: if (!$messagesOpen && wasOpen) {
+    wasOpen = false;
+    restoreFocus(opener);
+    opener = null;
+  }
+
+  function actionableControls() {
+    return modal
+      ? [...modal.querySelectorAll('button:not([disabled])')]
+      : [];
+  }
+
+  function handleKeydown(event) {
+    if (event.key !== 'Tab') return;
+    const controls = actionableControls();
+    if (!controls.length) return;
+    const next = focusCycleIndex(
+      controls.indexOf(document.activeElement),
+      controls.length,
+      event.shiftKey,
+    );
+    event.preventDefault();
+    controls[next].focus();
+  }
 
   function close() {
     messagesOpen.set(false);
@@ -39,6 +83,9 @@
     size="lg"
     closeAriaLabel={$t('messages.close')}
     backdropAriaLabel={$t('messages.close')}
+    bind:modalEl={modal}
+    onModalKeydown={handleKeydown}
+    modalTabindex={-1}
   >
     <svelte:fragment slot="icon"><Bell size={21} /></svelte:fragment>
 

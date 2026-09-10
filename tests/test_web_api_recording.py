@@ -786,6 +786,10 @@ def test_stop_streaming_default_keeps_quick_without_second_pass(
     assert committed[0][1]["model_id"] == (
         "nemotron-3.5-asr-streaming-0.6b-Q4_K_M"
     )
+    # The producer is the native runtime regardless of the settings engine the
+    # user keeps for post-Stop work: a streaming quick transcript must never be
+    # persisted as a WhisperX/local product.
+    assert committed[0][1]["engine"] == "nemotron"
 
 
 def test_stop_auto_improve_preserves_quick_while_starting_final_pass(

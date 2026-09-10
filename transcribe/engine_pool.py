@@ -114,22 +114,87 @@ def release_local_engines() -> int:
     holds on to the memory it allocated for it. An engine that does not use
     that model — most visibly the Nemotron live runtime, which resolves its
     own ``auto`` backend — can then be pushed off the GPU by the residency it
-    never asked for. Dropping the entry and clearing the allocator cache gives
-    the device back. Returns the number of engines released.
+    never asked for. Dropping the entry, terminating the persistent worker
+    that actually owns the model in a frozen install, and clearing the
+    allocator cache gives the device back. Returns the number of engines
+    released.
 
     Only ``local`` entries are touched: Groq and the live runtime do not share
     this pool, and a later Whisper pass rebuilds on demand through the same
-    ``get_engine`` path.
+    ``get_engine`` path. Returns the number of engines released; a running
+    external worker counts as one, because its model is what actually holds
+    the device memory.
     """
     with _cache_lock:
         keys = [key for key in _engine_cache if key[0] == "local"]
         dropped = [_engine_cache.pop(key) for key in keys]
-        for engine in dropped:
-            _operation_locks.pop(id(engine), None)
-    if not dropped:
+        # The comprehension keeps its loop variable out of this frame: a
+        # leftover ``engine`` name would keep the last dropped object alive
+        # through the reclaim.
+        for lock_key in [id(engine) for engine in dropped]:
+            _operation_locks.pop(lock_key, None)
+    external = _release_external_local_runtime(dropped)
+    if not dropped and not external:
         return 0
+    count = len(dropped) + external
+    # Reclaim only after the references are gone: gc.collect() cannot collect
+    # objects ``dropped`` still points at, and empty_cache() cannot return
+    # allocations that were never released.
+    del dropped
     _reclaim_device_memory()
-    return len(dropped)
+    return count
+
+
+def _release_external_local_runtime(engines: list[object]) -> int:
+    """Stop the frozen build's persistent Local Runtime worker.
+
+    Under ``use_external_runtime()`` the pooled entry is a thin proxy; the
+    WhisperX model lives in a long-lived subprocess. Dropping the proxy and
+    calling ``torch.cuda.empty_cache()`` in this process frees nothing there,
+    so the worker must be stopped — exactly what the diarization cleanup
+    already does. Keyed on worker residency rather than on a pooled entry: a
+    deleted model or a one-off improve pass can leave the worker resident with
+    an empty pool, and that VRAM competes with the live runtime too. The stop
+    is deferred when a request is in flight so an engine switch on the bridge
+    thread never waits out a multi-minute model load. Returns 1 when a running
+    worker was asked to stop, else 0. Best-effort: failures are logged and a
+    configuration change still completes.
+    """
+    try:
+        from runtime_manager import use_external_runtime
+
+        if not use_external_runtime():
+            return 0
+    except Exception:  # noqa: BLE001
+        return 0
+    try:
+        from local_runtime_client import (
+            get_runtime_client,
+            shutdown_runtime_client_soon,
+        )
+
+        running = bool(get_runtime_client().process_running())
+    except Exception:  # noqa: BLE001
+        log.warning(
+            "engine_pool: could not inspect the external Local Runtime",
+            exc_info=True,
+        )
+        return 0
+    if not running:
+        return 0
+    try:
+        shutdown_runtime_client_soon()
+    except Exception:  # noqa: BLE001
+        log.warning(
+            "engine_pool: could not release the external Local Runtime",
+            exc_info=True,
+        )
+        return 0
+    for engine in engines:
+        mark_released = getattr(engine, "runtime_released", None)
+        if callable(mark_released):
+            mark_released()
+    return 1
 
 
 def _reclaim_device_memory() -> None:

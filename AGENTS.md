@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.178** (standalone Windows
+- Current release: **v0.1.0-alpha.179** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -37,8 +37,9 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   (titlebar chip + dialog) that outlives its four-second toast so a warning the
   user looked away from is still readable from any view, a per-meeting
   transcription provenance (engine + model + quality + method persisted in the
-  `.meta.json` sidecar and shown on every history row, with the engine derived
-  from `method`/`model_id` for meetings saved before the field existed),
+  `.meta.json` sidecar and shown on history rows when provenance exists, with
+  the engine derived from `method`/`model_id` for meetings saved before the
+  field existed),
   a live-lag readout for the streaming engine (the coordinator reports how much
   speech has been fed without text coming back, a duration of voiced audio that
   silence cannot inflate, the drawer says so past a threshold and the condition
@@ -336,7 +337,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 908 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 919 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
@@ -382,7 +383,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (908 tests); `frontend/tests/` has 18 Node test files |
+| `tests/` | pytest suite (919 tests); `frontend/tests/` has 18 Node test files |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, and traceability |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized |

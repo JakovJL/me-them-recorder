@@ -192,6 +192,11 @@ describe('live drawer lag strip', () => {
     assert.ok(strip, 'the number must be visible so it can be trusted');
     assert.match(strip.textContent, /0\.4/, 'sub-second readings need a decimal');
     assert.equal(strip.classList.contains('live-behind'), false, 'not a warning yet');
+    assert.equal(
+      strip.getAttribute('role'),
+      null,
+      'not a live region: a once-per-second announcement would flood the screen reader',
+    );
     cleanup();
   });
 

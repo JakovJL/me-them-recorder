@@ -138,7 +138,7 @@
       </div>
     {/if}
     {#if $liveLagKnown}
-      <div class="live-status live-lag-strip" class:live-behind={lagging} role="status">
+      <div class="live-status live-lag-strip" class:live-behind={lagging}>
         <Clock3 size={13} />
         <span>{$t('live.behind', { seconds: lagDisplay })}</span>
       </div>

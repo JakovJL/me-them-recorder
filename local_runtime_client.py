@@ -319,6 +319,16 @@ class RuntimeWorkerClient:
             raise LocalRuntimeWorkerError("invalid diarization response")
         return [SpeakerTurn(**turn) for turn in turns if isinstance(turn, dict)]
 
+    def process_running(self) -> bool:
+        """Whether a worker process exists, without taking the request lock.
+
+        Callers deciding whether a release has anything to stop must not block
+        behind an in-flight request, so this reads the process handle directly.
+        Advisory by design: it may race a concurrent start or stop.
+        """
+        process = self._process
+        return process is not None and process.poll() is None
+
     def shutdown(self) -> None:
         with self._lock:
             process, self._process = self._process, None
@@ -338,6 +348,25 @@ class RuntimeWorkerClient:
                 except Exception:
                     process.terminate()
 
+    def shutdown_soon(self) -> None:
+        """Stop the worker without waiting out an in-flight request.
+
+        ``shutdown()`` serializes on the request lock, and a cold WhisperX load
+        holds it for minutes; the bridge thread that switches engines cannot
+        wait that long. When the lock is free the worker stops inline (the lock
+        is reentrant, so the stop owns it end to end); otherwise a daemon thread
+        stops the worker as soon as the current request finishes.
+        """
+        if self._lock.acquire(blocking=False):
+            try:
+                self.shutdown()
+            finally:
+                self._lock.release()
+            return
+        threading.Thread(
+            target=self.shutdown, name="local-runtime-release", daemon=True
+        ).start()
+
 
 _CLIENT = RuntimeWorkerClient()
 
@@ -348,6 +377,10 @@ def get_runtime_client() -> RuntimeWorkerClient:
 
 def shutdown_runtime_client() -> None:
     _CLIENT.shutdown()
+
+
+def shutdown_runtime_client_soon() -> None:
+    _CLIENT.shutdown_soon()
 
 
 class LocalRuntimeEngine:

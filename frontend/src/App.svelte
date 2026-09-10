@@ -1,6 +1,11 @@
 <script>
   import { onMount } from 'svelte';
-  import { view, recState, settingsOpen, localSetupDialog, guideState } from './lib/store.js';
+  import {
+    view, recState, settingsOpen, localSetupDialog, guideState,
+    messagesOpen, updateDialogOpen, exitConfirmOpen,
+  } from './lib/store.js';
+  import { confirmRequest } from './lib/confirm.js';
+  import { spaceShortcutAllowed } from './lib/shortcuts.js';
   import { init } from './lib/bridge.js';
   import { start, stop } from './lib/recorder.js';
   import TopBar from './components/TopBar.svelte';
@@ -22,9 +27,12 @@
 
   function onKeydown(event) {
     if (event.code !== 'Space' || event.repeat) return;
-    const tag = event.target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target.isContentEditable) return;
-    if ($settingsOpen || $localSetupDialog.open || $guideState.open) return;
+    // Any open modal owns the keyboard: the focused control behind it would
+    // otherwise receive Space and start/stop a recording the user cannot see.
+    const modalOpen = $settingsOpen || $localSetupDialog.open || $guideState.open
+      || $messagesOpen || $updateDialogOpen || $exitConfirmOpen
+      || Boolean($confirmRequest);
+    if (!spaceShortcutAllowed(event.target, modalOpen)) return;
     event.preventDefault();
     if ($recState === 'recording' || $recState === 'paused') stop('keyboard');
     else start('keyboard');

@@ -124,6 +124,56 @@ def test_staying_on_local_keeps_the_warmed_engine(monkeypatch):
     assert released == [], "a local-to-local change still needs the warmed model"
 
 
+def test_prewarm_completing_after_an_engine_switch_reports_the_release(
+    monkeypatch,
+):
+    """A prewarm that outlives the switch drops its model and must say so.
+
+    The switch itself found nothing resident and stayed silent; the background
+    load lands afterwards, is dropped here, and the next local pass pays a cold
+    load — exactly the consequence the durable message log exists to surface.
+    """
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._models_lock = threading.Lock()
+    api._prewarm_thread = None
+    api._download_thread = None
+    api._download_state = None
+    api._models_snapshot = lambda: {}
+    api.settings.engine = "local"
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def warm(_params):
+        entered.set()
+        release.wait(timeout=5)
+
+    warm_engine = SimpleNamespace(_ensure_model=warm)
+    monkeypatch.setattr(
+        "transcribe.engine_pool.get_engine", lambda key, model=None: warm_engine
+    )
+    monkeypatch.setattr(
+        "model_manager.is_whisper_downloaded", lambda size, cache: True
+    )
+    monkeypatch.setattr(
+        "transcribe.engine_pool.release_local_engines", lambda: 1
+    )
+
+    api._prewarm_local_engine("small")
+    assert entered.wait(timeout=5), "the prewarm must reach the model load"
+    # The user leaves the local engine while the background load is in flight.
+    api.settings.engine = "nemotron"
+    release.set()
+    api._prewarm_thread.join(timeout=5)
+
+    assert any(
+        ev["kind"] == "warn"
+        and ev["payload"] == {"key": "warn.localEngineReleased", "params": {}}
+        for ev in api.poll()
+    ), "the prewarm release must be reported like the switch's release"
+
+
 def _prewarm_state() -> dict:
     return {
         "model_id": "whisper-large-v3-turbo",

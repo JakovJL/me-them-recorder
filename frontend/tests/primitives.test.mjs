@@ -22,8 +22,11 @@ dom.window.pywebview = {
   },
 };
 
-const { exitConfirmOpen } = await import('../src/lib/store.js');
+const {
+  exitConfirmOpen, messagesOpen, pushMessage, clearMessages,
+} = await import('../src/lib/store.js');
 const { motionReduced } = await import('../src/lib/motion.js');
+const { spaceShortcutAllowed } = await import('../src/lib/shortcuts.js');
 
 let components;
 before(async () => {
@@ -32,6 +35,7 @@ before(async () => {
     'components/EmptyState.svelte',
     'components/ExitConfirmDialog.svelte',
     'components/Expandable.svelte',
+    'components/MessagesDialog.svelte',
   ]);
 });
 
@@ -427,5 +431,75 @@ describe('ExitConfirmDialog focus trap', () => {
     assert.equal(document.querySelector('.modal'), null, 'dialog unmounts');
 
     document.body.innerHTML = '';
+  });
+});
+
+// --- MessagesDialog (dialog + focus trap integration) -------------------------
+
+describe('MessagesDialog focus trap', () => {
+  test('focuses a control on open and restores the opener on close', async () => {
+    clearMessages();
+    messagesOpen.set(false);
+    pushMessage({ message: 'boom' });
+    await tick();
+
+    const opener = document.createElement('button');
+    opener.textContent = 'open log';
+    document.body.appendChild(opener);
+    opener.focus();
+
+    render(components.MessagesDialog, {});
+    await tick();
+    messagesOpen.set(true);
+    await tick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const modal = document.querySelector('.modal');
+    assert.ok(modal, 'dialog opens');
+    assert.ok(
+      modal.contains(document.activeElement),
+      'focus moves inside the dialog instead of staying on the opener',
+    );
+
+    const controls = [...modal.querySelectorAll('button:not([disabled])')];
+    const index = controls.indexOf(document.activeElement);
+    assert.ok(index >= 0, 'the focused element is an actionable control');
+
+    keydown('Tab');
+    assert.equal(
+      document.activeElement,
+      controls[(index + 1) % controls.length],
+      'Tab cycles inside the dialog',
+    );
+    keydown('Tab', { shiftKey: true });
+    assert.equal(document.activeElement, controls[index], 'Shift+Tab cycles back');
+
+    messagesOpen.set(false);
+    await tick();
+    assert.equal(document.activeElement, opener, 'focus returns to the opener');
+
+    clearMessages();
+    document.body.innerHTML = '';
+  });
+});
+
+// --- shortcuts.js (global Space gate) -----------------------------------------
+
+describe('shortcuts.js', () => {
+  const element = (tagName, isContentEditable = false) => ({ tagName, isContentEditable });
+
+  test('allows Space on plain UI while no modal is open', () => {
+    assert.equal(spaceShortcutAllowed(element('DIV'), false), true);
+  });
+
+  test('blocks Space while any modal is open', () => {
+    assert.equal(spaceShortcutAllowed(element('DIV'), true), false);
+  });
+
+  test('blocks Space when a text field or contenteditable owns the key', () => {
+    assert.equal(spaceShortcutAllowed(element('INPUT'), false), false);
+    assert.equal(spaceShortcutAllowed(element('TEXTAREA'), false), false);
+    assert.equal(spaceShortcutAllowed(element('SELECT'), false), false);
+    assert.equal(spaceShortcutAllowed(element('DIV', true), false), false);
   });
 });

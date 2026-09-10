@@ -155,7 +155,7 @@ Two directions, both thread-safe:
   `channel_health`, `capture_warning`, `devices`, `state`, `progress`, `warn`,
   `error`, `has_wav`, `has_transcript`, `transcription_state`, `transcription_stage`,
   `transcription_warning`, `storage`, `batch`, `batch_progress`,
-  `theme`, `settings`, `done`, `partial`, `live_delta`, `live_state`, `analysis_state`,
+   `theme`, `settings`, `done`, `partial`, `live_delta`, `live_state`, `live_lag`, `analysis_state`,
   `analysis_progress`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
   `question_error`, `question_done`, `question_reset`, `question_restore`, `meeting_history`,
@@ -381,7 +381,10 @@ string lives in the frontend dictionary.
    language selector (which calls `api.set_ui_language`); the Vite development
    bridge mirrors that setter so local browser testing exercises the same flow.
  - `src/lib/focus-trap.js` — pure first-control, Tab-cycle, and focus-restore
-   helpers used by the exit-confirm dialog.
+   helpers used by the exit-confirm and message-log dialogs.
+ - `src/lib/shortcuts.js` — pure `spaceShortcutAllowed(target, modalOpen)` gate
+   for the global Space start/stop shortcut: any open modal, text field, or
+   contenteditable target owns the key instead.
  - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
    `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
    `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
@@ -392,8 +395,9 @@ string lives in the frontend dictionary.
     `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`,
     `liveUnstable`,
     `liveLag` (seconds of speech the streaming drawer has no text for yet; fed by
-    the `live_lag` event, 0 after every new recording) and `liveLagKnown`
-    (whether this recording is measured at all),
+    the `live_lag` event, reset to 0 when a measured session ends, and a start
+    that fails before its first sample publishes no reading at all) and
+    `liveLagKnown` (whether this recording is measured at all),
     `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`,
     `glossaryTemplates`,
     `themName`, `guideState`, `micTestLevel`, …),
