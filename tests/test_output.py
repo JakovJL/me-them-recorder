@@ -368,6 +368,7 @@ def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
         "has_qa": False,
         "title": "",
         "speakers": ["me", "them"],
+        "transcription": loaded["transcription"],
         "analysis_icon": None,
     }]
 
@@ -546,6 +547,7 @@ def test_transcription_metadata_shares_meta_sidecar_with_title(tmp_path):
         "whisper-medium",
         "en",
         out_dir=tmp_path,
+        engine="local",
         meeting_glossary=[{"term": "Nemotron", "variants": ["Nemo"]}],
     )
 
@@ -554,6 +556,7 @@ def test_transcription_metadata_shares_meta_sidecar_with_title(tmp_path):
     )
     assert payload["title"] == "Weekly"
     assert payload["transcription"] == {
+        "engine": "local",
         "quality": "quick",
         "method": "chunked",
         "model_id": "whisper-medium",
@@ -581,6 +584,7 @@ def test_title_update_preserves_transcription_metadata(tmp_path):
     save_meeting_title("meeting_x", "Renamed", out_dir=tmp_path)
 
     assert load_transcription_metadata("meeting_x", out_dir=tmp_path) == {
+        "engine": "",
         "quality": "quick",
         "method": "streaming",
         "model_id": "nemotron-q4",
@@ -594,6 +598,7 @@ def test_missing_or_corrupt_transcription_metadata_defaults_to_improved(tmp_path
     from output import load_transcription_metadata
 
     expected = {
+        "engine": "",
         "quality": "improved",
         "method": "",
         "model_id": "",
@@ -644,3 +649,63 @@ def test_transcription_metadata_accepts_final_quality(tmp_path):
     meta = load_transcription_metadata("meeting_x", out_dir=tmp_path)
     assert meta["quality"] == "final"
     assert meta["method"] == "offline"
+
+
+def test_legacy_metadata_without_engine_reads_as_empty(tmp_path):
+    # A meeting saved before the ``engine`` field existed must still load: the
+    # frontend derives the engine from method/model_id instead.
+    from output import load_transcription_metadata
+
+    (tmp_path / "legacy.meta.json").write_text(
+        json.dumps({
+            "transcription": {
+                "quality": "improved",
+                "method": "final",
+                "model_id": "large-v3-turbo",
+                "language": "en",
+            }
+        }),
+        encoding="utf-8",
+    )
+
+    meta = load_transcription_metadata("legacy", out_dir=tmp_path)
+    assert meta["engine"] == ""
+    assert meta["method"] == "final"
+    assert meta["model_id"] == "large-v3-turbo"
+
+
+def test_list_saved_meetings_exposes_transcription_provenance(tmp_path):
+    from output import list_saved_meetings, save_transcription_metadata
+
+    write_both([Segment(0, 1, "hello", speaker="me")], "meeting_x", out_dir=tmp_path)
+    save_transcription_metadata(
+        "meeting_x", "final", "offline",
+        "nemotron-3.5-asr-streaming-0.6b-Q4_K_M", "auto",
+        out_dir=tmp_path,
+        engine="nemotron",
+    )
+
+    entry = next(
+        m for m in list_saved_meetings(out_dir=tmp_path) if m["stem"] == "meeting_x"
+    )
+
+    assert entry["transcription"]["engine"] == "nemotron"
+    assert entry["transcription"]["model_id"] == (
+        "nemotron-3.5-asr-streaming-0.6b-Q4_K_M"
+    )
+    assert entry["transcription"]["quality"] == "final"
+
+
+def test_list_saved_meetings_provenance_defaults_for_legacy_meeting(tmp_path):
+    # No sidecar at all: the entry still carries a transcription object so the
+    # history card can decide "no chip" without a missing-key check.
+    from output import list_saved_meetings
+
+    write_both([Segment(0, 1, "hello", speaker="me")], "meeting_x", out_dir=tmp_path)
+
+    entry = next(
+        m for m in list_saved_meetings(out_dir=tmp_path) if m["stem"] == "meeting_x"
+    )
+
+    assert entry["transcription"]["engine"] == ""
+    assert entry["transcription"]["model_id"] == ""

@@ -17,6 +17,16 @@ export function _hhmmss(seconds) {
   return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
+// The recorder readout, as HH:MM:SS. While capture is live it is a clock, so it
+// floors — a second must never show before it has elapsed. Once capture closes
+// the same field shows the meeting's duration, and it rounds exactly like
+// ``formatDuration`` so the readout and the sidebar cannot disagree by a second
+// (166.9 s must read 2:47 on both, not 00:02:46 next to 2:47).
+export function recordingReadout(seconds, capturing) {
+  const value = Math.max(0, Number(seconds) || 0);
+  return _hhmmss(capturing ? value : Math.round(value));
+}
+
 export function formatDateTime(value, activeLocale) {
   if (!value) return '';
   const date = new Date(value);

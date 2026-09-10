@@ -1,6 +1,6 @@
 <script>
   import {
-    liveTranscript, liveUnstable, liveActive, settings, liveThemName, transcriptionStage, liveState,
+    liveTranscript, liveUnstable, liveActive, settings, liveThemName, transcriptionStage, liveState, liveLag, liveLagKnown,
     liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   } from '../lib/store.js';
   import { speakerLabel } from '../lib/speaker.js';
@@ -32,6 +32,16 @@
   // real time — worth an explicit hint, not just the counting seconds.
   $: processingSlow = processing
     && processingElapsed >= Math.max(10, $settings.live_chunk_seconds || 30);
+  // The streaming worker reports how much speech the live text has no words for
+  // yet. The reading is always shown once that worker reports one — a number
+  // that only appears when something is wrong cannot be trusted to be working —
+  // and past the threshold the strip switches to a warning tone.
+  const LAG_WARN_SECONDS = 5;
+  $: lagging = $liveLag >= LAG_WARN_SECONDS;
+  // One decimal: at the honest sub-second readings the integer would always be
+  // 0, which is exactly the "is this thing even measuring?" doubt worth
+  // answering on screen.
+  $: lagDisplay = Math.round($liveLag * 10) / 10;
   // Auto-follow the newest line until the user scrolls up to read; scrolling
   // back to the bottom re-enables following.
   let following = true;
@@ -125,6 +135,12 @@
         <Loader2 class="spin" size={13} />
         <span>{$t('live.processing', { seconds: processingElapsed })}</span>
         {#if processingSlow}<span class="live-slow">{$t('live.processingSlow')}</span>{/if}
+      </div>
+    {/if}
+    {#if $liveLagKnown}
+      <div class="live-status live-lag-strip" class:live-behind={lagging} role="status">
+        <Clock3 size={13} />
+        <span>{$t('live.behind', { seconds: lagDisplay })}</span>
       </div>
     {/if}
     <div class="live-list" bind:this={listEl} on:scroll={onScroll}>
@@ -279,5 +295,11 @@
   }
   .live-status :global(.spin) { color: var(--accent-ink); }
   .live-slow { color: var(--danger-text); }
+  /* The always-on lag reading is reference information: dim by default, tabular
+     so the number does not jitter as it updates. */
+  .live-lag-strip { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  /* ...until it is a real problem: the strip below the text is no longer live,
+     so it is toned like capture warnings. */
+  .live-behind { color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 10%, transparent); }
   @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
 </style>

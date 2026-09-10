@@ -11,12 +11,12 @@ import {
   questionState, questionError, questionProgress, questionHistory,
   liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   meetingTab, transcriptFocus,
-  liveTranscript, liveUnstable, liveState,
+  liveTranscript, liveUnstable, liveState, liveLag, liveLagKnown,
   updateStatus,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
   guideState, micTestLevel,
-  exitConfirmOpen,
+  exitConfirmOpen, pushMessage,
 } from './store.js';
 
 import { tNow, initLocale } from './i18n.svelte.js';
@@ -84,6 +84,13 @@ export function applyMotion(enabled) {
 let unsubMeetingGlossary = null;
 let unsubMotion = null;
 let liveGeneration = null;
+// Whether this recording already reported that live text is falling behind.
+// One warning per recording: the condition is a property of the machine and
+// the call, not a new event each second it persists.
+let liveLagWarned = false;
+// A lag this large means the drawer is no longer usable as a live view. Below
+// it the number still moves and the text is merely a little behind.
+const LIVE_LAG_WARN_SECONDS = 10;
 
 function installDevApi() {
   const eventQueue = [];
@@ -495,12 +502,20 @@ function api() {
   return window.pywebview && window.pywebview.api;
 }
 
-export function showToast(message, kind = 'info') {
+// Transient banner + durable log entry in one call. Warnings and errors also go
+// to the session message log (store.js ``pushMessage``) so a problem the user
+// looked away from is still there after the toast expires; info/ok toasts stay
+// transient. ``target`` optionally points the log back at the view/tab the
+// problem belongs to.
+export function showToast(message, kind = 'info', target = null) {
   const id = Date.now() + Math.random();
   toasts.update((t) => [...t, { id, message, kind }]);
   setTimeout(() => {
     toasts.update((t) => t.filter((x) => x.id !== id));
   }, 4000);
+  if (kind === 'error' || kind === 'warn') {
+    pushMessage({ kind, message, target });
+  }
 }
 
 // Call meetings freeze the bare role token as the display name when no name
@@ -529,9 +544,18 @@ export function applyEvent(ev) {
     case 'level': level.set(ev.payload); break;
     case 'mic_test_level': micTestLevel.set(Number(ev.payload) || 0); break;
     case 'channel_health': channelHealth.set(ev.payload); break;
-    case 'capture_warning':
-      captureWarning.set(Array.isArray(ev.payload) && ev.payload.length === 0 ? '' : (ev.payload || ''));
+    case 'capture_warning': {
+      const warning = Array.isArray(ev.payload) && ev.payload.length === 0
+        ? ''
+        : (ev.payload || '');
+      captureWarning.set(warning);
+      // The banner itself lives in the transcript view; the log entry points
+      // back there so the user can find the state it describes.
+      if (warning) {
+        pushMessage({ kind: 'warn', message: warning, target: { view: 'transcript' } });
+      }
       break;
+    }
     case 'devices': devices.set(ev.payload); break;
     case 'state':
       recState.set(ev.payload);
@@ -554,6 +578,9 @@ export function applyEvent(ev) {
         liveTranscript.set([]);
         liveUnstable.set({ me: null, them: null });
         liveGeneration = null;
+        liveLagWarned = false;
+        liveLag.set(0);
+        liveLagKnown.set(false);
         liveState.set({ phase: 'streaming', at: Date.now() });
         // A fresh recording starts with an empty live-draft thread: questions
         // asked during the previous recording live in its Questions tab, not
@@ -597,11 +624,21 @@ export function applyEvent(ev) {
     case 'warn': showToast(ev.payload, 'warn'); break;
     case 'error': {
       transcriptionError.set(ev.payload || '');
-      showToast(ev.payload, 'error');
+      // The recorder stage panel (right sidebar) carries the retry for a failed
+      // save or transcription, so the log entry points back at the recorder.
+      showToast(ev.payload, 'error', { view: 'recorder' });
       break;
     }
     case 'transcription_warning':
       transcriptionWarning.set(ev.payload || '');
+      // Like the capture warning, the banner renders in the transcript view.
+      if (ev.payload) {
+        pushMessage({
+          kind: 'warn',
+          message: ev.payload,
+          target: { view: 'transcript' },
+        });
+      }
       break;
     case 'has_wav': hasWav.set(ev.payload); break;
     case 'has_transcript':
@@ -617,10 +654,12 @@ export function applyEvent(ev) {
     case 'transcription_state':
       transcriptionState.set(ev.payload);
       if (ev.payload === 'running') {
-        // A re-transcription is not a new capture. Clear the old capture
-        // timer while it runs so the recorder never displays the previous
-        // meeting's elapsed time as if it were current work.
-        recordingElapsed.set(0);
+        // The capture timer is deliberately left alone here. It freezes at its
+        // final value after Stop and only a new Start resets it (the backend's
+        // ``timer`` 0.0); the readout and the sidebar both report the displayed
+        // meeting's own duration (``displayDuration``), so neither a
+        // re-transcription nor a post-Stop final pass can surface a stale
+        // capture time.
         status.set({
           key: get(transcriptDraft)
             ? 'status.finalizingTranscript'
@@ -874,6 +913,22 @@ export function applyEvent(ev) {
       // timestamps the transition to show how long a chunk has been running.
       liveState.set({ phase: ev.payload || 'streaming', at: Date.now() });
       break;
+    case 'live_lag': {
+      // Seconds of speech the live text has no words for yet. The first one
+      // also marks that this recording is measured at all.
+      const lag = Math.max(0, Number(ev.payload) || 0);
+      liveLag.set(lag);
+      liveLagKnown.set(true);
+      if (lag >= LIVE_LAG_WARN_SECONDS && !liveLagWarned) {
+        liveLagWarned = true;
+        showToast(
+          { key: 'live.behindHint', params: { seconds: Math.round(lag) } },
+          'warn',
+          { view: 'recorder' },
+        );
+      }
+      break;
+    }
     case 'models_state': {
       const previousDownload = get(modelDownload);
       modelsState.set(ev.payload);

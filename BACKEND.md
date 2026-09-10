@@ -328,6 +328,23 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `pyannote_diar._CACHE = None` for pyannote). Individual deletion still
   refuses the active Whisper size; confirmed `clear_all_models` removes every
   downloaded model, including the active one.
+- `transcribe/engine_pool.py` keeps a warmed engine per `(engine_key, model)` so
+  live chunks and post-stop passes reuse one hot instance. Its readers are used
+  by the live path and the engine switch: `has_cached(engine_key)` answers
+  whether a model of that engine is resident (logged with the live start
+  conditions — a resident WhisperX competes for the memory the live runtime
+  needs), and `release_local_engines()` drops the `local` entries and hands
+  their device memory back (`gc.collect()`, then `torch.cuda.empty_cache()` when
+  torch is present — best-effort, since the frozen CPU build ships without it).
+  `WebApi.set_engine` calls it when the user leaves the local engine, and the
+  prewarm thread calls it on completion if the engine changed while it ran, so a
+  load that outlived the switch cannot put the memory back. Both paths publish
+  `warn.localEngineReleased` when something was actually dropped, because the
+  next local transcription pays a cold load and that must not look like the app
+  slowing down on its own. Returning to `local`
+  later pays a cold WhisperX load — the same trade-off
+  `_local_engine_idle_at_startup` already makes when it declines to prewarm
+  alongside the Vulkan sidecar.
 - Blocking rules enforced by the bridge: delete and clear are refused while
   recording/saving/transcribing/analyzing/answering or while a download is in
   progress or a model is prewarming; only one model operation starts at a time.
@@ -462,6 +479,25 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   chunks); this avoids adding a fixed polling delay to every Q8 inference call
   and prevents a small per-window deficit from accumulating into multi-second
   live lag.
+  `lag_seconds()` reports how much *speech* has been fed that the drawer has no
+  text for yet: the difference between the voiced audio fed so far and the value
+  that counter had when the recognizer last produced text, plus whatever still
+  sits in `pending`, taking the worse of `me`/`them`. Both counters move only on
+  voiced batches, so the result is a duration of speech rather than a distance
+  along the stream — measuring from the raw fed position (or even between voiced
+  positions) counted the silence of a quiet channel, and the silence sitting
+  before the newest words, as backlog. The worker publishes it as `live_lag` at
+  most once a second, resets it to 0 on start and exit, and logs one line per
+  recording (`live: streaming lag peak=… final=…`) so a session's measured lag
+  can be checked against what the user saw; the chunked worker has no equivalent
+  and never sends it.
+  `backend_info` keeps what `load_model` reported for the loaded model — the
+  runtime resolves `backend="auto"` itself, so `model_backend` (`vulkan` /
+  `cpu`) is the only place that knows whether the live model got the GPU. The
+  worker logs it with the power state and whether a local engine is still
+  resident (below), because on this hardware Vulkan runs far faster than real
+  time while the CPU path is slower than it — the difference between a drawer
+  that keeps up and one that falls permanently behind.
 - `transcribe/offline.py` is the nemotron engine's offline replay:
   `decode_recording(paths, model_id, language, context_right=13, progress,
   cancel)` validates the live model, decodes every saved track to mono 16 kHz
@@ -950,11 +986,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   source audio (`delete_wav`, legacy name). Draft saves never delete retryable
   source audio, and audio is never deleted on a write failure.
 - `<stem>.meta.json` retains the title and a nested `transcription` provenance
-  block (`quality` ∈ `quick`/`final`/`improved`, `method`, `model_id`,
+  block (`engine` ∈ `local`/`groq`/`nemotron`, `quality` ∈
+  `quick`/`final`/`improved`, `method`, `model_id`,
   `language`, optional `remote_speakers_combined`, and the normalized
   per-meeting glossary needed by a later Quick improvement). Old sidecars
   without it load as improved; loaders treat unknown/missing quality as
-  `improved`. `final` is the nemotron offline decode (method `"offline"`).
+  `improved`, and a sidecar written before `engine` existed reads back as an
+  empty engine (the frontend then derives it from `method`/`model_id`). `final`
+  is the nemotron offline decode (method `"offline"`).
   Automatic source deletion is suppressed for `quality=quick` and
   `quality=final`, because Improve needs the original tracks; the deletion
   preference applies only after `quality=improved`, and an explicit cleanup
@@ -1008,7 +1047,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `list_saved_meetings` scans transcript JSON files newest-first and returns
   compact history metadata including unique display speaker names; malformed
   files are logged and skipped. Each row also carries a validated
-  `analysis_icon` (a known id or `null`) for the frontend icon render. The
+  `analysis_icon` (a known id or `null`) for the frontend icon render, and the
+  meeting's normalized `transcription` block (engine/model/quality/method) so
+  history can name the model that produced the transcript — legacy meetings
+  report empty fields rather than a guessed engine. The
   analysis schema itself has an optional `icon` field: the summary model picks
   one of `analysis.core.ICON_IDS` (`doc`, `notebook`, `mic`, `people`, `work`,
   `coffee`, `audio`, `book`) during generation; unknown ids normalize away,

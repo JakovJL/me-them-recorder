@@ -59,6 +59,71 @@ def test_set_engine_updates_model_values(monkeypatch):
     assert events["settings"]["model"] in WHISPER_MODELS
 
 
+def test_switching_away_from_local_releases_the_local_engine(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "local"
+    monkeypatch.setattr(
+        api,
+        "get_local_setup_plan",
+        lambda engine, mode: {"supported": True, "ready": True},
+    )
+    released = []
+    monkeypatch.setattr(
+        "transcribe.engine_pool.release_local_engines",
+        lambda: released.append(True) or 1,
+    )
+
+    api.set_engine("nemotron")
+
+    assert api.settings.engine == "nemotron"
+    assert released == [True], "a live engine must not inherit WhisperX's memory"
+    # Unloading a resident model is a consequence the user must be told about.
+    assert any(
+        ev["kind"] == "warn"
+        and ev["payload"] == {"key": "warn.localEngineReleased", "params": {}}
+        for ev in api.poll()
+    ), "releasing the engine must be reported"
+
+
+def test_switching_engines_without_a_warm_engine_says_nothing(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "local"
+    monkeypatch.setattr(
+        api,
+        "get_local_setup_plan",
+        lambda engine, mode: {"supported": True, "ready": True},
+    )
+    # Nothing was resident, so nothing was cleared and there is nothing to say.
+    monkeypatch.setattr(
+        "transcribe.engine_pool.release_local_engines", lambda: 0
+    )
+
+    api.set_engine("nemotron")
+
+    assert [ev for ev in api.poll() if ev["kind"] == "warn"] == []
+
+
+def test_staying_on_local_keeps_the_warmed_engine(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "local"
+    released = []
+    monkeypatch.setattr(
+        "transcribe.engine_pool.release_local_engines",
+        lambda: released.append(True) or 1,
+    )
+
+    api.set_engine("local", "medium")
+
+    assert api.settings.engine == "local"
+    assert released == [], "a local-to-local change still needs the warmed model"
+
+
 def _prewarm_state() -> dict:
     return {
         "model_id": "whisper-large-v3-turbo",

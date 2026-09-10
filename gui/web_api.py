@@ -580,6 +580,7 @@ class WebApi:
         self._meeting_speaker_names: dict[str, dict[str, str]] = {}
         self._last_transcript_is_draft = False
         self._last_transcript_quality: str = ""
+        self._last_transcription_engine: str = ""
         self._last_transcription_method: str = ""
         self._last_transcription_model_id: str = ""
         self._last_transcription_language: str = ""
@@ -1928,6 +1929,13 @@ class WebApi:
                     ):
                         next_size = current_size
                 self._put("models_state", self._models_snapshot())
+                # A prewarm that ran through an engine switch lands in the pool
+                # after the switch already released it; drop it here or the
+                # memory the switch gave back comes straight back.
+                if self.settings.engine != "local":
+                    from transcribe.engine_pool import release_local_engines
+
+                    release_local_engines()
                 if next_size is not None:
                     self._prewarm_local_engine(next_size)
 
@@ -2408,6 +2416,7 @@ class WebApi:
             self._put("error", _msg("error.unknownEngine", value=repr(value)))
             return {"ok": False, "error": _msg("error.unknownEngine", value=repr(value))}
         key = value
+        previous_engine = self.settings.engine
         # Optional explicit model for the target engine (the first-run
         # guide's Whisper card promises whisper-small). It must be selected
         # BEFORE the readiness plan is built, so the returned LocalSetupDialog
@@ -2429,6 +2438,26 @@ class WebApi:
         if plan["supported"] and not plan["ready"]:
             return {"ok": False, "needs_local_setup": True, "local_setup": plan}
         self.settings.engine = key
+        if previous_engine == "local" and key != "local":
+            # The pooled WhisperX engine holds device memory for the rest of the
+            # session, and the engine we just switched to resolves its own
+            # backend — the Nemotron live runtime can be pushed onto the CPU by
+            # memory it never asked for. Leaving the local engine is the one
+            # moment we know that residency is unwanted, so hand it back.
+            from transcribe.engine_pool import release_local_engines
+
+            released = release_local_engines()
+            if released:
+                log.info(
+                    "engine_pool: released %d local engine(s) on switch %s -> %s",
+                    released,
+                    previous_engine,
+                    key,
+                )
+                # Unloading a resident model is a real, user-visible consequence:
+                # the next local transcription pays a cold load. Say so instead
+                # of letting it look like the app got slower on its own.
+                self._put("warn", _msg("warn.localEngineReleased"))
         # Pick a valid model for the new engine; the old model label does not
         # exist in the other engine's list (e.g. "medium" is not a Groq model).
         model_values = _model_values(key)
@@ -4430,6 +4459,7 @@ class WebApi:
                     method=live_method,
                     model_id=live_model,
                     mode_key=mode_key,
+                    engine=self.settings.engine,
                     remote_speakers_combined=mode_key == "online",
                 )
                 action = resolve_post_stop_action(
@@ -4550,6 +4580,7 @@ class WebApi:
         method: str,
         model_id: str,
         mode_key: str,
+        engine: str = "",
         remote_speakers_combined: bool = False,
     ) -> bool:
         """Make live text a complete, usable transcript and retain its source."""
@@ -4569,6 +4600,7 @@ class WebApi:
             self._last_segments_raw = []
             self._last_transcript_is_draft = False
             self._last_transcript_quality = "quick"
+            self._last_transcription_engine = str(engine or "")
             self._last_transcription_method = str(method or "")
             self._last_transcription_model_id = str(model_id or "")
             self._last_transcription_language = self.settings.language
@@ -4604,6 +4636,7 @@ class WebApi:
                         method,
                         model_id,
                         self.settings.language,
+                        engine=engine,
                         remote_speakers_combined=remote_speakers_combined,
                         meeting_glossary=frozen_glossary,
                     )
@@ -4743,6 +4776,12 @@ class WebApi:
         self._streaming_coordinator = coordinator
         me_start = 0
         them_start = 0
+        # Peak/final lag live outside the try so the finally block can always
+        # report them; ``lag_started`` keeps an early model-load failure from
+        # logging a meaningless 0.0 as if the loop had measured something.
+        peak_lag = 0.0
+        last_lag = 0.0
+        lag_started = False
         self._put("live_state", "streaming")
         try:
             validated = getattr(self, "_live_validated_model", None)
@@ -4756,6 +4795,10 @@ class WebApi:
                 backend="auto",
                 language=self.settings.language,
             )
+            self._publish_live_start_conditions(coordinator)
+            self._put("live_lag", 0.0)
+            last_lag_at = 0.0
+            lag_started = True
             while (
                 self._live_running
                 and self._live_gen == generation
@@ -4769,6 +4812,12 @@ class WebApi:
                         me_start,
                         them_start,
                     )
+                now = time.monotonic()
+                if now - last_lag_at >= 1.0:
+                    last_lag_at = now
+                    last_lag = coordinator.lag_seconds()
+                    peak_lag = max(peak_lag, last_lag)
+                    self._put("live_lag", round(last_lag, 1))
                 drained = (me_start, them_start) != before
                 event = self._live_stop_event
                 if event is None:
@@ -4823,6 +4872,18 @@ class WebApi:
                 self._live_thread = None
                 self._live_stop_event = None
                 self._live_running = False
+                # The drawer only exists while recording; a stale lag would
+                # greet the next capture as if it were already behind.
+                self._put("live_lag", 0.0)
+                if lag_started:
+                    # One number per recording: the drawer's strip only shows a
+                    # problem live, so this is how a session's actual lag can be
+                    # checked against what the user saw.
+                    log.info(
+                        "live: streaming lag peak=%.1fs final=%.1fs",
+                        peak_lag,
+                        last_lag,
+                    )
 
     @staticmethod
     def _stream_timeline_start(stream, start_index: int) -> float:
@@ -4831,6 +4892,60 @@ class WebApi:
             if 0 <= index < len(stream.chunks):
                 return float(stream.chunks[index].t_start)
         return 0.0
+
+    @staticmethod
+    def _power_plugged() -> Optional[bool]:
+        """Whether the machine runs on AC power, or ``None`` when unknown.
+
+        A laptop that drops to battery may power the discrete GPU down, which
+        leaves the live runtime resolving ``auto`` to the CPU — and the CPU
+        path is slower than real time. Recording it next to the backend turns
+        that from a guess into a log line.
+        """
+        try:
+            import psutil
+        except Exception:  # noqa: BLE001
+            return None
+        try:
+            battery = psutil.sensors_battery()
+        except Exception:  # noqa: BLE001
+            return None
+        return None if battery is None else bool(battery.power_plugged)
+
+    def _publish_live_start_conditions(self, coordinator) -> None:
+        """Record what the live model was actually given to run on.
+
+        ``load_model`` reports the backend the runtime resolved for ``auto``,
+        and that is the difference between a live drawer that keeps up and one
+        that falls permanently behind: on this hardware the GPU path runs far
+        faster than real time while the CPU path is slower than it. Alongside
+        it, note whether a local WhisperX engine is still resident in the pool
+        (it competes for the same device memory) and whether the machine is on
+        AC power.
+        """
+        from transcribe.engine_pool import has_cached
+
+        info = getattr(coordinator, "backend_info", {}) or {}
+        backend = str(getattr(coordinator, "model_backend", "") or "")
+        architecture = str(info.get("architecture") or "")
+        resident = has_cached("local")
+        log.info(
+            "live: streaming model loaded backend=%s arch=%s model=%s "
+            "local_engine_resident=%s power_plugged=%s",
+            backend or "<unknown>",
+            architecture or "<unknown>",
+            self.settings.live_streaming_model,
+            resident,
+            self._power_plugged(),
+        )
+        self._put(
+            "live_backend",
+            {
+                "backend": backend,
+                "architecture": architecture,
+                "local_engine_resident": resident,
+            },
+        )
 
     def _streaming_drain_once(
         self,
@@ -5878,6 +5993,9 @@ class WebApi:
                 "transcript_quality": getattr(
                     self, "_last_transcript_quality", ""
                 ),
+                "transcription_engine": getattr(
+                    self, "_last_transcription_engine", ""
+                ),
                 "transcription_method": getattr(
                     self, "_last_transcription_method", ""
                 ),
@@ -5947,6 +6065,9 @@ class WebApi:
             )
             self._last_transcript_quality = snapshot.get(
                 "transcript_quality", ""
+            )
+            self._last_transcription_engine = snapshot.get(
+                "transcription_engine", ""
             )
             self._last_transcription_method = snapshot.get(
                 "transcription_method", ""
@@ -6504,6 +6625,7 @@ class WebApi:
                     self._last_stem = stem
                     self._last_transcript_is_draft = False
                     self._last_transcript_quality = quality
+                    self._last_transcription_engine = engine_key
                     self._last_transcription_method = quality_method
                     self._last_transcription_model_id = engine_model
                     self._last_transcription_language = language
@@ -6669,6 +6791,7 @@ class WebApi:
                     getattr(self, "_last_transcription_method", ""),
                     getattr(self, "_last_transcription_model_id", ""),
                     getattr(self, "_last_transcription_language", ""),
+                    engine=getattr(self, "_last_transcription_engine", ""),
                     remote_speakers_combined=bool(
                         getattr(self, "_last_remote_speakers_combined", False)
                     ),
@@ -6758,6 +6881,7 @@ class WebApi:
                         getattr(self, "_last_transcription_method", ""),
                         getattr(self, "_last_transcription_model_id", ""),
                         getattr(self, "_last_transcription_language", ""),
+                        engine=getattr(self, "_last_transcription_engine", ""),
                         remote_speakers_combined=bool(
                             getattr(
                                 self,
@@ -6896,6 +7020,9 @@ class WebApi:
             self._last_transcript_is_draft = bool(loaded.get("draft", False))
             self._last_transcript_quality = str(
                 transcription.get("quality", "improved")
+            )
+            self._last_transcription_engine = str(
+                transcription.get("engine", "")
             )
             self._last_transcription_method = str(
                 transcription.get("method", "")

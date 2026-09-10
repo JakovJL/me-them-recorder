@@ -48,3 +48,48 @@ export function effectivePostStopChoice(postStop, liveMethod, engine) {
   if (engine === 'nemotron') return '';
   return liveMethod === 'streaming' ? 'keep_quick' : 'ask';
 }
+
+const NEMOTRON_FAMILY = 'Nemotron 3.5 0.6B';
+
+/** ``nemotron-3.5-asr-streaming-0.6b-Q4_K_M`` → ``Q4`` (mirrors the sidebar
+ * picker's label format so both name the same run the same way). */
+function nemotronQuant(modelId) {
+  const quant = String(modelId || '').split('-').pop() || '';
+  return quant.replace('_K_M', '').replace('_0', '');
+}
+
+/**
+ * Name the engine + model that produced a transcript, for the history card.
+ *
+ * ``engine`` is written by the current build. Meetings saved before it exists
+ * still have ``method`` and ``model_id``, and those are enough to name the
+ * engine honestly: only the Nemotron offline replay reports ``method ==
+ * "offline"``, and Groq is the only engine whose ids carry a ``whisper-``
+ * prefix (the local ids are bare sizes like ``large-v3-turbo``).
+ *
+ * Returns '' when nothing can be named, so the caller renders no chip rather
+ * than a placeholder.
+ */
+export function transcriptionModelLabel(transcription) {
+  const modelId = String(transcription?.model_id || '');
+  const engine = String(transcription?.engine || '')
+    || legacyEngine(transcription)
+    || (modelId ? 'local' : '');
+  if (!engine) return '';
+  if (engine === 'nemotron') {
+    const quant = nemotronQuant(modelId);
+    return quant ? `${NEMOTRON_FAMILY} · ${quant}` : NEMOTRON_FAMILY;
+  }
+  if (engine === 'groq') return modelId ? `Groq · ${modelId}` : 'Groq';
+  if (engine === 'local') return modelId ? `WhisperX · ${modelId}` : 'WhisperX';
+  return modelId;
+}
+
+/** Derive the engine for a meeting saved before the ``engine`` field existed. */
+function legacyEngine(transcription) {
+  const modelId = String(transcription?.model_id || '');
+  if (String(transcription?.method || '') === 'offline') return 'nemotron';
+  if (modelId.startsWith('nemotron-')) return 'nemotron';
+  if (modelId.startsWith('whisper-')) return 'groq';
+  return '';
+}

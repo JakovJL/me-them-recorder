@@ -3,6 +3,7 @@ import nemotronFeature from './nemotron-feature.js';
 import personalizeFeature from './personalize-feature.js';
 import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
+import messagesFeature from './messages-feature.js';
 
 export default {
   ...liveFeature.es,
@@ -10,6 +11,7 @@ export default {
   ...personalizeFeature.es,
   ...mcpFeature.es,
   ...participationFeature.es,
+  ...messagesFeature.es,
   'dialog.cancel': 'Cancelar',
   'dialog.download': 'Descargar',
   'dialog.delete': 'Eliminar',

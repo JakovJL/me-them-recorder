@@ -110,6 +110,14 @@ class _StreamState:
     buffer_text: str = ""
     # Cumulative input_ms fed to the recognizer (energy bookkeeping).
     fed_ms: int = 0
+    # Cumulative *voiced* audio fed so far, and the value it had when the
+    # recognizer last produced text. Both counters advance only on speech, so
+    # their difference is "how much speech has no text yet" — a duration that
+    # silence cannot inflate, whether the quiet came before or after the words.
+    # Absolute stream positions cannot express this: they carry every silent
+    # millisecond between the last text and the newest speech.
+    voiced_ms: float = 0.0
+    text_voiced_ms: float = 0.0
     # Input_ms position of the first voiced batch; the first segment starts
     # there rather than at the stream start so pre-speech silence does not
     # shift the merged me/them ordering.
@@ -154,6 +162,12 @@ class StreamingCoordinator:
         self._segments: list[Segment] = []
         self._lock = threading.RLock()
         self._active = False
+        # What ``load_model`` reported about the model it actually loaded
+        # (backend + architecture). The runtime resolves ``auto`` itself, so
+        # this is the only place that knows whether the live model ended up on
+        # the GPU or fell back to the CPU — the difference between keeping up
+        # with a call and falling permanently behind it.
+        self.backend_info: dict = {}
         # The first recognizer result must be visible immediately; subsequent
         # updates are rate-limited to four per second. The budget is
         # per stream: the drain loop always feeds "me" before "them", so one
@@ -174,6 +188,33 @@ class StreamingCoordinator:
         with self._lock:
             return list(self._segments)
 
+    @property
+    def model_backend(self) -> str:
+        """Backend the runtime actually selected (``vulkan`` / ``cpu`` / "")."""
+        return str(self.backend_info.get("backend") or "")
+
+    def lag_seconds(self) -> float:
+        """How much speech has been fed that the drawer has no text for yet.
+
+        Both counters move only on speech: ``voiced_ms`` grows as voiced batches
+        are fed, ``text_voiced_ms`` jumps when the recognizer answers. Their
+        difference is therefore a *duration of speech*, not a distance along the
+        stream — measuring from the raw fed position counted every silent second
+        of a call as backlog, and even a voiced-position difference carried the
+        silence sitting between the last text and the newest words. Audio still
+        in ``pending`` has not reached the recognizer and is added as-is. The
+        worst stream wins: a call is only as live as its slower channel.
+        """
+        worst = 0.0
+        with self._lock:
+            for state in self._states.values():
+                stalled_s = max(
+                    0.0, state.voiced_ms - state.text_voiced_ms
+                ) / 1000.0
+                pending_s = state.pending.size / MODEL_SAMPLE_RATE
+                worst = max(worst, stalled_s + pending_s)
+        return worst
+
     def start(
         self, model_path, *, backend: str, language: str, context_right: int = 0
     ) -> None:
@@ -181,7 +222,8 @@ class StreamingCoordinator:
         if locale is None:
             raise ValueError(f"unsupported streaming language: {language}")
         self.client.hello()
-        self.client.load_model(model_path, backend)
+        loaded = self.client.load_model(model_path, backend)
+        self.backend_info = dict(loaded) if isinstance(loaded, dict) else {}
         try:
             self.client.begin("me", locale, context_right=context_right or None)
             self.client.begin("them", locale, context_right=context_right or None)
@@ -246,6 +288,7 @@ class StreamingCoordinator:
                     state.silence_ms = 0.0
                     state.pause_flush_done = False
                     state.last_voiced_end_ms = state.fed_ms + BATCH_MS
+                    state.voiced_ms += BATCH_MS
                 else:
                     state.silence_ms += BATCH_MS
                 state.fed_ms += BATCH_MS
@@ -291,8 +334,14 @@ class StreamingCoordinator:
             raise LiveRuntimeWorkerError(
                 f"live runtime rewrote committed {stream_id} text"
             )
+        produced_text = (
+            committed != state.committed_text or unstable != state.unstable_text
+        )
         state.committed_text = committed
         state.unstable_text = unstable
+        if produced_text:
+            # The recognizer answered for everything voiced it has been fed.
+            state.text_voiced_ms = state.voiced_ms
         input_ms = max(0, int(result.get("input_ms") or 0))
         if suffix:
             if not state.buffer_text.strip():

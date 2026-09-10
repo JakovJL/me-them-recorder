@@ -1,9 +1,9 @@
 <script>
   import { call } from '../lib/bridge.js';
-  import { settings, status, updateDialogOpen, updateStatus, recState } from '../lib/store.js';
+  import { settings, status, updateDialogOpen, updateStatus, recState, messages, messagesOpen, messagesUnread } from '../lib/store.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import Logo from './Logo.svelte';
-  import { Download } from 'lucide-svelte';
+  import { AlertTriangle, Download } from 'lucide-svelte';
 
   // Tally lamp: like a camera's REC light, it stays lit for the whole
   // session wherever the user navigates (history, workspace, settings).
@@ -43,6 +43,23 @@
     {#if ['available', 'downloading', 'ready', 'error'].includes($updateStatus.state) && $updateStatus.available_version}
       <button class="update" on:mousedown|stopPropagation on:click={() => updateDialogOpen.set(true)} title={$t('update.open')}>
         <Download size={11} /> v{$updateStatus.available_version}
+      </button>
+    {/if}
+    {#if $messages.length > 0}
+      <!-- Durable counterpart of the 4-second toast: the lamp that stays lit
+           after the toast is gone. The dot is the "something happened that you
+           have not read" signal; the count keeps it honest. -->
+      <button
+        class="log"
+        class:unread={$messagesUnread > 0}
+        on:mousedown|stopPropagation
+        on:click={() => messagesOpen.set(true)}
+        title={$t('messages.open')}
+        aria-label={$t('messages.open')}
+      >
+        <AlertTriangle size={11} />
+        {#if $messagesUnread > 0}<span class="log-dot" aria-hidden="true"></span>{/if}
+        <span class="log-count">{$messages.length}</span>
       </button>
     {/if}
   </div>
@@ -94,6 +111,13 @@
   .tally.on .tally-dot { background: var(--record-color); box-shadow: 0 0 6px rgba(var(--record-rgb), 0.8); }
   .update { display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-full); color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 12%, transparent); font-size: var(--font-size-micro); font-family: var(--font-mono); }
   .update:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  /* Message-log chip: quiet when everything has been read, warning-toned while
+     unread entries wait. */
+  .log { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--text-dim); background: var(--surface-subtle); font-size: var(--font-size-micro); font-family: var(--font-mono); }
+  .log:hover { color: var(--text); border-color: var(--accent); }
+  .log.unread { border-color: color-mix(in srgb, var(--warning-text) 45%, var(--border)); color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 10%, transparent); }
+  .log-count { font-weight: var(--font-weight-semibold); }
+  .log-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--record-color); box-shadow: 0 0 6px rgba(var(--record-rgb), 0.8); }
   /* Transient status breadcrumb (backend + bridge publish into the ``status``
      store): finalizing transcript, saved segments, transcription progress.
      Subtle by design — the stage card in the right sidebar carries the

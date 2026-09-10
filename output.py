@@ -174,6 +174,10 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
                 "has_qa": (out_dir / f"{path.stem}.qa.json").is_file(),
                 "title": load_meeting_title(path.stem, out_dir=out_dir),
                 "speakers": speakers,
+                # Which engine/model produced this transcript. ``loaded`` already
+                # carries the normalized sidecar, so exposing it here costs no
+                # extra read; legacy meetings report empty fields.
+                "transcription": loaded["transcription"],
                 "analysis_icon": (
                     analysis_icon
                     if isinstance(analysis_icon, str)
@@ -263,6 +267,7 @@ def load_meeting_title(stem: str, out_dir: Path = OUTPUT_DIR) -> str:
 
 
 _DEFAULT_TRANSCRIPTION_METADATA = {
+    "engine": "",
     "quality": "improved",
     "method": "",
     "model_id": "",
@@ -296,6 +301,7 @@ def load_transcription_metadata(
     }:
         return {**_DEFAULT_TRANSCRIPTION_METADATA, "meeting_glossary": []}
     return {
+        "engine": str(value.get("engine") or ""),
         "quality": value["quality"],
         "method": str(value.get("method") or ""),
         "model_id": str(value.get("model_id") or ""),
@@ -317,6 +323,7 @@ def save_transcription_metadata(
     language: str,
     out_dir: Path = OUTPUT_DIR,
     *,
+    engine: str = "",
     remote_speakers_combined: bool = False,
     meeting_glossary: object = None,
 ) -> Path:
@@ -327,6 +334,7 @@ def save_transcription_metadata(
     meta_path = out_dir / f"{safe_stem}.meta.json"
     payload = _load_meeting_metadata_payload(safe_stem, out_dir)
     payload["transcription"] = {
+        "engine": str(engine or ""),
         "quality": quality,
         "method": str(method or ""),
         "model_id": str(model_id or ""),

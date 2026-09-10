@@ -1,10 +1,10 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, recState, recordingElapsed, transcriptionState, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState } from '../lib/store.js';
+  import { level, channelHealth, recState, displayDuration, transcriptionState, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { start, stop, retrySave, pause, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
-  import { _hhmmss } from '../lib/format.js';
+  import { recordingReadout } from '../lib/format.js';
   import { Loader2, Pause, Square, Play, FileAudio, Files, Check, X, Layers3, RotateCcw } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
   import Expandable from './Expandable.svelte';
@@ -420,7 +420,7 @@
   // The 60 engraved ticks are a real seconds scale: while capturing, the
   // head advances one tick per second (a full revolution is exactly one
   // minute) and drags a short phosphor afterglow behind it, in record red.
-  // Driven directly by recordingElapsed — the same store that feeds the
+  // Driven directly by displayDuration — the same store that feeds the
   // readout — so the hand and the timecode can never disagree, and a pause
   // freezes both mid-fade. The head ticks once per second; the previous
   // second's tick fades out as the current second runs, keeping the
@@ -533,7 +533,7 @@
   // discipline as the spark trail. Purely store-driven, so it stays in
   // lockstep with the readout by construction.
   function updateSecondsTicks() {
-    const elapsed = Math.max(0, $recordingElapsed || 0);
+    const elapsed = Math.max(0, $displayDuration || 0);
     const whole = Math.floor(elapsed);
     const frac = elapsed - whole; // 0..1 through the current second
     const head = whole % TICK_COUNT;
@@ -828,7 +828,7 @@
     {/if}
   </div>
 
-  <div class="timer">{_hhmmss($recordingElapsed)}</div>
+  <div class="timer">{recordingReadout($displayDuration, capturing)}</div>
 
   {#if saveError}
     <div class="save-recovery" role="alert">

@@ -20,13 +20,16 @@ dom.window.pywebview = {
   },
 };
 
-const { settings, settingsOpen, desiredSettingsSection, modelsState } = await import('../src/lib/store.js');
+const { settings, settingsOpen, desiredSettingsSection, modelsState, liveLag, liveLagKnown, recState } = await import('../src/lib/store.js');
 
 let components;
 before(async () => {
+  // One call: the compiled lucide stub is cached by URL, so a second
+  // loadComponents would keep serving the first run's icon exports.
   components = await loadComponents([
     'components/Sidebar.svelte',
     'components/Dropdown.svelte',
+    'components/LivePanel.svelte',
   ]);
 });
 
@@ -147,6 +150,76 @@ describe('sidebar live transcription module', () => {
     assert.equal(chunked.disabled, true);
     assert.equal(streaming.disabled, true);
     assert.match(document.querySelector('.live-note').textContent, /Room mode/);
+    cleanup();
+  });
+});
+
+describe('live drawer lag strip', () => {
+  function renderPanel() {
+    // The drawer only mounts while a Call/Online capture is live.
+    settings.update((s) => ({
+      ...s, mode: 'call', live_transcription: true, live_transcription_method: 'streaming',
+    }));
+    recState.set('recording');
+    liveLagKnown.set(false);
+    liveLag.set(0);
+    const instance = mount(components.LivePanel, { target: document.body });
+    return {
+      cleanup() {
+        unmount(instance);
+        recState.set('idle');
+        document.body.innerHTML = '';
+      },
+    };
+  }
+
+  test('shows nothing for an engine that does not measure lag', async () => {
+    // The chunked worker never reports one, so a permanent "0 s behind" strip
+    // would be a claim the app cannot make.
+    const { cleanup } = renderPanel();
+    await tick();
+    assert.equal(document.querySelector('.live-lag-strip'), null);
+    cleanup();
+  });
+
+  test('shows the reading while the text keeps up, without alarming', async () => {
+    const { cleanup } = renderPanel();
+    liveLagKnown.set(true);
+    liveLag.set(0.4);
+    await tick();
+
+    const strip = document.querySelector('.live-lag-strip');
+    assert.ok(strip, 'the number must be visible so it can be trusted');
+    assert.match(strip.textContent, /0\.4/, 'sub-second readings need a decimal');
+    assert.equal(strip.classList.contains('live-behind'), false, 'not a warning yet');
+    cleanup();
+  });
+
+  test('switches to a warning tone once the drawer stops being live', async () => {
+    const { cleanup } = renderPanel();
+    liveLagKnown.set(true);
+    liveLag.set(42);
+    await tick();
+
+    const strip = document.querySelector('.live-lag-strip');
+    assert.ok(strip);
+    assert.match(strip.textContent, /42/);
+    assert.equal(strip.classList.contains('live-behind'), true);
+    cleanup();
+  });
+
+  test('falls back out of the warning tone when recognition catches up', async () => {
+    const { cleanup } = renderPanel();
+    liveLagKnown.set(true);
+    liveLag.set(30);
+    await tick();
+    assert.equal(document.querySelector('.live-lag-strip').classList.contains('live-behind'), true);
+
+    liveLag.set(0.2);
+    await tick();
+    const strip = document.querySelector('.live-lag-strip');
+    assert.ok(strip, 'the reading stays visible');
+    assert.equal(strip.classList.contains('live-behind'), false);
     cleanup();
   });
 });

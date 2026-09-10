@@ -9,7 +9,7 @@
   import {
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
-    transcriptionStage, channelHealth, recordingElapsed, currentMeeting, analysisState,
+    transcriptionStage, channelHealth, displayDuration, analysisState,
     analysisProgress, questionState, questionProgress, modelsState, modelDownload, settings,
     meetingTitle, themName, meetingMetaLoaded, meetingMetaMode,
   } from '../lib/store.js';
@@ -148,10 +148,10 @@
   $: resultMeta = $t('rightbar.resultMeta', {
     count: $transcript.length,
     mode: $t('mode.' + resultMode),
-    // While re-transcribing, an opened saved meeting still carries the old
-    // duration. Do not present it as the duration of the in-flight operation;
-    // the final done event supplies the duration of the new segments.
-    duration: formatDuration(transcribing ? 0 : ($currentMeeting?.duration ?? $recordingElapsed)),
+    // The duration of the meeting this line describes, from the same store the
+    // recorder readout uses. This line only renders in the ``ready`` stage, so
+    // an in-flight transcription never reaches here.
+    duration: formatDuration($displayDuration),
   });
   // The backend phase-encodes (done, total) — raw counts read as noise like
   // "1/1000" — so decode the phase and show an overall percent instead.

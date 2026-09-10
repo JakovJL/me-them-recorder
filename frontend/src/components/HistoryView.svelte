@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import {
-    AudioLines, BookOpen, Briefcase, Calendar as CalendarIcon, ChevronRight, Clock3, Coffee, Copy, FileText, MessageCircle, Mic, NotebookText, Pencil, RefreshCw, Search, Sparkles, Trash2, Users,
+    AudioLines, BookOpen, Briefcase, Calendar as CalendarIcon, ChevronRight, Clock3, Coffee, Copy, Cpu, FileText, MessageCircle, Mic, NotebookText, Pencil, RefreshCw, Search, Sparkles, Trash2, Users,
   } from 'lucide-svelte';
   import MeetingsCalendar from './MeetingsCalendar.svelte';
   import EmptyState from './EmptyState.svelte';
@@ -21,6 +21,7 @@
   import { call, showToast } from '../lib/bridge.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
   import { formatDateTime, formatDuration } from '../lib/format.js';
+  import { transcriptionModelLabel } from '../lib/transcription.js';
 
   let search = '';
   let refreshing = false;
@@ -53,6 +54,9 @@
       meeting.excerpt || '',
       meeting.saved_at || '',
       formatDateTime(meeting.saved_at, $locale),
+      // The engine/model that produced the transcript is searchable too, so
+      // "which meetings did Nemotron transcribe" is answerable.
+      transcriptionModelLabel(meeting.transcription),
       ...(meeting.speakers || []),
     ].join(' ').toLocaleLowerCase();
     return haystack.includes(query);
@@ -203,6 +207,7 @@
     <div class="meeting-list">
       {#each filtered as meeting (meeting.stem)}
         {@const glyph = GLYPH_BY_ID[meeting.analysis_icon] || FileText}
+        {@const modelLabel = transcriptionModelLabel(meeting.transcription)}
         <div
           class="meeting card"
           role="button"
@@ -223,6 +228,11 @@
             <span class="meta">
               <span><Clock3 size={13} />{formatDuration(meeting.duration)}</span>
               <span>{$t('history.segments', { count: meeting.segment_count })}</span>
+              {#if modelLabel}
+                <span class="model" title={$t('sidebar.model')} aria-label={$t('sidebar.model')}>
+                  <Cpu size={13} />{modelLabel}
+                </span>
+              {/if}
               {#if meeting.has_analysis}<span class="summary"><Sparkles size={12} />{$t('history.hasSummary')}</span>{/if}
               {#if meeting.has_qa}<span class="summary"><MessageCircle size={12} />{$t('history.hasQa')}</span>{/if}
             </span>
@@ -309,6 +319,9 @@
   .meta { display: flex; align-items: center; gap: 11px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .meta span { display: inline-flex; align-items: center; gap: 4px; }
   .meta .summary { color: var(--accent-ink); }
+  /* Which engine/model produced this transcript. Quieter than the summary/QA
+     chips: it is reference information, not a call to action. */
+  .meta .model { color: var(--text-dim); font-family: var(--font-mono); }
   .excerpt { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-control); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
   .open-state { color: var(--text-dim); }
   .copy-btn, .rename-btn, .delete-btn { color: var(--text-dim); transition: opacity 0.15s, color 0.15s, background 0.15s; }

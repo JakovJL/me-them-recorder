@@ -3,6 +3,7 @@ import nemotronFeature from './nemotron-feature.js';
 import personalizeFeature from './personalize-feature.js';
 import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
+import messagesFeature from './messages-feature.js';
 
 export default {
   ...liveFeature.ko,
@@ -10,6 +11,7 @@ export default {
   ...personalizeFeature.ko,
   ...mcpFeature.ko,
   ...participationFeature.ko,
+  ...messagesFeature.ko,
   'dialog.cancel': '취소',
   'dialog.download': '다운로드',
   'dialog.delete': '삭제',

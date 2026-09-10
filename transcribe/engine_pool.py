@@ -21,6 +21,7 @@ no reason to tie their lifetime to one ``WebApi`` instance.
 from __future__ import annotations
 
 import contextlib
+import gc
 import logging
 import threading
 from typing import Optional
@@ -98,3 +99,54 @@ def clear_engine_cache() -> None:
     with _cache_lock:
         _engine_cache.clear()
         _operation_locks.clear()
+
+
+def has_cached(engine_key: str) -> bool:
+    """Whether any model of this engine is currently resident in the pool."""
+    with _cache_lock:
+        return any(key[0] == engine_key for key in _engine_cache)
+
+
+def release_local_engines() -> int:
+    """Drop cached local engines and hand their device memory back.
+
+    The pool keeps a warmed WhisperX engine for the whole session, and CUDA
+    holds on to the memory it allocated for it. An engine that does not use
+    that model — most visibly the Nemotron live runtime, which resolves its
+    own ``auto`` backend — can then be pushed off the GPU by the residency it
+    never asked for. Dropping the entry and clearing the allocator cache gives
+    the device back. Returns the number of engines released.
+
+    Only ``local`` entries are touched: Groq and the live runtime do not share
+    this pool, and a later Whisper pass rebuilds on demand through the same
+    ``get_engine`` path.
+    """
+    with _cache_lock:
+        keys = [key for key in _engine_cache if key[0] == "local"]
+        dropped = [_engine_cache.pop(key) for key in keys]
+        for engine in dropped:
+            _operation_locks.pop(id(engine), None)
+    if not dropped:
+        return 0
+    _reclaim_device_memory()
+    return len(dropped)
+
+
+def _reclaim_device_memory() -> None:
+    """Best-effort device-memory reclaim after engines are dropped.
+
+    Dropping the Python reference is not enough on its own: CUDA keeps its
+    allocator cache, so the memory is still held. Every step is best-effort —
+    the frozen CPU build ships without torch, and no failure here may break a
+    configuration change.
+    """
+    gc.collect()
+    try:
+        import torch
+    except Exception:  # noqa: BLE001
+        return
+    try:
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:  # noqa: BLE001
+        log.debug("engine_pool: device memory reclaim failed", exc_info=True)

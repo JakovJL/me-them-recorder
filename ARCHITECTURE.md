@@ -230,6 +230,21 @@ saved transcript. The owning worker immediately drains the next available
 capture snapshot after each feed and sleeps only 10 ms while audio is arriving
 (100 ms when idle); the previous unconditional 100-ms poll could make Q8 lose
 real time even when native inference itself was faster than the 320-ms window.
+That budget has little headroom: a Call feeds two streams at real time through
+sequential synchronous round-trips to the sidecar, so the live drawer depends on
+the model actually running on the GPU. The runtime resolves `backend="auto"`
+itself, so the coordinator keeps what `load_model` reported and the worker logs
+it with the power state and whether a warmed local engine is still resident —
+three facts that separate a throughput problem from a device-selection one
+(the CPU path is slower than real time on this hardware, and a resident
+WhisperX engine holds memory the live model needs). The coordinator also
+reports how much speech has been fed without text coming back — a duration of
+voiced audio, so a quiet channel can never accumulate a fake backlog — which
+the worker publishes for the UI; a live view that has stopped being live is now
+stated rather than inferred from text that quietly recedes. Because of that
+memory competition, leaving the local engine releases its pooled WhisperX
+instance instead of keeping it resident for the whole session, and says so,
+since the next local transcription will pay a cold load.
 The same coordinator powers the `nemotron` engine's post-Stop offline final
 (`transcribe/offline.py.decode_recording`): a dedicated worker loads each saved
 track as 16 kHz mono (`audio.io.load_audio_mono`), feeds it through a fresh
@@ -308,10 +323,12 @@ transcript dirty, and removes stale saved analysis sidecars on the next transcri
 save. Re-transcription uses retained source audio and the ordinary full-pass
 pipeline; it never creates a second transcription implementation.
 
-During a retry or template-driven re-transcription, the frontend clears the
-capture timer while the old saved meeting remains selected. The final
-transcription `done` event carries the new maximum segment end timestamp, which
-replaces the old meeting duration in the result passport after success.
+During a retry or template-driven re-transcription, the frontend leaves the
+frozen capture timer alone: the recorder readout and the result passport both
+render the selected meeting's own duration (the `displayDuration` store), so a
+capture time from an earlier recording is never presented as current work. The
+final transcription `done` event carries the new maximum segment end timestamp,
+which replaces the old meeting duration in the result passport after success.
 
 ## Capture health and automatic output
 

@@ -12,6 +12,7 @@
   import SettingsDialog from './components/SettingsDialog.svelte';
   import UpdateDialog from './components/UpdateDialog.svelte';
   import LocalSetupDialog from './components/LocalSetupDialog.svelte';
+  import MessagesDialog from './components/MessagesDialog.svelte';
   import FirstRunGuide from './components/FirstRunGuide.svelte';
   import ExitConfirmDialog from './components/ExitConfirmDialog.svelte';
   import ConfirmHost from './components/ConfirmHost.svelte';
@@ -60,6 +61,7 @@
   </div>
   <SettingsDialog />
   <UpdateDialog />
+  <MessagesDialog />
   <LocalSetupDialog />
   <FirstRunGuide />
   <ExitConfirmDialog />

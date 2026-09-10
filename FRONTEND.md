@@ -59,7 +59,7 @@ TopBar                                    (title + window controls: drag/min/hid
 │          │      ├─ Summary tab    │          │
 │          │      └─ Questions tab  │          │
 └──────────┴────────────────────────┴──────────┘
-SettingsDialog / UpdateDialog / LocalSetupDialog / FirstRunGuide (modal overlays;
+SettingsDialog / UpdateDialog / MessagesDialog / LocalSetupDialog / FirstRunGuide (modal overlays;
 SettingsDialog's nav sections: models, ai, transcription, appearance, keys,
 MCP (per-client registration for Claude Desktop, Cursor, ZCode, OpenCode,
 Codex CLI + manual JSON copy; each client renders as a card row with a
@@ -176,7 +176,17 @@ Two directions, both thread-safe:
    `transcription_warning` is the persistent payload published when text
    succeeded but the requested speaker-separation pass failed (also part of
    initial state). `live_state` toggles `streaming` / `processing` so the live
-   drawer can time a window's inference. Initial state also seeds
+   drawer can time a window's inference. `live_lag` carries how many seconds of
+   speech the streaming drawer has no text for yet (the streaming worker only);
+   the bridge stores it in `liveLag` and records that a reading arrived in
+   `liveLagKnown` — the chunked worker never sends one, so that flag is what
+   lets the drawer tell "caught up" from "not measured" — warns once per
+   recording through the message log past 10 s, and the drawer shows the reading
+   continuously, switching its strip to a warning tone past 5 s. The worker also
+   logs one line per session
+   (`live: streaming lag peak=… final=…`), which is how the reading is checked
+   against what the user saw. Initial
+   state also seeds
    `glossary_templates`; its event replaces that store snapshot after CRUD.
    Initial state's `first_run_offer` (`"fresh"` / `"stuck"` / `null`, absent in
    the dev mock) is mapped by the exported `bridge.applyFirstRunOffer(offer)`
@@ -328,14 +338,20 @@ string lives in the frontend dictionary.
 
 - `src/App.svelte` — layout: `TopBar` + `Sidebar` + `content` (`Recorder` /
   `HistoryView` / `MeetingWorkspace`, toggled by the `view` store) + `RightSidebar` +
-  `SettingsDialog`, `UpdateDialog`, `LocalSetupDialog`, `FirstRunGuide`, and the
+  `SettingsDialog`, `UpdateDialog`, `MessagesDialog`, `LocalSetupDialog`,
+  `FirstRunGuide`, and the
   single global `Toasts` feedback layer above modal dialogs. The Space-bar
   start/stop shortcut is suppressed while the first-run guide is open. Switching `view` replays a
   quiet 180 ms fade-and-rise on the content via the shared `.mount-fade`
   utility; it is killed by the `motion-off` kill-list and
   `prefers-reduced-motion`.
 - `src/lib/bridge.js` — wraps `window.pywebview.api`, poll loop, and toast
-   helper. Startup waits for the real `pywebviewready` event before reading
+   helper. `showToast(message, kind, target)` shows the four-second banner and,
+   for `error` / `warn`, also records the same payload in the session message log
+   (`pushMessage`); `target` is an optional `{view, meetingTab}` the log uses to
+   jump back. Backend `warn` / `error` events and the component-level history
+   toasts all flow through it, so every problem reaches the log without editing
+   each call site. Startup waits for the real `pywebviewready` event before reading
    initial settings. The fake browser API exists only behind Vite's compile-time
    `DEV` flag after a short grace period, so it is removed from production
    bundles and cannot replace restored preferences with development defaults.
@@ -348,7 +364,12 @@ string lives in the frontend dictionary.
    Nemotron-engine strings (engine label, guide hardware detection/card,
    offline-final status/provenance, room-fallback warning, improve-picker and
    setup-component keys) live in `locales/nemotron-feature.js` and spread into
-   all 15 locale dictionaries. Pluralization
+   all 15 locale dictionaries, and the message-log strings
+   (`messages.title`/`hint`/`empty`/`clear`/`open`/`close`) live in
+   `locales/messages-feature.js` the same way, and the live lag strings
+   (`live.behind`, `live.behindHint`) in the `resources` block of
+   `locales/live-feature.js` — the same block that already carries the live
+   start/warning messages. Pluralization
    covers the supported one/few/many/other rules; East Asian, Indonesian, and
    Vietnamese use `other`. Adding a language requires a dictionary, a plural
    rule, `UI_LANGUAGES`, and the matching backend `config.UI_LANGUAGES` entry.
@@ -370,10 +391,22 @@ string lives in the frontend dictionary.
    `questionState`, `questionError`, `questionProgress`, `questionHistory`,
     `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`,
     `liveUnstable`,
+    `liveLag` (seconds of speech the streaming drawer has no text for yet; fed by
+    the `live_lag` event, 0 after every new recording) and `liveLagKnown`
+    (whether this recording is measured at all),
     `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`,
     `glossaryTemplates`,
     `themName`, `guideState`, `micTestLevel`, …),
-    plus `resetRecordingUi()`. The explicit **New recording** action calls this
+    plus the `displayDuration` derived store (the open meeting's own duration
+    when one exists, otherwise the capture timer) that both the recorder readout
+    and the right-sidebar result meta read, the session message log
+    (`messages` newest-first, `messagesUnread`, `messagesOpen`, `MESSAGE_LIMIT`)
+    with its `pushMessage` / `markMessagesRead` / `clearMessages` helpers, and
+    `resetRecordingUi()`. The message log is the durable counterpart of the
+    four-second toast — see `MessagesDialog` — and deliberately survives
+    `resetRecordingUi`, so starting a new recording does not discard a warning
+    the user has not read. The
+    explicit **New recording** action calls this
     reset to clear the previous timer, levels, warning, transcript, analysis/Q&A,
     save flags, and current-meeting identity before returning to the recorder.
     Persisted history and source files are not deleted. It also clears the
@@ -412,8 +445,18 @@ string lives in the frontend dictionary.
   without resuming capture. Start, import, UI reset, navigation, and
   configuration guards include that state, so no action can replace the
   backend-owned RAM session. The authoritative elapsed time comes from backend
-  `timer` events and freezes when capture closes.
-- `src/lib/format.js` — shared formatting helpers: `_hhmmss`, `formatDateTime`
+  `timer` events, freezes when capture closes, and is only reset by a new Start
+  (the backend's `timer` 0.0) or the explicit **New recording** reset — a
+  transcription start no longer clears it. The readout and the right-sidebar
+  result meta both render `displayDuration` (the open meeting's `duration` when
+  one exists, else the frozen capture timer), so the two never disagree about
+  which meeting they describe — and the readout's `recordingReadout` rounding
+  keeps them agreeing to the second.
+- `src/lib/format.js` — shared formatting helpers: `_hhmmss`, `recordingReadout`
+  (the recorder readout as `HH:MM:SS`; floors while capturing so a live second
+  is never shown ahead, and rounds like `formatDuration` once capture closes so
+  the readout and the sidebar duration cannot differ by a second),
+  `formatDateTime`
   (localized date/time), `formatDuration`, `displayModel` (human-friendly model
   name with `fallbackKey`), `formatBytes` (localized units, takes a `translate`
   fn), and `mask` (credential masking).
@@ -431,8 +474,13 @@ string lives in the frontend dictionary.
   月火水木金土日 are distinct and stay.
 - `src/lib/transcription.js` — pure helpers for the processing UI:
   `decodeTranscriptionProgress` (phase + overall percent from the backend's
-  per-phase 1000-unit progress pairs) and `transcriptionLabelKey` (i18n key for
-  the loading-model / diarizing / mic-then-system stages).
+  per-phase 1000-unit progress pairs), `transcriptionLabelKey` (i18n key for
+  the loading-model / diarizing / mic-then-system stages), and
+  `transcriptionModelLabel` (names the engine + model that produced a
+  transcript for the history chip — `Nemotron 3.5 0.6B · Q4`,
+  `WhisperX · large-v3-turbo`, `Groq · …`; for a meeting saved before the
+  `engine` field existed it derives the engine from `method`/`model_id` rather
+  than guessing, and returns `''` when nothing can be named).
 - `src/lib/local-models.js` — direct missing-Whisper selection flow: resolves
   the catalog entry, asks a localized name/size-aware confirmation, preserves
   the previous selection on cancel/failure, and starts the explicit bridge
@@ -470,7 +518,9 @@ string lives in the frontend dictionary.
   saved (call by default), and Room is picked in the sidebar.
 - `src/components/TopBar.svelte` — frameless title bar: the single app identity
   (inline theme-aware `Logo.svelte`, title, and compact version), persistent
-  available-update badge, native window drag, minimize, and × buttons. The × action hides to the system tray;
+  available-update badge, and the message-log chip (count + unread dot, shown
+  only once the log is non-empty; opens `MessagesDialog`), native window drag,
+  minimize, and × buttons. The × action hides to the system tray;
   it does not stop an active recording or background operation. The tally lamp
   (`topbar.rec`) renders only while a session is actually live
   (recording/paused/saving) — idle shows no lamp at all.
@@ -623,9 +673,12 @@ string lives in the frontend dictionary.
    is auto-saved to `output/` under a filename-derived stem and appears in the
    meeting history immediately.
 - `src/components/HistoryView.svelte` — searchable, newest-first list of saved
-  transcript JSON files with title/date/text/speaker search, date, duration,
-  segment count, excerpt, summary badge, a direct copy action, plus delete,
-  rename, and refresh controls. Delete and rename go through themed
+  transcript JSON files with title/date/text/speaker/model search, date,
+  duration, segment count, excerpt, summary badge, a direct copy action, plus
+  delete, rename, and refresh controls. Each row also shows the engine and model
+  that produced its transcript (a quiet mono chip from
+  `transcription.js:transcriptionModelLabel`, omitted when a meeting carries no
+  provenance). Delete and rename go through themed
   `ConfirmDialog` instances (state-driven targets) instead of the OS-drawn
   `window.confirm` / `window.prompt`, which ignored the app's CSS theme. A
   per-day heat **calendar panel**
@@ -984,7 +1037,11 @@ string lives in the frontend dictionary.
   recording indicator (no dot, no LIVE label): the drawer itself is only
   visible while recording, and the streaming text is its own proof of
   liveness — the compact transport, timer and tally lamp already say the
-  session is live. Hidden on stop. Mounted by `Recorder.svelte`.
+  session is live. For the streaming engine the drawer shows its measured lag
+  continuously (one decimal, dim, from `liveLagKnown`), switching to a
+  warning-toned strip past 5 s (`live.behind`) so a reading is always verifiable
+  instead of appearing only when something is wrong. Hidden on stop.
+  Mounted by `Recorder.svelte`.
 
 - `src/components/ChipInput.svelte` — legacy reusable flat tag input (chips plus a text
   field; Enter or comma adds a term, Backspace on an empty field removes the
@@ -1008,7 +1065,13 @@ string lives in the frontend dictionary.
   reduced-motion-safe pop animation. The trigger carries a `title` tooltip with
   the full selected label, so truncated device names stay readable on hover.
   Emits `change` with the selected value.
-- `src/components/Toasts.svelte` — transient notifications.
+- `src/components/Toasts.svelte` — transient notifications. The durable log of
+  the same warnings and errors lives in the titlebar chip →
+  `src/components/MessagesDialog.svelte` (newest-first list, per-kind coloring,
+  empty state, Clear, and a click-through to the `{view, meetingTab}` the entry
+  points at; navigation obeys the same lock the left sidebar applies while a
+  capture or transcription is running). It is reachable from every view,
+  including History, where the right sidebar is not rendered.
 - `src/styles/theme.css` — CSS variables for light/dark themes and the shared
   semantic typography scale. Two visual styles share the token names: the
   default **studio console** (`:root`) and the former look

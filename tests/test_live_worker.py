@@ -450,10 +450,18 @@ def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_pa
         def __init__(self, _client, _emit, *, generation):
             self.generation = generation
             self._segments = []
+            self.backend_info = {}
 
         @property
         def segments(self):
             return list(self._segments)
+
+        @property
+        def model_backend(self):
+            return ""
+
+        def lag_seconds(self):
+            return 0.0
 
         def start(self, _path, *, backend, language):
             pass
@@ -475,6 +483,76 @@ def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_pa
 
     assert drains == [(0, 0), (1, 1)]
     assert signal.waits == [0.01]
+
+
+def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_path, caplog):
+    """A Nemotron session must report how far behind it is and what it ran on."""
+    api = _make_api(monkeypatch)
+    api.settings.live_transcription_method = "streaming"
+    api.settings.live_streaming_model = "nemotron-3.5-asr-streaming-0.6b-Q4_K_M"
+    api._live_gen = 1
+    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object())
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"model")
+    api._live_validated_model = (api.settings.live_streaming_model, model_path)
+
+    class StopSignal:
+        def wait(self, _timeout):
+            api._live_running = False
+            return False
+
+    api._live_stop_event = StopSignal()
+    api._streaming_drain_once = lambda session, coordinator, me, them: (me, them)
+    monkeypatch.setattr(api, "_power_plugged", staticmethod(lambda: True))
+
+    class FakeCoordinator:
+        def __init__(self, _client, _emit, *, generation):
+            self.generation = generation
+            self._segments = []
+            self.backend_info = {"backend": "cpu", "architecture": "parakeet"}
+
+        @property
+        def segments(self):
+            return list(self._segments)
+
+        @property
+        def model_backend(self):
+            return "cpu"
+
+        def lag_seconds(self):
+            return 12.5
+
+        def start(self, _path, *, backend, language):
+            pass
+
+        def finalize(self):
+            return []
+
+        def abort(self):
+            pass
+
+    monkeypatch.setattr("transcribe.streaming.StreamingCoordinator", FakeCoordinator)
+    monkeypatch.setattr("live_runtime_client.get_live_runtime_client", lambda: object())
+
+    api._live_running = True
+    with caplog.at_level("INFO", logger="gui.web_api"):
+        api._run_streaming_live("meeting_live")
+
+    events = api.poll()
+    lag = [ev["payload"] for ev in events if ev["kind"] == "live_lag"]
+    # The worker reports the lag while running and clears it on the way out, so
+    # a stale value cannot greet the next recording.
+    assert 12.5 in lag
+    assert lag[-1] == 0.0
+    backends = [ev["payload"] for ev in events if ev["kind"] == "live_backend"]
+    assert backends and backends[0]["backend"] == "cpu"
+    assert backends[0]["local_engine_resident"] is False
+    # One number per recording, so a session's lag can be checked against what
+    # the user actually saw in the drawer.
+    assert any(
+        "streaming lag peak=12.5s final=12.5s" in record.message
+        for record in caplog.records
+    ), "the session must log its measured lag"
 
 
 def test_run_live_exits_when_session_gone(monkeypatch):

@@ -136,6 +136,7 @@ def _make_stop_api(monkeypatch, tmp_path, *, mode: str = "call") -> tuple[WebApi
         method,
         model_id,
         mode_key,
+        engine="",
         remote_speakers_combined=False,
     ):
         # Mirrors the locked state block of the real method; the file writes
@@ -143,6 +144,7 @@ def _make_stop_api(monkeypatch, tmp_path, *, mode: str = "call") -> tuple[WebApi
         api._last_segments = list(segments)
         api._last_transcript_is_draft = False
         api._last_transcript_quality = "quick"
+        api._last_transcription_engine = str(engine or "")
         api._last_transcription_method = str(method or "")
         api._last_transcription_model_id = str(model_id or "")
         api._last_remote_speakers_combined = bool(remote_speakers_combined)

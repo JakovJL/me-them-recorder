@@ -4,6 +4,7 @@ import {
   decodeTranscriptionProgress,
   transcriptionLabelKey,
   effectivePostStopChoice,
+  transcriptionModelLabel,
 } from '../src/lib/transcription.js';
 import { translate } from '../src/lib/i18n/index.js';
 
@@ -130,5 +131,70 @@ describe('effectivePostStopChoice', () => {
     assert.equal(effectivePostStopChoice('auto_improve', 'streaming', 'local'), 'auto_improve');
     assert.equal(effectivePostStopChoice('ask', 'streaming', 'groq'), 'ask');
     assert.equal(effectivePostStopChoice(undefined, 'streaming', 'local'), '');
+  });
+});
+
+describe('transcriptionModelLabel', () => {
+  test('names each engine and its model', () => {
+    assert.equal(
+      transcriptionModelLabel({
+        engine: 'nemotron',
+        model_id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+      }),
+      'Nemotron 3.5 0.6B · Q4',
+    );
+    assert.equal(
+      transcriptionModelLabel({ engine: 'local', model_id: 'large-v3-turbo' }),
+      'WhisperX · large-v3-turbo',
+    );
+    assert.equal(
+      transcriptionModelLabel({ engine: 'groq', model_id: 'whisper-large-v3' }),
+      'Groq · whisper-large-v3',
+    );
+  });
+
+  test('shortens every Nemotron quant like the sidebar picker does', () => {
+    for (const [id, quant] of [
+      ['nemotron-3.5-asr-streaming-0.6b-Q4_K_M', 'Q4'],
+      ['nemotron-3.5-asr-streaming-0.6b-Q5_K_M', 'Q5'],
+      ['nemotron-3.5-asr-streaming-0.6b-Q8_0', 'Q8'],
+    ]) {
+      assert.equal(
+        transcriptionModelLabel({ engine: 'nemotron', model_id: id }),
+        `Nemotron 3.5 0.6B · ${quant}`,
+      );
+    }
+  });
+
+  test('derives the engine for meetings saved before the engine field', () => {
+    // The offline method only ever belongs to the Nemotron replay.
+    assert.equal(
+      transcriptionModelLabel({ method: 'offline', model_id: 'nemotron-3.5-x-Q4_K_M' }),
+      'Nemotron 3.5 0.6B · Q4',
+    );
+    // Groq is the only engine whose ids carry the whisper- prefix.
+    assert.equal(
+      transcriptionModelLabel({ method: 'final', model_id: 'whisper-large-v3-turbo' }),
+      'Groq · whisper-large-v3-turbo',
+    );
+    // A bare size is a local WhisperX model.
+    assert.equal(
+      transcriptionModelLabel({ method: 'final', model_id: 'large-v3-turbo' }),
+      'WhisperX · large-v3-turbo',
+    );
+  });
+
+  test('returns nothing to render when no provenance exists', () => {
+    assert.equal(transcriptionModelLabel(undefined), '');
+    assert.equal(transcriptionModelLabel(null), '');
+    assert.equal(transcriptionModelLabel({}), '');
+    assert.equal(transcriptionModelLabel({ engine: '', model_id: '' }), '');
+  });
+
+  test('an unknown engine still surfaces the saved model', () => {
+    assert.equal(
+      transcriptionModelLabel({ engine: 'mystery', model_id: 'some-model' }),
+      'some-model',
+    );
   });
 });
