@@ -1,28 +1,29 @@
-// Participation reducer (the "Участие" workspace tab): turn transcript
-// segments into per-speaker talk-time statistics plus a compact timeline
-// ribbon. Pure, dependency-free, computed in the frontend only — nothing is
-// persisted and nothing reaches the analysis prompts or exported files.
+// Participation (the "Участие" workspace tab) reducer: turn transcript
+// segments into per-speaker talk-time statistics, a silence figure, and a
+// compact timeline ribbon. Pure, dependency-free, computed in the frontend
+// only — nothing is persisted and nothing reaches analysis prompts/exports.
 
-// Palette for detected Room speakers. Roles "me"/"them" render with the
-// theme's --me-color/--them-color in the component; every extra speaker gets
-// a deterministic hue from this fixed list (indexed by speaker number - 2, so
-// speaker_3 always keeps the same color within and across meetings).
-const ROOM_HUES = ['#57c98d', '#c084fc', '#f472b6', '#60a5fa', '#fbbf24', '#34d399', '#f87171', '#a78bfa'];
+// A fragment longer than a minute that carries almost no words is a torn
+// alignment (a six-minute span holding ten words), not speech. Counting it
+// would let one corrupt segment claim most of the meeting, so it is excluded
+// from every metric and only hatched on the ribbon.
+const UNRELIABLE_MIN_SECONDS = 60;
+const UNRELIABLE_MAX_WPM = 30;
 
 function clampShare(value) {
   if (!Number.isFinite(value) || value <= 0) return 0;
-  // Shares are fractions of a whole, so present them as percentages rounded
-  // to one decimal: 0.6 of the hero split renders as "60%", not "0.6%".
+  // Shares are fractions of total speech, presented as percentages rounded
+  // to one decimal: 0.6 renders as "60%", never "0.6%".
   return Math.min(100, Math.round(value * 1000) / 10);
+}
+
+function round1(value) {
+  return Math.round(value * 10) / 10;
 }
 
 function countWords(text) {
   const trimmed = String(text || '').trim();
   return trimmed ? trimmed.split(/\s+/).length : 0;
-}
-
-function isQuestion(text) {
-  return /\?|？/.test(String(text || ''));
 }
 
 function speakerKey(segment) {
@@ -32,19 +33,50 @@ function speakerKey(segment) {
   return segment.speaker_id || segment.speaker || 'unknown';
 }
 
+function isReliable(duration, words) {
+  if (duration < UNRELIABLE_MIN_SECONDS) return true;
+  const wpm = duration > 0 ? (words / duration) * 60 : 0;
+  return wpm >= UNRELIABLE_MAX_WPM;
+}
+
+function unionLength(spans) {
+  const sorted = [...spans].sort((a, b) => a.start - b.start);
+  let total = 0;
+  let currentEnd = -Infinity;
+  for (const span of sorted) {
+    if (span.start >= currentEnd) {
+      total += span.end - span.start;
+      currentEnd = span.end;
+    } else if (span.end > currentEnd) {
+      total += span.end - currentEnd;
+      currentEnd = span.end;
+    }
+  }
+  return total;
+}
+
 export function buildParticipation(segments, { totalDuration = 0 } = {}) {
   const list = Array.isArray(segments) ? segments : [];
   const groups = new Map();
-  let speechSeconds = 0;
-  let words = 0;
-  let questions = 0;
-  let turns = 0;
+  const spans = [];
+  const unreliable = [];
+  let talkSeconds = 0;
   let meetingEnd = 0;
+  let hasKnownSpeaker = false;
 
   for (const segment of list) {
     if (!segment || typeof segment.start !== 'number' || typeof segment.end !== 'number') continue;
     const duration = Math.max(0, segment.end - segment.start);
     const key = speakerKey(segment);
+    const words = countWords(segment.text);
+    meetingEnd = Math.max(meetingEnd, segment.end);
+    if ((segment.speaker && segment.speaker !== 'unknown') || segment.speaker_id) {
+      hasKnownSpeaker = true;
+    }
+    if (!isReliable(duration, words)) {
+      unreliable.push({ key, start: segment.start, end: segment.end });
+      continue;
+    }
     let bucket = groups.get(key);
     if (!bucket) {
       bucket = {
@@ -54,63 +86,52 @@ export function buildParticipation(segments, { totalDuration = 0 } = {}) {
         speakerName: segment.speaker_name || null,
         seconds: 0,
         words: 0,
-        questions: 0,
-        turns: 0,
+        phrases: 0,
       };
       groups.set(key, bucket);
     }
-    // NOTE: segments are treated as independent spans; overlapping windows
-    // (rare, from diarization overlap) do sum up. Shares are clamped to 100%,
-    // so the worst case is a slightly pessimistic speaker share, never a
-    // broken layout.
     bucket.seconds += duration;
-    bucket.words += countWords(segment.text);
-    if (isQuestion(segment.text)) bucket.questions += 1;
-    bucket.turns += 1;
-    speechSeconds += duration;
-    words += countWords(segment.text);
-    if (isQuestion(segment.text)) questions += 1;
-    turns += 1;
-    meetingEnd = Math.max(meetingEnd, segment.end);
+    bucket.words += words;
+    bucket.phrases += 1;
+    talkSeconds += duration;
+    if (segment.end > segment.start) spans.push({ key, start: segment.start, end: segment.end });
   }
 
-  // Card shares use the same time base as the ribbon axis and headline:
-  // totalDuration when the caller knows the true meeting length, else the
-  // last segment's end. This keeps cards, hero and axis mutually consistent.
-  const span = totalDuration > 0 ? totalDuration : meetingEnd;
+  // Shares use the summed per-speaker talk time as the base, so they always
+  // sum to 100 even when speakers overlap. The headline instead reports the
+  // union of the spans (real wall-clock speech), which overlapping speakers
+  // must not inflate past the meeting length.
+  const unionSeconds = unionLength(spans);
+  // Silenced time is measured against every spoken span, reliable or not: a
+  // torn fragment is still audio, so it must not be relabeled as silence.
+  const heardSeconds = unionLength([...spans, ...unreliable]);
   const speakers = [...groups.values()]
     .map((bucket) => ({
-      ...bucket,
-      share: clampShare(span > 0 ? bucket.seconds / span : 0),
+      key: bucket.key,
+      role: bucket.role,
+      speakerId: bucket.speakerId,
+      speakerName: bucket.speakerName,
+      seconds: round1(bucket.seconds),
+      share: clampShare(talkSeconds > 0 ? bucket.seconds / talkSeconds : 0),
+      phrases: bucket.phrases,
+      avgPhrase: bucket.phrases > 0 ? round1(bucket.seconds / bucket.phrases) : 0,
       wpm: bucket.seconds > 0 ? Math.round((bucket.words / bucket.seconds) * 60) : 0,
-      color: bucket.role === 'me' ? 'me' : bucket.role === 'them' ? 'them' : `h${bucket.speakerId || bucket.key}`,
     }))
     .sort((a, b) => b.seconds - a.seconds);
 
-  const me = speakers.find((s) => s.role === 'me') || null;
-  const them = speakers.find((s) => s.role === 'them') || null;
-  const hasRoles = Boolean(me || them);
-  const roleSpan = me && them ? Math.max(0.0001, me.seconds + them.seconds) : 0;
-
-  // Timeline ribbon: per-speaker spans over the meeting's time axis.
-  const ribbon = list
-    .filter((s) => typeof s.start === 'number' && typeof s.end === 'number' && s.end > s.start)
-    .map((s) => ({
-      key: speakerKey(s),
-      start: s.start,
-      end: s.end,
-    }))
-    .sort((a, b) => a.start - b.start);
+  const meetingSeconds = totalDuration > 0 ? totalDuration : meetingEnd;
+  const silenceSeconds = Math.max(0, round1(meetingSeconds - heardSeconds));
 
   return {
     speakers,
-    hasSpeakers: speakers.length > 0 && speakers.some((s) => s.role !== 'unknown' || s.speakerId),
-    hasRoles,
-    meShare: me && them ? clampShare(me.seconds / roleSpan) : null,
-    themShare: me && them ? clampShare(them.seconds / roleSpan) : null,
-    speechSeconds,
-    meetingSeconds: totalDuration > 0 ? totalDuration : span,
-    ribbon,
-    totals: { words, questions, turns },
+    hasSpeakers: hasKnownSpeaker,
+    speechSeconds: round1(unionSeconds),
+    meetingSeconds: round1(meetingSeconds),
+    silenceSeconds,
+    // Ribbon spans are reliable speech only; unreliable ones are hatched from
+    // their own array so a corrupt fragment never reads as talk time.
+    ribbon: [...spans].sort((a, b) => a.start - b.start),
+    unreliable,
+    unreliableTotal: unreliable.length,
   };
 }

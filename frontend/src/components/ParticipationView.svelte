@@ -7,7 +7,7 @@
   import { t } from '../lib/i18n.svelte.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
   import { buildParticipation } from '../lib/talktime.js';
-  import { _hhmmss } from '../lib/format.js';
+  import { formatDuration } from '../lib/format.js';
   import { settings, themName, currentMeeting, transcript } from '../lib/store.js';
 
   // Room speakers beyond me/them cycle a deterministic hue list; me/them keep
@@ -37,25 +37,43 @@
     totalDuration: $currentMeeting?.duration || 0,
   });
 
-  // The hero bar shows the me/them BALANCE (share of combined role speech,
-  // from meShare/themShare) so the pair always fills 100% together; extra Room
-  // voices are not part of this bar — they appear in the cards below.
-  $: heroSlices = stats.hasRoles && stats.meShare !== null
-    ? [
-        { key: 'me', role: 'me', share: stats.meShare },
-        { key: 'them', role: 'them', share: stats.themShare },
-      ].filter((s) => s.share !== null)
-    : [];
-
-  // Ribbon spans are positioned percentage-wise across the meeting duration.
+  // Ribbon spans are positioned percentage-wise across the meeting duration;
+  // unreliable fragments get the same axis but a hatched danger style, so
+  // they must not carry an inline background (it would outrank the class).
   $: ribbonSpan = stats.meetingSeconds > 0 ? stats.meetingSeconds : 0;
-  function spanStyle(item) {
+  function spanPos(item) {
     if (ribbonSpan <= 0) return '';
     const left = Math.max(0, (item.start / ribbonSpan) * 100);
     const width = Math.max(0.4, ((item.end - item.start) / ribbonSpan) * 100);
-    const bucket = stats.speakers.find((s) => s.key === item.key);
-    return `left:${left}%;width:${Math.min(width, 100 - left)}%;background:${hueFor(bucket || {})}`;
+    return `left:${left}%;width:${Math.min(width, 100 - left)}%`;
   }
+  function spanStyle(item) {
+    const bucket = stats.speakers.find((s) => s.key === item.key);
+    return `${spanPos(item)};background:${hueFor(bucket || {})}`;
+  }
+
+  // Even, readable time ticks: a nice step that keeps at most four intervals,
+  // plus the exact end. Ticks too close to the end are dropped so the labels
+  // never collide on a narrow panel.
+  function axisTicks(span) {
+    if (!(span > 0)) return [];
+    const steps = [15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+    let step = steps[steps.length - 1];
+    for (const candidate of steps) {
+      if (span / candidate <= 4) {
+        step = candidate;
+        break;
+      }
+    }
+    const ticks = [0];
+    for (let tick = step; tick < span; tick += step) {
+      if (span - tick >= span * 0.12) ticks.push(tick);
+    }
+    ticks.push(span);
+    return ticks;
+  }
+
+  $: ticks = axisTicks(ribbonSpan);
 </script>
 
 <div class="participation">
@@ -68,63 +86,81 @@
   {:else}
     <p class="head-line">
       {$t('participation.headLine', {
-        talk: _hhmmss(stats.speechSeconds),
-        total: _hhmmss(stats.meetingSeconds),
+        talk: formatDuration(stats.speechSeconds),
+        total: formatDuration(stats.meetingSeconds),
       })}
+      {#if stats.silenceSeconds >= 1}
+        · <span class="dim">{$t('participation.silence', { duration: formatDuration(stats.silenceSeconds) })}</span>
+      {/if}
     </p>
 
-    {#if heroSlices.length}
-      <div class="hero" role="img" aria-label={$t('participation.heroLabel')}>
-        {#each heroSlices as slice (slice.key)}
-          <span
-            class="slice"
-            style="width:{Math.max(1, slice.share)}%;background:{hueFor(slice)}"
-            title="{nameFor(slice)} — {slice.share}%"
-          ></span>
+    <div class="ribbon-block">
+      <div class="legend">
+        {#each stats.speakers as bucket (bucket.key)}
+          <span class="legend-item">
+            <i class="dot" style="background:{hueFor(bucket)}"></i>
+            {nameFor(bucket)}
+          </span>
+        {/each}
+        <span class="axis-end">0:00 → {formatDuration(ribbonSpan)}</span>
+      </div>
+      <div class="ribbon" aria-hidden="true">
+        {#each stats.ribbon as item, i (i)}
+          <span class="span" style={spanStyle(item)}></span>
+        {/each}
+        {#each stats.unreliable as item, i (i)}
+          <span class="span bad" style={spanPos(item)}></span>
         {/each}
       </div>
-
-      <div class="hero-labels">
-        {#each heroSlices as slice (slice.key)}
-          <span class="hero-label">
-            <i class="dot" style="background:{hueFor(slice)}"></i>
-            {nameFor(slice)} {slice.share}%
+      <div class="axis" aria-hidden="true">
+        {#each ticks as tick, i (i)}
+          <span class="tick" style="left:{ribbonSpan > 0 ? (tick / ribbonSpan) * 100 : 0}%">
+            {formatDuration(tick)}
           </span>
         {/each}
       </div>
+    </div>
+
+    {#if stats.unreliableTotal > 0}
+      <p class="note">{$t('participation.unreliableNote', { count: stats.unreliableTotal })}</p>
     {/if}
 
-    <div class="ribbon" aria-hidden="true">
-      {#each stats.ribbon as item, i (i)}
-        <span class="span" style={spanStyle(item)}></span>
-      {/each}
-    </div>
-    <span class="ribbon-axis">0:00 → {_hhmmss(ribbonSpan)}</span>
-
-    <div class="cards">
-      {#each stats.speakers as bucket (bucket.key)}
-        <article class="card">
-          <header>
-            <i class="dot" style="background:{hueFor(bucket)}"></i>
-            <strong>{nameFor(bucket)}</strong>
-            <span class="share">{bucket.share}%</span>
-          </header>
-          <div class="meter"><span style="width:{Math.max(1, bucket.share)}%;background:{hueFor(bucket)}"></span></div>
-          <dl>
-            <div><dt>{$t('participation.time')}</dt><dd>{_hhmmss(bucket.seconds)}</dd></div>
-            <div><dt>{$t('participation.words')}</dt><dd>{bucket.words}</dd></div>
-            <div><dt>{$t('participation.wpm')}</dt><dd>{bucket.wpm}</dd></div>
-            <div><dt>{$t('participation.questions')}</dt><dd>{bucket.questions}</dd></div>
-            <div><dt>{$t('participation.turns')}</dt><dd>{bucket.turns}</dd></div>
-          </dl>
-        </article>
-      {/each}
-    </div>
+    {#if stats.speakers.length}
+      <table>
+        <thead>
+          <tr>
+            <th>{$t('participation.speaker')}</th>
+            <th>{$t('participation.share')}</th>
+            <th>{$t('participation.time')}</th>
+            <th>{$t('participation.wpm')}</th>
+            <th>{$t('participation.phrases')}</th>
+            <th>{$t('participation.avgPhrase')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each stats.speakers as bucket (bucket.key)}
+            <tr>
+              <td>
+                <span class="name">
+                  <i class="dot" style="background:{hueFor(bucket)}"></i>
+                  <span title={nameFor(bucket)}>{nameFor(bucket)}</span>
+                </span>
+              </td>
+              <td>{bucket.share}%</td>
+              <td>{formatDuration(bucket.seconds)}</td>
+              <td>{bucket.wpm}</td>
+              <td>{bucket.phrases}</td>
+              <td>{formatDuration(bucket.avgPhrase)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
   {/if}
 </div>
 
 <style>
-  .participation { display: flex; flex-direction: column; gap: 14px; height: 100%; overflow-y: auto; padding: 2px; }
+  .participation { display: flex; flex-direction: column; gap: 12px; height: 100%; overflow-y: auto; padding: 16px 18px; }
   .empty {
     display: flex; flex-direction: column; align-items: center; gap: 8px;
     margin: auto; padding: 26px; text-align: center; color: var(--text-dim);
@@ -132,33 +168,48 @@
   }
   .empty strong { color: var(--text); font-size: var(--font-size-control); }
   .empty span { max-width: 420px; font-size: var(--font-size-caption); line-height: 1.5; }
-  .head-line { margin: 0; color: var(--text-dim); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
-  .hero {
-    display: flex; height: 16px; overflow: hidden;
-    border-radius: var(--radius-full); background: var(--surface-chip); border: 1px solid var(--border);
-  }
-  .slice { height: 100%; }
-  .hero-labels { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-  .hero-label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
+  .head-line { margin: 0; color: var(--text); font-size: var(--font-size-control); font-variant-numeric: tabular-nums; }
+  .head-line .dim { color: var(--text-dim); }
+  .ribbon-block { display: flex; flex-direction: column; gap: 6px; }
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .axis-end { margin-left: auto; font-size: var(--font-size-micro); font-variant-numeric: tabular-nums; }
   .dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; }
   .ribbon {
-    position: relative; height: 10px; border-radius: var(--radius-sm);
+    position: relative; height: 14px; border-radius: var(--radius-sm);
     background: var(--surface-chip); border: 1px solid var(--border); overflow: hidden;
   }
   .ribbon .span { position: absolute; top: 0; bottom: 0; opacity: 0.9; }
-  .ribbon-axis { color: var(--text-dim); font-size: var(--font-size-micro); font-variant-numeric: tabular-nums; align-self: flex-end; }
-  .cards { display: flex; flex-direction: column; gap: 10px; }
-  .card {
-    display: flex; flex-direction: column; gap: 8px; padding: 12px 14px;
-    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle);
+  .ribbon .span.bad {
+    top: -1px; bottom: -1px; opacity: 1;
+    background: repeating-linear-gradient(45deg, rgba(239, 68, 68, 0.5) 0 4px, rgba(239, 68, 68, 0.12) 4px 8px);
+    border: 1px dashed rgba(239, 68, 68, 0.7);
   }
-  .card header { display: flex; align-items: center; gap: 9px; }
-  .card strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .card .share { margin-left: auto; color: var(--text-dim); font-variant-numeric: tabular-nums; }
-  .meter { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: rgba(var(--track-rgb), 0.16); }
-  .meter > span { display: block; height: 100%; border-radius: inherit; transition: width 0.2s linear; }
-  .card dl { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; }
-  .card dl > div { display: flex; flex-direction: column; gap: 1px; }
-  .card dt { color: var(--text-dim); font-size: var(--font-size-micro); }
-  .card dd { margin: 0; font-variant-numeric: tabular-nums; font-size: var(--font-size-control); }
+  .axis { position: relative; height: 14px; margin-top: 1px; }
+  .tick {
+    position: absolute; transform: translateX(-50%);
+    color: var(--text-dim); font-size: var(--font-size-micro); font-variant-numeric: tabular-nums;
+  }
+  .tick:first-child { transform: none; }
+  .tick:last-child { transform: translateX(-100%); }
+  .note { margin: 0; color: var(--text-dim); font-size: var(--font-size-micro); }
+  table { width: 100%; max-width: 760px; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+  th {
+    padding: 4px 5px 6px; border-bottom: 1px solid var(--border);
+    color: var(--text-dim); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold);
+    text-align: right; vertical-align: bottom; overflow-wrap: anywhere;
+  }
+  th:first-child { text-align: left; }
+  th:nth-child(1) { width: 34%; }
+  th:nth-child(2) { width: 13%; }
+  th:nth-child(3) { width: 14%; }
+  th:nth-child(4) { width: 12%; }
+  th:nth-child(5) { width: 14%; }
+  th:nth-child(6) { width: 13%; }
+  td { padding: 9px 5px; border-bottom: 1px solid var(--surface-chip); font-size: var(--font-size-control); text-align: right; }
+  td:first-child { text-align: left; }
+  tbody tr:hover td { background: var(--surface-subtle); }
+  tbody tr:last-child td { border-bottom: 0; }
+  .name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; }
+  .name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

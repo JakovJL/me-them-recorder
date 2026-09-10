@@ -8,27 +8,91 @@ const call = [
   { start: 40, end: 60, speaker: 'me', text: 'great thanks' },
 ];
 
-test('per-speaker seconds, share, words, wpm, questions, turns', () => {
+test('per-speaker seconds, phrases, and speech shares that sum to 100', () => {
   const stats = buildParticipation(call);
   const me = stats.speakers.find((s) => s.role === 'me');
   const them = stats.speakers.find((s) => s.role === 'them');
   assert.equal(me.seconds, 30); // 0-10 and 40-60
   assert.equal(them.seconds, 20);
-  assert.equal(me.words, 5);
-  assert.equal(them.words, 4); // "hi! how are you?" = 4 whitespace words
-  assert.equal(them.questions, 1);
-  assert.equal(me.turns, 2);
-  assert.equal(me.wpm, 10); // 5 words / 30 s * 60
-  // shares are over the meeting span (60 s), as percentages
-  assert.equal(me.share, 50);
-  assert.equal(them.share, 33.3);
+  assert.equal(me.phrases, 2);
+  assert.equal(them.phrases, 1);
+  // Shares are of total speech (50 s), not of the meeting span, so they sum
+  // to 100 and never show a speaker above 100 or the pair above 100.
+  assert.equal(me.share, 60);
+  assert.equal(them.share, 40);
+  assert.equal(stats.speechSeconds, 50);
+  assert.equal(stats.meetingSeconds, 60);
+  assert.equal(stats.silenceSeconds, 10); // 50 s of speech inside 60 s
 });
 
-test('me/them hero split is over combined role time', () => {
+test('wpm and average phrase come from reliable speech time', () => {
   const stats = buildParticipation(call);
-  assert.equal(stats.hasRoles, true);
-  assert.equal(stats.meShare, 60); // 30 s of 50 s role speech
-  assert.equal(stats.themShare, 40);
+  const me = stats.speakers.find((s) => s.role === 'me');
+  const them = stats.speakers.find((s) => s.role === 'them');
+  assert.equal(me.wpm, 10); // 5 words / 30 s * 60
+  assert.equal(them.wpm, 12); // 4 words / 20 s * 60
+  assert.equal(me.avgPhrase, 15); // 30 s over 2 phrases
+  assert.equal(them.avgPhrase, 20);
+});
+
+test('shares stay of speech when the meeting length is longer', () => {
+  const stats = buildParticipation(call, { totalDuration: 120 });
+  const me = stats.speakers.find((s) => s.role === 'me');
+  const them = stats.speakers.find((s) => s.role === 'them');
+  assert.equal(me.share, 60);
+  assert.equal(them.share, 40);
+  assert.equal(stats.meetingSeconds, 120);
+  assert.equal(stats.silenceSeconds, 70);
+});
+
+test('overlapping speech counts once for silence but per speaker for shares', () => {
+  const stats = buildParticipation([
+    { start: 0, end: 10, speaker: 'me', text: 'a b' },
+    { start: 5, end: 15, speaker: 'them', text: 'c d' },
+  ]);
+  // Two speakers, 10 s each, but only 15 s of wall-clock speech.
+  assert.equal(stats.speechSeconds, 15);
+  assert.equal(stats.meetingSeconds, 15);
+  assert.equal(stats.silenceSeconds, 0);
+  assert.equal(stats.speakers[0].share, 50);
+  assert.equal(stats.speakers[1].share, 50);
+});
+
+test('long low-density fragments are excluded as unreliable', () => {
+  const stats = buildParticipation([
+    { start: 0, end: 400, speaker: 'me', text: 'one two three four' },
+    { start: 400, end: 410, speaker: 'them', text: 'five six' },
+  ]);
+  assert.equal(stats.unreliableTotal, 1);
+  assert.equal(stats.unreliable[0].start, 0);
+  assert.equal(stats.unreliable[0].end, 400);
+  assert.equal(stats.unreliable[0].key, 'me');
+  assert.equal(stats.speakers.length, 1); // the junk speaker has no metrics
+  assert.equal(stats.speakers[0].role, 'them');
+  assert.equal(stats.speechSeconds, 10);
+  // The unreliable span is audio, not silence: it must not inflate the
+  // silence figure on top of being excluded from talk time.
+  assert.equal(stats.silenceSeconds, 0);
+  assert.equal(stats.hasSpeakers, true);
+});
+
+test('known speakers survive even when every fragment is unreliable', () => {
+  const stats = buildParticipation([
+    { start: 0, end: 400, speaker: 'them', text: 'four words here' },
+  ]);
+  assert.equal(stats.hasSpeakers, true);
+  assert.equal(stats.speakers.length, 0);
+  assert.equal(stats.unreliableTotal, 1);
+  assert.equal(stats.speechSeconds, 0);
+  assert.equal(stats.silenceSeconds, 0);
+});
+
+test('unreliable spans stay out of the metrics ribbon', () => {
+  const stats = buildParticipation([
+    { start: 0, end: 400, speaker: 'me', text: 'one two three four' },
+    { start: 400, end: 410, speaker: 'them', text: 'five six' },
+  ]);
+  assert.deepEqual(stats.ribbon, [{ key: 'them', start: 400, end: 410 }]);
 });
 
 test('detected room speakers group by speaker_id', () => {
@@ -41,11 +105,9 @@ test('detected room speakers group by speaker_id', () => {
   assert.equal(stats.speakers.length, 2);
   const anya = stats.speakers.find((s) => s.speakerName === 'Аня');
   assert.equal(anya.seconds, 15);
-  assert.equal(anya.turns, 2);
-  // Both speakers carry the "them" channel role; the hero split needs both
-  // sides, so it stays off (null), while the cards keep per-voice rows.
-  assert.equal(stats.themShare, null);
-  assert.equal(stats.meShare, null);
+  assert.equal(anya.phrases, 2);
+  assert.equal(anya.share, 50);
+  assert.equal(stats.speakers.every((s) => s.share === 50), true);
 });
 
 test('speakerless transcript yields honest empty state', () => {
@@ -58,8 +120,9 @@ test('empty input is safe', () => {
   const stats = buildParticipation([]);
   assert.equal(stats.hasSpeakers, false);
   assert.equal(stats.speechSeconds, 0);
+  assert.equal(stats.silenceSeconds, 0);
+  assert.equal(stats.unreliableTotal, 0);
   assert.deepEqual(stats.ribbon, []);
-  assert.equal(stats.meShare, null);
 });
 
 test('ribbon is time-sorted spans', () => {

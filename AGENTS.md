@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.180** (standalone Windows
+- Current release: **v0.1.0-alpha.181** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -182,7 +182,10 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   processor-only machines get the light ~570 MB Nemotron card with the other
   local option one reveal away; every new string ships as the shared
   `nemotron-feature.js` i18n block in all 15 locales. Existing streaming
-  users on `engine="local"` are untouched.
+  users on `engine="local"` are untouched. The Participation tab was rebuilt
+  as one aligned per-speaker table: shares are of total speech (so they sum to
+  100%), long low-density fragments are excluded as unreliable, and the hero
+  balance bar, word and question counters are gone.
   The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).

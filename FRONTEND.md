@@ -777,11 +777,14 @@ string lives in the frontend dictionary.
  - `src/components/ParticipationView.svelte` — read-only talk-time analytics
    (the fourth "Participation" tab), computed purely in the frontend by
    `src/lib/talktime.js` from the transcript segments already in memory:
-   per-speaker speech seconds, share %, words, words/min, questions, and turn
-   count, a hero me/them balance bar (N slices in Room mode), and a timeline
-   ribbon of color-coded spans. Nothing is written to disk, sent over the
-   bridge, or included in analysis prompts/exports by construction; a
-   transcript without speaker labels shows an explanatory empty card.
+   a speech summary (speech of total, silence), a legend + timeline ribbon,
+   and one aligned row per speaker with share of total speech (sums to 100%),
+   talk time, words/min, phrase count, and average phrase length. Long
+   low-density fragments (≥ 60 s under 30 words/min, e.g. a torn alignment)
+   are excluded from every metric, counted in a note, and hatched on the
+   ribbon. Nothing is written to disk, sent over the bridge, or included in
+   analysis prompts/exports by construction; a transcript without speaker
+   labels shows an explanatory empty card.
  - `src/components/TranscriptView.svelte` — focused transcript with search,
    copy, explicitly enabled native text selection, and one unified Room/import
    naming editor. It lists every detected `speaker_id` separately as localized
