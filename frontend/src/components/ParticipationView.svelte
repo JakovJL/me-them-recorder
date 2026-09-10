@@ -11,12 +11,14 @@
   import { settings, themName, currentMeeting, transcript } from '../lib/store.js';
 
   // Room speakers beyond me/them cycle a deterministic hue list; me/them keep
-  // the transcript's exact color language via CSS vars.
+  // the transcript's color language through component-local variables that
+  // light-theme indigo/studio override with a livelier amber for bar fills
+  // (the text-safe theme tokens stay untouched for labels elsewhere).
   const ROOM_HUES = ['#57c98d', '#c084fc', '#f472b6', '#60a5fa', '#fbbf24', '#34d399', '#f87171', '#a78bfa'];
 
   function hueFor(bucket) {
-    if (bucket.role === 'me') return 'var(--me-color)';
-    if (bucket.role === 'them') return 'var(--them-color)';
+    if (bucket.role === 'me') return 'var(--talk-me)';
+    if (bucket.role === 'them') return 'var(--talk-them)';
     const number = speakerNumber(bucket.speakerId) || 0;
     return ROOM_HUES[number % ROOM_HUES.length];
   }
@@ -160,7 +162,13 @@
 </div>
 
 <style>
-  .participation { display: flex; flex-direction: column; gap: 12px; height: 100%; overflow-y: auto; padding: 16px 18px; }
+  .participation {
+    --talk-me: var(--me-color);
+    --talk-them: var(--them-color);
+    display: flex; flex-direction: column; gap: 12px; height: 100%; overflow-y: auto; padding: 16px 18px;
+  }
+  :global([data-theme='light'][data-style='indigo']) .participation { --talk-them: #d97706; }
+  :global([data-theme='light']:not([data-style='indigo'])) .participation { --talk-me: #d97706; }
   .empty {
     display: flex; flex-direction: column; align-items: center; gap: 8px;
     margin: auto; padding: 26px; text-align: center; color: var(--text-dim);
