@@ -433,6 +433,27 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   .status-pill.warn { color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 14%, transparent); }
   .status-pill.danger { color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 14%, transparent); }
   .status-pill.accent { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+  /* --- Progress bars: one bar recipe ----------------------------------------
+     .progress is the track, .progress-fill the lit portion; size modifiers
+     cover the thin (analysis) and tall (download) cases. Live signal meters
+     (VU strips, mic level) are a different language and stay component-local. */
+  .progress {
+    display: block;
+    height: 6px;
+    overflow: hidden;
+    border-radius: var(--radius-full);
+    background: rgba(var(--track-rgb), 0.16);
+  }
+  .progress-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.2s ease;
+  }
+  .progress-sm { height: 4px; }
+  .progress-lg { height: 7px; }
   
   .input {
   min-height: 32px;

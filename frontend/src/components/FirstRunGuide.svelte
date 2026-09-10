@@ -475,7 +475,7 @@
             {#if localProgress}
               <div class="download">
                 <div class="download-head"><Loader size={14} /><span>{downloadPct}%</span></div>
-                <div class="track"><div class="fill" style={`width:${downloadPct}%`}></div></div>
+                <div class="progress progress-lg"><div class="progress-fill" style={`width:${downloadPct}%`}></div></div>
               </div>
             {:else if !$guideState.pathReady}
               <button
@@ -763,8 +763,6 @@
 
   .download { display: flex; flex-direction: column; gap: 5px; padding: 0 12px; }
   .download-head { display: flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--font-size-caption); }
-  .track { height: 7px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-elev-2); }
-  .fill { height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.2s ease; }
 
   .cloud-key { display: flex; gap: 9px; }
   .cloud-key input {

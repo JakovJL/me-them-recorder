@@ -58,7 +58,7 @@
       {#if state === 'downloading'}
         <div class="download-progress">
           <div><span>{$t('update.downloading')}</span><strong>{Math.round(progress)}%</strong></div>
-          <div class="track"><div class="fill" style={`width:${progress}%`}></div></div>
+          <div class="progress progress-lg track"><div class="progress-fill" style={`width:${progress}%`}></div></div>
           <small>{formatBytes(done, $t)} / {formatBytes(total, $t)}</small>
         </div>
       {/if}
@@ -94,8 +94,7 @@
   .warning { color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 10%, transparent); }
   .download-progress { margin-top: 16px; }
   .download-progress > div:first-child { display: flex; justify-content: space-between; }
-  .track { height: 7px; margin: 7px 0 5px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-elev-2); }
-  .fill { height: 100%; border-radius: inherit; background: var(--accent); transition: width .2s ease; }
+  .track { margin: 7px 0 5px; }
   .download-progress small { color: var(--text-dim); }
   .error { margin-top: 12px; padding: 10px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); color: var(--danger-text); }
 </style>

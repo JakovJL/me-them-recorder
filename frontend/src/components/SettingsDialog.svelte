@@ -1401,7 +1401,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     </div>
                     {#if dl}
                       <div class="model-progress">
-                        <div class="meter"><span style="width: {dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0}%"></span></div>
+                        <div class="progress"><span class="progress-fill" style="width: {dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0}%"></span></div>
                         <div class="model-progress-meta">
                           <span>{$t('settings.localModelsProgress', { percent: dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0, done: formatBytes(dl.done_bytes, $t), total: formatBytes(dl.total_bytes, $t), speed: downloadSpeedText(dl) })}</span>
                           <button class="btn-link" on:click={cancelLocalModelDownload}>{$t('settings.localModelsCancel')}</button>
@@ -1455,7 +1455,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                       </div>
                     {:else if dl}
                       <div class="model-progress">
-                        <div class="meter"><span style="width: {dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0}%"></span></div>
+                        <div class="progress"><span class="progress-fill" style="width: {dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0}%"></span></div>
                         <div class="model-progress-meta">
                           <span>{$t('settings.localModelsProgress', { percent: dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0, done: formatBytes(dl.done_bytes, $t), total: formatBytes(dl.total_bytes, $t), speed: downloadSpeedText(dl) })}</span>
                           <button class="btn-link" on:click={cancelLocalModelDownload}>{$t('settings.localModelsCancel')}</button>
@@ -2431,8 +2431,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .dots i.filled { background: var(--accent); }
   .model-actions { display: flex; align-items: center; gap: 8px; }
   .model-progress { display: flex; flex-direction: column; gap: 5px; }
-  .meter { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: rgba(var(--track-rgb), 0.16); }
-  .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.2s linear; }
   .model-progress-meta { display: flex; justify-content: space-between; font-size: var(--font-size-caption); color: var(--text-dim); font-variant-numeric: tabular-nums; }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
 

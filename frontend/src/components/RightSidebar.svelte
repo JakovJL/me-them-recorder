@@ -224,7 +224,7 @@
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
           <span class="button-copy grow">
             <strong>{$t('rightbar.modelDownloading', { name: modelDlName })}</strong>
-            <div class="meter"><span style="width: {modelDlPct}%"></span></div>
+            <div class="progress"><span class="progress-fill" style="width: {modelDlPct}%"></span></div>
             <small>{$t('rightbar.modelDownloadProgress', { percent: modelDlPct, done: formatBytes(modelDl.done_bytes, $t), total: formatBytes(modelDl.total_bytes, $t), speed: `${formatBytes(Math.round(modelDl.speed_bps), $t)}${$t('unit.perSecond')}` })}</small>
             <button class="btn btn-danger btn-sm retry" on:click={cancelModelDownload}>{$t('settings.localModelsCancel')}</button>
           </span>
@@ -244,7 +244,7 @@
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
           <span class="button-copy grow">
             <strong>{$t('rightbar.' + transcribingLabel)}</strong>
-            <div class="meter" class:indeterminate={transcribingIndeterminate}><span style="width: {decoded.percent}%"></span></div>
+            <div class="progress" class:indeterminate={transcribingIndeterminate}><span class="progress-fill" style="width: {decoded.percent}%"></span></div>
             {#if !transcribingIndeterminate}<small>{decoded.percent}%</small>{/if}
             <button class="btn btn-danger btn-sm retry" on:click={cancelTranscription}>{$t('rightbar.cancelTranscription')}</button>
           </span>
@@ -308,7 +308,7 @@
           <!-- A single-request job (total <= 1) has no meaningful percent; the
                same indeterminate shimmer as the transcription card keeps it
                visibly working instead of reading as a stuck 0%. -->
-          <span class="meter indeterminate bg-meter"><span></span></span>
+          <span class="progress indeterminate bg-meter"><span class="progress-fill"></span></span>
         {/if}
       </span>
     </div>
@@ -360,9 +360,7 @@
   .button-copy strong { font-size: var(--font-size-body); line-height: var(--line-height-tight); font-weight: var(--font-weight-semibold); color: var(--text); }
   .button-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
 
-  .meter { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: rgba(var(--track-rgb), 0.16); }
-  .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.12s linear; }
-  .meter.indeterminate > span {
+  .progress.indeterminate > span {
     width: 40% !important;
     animation: indeterminate 1.1s ease-in-out infinite;
   }
@@ -371,7 +369,7 @@
     to { transform: translateX(330%); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .meter.indeterminate > span { animation: none; width: 35% !important; }
+    .progress.indeterminate > span { animation: none; width: 35% !important; }
   }
 
   .result-meta { color: var(--text-dim); font-size: var(--font-size-caption); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }

@@ -586,3 +586,16 @@ describe('theme.css light-theme surfaces', () => {
     assert.match(css, /:root\[data-theme="light"\] \{[\s\S]*?--card-bg: var\(--bg\)/);
   });
 });
+
+// --- theme.css progress bars --------------------------------------------------
+
+describe('theme.css progress bars', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('defines one bar recipe with size modifiers', () => {
+    assert.match(css, /\.progress\s*\{[^}]*overflow: hidden/);
+    assert.match(css, /\.progress-fill\s*\{[^}]*height: 100%;[^}]*background: var\(--accent\)/);
+    assert.match(css, /\.progress-sm\s*\{ height: 4px; \}/);
+    assert.match(css, /\.progress-lg\s*\{ height: 7px; \}/);
+  });
+});

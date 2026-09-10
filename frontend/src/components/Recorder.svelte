@@ -1038,8 +1038,8 @@
             {/if}
           </div>
           {#if $batch.state === 'running'}
-            <div class="batch-bar" role="progressbar" aria-valuenow={batchPercent} aria-valuemin="0" aria-valuemax="100">
-              <div class="batch-bar-fill" style={`width: ${batchPercent}%`}></div>
+            <div class="progress" role="progressbar" aria-valuenow={batchPercent} aria-valuemin="0" aria-valuemax="100">
+              <div class="progress-fill" style={`width: ${batchPercent}%`}></div>
             </div>
             <p class="batch-summary">{$t('batch.progress', { done: batchPosition, total: $batch.total })}</p>
           {:else}
@@ -1571,14 +1571,6 @@
     flex-shrink: 0; max-width: 45%;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     color: var(--danger-color, #f87171);
-  }
-  .batch-bar {
-    height: 6px; border-radius: var(--radius-full);
-    background: var(--bg-elev-2); overflow: hidden;
-  }
-  .batch-bar-fill {
-    height: 100%; border-radius: var(--radius-full);
-    background: var(--accent); transition: width 0.25s ease;
   }
   .batch-summary { margin: 0; font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }
   .transport { display: flex; gap: 10px; margin-top: 2px; }

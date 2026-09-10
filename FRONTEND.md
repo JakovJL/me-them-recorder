@@ -1133,7 +1133,10 @@ string lives in the frontend dictionary.
   modifiers (`.ok`, `.warn`, `.danger`, `.accent`) that paint the ink and tint
   the plate with the same role color, plus a `.status-pill-sm` counter size;
   the titlebar keeps its own bordered mono chips because they are interactive
-  chrome.
+  chrome. Progress bars share `.progress` / `.progress-fill` with
+  `.progress-sm` (analysis) and `.progress-lg` (downloads) sizes, used by
+  model download, transcription, update, local-setup, and batch meters; live
+  signal meters (VU strips, mic level) stay component-local.
 - Daylight surfaces are deliberately flat: in light themes `--panel-bg` and
   `--bar-bg` collapse to `--bg`, so sidebars, titlebar, and the desk share one
   tone and near-identical shades cannot read as smudges. Recessed wells

@@ -173,7 +173,7 @@
         {#if $analysisProgress[1]}<b>{$analysisProgress[0]}/{$analysisProgress[1]}</b>{/if}
         <button class="btn btn-danger cancel" on:click={cancelAnalysis} title={$t('summary.cancel')}><X size={15} />{$t('summary.cancel')}</button>
       </div>
-      <div class="progress"><span style={`width: ${$analysisProgress[1] ? ($analysisProgress[0] / $analysisProgress[1]) * 100 : 18}%`}></span></div>
+      <div class="progress progress-sm"><span class="progress-fill" style={`width: ${$analysisProgress[1] ? ($analysisProgress[0] / $analysisProgress[1]) * 100 : 18}%`}></span></div>
       <div class="skeleton-lines" aria-hidden="true">
         <div></div>
         <div></div>
@@ -364,7 +364,7 @@
   .loading-copy small { margin-top: 2px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .loading-copy b { margin-left: auto; color: var(--text-dim); font-size: var(--font-size-control); }
   .loading-copy .cancel { margin-left: auto; align-self: center; }
-  .progress { height: 4px; margin: 14px 0 16px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-elev-2); }
+  .progress { margin: 14px 0 16px; }
   .progress span { display: block; height: 100%; min-width: 12%; border-radius: inherit; background: var(--accent); transition: width 0.25s; }
   .skeleton-lines { display: flex; flex-direction: column; gap: 11px; }
   .skeleton-lines div { height: 13px; border-radius: var(--radius-full); background: linear-gradient(100deg, var(--bg-elev-2) 25%, rgba(var(--accent-rgb), 0.09) 42%, var(--bg-elev-2) 58%); background-size: 220% 100%; animation: shimmer 1.4s infinite; }
