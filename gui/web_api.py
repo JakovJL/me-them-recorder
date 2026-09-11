@@ -3053,11 +3053,12 @@ class WebApi:
 
         ``engine``/``model`` are one-off overrides for this pass only (the
         post-Stop "Improve with" choice): the settings are never rewritten.
-        Only full ASR engines may improve — ``nemotron`` is refused because
-        its offline replay already produced the final text the pass would
-        rebuild, and with no explicit engine a nemotron *settings* engine
-        defaults the pass to local Whisper for the same reason (the
-        ``whisper_model`` setting persists independently).
+        ``local``, ``groq``, and ``nemotron`` may improve. A Nemotron pass
+        runs the existing offline replay of the saved tracks and commits as
+        ``quality="improved"``; with no explicit engine a nemotron *settings*
+        engine replays its current quant (``live_streaming_model``). The
+        replay cannot split one mixed track, so a diarized Nemotron pass is
+        refused with ``error.nemotronNoDiarization`` before starting.
         """
         if getattr(self, "session", None) is not None:
             return {"ok": False, "error": _msg("error.stopRecordingFirst")}
@@ -3079,14 +3080,14 @@ class WebApi:
         if engine_override is not None and engine_override not in (
             "local",
             "groq",
+            "nemotron",
         ):
             return {"ok": False, "error": _msg("error.invalidImproveEngine")}
-        if engine_override is None and self.settings.engine == "nemotron":
-            # An improve pass cannot run on nemotron: its offline final is
-            # exactly the text this pass would re-produce, so default the
-            # effective engine to local (whisper_model persists
-            # independently of the nemotron live-streaming model).
-            engine_override = "local"
+        effective_engine = engine_override or self.settings.engine
+        if effective_engine == "nemotron" and with_diarization:
+            # The offline replay cannot split one mixed track: refuse before
+            # starting instead of claiming a speaker-separated improvement.
+            return {"ok": False, "error": _msg("error.nemotronNoDiarization")}
         model_override = (
             str(model).strip() if model is not None else ""
         ) or None
@@ -3159,6 +3160,9 @@ class WebApi:
             glossary_prompt_override=glossary_prompt,
             engine_override=engine_override,
             model_override=model_override,
+            result_quality=(
+                "improved" if effective_engine == "nemotron" else None
+            ),
         )
         if not started:
             return {"ok": False, "error": _msg("error.transcriptionStartFailed")}
@@ -6333,6 +6337,7 @@ class WebApi:
         glossary_prompt_override: str | None = None,
         engine_override: Optional[str] = None,
         model_override: Optional[str] = None,
+        result_quality: Optional[str] = None,
         persistent_warning: str | dict | None = None,
     ) -> bool:
         if getattr(self, "_batch_running", False):
@@ -6676,8 +6681,12 @@ class WebApi:
                     assign_speaker_ids(segments)
                 # Committed inside the state lock below, before any ``done``
                 # event, so the payload and the auto-save read the same
-                # provenance. The Nemotron replay is the offline final.
-                quality = "final" if engine_key == "nemotron" else "improved"
+                # provenance. The Nemotron replay is the offline final on the
+                # post-Stop path; an improve replay pins "improved" instead.
+                quality = (
+                    result_quality
+                    or ("final" if engine_key == "nemotron" else "improved")
+                )
                 quality_method = (
                     "offline" if engine_key == "nemotron" else "final"
                 )
