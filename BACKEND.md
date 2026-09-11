@@ -254,7 +254,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   unlike nemotron Online). `supported` stays true for native even where the
   Torch runtime is not external (dev runs). `_check_required_models_ready`
   applies the same native gates, refusing `error.liveStreamingNotReady` when
-  the runtime lacks `offline` or the GGUF is not downloaded.
+  the runtime lacks `offline` or the GGUF is not downloaded (it checks the
+  pass's effective model, so a downloaded Improve override is not refused
+  because the remembered `native_model` is not downloaded).
   `download_local_setup` routes `nemotron` and `native` alike through
   `_run_nemotron_setup`, which classifies the selected `native_model` id as a
   live component next to `live-runtime` and `live_streaming_model`.
@@ -479,9 +481,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 ## Native Live Runtime (`live_*`, `transcribe/streaming.py`)
 
-- `live_model_manager.py` owns the first verified catalog: Nemotron 3.5 ASR
-  Streaming Q4_K_M, Q5_K_M, and Q8_0 GGUF files with exact URL, byte size,
-  SHA-256, language/capability, protocol, and license metadata. Downloads are
+- `live_model_manager.py` owns the verified GGUF catalog: the Nemotron 3.5 ASR
+  Streaming Q4_K_M, Q5_K_M, and Q8_0 live entries, plus seven final-only
+  offline entries — Parakeet TDT 0.6B v3 Q4_K_M/Q5_K_M/Q8_0 (25 European
+  languages), Parakeet v2 Q5_K_M/Q8_0 and Parakeet 110M Q8_0 (English), and
+  GigaAM v3 e2e-RNNT Q8_0 (Russian). Every entry carries exact URL, byte size,
+  SHA-256, language/capability, protocol, and license metadata; offline entries
+  also declare `family` (`parakeet`/`gigaam`), `streaming=False`, `languages`,
+  and `chunk_seconds` (20 for GigaAM, 0 for one-pass models).
+  `DEFAULT_NATIVE_MODEL` is `parakeet-tdt-0.6b-v3-Q5_K_M`, and
+  `native_model_ids()` / `find_native_model()` / `is_downloaded()` serve the
+  native pickers and readiness checks. Downloads are
   explicit HTTPS, resumable through `.part`, verified before rename, and marked
   complete only after an atomic sidecar marker. Arbitrary GGUF discovery is not
   exposed.
@@ -493,15 +503,21 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   v1 supports `hello`, model load/unload, two stream begin/feed/finalize calls,
   the offline decode methods (`offline_begin` / `offline_feed` / `offline_run`;
   the client's `supports_offline` reads the `offline` hello capability), and
-  shutdown. `begin(stream_id, language, context_right=None)` adds the
-  livefix2 optional field: it is omitted unless a positive trained value is
+  shutdown. `begin(stream_id, language, context_right=None)` adds the optional
+  `context_right` field: it is omitted unless a positive trained value is
   requested AND the installed runtime's manifest advertises the
   `offline-context` capability (`live_runtime_manager.supports_offline_context`),
-  so a preserved livefix1 runtime keeps its exact wire shape and decodes at
-  R=0. `live_runtime_manager.supports_offline` gates the native offline engine
-  on the installed manifest's `offline` capability. `config.LIVE_RUNTIME_VERSION` is
-  `transcribe-cpp-0.2.0-856d7c1-protocol-1-livefix2`; the protocol stays 1
-  (additive optional field). Stdout is reserved for bounded protocol responses; stderr is
+  so a preserved runtime without the capability keeps its exact wire shape and
+  decodes at R=0. `live_runtime_manager.supports_offline` gates the native
+  offline engine on the installed manifest's `offline` capability.
+  `offline_feed` accepts base64 PCM16 and appends to a buffer the sidecar caps
+  at four hours of audio (a structured `offline buffer limit exceeded` error),
+  and `offline_run`'s per-request client timeout scales with the buffered
+  duration (`max(30 s, 2 × duration + 30 s)`, numpy little-endian int16 on the
+  wire) instead of the shared 30-second response timeout, so an hour-long CPU
+  decode cannot be killed mid-request. `config.LIVE_RUNTIME_VERSION` is
+  `transcribe-cpp-0.2.3-63a44d9-protocol-1-livefix3`; the protocol stays 1
+  (additive optional fields). Stdout is reserved for bounded protocol responses; stderr is
   drained to the main log. A timeout, mismatched response ID, or process exit
   closes the worker rather than reusing a desynchronized client.
 - `WebApi.start_recording` uses a non-blocking admission lock around readiness,
@@ -592,14 +608,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   ("hello wor" + "ld.") rejoins into one segment instead of leaving a
   zero-duration second line.
 - The native source under `live-runtime/` pins transcribe.cpp commit
-  `856d7c10a1a864b900e066b7c9801edf373f5148`, builds CPU+Vulkan by default,
+  `63a44d9239d610b3908e8a66b384924cd4a77217` (upstream 0.2.3), builds CPU+Vulkan
+  by default,
   delay-loads `vulkan-1.dll` so a machine with no vendor GPU driver still
   starts and falls back to the CPU backend, repairs the pinned upstream
   target's standalone-only include path when it is
   embedded through CMake `FetchContent`,
-  confines model paths to the app live-model root, and bounds control/base64
-  input before allocating. `BuildLiveRuntime.cmd` packages the executable,
-  manifest, archive, and release index; the livefix2 package is published
+  confines model paths to the app live-model root, bounds control/base64
+  input before allocating, and implements the buffered offline decode
+  (`offline_begin`/`offline_feed`/`offline_run` over a four-hour PCM cap) that
+  makes `hello` and the manifest advertise the `offline` capability.
+  `BuildLiveRuntime.cmd` packages the executable,
+  manifest, archive, and release index; the livefix3 package is published
   under the immutable `live-runtime-v1` tag (zip + SHA-256 index, validated
   with `install_archive` and the end-to-end download path before upload).
 
@@ -761,6 +781,28 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `error.nemotronNoDiarization` before any mode dispatch); readiness is the
   live runtime + selected quant (the same `needs_local_setup` plan), and a
   completed import records `quality="final"`, `method="offline"` provenance.
+- `native_engine.py`: `NativeOfflineEngine(model_id)` — the final-only
+  Parakeet/GigaAM engine over the Live Runtime's `offline_*` protocol. It
+  validates the catalog file (`live_model_manager.validate_model`), decodes the
+  input with `audio.io.load_audio_mono`, and resolves the language hint with
+  `language_hint_for`: a single-language model always gets its own code (`en`
+  for v2/110M, `ru` for GigaAM), the multilingual v3 takes the app language
+  when it supports it and sends no hint for `auto`, and an explicitly selected
+  unsupported language also sends no hint and surfaces the localized
+  `warn.nativeLanguageFallback` instead of failing (so a hint the model does
+  not declare never reaches the runtime). Models whose catalog
+  `chunk_seconds` is positive (GigaAM) are split at silence by
+  `split_silence_spans` — 1-second RMS windows at a -50 dBFS floor, runs of at
+  least 0.5 s kept whole, and only an overlong unbroken run hard-split at the
+  cap — and each span's segment `t0_ms`/`t1_ms` rows are offset onto the shared
+  timeline; every other model decodes its track in one pass. It feeds 16 kHz
+  PCM16 in bounded 20-second requests, emits `stage="transcribing"` and
+  fed-seconds progress, and returns `Segment`s carrying the runtime-reported
+  language (falling back to the resolved hint); the bridge turns
+  `language_hint_for`'s `fell_back` flag into the localized
+  `warn.nativeLanguageFallback`. The optional glossary prompt is
+  ignored by design; a runtime/model/timeout failure collapses into
+  `NativeOfflineError`.
 - `whisperx_engine.py`: `WhisperXEngine` — local GPU inference, `int8_float16`
   compute type with VRAM-aware fallback. App-owned WAV/FLAC/Ogg Opus files are
   decoded in-process with `soundfile` and the shared preprocessor, so standalone builds
@@ -898,7 +940,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   replays its current quant (`live_streaming_model`). A native pass runs the
   offline pipeline on the same `result_quality` provenance
   (`quality="improved"`, `method="offline"`) and keeps diarization — the
-  Improve dialog disables its glossary choice instead. The glossary choice is
+  Improve dialog disables its glossary choice instead. The readiness gate
+  validates that pass's effective model (the one-off override), so a
+  downloaded target is not refused because the remembered Whisper size or
+  `native_model` is not downloaded. The glossary choice is
   one of no glossary, the current meeting glossary, or a named template;
   optional diarization follows Call/Room/Online rules and is unavailable on a
   Nemotron pass. On success it marks `quality=improved`, invalidates derived

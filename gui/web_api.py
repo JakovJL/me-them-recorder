@@ -2032,6 +2032,7 @@ class WebApi:
         engine_key: Optional[str] = None,
         mode_key: Optional[str] = None,
         with_diarization: bool = True,
+        engine_model: Optional[str] = None,
     ) -> Optional[dict]:
         """Return a localized error when the selected flow lacks a model.
 
@@ -2046,6 +2047,11 @@ class WebApi:
         any engine/device, so neither the GPU device nor a downloaded pyannote
         model is required for it. The Whisper model (Local engine) and the
         external runtime are still checked.
+
+        ``engine_model`` is the pass's effective model when it differs from the
+        persisted selection (the one-off Improve override), so a downloaded
+        override is not refused because the remembered selection is not
+        downloaded (the native ``native_model`` or the local Whisper size).
         """
         engine_key = engine_key or self.settings.engine
         mode_key = mode_key or self.settings.mode
@@ -2087,7 +2093,8 @@ class WebApi:
             from live_model_manager import is_downloaded
             from live_runtime_manager import supports_offline
 
-            if not supports_offline() or not is_downloaded(self.settings.native_model):
+            selected_model = engine_model or self.settings.native_model
+            if not supports_offline() or not is_downloaded(selected_model):
                 return _msg("error.liveStreamingNotReady")
             if (
                 with_diarization
@@ -2099,7 +2106,7 @@ class WebApi:
                 return _msg("error.localModelNotDownloaded", name=name)
             return None
         if engine_key == "local":
-            size = self.settings.whisper_model
+            size = engine_model or self.settings.whisper_model
             if not model_manager.is_whisper_downloaded(size, MODELS_CACHE):
                 info = model_manager.find_model(f"whisper-{size}")
                 name = info.name if info is not None else size
@@ -6682,6 +6689,7 @@ class WebApi:
                         engine_key=engine_key,
                         mode_key=mode_key,
                         with_diarization=with_diarization,
+                        engine_model=engine_model,
                     )
                     if model_error is not None:
                         put("error", model_error)

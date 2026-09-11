@@ -15,7 +15,7 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
 ▼
                   ┌────────────── Transcribe ──────────────┐
    _me.<audio> ──►│ transcribe/pipeline.transcribe_call    │
-   _them.<audio> ─►│   + engine (local | groq | nemotron)   │
+   _them.<audio> ─►│  + engine (local|groq|nemotron|native)│
                   └────► list[Segment] (speaker = me/them) ─┐
                                                             │
    single audio ─► transcribe/pipeline.transcribe_room ────┤
@@ -120,6 +120,11 @@ from another meeting's segments.
    final with all remote voices combined under `them` (`remote_speakers_combined`
    provenance), matching exactly what its live draft already shows; the Ask
    choice offers keep-quick, the offline final, or Improve.
+   On the `native` offline engine both modes keep the ordinary merge shape
+   above: Room transcribes the mixed track with the native ASR and fuses the
+   pyannote turns, and Online room diarizes the loopback track as usual;
+   because the engine is final-only, Stop always runs that merge pass (the
+   Groq + Room shape).
   `transcribe_room(with_diarization=False)` skips pyannote entirely and emits a
   plain transcript with `speaker=None` segments; the "Transcribe a chosen audio
   file" importer (`pick_audio_file` + `transcribe_imported_file`) uses this so a
@@ -149,18 +154,19 @@ from another meeting's segments.
 |---|---|---|
 | WhisperX (local) | `local` | Offline; source runs use the corrected in-process aligned diarization path. Installed builds reuse Local Runtime v3's existing `transcribe` + `diarize(max_speakers)` methods and merge by timestamp, avoiding a runtime rebuild; CPU runtime is Call-only. |
 | Groq API | `groq` | Cloud; audio leaves the machine; VAD-based chunking in `groq_engine.py`; each upload reports an indeterminate in-flight stage |
-| Nemotron (fast local) | `nemotron` | The native streaming model as a full engine: instant live draft plus a faster-than-realtime offline final (`transcribe/offline.py` replays the saved tracks through `StreamingCoordinator` at `context_right=13`, capability-gated on the livefix2 runtime); no glossary on this path — Improve owns glossaries; Room falls back to the `local` pipeline and imports transcribe as plain text. |
-| Parakeet/GigaAM (native offline) | `native` | Final-only offline native runtime (Parakeet TDT 0.6B v2/v3, Parakeet 110M, GigaAM v3 e2e-RNNT): no live pass. Call transcribes each saved track offline; Room pairs the same native ASR with the pyannote merge (the Groq + Room shape, so it still needs the Local Runtime + pyannote bundle); imports run plain text through the same Room pipeline. Single-language models always receive their own language, v3 takes the app language when supported, and GigaAM spans are chunked. |
+| Nemotron (fast local) | `nemotron` | The native streaming model as a full engine: instant live draft plus a faster-than-realtime offline final (`transcribe/offline.py` replays the saved tracks through `StreamingCoordinator` at `context_right=13`, capability-gated on the installed Live Runtime's `offline-context` support); no glossary on this path — Improve owns glossaries; Room falls back to the `local` pipeline and imports transcribe as plain text. |
+| Parakeet/GigaAM (native offline) | `native` | Final-only offline native runtime (Parakeet TDT 0.6B v2/v3, Parakeet 110M, GigaAM v3 e2e-RNNT): no live pass. Call transcribes each saved track offline without Torch or a Whisper model; Room/Online pair the same native ASR with the pyannote merge (the Groq + Room shape, so they still need the Local Runtime + pyannote bundle); imports run through the same Room pipeline (split when pyannote and a GPU runtime are present, plain text otherwise). Single-language models always receive their own language, v3 takes the app language when supported, and GigaAM spans are chunked. |
 
 The engine is not chosen separately: the sidebar offers one **Type** segment
 (Local/Cloud) and one grouped **Model** dropdown, and the picked model
 determines the engine through the atomic `set_engine(engine, model)` bridge
-call. Local lists the WhisperX sizes (chunked live or off) and the Nemotron
-quants (always streaming); Cloud lists Groq (chunked live or off). Each local
+call. Local lists the WhisperX sizes (chunked live or off), the Nemotron
+quants (always streaming), and the final-only Parakeet/GigaAM offline models
+(live off); Cloud lists Groq (chunked live or off). Each local
 engine's live responsibility is fixed: WhisperX and Groq can only run chunked
 live or stay off, while a Nemotron quant always streams. The persisted
 `local_engine` key remembers the last local engine so the Type toggle restores
-Whisper or Nemotron after a Cloud session. Settings load normalizes the
+Whisper, Nemotron, or the native offline engine after a Cloud session. Settings load normalizes the
 coupling (`nemotron` forces `live_transcription=True` + `method="streaming"`;
 `native` forces live off + `method="chunked"` and records
 `local_engine="native"`; `local`/`groq` coerce `streaming` to `chunked`), and
@@ -170,7 +176,7 @@ the bridge enforces it at the one point state can change:
 A model that declares exactly one language is badged in the dropdown; a
 missing model carries a download arrow.
 
-All three are created via `transcribe/pipeline._create_engine` and share the
+The pipeline engines are created via `transcribe/pipeline._create_engine` and share the
 `engine.transcribe(path, params, progress=...)` interface. In an installed
 build, `LocalRuntimeEngine` preserves that interface over a versioned JSON-lines
 protocol to `MeThemLocalRuntime.exe`; live arrays travel through short-lived
@@ -273,11 +279,22 @@ the identical segmentation/timestamping/me-them-pairing code rather than a
 second ASR implementation. The replay starts the streams with
 `context_right=13` (Nemotron's trained maximum right-context: −5…−7 pp WER and
 a faster decode versus the live R=0) only when the installed Live Runtime
-manifest advertises the `offline-context` capability (livefix2, protocol
-unchanged at 1 — the optional field is omitted, so a preserved livefix1
-runtime still decodes, degraded at R=0); failures surface as one
+manifest advertises the `offline-context` capability (protocol unchanged at
+1 — the optional field is omitted otherwise, so a preserved older runtime
+still decodes, degraded at R=0); failures surface as one
 `OfflineDecodeError` contract with the quick transcript kept usable and
 source audio retained for retry.
+
+The same native sidecar is the final-only `native` engine's runtime: the
+livefix3 release (`transcribe-cpp-0.2.3-63a44d9-protocol-1-livefix3`)
+advertises the additive `offline` capability and exposes
+`offline_begin`/`offline_feed`/`offline_run`, which buffer one 16 kHz mono
+track and return full text plus timestamped segments. `NativeOfflineEngine`
+uses them for Parakeet/GigaAM — Call decodes each saved channel without Torch
+or a Whisper model, Room/Online reuse the pyannote merge, GigaAM audio is split
+at silence into `chunk_seconds`-bounded spans, the sidecar caps the buffer at
+four hours, and the client scales the run timeout to the buffered duration, so
+a long CPU decode cannot trip the shared 30-second response limit.
 
 Stop freezes capture and the timer, performs the last live drain/finalize, saves
 the uninterrupted source tracks, and commits the resulting text as a normal
@@ -286,11 +303,13 @@ keeps that result, or automatically runs the existing full-source
 WhisperX/Groq pipeline. Its default is method- and engine-aware: the `"auto"`
 sentinel resolves to `keep_quick` when the live method is streaming (the native draft is
 already a complete transcript, so the same recording is not transcribed a
-second time by default), to `ask` for chunked, and — when the engine is
-`nemotron` — to the internal `nemotron_final` action that spawns the offline
-replay worker (its success rewrites segments as `quality="final"`,
-`method="offline"`, with the quant's `model_id`; failure or cancel leaves the
-quick transcript usable and keeps the source audio). Explicit choices and the
+second time by default), to `ask` for chunked, to the internal
+`nemotron_final` action on the `nemotron` engine (the offline replay that
+spawns the same coordinator's decode), and to `native_final` on the final-only
+`native` engine, which has no live draft to keep and always runs its offline
+pass. Either offline final rewrites segments as `quality="final"`,
+`method="offline"` with the quant's `model_id`; failure or cancel leaves any
+quick transcript usable and keeps the source audio. Explicit choices and the
 `auto_improve` migration value pass through unchanged (a `nemotron` + Room
 recording routes `auto_improve`/`nemotron_final` through the local WhisperX
 pipeline fallback regardless). A later **Improve** action offers no glossary, the current

@@ -106,6 +106,27 @@ def test_room_without_diarization_still_requires_whisper_for_local(monkeypatch):
     assert error["key"] == "error.localModelNotDownloaded"
 
 
+def test_local_required_models_ready_honours_an_improve_override(monkeypatch):
+    """A downloaded Improve override is not refused for the remembered size."""
+    api = WebApi.__new__(WebApi)
+    api.settings = SimpleNamespace(
+        engine="groq", mode="call", whisper_model="large-v3-turbo"
+    )
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: False)
+    monkeypatch.setattr(
+        "model_manager.is_whisper_downloaded",
+        lambda size, cache: size == "small",
+    )
+
+    error = api._check_required_models_ready(engine_key="local")
+    assert error is not None
+    assert error["key"] == "error.localModelNotDownloaded"
+    assert (
+        api._check_required_models_ready(engine_key="local", engine_model="small")
+        is None
+    )
+
+
 # ---------------------------------------------------------------------------
 # pick_audio_file
 # ---------------------------------------------------------------------------
@@ -706,6 +727,28 @@ def test_native_required_models_ready_reports_missing_model(monkeypatch):
     )
     error = api._check_required_models_ready()
     assert error is not None and error["key"] == "error.liveStreamingNotReady"
+
+
+def test_native_required_models_ready_honours_an_improve_override(monkeypatch):
+    api = _import_api(monkeypatch, Path("tmp-does-not-matter"))
+    api.settings.engine = "local"
+    api.settings.mode = "call"
+    api.settings.native_model = "parakeet-tdt-0.6b-v3-Q5_K_M"
+    monkeypatch.setattr("live_runtime_manager.supports_offline", lambda: True)
+    monkeypatch.setattr(
+        "live_model_manager.is_downloaded",
+        lambda model_id, *a, **k: model_id == "gigaam-v3-e2e-rnnt-Q8_0",
+    )
+    # Without an override the remembered (not downloaded) model is refused...
+    error = api._check_required_models_ready(engine_key="native")
+    assert error is not None and error["key"] == "error.liveStreamingNotReady"
+    # ...but the downloaded Improve override is the model that will run.
+    assert (
+        api._check_required_models_ready(
+            engine_key="native", engine_model="gigaam-v3-e2e-rnnt-Q8_0"
+        )
+        is None
+    )
 
 
 def test_native_room_requires_pyannote_but_not_whisper(monkeypatch):

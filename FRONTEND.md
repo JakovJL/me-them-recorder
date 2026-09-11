@@ -946,7 +946,8 @@ string lives in the frontend dictionary.
      (Nemotron always streams live; Whisper and Groq follow the sidebar's model
      choice), the chunk cadence for every model, and the post-Stop policy (Ask,
      auto-improve, keep Quick — with nothing highlighted for the `auto`
-     sentinel on `nemotron`). Live on/off, method, and streaming-model
+     sentinel on `nemotron` or `native`, whose offline pass is the only
+     transcript it has). Live on/off, method, and streaming-model
      selection live in the Sidebar's unified model picker, not here.
      The **Local models** group starts with a
   Compute device selector for Auto/NVIDIA GPU/CPU, reports the detected adapter,

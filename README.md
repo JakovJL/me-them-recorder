@@ -53,13 +53,18 @@ explicitly choose cloud transcription, summary, or Q&A.
 - **Three capture modes** — *Call* (mic + system sound, perfect me/them split),
   *Room* (single mic, speakers separated by pyannote), and *Online room* (your
   mic plus system sound, with remote participants separated by pyannote).
-- **Three transcription engines** — *Local* (WhisperX, offline), *Groq*
-  (cloud, very fast), and *Nemotron* (fast local: instant streaming draft on
+- **Four transcription engines** — *Local* (WhisperX, offline), *Groq*
+  (cloud, very fast), *Nemotron* (fast local: instant streaming draft on
   any GPU or the processor, then a faster-than-realtime offline decode after
   Stop; on Room recordings the final falls back to the Whisper pipeline
-  because speaker separation needs it). Pick them in one sidebar flow — a
+  because speaker separation needs it), and *Parakeet/GigaAM* (final-only
+  offline native: Parakeet TDT 0.6B v3 in 25 European languages, Parakeet
+  v2/110M in English, or Russian GigaAM, decoded after Stop by the same small
+  native sidecar — Call needs neither the Torch runtime nor a Whisper model,
+  while Room/Online pair it with pyannote). Pick them in one sidebar flow — a
   **Type** segment (Local/Cloud) and one grouped **Model** list (WhisperX
-  sizes and Nemotron quants under Local, Groq under Cloud); the picked model
+  sizes, Nemotron quants, and the Parakeet/GigaAM offline models under Local,
+  Groq under Cloud); the picked model
   decides the engine and its live behavior, and each local engine is
   remembered when you switch to Cloud and back. Local Runtime offers CUDA/NVIDIA GPU
   and CPU variants; CPU uses an efficient int8 path and supports Call mode
@@ -374,11 +379,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 941 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 971 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 18 frontend test files (386 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
+                     # 18 frontend test files (395 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -418,7 +423,7 @@ live_runtime_manager.py native Live Runtime release/download/atomic install
 live_runtime_client.py JSON-lines proxy to MeThemLiveRuntime.exe
 live-runtime/       pinned transcribe.cpp C++ sidecar source
 audio/              device enumeration, capture, WAV/FLAC/Ogg Opus I/O
-transcribe/         WhisperX + Groq + Nemotron engines, pipeline, chunk/native live coordination, offline replay
+transcribe/         WhisperX + Groq + Nemotron + native Parakeet/GigaAM engines, pipeline, chunk/native live coordination, offline replay
 diarize/            pyannote diarization, merge, me/them assignment
 analysis/           shared analysis core + OpenRouter/Custom API transports
 output.py           transcript + analysis file writing, source-audio cleanup
@@ -438,6 +443,13 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.197** (the single source of truth is
-`config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
-clean-machine release certification are still pending.
+Current release: **v0.1.0-alpha.197** — the final-only **Parakeet/GigaAM
+native offline engine** joins Local, Groq, and Nemotron: Parakeet TDT 0.6B
+v3 in 25 European languages, Parakeet v2/110M in English, and Russian GigaAM
+decode through the same small native sidecar, whose livefix3 release adds the
+`offline_*` protocol and the `offline` capability; Call needs neither the
+Torch Local Runtime nor a Whisper model, Room/Online pair the native speech
+recognition with the existing pyannote merge, single-language models keep
+their language, and GigaAM audio is split at silence. (The single source of
+truth is `config.APP_VERSION` — keep this line in sync with it.) Authenticode
+signing and clean-machine release certification are still pending.

@@ -165,10 +165,11 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   always on for it, and the post-Stop `"auto"` default
   resolves to a new `nemotron_final` action — a faster-than-realtime offline
   replay of the saved tracks through the same StreamingCoordinator
-  (`transcribe/offline.py`) at right-context R=13, which Live Runtime livefix2
-  (`context_right` in `begin()`, manifest capability `offline-context`,
-  delayloaded Vulkan so loader-less machines still start) accepts; a preserved
-  livefix1 runtime simply decodes at R=0. The final is honest provenance
+  (`transcribe/offline.py`) at right-context R=13, which the protocol-1
+  runtime accepts (`context_right` in `begin()`, manifest capability
+  `offline-context`, delayloaded Vulkan so loader-less machines still start);
+  a preserved runtime without that capability simply decodes at R=0. The
+  final is honest provenance
   (`quality="final"`, `method="offline"`, an in-app "better draft, Improve for
   glossary accuracy" card), source-audio auto-deletion stays suppressed until
   `quality=improved`, Room recordings fall back to the local WhisperX
@@ -211,6 +212,22 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   speaker separation for them with honest notes — the replay keeps the
   Call/Online channel split but cannot give a Room meeting its speaker
   identities back.
+  The latest batch adds a fourth **transcription engine** (`native`): Parakeet
+  TDT 0.6B v3/v2, Parakeet 110M, and GigaAM v3 e2e-RNNT are final-only offline
+  models decoded by the same native Live Runtime, whose livefix3 release
+  (`transcribe-cpp-0.2.3-63a44d9-protocol-1-livefix3`) adds the buffered
+  `offline_begin`/`offline_feed`/`offline_run` protocol methods and the
+  `offline` capability. Call decodes each saved track without Torch or a
+  Whisper model; Room/Online reuse the pyannote merge; the sidebar's Local
+  group gains the offline Parakeet/GigaAM models (live is forced off and
+  `auto` resolves to the `native_final` pass), single-language models always
+  receive their own language (an unsupported explicit pick on the multilingual
+  v3 sends no hint and warns through the localized `warn.nativeLanguageFallback`
+  instead), and GigaAM audio is chunked at silence; Improve
+  accepts a downloaded native quant with the glossary disabled and diarization
+  kept, provenance is `quality="final"`/`"improved"` + `method="offline"`, and
+  every string ships in the shared `native-feature.js` block across all 15
+  locales.
   The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -365,7 +382,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 941 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 971 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
@@ -391,7 +408,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `runtime_manager.py` | Compatible Local Runtime selection, resumable multipart/mirror download, safe atomic install, and manifest validation |
 | `local_runtime_client.py` | Persistent JSON-lines client/proxy for frozen local inference |
 | `local_runtime_worker.py` | Separately packaged Torch/WhisperX/pyannote worker entry point |
-| `live_model_manager.py` | Verified native-streaming GGUF catalog, download, and deletion |
+| `live_model_manager.py` | Verified native streaming/offline GGUF catalog, download, and deletion |
 | `live_runtime_manager.py` | Native Live Runtime index/download/atomic installation |
 | `live_runtime_client.py` | JSON-lines client for `MeThemLiveRuntime.exe` |
 | `live-runtime/` | Pinned transcribe.cpp C++ sidecar source and CMake build |
@@ -406,12 +423,12 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `templates.py` / `templates.json` | Validated atomic glossary-template store plus bundled starter templates |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
 | `audio/` | Device enumeration, `RecordingSession`, first-run mic probe, WAV/FLAC/Ogg Opus I/O |
-| `transcribe/` | `pipeline`, WhisperX + Groq engines, `params`, `glossary`, `fallback`, `engine_pool`, `live` (Periodic chunks), and `streaming` (native committed/tail coordinator) |
+| `transcribe/` | `pipeline`, WhisperX + Groq engines, `params`, `glossary`, `fallback`, `engine_pool`, `live` (Periodic chunks), `streaming` (native committed/tail coordinator), and `native_engine` (final-only Parakeet/GigaAM offline) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (941 tests); `frontend/tests/` has 18 Node test files (386 tests) |
+| `tests/` | pytest suite (971 tests); `frontend/tests/` has 18 Node test files (395 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, and traceability |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized |
