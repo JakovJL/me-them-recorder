@@ -1434,6 +1434,7 @@ class WebApi:
             detail = getattr(exc, "detail", "") or str(exc)
             error = _msg(key, message=detail)
 
+        coupling: dict = {}
         with self._local_setup_lock:
             if error:
                 self._local_setup_state.update(state="error", error=error)
@@ -1444,10 +1445,11 @@ class WebApi:
                     self.settings.local_runtime_prompt_seen,
                     self.settings.engine,
                     self.settings.mode,
+                    self.settings.live_transcription_method,
                     self.settings.local_engine,
                 )
                 self.settings.local_runtime_prompt_seen = True
-                self._activate_engine_selection(engine)
+                coupling = self._activate_engine_selection(engine)
                 self.settings.mode = mode
                 if self._persist_settings():
                     self._local_setup_state.update(
@@ -1458,6 +1460,7 @@ class WebApi:
                         self.settings.local_runtime_prompt_seen,
                         self.settings.engine,
                         self.settings.mode,
+                        self.settings.live_transcription_method,
                         self.settings.local_engine,
                     ) = previous
                     error = _msg(
@@ -1468,13 +1471,15 @@ class WebApi:
             self._local_setup_thread = None
         if not error and not cancelled:
             model = self.settings.groq_model if engine == "groq" else self.settings.whisper_model
-            self._put("settings", {
+            settings_payload = {
                 "mode": mode,
                 "engine": engine,
                 "local_engine": self.settings.local_engine,
                 "model_values": _model_values(engine),
                 "model": model,
-            })
+            }
+            settings_payload.update(coupling)
+            self._put("settings", settings_payload)
             self._put("models_state", self._models_snapshot())
             if engine == "local":
                 self._prewarm_local_engine(self.settings.whisper_model)

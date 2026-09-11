@@ -479,6 +479,7 @@ def test_local_setup_completion_updates_local_engine(monkeypatch):
     api._local_setup_thread = threading.current_thread()
     api.settings.engine = "groq"
     api.settings.local_engine = "nemotron"
+    api.settings.live_transcription_method = "streaming"
     monkeypatch.setattr(
         api,
         "get_local_setup_plan",
@@ -493,11 +494,46 @@ def test_local_setup_completion_updates_local_engine(monkeypatch):
 
     assert api.settings.engine == "local"
     assert api.settings.local_engine == "local"
+    assert api.settings.live_transcription_method == "chunked"
     assert api._local_setup_state["state"] == "complete"
     payloads = [
         event["payload"] for event in api.poll() if event["kind"] == "settings"
     ]
-    assert any(payload.get("local_engine") == "local" for payload in payloads)
+    assert any(
+        payload.get("local_engine") == "local"
+        and payload.get("live_transcription_method") == "chunked"
+        for payload in payloads
+    )
+
+
+def test_local_setup_save_failure_rolls_back_live_coupling(monkeypatch):
+    def fail_save(settings):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("gui.web_api.save", fail_save)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._local_setup_lock = threading.Lock()
+    api._local_setup_state = {"state": "running"}
+    api._local_setup_thread = threading.current_thread()
+    api.settings.engine = "nemotron"
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "streaming"
+    api.settings.local_engine = "nemotron"
+    monkeypatch.setattr(
+        api,
+        "get_local_setup_plan",
+        lambda *_args: {"components": [], "download_bytes": 0},
+    )
+    monkeypatch.setattr(api, "_emit_local_setup", lambda *_args: None)
+
+    api._run_local_setup("local", "call", threading.Event())
+
+    assert api.settings.engine == "nemotron"
+    assert api.settings.local_engine == "nemotron"
+    assert api.settings.live_transcription_method == "streaming"
+    assert api._local_setup_state["state"] == "error"
+    assert api._local_setup_thread is None
 
 
 def _api_with_live_setup(monkeypatch, runtime_ready=False, model_downloaded=False):
@@ -798,6 +834,10 @@ def test_download_local_setup_nemotron_coerces_chunked_to_streaming(monkeypatch)
     ]
     assert any(
         event["payload"].get("live_transcription_method") == "streaming"
+        for event in settings_events
+    )
+    assert any(
+        event["payload"].get("local_engine") == "nemotron"
         for event in settings_events
     )
 
