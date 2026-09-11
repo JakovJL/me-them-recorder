@@ -36,6 +36,7 @@ class LiveRuntimeClient:
         self.executable = executable
         self.event_handler = event_handler
         self._process: subprocess.Popen[str] | None = None
+        self._hello_result: dict | None = None
         self._write_lock = threading.Lock()
         self._state_lock = threading.Lock()
         self._next_id = 0
@@ -185,11 +186,13 @@ class LiveRuntimeClient:
         return result if isinstance(result, dict) else {"value": result}
 
     def hello(self) -> dict:
-        result = self._request("hello", {})
-        if result.get("protocol_version") != 1:
-            self.close(force=True)
-            raise LiveRuntimeWorkerError("live runtime protocol mismatch")
-        return result
+        if self._hello_result is None:
+            result = self._request("hello", {})
+            if result.get("protocol_version") != 1:
+                self.close(force=True)
+                raise LiveRuntimeWorkerError("live runtime protocol mismatch")
+            self._hello_result = result
+        return self._hello_result
 
     def load_model(self, path: Path, backend: str = "auto") -> dict:
         resolved = path.resolve()
@@ -223,6 +226,21 @@ class LiveRuntimeClient:
     def finalize(self, stream_id: str) -> dict:
         return self._request("finalize", {"stream": stream_id})
 
+    def supports_offline(self) -> bool:
+        return "offline" in self.hello().get("capabilities", [])
+
+    def offline_begin(self, language: str = "") -> dict:
+        return self._request("offline_begin", {"language": language or ""})
+
+    def offline_feed(self, pcm16: np.ndarray) -> dict:
+        samples = np.asarray(pcm16, dtype="<i2").reshape(-1)
+        encoded = base64.b64encode(samples.tobytes()).decode("ascii")
+        return self._request("offline_feed", {"pcm16": encoded})
+
+    def offline_run(self, *, duration_seconds: float) -> dict:
+        timeout = max(RESPONSE_TIMEOUT_SECONDS, float(duration_seconds) * 2.0 + 30.0)
+        return self._request("offline_run", {}, timeout=timeout)
+
     def close(self, *, force: bool = False) -> None:
         process = self._process
         if process is None:
@@ -233,6 +251,7 @@ class LiveRuntimeClient:
             except Exception:  # noqa: BLE001
                 force = True
         self._process = None
+        self._hello_result = None
         if process.poll() is None:
             try:
                 process.kill() if force else process.terminate()
