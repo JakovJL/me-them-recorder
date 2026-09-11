@@ -529,7 +529,9 @@ string lives in the frontend dictionary.
   exactly one language is declared. `selectTranscriptionModel(option)` is the
   one async pick flow: for a missing local model it asks the localized
   name/size-aware confirmation, calls the atomic `set_engine(engine, model)`,
-  merges the coupled `local_engine`/live fields, then starts the explicit
+  merges the coupled `local_engine`/live fields and remembers a native pick as
+  `native_model` (`mergeEngineSelection(state, result)`, pure and unit-tested),
+  then starts the explicit
   `download_model` / `download_live_model` (shared by Nemotron and native
   picks) after consent and reverts the selection on failure. `selectWhisperModel` /
   `offerActiveWhisperDownload` remain for the recorder's direct missing-Whisper

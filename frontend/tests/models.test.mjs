@@ -20,6 +20,7 @@ const {
   modelEngineFor,
   improveOptions,
   defaultImproveChoice,
+  mergeEngineSelection,
 } = await import('../src/lib/local-models.js');
 const { confirmRequest, resolveConfirm } = await import('../src/lib/confirm.js');
 
@@ -478,6 +479,58 @@ describe('local models', () => {
     test('nemotronModelOptions tolerates a missing catalog', () => {
       assert.deepEqual(nemotronModelOptions(null), []);
       assert.deepEqual(nemotronModelOptions(undefined), []);
+    });
+  });
+});
+
+describe('mergeEngineSelection', () => {
+  const state = {
+    engine: 'local',
+    model: 'medium',
+    local_engine: 'local',
+    live_transcription: false,
+    live_transcription_method: 'chunked',
+    native_model: 'parakeet-tdt-0.6b-v3-Q4_K_M',
+    theme: 'dark',
+  };
+
+  test('a native result records the picked model as native_model', () => {
+    const merged = mergeEngineSelection(state, {
+      engine: 'native',
+      model: 'gigaam-v3-e2e-rnnt-Q8_0',
+      local_engine: 'native',
+      live_transcription: false,
+      live_transcription_method: 'chunked',
+    });
+    assert.equal(merged.engine, 'native');
+    assert.equal(merged.model, 'gigaam-v3-e2e-rnnt-Q8_0');
+    assert.equal(merged.native_model, 'gigaam-v3-e2e-rnnt-Q8_0');
+    assert.equal(merged.local_engine, 'native');
+  });
+
+  test('a nemotron result keeps the remembered native model', () => {
+    const merged = mergeEngineSelection(state, {
+      engine: 'nemotron',
+      model: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+      local_engine: 'nemotron',
+      live_transcription: true,
+      live_transcription_method: 'streaming',
+    });
+    assert.equal(merged.native_model, 'parakeet-tdt-0.6b-v3-Q4_K_M');
+    assert.equal(merged.engine, 'nemotron');
+    assert.equal(merged.live_transcription, true);
+    assert.equal(merged.live_transcription_method, 'streaming');
+  });
+
+  test('coupled live fields fall back to the current state when absent', () => {
+    const merged = mergeEngineSelection(state, {
+      engine: 'groq',
+      model: 'whisper-large-v3',
+    });
+    assert.deepEqual(merged, {
+      ...state,
+      engine: 'groq',
+      model: 'whisper-large-v3',
     });
   });
 });

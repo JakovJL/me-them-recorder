@@ -258,8 +258,14 @@ export async function selectWhisperModel(value) {
 
 const WHISPER_ID_PREFIX = 'whisper-';
 
-function applyEngineResult(result) {
-  settings.update((state) => ({
+// The one place a `set_engine` result is folded into the settings store: the
+// picked engine/model plus the coupled fields (the remembered local engine
+// and the live coupling). A native pick also becomes the remembered
+// `native_model` (the backend deliberately does not echo it), so Settings
+// keeps highlighting the model the sidebar actually selected; other engines
+// leave that memory alone. Pure on purpose so the merge is unit-testable.
+export function mergeEngineSelection(state, result) {
+  return {
     ...state,
     engine: result.engine,
     model: result.model,
@@ -267,7 +273,12 @@ function applyEngineResult(result) {
     live_transcription: result.live_transcription ?? state.live_transcription,
     live_transcription_method:
       result.live_transcription_method ?? state.live_transcription_method,
-  }));
+    native_model: result.engine === 'native' ? result.model : state.native_model,
+  };
+}
+
+function applyEngineResult(result) {
+  settings.update((state) => mergeEngineSelection(state, result));
 }
 
 async function revertSelection(previous) {
@@ -291,6 +302,7 @@ export async function selectTranscriptionModel(option) {
     local_engine: current.local_engine,
     live_transcription: current.live_transcription,
     live_transcription_method: current.live_transcription_method,
+    native_model: current.native_model,
   };
   const needsDownload = option.engine !== 'groq' && !option.downloaded;
 
