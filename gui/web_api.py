@@ -748,6 +748,7 @@ class WebApi:
             "recording_audio_format": self.settings.recording_audio_format,
             "delete_wav_after": self.settings.delete_wav_after,
             "auto_save_transcript": self.settings.auto_save_transcript,
+            "auto_save_analysis": self.settings.auto_save_analysis,
             "theme": self.settings.theme,
             "theme_style": self.settings.theme_style,
             "animations": self.settings.animations,

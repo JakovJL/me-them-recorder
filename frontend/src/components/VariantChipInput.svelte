@@ -78,7 +78,7 @@
   }
 </script>
 
-<div class="variant-chip-input" class:disabled>
+<div class="variant-chip-input focus-halo" class:disabled>
   {#each values as entry, index (entryTerm(entry).toLowerCase())}
     {#if editing === index}
       <div class="entry-editor">
@@ -167,7 +167,6 @@
     padding: 7px 9px; min-height: 38px;
     background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
   }
-  .variant-chip-input:focus-within { border-color: var(--accent); }
   .variant-chip-input.disabled { opacity: 0.6; }
   .chip {
     display: inline-flex; align-items: center; gap: 4px;

@@ -107,7 +107,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    failures use this contract too; provider/model identifiers stay locale-neutral.
    `get_initial_state()` returns `mode` / `engine` / `ui_language` as keys and
    `mode_values` / `engine_values` as key lists; device lists are
-   `[{name, automatic}]`. Translation is owned entirely by the frontend
+   `[{name, automatic}]`. It also carries every user-facing persisted
+   preference — both auto-save flags included — because the frontend replaces
+   its settings store with that payload at startup and only merges later
+   `settings` events; a preference missing here would silently reset its
+   control on the next launch (`tests/test_web_api_misc.py` guards the list).
+   Translation is owned entirely by the frontend
    (`frontend/src/lib/i18n/`); Svelte components unwrap payloads through the
    reactive `$msg` / `$t` translator stores using the active `ui_language`
    locale. Payloads are kept raw in persistent frontend state until rendering.

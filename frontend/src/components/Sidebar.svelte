@@ -469,15 +469,6 @@
     overflow-y: auto;
   }
   .sidebar.collapsed { display: none; }
-  /* Thin rack rail: the panel still scrolls by wheel/keyboard, but the
-     scrollbar reads as a hairline gauge line instead of the global 10px
-     slab, and brightens while the pointer (or keyboard focus) is inside
-     the panel. ::-webkit-scrollbar on purpose — setting scrollbar-color
-     would flip Chromium to the standard thin rendering and ignore these. */
-  .sidebar::-webkit-scrollbar { width: 6px; }
-  .sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
-  .sidebar:hover::-webkit-scrollbar-thumb,
-  .sidebar:focus-within::-webkit-scrollbar-thumb { background: var(--text-dim); }
   /* A rack module: a recessed engraved face (hairline top edge, card fill,
      soft shadow) rather than a floating form card. Each module is one bay of
      the desk: capture chain, inputs, archive. */

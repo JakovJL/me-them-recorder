@@ -1151,7 +1151,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               <div class="search-row">
                 <input
                   id="openrouter-model-search"
-                  class="model-search"
+                  class="input model-search"
                   bind:value={modelSearch}
                   placeholder={$t('settings.searchPlaceholder')}
                   aria-label={$t('settings.searchPlaceholder')}
@@ -1227,7 +1227,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                       : $t('settings.privacyDenied')}
                   </span>
                 </div>
-                <label class="checkbox privacy-consent">
+                <label class="check-row checkbox privacy-consent">
                   <input
                     type="checkbox"
                     checked={$settings.openrouter_allow_data_collection}
@@ -1269,7 +1269,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               <label class="eyebrow field-label" for="custom-api-url">{$t('settings.customApiBaseUrl')}</label>
               <input
                 id="custom-api-url"
-                class="model-input"
+                class="input model-input"
                 bind:value={customApiBaseUrl}
                 on:input={() => { customModelsLoaded = false; customError = ''; }}
                 placeholder="http://127.0.0.1:11434/v1"
@@ -1280,6 +1280,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               <div class="row">
                 <input
                   id="custom-api-key"
+                  class="input"
                   type={showCustomApiKey ? 'text' : 'password'}
                   bind:value={customApiKey}
                   on:input={() => { customModelsLoaded = false; customError = ''; }}
@@ -1627,14 +1628,14 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <strong>{$t('settings.liveTranscription')}</strong>
                   <span class="hint">{$t('settings.liveTranscriptionDesc')}</span>
                 </div>
-                <label class="checkbox compact">
+                <label class="check-row checkbox compact">
                   <input
                     type="checkbox"
                     checked={$settings.live_transcription}
                     on:change={setLiveTranscription}
                     disabled={isRoom || modelsLocked}
                   />
-                  {$settings.live_transcription ? $t('common.yes') : $t('common.no')}
+                  <span class="check-state">{$settings.live_transcription ? $t('common.yes') : $t('common.no')}</span>
                 </label>
               </div>
               {#if isRoom}
@@ -1644,12 +1645,12 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 <div class="choice-card" role="radiogroup" aria-label={$t('settings.liveMethod')}>
                   <strong>{$t('settings.liveMethod')}</strong>
                   {#if $settings.engine !== 'nemotron'}
-                    <label>
+                    <label class="check-row">
                       <input type="radio" checked={$settings.live_transcription_method === 'chunked'} on:change={() => setLiveMethod('chunked')} disabled={modelsLocked} />
                       <span><b>{$t('settings.liveMethodChunked')}</b><small class="hint">{$t('settings.liveMethodChunkedDesc')}</small></span>
                     </label>
                   {/if}
-                  <label>
+                  <label class="check-row multi">
                     <input type="radio" checked={$settings.live_transcription_method === 'streaming'} on:change={() => setLiveMethod('streaming')} disabled={modelsLocked} />
                     <span><b>{$t('settings.liveMethodStreaming')}</b><small class="hint">{$t('settings.liveMethodStreamingDesc')}</small></span>
                   </label>
@@ -1679,7 +1680,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     type="number" min="1" max="600" step="1"
                     bind:value={liveChunkInput}
                     on:change={setLiveChunkSeconds}
-                    class="live-interval-num"
+                    class="input live-interval-num"
                     aria-label={$t('settings.liveInterval')}
                     disabled={modelsLocked}
                   />
@@ -1710,15 +1711,15 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
               <div class="choice-card" role="radiogroup" aria-label={$t('settings.postStop')}>
                 <strong>{$t('settings.postStop')}</strong>
-                <label>
+                <label class="check-row multi">
                   <input type="radio" checked={effectivePostStop === 'ask'} on:change={() => setPostStopTranscription('ask')} disabled={modelsLocked} />
                   <span><b>{$t('settings.postStopAsk')}</b><small class="hint">{$t('settings.postStopAskDesc')}</small></span>
                 </label>
-                <label>
+                <label class="check-row multi">
                   <input type="radio" checked={effectivePostStop === 'auto_improve'} on:change={() => setPostStopTranscription('auto_improve')} disabled={modelsLocked} />
                   <span><b>{$t('settings.postStopAuto')}</b><small class="hint">{$t('settings.postStopAutoDesc')}</small></span>
                 </label>
-                <label>
+                <label class="check-row multi">
                   <input type="radio" checked={effectivePostStop === 'keep_quick'} on:change={() => setPostStopTranscription('keep_quick')} disabled={modelsLocked} />
                   <span><b>{$t('settings.postStopKeep')}</b><small class="hint">{$t('settings.postStopKeepDesc')}</small></span>
                 </label>
@@ -1775,9 +1776,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <strong>{$t('settings.animations')}</strong>
                     <span class="hint">{$t('settings.animationsDesc')}</span>
                   </div>
-                  <label class="checkbox compact">
+                  <label class="check-row checkbox compact">
                     <input type="checkbox" checked={$settings.animations !== false} on:change={setAnimations} />
-                    {$settings.animations !== false ? $t('common.yes') : $t('common.no')}
+                    <span class="check-state">{$settings.animations !== false ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
               </div>
@@ -1874,9 +1875,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <strong>{$t('settings.deleteWav')}</strong>
                     <span class="hint">{$t('settings.deleteWavDesc')}</span>
                   </div>
-                  <label class="checkbox compact">
+                  <label class="check-row checkbox compact">
                     <input type="checkbox" checked={$settings.delete_wav_after} on:change={setDeleteWav} />
-                    {$settings.delete_wav_after ? $t('common.yes') : $t('common.no')}
+                    <span class="check-state">{$settings.delete_wav_after ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
                 <div class="preference-card horizontal">
@@ -1884,9 +1885,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <strong>{$t('settings.autoSaveTranscript')}</strong>
                     <span class="hint">{$t('settings.autoSaveTranscriptDesc')}</span>
                   </div>
-                  <label class="checkbox compact">
+                  <label class="check-row checkbox compact">
                     <input type="checkbox" checked={$settings.auto_save_transcript} on:change={setAutoSaveTranscript} />
-                    {$settings.auto_save_transcript ? $t('common.yes') : $t('common.no')}
+                    <span class="check-state">{$settings.auto_save_transcript ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
                 <div class="preference-card horizontal">
@@ -1894,9 +1895,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <strong>{$t('settings.autoSaveSummary')}</strong>
                     <span class="hint">{$t('settings.autoSaveSummaryDesc')}</span>
                   </div>
-                  <label class="checkbox compact">
+                  <label class="check-row checkbox compact">
                     <input type="checkbox" checked={$settings.auto_save_analysis} on:change={setAutoSaveSummary} />
-                    {$settings.auto_save_analysis ? $t('common.yes') : $t('common.no')}
+                    <span class="check-state">{$settings.auto_save_analysis ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
               </div>
@@ -1908,7 +1909,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <strong>{$t('settings.hotkeyStart')}</strong>
                   </div>
                   <input
-                    class="text-input hotkey-input"
+                    class="input text-input hotkey-input"
                     type="text"
                     value={$settings.global_hotkey_start}
                     placeholder="alt+r"
@@ -1921,7 +1922,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <strong>{$t('settings.hotkeyStop')}</strong>
                   </div>
                   <input
-                    class="text-input hotkey-input"
+                    class="input text-input hotkey-input"
                     type="text"
                     value={$settings.global_hotkey_stop}
                     placeholder="alt+s"
@@ -1948,7 +1949,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     {/if}
                   </div>
                   <div class="update-actions">
-                    <label class="checkbox compact">
+                <label class="check-row checkbox compact">
                       <input type="checkbox" checked={$settings.automatic_update_checks} on:change={setAutomaticUpdateChecks} />
                       {$t('settings.updateAutomatically')}
                     </label>
@@ -2146,12 +2147,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .sort-control { display: flex; flex-direction: column; gap: 3px; min-width: 150px; }
 
   .search-row, .model-row, .row { display: flex; gap: 7px; align-items: center; }
-  .search-row input, .row input, .model-input {
-    min-width: 0; height: 36px; padding: 7px 9px; color: var(--text);
-    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
-    outline: none;
-  }
-  .search-row input:focus, .row input:focus, .model-input:focus { border-color: var(--accent); }
   .search-row input, .row input { flex: 1; }
   .model-row :global(.dropdown) { flex: 1; min-width: 0; }
   .search-row .refresh { flex: 0 0 36px; height: 36px; border: 1px solid var(--border); background: var(--bg-elev-2); }
@@ -2325,16 +2320,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .device-copy { display: flex; flex-direction: column; gap: 2px; }
   .device-control { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); }
   .device-control :global(.dropdown) { flex: 1; min-width: 0; }
-  .checkbox { display: flex; gap: 7px; align-items: center; color: var(--text); font-size: var(--font-size-control); }
-  .checkbox input { accent-color: var(--accent); }
   .checkbox.compact { flex: 0 0 auto; }
   .live-interval { display: flex; align-items: center; gap: 10px; }
   .live-interval input[type="range"] { flex: 1; accent-color: var(--accent); }
-  .live-interval-num {
-    width: 72px; height: 36px; padding: 7px 9px; color: var(--text);
-    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm); outline: none;
-  }
-  .live-interval-num:focus { border-color: var(--accent); }
+  .live-interval-num { width: 72px; height: 36px; }
   .live-interval-unit { color: var(--text-dim); font-size: var(--font-size-control); }
   .live-quality-warning { margin-top: -2px; }
   .actions { display: flex; gap: 8px; padding-top: 2px; }
@@ -2405,7 +2394,4 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     display: flex; align-items: center; gap: 10px; margin-top: 6px;
   }
   .choice-card { padding: 12px; display: flex; flex-direction: column; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card-bg); }
-  .choice-card > label { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
-  .choice-card > label span { display: flex; flex-direction: column; gap: 2px; }
-  .choice-card b { font-size: var(--font-size-control); }
 </style>

@@ -577,10 +577,8 @@ string lives in the frontend dictionary.
   Streaming|Off (Periodic chunks is a dead control on this engine and the
   live section's own model picker is hidden — one source of truth), and
   missing-runtime/missing-GGUF states reuse the existing inline install rows
-  behind the shared live-download machinery. Its scrollbar is a thin 6 px
-  hairline rail (`var(--border)`, brightening to `var(--text-dim)` on panel
-  hover/focus-within) instead of the global 10 px scrollbar — the right
-  sidebar carries the same rail.
+  behind the shared live-download machinery. The panel scrolls on the shared
+  thin 6 px hairline rail (the app-wide scrollbar recipe).
 - `src/components/Recorder.svelte` — tape-transport record button: a dark
   standby lens with a dim amber dot when idle, a lit red transport with the
   stop square while capturing (and briefly while saving), a mechanical
@@ -718,8 +716,8 @@ string lives in the frontend dictionary.
   silk-screen weekday initials, and a `.mount-fade` replayed on month
   changes (killed by `motion-off` / `prefers-reduced-motion`).
 - `src/components/RightSidebar.svelte` — a **Meeting details** block plus a
-  single context **stage panel**, scrolling with the same thin 6 px hairline
-  rail as the left sidebar. The meeting block holds the meeting-name
+  single context **stage panel**, scrolling on the shared app-wide thin
+  hairline rail. The meeting block holds the meeting-name
   input and (Call mode only) the interlocutor-name input; both are editable
   while idle, recording, or paused, hidden during saving, `save_error`, and the
   final transcription pass (the Stop freeze), and cleared via `meeting_context` for
@@ -1153,9 +1151,20 @@ string lives in the frontend dictionary.
   model sort, OpenRouter and Custom API pickers, compute device, streaming
   quant, speaker limits, glossary template, guide language) — no native
   `<select>` remains, and grouped options (Free/Paid) render as group
-  headers — while text fields compose `.input` with layout-only local hooks;
-  `color-scheme` is declared per theme for native menus, and checkboxes and
-  radios take `accent-color: var(--accent)`. Section heads, group labels, and
+  headers — while text fields compose `.input` with layout-only local hooks,
+  and `color-scheme` is declared per theme for native menus. Checkboxes and
+  radios are drawn by the app, not the OS: a 16px squared box with a check
+  glyph, or a ring with a lit center for radios, in all four theme
+  combinations; rows compose `.check-row` (`.multi` when the label carries a
+  description) across Settings, the first-run guide, imports, and the improve
+  dialog, and a toggling yes/no label keeps its text in a fixed `.check-state`
+  slot so the box cannot shift under the pointer. Focus has two shapes: plain controls keep the single
+  `:focus-visible` ring, while text fields and the containers that wrap them
+  (search, composers, chip inputs, the dropdown trigger) share the accent
+  border and soft halo of `.focus-halo`. The waiting indicator is one
+  `.typing` recipe shared by the questions view and the live drawer, and one
+  thin 6px hairline scrollbar rail serves every scrollable surface (its thumb
+  brightens under the pointer). Section heads, group labels, and
   field labels share the silk-screen `.eyebrow` family (mono, uppercase,
   tracked micro) with a `.strong` group-head weight and an `.accent` tone for
   lit in-content labels (ANSWER, Q&A); the calendar month stays a mono date

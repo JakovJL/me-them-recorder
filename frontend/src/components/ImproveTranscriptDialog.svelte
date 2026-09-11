@@ -79,7 +79,7 @@
         <fieldset>
           <legend>{$t('improve.engine')}</legend>
           {#each improveChoices as choice (`${choice.engine}:${choice.model ?? ''}`)}
-            <label>
+            <label class="check-row">
               <input
                 type="radio"
                 name="improve-engine"
@@ -101,9 +101,9 @@
 
       <fieldset>
         <legend>{$t('improve.glossary')}</legend>
-        <label><input type="radio" bind:group={glossaryMode} value="none" /> {$t('improve.glossaryNone')}</label>
-        <label><input type="radio" bind:group={glossaryMode} value="meeting" /> {$t('improve.glossaryMeeting')}</label>
-        <label><input type="radio" bind:group={glossaryMode} value="template" /> {$t('improve.glossaryTemplate')}</label>
+        <label class="check-row"><input type="radio" bind:group={glossaryMode} value="none" /> {$t('improve.glossaryNone')}</label>
+        <label class="check-row"><input type="radio" bind:group={glossaryMode} value="meeting" /> {$t('improve.glossaryMeeting')}</label>
+        <label class="check-row"><input type="radio" bind:group={glossaryMode} value="template" /> {$t('improve.glossaryTemplate')}</label>
         {#if glossaryMode === 'template'}
           <Dropdown
             value={templateName}
@@ -117,7 +117,7 @@
       </fieldset>
 
       {#if mode !== 'call'}
-        <label class="diarization-option" class:disabled={!diarizationAvailable}>
+        <label class="diarization-option check-row multi" class:disabled={!diarizationAvailable}>
           <input type="checkbox" bind:checked={withDiarization} disabled={!diarizationAvailable} />
           <span>
             <strong>{$t('improve.diarization')}</strong>
@@ -143,9 +143,7 @@
   .cloud-note { border-color: color-mix(in srgb, var(--warning-text) 45%, var(--border)); background: color-mix(in srgb, var(--warning-text) 9%, transparent); }
   fieldset { margin: 0; padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-md); }
   legend { padding: 0 5px; font-weight: 650; }
-  fieldset label { display: flex; align-items: center; gap: 8px; }
   fieldset .input { margin-top: 2px; }
-  .diarization-option { padding: 10px 12px; display: flex; align-items: flex-start; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-md); }
-  .diarization-option span { display: flex; flex-direction: column; gap: 2px; }
+  .diarization-option { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); }
   .diarization-option.disabled { opacity: 0.66; }
 </style>

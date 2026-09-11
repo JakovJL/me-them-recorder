@@ -107,7 +107,7 @@
   </div>
 
   <footer class="composer-wrap">
-    <div class="composer">
+    <div class="composer focus-halo">
       <textarea
         bind:this={questionInput}
         bind:value={questionText}
@@ -146,10 +146,6 @@
   .source-text { min-width: 0; color: var(--text-dim); font-size: var(--font-size-control); line-height: var(--line-height-body); }
   .source-text strong { color: var(--text); }
   .model { margin-top: 9px; }
-  .typing { height: 25px; display: flex; align-items: center; gap: 4px; }
-  .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); animation: typing 1s infinite ease-in-out; }
-  .typing span:nth-child(2) { animation-delay: 0.15s; }
-  .typing span:nth-child(3) { animation-delay: 0.3s; }
   .question-progress { color: var(--text-dim); font-size: var(--font-size-caption); }
   .cancel-question { align-self: flex-start; margin-top: 8px; }
   .question-error { margin: 10px 0; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger-border) 10%, transparent); color: var(--danger-text); font-size: var(--font-size-control); }
@@ -157,10 +153,8 @@
   .question-error button { padding: 7px 9px; }
   .composer-wrap { flex: 0 0 auto; padding-top: 11px; border-top: 1px solid var(--border); }
   .composer { display: flex; align-items: flex-end; gap: 8px; padding: 7px 7px 7px 11px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev-2); }
-  .composer:focus-within { border-color: var(--accent); }
   .composer textarea { min-height: 38px; max-height: 110px; flex: 1; resize: none; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .send { width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center; }
   .send:disabled { opacity: 0.42; cursor: default; }
   .questions-hint { margin-top: 5px; text-align: right; }
-  @keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-3px); opacity: 1; } }
 </style>

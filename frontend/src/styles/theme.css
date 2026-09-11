@@ -501,6 +501,15 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   .progress-sm { height: 4px; }
   .progress-lg { height: 7px; }
   
+  /* --- Typing dots: one waiting indicator -----------------------------------
+     Shared by the questions view and the live drawer; components keep only
+     the markup. */
+  .typing { display: flex; align-items: center; gap: 4px; height: 22px; }
+  .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); animation: typing 1s infinite ease-in-out; }
+  .typing span:nth-child(2) { animation-delay: 0.15s; }
+  .typing span:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-3px); opacity: 1; } }
+
   .input {
   min-height: 32px;
   padding: 0 10px;
@@ -512,9 +521,67 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
   .input::placeholder { color: var(--text-dim); }
-  input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+
+  /* --- Field focus: one accent halo -----------------------------------------
+     Text fields and the containers that wrap them (search, composers, chip
+     inputs, the dropdown trigger) show the same accent border and soft halo;
+     keyboard focus on plain controls keeps the single :focus-visible ring. */
+  .focus-halo:focus,
+  .focus-halo:focus-within {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  /* --- Checkboxes and radios: one drawn control -----------------------------
+     The native box is replaced by the console's own 16px control: a squared
+     box with a drawn check, or a ring with a lit center for radios. Both take
+     the accent when checked and the single keyboard ring on focus. Rows
+     compose .check-row (add .multi when the label carries a description). */
+  input[type="checkbox"],
+  input[type="radio"] {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    width: 16px; height: 16px; flex: 0 0 16px;
+    margin: 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg-elev-2);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  input[type="checkbox"]:hover:not(:disabled),
+  input[type="radio"]:hover:not(:disabled) { border-color: var(--accent); }
+  input[type="checkbox"]:checked,
+  input[type="radio"]:checked { border-color: var(--accent); background: var(--accent); }
+  input[type="checkbox"]:checked::after {
+    content: ''; position: absolute; left: 4px; top: 1px;
+    width: 4px; height: 8px;
+    border: solid var(--on-accent); border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  input[type="radio"] { border-radius: 50%; }
+  input[type="radio"]:checked { background: var(--bg-elev-2); }
+  input[type="radio"]:checked::after {
+    content: ''; position: absolute; left: 3px; top: 3px;
+    width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+  }
+  input[type="checkbox"]:disabled,
+  input[type="radio"]:disabled { opacity: 0.45; cursor: default; }
+  .check-row {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+    cursor: pointer; color: var(--text); font-size: var(--font-size-control);
+  }
+  .check-row.multi { align-items: flex-start; }
+  .check-row.multi input { margin-top: 1px; }
+  .check-row > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  /* The changing "yes/no" text keeps a fixed slot, so toggling cannot resize
+     the row and shift the box away from the pointer. */
+  .check-row .check-state { display: inline-block; min-width: 3.5em; }
+  .check-row b { font-size: var(--font-size-control); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 .spin { animation: spin 1s linear infinite; }
@@ -526,8 +593,13 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   box-shadow: var(--shadow);
 }
 
-::-webkit-scrollbar { width: 10px; height: 10px; }
+/* One thin rail app-wide: the hairline gauge line the side panels used to
+   declare locally, with the thumb brightening under the pointer.
+   ::-webkit-scrollbar on purpose — scrollbar-color would flip Chromium to the
+   standard thin rendering and ignore these. */
+::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* --- Mount fade -----------------------------------------------------------

@@ -201,7 +201,7 @@
         </div>
       {/if}
     </div>
-    <div class="qa-composer">
+    <div class="qa-composer focus-halo">
       <textarea
         bind:value={qaText}
         on:keydown={qaKeydown}
@@ -271,17 +271,11 @@
   .qa-source-text { min-width: 0; color: var(--text-dim); font-size: var(--font-size-control); line-height: var(--line-height-body); }
   .qa-source-text strong { color: var(--text); }
   .qa-model { margin-top: 8px; }
-  .typing { height: 22px; display: flex; align-items: center; gap: 4px; }
-  .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); animation: typing 1s infinite ease-in-out; }
-  .typing span:nth-child(2) { animation-delay: 0.15s; }
-  .typing span:nth-child(3) { animation-delay: 0.3s; }
   .qa-composer { display: flex; align-items: flex-end; gap: 7px; padding: 7px 7px 7px 11px; border-top: 1px solid var(--border); background: var(--bg-elev-2); }
   .qa-composer textarea { min-height: 32px; max-height: 84px; flex: 1; resize: none; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-body); line-height: var(--line-height-body); }
-  .qa-composer textarea:focus { outline: none; }
   .qa-send { width: 32px; height: 32px; flex: 0 0 32px; display: grid; place-items: center; }
   .qa-send:disabled { opacity: 0.42; cursor: default; }
   .qa-hint { padding: 0 12px 7px; text-align: right; }
-  @keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-3px); opacity: 1; } }
   /* Status strip: model warmup and in-flight window processing. The live
      elapsed counter is what tells a user on a slow CPU the app is working,
      not hung. */

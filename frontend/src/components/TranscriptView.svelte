@@ -329,7 +329,7 @@
   <!-- One head row: search grows, the primary Copy + an overflow menu absorb
        the secondary actions, so nothing ever wraps into a ragged second line. -->
   <div class="head-row">
-    <label class="search">
+    <label class="search focus-halo">
       <Search size={15} />
       <input bind:value={search} placeholder={$t('transcript.searchPlaceholder')} aria-label={$t('transcript.searchAria')} />
       {#if query}<span>{$t('transcript.ofCount', { found: filtered.length, total: $transcript.length })}</span>{/if}
@@ -595,7 +595,6 @@
   .quick-copy span, .quick-copy small { color: var(--text-dim); font-size: var(--font-size-caption); }
   .quick-copy small { color: var(--warning-text); }
   .search { flex: 1; min-width: 0; max-width: 460px; height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev-2); color: var(--text-dim); }
-  .search:focus-within { border-color: var(--accent); }
   .search input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-control); }
   .search span { font-size: var(--font-size-caption); white-space: nowrap; }
 

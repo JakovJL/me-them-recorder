@@ -39,7 +39,7 @@
   }
 </script>
 
-<div class="chip-input" class:disabled>
+<div class="chip-input focus-halo" class:disabled>
   {#each values as term, index (term)}
     <span class="chip">
       <span class="chip-text">{term}</span>
@@ -70,7 +70,6 @@
     padding: 7px 9px; min-height: 38px;
     background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
   }
-  .chip-input:focus-within { border-color: var(--accent); }
   .chip-input.disabled { opacity: 0.6; }
   .chip {
     display: inline-flex; align-items: center; gap: 4px;

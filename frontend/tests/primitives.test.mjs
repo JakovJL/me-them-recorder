@@ -611,6 +611,107 @@ describe('theme.css indicator lamps', () => {
   });
 });
 
+// --- theme.css scrollbars ------------------------------------------------------
+
+describe('theme.css scrollbars', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('defines one thin rail app-wide', () => {
+    assert.match(css, /::-webkit-scrollbar \{ width: 6px; height: 6px; \}/);
+    assert.match(css, /::-webkit-scrollbar-thumb \{ background: var\(--border\); border-radius: 8px; \}/);
+    assert.match(css, /::-webkit-scrollbar-thumb:hover \{ background: var\(--text-dim\); \}/);
+  });
+
+  test('panels stop re-declaring their own rail', () => {
+    for (const name of ['Sidebar.svelte', 'RightSidebar.svelte']) {
+      assert.doesNotMatch(component(name), /::-webkit-scrollbar/, `${name} uses the shared rail`);
+    }
+  });
+});
+
+// --- theme.css focus indicators -------------------------------------------------
+
+describe('theme.css focus indicators', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('one keyboard ring for controls', () => {
+    assert.match(css, /:focus-visible \{[\s\S]{0,80}?outline: 2px solid color-mix\(in srgb, var\(--accent\) 70%, transparent\)/);
+    assert.doesNotMatch(component('Dropdown.svelte'), /\.trigger:focus-visible/);
+    assert.doesNotMatch(component('ActionRow.svelte'), /:focus-visible/);
+    assert.doesNotMatch(component('Recorder.svelte'), /\.import-btn:focus-visible/);
+  });
+
+  test('one field halo for text fields and composers', () => {
+    assert.match(css, /\.focus-halo:focus,\s*\.focus-halo:focus-within \{[\s\S]{0,140}?box-shadow: 0 0 0 3px color-mix\(in srgb, var\(--accent\) 22%, transparent\)/);
+    for (const name of [
+      'Dropdown.svelte', 'ChipInput.svelte', 'VariantChipInput.svelte',
+      'TranscriptView.svelte', 'QuestionsView.svelte', 'LivePanel.svelte',
+    ]) {
+      assert.match(component(name), /class="[^"]*\bfocus-halo\b/, `${name} composes the field halo`);
+    }
+    assert.doesNotMatch(component('SettingsDialog.svelte'), /\.search-row input:focus/);
+    assert.doesNotMatch(component('SettingsDialog.svelte'), /\.live-interval-num:focus/);
+    assert.doesNotMatch(component('SummaryView.svelte'), /\.focus-input:focus/);
+    assert.doesNotMatch(component('ChipInput.svelte'), /:focus-within/);
+    assert.doesNotMatch(component('VariantChipInput.svelte'), /:focus-within/);
+    assert.doesNotMatch(component('QuestionsView.svelte'), /\.composer:focus-within/);
+    assert.doesNotMatch(component('LivePanel.svelte'), /textarea:focus/);
+  });
+});
+
+// --- theme.css typing indicator -------------------------------------------------
+
+describe('theme.css typing indicator', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('defines one typing-dots recipe', () => {
+    assert.match(css, /\.typing span \{[^}]*width: 6px; height: 6px;[^}]*animation: typing 1s infinite ease-in-out/);
+    assert.match(css, /@keyframes typing \{/);
+  });
+
+  test('components keep only the markup', () => {
+    for (const name of ['QuestionsView.svelte', 'LivePanel.svelte']) {
+      assert.doesNotMatch(component(name), /@keyframes typing/);
+      assert.doesNotMatch(component(name), /\.typing span/);
+    }
+  });
+});
+
+// --- theme.css check and radio controls -----------------------------------------
+
+describe('theme.css check and radio controls', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('draws one checkbox and radio recipe', () => {
+    assert.match(css, /input\[type="checkbox"\],\s*input\[type="radio"\] \{[\s\S]{0,260}?appearance: none;/);
+    assert.match(css, /input\[type="checkbox"\]:checked::after/);
+    assert.match(css, /input\[type="radio"\]:checked::after/);
+    assert.doesNotMatch(css, /accent-color: var\(--accent\)/);
+  });
+
+  test('rows compose one shared check row', () => {
+    for (const name of [
+      'SettingsDialog.svelte', 'FirstRunGuide.svelte', 'Recorder.svelte',
+      'ImproveTranscriptDialog.svelte',
+    ]) {
+      assert.match(component(name), /class="[^"]*\bcheck-row\b/, `${name} uses the shared check row`);
+    }
+    assert.doesNotMatch(component('SettingsDialog.svelte'), /\.checkbox input/);
+    assert.doesNotMatch(component('Recorder.svelte'), /\.import-split input/);
+  });
+
+  test('the yes/no state sits in a fixed slot so the box cannot shift', () => {
+    assert.match(css, /\.check-row \.check-state \{[^}]*min-width/);
+    for (const name of ['SettingsDialog.svelte', 'FirstRunGuide.svelte']) {
+      assert.match(component(name), /<span class="check-state">\{\$settings\./, `${name} wraps the state`);
+    }
+  });
+});
+
 // --- theme.css light-theme surfaces -------------------------------------------
 
 describe('theme.css light-theme surfaces', () => {
@@ -654,10 +755,6 @@ describe('theme.css native controls', () => {
   test('declares color-scheme per theme so native menus follow it', () => {
     assert.match(css, /:root\[data-theme="dark"\] \{[\s\S]*?color-scheme: dark;/);
     assert.match(css, /:root\[data-theme="light"\] \{[\s\S]*?color-scheme: light;/);
-  });
-
-  test('checkboxes and radios use the accent color', () => {
-    assert.match(css, /input\[type="checkbox"\],\s*input\[type="radio"\] \{ accent-color: var\(--accent\); \}/);
   });
 });
 

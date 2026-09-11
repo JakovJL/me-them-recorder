@@ -588,13 +588,13 @@
             <strong>{$t('guide.autoSaveSummary')}</strong>
             <small class="hint">{$t('guide.autoSaveSummaryHint')}</small>
           </div>
-          <label class="pers-toggle">
+          <label class="pers-toggle check-row">
             <input
               type="checkbox"
               checked={$settings.auto_save_analysis}
               on:change={setGuideAutoSaveSummary}
             />
-            {$settings.auto_save_analysis ? $t('common.yes') : $t('common.no')}
+            <span class="check-state">{$settings.auto_save_analysis ? $t('common.yes') : $t('common.no')}</span>
           </label>
         </div>
         <div class="pers-row">
@@ -672,8 +672,7 @@
   .pers-pair { display: flex; gap: 6px; flex: 0 0 auto; }
   .pers-opt { border-radius: var(--radius); padding: 5px 10px; font-size: var(--font-size-control); cursor: pointer; }
   .pers-toggle {
-    display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
-    color: var(--text-dim); font-size: var(--font-size-control);
+    flex: 0 0 auto;
   }
   .pers-name { width: 140px; }
 

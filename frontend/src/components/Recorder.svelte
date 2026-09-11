@@ -952,7 +952,7 @@
           </div>
           <p class="import-file">{$t('import.selectedFile', { name: $importChoice.name })}</p>
           {#if $importChoice.diarization_available && !nemotronEngine}
-            <label class="import-split">
+            <label class="import-split check-row multi">
               <input type="checkbox" bind:checked={importSplit} />
               <span>
                 <span class="import-split-label">{$t('import.splitSpeakers')}</span>
@@ -998,7 +998,7 @@
             {/each}
           </ul>
           {#if $batchChoice.diarization_available && !nemotronEngine}
-            <label class="import-split">
+            <label class="import-split check-row multi">
               <input type="checkbox" bind:checked={importSplit} />
               <span>
                 <span class="import-split-label">{$t('import.splitSpeakers')}</span>
@@ -1510,7 +1510,6 @@
     color: var(--text); font-weight: var(--font-weight-semibold);
   }
   .import-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
-  .import-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .import-hint { text-align: center; margin-top: -6px; }
   /* The recorder column is centered with a flex gap, so the pick button and
      the import card live inside a single flex item: a collapsed Expandable
@@ -1533,9 +1532,6 @@
     font-family: var(--font-mono);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .import-split { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
-  .import-split input { margin-top: 3px; accent-color: var(--accent); }
-  .import-split span { display: flex; flex-direction: column; gap: 2px; }
   .import-split-label { font-size: var(--font-size-control); color: var(--text); font-weight: var(--font-weight-semibold); }
   .import-nosplit { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-elev-2); }
   .import-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 2px; }

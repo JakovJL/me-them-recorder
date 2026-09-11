@@ -333,7 +333,6 @@
   .chip.on { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
   .focus-hint { width: 100%; }
   .focus-input { flex: 1 1 240px; min-width: 0; }
-  .focus-input:focus { outline: none; border-color: var(--accent); }
   .focus-actions { display: flex; gap: 7px; }
   .focus-actions .btn { color: var(--text-dim); }
   .focus-actions .btn:hover { color: var(--text); }

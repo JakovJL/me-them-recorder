@@ -1299,6 +1299,36 @@ def test_get_initial_state_exposes_keys_not_labels():
     assert state["ui_language"] in UI_LANGUAGES
 
 
+def test_get_initial_state_exposes_every_user_preference():
+    api = _api_with_initial_state(None)
+
+    state = api.get_initial_state()
+
+    # Every user-facing persisted preference must come back at startup: the
+    # live ``settings`` event only merges keys changed during the session, so
+    # a key missing here silently resets its control on the next launch.
+    for key in [
+        "mode", "engine", "language", "recording_audio_format",
+        "delete_wav_after", "auto_save_transcript", "auto_save_analysis",
+        "theme", "theme_style", "animations", "live_transcription",
+        "live_transcription_method", "live_streaming_model",
+        "live_chunk_seconds", "post_stop_transcription",
+        "global_hotkey_start", "global_hotkey_stop",
+        "automatic_update_checks", "local_device", "loopback_auto",
+        "openrouter_model", "analysis_provider", "custom_api_base_url",
+        "custom_api_model", "openrouter_allow_data_collection",
+        "ui_language", "glossary", "me_name",
+    ]:
+        assert key in state, f"{key} is missing from get_initial_state()"
+
+
+def test_get_initial_state_returns_saved_auto_save_analysis():
+    api = _api_with_initial_state(None)
+    api.settings.auto_save_analysis = False
+
+    assert api.get_initial_state()["auto_save_analysis"] is False
+
+
 def test_get_initial_state_device_lists_are_name_automatic_pairs():
     api = _api_with_initial_state(None)
 
