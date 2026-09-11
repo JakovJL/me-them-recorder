@@ -115,9 +115,10 @@
   onDestroy(() => window.removeEventListener('mousedown', onWindowClick));
 </script>
 
-<div class="dropdown" class:open class:disabled id={id || undefined} bind:this={rootEl}>
+<div class="dropdown" class:open class:disabled bind:this={rootEl}>
   <button
     type="button"
+    {id}
     class="trigger focus-halo"
     {disabled}
     aria-haspopup="listbox"

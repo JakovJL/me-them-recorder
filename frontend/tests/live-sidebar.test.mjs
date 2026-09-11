@@ -82,6 +82,10 @@ function render() {
   };
 }
 
+function modelRoot() {
+  return document.querySelector('#model').closest('.dropdown');
+}
+
 describe('sidebar type and model selector', () => {
   test('renders the Type segment and the model dropdown', async () => {
     const { cleanup } = render();
@@ -113,9 +117,9 @@ describe('sidebar type and model selector', () => {
 
   test('missing local models carry a download icon; downloaded ones do not', async () => {
     const { cleanup } = render();
-    document.querySelector('#model .trigger').click();
+    document.querySelector('#model').click();
     await tick();
-    const rows = [...document.querySelectorAll('#model li[role="option"]')];
+    const rows = [...modelRoot().querySelectorAll('li[role="option"]')];
     const rowFor = (text) => rows.find((row) => row.textContent.includes(text));
     assert.ok(rowFor('Whisper small').querySelector('.opt-icon'), 'missing model badged');
     assert.equal(rowFor('Whisper medium').querySelector('.opt-icon'), null, 'downloaded model clean');
