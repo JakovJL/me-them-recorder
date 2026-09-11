@@ -85,7 +85,7 @@
     modalTabindex={-1}
   >
     <svelte:fragment slot="icon"><Clock3 size={21} /></svelte:fragment>
-    <div class="notice">{$t('exitConfirm.notice')}</div>
+    <div class="notice warn">{$t('exitConfirm.notice')}</div>
     <svelte:fragment slot="footer">
       <button bind:this={keepWorkingButton} class="btn btn-ghost" on:click={cancel} disabled={busy}>{$t('exitConfirm.keepWorking')}</button>
       <button class="btn danger" on:click={() => choose('exit_now')} disabled={busy}><LogOut size={16} />{$t('exitConfirm.exitNow')}</button>
@@ -97,7 +97,7 @@
 {/if}
 
 <style>
-  .notice { margin-top: 16px; padding: 12px 14px; border-radius: var(--radius-md); color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 10%, transparent); }
+  .notice { margin-top: 16px; padding: 12px 14px; }
   .danger { color: #fff; background: var(--danger-fill); }
   .danger:hover:not(:disabled) { background: var(--record-deep); }
 </style>

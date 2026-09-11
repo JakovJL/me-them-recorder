@@ -944,13 +944,13 @@
         </div>
       </Expandable>
       <Expandable open={!!$importChoice}>
-        <div class="import-card" role="group" aria-label={$t('import.title')}>
+        <div class="import-card panel" role="group" aria-label={$t('import.title')}>
           {#if $importChoice}
           <div class="import-head">
             <FileAudio size={16} />
             <strong>{$t('import.title')}</strong>
           </div>
-          <p class="import-file">{$t('import.selectedFile', { name: $importChoice.name })}</p>
+          <p class="import-file panel-well">{$t('import.selectedFile', { name: $importChoice.name })}</p>
           {#if $importChoice.diarization_available && !nemotronEngine}
             <label class="import-split check-row multi">
               <input type="checkbox" bind:checked={importSplit} />
@@ -972,7 +972,7 @@
               </label>
             {/if}
           {:else}
-            <p class="hint import-nosplit">{$t('import.noSplitHint')}</p>
+            <p class="hint import-nosplit panel-well">{$t('import.noSplitHint')}</p>
           {/if}
           <div class="import-actions">
             <button class="btn btn-ghost import-cancel" type="button" on:click={cancelImport}>
@@ -986,7 +986,7 @@
         </div>
       </Expandable>
       <Expandable open={!!$batchChoice}>
-        <div class="import-card" role="group" aria-label={$t('batch.title', { count: $batchChoice?.files?.length || 0 })}>
+        <div class="import-card panel" role="group" aria-label={$t('batch.title', { count: $batchChoice?.files?.length || 0 })}>
           {#if $batchChoice}
           <div class="import-head">
             <Files size={16} />
@@ -1018,7 +1018,7 @@
               </label>
             {/if}
           {:else}
-            <p class="hint import-nosplit">{$t('import.noSplitHint')}</p>
+            <p class="hint import-nosplit panel-well">{$t('import.noSplitHint')}</p>
           {/if}
           <div class="import-actions">
             <button class="btn btn-ghost import-cancel" type="button" on:click={cancelBatchChoice}>
@@ -1032,7 +1032,7 @@
         </div>
       </Expandable>
       <Expandable open={!$importChoice && !$batchChoice && $batch.state !== 'idle'}>
-        <div class="import-card" role="group" aria-label={$t('batch.progressTitle')}>
+        <div class="import-card panel" role="group" aria-label={$t('batch.progressTitle')}>
           <div class="import-head">
             {#if $batch.state === 'running'}
               <Loader2 size={16} class="spin" />
@@ -1521,19 +1521,18 @@
   .import-card {
     width: 100%;
     display: flex; flex-direction: column; gap: 9px;
-    padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--card-bg); box-shadow: var(--shadow-soft);
+    padding: 14px;
   }
   .import-head { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); }
   .import-head strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); color: var(--text); }
   .import-file {
-    margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-elev-2);
+    margin: 0; padding: 8px 10px;
     color: var(--text); font-size: var(--font-size-control);
     font-family: var(--font-mono);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .import-split-label { font-size: var(--font-size-control); color: var(--text); font-weight: var(--font-weight-semibold); }
-  .import-nosplit { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-elev-2); }
+  .import-nosplit { margin: 0; padding: 8px 10px; }
   .import-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 2px; }
   .import-cancel {
     padding: 8px 14px; color: var(--text-dim); font-weight: var(--font-weight-semibold);

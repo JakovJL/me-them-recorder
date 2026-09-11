@@ -80,11 +80,13 @@ All in `frontend/src/styles/theme.css`:
   success keep `--text` (the transcript notices carry plain text today), warn
   and danger use the tone itself. The recipe reads border `color-mix(in srgb,
   var(--tone) 45%, var(--border))`, background `color-mix(in srgb, var(--tone)
-  9%, var(--card-bg))`, text `var(--tone-ink, var(--text-dim))`. Without a
+  5%, var(--card-bg))`, text `var(--tone-ink, var(--text-dim))`. Without a
   tone class the notice keeps the current neutral Settings look verbatim:
   `border: var(--border); background: var(--surface-subtle); color:
   var(--text-dim)`. The existing Settings `warning` modifier becomes the
-  `warn` tone.
+  `warn` tone. The recipe sketch above used 9%; the fill was retuned to 5%
+  during the contrast pass so every tone holds AA (the shipped `theme.css`
+  and `contrast.test.mjs` value).
 
 **Shape exceptions** keep local geometry while taking the surface from the
 recipe: Q&A answer bubble radii (`QuestionsView .answer-card`,
@@ -109,10 +111,10 @@ transcript overflow menu drops the stacked `--shadow, --shadow-soft` pair.
 - `QuestionsView.svelte`: `.answer-card` (Well → Card; bubble radius kept).
 - `LivePanel.svelte`: `.qa-answer` (Well → Card; bubble radius kept).
 - `SummaryView.svelte`: `.estimate-card`, `.focus-panel-inner`.
-- `ImproveTranscriptDialog.svelte`: `.engine-card`.
+- `ImproveTranscriptDialog.svelte`: `.engine-card`, `.diarization-option`.
 - `TemplateManagerDialog.svelte`: `.template-card`.
 - `UpdateDialog.svelte`: `.notes`.
-- `HistoryView.svelte`: `.toolbar`, `.meeting` rows.
+- `HistoryView.svelte`: `.toolbar`, `.date-filter`, `.meeting` rows.
 - `MessagesDialog.svelte`: `.row` message rows.
 - `LocalSetupDialog.svelte`: `.component` rows.
 - `FirstRunGuide.svelte`: `.choice-card` (Well → Card).
@@ -129,12 +131,17 @@ transcript overflow menu drops the stacked `--shadow, --shadow-soft` pair.
 **Notices → `.notice` + tone**
 
 - `TranscriptView.svelte`: `.draft-notice` (accent), `.quick-notice`
-  (accent), `.final-notice` (success).
+  (accent), `.final-notice` (success), `.capture-warning` (danger),
+  `.transcription-warning` (warn).
+- `QuestionsView.svelte`: `.question-error` (danger).
 - `SettingsDialog.svelte`: `.notice` (neutral), `.notice.warning` (warn).
 - `ExitConfirmDialog.svelte`: `.notice` (warn; gains the tone border).
 - `FirstRunGuide.svelte`: `.card-error` (danger; gains the tone fill).
 - `ImproveTranscriptDialog.svelte`: `.cloud-note` (warn; stops borrowing the
   engine-card surface).
+- `UpdateDialog.svelte`: `.security` (success), `.warning` (warn).
+- `LocalSetupDialog.svelte`: `.privacy` (success), `.cloud` (neutral),
+  `.warning` (warn).
 
 **Legacy global recipe (retired)** — the `theme.css` `.card` rule and its
 three consumers move to `.panel`: the `MeetingWorkspace.svelte` pane
@@ -151,7 +158,8 @@ containers), all chrome and controls.
 - Light indigo: content cards lose the white fill; both light styles now
   render cards identically (flat, frame only).
 - `.answer-card`, `.qa-answer`, FirstRunGuide `.choice-card`: Well → Card
-  (in dark themes visibly lighter).
+  (dark: the card film reads slightly deeper than the old well; light:
+  flat, frame only).
 - Three soft shadows removed; the transcript menu keeps one.
 - The workspace pane and the history toolbar move from the raised fill to the
   card level (dark themes: slightly darker translucent fill); the empty-state

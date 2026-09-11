@@ -166,7 +166,7 @@
           {#each $liveQuestionHistory as item}
             <div class="qa-exchange">
               <div class="qa-question">{$t('live.askYou')}: {item.question}</div>
-              <div class="qa-answer" class:not-found={item.answer.not_found}>
+              <div class="qa-answer panel" class:not-found={item.answer.not_found}>
                 <div class="eyebrow accent qa-label"><MessageCircle size={13} />{$t('questions.answerLabel')}</div>
                 <div class="qa-text">{item.answer.answer}</div>
                 {#if item.answer.evidence?.length}
@@ -190,7 +190,7 @@
           {#if liveAsking}
             <div class="qa-exchange">
               <div class="qa-question">{$t('live.askYou')}: {lastSubmitted}</div>
-              <div class="qa-answer">
+              <div class="qa-answer panel">
                 <div class="eyebrow accent qa-label">{$t('questions.searching')}</div>
                 <div class="typing"><span></span><span></span><span></span></div>
                 {#if $liveQuestionProgress[1]}<div class="hint qa-progress">{$t('questions.processed', { done: $liveQuestionProgress[0], total: $liveQuestionProgress[1] })}</div>{/if}
@@ -259,7 +259,7 @@
   .qa-thread { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); display: flex; flex-direction: column; gap: 12px; }
   .qa-exchange { display: flex; flex-direction: column; gap: 6px; }
   .qa-question { align-self: flex-end; max-width: 88%; padding: 7px 10px; border-radius: var(--radius-md) var(--radius-md) 3px var(--radius-md); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-control); line-height: var(--line-height-body); }
-  .qa-answer { max-width: 92%; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm) 12px 12px 12px; background: var(--bg-elev-2); }
+  .qa-answer { max-width: 92%; padding: 10px; border-radius: var(--radius-sm) 12px 12px 12px; }
   .qa-answer.not-found .qa-text { color: var(--text-dim); }
   .qa-label { display: inline-flex; align-items: center; gap: 5px; }
   .qa-text { margin-top: 6px; white-space: pre-wrap; font-size: var(--font-size-body); line-height: var(--line-height-body); }

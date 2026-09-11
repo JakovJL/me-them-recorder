@@ -70,7 +70,7 @@
     closeAriaLabel={$t('dialog.cancel')}
   >
     <div class="improve-body">
-      <div class="engine-card">
+      <div class="engine-card panel">
         <strong>{$t('improve.finalEngine')}</strong>
         <span class="hint">{cardEngine === 'groq' ? $t('engine.groq') : $t('engine.local')} · {cardModel || '—'} · {language}</span>
       </div>
@@ -93,7 +93,7 @@
       {/if}
 
       {#if cardEngine === 'groq'}
-        <div class="cloud-note" role="note">
+        <div class="cloud-note notice warn" role="note">
           <strong>{$t('improve.cloudTitle')}</strong>
           <span class="hint">{$t('improve.cloudDesc')}</span>
         </div>
@@ -117,7 +117,7 @@
       </fieldset>
 
       {#if mode !== 'call'}
-        <label class="diarization-option check-row multi" class:disabled={!diarizationAvailable}>
+        <label class="diarization-option check-row multi panel" class:disabled={!diarizationAvailable}>
           <input type="checkbox" bind:checked={withDiarization} disabled={!diarizationAvailable} />
           <span>
             <strong>{$t('improve.diarization')}</strong>
@@ -138,12 +138,11 @@
 
 <style>
   .improve-body { margin-top: 16px; display: flex; flex-direction: column; gap: 13px; }
-  .engine-card, .cloud-note { padding: 11px 12px; display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+  .engine-card, .cloud-note { padding: 11px 12px; display: flex; flex-direction: column; gap: 3px; }
   .engine-card strong, .cloud-note strong { font-size: var(--font-size-control); }
-  .cloud-note { border-color: color-mix(in srgb, var(--warning-text) 45%, var(--border)); background: color-mix(in srgb, var(--warning-text) 9%, transparent); }
   fieldset { margin: 0; padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-md); }
   legend { padding: 0 5px; font-weight: 650; }
   fieldset .input { margin-top: 2px; }
-  .diarization-option { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+  .diarization-option { padding: 10px 12px; }
   .diarization-option.disabled { opacity: 0.66; }
 </style>

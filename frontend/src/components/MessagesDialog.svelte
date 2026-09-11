@@ -96,7 +96,7 @@
         {#each $messages as entry (entry.id)}
           <li>
             {#if entry.target && !navLocked}
-              <button class="row" on:click={() => openEntry(entry)}>
+              <button class="row panel" on:click={() => openEntry(entry)}>
                 <span class="icon" class:error={entry.kind === 'error'}>
                   {#if entry.kind === 'error'}<AlertCircle size={16} />{:else}<AlertTriangle size={16} />{/if}
                 </span>
@@ -104,7 +104,7 @@
                 <span class="at">{formatDateTime(new Date(entry.at), $locale)}</span>
               </button>
             {:else}
-              <div class="row static">
+              <div class="row static panel">
                 <span class="icon" class:error={entry.kind === 'error'}>
                   {#if entry.kind === 'error'}<AlertCircle size={16} />{:else}<AlertTriangle size={16} />{/if}
                 </span>
@@ -131,9 +131,7 @@
   .log { list-style: none; margin: 16px 0 4px; padding: 0; max-height: 46vh; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
   .row {
     width: 100%; display: flex; align-items: flex-start; gap: 9px;
-    padding: 9px 10px; text-align: left;
-    border: 1px solid var(--border); border-radius: var(--radius-sm);
-    background: var(--surface-subtle); color: var(--text);
+    padding: 9px 10px; text-align: left; color: var(--text);
   }
   button.row:hover { border-color: var(--accent); cursor: pointer; }
   .row.static { cursor: default; }

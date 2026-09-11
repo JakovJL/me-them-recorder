@@ -1178,9 +1178,16 @@ string lives in the frontend dictionary.
   tone and near-identical shades cannot read as smudges. Recessed wells
   (`.primary-nav`, `.seg-control`) become a transparent hairline frame and
   active lamp fills drop their glow; the recessed relief and glows stay in the
-  dark themes, where they read as depth. Cards in light studio take the desk
-  tone (`--card-bg: var(--bg)`), so blocks are read from their hairline border
-  and shadow instead of a lighter fill.
+  dark themes, where they read as depth. Cards in light themes are frame-only
+  (`--card-bg: transparent`), so blocks are read from their hairline border
+  instead of a fill.
+- Cards and panels come from one level model: `--card-bg` is the Card level
+  (a translucent film in dark themes, transparent in light ones), `.panel`
+  carries it with the hairline frame, `.panel-well` is the nested recessed
+  level used only by the import strips, and `.notice` renders semantic
+  notices from `--tone` / `--tone-ink` with accent/success/warn/danger tones.
+  In-flow containers carry no shadow (floating surfaces keep `--shadow`); the
+  legacy global `.card` rule is retired.
 - Typography comes from `theme.css`: **IBM Plex Sans** for display/body and
   **IBM Plex Mono** for silk-screen utility (`--font-mono`), bundled from
   `@fontsource` in `main.js` with full 15-locale coverage. The semantic scale

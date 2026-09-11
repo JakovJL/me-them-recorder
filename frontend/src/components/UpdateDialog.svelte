@@ -41,16 +41,16 @@
         {#if total}<span class="status-pill">{formatBytes(total, $t)}</span>{/if}
       </div>
 
-      <div class="notes">
+      <div class="notes panel">
         <strong>{$t('update.whatsNew')}</strong>
         <div>{$updateStatus.notes || $t('update.noNotes')}</div>
       </div>
 
-      <div class="security" role="note">
+      <div class="security notice success" role="note">
         <ShieldCheck size={17} />
         <span>{$t('update.checksumNotice')}</span>
       </div>
-      <div class="warning" role="note">
+      <div class="warning notice warn" role="note">
         <AlertTriangle size={17} />
         <span>{$t('update.smartScreenNotice')}</span>
       </div>
@@ -86,12 +86,10 @@
 
 <style>
   .meta { display: flex; gap: 8px; margin: 16px 0 10px; color: var(--text-dim); font-size: var(--font-size-caption); }
-  .notes { padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+  .notes { padding: 14px; }
   .notes strong { display: block; margin-bottom: 8px; }
   .notes div { max-height: 180px; overflow: auto; color: var(--text-dim); white-space: pre-wrap; user-select: text; }
-  .security, .warning { display: flex; align-items: flex-start; gap: 9px; margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-md); font-size: var(--font-size-control); }
-  .security { color: var(--success-text); background: color-mix(in srgb, var(--success-text) 10%, transparent); }
-  .warning { color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 10%, transparent); }
+  .security, .warning { display: flex; align-items: flex-start; gap: 9px; margin-top: 10px; padding: 10px 12px; font-size: var(--font-size-control); }
   .download-progress { margin-top: 16px; }
   .download-progress > div:first-child { display: flex; justify-content: space-between; }
   .track { margin: 7px 0 5px; }

@@ -256,15 +256,15 @@ describe('EmptyState', () => {
     cleanup();
   });
 
-  test('card variant applies the card class, plain does not', async () => {
+  test('card variant applies the panel class, plain does not', async () => {
     const { cleanup } = render(components.EmptyState, { title: 'T', variant: 'card' });
     await tick();
-    assert.ok(document.querySelector('.empty-state.card'));
+    assert.ok(document.querySelector('.empty-state.panel'));
     cleanup();
 
     const { cleanup: c2 } = render(components.EmptyState, { title: 'T', variant: 'plain' });
     await tick();
-    assert.equal(document.querySelector('.empty-state.card'), null);
+    assert.equal(document.querySelector('.empty-state.panel'), null);
     c2();
   });
 
@@ -725,6 +725,36 @@ describe('shared icon buttons', () => {
   });
 });
 
+// --- theme.css container surfaces ----------------------------------------------
+
+describe('theme.css container surfaces', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('defines one panel recipe and one well variant', () => {
+    assert.match(css, /\.panel \{\s*border: 1px solid var\(--border\);\s*border-radius: var\(--radius-md\);\s*background: var\(--card-bg\);\s*\}/);
+    assert.match(css, /\.panel-well \{\s*border-radius: var\(--radius-sm\);\s*background: var\(--bg-elev-2\);\s*\}/);
+  });
+
+  test('defines one notice recipe with four tones', () => {
+    assert.match(css, /\.notice \{\s*border: 1px solid var\(--border\);\s*border-radius: var\(--radius-sm\);\s*background: var\(--surface-subtle\);\s*color: var\(--text-dim\);\s*\}/);
+    assert.match(css, /\.notice\.accent \{ --tone: var\(--accent\); --tone-ink: var\(--text\); \}/);
+    assert.match(css, /\.notice\.success \{ --tone: var\(--success-text\); --tone-ink: var\(--text\); \}/);
+    assert.match(css, /\.notice\.warn \{ --tone: var\(--warning-text\); --tone-ink: var\(--warning-text\); \}/);
+    assert.match(css, /\.notice\.danger \{ --tone: var\(--danger-text\); --tone-ink: var\(--danger-text\); \}/);
+    assert.match(css, /\.notice\.accent, \.notice\.success, \.notice\.warn, \.notice\.danger \{[\s\S]{0,240}?background: color-mix\(in srgb, var\(--tone\) 5%, var\(--card-bg\)\)/);
+  });
+
+  test('light themes make the card level frame-only', () => {
+    assert.match(css, /:root\[data-theme="light"\] \{[^}]*?--card-bg: transparent;/);
+    assert.match(css, /:root\[data-style="indigo"\]\[data-theme="light"\] \{[^}]*?--card-bg: transparent;/);
+  });
+
+  test('dark themes keep the card relief', () => {
+    assert.match(css, /:root\[data-theme="dark"\] \{[^}]*?--card-bg: rgba\(32, 28, 22, 0\.72\);/);
+    assert.match(css, /:root\[data-style="indigo"\]\[data-theme="dark"\] \{[^}]*?--card-bg: rgba\(26, 29, 36, 0\.72\);/);
+  });
+});
+
 // --- theme.css light-theme surfaces -------------------------------------------
 
 describe('theme.css light-theme surfaces', () => {
@@ -742,8 +772,8 @@ describe('theme.css light-theme surfaces', () => {
     assert.match(css, /:root\[data-theme="light"\] \.choice-chip\.active,[\s\S]*?box-shadow: none;/);
   });
 
-  test('studio light cards take the desk tone', () => {
-    assert.match(css, /:root\[data-theme="light"\] \{[\s\S]*?--card-bg: var\(--bg\)/);
+  test('studio light cards are frame-only', () => {
+    assert.match(css, /:root\[data-theme="light"\] \{[\s\S]*?--card-bg: transparent;/);
   });
 });
 
@@ -840,5 +870,115 @@ describe('theme.css label and hint recipes', () => {
 
   test('interactive eyebrow labels inherit their control state colors', () => {
     assert.match(component('SettingsDialog.svelte'), /\.settings-nav \.eyebrow \{ color: inherit; \}/);
+  });
+});
+
+// --- shared container surfaces ------------------------------------------------
+
+describe('shared container surfaces', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  // Grows per migration task. `panel` / `well` list the migrated classes whose
+  // local rules must drop their static surface; `shape` classes may keep
+  // border/radius geometry, `shadow` classes may keep a floating shadow.
+  const SURFACES = {
+    'MeetingWorkspace.svelte': { panel: ['panel'] },
+    'HistoryView.svelte': { panel: ['meeting', 'toolbar', 'date-filter'] },
+    'MessagesDialog.svelte': { panel: ['row'] },
+    'LocalSetupDialog.svelte': { panel: ['component'] },
+    'UpdateDialog.svelte': { panel: ['notes'] },
+    'TemplateManagerDialog.svelte': { panel: ['template-card'] },
+    'ImproveTranscriptDialog.svelte': { panel: ['engine-card', 'diarization-option'] },
+    'EmptyState.svelte': { panel: ['empty-state.panel'] },
+    'Recorder.svelte': { panel: ['import-card'], well: ['import-file', 'import-nosplit'] },
+    'RightSidebar.svelte': { panel: ['stage-card', 'meeting-meta'] },
+    'MeetingsCalendar.svelte': { panel: ['calendar-panel'] },
+    'TranscriptView.svelte': { panel: ['speaker-names', 'more-menu'], shape: ['more-menu'], shadow: ['more-menu'] },
+    'QuestionsView.svelte': { panel: ['answer-card'], shape: ['answer-card'] },
+    'LivePanel.svelte': { panel: ['qa-answer'], shape: ['qa-answer'] },
+    'SummaryView.svelte': { panel: ['estimate-card', 'focus-panel-inner'] },
+    'SettingsDialog.svelte': {
+      panel: ['privacy-card', 'key-card', 'preference-card', 'device-card', 'model-card', 'style-card', 'choice-card', 'coming-soon', 'status-item'],
+    },
+    'FirstRunGuide.svelte': { panel: ['choice-card'] },
+  };
+
+  function ruleBody(src, cls) {
+    const name = cls.replace(/\./g, '\\.');
+    const m = src.match(new RegExp('\\.' + name + '\\s*(?:,[^{}]*)?\\{([^}]*)\\}'));
+    return m ? m[1] : '';
+  }
+
+  test('the legacy .card recipe is retired', () => {
+    assert.doesNotMatch(css, /^\.card\s*\{/m);
+    for (const name of ['MeetingWorkspace.svelte', 'HistoryView.svelte', 'EmptyState.svelte']) {
+      assert.doesNotMatch(component(name), /class="[^"]*(?<![\w-])card\b/, `${name} drops the .card class`);
+    }
+  });
+
+  test('in-scope containers drop their local surfaces', () => {
+    for (const [file, spec] of Object.entries(SURFACES)) {
+      const src = component(file);
+      for (const [recipe, classes] of [['panel', spec.panel || []], ['panel-well', spec.well || []]]) {
+        for (const cls of classes) {
+          const body = ruleBody(src, cls);
+          assert.ok(body, `${file}: rule for .${cls} found`);
+          assert.doesNotMatch(body, /background:/, `${file}: .${cls} keeps a local background`);
+          if (!(spec.shape || []).includes(cls)) {
+            assert.doesNotMatch(body, /border(-radius)?:/, `${file}: .${cls} keeps a local frame`);
+          }
+          if (!(spec.shadow || []).includes(cls)) {
+            assert.doesNotMatch(body, /box-shadow:/, `${file}: .${cls} keeps a local shadow`);
+          }
+        }
+      }
+      if ((spec.panel || []).length + (spec.well || []).length > 0) {
+        assert.match(src, /class="[^"]*(?<![\w-])(panel|panel-well)\b|class:(panel|panel-well)=/, `${file} composes a surface recipe`);
+      }
+    }
+  });
+
+  // Migrated notice classes: local rules keep layout only.
+  const NOTICES = {
+    'TranscriptView.svelte': ['draft-notice', 'quick-notice', 'capture-warning', 'transcription-warning'],
+    'QuestionsView.svelte': ['question-error'],
+    'SettingsDialog.svelte': ['notice'],
+    'ExitConfirmDialog.svelte': ['notice'],
+    'FirstRunGuide.svelte': ['card-error'],
+    'ImproveTranscriptDialog.svelte': ['cloud-note'],
+    'UpdateDialog.svelte': ['security', 'warning'],
+    'LocalSetupDialog.svelte': ['privacy', 'cloud', 'warning'],
+  };
+
+  test('in-scope notices compose the shared recipe', () => {
+    const transcripts = component('TranscriptView.svelte');
+    assert.match(transcripts, /class="draft-notice notice"/);
+    assert.match(transcripts, /class:accent=\{/);
+    assert.match(transcripts, /class:danger=\{/);
+    assert.match(transcripts, /class="quick-notice notice accent"/);
+    assert.match(transcripts, /class="quick-notice final-notice notice success"/);
+    assert.match(component('ExitConfirmDialog.svelte'), /class="notice warn"/);
+    assert.match(component('FirstRunGuide.svelte'), /class="card-error notice danger"/);
+    assert.match(component('ImproveTranscriptDialog.svelte'), /class="cloud-note notice warn"/);
+    assert.match(transcripts, /class="capture-warning notice danger"/);
+    assert.match(transcripts, /class="transcription-warning notice warn"/);
+    assert.match(component('QuestionsView.svelte'), /class="question-error notice danger"/);
+    assert.match(component('UpdateDialog.svelte'), /class="security notice success"/);
+    assert.match(component('UpdateDialog.svelte'), /class="warning notice warn"/);
+    assert.match(component('LocalSetupDialog.svelte'), /class="privacy notice success"/);
+    assert.match(component('LocalSetupDialog.svelte'), /class="cloud notice"/);
+    assert.match(component('LocalSetupDialog.svelte'), /class="warning notice warn"/);
+    const settings = component('SettingsDialog.svelte');
+    assert.match(settings, /class="notice warn/);
+    assert.doesNotMatch(settings, /class="notice warning/);
+    for (const [file, classes] of Object.entries(NOTICES)) {
+      const src = component(file);
+      for (const cls of classes) {
+        const body = ruleBody(src, cls);
+        assert.ok(body, `${file}: rule for .${cls} found`);
+        assert.doesNotMatch(body, /background:|border(-radius|-color)?:|(?<![\w-])color:/, `${file}: .${cls} keeps a local surface`);
+      }
+    }
   });
 });

@@ -113,7 +113,7 @@
     </button>
   </div>
 
-  <div class="panel card">
+  <div class="panel">
     <div class="pane" class:active={$meetingTab === 'transcript'} role="tabpanel">
       <TranscriptView />
     </div>

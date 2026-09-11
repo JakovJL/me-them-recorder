@@ -357,7 +357,7 @@
         ><MoreHorizontal size={17} /></button>
         {#if moreOpen}
           <button class="menu-backdrop" aria-hidden="true" tabindex="-1" on:click={() => (moreOpen = false)}></button>
-          <div class="more-menu" role="menu" aria-label={$t('transcript.more')}>
+          <div class="more-menu panel" role="menu" aria-label={$t('transcript.more')}>
             <button
               class="more-item"
               role="menuitem"
@@ -382,7 +382,7 @@
   </div>
 
   <Expandable open={namesOpen}>
-    <div class="speaker-names" role="group" aria-label={$t('transcript.speakerNames')}>
+    <div class="speaker-names panel" role="group" aria-label={$t('transcript.speakerNames')}>
       <div class="speaker-names-head">
         <strong>{$t('transcript.speakerNames')}</strong>
         <span>{$t('transcript.speakerNamesHint')}</span>
@@ -416,17 +416,17 @@
   </Expandable>
 
   <Expandable open={!!$captureWarning}>
-    {#if $captureWarning}<div class="capture-warning" role="alert">{$msg($captureWarning)}</div>{/if}
+    {#if $captureWarning}<div class="capture-warning notice danger" role="alert">{$msg($captureWarning)}</div>{/if}
   </Expandable>
   <Expandable open={!!$transcriptionWarning}>
-    {#if $transcriptionWarning}<div class="transcription-warning" role="alert">{$msg($transcriptionWarning)}</div>{/if}
+    {#if $transcriptionWarning}<div class="transcription-warning notice warn" role="alert">{$msg($transcriptionWarning)}</div>{/if}
   </Expandable>
   <Expandable open={!!$transcriptDraft}>
     <!-- One draft indicator only: the notice below already says the transcript
          is a draft and explains what is happening (finalizing vs. failed). The
          former separate "Draft" badge duplicated that message. -->
     {#if $transcriptDraft}
-    <div class="draft-notice" class:error={$transcriptionState === 'error'} role="status">
+    <div class="draft-notice notice" class:accent={$transcriptionState !== 'error'} class:danger={$transcriptionState === 'error'} role="status">
       <strong>{$t($transcriptionState === 'running' ? 'transcript.draftFinalizingTitle' : 'transcript.draftFailedTitle')}</strong>
       <span>{$t($transcriptionState === 'running' ? 'transcript.draftFinalizingDesc' : 'transcript.draftFailedDesc')}</span>
     </div>
@@ -440,7 +440,7 @@
        decision, so it never auto-dismisses (manual × only). -->
   <Expandable open={quickReady && !quickDismissed}>
     {#if quickReady && !quickDismissed}
-      <div class="quick-notice" role="status">
+      <div class="quick-notice notice accent" role="status">
         <div class="quick-copy">
           <strong>{$t('quick.title')}</strong>
           <span>{$t('quick.desc')}</span>
@@ -468,7 +468,7 @@
   </Expandable>
   <Expandable open={quickImproving}>
     {#if quickImproving}
-      <div class="quick-notice improving" role="status">
+      <div class="quick-notice notice accent" role="status">
         <div class="quick-copy">
           <strong>{$t('quick.improvingTitle')}</strong>
           <span>{$t('quick.improvingDesc')}</span>
@@ -486,7 +486,7 @@
        dismisses only explicitly (×), like the decision cards above. -->
   <Expandable open={finalReady && !finalDismissed}>
     {#if finalReady && !finalDismissed}
-      <div class="quick-notice final-notice" role="status">
+      <div class="quick-notice final-notice notice success" role="status">
         <div class="quick-copy">
           <strong>{$t('final.title')}</strong>
           <span>{$t('final.desc')}</span>
@@ -562,8 +562,7 @@
   .more-menu {
     position: absolute; top: calc(100% + 6px); right: 0; z-index: 61;
     min-width: 230px; padding: 5px; display: flex; flex-direction: column; gap: 2px;
-    border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--card-bg); box-shadow: var(--shadow), var(--shadow-soft);
+    box-shadow: var(--shadow);
   }
   .more-item {
     display: flex; align-items: center; gap: 9px; padding: 8px 10px;
@@ -572,7 +571,7 @@
   }
   .more-item:hover:not(:disabled) { background: var(--surface-subtle); }
   .more-item:disabled { opacity: 0.5; cursor: not-allowed; }
-  .speaker-names { margin-top: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card-bg); }
+  .speaker-names { margin-top: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   .speaker-names-head { display: flex; flex-direction: column; gap: 2px; }
   .speaker-names-head strong { font-size: var(--font-size-body); }
   .speaker-names-head span { color: var(--text-dim); font-size: var(--font-size-caption); }
@@ -581,16 +580,11 @@
   .speaker-name-fields label { display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .speaker-name-fields small { overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; white-space: nowrap; }
   .speaker-name-actions { display: flex; justify-content: flex-end; gap: 7px; }
-  .capture-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-control); }
-  .transcription-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--warning-text) 45%, var(--border)); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--warning-text) 10%, transparent); color: var(--warning-text); font-size: var(--font-size-control); }
-  .draft-notice { margin-top: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: var(--font-size-control); }
+  .capture-warning { margin-top: 12px; padding: 9px 11px; font-size: var(--font-size-control); }
+  .transcription-warning { margin-top: 12px; padding: 9px 11px; font-size: var(--font-size-control); }
+  .draft-notice { margin-top: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; font-size: var(--font-size-control); }
   .draft-notice span { color: var(--text-dim); }
-  .draft-notice.error { border-color: var(--danger-border); background: color-mix(in srgb, var(--danger-border) 10%, transparent); }
-  .draft-notice.error strong { color: var(--danger-text); }
-  .quick-notice { margin-top: 12px; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid color-mix(in srgb, var(--accent) 48%, var(--border)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent) 9%, var(--card-bg)); }
-  /* The offline-decode tier reads calmer than the quick flash: the same card
-     geometry in a quieter green tint — settled output, still improvable. */
-  .final-notice { border-color: color-mix(in srgb, var(--vu-green) 40%, var(--border)); background: color-mix(in srgb, var(--vu-green) 8%, var(--card-bg)); }
+  .quick-notice { margin-top: 12px; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .quick-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .quick-copy span, .quick-copy small { color: var(--text-dim); font-size: var(--font-size-caption); }
   .quick-copy small { color: var(--warning-text); }

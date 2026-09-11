@@ -433,7 +433,7 @@
           <strong>{$devices.mic || $t('guide.micLead')}</strong>
           <small class="hint">{$t('guide.micHint')}</small>
           {#if micError}
-            <p class="card-error" role="alert">
+            <p class="card-error notice danger" role="alert">
               {$msg(micError, 'error.micTestFailed')}
               {' '}{$t('guide.micSilent')}
             </p>
@@ -454,7 +454,7 @@
         <div class="choice">
           {#if localCardKind === 'whisper'}
           <button
-            class="choice-card"
+            class="choice-card panel"
             class:selected={$guideState.pathKind === 'local' && selectedLocal === 'whisper'}
             on:click={pickLocal}
           >
@@ -488,12 +488,12 @@
               </button>
             {/if}
             {#if localError}
-              <p class="card-error" role="alert">{$msg(localError, 'error.unexpected')}</p>
+              <p class="card-error notice danger" role="alert">{$msg(localError, 'error.unexpected')}</p>
             {/if}
           {/if}
           {:else}
             <button
-              class="choice-card"
+              class="choice-card panel"
               class:selected={$guideState.pathKind === 'local' && selectedLocal === 'nemotron'}
               on:click={pickNemotron}
             >
@@ -522,14 +522,14 @@
                 </button>
               {/if}
               {#if localError}
-                <p class="card-error" role="alert">{$msg(localError, 'error.unexpected')}</p>
+                <p class="card-error notice danger" role="alert">{$msg(localError, 'error.unexpected')}</p>
               {/if}
             {/if}
           {/if}
         </div>
         <div class="choice">
           <button
-            class="choice-card"
+            class="choice-card panel"
             class:selected={$guideState.pathKind === 'cloud'}
             on:click={pickCloud}
           >
@@ -556,7 +556,7 @@
               </button>
             </div>
             {#if cloudError}
-              <p class="card-error" role="alert">{$msg(cloudError, 'error.unexpected')}</p>
+              <p class="card-error notice danger" role="alert">{$msg(cloudError, 'error.unexpected')}</p>
             {/if}
           {/if}
         </div>
@@ -717,16 +717,13 @@
     align-items: center;
     gap: 10px;
     text-align: left;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--bg-elev-2);
     color: var(--text);
     cursor: pointer;
   }
   .choice-card:hover { border-color: var(--accent); }
   .choice-card.selected {
     border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 8%, var(--bg-elev-2));
+    background: color-mix(in srgb, var(--accent) 8%, var(--card-bg));
   }
   .choice-icon {
     display: grid; place-items: center;
@@ -772,9 +769,6 @@
   .card-error {
     margin: 0;
     padding: 8px 10px;
-    border: 1px solid var(--danger-border);
-    border-radius: var(--radius-sm);
-    color: var(--danger-text);
     font-size: var(--font-size-caption);
     line-height: 1.45;
   }

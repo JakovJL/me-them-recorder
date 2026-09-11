@@ -953,28 +953,28 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
           {#if activeSection === 'models' || activeSection === 'ai'}
             <div class="tab-body mount-fade">
             <div class="status-strip" hidden={activeSection === 'ai'}>
-              <button class="status-item" on:click={() => scrollToGroup('models-recognition')}>
+              <button class="status-item panel" on:click={() => scrollToGroup('models-recognition')}>
                 {#if recognitionOk}<CheckCircle2 size={15} class="ok" />{:else}<AlertTriangle size={15} class="warn" />{/if}
                 <span class="status-copy">
                   <strong>{$t('settings.statusRecognition')}</strong>
                   <small class="hint">{recognitionLabel}</small>
                 </span>
               </button>
-              <button class="status-item" on:click={() => scrollToGroup('models-live')}>
+              <button class="status-item panel" on:click={() => scrollToGroup('models-live')}>
                 {#if liveOk}<CheckCircle2 size={15} class="ok" />{:else}<AlertTriangle size={15} class="warn" />{/if}
                 <span class="status-copy">
                   <strong>{$t('settings.statusLive')}</strong>
                   <small class="hint">{liveLabel}</small>
                 </span>
               </button>
-              <button class="status-item" on:click={() => scrollToGroup('models-speakers')}>
+              <button class="status-item panel" on:click={() => scrollToGroup('models-speakers')}>
                 {#if speakersOk}<CheckCircle2 size={15} class="ok" />{:else}<AlertTriangle size={15} class="warn" />{/if}
                 <span class="status-copy">
                   <strong>{$t('settings.statusSpeakers')}</strong>
                   <small class="hint">{speakersLabel}</small>
                 </span>
               </button>
-              <button class="status-item" on:click={() => activeSection = 'ai'}>
+              <button class="status-item panel" on:click={() => activeSection = 'ai'}>
                 {#if aiOk}<CheckCircle2 size={15} class="ok" />{:else}<AlertTriangle size={15} class="warn" />{/if}
                 <span class="status-copy">
                   <strong>{$t('settings.statusAI')}</strong>
@@ -993,7 +993,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               {#if $settings.live_transcription}
               <div class="model-group">
                 <span class="eyebrow strong model-group-label">{$t('settings.liveRuntime')}</span>
-                <div class="model-card" class:active={liveStreaming.runtime?.ready}>
+                <div class="model-card panel" class:active={liveStreaming.runtime?.ready}>
                   <div class="model-line">
                     <span class="model-name-wrap">
                       <span class="model-name">transcribe.cpp · {liveStreaming.runtime?.version || 'protocol 1'}</span>
@@ -1029,7 +1029,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 {#each liveModels as model (model.id)}
                   {@const active = model.id === $settings.live_streaming_model}
                   {@const currentDownload = liveDownload?.component === model.id ? liveDownload : null}
-                  <div class="model-card" class:active>
+                  <div class="model-card panel" class:active>
                     <div class="model-line">
                       <span class="model-name-wrap">
                         <span class="model-name">Nemotron 3.5 Streaming · {model.quant.replace('_K_M', '').replace('_0', '')}</span>
@@ -1199,7 +1199,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               {/if}
 
               {#if selectedModelIsPaid}
-                <div class="notice warning">
+                <div class="notice warn">
                   <strong>{$t('settings.paidModelWarning')}</strong>
                   {#if selectedOpenrouterModel}
                     <span>{$t('settings.paidModelNotice', {
@@ -1218,7 +1218,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </div>
               {/if}
 
-              <div class="privacy-card">
+              <div class="privacy-card panel">
                 <div>
                   <strong>{$t('settings.privacyTitle')}</strong>
                   <span class="hint">
@@ -1340,7 +1340,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               </div>
             </section>
                       {:else}
-                        <section class="coming-soon">
+                        <section class="coming-soon panel">
                           <p>{$t('settings.providerSoon')}</p>
                         </section>
                       {/if}
@@ -1356,7 +1356,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               <span class="hint">{$t('settings.localModelsDesc')}</span>
               <p class="hint">{$modelsState.cache_path}</p>
 
-              <div class="device-card">
+              <div class="device-card panel">
                 <div class="device-copy">
                   <strong>{$t('settings.localDevice')}</strong>
                   <span class="hint">{$t('settings.localDeviceDesc')}</span>
@@ -1391,7 +1391,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   {@const isActive = m.size_id === $modelsState.active_whisper}
                   {@const dl = activeDownload && activeDownload.model_id === m.id ? activeDownload : null}
                   {@const failed = downloadError && downloadError.model_id === m.id ? downloadError : null}
-                  <div class="model-card" class:active={isActive}>
+                  <div class="model-card panel" class:active={isActive}>
                     <div class="model-line">
                       <span class="model-name-wrap">
                         <span class="model-name">{m.name}</span>
@@ -1418,7 +1418,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                         </div>
                       </div>
                     {:else if failed}
-                      <div class="notice warning">
+                      <div class="notice warn">
                         <strong>{$msg(failed.error, 'error.modelDownloadFailed')}</strong>
                         <span><button class="btn-link" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsRetry')}</button></span>
                       </div>
@@ -1449,7 +1449,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   {@const dl = activeDownload && activeDownload.model_id === m.id ? activeDownload : null}
                   {@const failed = downloadError && downloadError.model_id === m.id ? downloadError : null}
                   {@const gated = !m.downloaded && !$modelsState.has_hf_token}
-                  <div class="model-card">
+                  <div class="model-card panel">
                     <div class="model-line">
                       <span class="model-name">{m.name}</span>
                       <span class="model-size">
@@ -1459,7 +1459,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     </div>
                     <p class="hint model-desc">{$t(m.desc_key)}</p>
                     {#if gated}
-                      <div class="notice warning">
+                      <div class="notice warn">
                         <strong>{$t('settings.localModelsHfGate')}</strong>
                         <span><button class="btn-link" on:click={goToKeys}>{$t('settings.localModelsHfGateAction')}</button></span>
                       </div>
@@ -1472,7 +1472,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                         </div>
                       </div>
                     {:else if failed}
-                      <div class="notice warning">
+                      <div class="notice warn">
                         <strong>{$msg(failed.error, 'error.modelDownloadFailed')}</strong>
                         <span><button class="btn-link" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsRetry')}</button></span>
                       </div>
@@ -1500,7 +1500,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
             <div class="pref-group">
               <span class="hint">{$t('settings.apiKeysIntro')}</span>
 
-              <div class="key-card">
+              <div class="key-card panel">
                 <div class="key-head">
                   <div><strong>OpenRouter</strong><span class="hint">{$t('settings.openrouterDesc')}</span></div>
                   <span class="status-pill" class:ok={Boolean(openrouterReal)}>{openrouterReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
@@ -1520,7 +1520,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 {/if}
               </div>
 
-              <div class="key-card">
+              <div class="key-card panel">
                 <div class="key-head">
                   <div><strong>Groq</strong><span class="hint">{$t('settings.groqDesc')}</span></div>
                   <span class="status-pill" class:ok={Boolean(groqReal)}>{groqReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
@@ -1540,7 +1540,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 {/if}
               </div>
 
-              <div class="key-card">
+              <div class="key-card panel">
                 <div class="key-head">
                   <div><strong>Hugging Face</strong><span class="hint">{$t('settings.huggingfaceDesc')}</span></div>
                   <span class="status-pill" class:ok={Boolean(hfReal)}>{hfReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
@@ -1570,7 +1570,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
             <div class="tab-body mount-fade">
             <div class="pref-group">
               <span class="eyebrow strong pref-group-label">{$t('settings.sectionSpeakers')}</span>
-                <div class="preference-card">
+                <div class="preference-card panel">
                   <div>
                     <strong>{$t('settings.meNameLabel')}</strong>
                     <span class="hint">{$t('settings.meNameDesc')}</span>
@@ -1588,7 +1588,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
               <div class="pref-group">
                 <span class="eyebrow strong pref-group-label">{$t('settings.sectionGlossary')}</span>
-                <div class="preference-card">
+                <div class="preference-card panel">
                   <div>
                     <strong>{$t('settings.glossaryGlobal')}</strong>
                     <span class="hint">{$t('settings.glossaryDesc')}</span>
@@ -1623,7 +1623,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
             <div class="pref-group">
               <span class="eyebrow strong pref-group-label">{$t('settings.sectionLive')}</span>
-              <div class="preference-card horizontal">
+              <div class="preference-card panel horizontal">
                 <div>
                   <strong>{$t('settings.liveTranscription')}</strong>
                   <span class="hint">{$t('settings.liveTranscriptionDesc')}</span>
@@ -1642,7 +1642,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 <div class="hint warn live-hint">{$t('settings.liveOnlyCall')}</div>
               {/if}
               {#if $settings.live_transcription && !isRoom}
-                <div class="choice-card" role="radiogroup" aria-label={$t('settings.liveMethod')}>
+                <div class="choice-card panel" role="radiogroup" aria-label={$t('settings.liveMethod')}>
                   <strong>{$t('settings.liveMethod')}</strong>
                   {#if $settings.engine !== 'nemotron'}
                     <label class="check-row">
@@ -1657,13 +1657,13 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </div>
               {/if}
               {#if $settings.live_transcription && $settings.live_transcription_method === 'chunked' && $settings.engine === 'groq'}
-                <div class="notice warning live-quality-warning" role="note">
+                <div class="notice warn live-quality-warning" role="note">
                   <strong>{$t('settings.liveGroqRequestsTitle')}</strong>
                   <span>{$t('settings.liveGroqRequestsDesc')}</span>
                 </div>
               {/if}
               {#if $settings.live_transcription_method === 'chunked'}
-              <div class="preference-card">
+              <div class="preference-card panel">
                 <div>
                   <strong>{$t('settings.liveInterval')}</strong>
                   <span class="hint">{$t('settings.liveIntervalDesc')}</span>
@@ -1687,14 +1687,14 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <span class="live-interval-unit">{$t('summary.sec', { value: '' })}</span>
                 </div>
                 {#if Number(liveChunkInput) < 30}
-                  <div class="notice warning live-quality-warning" role="note">
+                  <div class="notice warn live-quality-warning" role="note">
                     <strong>{$t('settings.liveIntervalQualityTitle')}</strong>
                     <span>{$t('settings.liveIntervalQualityWarning')}</span>
                   </div>
                 {/if}
               </div>
               {:else}
-                <div class="preference-card">
+                <div class="preference-card panel">
                   <div>
                     <strong>{$t('settings.liveModel')}</strong>
                     <span class="hint">{$t('settings.liveModelDesc')}</span>
@@ -1709,7 +1709,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </div>
               {/if}
 
-              <div class="choice-card" role="radiogroup" aria-label={$t('settings.postStop')}>
+              <div class="choice-card panel" role="radiogroup" aria-label={$t('settings.postStop')}>
                 <strong>{$t('settings.postStop')}</strong>
                 <label class="check-row multi">
                   <input type="radio" checked={effectivePostStop === 'ask'} on:change={() => setPostStopTranscription('ask')} disabled={modelsLocked} />
@@ -1752,7 +1752,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   {#each themeStyles as style (style.key)}
                     {@const active = $settings.theme_style === style.key}
                     <button
-                      class="style-card"
+                      class="style-card panel"
                       class:active
                       role="radio"
                       aria-checked={active}
@@ -1771,7 +1771,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
               <div class="pref-group">
                 <span class="eyebrow strong pref-group-label">{$t('settings.sectionMotion')}</span>
-                <div class="preference-card horizontal">
+                <div class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.animations')}</strong>
                     <span class="hint">{$t('settings.animationsDesc')}</span>
@@ -1786,7 +1786,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
               <div class="pref-group">
                 <span class="eyebrow strong pref-group-label">{$t('settings.sectionBrightness')}</span>
-                <div class="preference-card">
+                <div class="preference-card panel">
                   <div>
                     <strong>{$t('settings.theme')}</strong>
                     <span class="hint">{$t('settings.themeDesc')}</span>
@@ -1852,7 +1852,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
             <div class="tab-body mount-fade">
             <div class="pref-group">
               <span class="eyebrow strong pref-group-label">{$t('settings.sectionRecording')}</span>
-                <div class="preference-card">
+                <div class="preference-card panel">
                   <div>
                     <strong>{$t('settings.recordingFormat')}</strong>
                     <span class="hint">{$t('settings.recordingFormatDesc')}</span>
@@ -1870,7 +1870,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     {$t(recordingFormatDetailKeys[$settings.recording_audio_format] || recordingFormatDetailKeys.opus)}
                   </small>
                 </div>
-                <div class="preference-card horizontal">
+                <div class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.deleteWav')}</strong>
                     <span class="hint">{$t('settings.deleteWavDesc')}</span>
@@ -1880,7 +1880,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <span class="check-state">{$settings.delete_wav_after ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
-                <div class="preference-card horizontal">
+                <div class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.autoSaveTranscript')}</strong>
                     <span class="hint">{$t('settings.autoSaveTranscriptDesc')}</span>
@@ -1890,7 +1890,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <span class="check-state">{$settings.auto_save_transcript ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
-                <div class="preference-card horizontal">
+                <div class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.autoSaveSummary')}</strong>
                     <span class="hint">{$t('settings.autoSaveSummaryDesc')}</span>
@@ -1904,7 +1904,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
               <div class="pref-group">
                 <span class="eyebrow strong pref-group-label">{$t('settings.sectionHotkeys')}</span>
-                <label class="preference-card horizontal">
+                <label class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.hotkeyStart')}</strong>
                   </div>
@@ -1917,7 +1917,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     on:change={setGlobalHotkeyStart}
                   />
                 </label>
-                <label class="preference-card horizontal">
+                <label class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.hotkeyStop')}</strong>
                   </div>
@@ -1934,7 +1934,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
               <div class="pref-group">
                 <span class="eyebrow strong pref-group-label">{$t('settings.sectionUpdates')}</span>
-                <div class="preference-card update-card">
+                <div class="preference-card panel update-card">
                   <div>
                     <strong>{$t('settings.updates')}</strong>
                     <span class="hint">{$t('settings.updatesDesc')}</span>
@@ -1963,7 +1963,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
               <div class="pref-group">
                 <span class="eyebrow strong pref-group-label">{$t('settings.sectionSupport')}</span>
-                <div class="preference-card contact-card">
+                <div class="preference-card panel contact-card">
                   <div>
                     <strong>{$t('settings.contactTitle')}</strong>
                     <span class="hint">{$t('settings.contactDesc', { name: $settings.contact?.name || '' })}</span>
@@ -1992,7 +1992,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               </div>
 
               <div class="pref-group">
-                <div class="preference-card horizontal run-setup-card">
+                <div class="preference-card panel horizontal run-setup-card">
                   <button class="btn run-setup" on:click={runSetupAgain}>{$t('settings.runSetupAgain')}</button>
                 </div>
               </div>
@@ -2073,8 +2073,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   }
   .status-item {
     display: flex; align-items: center; gap: 8px; min-width: 0;
-    padding: 9px 10px; border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--card-bg); color: var(--text); text-align: left; cursor: pointer;
+    padding: 9px 10px; color: var(--text); text-align: left; cursor: pointer;
   }
   .status-item:hover { border-color: var(--accent); }
   .status-item :global(svg.ok) { color: var(--success-text); flex: 0 0 auto; }
@@ -2112,8 +2111,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     margin: 8px 0 4px; padding-left: 14px; border-left: 2px solid var(--border);
   }
   .coming-soon {
-    padding: 14px 16px; border: 1px dashed var(--border); border-radius: var(--radius-md);
-    background: var(--surface-subtle); color: var(--text-dim);
+    padding: 14px 16px; border-style: dashed; color: var(--text-dim);
     font-size: var(--font-size-body); line-height: 1.5;
   }
   section { display: flex; flex-direction: column; gap: 13px; max-width: 540px; }
@@ -2156,14 +2154,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
   .notice {
     display: flex; flex-direction: column; gap: 2px; padding: 9px 10px;
-    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-subtle);
-    color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4;
+    font-size: var(--font-size-caption); line-height: 1.4;
   }
-  .notice strong { color: var(--text); }
-  .notice.warning { border-color: rgba(224, 164, 88, 0.45); background: rgba(224, 164, 88, 0.09); color: var(--warning-text); }
-  .notice.warning strong { color: var(--warning-text); }
 
-  .privacy-card, .key-card, .preference-card { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+  .privacy-card, .key-card, .preference-card { padding: 12px; }
   .privacy-card { display: grid; grid-template-columns: 1fr auto; gap: 9px 14px; align-items: center; }
   .privacy-card > div, .preference-card > div:first-child { display: flex; flex-direction: column; gap: 2px; }
   .privacy-card strong, .preference-card strong { font-size: var(--font-size-body); }
@@ -2227,9 +2221,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     gap: 10px;
     min-width: 0;
     padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface-subtle);
     color: var(--text);
     text-align: left;
     transition: border-color .18s ease, background .18s ease, transform .12s ease, box-shadow .2s ease;
@@ -2314,7 +2305,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
   .device-card {
     display: flex; flex-direction: column; gap: 8px; padding: 11px 13px;
-    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle);
   }
   .device-copy { display: flex; flex-direction: column; gap: 2px; }
   .device-control { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); }
@@ -2361,8 +2351,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .model-group-label em { font-style: normal; font-weight: var(--font-weight-medium); letter-spacing: 0; text-transform: none; color: var(--text-dim); opacity: 0.75; }
   .model-card {
     display: flex; flex-direction: column; gap: 6px;
-    border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--surface-subtle); padding: 11px 13px;
+    padding: 11px 13px;
     transition: border-color 0.15s ease, transform 0.15s ease;
   }
   .model-card:hover { border-color: var(--accent); transform: translateY(-1px); }
@@ -2392,5 +2381,5 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .templates-manage-row {
     display: flex; align-items: center; gap: 10px; margin-top: 6px;
   }
-  .choice-card { padding: 12px; display: flex; flex-direction: column; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card-bg); }
+  .choice-card { padding: 12px; display: flex; flex-direction: column; gap: 9px; }
 </style>

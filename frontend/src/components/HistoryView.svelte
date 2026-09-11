@@ -178,14 +178,14 @@
 
   <MeetingsCalendar {selectedDate} on:select={(e) => onSelectDay(e.detail)} />
 
-  <div class="toolbar">
+  <div class="toolbar panel">
     <Search size={16} />
     <input bind:value={search} placeholder={$t('history.searchPlaceholder')} aria-label={$t('history.searchPlaceholder')} />
     <span>{$t('history.savedCount', { count: $meetings.length })}</span>
   </div>
 
   {#if selectedDate}
-    <div class="date-filter">
+    <div class="date-filter panel">
       <span class="date-filter-label"><CalendarIcon size={13} />{$t('history.calendarFilter', { date: dateLabel(selectedDate, $locale) })}</span>
       <button class="btn btn-ghost btn-sm date-filter-clear" on:click={() => (selectedDate = null)}>{$t('history.calendarClear')}</button>
     </div>
@@ -209,7 +209,7 @@
         {@const glyph = GLYPH_BY_ID[meeting.analysis_icon] || FileText}
         {@const modelLabel = transcriptionModelLabel(meeting.transcription)}
         <div
-          class="meeting card"
+          class="meeting panel"
           role="button"
           tabindex="0"
           on:click={() => openMeeting(meeting)}
@@ -299,19 +299,18 @@
   header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
   h2 { margin: 0; font-size: var(--font-size-page-title); }
 
-  .toolbar { height: 42px; margin: 18px 0 12px; padding: 0 12px; display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev); color: var(--text-dim); }
+  .toolbar { height: 42px; margin: 18px 0 12px; padding: 0 12px; display: flex; align-items: center; gap: 9px; color: var(--text-dim); }
   .toolbar input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); }
   .toolbar > span { font-size: var(--font-size-caption); white-space: nowrap; }
   .date-filter {
     height: 36px; margin: -4px 0 12px; padding: 0 6px 0 12px;
     display: flex; align-items: center; justify-content: space-between; gap: 9px;
-    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev);
   }
   .date-filter-label { display: inline-flex; align-items: center; gap: 7px; color: var(--text); font-size: var(--font-size-control); }
   .date-filter-clear { color: var(--text-dim); }
   .date-filter-clear:hover { color: var(--text); }
   .meeting-list { min-height: 0; padding: 2px 5px 6px 2px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; }
-  .meeting { width: 100%; padding: 14px; display: flex; align-items: center; gap: 13px; color: var(--text); text-align: left; box-shadow: var(--shadow-soft); }
+  .meeting { width: 100%; padding: 14px; display: flex; align-items: center; gap: 13px; color: var(--text); text-align: left; }
   .meeting:hover:not(:disabled) { border-color: rgba(var(--accent-rgb), 0.55); transform: translateY(-1px); }
   .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(var(--accent-rgb), 0.13); color: var(--accent-ink); }
   .meeting-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }

@@ -111,7 +111,7 @@
     {:else}
       <div class="template-list">
         {#each $glossaryTemplates as template (template.name)}
-          <div class="template-card">
+          <div class="template-card panel">
             <div class="template-row">
               <input
                 class="input text-input template-name"
@@ -154,8 +154,6 @@
   .template-card {
     display: flex; flex-direction: column; gap: 8px;
     padding: 10px 12px;
-    border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--surface-subtle);
   }
   .template-row { display: flex; align-items: center; gap: 8px; }
   .template-name { flex: 1; }

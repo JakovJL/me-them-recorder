@@ -124,7 +124,7 @@
     </button>
   </div>
   <Expandable open={focusOpen}>
-    <div class="focus-panel-inner">
+    <div class="focus-panel-inner panel">
       <div class="focus-row">
         <span class="focus-label">{$t('summary.focusSections')}</span>
         <div class="focus-chips">
@@ -191,7 +191,7 @@
     </EmptyState>
   {:else if !$analysis}
     <EmptyState width="min(560px, 94%)" title={$t($transcriptDraft ? 'summary.draftTitle' : 'summary.emptyTitle')} description={$t($transcriptDraft ? 'summary.draftDesc' : 'summary.emptyDesc')}>
-      {#if !$transcriptDraft}<div class="estimate-card" aria-busy={estimating}>
+      {#if !$transcriptDraft}<div class="estimate-card panel" aria-busy={estimating}>
         {#if estimating && !estimate}
           <span class="estimate-loading"><RefreshCw class="spin" size={15} />{$t('summary.estimating')}</span>
         {:else if estimate}
@@ -321,7 +321,7 @@
      opacity, inert while closed, disabled under prefers-reduced-motion). The
      inner div carries the visual chrome plus the bottom margin that keeps the
      panel clear of the actions row / empty state below. */
-  .focus-panel-inner { margin: 0 0 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+  .focus-panel-inner { margin: 0 0 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   .focus-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .focus-label { flex: 0 0 auto; min-width: 150px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .focus-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -342,7 +342,7 @@
   .spark { width: 54px; height: 54px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-lg); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); }
   .create { margin-top: 18px; min-height: 38px; padding: 0 15px; }
   .sent-note { margin-top: 10px; }
-  .estimate-card { width: 100%; min-height: 88px; margin-top: 18px; padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); text-align: left; }
+  .estimate-card { width: 100%; min-height: 88px; margin-top: 18px; padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: left; }
   .estimate-card > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .estimate-card > div > span { display: flex; align-items: center; gap: 5px; }
   .estimate-card strong { font-size: var(--font-size-control); line-height: var(--line-height-tight); }

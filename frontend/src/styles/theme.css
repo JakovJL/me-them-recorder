@@ -117,7 +117,7 @@
   --text-dim: #6e665a;
   --border: #d3cdc0;
   --panel-gradient-end: #e6e2d8;
-  --card-bg: var(--bg);
+  --card-bg: transparent;
   --surface-subtle: rgba(38, 34, 27, 0.05);
   --surface-chip: rgba(38, 34, 27, 0.07);
   --track-rgb: 38, 34, 27;
@@ -205,7 +205,7 @@
   --text-dim: #5b6472;
   --border: #d7dbe3;
   --panel-gradient-end: #eef1f5;
-  --card-bg: rgba(255, 255, 255, 0.92);
+  --card-bg: transparent;
   --surface-subtle: rgba(26, 29, 36, 0.045);
   --surface-chip: rgba(26, 29, 36, 0.06);
   --track-rgb: 26, 29, 36;
@@ -305,6 +305,45 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 }
 .hint.warn { color: var(--warning-text); }
 .hint.danger { color: var(--danger-text); }
+
+/* --- Container surfaces: one level model -----------------------------------
+   `.panel` is the Card level: a translucent film in dark themes, frame only
+   in light ones (--card-bg is transparent there). `.panel-well` is the
+   nested recessed level for boxes inside a card. Components keep layout. */
+.panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+}
+.panel-well {
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+}
+
+/* --- Notices: one tone formula ---------------------------------------------
+   A tone class sets --tone (frame and fill) and --tone-ink (text); the mix
+   percentages live here, so retuning happens once. Without a tone class the
+   notice keeps the neutral settings look. */
+.notice {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  color: var(--text-dim);
+}
+.notice strong { color: var(--text); }
+.notice.accent { --tone: var(--accent); --tone-ink: var(--text); }
+.notice.success { --tone: var(--success-text); --tone-ink: var(--text); }
+.notice.warn { --tone: var(--warning-text); --tone-ink: var(--warning-text); }
+.notice.danger { --tone: var(--danger-text); --tone-ink: var(--danger-text); }
+.notice.accent, .notice.success, .notice.warn, .notice.danger {
+  border-color: color-mix(in srgb, var(--tone) 45%, var(--border));
+  background: color-mix(in srgb, var(--tone) 5%, var(--card-bg));
+  color: var(--tone-ink);
+}
+.notice.accent strong,
+.notice.success strong,
+.notice.warn strong,
+.notice.danger strong { color: var(--tone-ink); }
 
 /* --- Base controls: unified button and input language --------------------
    Components combine these: .btn (base) + one variant (.btn-primary / .btn-ghost /
@@ -585,13 +624,6 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 .spin { animation: spin 1s linear infinite; }
-
-.card {
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-}
 
 /* One thin rail app-wide: the hairline gauge line the side panels used to
    declare locally, with the thumb brightening under the pointer.

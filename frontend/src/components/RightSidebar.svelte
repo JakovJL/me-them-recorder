@@ -183,7 +183,7 @@
 
 <aside class="right">
   {#if !metaLocked}
-    <section class="meeting-meta">
+    <section class="meeting-meta panel">
       <span class="eyebrow strong meta-label">{$t('rightbar.meetingDetails')}</span>
       <input
         class="input meta-input"
@@ -203,7 +203,7 @@
       {/if}
     </section>
   {/if}
-  <section class="stage-card" aria-live="polite">
+  <section class="stage-card panel" aria-live="polite">
     {#key stage}
       <div class="stage-body">
         {#if recording || paused}
@@ -323,13 +323,11 @@
     background: var(--panel-bg);
   }
   .stage-card {
-    padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--card-bg); box-shadow: var(--shadow-soft);
+    padding: 12px;
   }
   .meeting-meta {
     display: flex; flex-direction: column; gap: 6px;
-    padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--card-bg); box-shadow: var(--shadow-soft);
+    padding: 10px 12px;
   }
   .meta-input { width: 100%; box-sizing: border-box; }
   .stage-body { display: flex; align-items: center; gap: 9px; animation: stageIn 0.16s ease; }

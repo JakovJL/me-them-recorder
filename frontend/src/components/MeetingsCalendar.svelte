@@ -66,7 +66,7 @@
   </button>
 
   <Expandable open={open}>
-    <div id="meetings-calendar-panel" class="calendar-panel">
+    <div id="meetings-calendar-panel" class="calendar-panel panel">
       <header class="cal-head">
         <button
           class="btn btn-icon btn-sm nav"
@@ -145,13 +145,6 @@
        the left edge and strands ~400px of empty space to its right. */
     margin: 10px auto 0;
     padding: 12px;
-    /* The same engraved module face as the sidebar racks: card fill, hairline
-       top highlight, soft shadow — the calendar reads as a desk plate rather
-       than a floating web picker. */
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(var(--track-rgb), 0.05);
   }
   .cal-head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
   .cal-head strong {
