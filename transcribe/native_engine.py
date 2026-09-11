@@ -55,13 +55,18 @@ def split_silence_spans(samples: np.ndarray, max_seconds: float) -> list[tuple[i
     Silence-delimited runs are kept whole, so the split never cuts through a
     pause; a single run longer than the cap is hard-split.
     """
+    if samples.size and samples.size < int(_SAMPLE_RATE * _MIN_SPAN_SECONDS):
+        return [(0, int(samples.size))]
     window = max(1, int(_SAMPLE_RATE * _SILENCE_WINDOW_SECONDS))
     max_samples = max(1, int(_SAMPLE_RATE * max_seconds))
     runs: list[tuple[int, int]] = []
     start: int | None = None
-    count = samples.size // window
+    count = (samples.size + window - 1) // window
     for index in range(count):
-        frame = np.asarray(samples[index * window:(index + 1) * window], dtype=np.float32)
+        frame = np.asarray(
+            samples[index * window:min(samples.size, (index + 1) * window)],
+            dtype=np.float32,
+        )
         loud = float(np.sqrt(np.mean(np.square(frame)))) > _SILENCE_FLOOR
         if loud and start is None:
             start = index * window
@@ -71,7 +76,7 @@ def split_silence_spans(samples: np.ndarray, max_seconds: float) -> list[tuple[i
                 runs.append((start, end))
             start = None
     if start is not None:
-        end = count * window
+        end = min(samples.size, count * window)
         if end - start >= int(_SAMPLE_RATE * _MIN_SPAN_SECONDS):
             runs.append((start, end))
     if not runs:
@@ -147,6 +152,8 @@ class NativeOfflineEngine:
                 duration_seconds=chunk.size / _SAMPLE_RATE
             )
             offset_seconds = span_start / _SAMPLE_RATE
+            runtime_language = str(result.get("language") or "").strip()
+            effective_language = runtime_language or hint or None
             for row in result.get("segments", []):
                 text = str(row.get("text") or "").strip()
                 if not text:
@@ -154,7 +161,12 @@ class NativeOfflineEngine:
                 start = offset_seconds + float(row.get("t0_ms", 0)) / 1000.0
                 end = offset_seconds + float(row.get("t1_ms", 0)) / 1000.0
                 segments.append(
-                    Segment(start=start, end=max(end, start), text=text)
+                    Segment(
+                        start=start,
+                        end=max(end, start),
+                        text=text,
+                        language=effective_language,
+                    )
                 )
             if progress is not None:
                 progress(min(span_end, total), total)
