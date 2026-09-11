@@ -24,6 +24,7 @@ from config import (
     LIVE_STREAMING_MODELS,
     LIVE_TRANSCRIPTION_METHODS,
     LOCAL_DEVICES,
+    LOCAL_ENGINE_KEYS,
     MODES,
     POST_STOP_TRANSCRIPTION_ACTIONS,
     RECORDING_AUDIO_FORMATS,
@@ -144,6 +145,9 @@ class Settings:
     live_transcription_method: str = "chunked"
     # Verified catalog model id used by the native streaming runtime.
     live_streaming_model: str = LIVE_STREAMING_MODELS[0]
+    # Which local engine the sidebar Type selector restores when the user
+    # comes back from Cloud: "local" | "nemotron".
+    local_engine: str = "local"
     # Window length / cadence (seconds) for the live worker. Each pass
     # drains the audio captured since the previous pass.
     live_chunk_seconds: float = LIVE_CHUNK_SECONDS
@@ -240,6 +244,10 @@ class Settings:
             problems.append(f"Неизвестный режим: {self.mode!r}")
         if self.engine not in {e.key for e in ENGINES}:
             problems.append(f"Неизвестный движок: {self.engine!r}")
+        if self.local_engine not in LOCAL_ENGINE_KEYS:
+            problems.append(
+                f"Неизвестный локальный движок: {self.local_engine!r}"
+            )
         if self.language not in SUPPORTED_LANGUAGES:
             problems.append(f"Неизвестный язык: {self.language!r}")
         if self.whisper_model not in WHISPER_MODELS:
@@ -380,6 +388,21 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["live_transcription_method"] = "chunked"
     if merged.get("live_streaming_model") not in LIVE_STREAMING_MODELS:
         merged["live_streaming_model"] = LIVE_STREAMING_MODELS[0]
+    if merged.get("local_engine") not in LOCAL_ENGINE_KEYS:
+        merged["local_engine"] = "local"
+    # Model-responsibility coupling: Whisper/Groq can only run chunked live,
+    # and the Nemotron model is inherently a streaming engine. Normalizing here
+    # means an old ``local + streaming`` file loads as ``local + chunked`` and
+    # never reaches the UI as a combination the backend refuses.
+    if merged.get("engine") == "nemotron":
+        merged["live_transcription"] = True
+        merged["live_transcription_method"] = "streaming"
+        merged["local_engine"] = "nemotron"
+    else:
+        if merged.get("engine") == "local":
+            merged["local_engine"] = "local"
+        if merged.get("live_transcription_method") == "streaming":
+            merged["live_transcription_method"] = "chunked"
     if "post_stop_transcription" not in raw:
         # Every file reaching this branch belongs to an existing installation;
         # preserve its historical automatic full pass. A missing file returned

@@ -426,6 +426,7 @@ def test_explicit_post_stop_choice_is_preserved(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(
         json.dumps({
+            "engine": "nemotron",
             "live_transcription": True,
             "live_transcription_method": "streaming",
             "live_streaming_model": "nemotron-3.5-asr-streaming-0.6b-Q8_0",
@@ -485,3 +486,58 @@ def test_first_run_guide_rejects_wrong_types(tmp_path):
     settings = load(path)
     assert settings.first_run_guide_done is False
     assert settings.launch_count == 0
+
+
+def test_load_normalizes_local_streaming_to_chunked(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({
+            "engine": "local",
+            "live_transcription": True,
+            "live_transcription_method": "streaming",
+        }),
+        encoding="utf-8",
+    )
+
+    settings = load(path)
+
+    assert settings.engine == "local"
+    assert settings.live_transcription is True
+    assert settings.live_transcription_method == "chunked"
+    assert settings.local_engine == "local"
+
+
+def test_load_forces_nemotron_to_streaming_and_remembers_local_engine(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({
+            "engine": "nemotron",
+            "live_transcription": False,
+            "live_transcription_method": "chunked",
+        }),
+        encoding="utf-8",
+    )
+
+    settings = load(path)
+
+    assert settings.live_transcription is True
+    assert settings.live_transcription_method == "streaming"
+    assert settings.local_engine == "nemotron"
+
+
+def test_load_keeps_local_engine_memory_across_cloud(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"engine": "groq", "local_engine": "nemotron"}),
+        encoding="utf-8",
+    )
+
+    settings = load(path)
+
+    assert settings.engine == "groq"
+    assert settings.local_engine == "nemotron"
+    assert settings.live_transcription_method == "chunked"
+
+
+def test_settings_rejects_unknown_local_engine():
+    assert Settings(local_engine="cpu").validate()
