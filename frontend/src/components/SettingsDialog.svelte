@@ -231,12 +231,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
       label: model.name === model.id ? model.id : `${model.name} — ${model.id}`,
     })),
   ];
-  $: streamingModelOptions = [
-    { value: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', label: 'Nemotron 3.5 Streaming · Q4' },
-    { value: 'nemotron-3.5-asr-streaming-0.6b-Q5_K_M', label: 'Nemotron 3.5 Streaming · Q5' },
-    { value: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', label: 'Nemotron 3.5 Streaming · Q8' },
-  ];
-
   $: whisperModels = ($modelsState.models || []).filter((m) => m.kind === 'whisper');
   $: pyannoteModels = ($modelsState.models || []).filter((m) => m.kind === 'pyannote');
   $: activeDownload = $modelDownload && $modelDownload.state === 'running' ? $modelDownload : null;
@@ -357,15 +351,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     if (!confirmed) return;
     const result = await call('delete_live_model', model.id);
     if (result?.ok === false) showToast($msg(result.error), 'error');
-  }
-
-  async function activateLocalModel(m) {
-    const r = await call('activate_model', m.id);
-    if (r.ok) {
-      settings.update((s) => ({ ...s, model: r.model }));
-    } else {
-      showToast($msg(r.error), 'error');
-    }
   }
 
   async function deleteLocalModel(m) {
@@ -872,29 +857,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
   let liveChunkInput = 30;
   $: liveChunkInput = Number($settings.live_chunk_seconds) || 30;
-  $: isRoom = $settings.mode === 'room';
-
-  function setLiveTranscription(event) {
-    const checked = event.currentTarget.checked;
-    settings.update((s) => ({ ...s, live_transcription: checked }));
-    call('set_live_transcription', checked);
-  }
-
-  function setLiveMethod(value) {
-    settings.update((s) => ({ ...s, live_transcription_method: value }));
-    call('set_live_transcription_method', value);
-  }
-
-  function setLiveStreamingModel(event) {
-    const value = typeof event === 'string' ? event : event.currentTarget.value;
-    settings.update((s) => ({ ...s, live_streaming_model: value }));
-    call('set_live_streaming_model', value);
-  }
-
-  function activateLiveModel(modelId) {
-    setLiveMethod('streaming');
-    setLiveStreamingModel(modelId);
-  }
 
   // The post-Stop choice has a method-aware default ("auto"): until the user
   // picks one explicitly, the highlighted radio follows the active live
@@ -1056,7 +1018,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     {/if}
                     <div class="model-actions">
                       {#if model.downloaded}
-                        <button class="btn btn-ghost check" on:click={() => activateLiveModel(model.id)} disabled={modelsLocked || active}>{active ? $t('settings.localModelsActive') : $t('settings.localModelsActivate')}</button>
                         <button class="btn btn-danger" on:click={() => deleteLiveModel(model)} disabled={modelsLocked}><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
                       {:else}
                         <button class="btn btn-primary save" on:click={() => downloadLiveModel(model.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
@@ -1424,11 +1385,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                       </div>
                     {:else}
                       <div class="model-actions">
-                        {#if m.downloaded && !isActive}
-                          <button class="btn btn-ghost check" on:click={() => activateLocalModel(m)} disabled={modelsLocked}>{$t('settings.localModelsActivate')}</button>
-                        {:else if !m.downloaded}
-                          <button class="btn btn-primary save" on:click={() => downloadLocalModel(m.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
-                        {/if}
                         {#if m.downloaded}
                           <button
                             class="btn btn-danger"
@@ -1436,6 +1392,8 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                             disabled={isActive || modelsLocked}
                             title={isActive ? $t('settings.localModelsDeleteActiveTip') : undefined}
                           ><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
+                        {:else}
+                          <button class="btn btn-primary save" on:click={() => downloadLocalModel(m.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
                         {/if}
                       </div>
                     {/if}
@@ -1623,46 +1581,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
             <div class="pref-group">
               <span class="eyebrow strong pref-group-label">{$t('settings.sectionLive')}</span>
-              <div class="preference-card panel horizontal">
-                <div>
-                  <strong>{$t('settings.liveTranscription')}</strong>
-                  <span class="hint">{$t('settings.liveTranscriptionDesc')}</span>
-                </div>
-                <label class="check-row checkbox compact">
-                  <input
-                    type="checkbox"
-                    checked={$settings.live_transcription}
-                    on:change={setLiveTranscription}
-                    disabled={isRoom || modelsLocked}
-                  />
-                  <span class="check-state">{$settings.live_transcription ? $t('common.yes') : $t('common.no')}</span>
-                </label>
-              </div>
-              {#if isRoom}
-                <div class="hint warn live-hint">{$t('settings.liveOnlyCall')}</div>
-              {/if}
-              {#if $settings.live_transcription && !isRoom}
-                <div class="choice-card panel" role="radiogroup" aria-label={$t('settings.liveMethod')}>
-                  <strong>{$t('settings.liveMethod')}</strong>
-                  {#if $settings.engine !== 'nemotron'}
-                    <label class="check-row">
-                      <input type="radio" checked={$settings.live_transcription_method === 'chunked'} on:change={() => setLiveMethod('chunked')} disabled={modelsLocked} />
-                      <span><b>{$t('settings.liveMethodChunked')}</b><small class="hint">{$t('settings.liveMethodChunkedDesc')}</small></span>
-                    </label>
-                  {/if}
-                  <label class="check-row multi">
-                    <input type="radio" checked={$settings.live_transcription_method === 'streaming'} on:change={() => setLiveMethod('streaming')} disabled={modelsLocked} />
-                    <span><b>{$t('settings.liveMethodStreaming')}</b><small class="hint">{$t('settings.liveMethodStreamingDesc')}</small></span>
-                  </label>
-                </div>
-              {/if}
-              {#if $settings.live_transcription && $settings.live_transcription_method === 'chunked' && $settings.engine === 'groq'}
-                <div class="notice warn live-quality-warning" role="note">
-                  <strong>{$t('settings.liveGroqRequestsTitle')}</strong>
-                  <span>{$t('settings.liveGroqRequestsDesc')}</span>
-                </div>
-              {/if}
-              {#if $settings.live_transcription_method === 'chunked'}
+              <div class="notice" role="note">{$t('settings.livePerModelNote')}</div>
               <div class="preference-card panel">
                 <div>
                   <strong>{$t('settings.liveInterval')}</strong>
@@ -1693,22 +1612,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   </div>
                 {/if}
               </div>
-              {:else}
-                <div class="preference-card panel">
-                  <div>
-                    <strong>{$t('settings.liveModel')}</strong>
-                    <span class="hint">{$t('settings.liveModelDesc')}</span>
-                  </div>
-                  <Dropdown
-                    value={$settings.live_streaming_model}
-                    options={streamingModelOptions}
-                    disabled={modelsLocked}
-                    ariaLabel={$t('settings.liveModel')}
-                    on:change={(e) => setLiveStreamingModel(e.detail)}
-                  />
-                </div>
-              {/if}
-
               <div class="choice-card panel" role="radiogroup" aria-label={$t('settings.postStop')}>
                 <strong>{$t('settings.postStop')}</strong>
                 <label class="check-row multi">

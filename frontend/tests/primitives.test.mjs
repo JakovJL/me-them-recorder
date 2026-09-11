@@ -982,3 +982,22 @@ describe('shared container surfaces', () => {
     }
   });
 });
+
+describe('settings model responsibility cleanup', () => {
+  const settingsSource = readFileSync(
+    join(__dirname, '..', 'src', 'components', 'SettingsDialog.svelte'),
+    'utf8',
+  );
+
+  test('models section offers no activation (the sidebar is the one place)', () => {
+    assert.doesNotMatch(settingsSource, /activate_model/);
+    assert.doesNotMatch(settingsSource, /activateLocalModel/);
+    assert.doesNotMatch(settingsSource, /activateLiveModel/);
+  });
+
+  test('transcription section has no duplicated live controls', () => {
+    assert.doesNotMatch(settingsSource, /set_live_transcription\b/);
+    assert.doesNotMatch(settingsSource, /setLiveMethod/);
+    assert.doesNotMatch(settingsSource, /setLiveStreamingModel/);
+  });
+});

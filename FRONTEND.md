@@ -734,8 +734,8 @@ string lives in the frontend dictionary.
   recording status → saving → source-save error + Retry → model download
   progress → model download error →
   model prewarming ("Loading … into memory…" while the WhisperX engine
-  initialises in VRAM in the background, triggered by sidebar `set_model` /
-  Settings `activate_model` when the picked Whisper size is already on disk) →
+  initialises in VRAM in the background, triggered by the sidebar's model
+  picker via `set_model` when the picked Whisper size is already on disk) →
   transcribing progress bar + localized Cancel action → transcription error + Retry → result passport
   with Save / Transcribe-again / Open-folder → source-ready primary transcribe).
   Stage priority: recording > paused > saving > saveError > modelDownload >
@@ -876,23 +876,24 @@ string lives in the frontend dictionary.
      compact glossary-template count/manager action, a **Speakers**
      preference group with a "me" display-name input persisted via `set_me_name`
      (empty shows the default "me"), the per-meeting field on the recorder, and
-     the **Live transcription** group. It offers Off, Periodic chunks, or
-     Streaming (Periodic chunks is hidden on the `nemotron` engine, mirroring
-     the Sidebar's Streaming|Off collapse); the post-Stop policy (Ask,
+     the **Live transcription** group. It is management-only: a per-model note
+     (Nemotron always streams live; Whisper and Groq follow the sidebar's model
+     choice), the chunk cadence for every model, and the post-Stop policy (Ask,
      auto-improve, keep Quick — with nothing highlighted for the `auto`
-     sentinel on `nemotron`); the chunk
-     cadence only for Periodic mode; and the active native model for Streaming.
-     English, Russian, Spanish, German, French, and Portuguese are primary live
-     choices; Japanese and Chinese are labeled beta. The **Local models** group starts with a
+     sentinel on `nemotron`). Live on/off, method, and streaming-model
+     selection live in the Sidebar's unified model picker, not here.
+     The **Local models** group starts with a
   Compute device selector for Auto/NVIDIA GPU/CPU, reports the detected adapter,
   and warns that CPU supports Call only; it then shows Whisper and pyannote model
    cards with speed/accuracy dot meters and per-model disk usage; each card
     transitions through not-downloaded → downloading (progress + cancel) →
-    downloaded (activate / delete) → active states, with an HF-gated notice
-    linking to the API-keys section when no token is present. Delete uses the
+    downloaded (delete) → active, marked by a badge, with an HF-gated notice
+    linking to the API-keys section when no token is present. The Settings
+    Models tab is management-only (download, delete, status); choosing the
+    active model happens in the Sidebar. Delete uses the
     themed programmatic `confirmDialog`; individual delete protects the active Whisper size, while
     confirmed clear-all removes every model including the active one. Download,
-    activate, delete, and clear controls stay disabled during prewarm and other
+    delete, and clear controls stay disabled during prewarm and other
     model operations. Provider accordion rows end in a chevron that rotates
     when the panel is open, marking the row as a toggle. The
    **Appearance** tab also holds the **interface-language selector**

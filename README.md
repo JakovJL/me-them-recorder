@@ -158,8 +158,9 @@ explicitly choose cloud transcription, summary, or Q&A.
   optional `.summary.md` / `.analysis.json`, and one-file `.export.md` Markdown
   exports. Exporting the current meeting includes its generated summary even if
   the separate analysis files have not yet been saved.
-- **Local model management** — download, activate, and delete Whisper and
-  pyannote models from Settings → Models, while AI providers have their own
+- **Local model management** — download and delete Whisper and pyannote models
+  from Settings → Models (the sidebar's model picker chooses the active one),
+  while AI providers have their own
   Settings → AI models tab. A compact status strip links to recognition, live,
   speaker, and AI readiness. Local downloads include progress, cancel, and
   a Compute device selector (Auto / NVIDIA GPU / CPU), plus a detected-device
@@ -256,8 +257,10 @@ processing job is active. Source/dev runs do not contact the update service.
    (follows the current Windows output).
 4. Optionally choose **Settings → General → Recording**: Opus for
    small files, FLAC for lossless compression, or WAV for compatibility.
-5. In **Settings → Transcription**, optionally choose Streaming, Periodic chunks,
-   or Off and what happens after Stop. Press **● Start**, talk, then **■ Stop** —
+5. In the **sidebar**, pick the engine **Type** and **Model** — Nemotron always
+   streams live; Whisper and Groq can run live in chunks or stay off. In
+   **Settings → Transcription**, choose what happens after Stop. Press
+   **● Start**, talk, then **■ Stop** —
    capture and the timer freeze immediately. Live text becomes a usable Quick
    transcript; choose **Improve** when you want a full-source WhisperX/Groq pass.
 6. For a finished Room or imported transcript, use **Speaker names** to rename
