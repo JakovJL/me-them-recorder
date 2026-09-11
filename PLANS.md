@@ -45,6 +45,163 @@
      а не растягивает контроль; проверить на масштабах Windows 100/125/150/200%.
    - Полный экран — не режим записи: состояние захвата и таймер не меняются.
 
+## Идеи из FluidVoice (разбор 2026-09-11)
+
+Разбор open-source диктофона FluidVoice: что оттуда стоит перенять для качества
+транскрипта. Их код — GPLv3, поэтому берём только идеи/подходы, не код и не
+промпты. Общий источник: https://github.com/altic-dev/FluidVoice (README,
+списки моделей, GPLv3), https://www.altic.dev/fluid.
+
+1. **Parakeet TDT 0.6B v3 — 4-й локальный движок** (высокая отдача, нужен
+   бенчмарк на русском).
+   - 600M-трансдьюсер, 25 языков (ru/uk/en), авто-определение языка,
+     пунктуация/капитализация, word-таймстампы; WER LibriSpeech 1.93/3.59,
+     open-ASR набор avg 6.34%; лицензия CC-BY-4.0; быстрее large-v3-turbo.
+   - Windows-пути: официальный NVIDIA NeMo-Speech.cpp (Apache-2.0, GGUF,
+     установщик PowerShell, заодно Silero VAD и Sortformer-диаризация)
+     https://github.com/NVIDIA/NeMo-Speech.cpp ; mudler/parakeet.cpp (MIT,
+     ggml, готовые win cpu/vulkan/cuda бинарники, GGUF q4–f16, JSON со
+     словами+confidence, C-API — как наш Live Runtime sidecar)
+     https://github.com/mudler/parakeet.cpp ; ONNX-конверсия для pip-сценария
+     https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx .
+   - Почему нам: закрывает разрыв по качеству/скорости на финальных проходах
+     (Call/Room/Online, импорт, Improve, batch). Ложится на уже принятую схему
+     pinned-рантайма.
+   - Наши точки входа: `config.ENGINES`, `transcribe/pipeline._create_engine`,
+     `settings.py`, `model_manager.py`, `ARCHITECTURE.md` «Three engines».
+   - Рантайм: livefix3 собираем на последнем аудированном upstream transcribe.cpp
+     (0.2.3+, 30.08.2026; наш пин 856d7c1 — 07.08.2026), чтобы забрать фиксы,
+     включая освобождение ggml scratch-памяти после run (#150) — это важно для
+     длинных офлайн-декодов на 4 GB VRAM. Обёртку `live-runtime/src/main.cpp`
+     переаудитить на изменения C API; поддержка Parakeet/GigaAM есть уже в
+     текущем пине.
+   - Открыто: реальный WER на русском против large-v3-turbo/Groq/Nemotron на
+     наших записях; 4 GB VRAM; сборка в frozen-режиме.
+   - Источник: список моделей FluidVoice + карточка модели
+     https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 + рантаймы выше.
+
+2. **Глоссарий: ASR-биасинг и авто-применение**.
+   - У FluidVoice: CTC-boosting для Parakeet (алиасы, веса, до 256 терминов,
+     влияет только на финальный текст) + instant replacements для всех движков.
+   - У нас уже есть: `initial_prompt` для WhisperX/Groq (`transcribe/params.py`),
+     варианты терминов и детерминированный `apply_entries`
+     (`transcribe/glossary.py`), но применение — только вручную (Apply/Undo).
+   - Предложение: (а) boosting для Parakeet, если он принят; (б) опция
+     auto-apply вариантов к канонической форме сразу после финала; (в) веса
+     терминов для приоритета в промпте (сейчас все равны; бюджет — 1024 симв.).
+   - Источник: Custom Words Boosting и Instant Replacements в FluidVoice.
+
+3. **Текстовый cleanup-проход** (опционально, после финала).
+   - Идеи промпта FluidVoice: убрать филлеры, разрешить оговорки
+     («no wait, actually…» — оставить только исправленное), числа/даты,
+     регистр; «output only cleaned text»; при сбое — откат к сырому тексту.
+   - Переосмыслить под встречи (несколько говорящих, верность смыслу) и
+     провести через уже существующие транспорты OpenRouter/Custom
+     (`analysis/core.py`, `analysis/openrouter.py`, `analysis/custom_api.py`),
+     с preview + Undo как у применения шаблона глоссария.
+   - Источник: промпт очистки в SettingsStore/дайджесте FluidVoice,
+     https://www.altic.dev/fluid («strips filler, fixes casing»).
+
+4. **Мелочи**.
+   - Локализованный список филлеров (у них 17 английских слов) — как часть
+     cleanup-прохода или отдельным детерминированным шагом.
+   - Рекомендация «движок/модель под язык» в UI (у них onboarding-routing по
+     языку) — для выбора локальной модели в первом запуске.
+   - quietest-boundary: выбор границы чанка по минимуму энергии в их offline
+     декодере Nemotron — пометить «сомнительно»: у нас границы решает сам
+     runtime (`transcribe/offline.py`, `transcribe/streaming.py`).
+   - Источник: FluidVoice (модель-роутинг, NemotronProvider, ASRService).
+
+Не берём: Fluid-1 (закрытый проприетарный энхансер), Cohere Transcribe (нет
+русского, 1.5+ GB), Parakeet Flash (только английский), их VAD-less подход —
+у нас энергетический preflight и анти-галлюцинационные пороги сильнее.
+
+## Заявка на исследование: OSS-аналоги, экономия ресурсов и облегчение стека (старт 2026-09-12)
+
+Цель: разобрать исходники самых близких open-source аналогов (не маркетинг), взять
+полезное — в первую очередь то, что улучшает транскрипцию **при меньшем расходе
+ресурсов** (VRAM/RAM/CPU, слабое железо, CPU-пути). По итогам — отчёт-сравнение и
+список экспериментов; код в рамках заявки не пишем.
+
+Кого разбирать (по приоритету):
+
+1. **Loqui** — ближайший по функциям: dual-stream, live, диаризация, MCP-сервер.
+   Как устроены процессы, модели, рантаймы на Windows/macOS.
+2. **AudioLogger** и **buzz39/meeting-recorder** — Windows mic+loopback:
+   как организованы трей/горячие клавиши, пайплайн WhisperX+pyannote, где экономят.
+3. **OpenWhispr** и **Muesli** — лёгкая диаризация без pyannote (sherpa-onnx:
+   Silero VAD + pyannote-сегментация + CAM++ эмбеддинги, ~45 MB ONNX) и приём
+   «микрофон не диаризируем — он всегда you» (диаризация только системного звука).
+4. **Meetily** и **anarlog** — продуктовые OSS-аналоги: модель-менеджмент, выбор
+   локальных моделей, обработка длинных встреч.
+5. **pasrom/meeting-transcriber** — Parakeet v3 + диаризация FluidAudio/Sortformer,
+   авто-детект созвонов.
+6. **Scriberr / OpenTranscribe** — компоненты, профили голосов спикеров, очереди.
+
+Что выяснять (чек-лист):
+
+- ASR: какие модели/кванты (int8, ONNX, GGUF), требования VRAM/RAM, CPU-фолбэки,
+  скорость на слабом железе; реальные замеры, если есть в репо.
+- Диаризация: лёгкие альтернативы pyannote (sherpa-onnx/CAM++, community-1),
+  разделение «мик = me по каналу, диаризируем только them», энергосбережение.
+- VAD/сегментация: Silero vs энергия; чанкинг и streaming при малом VRAM.
+- Архитектура: изоляция процессов, повторное использование движка, освобождение
+  памяти между операциями, модель-менеджер и загрузки по требованию.
+- Лицензии: что можно взять (MIT/Apache) и что только как идею; GPLv3 — мимо.
+- Замеры для сравнения: пики VRAM/RAM и время на 30-мин запись на нашем эталоне
+  (RTX 3050 4 GB); кандидаты облегчения: sherpa-onnx-диаризация вместо pyannote,
+  int8 Parakeet для финала, ONNX/CPU-пути, снятие конкуренции WhisperX и live-рантайма.
+
+Отдельно — **их уже решённые проблемы**: пройти закрытые issues, PR, CHANGELOG и
+release notes кандидатов и найти баги, которые мы сейчас имеем или можем иметь.
+Искать по ключевым словам: wasapi/loopback, clock drift, echo, OOM/VRAM, CPU
+fallback, diarization failure, hallucination/silence, deadlock/hang, chunk
+boundary, long meeting, bluetooth, empty transcript, duplicate segments, source
+audio loss. Для каждой закрытой проблемы фиксировать: симптом → решение (PR/коммит)
+→ есть ли она у нас (сверить с `UNHANDLED_USE_CASES.md` и «Known limitations» в
+`ARCHITECTURE.md`: дрейф часов, эхо колонок в streaming live, overlap Groq,
+зависший live worker, 4 GB VRAM, CPU-диаризация и т.д.) → стоит ли перенимать.
+
+Рамки для нашего стека (обсуждено, чтобы исследование не унесло не туда):
+
+- Приложение на Rust **не переписываем**: pywebview + Svelte, Python-пайплайн,
+  тесты и текущие функции сохраняются. Цель — не смена стека, а сделать
+  «чуть полегче и побыстрее» точечными заменами.
+- Разрешено: новые компилируемые рантаймы по образцу Live Runtime
+  (JSON-lines sidecar), ONNX/GGUF-модели, лёгкая диаризация, ленивая загрузка
+  и освобождение памяти, SQLite-индекс вместо O(N) обхода JSON.
+- Кандидаты к проверке: финальный ASR на parakeet.cpp / whisper.cpp / ONNX
+  вместо torch-пути; диаризация sherpa-onnx/CAM++ вместо pyannote; понять, что
+  реально требует torch в пайплайне (alignment, pyannote) и можно ли это
+  вынести из горячего пути; убрать конкуренцию WhisperX и live-рантайма за
+  VRAM; холодный старт и преварм.
+- Как мерить: пик VRAM/RAM, время 30-мин записи, холодный старт, размер
+  дистрибутива — до/после каждого кандидата.
+- Это рамки исследования, а не обещание внедрения: решение по каждому пункту —
+  после отчёта и замеров.
+
+Результат: отчёт с таблицей «что взяли у кого», вторая таблица «их проблема → их
+решение → наша проблема → перенимаем?», список экспериментов с оценкой
+выигрыша/риска и рекомендация, что из этого стоит пробовать первым.
+
+## Обновление Torch-стека: Local Runtime v4 (запланировано 2026-09-11)
+
+Отдельный инфраструктурный релиз `local-runtime-v4` (cu121-v4 + cpu-v4); не
+смешивать с работой над Parakeet-движком — он Torch не требует (Call работает
+без него, Room использует текущий pyannote без изменений).
+
+- Сейчас пиновано (`requirements.txt`): torch 2.3.1+cu121, whisperx 3.3.1,
+  ctranslate2 4.4.0, faster-whisper 1.1.0, pyannote.audio 3.3.2.
+- Upstream: whisperx 3.8.6 (готовится 3.8.7), pyannote.audio 4.0.7 с пайплайном
+  `speaker-diarization-community-1` (заметно лучше считает и назначает спикеров,
+  ~2× быстрее, exclusive-диаризация), новые torch/CUDA.
+- Зачем: качество и скорость Room/Online-диаризации, меньше памяти.
+- Объём и риски: пересборка `BuildRuntime.cmd` (CUDA+CPU), реверификация
+  WhisperX-выравнивания и pyannote community-1 (новые условия HF; pyannote 4
+  перешёл на torchcodec для I/O — проверить, не тянет ли он ffmpeg/video-кодеки
+  вместо нашего in-process soundfile-пути), бюджет 4 GB VRAM, frozen-smoke,
+  полный прогон тестов. Решение по объёму — после отдельного разбора.
+
 ## Быстрые победы
 
 - **Лимит глоссария 80 → 250** (согласовано) — одна константа + тест; включить в ближайший релиз.
