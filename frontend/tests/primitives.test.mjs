@@ -712,6 +712,19 @@ describe('theme.css check and radio controls', () => {
   });
 });
 
+// --- shared icon buttons -------------------------------------------------------
+
+describe('shared icon buttons', () => {
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('Settings key buttons compose the shared recipe', () => {
+    const src = component('SettingsDialog.svelte');
+    assert.match(src, /class="btn btn-icon/);
+    assert.doesNotMatch(src, /class="icon[ "]/);
+    assert.doesNotMatch(src, /^\s*\.icon[\s.:,{]/m);
+  });
+});
+
 // --- theme.css light-theme surfaces -------------------------------------------
 
 describe('theme.css light-theme surfaces', () => {

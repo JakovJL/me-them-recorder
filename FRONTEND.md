@@ -1151,8 +1151,10 @@ string lives in the frontend dictionary.
   model sort, OpenRouter and Custom API pickers, compute device, streaming
   quant, speaker limits, glossary template, guide language) — no native
   `<select>` remains, and grouped options (Free/Paid) render as group
-  headers — while text fields compose `.input` with layout-only local hooks,
-  and `color-scheme` is declared per theme for native menus. Checkboxes and
+   headers — while text fields compose `.input` with layout-only local hooks,
+   and `color-scheme` is declared per theme for native menus. Icon-only
+   actions (reveal or delete a key, refresh models) compose the shared
+   `.btn btn-icon` recipe with a local dim tone. Checkboxes and
   radios are drawn by the app, not the OS: a 16px squared box with a check
   glyph, or a ring with a lit center for radios, in all four theme
   combinations; rows compose `.check-row` (`.multi` when the label carries a

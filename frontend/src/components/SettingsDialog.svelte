@@ -1157,7 +1157,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   aria-label={$t('settings.searchPlaceholder')}
                 />
                 <button
-                  class="icon refresh"
+                  class="btn btn-icon refresh"
                   on:click={() => loadOpenrouterModels(true)}
                   disabled={modelListLoading}
                   aria-label={$t('settings.refreshModels')}
@@ -1286,11 +1286,11 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   on:input={() => { customModelsLoaded = false; customError = ''; }}
                   placeholder={customApiKeyReal ? mask(customApiKeyReal) : $t('settings.customApiKeyOptional')}
                 />
-                <button class="icon" on:click={revealCustomApiKey} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                <button class="btn btn-icon reveal" on:click={revealCustomApiKey} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                   {#if showCustomApiKey}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                 </button>
                 <button
-                  class="icon danger"
+                  class="btn btn-icon danger"
                   on:click={() => del('CUSTOM_API_KEY')}
                   disabled={!customApiKeyReal}
                   aria-label={$t('settings.keyDeleted')}
@@ -1507,10 +1507,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </div>
                 <div class="row">
                   <input id="openrouter" class="input" type={showOpenrouter ? 'text' : 'password'} bind:value={openrouter} placeholder={openrouterReal ? mask(openrouterReal) : 'sk-or-v1-…'} />
-                  <button class="icon" on:click={revealOpenrouter} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                  <button class="btn btn-icon reveal" on:click={revealOpenrouter} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showOpenrouter}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="icon danger" on:click={() => del('OPENROUTER_API_KEY')} disabled={!openrouterReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                  <button class="btn btn-icon danger" on:click={() => del('OPENROUTER_API_KEY')} disabled={!openrouterReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
                 </div>
                 {#if openrouterStatus || saving}
                   <div class="status" class:ok={openrouterStatus?.ok} class:bad={openrouterStatus && !openrouterStatus.ok}>
@@ -1527,10 +1527,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </div>
                 <div class="row">
                   <input id="groq" class="input" type={showGroq ? 'text' : 'password'} bind:value={groq} placeholder={groqReal ? mask(groqReal) : 'gsk_…'} />
-                  <button class="icon" on:click={revealGroq} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                  <button class="btn btn-icon reveal" on:click={revealGroq} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showGroq}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="icon danger" on:click={() => del('GROQ_API_KEY')} disabled={!groqReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                  <button class="btn btn-icon danger" on:click={() => del('GROQ_API_KEY')} disabled={!groqReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
                 </div>
                 {#if groqStatus || saving}
                   <div class="status" class:ok={groqStatus?.ok} class:bad={groqStatus && !groqStatus.ok}>
@@ -1547,10 +1547,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </div>
                 <div class="row">
                   <input id="hf" class="input" type={showHf ? 'text' : 'password'} bind:value={hf} placeholder={hfReal ? mask(hfReal) : 'hf_…'} />
-                  <button class="icon" on:click={revealHf} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                  <button class="btn btn-icon reveal" on:click={revealHf} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showHf}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="icon danger" on:click={() => del('HF_TOKEN')} disabled={!hfReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                  <button class="btn btn-icon danger" on:click={() => del('HF_TOKEN')} disabled={!hfReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
                 </div>
                 {#if hfStatus || saving}
                   <div class="status" class:ok={hfStatus?.ok} class:bad={hfStatus && !hfStatus.ok}>
@@ -2005,13 +2005,12 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 {/if}
 
 <style>
-  .icon {
-    display: inline-flex; align-items: center; justify-content: center;
-    background: transparent; color: var(--text-dim); padding: 6px; border-radius: var(--radius-sm);
-  }
-  .icon:hover { background: var(--bg-elev-2); color: var(--text); }
-  .icon:disabled { opacity: 0.35; cursor: default; }
-  .icon.danger:hover { color: var(--record-deep); }
+  /* Settings key icons compose the shared .btn btn-icon recipe; only the
+     dim-at-rest tone, the hover shade and the disabled weight stay local. */
+  .btn-icon.refresh, .btn-icon.reveal, .btn-icon.danger { color: var(--text-dim); }
+  .btn-icon.refresh:hover:not(:disabled), .btn-icon.reveal:hover:not(:disabled) { color: var(--text); background: var(--bg-elev-2); }
+  .btn-icon.danger:hover:not(:disabled) { color: var(--record-deep); background: var(--bg-elev-2); }
+  .btn-icon:disabled { opacity: 0.35; cursor: default; }
 
   .settings-layout { display: grid; grid-template-columns: 208px minmax(0, 1fr); flex: 1; min-height: 0; }
   /* The nav is the patch-bay strip of the console: every section is a channel
@@ -2175,7 +2174,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .key-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .key-head > div { display: flex; flex-direction: column; gap: 1px; }
   .key-head strong { font-size: var(--font-size-body); }
-  .row .icon { flex: 0 0 34px; height: 34px; border: 1px solid var(--border); background: var(--bg-elev-2); }
+  .row .btn-icon { flex: 0 0 34px; height: 34px; border: 1px solid var(--border); background: var(--bg-elev-2); }
 
   .preference-card { display: flex; flex-direction: column; gap: 12px; }
   .preference-card.horizontal { flex-direction: row; align-items: center; justify-content: space-between; gap: 20px; }
