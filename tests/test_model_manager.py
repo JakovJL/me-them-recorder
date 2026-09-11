@@ -443,3 +443,13 @@ def test_configure_model_cache_environment_overrides_parent_values(
     assert os.environ["HF_HOME"] == str(tmp_path)
     assert os.environ["TORCH_HOME"] == str(tmp_path / "torch")
     assert os.environ["PYANNOTE_CACHE"] == str(tmp_path / "hub")
+
+
+def test_scan_models_exposes_languages_for_every_model(tmp_path):
+    snapshot = model_manager.scan_models(tmp_path)
+
+    whisper = [m for m in snapshot["models"] if m["kind"] == "whisper"]
+    assert whisper, "catalog must contain whisper entries"
+    assert all("languages" in model for model in snapshot["models"])
+    # Multilingual models leave it None so the UI shows no badge.
+    assert all(model["languages"] is None for model in whisper)
