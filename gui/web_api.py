@@ -1270,7 +1270,7 @@ class WebApi:
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
         self.settings.local_runtime_prompt_seen = True
         self.settings.mode = "call"
-        self.settings.engine = "groq"
+        coupling = self._activate_engine_selection("groq")
         if self.settings.groq_model not in GROQ_MODELS:
             self.settings.groq_model = GROQ_MODELS[0]
         self._persist_settings()
@@ -1279,6 +1279,10 @@ class WebApi:
             "engine": "groq",
             "model_values": list(GROQ_MODELS),
             "model": self.settings.groq_model,
+            "local_engine": self.settings.local_engine,
+            "live_transcription": self.settings.live_transcription,
+            "live_transcription_method": self.settings.live_transcription_method,
+            **coupling,
         })
         self._put("warn", _msg("warn.cloudEngine"))
         return {
@@ -6340,6 +6344,8 @@ class WebApi:
         result_quality: Optional[str] = None,
         persistent_warning: str | dict | None = None,
     ) -> bool:
+        if result_quality is not None and result_quality != "improved":
+            raise ValueError(f"unsupported result_quality: {result_quality!r}")
         if getattr(self, "_batch_running", False):
             self._put("error", _msg("error.batchRunning"))
             return False

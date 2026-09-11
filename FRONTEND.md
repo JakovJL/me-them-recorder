@@ -598,7 +598,7 @@ string lives in the frontend dictionary.
   The model selector's lock (`modelLocked`) also goes through
   `modelDownloadRelevant`, so a background local prewarm never blocks picking a
   Groq model — only a download/prewarm relevant to the selected engine/mode
-  locks it.
+  locks it, plus a running live download on the Nemotron engine.
   It starts directly with controls instead of repeating app branding. The
   gauge fill interpolates hue indigo → amber → red as usage approaches and
   crosses the 5 GiB warning, and the card border gently pulses once over

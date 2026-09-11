@@ -76,9 +76,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   and any `local`/`groq` file that stored `"streaming"` loads as `"chunked"`.
   An absent or invalid `local_engine` migrates to `"local"`; a `groq` file
   otherwise keeps its remembered local engine. The bridge mirrors the same rules:
-  `_activate_engine_selection` (shared by `set_engine` and both local-setup
-  completion paths) updates `local_engine` only for a local engine and applies
-  the live coupling; `set_live_transcription` is a no-op while the engine is
+  `_activate_engine_selection` (shared by `set_engine`, `defer_local_setup`,
+  and both local-setup completion paths) updates `local_engine` only for a
+  local engine and applies the live coupling; `set_live_transcription` is
+  a no-op while the engine is
   `nemotron`; and `set_live_transcription_method("streaming")` on
   `local`/`groq` returns the locale-agnostic
   `error.streamingNotSupported` payload. `set_engine(engine, model=None)` is

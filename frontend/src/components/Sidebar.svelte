@@ -24,7 +24,9 @@
   // A background local prewarm must not lock the Groq model picker: the model
   // selector only locks when the active download/prewarm is relevant to the
   // selected engine/mode.
-  $: modelLocked = locked || modelDownloadRelevant($modelDownload, $settings);
+  $: modelLocked = locked
+    || modelDownloadRelevant($modelDownload, $settings)
+    || (nemotronEngine && liveDownloading);
   $: roomBlockedByDevice = $modelsState.runtime?.active_device === 'cpu';
 
   function openSettings() {

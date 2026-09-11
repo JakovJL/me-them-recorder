@@ -129,6 +129,35 @@ def test_scan_models_reports_state_and_total(tmp_path):
     assert snapshot["cache_path"] == str(tmp_path)
 
 
+def test_model_state_serializes_declared_languages(tmp_path):
+    single = model_manager.ModelInfo(
+        id="whisper-single",
+        kind="whisper",
+        repo="example/single",
+        size_id="small",
+        approx_bytes=1,
+        speed=1,
+        accuracy=1,
+        desc_key="settings.localModelsDescWhisperSmall",
+        name="Single language",
+        languages=("en",),
+    )
+    assert model_manager._model_state(single, tmp_path)["languages"] == ["en"]
+
+    all_languages = model_manager.ModelInfo(
+        id="whisper-all",
+        kind="whisper",
+        repo="example/all",
+        size_id="small",
+        approx_bytes=1,
+        speed=1,
+        accuracy=1,
+        desc_key="settings.localModelsDescWhisperSmall",
+        name="All languages",
+    )
+    assert model_manager._model_state(all_languages, tmp_path)["languages"] is None
+
+
 import pytest
 
 

@@ -447,6 +447,37 @@ def test_defer_local_setup_explicitly_switches_to_call_groq(monkeypatch):
     assert api.settings.local_runtime_prompt_seen is True
 
 
+def test_defer_local_setup_coerces_streaming_and_emits_coupling(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._groq_key = ""
+    api.settings.engine = "nemotron"
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "streaming"
+    api.settings.local_engine = "nemotron"
+
+    result = api.defer_local_setup()
+
+    assert result == {
+        "ok": True,
+        "engine": "groq",
+        "mode": "call",
+        "needs_groq_key": True,
+    }
+    assert api.settings.engine == "groq"
+    # The remembered local engine survives the cloud switch, while the
+    # lingering streaming method is coerced through the shared coupling.
+    assert api.settings.local_engine == "nemotron"
+    assert api.settings.live_transcription_method == "chunked"
+    events = {event["kind"]: event["payload"] for event in api.poll()}
+    payload = events["settings"]
+    assert payload["engine"] == "groq"
+    assert payload["local_engine"] == "nemotron"
+    assert payload["live_transcription"] is True
+    assert payload["live_transcription_method"] == "chunked"
+
+
 def test_local_setup_rolls_back_selection_when_settings_cannot_be_saved(monkeypatch):
     api = _api_with_settings(monkeypatch)
     api._events = queue.Queue()

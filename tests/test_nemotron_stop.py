@@ -631,3 +631,76 @@ def test_no_live_draft_room_warns_and_uses_local(monkeypatch, tmp_path):
         "key": "warn.nemotronRoomFallback",
         "params": {},
     }
+
+
+def test_nemotron_improve_worker_commits_improved_offline(monkeypatch, tmp_path):
+    """A real Nemotron Improve pass commits improved/offline provenance.
+
+    The argument-level wiring is covered elsewhere (``_start_transcription``
+    receives ``result_quality="improved"``); this test drives the worker so
+    the committed badge and method are pinned end to end.
+    """
+    api, paths = _make_stop_api(monkeypatch, tmp_path)
+    api.session = None
+    api._last_wavs = dict(paths)
+    api._last_stem = "meeting_nemotron"
+    api._last_segments = [Segment(0.0, 1.0, "quick text", speaker="me")]
+    replay_calls = []
+
+    def fake_replay(wavs, language, put, cancel_event, progress, model_id):
+        replay_calls.append({"wavs": dict(wavs), "model_id": model_id})
+        return [Segment(0.0, 2.0, "improved text", speaker="me")]
+
+    monkeypatch.setattr(api, "_replay_offline", fake_replay)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    result = api.improve_transcript(
+        engine="nemotron",
+        model=api.settings.live_streaming_model,
+        with_diarization=False,
+    )
+
+    assert result == {"ok": True}
+    assert len(replay_calls) == 1
+    assert replay_calls[0]["model_id"] == api.settings.live_streaming_model
+    assert api._last_transcript_quality == "improved"
+    assert api._last_transcription_method == "offline"
+    assert api._last_transcription_engine == "nemotron"
+    done = _last_event(api.poll(), "done")
+    assert done["payload"][3]["quality"] == "improved"
+
+
+def test_nemotron_worker_without_result_quality_commits_final(monkeypatch, tmp_path):
+    """The post-Stop replay keeps its ``final`` badge when no improve
+    override was requested — the worker's own default, without going through
+    ``stop_recording``."""
+    api, paths = _make_stop_api(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        api,
+        "_replay_offline",
+        lambda *args: [Segment(0.0, 2.0, "final text", speaker="me")],
+    )
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    started = api._start_transcription(
+        dict(paths),
+        "meeting_nemotron",
+        mode_key="call",
+        engine_override="nemotron",
+        with_diarization=False,
+    )
+
+    assert started is True
+    assert api._last_transcript_quality == "final"
+    assert api._last_transcription_method == "offline"
+
+
+def test_start_transcription_rejects_unsupported_result_quality():
+    api = WebApi.__new__(WebApi)
+    with pytest.raises(ValueError, match="unsupported result_quality"):
+        api._start_transcription(
+            {"me": "me.wav", "them": "them.wav"},
+            "meeting_invalid_quality",
+            mode_key="call",
+            result_quality="final",
+        )
