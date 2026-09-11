@@ -1069,7 +1069,8 @@ string lives in the frontend dictionary.
   when a key exists (`improveOptions` from `lib/local-models.js`). The default
   follows the effective current engine/model (`defaultImproveChoice`,
   resolving a nemotron settings engine through its current quant), falling
-  back to Groq when no Whisper model is downloaded; an empty option list hides
+  back to the first offered choice (a downloaded quant, or Groq when it is the
+  only option); an empty option list hides
   the picker and the pass uses the backend's configured engine. Selecting a
   Nemotron choice disables and annotates the glossary fieldset and the
   diarization checkbox (`improveChoiceCapabilities`: the offline replay cannot

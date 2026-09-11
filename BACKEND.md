@@ -60,18 +60,22 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (`"keep_quick"`, no second pass), chunked keeps the historical `"ask"`, and
   the `nemotron` engine instead resolves to the internal `"nemotron_final"`
   action (the offline replay — measurably better than the live draft). On the
-  nemotron engine the sidebar Model field edits `live_streaming_model`
-  directly (the quant is the engine's model; the live section's separate
-  picker is hidden and Periodic chunks is unavailable). Existing files without
+  nemotron engine the sidebar's unified Model dropdown picks a quant through
+  the atomic `set_engine('nemotron', model)` call, which stores it in
+  `live_streaming_model` (the quant is the engine's model); no engine has a
+  separate live-model picker, Nemotron shows an always-on note instead of the
+  Off/By-chunks segment, and Periodic chunks is unavailable there. Existing
+  files without
   the action migrate to `auto_improve` to
   preserve the pre-streaming full pass; the sentinel itself is never written
   back by the UI. Existing installations without a method remain `chunked`.
 - Load-time normalization enforces the model-responsibility coupling: an
   `engine="nemotron"` file is forced to `live_transcription=True` +
   `live_transcription_method="streaming"` and records
-  `local_engine="nemotron"`; `local`/`groq` files that stored `"streaming"`
-  load as `"chunked"` and set `local_engine="local"`. An absent or invalid
-  `local_engine` migrates to `"local"`. The bridge mirrors the same rules:
+  `local_engine="nemotron"`; a `local` file records `local_engine="local"`,
+  and any `local`/`groq` file that stored `"streaming"` loads as `"chunked"`.
+  An absent or invalid `local_engine` migrates to `"local"`; a `groq` file
+  otherwise keeps its remembered local engine. The bridge mirrors the same rules:
   `_activate_engine_selection` (shared by `set_engine` and both local-setup
   completion paths) updates `local_engine` only for a local engine and applies
   the live coupling; `set_live_transcription` is a no-op while the engine is
