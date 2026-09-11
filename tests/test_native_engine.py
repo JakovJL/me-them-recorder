@@ -171,6 +171,40 @@ def test_engine_collapses_client_failures_to_native_offline_error(
         engine.transcribe("x.wav", TranscribeParams(language="en"))
 
 
+@pytest.mark.parametrize(
+    "worker_error",
+    ["offline buffer limit exceeded", "invalid pcm16 payload"],
+)
+def test_engine_surfaces_offline_feed_worker_errors(
+    tmp_path, monkeypatch, worker_error
+):
+    """The sidecar's offline_feed rejections must reach callers as
+    NativeOfflineError, not leak the raw LiveRuntimeWorkerError."""
+    from live_model_manager import find_live_model
+    from live_runtime_client import LiveRuntimeClient, LiveRuntimeWorkerError
+
+    info = find_live_model("parakeet-tdt-0.6b-v3-Q5_K_M")
+    monkeypatch.setattr(
+        "transcribe.native_engine.validate_model",
+        lambda model_id: tmp_path / info.filename,
+    )
+    monkeypatch.setattr(
+        "transcribe.native_engine.load_audio_mono",
+        lambda path: np.ones(16000, dtype=np.float32) * 0.1,
+    )
+    client = LiveRuntimeClient(model_root=tmp_path)
+
+    def fake_request(method, params, timeout=30.0):
+        if method == "offline_feed":
+            raise LiveRuntimeWorkerError(worker_error)
+        return {}
+
+    monkeypatch.setattr(client, "_request", fake_request)
+    engine = NativeOfflineEngine(info.id, client=client)
+    with pytest.raises(NativeOfflineError, match=worker_error):
+        engine.transcribe("x.wav", TranscribeParams(language="en"))
+
+
 def test_engine_lets_progress_callback_errors_escape(tmp_path, monkeypatch):
     from live_model_manager import find_live_model
 
