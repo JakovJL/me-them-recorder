@@ -758,6 +758,7 @@ class WebApi:
             "live_transcription": self.settings.live_transcription,
             "live_transcription_method": self.settings.live_transcription_method,
             "live_streaming_model": self.settings.live_streaming_model,
+            "native_model": self.settings.native_model,
             "local_engine": self.settings.local_engine,
             "live_chunk_seconds": self.settings.live_chunk_seconds,
             "post_stop_transcription": self.settings.post_stop_transcription,

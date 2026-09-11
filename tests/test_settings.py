@@ -541,3 +541,43 @@ def test_load_keeps_local_engine_memory_across_cloud(tmp_path):
 
 def test_settings_rejects_unknown_local_engine():
     assert Settings(local_engine="cpu").validate()
+
+
+def test_resolve_post_stop_action_native_runs_the_final():
+    from config import resolve_post_stop_action
+
+    assert resolve_post_stop_action("auto", "chunked", "native") == "native_final"
+    assert resolve_post_stop_action("auto", "streaming", "native") == "native_final"
+    assert resolve_post_stop_action("ask", "chunked", "native") == "ask"
+
+
+def test_load_forces_native_engine_offline(tmp_path, monkeypatch):
+    import json
+
+    import settings as settings_module
+    from live_model_manager import DEFAULT_NATIVE_MODEL
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "engine": "native",
+        "live_transcription": True,
+        "live_transcription_method": "streaming",
+        "local_engine": "local",
+    }), encoding="utf-8")
+    loaded = settings_module.load(path)
+    assert loaded.engine == "native"
+    assert loaded.live_transcription is False
+    assert loaded.live_transcription_method == "chunked"
+    assert loaded.local_engine == "native"
+    assert loaded.native_model == DEFAULT_NATIVE_MODEL
+
+
+def test_load_replaces_unknown_native_model(tmp_path):
+    import json
+
+    import settings as settings_module
+    from live_model_manager import DEFAULT_NATIVE_MODEL
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"native_model": "bogus"}), encoding="utf-8")
+    assert settings_module.load(path).native_model == DEFAULT_NATIVE_MODEL

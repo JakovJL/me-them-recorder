@@ -29,10 +29,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 ## Settings (`settings.py`)
 - `Settings` is the stable schema for `settings.json`: recording mode,
-    transcription engine (`local` | `groq` | `nemotron`; the allowlist in
-    `settings.py` and `config.ENGINES` gained `nemotron`, old files keep
-    local/groq unchanged and `get_initial_state()["engine_values"]` follows)
-    and Whisper/Groq models, `local_engine` (`local` | `nemotron`;
+    transcription engine (`local` | `groq` | `nemotron` | `native`; the
+    allowlist in `settings.py` and `config.ENGINES`, old files keep their
+    stored engine and `get_initial_state()["engine_values"]` follows)
+    and Whisper/Groq models, `native_model` (the selected offline
+    Parakeet/GigaAM catalog id, default `DEFAULT_NATIVE_MODEL`),
+    `local_engine` (`local` | `nemotron` | `native`;
     `config.LOCAL_ENGINE_KEYS`) — the remembered local engine the sidebar Type
     toggle restores across a Cloud session — `analysis_provider`, selected
     OpenRouter model/privacy policy, Custom API base URL/model, language,
@@ -57,9 +59,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `"keep_quick"`. `"auto"` is the fresh-install default and resolves per live
   method and engine (`config.resolve_post_stop_action(action, live_method,
   engine="local")`): streaming keeps the native quick transcript
-  (`"keep_quick"`, no second pass), chunked keeps the historical `"ask"`, and
-  the `nemotron` engine instead resolves to the internal `"nemotron_final"`
-  action (the offline replay — measurably better than the live draft). On the
+  (`"keep_quick"`, no second pass), chunked keeps the historical `"ask"`, the
+  `nemotron` engine instead resolves to the internal `"nemotron_final"` action
+  (the offline replay — measurably better than the live draft), and the
+  `native` offline engine to `"native_final"` (its offline pass is the only
+  full transcript it has; it never streams). On the
   nemotron engine the sidebar's unified Model dropdown picks a quant through
   the atomic `set_engine('nemotron', model)` call, which stores it in
   `live_streaming_model` (the quant is the engine's model); no engine has a
@@ -72,8 +76,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - Load-time normalization enforces the model-responsibility coupling: an
   `engine="nemotron"` file is forced to `live_transcription=True` +
   `live_transcription_method="streaming"` and records
-  `local_engine="nemotron"`; a `local` file records `local_engine="local"`,
-  and any `local`/`groq` file that stored `"streaming"` loads as `"chunked"`.
+  `local_engine="nemotron"`; an `engine="native"` file is forced to
+  `live_transcription=False` + `live_transcription_method="chunked"` and
+  records `local_engine="native"`; a `local` file records
+  `local_engine="local"`, and any `local`/`groq` file that stored
+  `"streaming"` loads as `"chunked"`.
   An absent or invalid `local_engine` migrates to `"local"`; a `groq` file
   otherwise keeps its remembered local engine. The bridge mirrors the same rules:
   `_activate_engine_selection` (shared by `set_engine`, `defer_local_setup`,

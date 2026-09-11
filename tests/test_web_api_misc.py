@@ -1314,7 +1314,7 @@ def test_get_initial_state_exposes_every_user_preference():
         "mode", "engine", "language", "recording_audio_format",
         "delete_wav_after", "auto_save_transcript", "auto_save_analysis",
         "theme", "theme_style", "animations", "live_transcription",
-        "live_transcription_method", "live_streaming_model",
+        "live_transcription_method", "live_streaming_model", "native_model",
         "live_chunk_seconds", "post_stop_transcription",
         "global_hotkey_start", "global_hotkey_stop",
         "automatic_update_checks", "local_device", "loopback_auto",

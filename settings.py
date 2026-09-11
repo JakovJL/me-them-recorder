@@ -34,6 +34,7 @@ from config import (
     WHISPER_MODELS,
     valid_openrouter_model_id,
 )
+from live_model_manager import DEFAULT_NATIVE_MODEL, find_live_model
 
 log = logging.getLogger(__name__)
 
@@ -74,7 +75,8 @@ class Settings:
 
     # Recording mode: "call" | "room" | "online" (see config.MODES)
     mode: str = "call"
-    # Transcription engine: "local" | "groq" | "nemotron" (see config.ENGINES)
+    # Transcription engine: "local" | "groq" | "nemotron" | "native"
+    # (see config.ENGINES)
     engine: str = "local"
     # Local Whisper model size.
     whisper_model: str = "large-v3-turbo"
@@ -145,8 +147,10 @@ class Settings:
     live_transcription_method: str = "chunked"
     # Verified catalog model id used by the native streaming runtime.
     live_streaming_model: str = LIVE_STREAMING_MODELS[0]
+    # Selected offline native model (Parakeet/GigaAM catalog id).
+    native_model: str = DEFAULT_NATIVE_MODEL
     # Which local engine the sidebar Type selector restores when the user
-    # comes back from Cloud: "local" | "nemotron".
+    # comes back from Cloud: "local" | "nemotron" | "native".
     local_engine: str = "local"
     # Window length / cadence (seconds) for the live worker. Each pass
     # drains the audio captured since the previous pass.
@@ -213,6 +217,9 @@ class Settings:
                 "Неизвестная потоковая модель: "
                 f"{self.live_streaming_model!r}"
             )
+        native = find_live_model(self.native_model)
+        if native is None or native.streaming:
+            problems.append(f"Неизвестная офлайн-модель: {self.native_model!r}")
         if not isinstance(self.live_chunk_seconds, (int, float)) or self.live_chunk_seconds <= 0:
             problems.append("live_chunk_seconds должно быть положительным числом")
         if self.post_stop_transcription not in POST_STOP_TRANSCRIPTION_ACTIONS:
@@ -388,16 +395,24 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["live_transcription_method"] = "chunked"
     if merged.get("live_streaming_model") not in LIVE_STREAMING_MODELS:
         merged["live_streaming_model"] = LIVE_STREAMING_MODELS[0]
+    native = find_live_model(merged.get("native_model", ""))
+    if native is None or native.streaming:
+        merged["native_model"] = DEFAULT_NATIVE_MODEL
     if merged.get("local_engine") not in LOCAL_ENGINE_KEYS:
         merged["local_engine"] = "local"
     # Model-responsibility coupling: Whisper/Groq can only run chunked live,
-    # and the Nemotron model is inherently a streaming engine. Normalizing here
-    # means an old ``local + streaming`` file loads as ``local + chunked`` and
-    # never reaches the UI as a combination the backend refuses.
+    # the Nemotron model is inherently a streaming engine, and the native
+    # offline engine has no live pass at all. Normalizing here means an old
+    # ``local + streaming`` file loads as ``local + chunked`` and never
+    # reaches the UI as a combination the backend refuses.
     if merged.get("engine") == "nemotron":
         merged["live_transcription"] = True
         merged["live_transcription_method"] = "streaming"
         merged["local_engine"] = "nemotron"
+    elif merged.get("engine") == "native":
+        merged["live_transcription"] = False
+        merged["live_transcription_method"] = "chunked"
+        merged["local_engine"] = "native"
     else:
         if merged.get("engine") == "local":
             merged["local_engine"] = "local"

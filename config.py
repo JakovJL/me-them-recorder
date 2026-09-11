@@ -208,6 +208,8 @@ def resolve_post_stop_action(action: str, live_method: str, engine: str = "local
         return action
     if engine == "nemotron":
         return "nemotron_final"
+    if engine == "native":
+        return "native_final"
     return "keep_quick" if live_method == "streaming" else "ask"
 
 # --- Whisper / diarization defaults ---------------------------------------
@@ -287,12 +289,14 @@ ENGINES = (
     ChoiceMeta("local", "Локально (WhisperX)"),
     ChoiceMeta("groq", "Groq API"),
     ChoiceMeta("nemotron", "Nemotron (локально)"),
+    ChoiceMeta("native", "Parakeet/GigaAM (офлайн-финал)"),
 )
 
 # Engines that run inference on this machine. Used by the sidebar Type
-# selector and the live-method coupling rules: these can only run chunked
-# live (or stay off), while ``nemotron`` is inherently a streaming engine.
-LOCAL_ENGINE_KEYS = ("local", "nemotron")
+# selector and the live-method coupling rules: ``local``/``groq`` can only
+# run chunked live (or stay off), ``nemotron`` is inherently a streaming
+# engine, and ``native`` has no live pass at all.
+LOCAL_ENGINE_KEYS = ("local", "nemotron", "native")
 
 
 MODES = (

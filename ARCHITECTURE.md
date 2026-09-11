@@ -150,6 +150,7 @@ from another meeting's segments.
 | WhisperX (local) | `local` | Offline; source runs use the corrected in-process aligned diarization path. Installed builds reuse Local Runtime v3's existing `transcribe` + `diarize(max_speakers)` methods and merge by timestamp, avoiding a runtime rebuild; CPU runtime is Call-only. |
 | Groq API | `groq` | Cloud; audio leaves the machine; VAD-based chunking in `groq_engine.py`; each upload reports an indeterminate in-flight stage |
 | Nemotron (fast local) | `nemotron` | The native streaming model as a full engine: instant live draft plus a faster-than-realtime offline final (`transcribe/offline.py` replays the saved tracks through `StreamingCoordinator` at `context_right=13`, capability-gated on the livefix2 runtime); no glossary on this path — Improve owns glossaries; Room falls back to the `local` pipeline and imports transcribe as plain text. |
+| Parakeet/GigaAM (native offline) | `native` | Final-only offline native runtime (Parakeet TDT 0.6B v2/v3, Parakeet 110M, GigaAM v3 e2e-RNNT): no live pass. Call transcribes each saved track offline; Room pairs the same native ASR with the pyannote merge (the Groq + Room shape, so it still needs the Local Runtime + pyannote bundle); imports run plain text through the same Room pipeline. Single-language models always receive their own language, v3 takes the app language when supported, and GigaAM spans are chunked. |
 
 The engine is not chosen separately: the sidebar offers one **Type** segment
 (Local/Cloud) and one grouped **Model** dropdown, and the picked model
@@ -160,9 +161,10 @@ engine's live responsibility is fixed: WhisperX and Groq can only run chunked
 live or stay off, while a Nemotron quant always streams. The persisted
 `local_engine` key remembers the last local engine so the Type toggle restores
 Whisper or Nemotron after a Cloud session. Settings load normalizes the
-coupling (`nemotron` forces `live_transcription=True` +
-`method="streaming"`; `local`/`groq` coerce `streaming` to `chunked`), and the
-bridge enforces it at the one point state can change:
+coupling (`nemotron` forces `live_transcription=True` + `method="streaming"`;
+`native` forces live off + `method="chunked"` and records
+`local_engine="native"`; `local`/`groq` coerce `streaming` to `chunked`), and
+the bridge enforces it at the one point state can change:
 `set_live_transcription_method("streaming")` off Nemotron is refused with
 `error.streamingNotSupported`, and `set_live_transcription` is a no-op there.
 A model that declares exactly one language is badged in the dropdown; a
