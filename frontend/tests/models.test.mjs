@@ -11,6 +11,11 @@ const {
   modelCapabilityReadiness,
   selectWhisperModel,
   nemotronModelOptions,
+  whisperModelOptions,
+  liveModelOptions,
+  groqModelOptions,
+  singleLanguageBadge,
+  modelEngineFor,
   improveOptions,
   defaultImproveChoice,
 } = await import('../src/lib/local-models.js');
@@ -122,65 +127,171 @@ describe('local models', () => {
   });
 
   describe('improveOptions', () => {
-    test('improveOptions lists downloaded whisper and groq-with-key only', () => {
+    const quants = [
+      { id: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', quant: 'Q8_0', downloaded: true },
+      { id: 'nemotron-3.5-asr-streaming-0.6b-Q5_K_M', quant: 'Q5_K_M', downloaded: false },
+    ];
+
+    test('lists downloaded whisper, downloaded nemotron quants, and groq-with-key', () => {
       const models = [
         { id: 'whisper-small', downloaded: true },
         { id: 'whisper-medium', downloaded: false },
       ];
-      assert.deepEqual(improveOptions(models, false), [
+      assert.deepEqual(improveOptions(models, quants, false), [
         { engine: 'local', model: 'small', label: 'WhisperX · small' },
+        { engine: 'nemotron', model: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', label: 'Nemotron 3.5 · Q8' },
       ]);
-      assert.equal(improveOptions(models, true).at(-1).engine, 'groq');
+      assert.equal(improveOptions(models, quants, true).at(-1).engine, 'groq');
     });
 
-    test('improveOptions never offers nemotron, pyannote, or an empty catalog', () => {
-      const models = [
-        { id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', downloaded: true },
-        { id: 'pyannote-3.1', downloaded: true },
-      ];
-      assert.deepEqual(improveOptions(models, true), [
+    test('never offers pyannote, missing quants, or an empty catalog', () => {
+      const models = [{ id: 'pyannote-3.1', downloaded: true }];
+      assert.deepEqual(improveOptions(models, quants, true), [
+        { engine: 'nemotron', model: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', label: 'Nemotron 3.5 · Q8' },
         { engine: 'groq', model: null, label: 'Groq' },
       ]);
-      assert.deepEqual(improveOptions(null, true), [
+      assert.deepEqual(improveOptions(null, null, true), [
         { engine: 'groq', model: null, label: 'Groq' },
       ]);
-      assert.deepEqual(improveOptions(null, false), []);
+      assert.deepEqual(improveOptions(null, null, false), []);
     });
   });
 
   describe('defaultImproveChoice', () => {
     const choices = [
       { engine: 'local', model: 'small', label: 'WhisperX · small' },
-      { engine: 'local', model: 'medium', label: 'WhisperX · medium' },
+      { engine: 'nemotron', model: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', label: 'Nemotron 3.5 · Q8' },
       { engine: 'groq', model: null, label: 'Groq' },
     ];
 
-    test('nemotron settings engine resolves the whisper model via active_whisper, not the GGUF id', () => {
+    test('selects the choice matching the current engine and model', () => {
+      assert.equal(defaultImproveChoice(choices, 'local', 'small'), choices[0]);
       assert.equal(
-        defaultImproveChoice(choices, 'nemotron', 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', 'medium'),
+        defaultImproveChoice(choices, 'nemotron', 'nemotron-3.5-asr-streaming-0.6b-Q8_0'),
         choices[1],
-        'a nemotron user improves through local Whisper, so the default must be their configured whisper model');
-    });
-
-    test('non-nemotron engine with a matching model selects it', () => {
-      assert.equal(defaultImproveChoice(choices, 'local', 'small', 'medium'), choices[0]);
+      );
       assert.equal(
-        defaultImproveChoice(choices, 'groq', 'whisper-large-v3-turbo', 'medium'),
+        defaultImproveChoice(choices, 'groq', 'whisper-large-v3-turbo'),
         choices[2],
-        'the groq match is by engine — its choice carries no model');
+        'the groq match is by engine — its choice carries no model',
+      );
     });
 
-    test('nothing matching falls back to the first choice; an empty list to none', () => {
-      assert.equal(defaultImproveChoice(choices, 'local', 'large-v3', 'medium'), choices[0]);
-      assert.equal(
-        defaultImproveChoice(choices, 'nemotron', 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', ''),
-        choices[0],
-        'an unloaded models snapshot cannot resolve the whisper model');
-      assert.equal(
-        defaultImproveChoice([choices[0], choices[1]], 'groq', 'whisper-large-v3-turbo', ''),
-        choices[0],
-        'groq settings without a key (no groq choice) default to the first local choice');
-      assert.equal(defaultImproveChoice([], 'local', 'small', 'small'), null);
+    test('nothing matching falls back to the first choice; empty list to none', () => {
+      assert.equal(defaultImproveChoice(choices, 'local', 'large-v3'), choices[0]);
+      assert.equal(defaultImproveChoice([], 'local', 'small'), null);
+    });
+  });
+
+  describe('model option builders', () => {
+    test('whisperModelOptions flags downloads, progress, and single-language badges', () => {
+      const options = whisperModelOptions(
+        [
+          {
+            id: 'whisper-small', kind: 'whisper', size_id: 'small',
+            name: 'Whisper small', downloaded: false, approx_bytes: 480,
+            languages: ['en'],
+          },
+          {
+            id: 'whisper-medium', kind: 'whisper', size_id: 'medium',
+            name: 'Whisper medium', downloaded: true, approx_bytes: 1500,
+            languages: null,
+          },
+          { id: 'pyannote-3.1', kind: 'pyannote', downloaded: true },
+        ],
+        { model_id: 'whisper-small', state: 'running', done_bytes: 240, total_bytes: 480 },
+      );
+
+      assert.deepEqual(options, [
+        {
+          value: 'small', label: 'Whisper small', engine: 'local',
+          downloaded: false, downloading: true, percent: 50,
+          downloadBytes: 480, badge: 'EN',
+        },
+        {
+          value: 'medium', label: 'Whisper medium', engine: 'local',
+          downloaded: true, downloading: false, percent: null,
+          downloadBytes: 1500, badge: '',
+        },
+      ]);
+    });
+
+    test('liveModelOptions labels quants and follows the live download object', () => {
+      const options = liveModelOptions(
+        [
+          {
+            id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', quant: 'Q4_K_M',
+            downloaded: true, download_bytes: 495, languages: ['auto', 'en', 'ru'],
+          },
+          {
+            id: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', quant: 'Q8_0',
+            downloaded: false, download_bytes: 751, languages: ['auto'],
+          },
+        ],
+        {
+          component: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', state: 'running',
+          done_bytes: 100, total_bytes: 400,
+        },
+      );
+
+      assert.equal(options[0].label, 'Nemotron 3.5 0.6B · Q4');
+      assert.equal(options[0].downloaded, true);
+      assert.equal(options[1].downloading, true);
+      assert.equal(options[1].percent, 25);
+      assert.equal(options[1].badge, '', 'a multi-language model must not be badged');
+    });
+
+    test('groqModelOptions are downloadable-free cloud entries', () => {
+      assert.deepEqual(groqModelOptions(['whisper-large-v3-turbo']), [
+        {
+          value: 'whisper-large-v3-turbo', label: 'whisper-large-v3-turbo',
+          engine: 'groq', downloaded: true, downloading: false,
+          percent: null, downloadBytes: 0, badge: '',
+        },
+      ]);
+    });
+
+    test('modelEngineFor discriminates families by id', () => {
+      const live = [{ id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M' }];
+      const groq = ['whisper-large-v3-turbo', 'whisper-large-v3'];
+      assert.equal(modelEngineFor('nemotron-3.5-asr-streaming-0.6b-Q4_K_M', live, groq), 'nemotron');
+      assert.equal(modelEngineFor('whisper-large-v3-turbo', live, groq), 'groq');
+      assert.equal(modelEngineFor('large-v3-turbo', live, groq), 'local');
+    });
+
+    test('singleLanguageBadge only fires for exactly one language', () => {
+      assert.equal(singleLanguageBadge(['en']), 'EN');
+      assert.equal(singleLanguageBadge(['auto', 'en']), '');
+      assert.equal(singleLanguageBadge(null), '');
+    });
+  });
+
+  describe('selectTranscriptionModel', () => {
+    test('switches engine and model atomically without re-selecting downloads', async () => {
+      const calls = [];
+      window.pywebview.api.set_engine = async (engine, model) => {
+        calls.push(['set_engine', engine, model]);
+        return {
+          ok: true, engine, model,
+          local_engine: engine === 'groq' ? 'local' : engine,
+          live_transcription: engine === 'nemotron',
+          live_transcription_method: engine === 'nemotron' ? 'streaming' : 'chunked',
+        };
+      };
+      settings.update((state) => ({ ...state, engine: 'local', model: 'medium', local_engine: 'local' }));
+
+      const { selectTranscriptionModel } = await import('../src/lib/local-models.js');
+      await selectTranscriptionModel({
+        value: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+        engine: 'nemotron', downloaded: true,
+      });
+
+      assert.deepEqual(calls, [
+        ['set_engine', 'nemotron', 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M'],
+      ]);
+      assert.equal(get(settings).engine, 'nemotron');
+      assert.equal(get(settings).live_transcription, true);
+      assert.equal(get(settings).live_transcription_method, 'streaming');
     });
   });
 
@@ -234,6 +345,16 @@ describe('modelDownloadRelevant', () => {
     assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'local', mode: 'online' }), true);
     assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'groq', mode: 'call' }), false);
     assert.equal(modelDownloadRelevant(dlPyannote, { engine: 'local', mode: 'call' }), false);
+  });
+
+  test('a live quant download blocks only on the nemotron engine', () => {
+    const dlQuant = {
+      model_id: 'nemotron-3.5-asr-streaming-0.6b-Q8_0',
+      state: 'running',
+    };
+    assert.equal(modelDownloadRelevant(dlQuant, { engine: 'nemotron', mode: 'call' }), true);
+    assert.equal(modelDownloadRelevant(dlQuant, { engine: 'local', mode: 'call' }), false);
+    assert.equal(modelDownloadRelevant(dlQuant, { engine: 'groq', mode: 'call' }), false);
   });
 });
 

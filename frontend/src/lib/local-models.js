@@ -4,7 +4,7 @@ import { call, showToast } from './bridge.js';
 import { confirmDialog } from './confirm.js';
 import { formatBytes } from './format.js';
 import { tNow as t } from './i18n.svelte.js';
-import { modelDownload, modelsState, settings } from './store.js';
+import { modelDownload, modelsState, settings, showLocalSetup } from './store.js';
 
 export function whisperModelEntry(value) {
   return (get(modelsState).models || []).find(
@@ -23,12 +23,93 @@ export function nemotronModelOptions(models) {
   }));
 }
 
+// Which engine a model choice belongs to. Live quant ids come from the
+// catalog snapshot, Groq ids from the Cloud list; everything else is a
+// local Whisper size.
+export function modelEngineFor(value, liveModels = [], groqValues = []) {
+  if ((liveModels || []).some((model) => model.id === value)) return 'nemotron';
+  if ((groqValues || []).includes(value)) return 'groq';
+  return 'local';
+}
+
+// A model that declares exactly one language gets a short badge; a null or
+// multi-language list stays unbadged. The lone "auto" marker is language
+// detection, not a single-language commitment, so it stays unbadged too.
+export function singleLanguageBadge(languages) {
+  return Array.isArray(languages) && languages.length === 1 && languages[0] !== 'auto'
+    ? languages[0].toUpperCase()
+    : '';
+}
+
+// Shared download-progress shape for the unified Model selector: the active
+// download tuple is matched by model id for Whisper and by component id for
+// live quants.
+function downloadMeta(download, matchId, matchKey) {
+  const active = download && download[matchKey] === matchId && download.state === 'running';
+  return {
+    downloading: Boolean(active),
+    percent: active && download.total_bytes
+      ? Math.round((download.done_bytes / download.total_bytes) * 100)
+      : null,
+  };
+}
+
+// The three option families of the unified Model dropdown. Each option carries
+// everything the selector renders — value, label, owning engine, download
+// state/percent/size, and a single-language badge — so the component stays
+// presentation-only. Pure on purpose so the mapping is unit-testable.
+export function whisperModelOptions(models, download = null) {
+  return (models || [])
+    .filter((model) => model.kind === 'whisper')
+    .map((model) => {
+      const { downloading, percent } = downloadMeta(download, model.id, 'model_id');
+      return {
+        value: model.size_id,
+        label: model.name,
+        engine: 'local',
+        downloaded: Boolean(model.downloaded),
+        downloading,
+        percent,
+        downloadBytes: model.approx_bytes || 0,
+        badge: singleLanguageBadge(model.languages),
+      };
+    });
+}
+
+export function liveModelOptions(models, download = null) {
+  return (models || []).map((model) => {
+    const { downloading, percent } = downloadMeta(download, model.id, 'component');
+    return {
+      value: model.id,
+      label: `Nemotron 3.5 0.6B · ${String(model.quant || '').replace('_K_M', '').replace('_0', '')}`,
+      engine: 'nemotron',
+      downloaded: Boolean(model.downloaded),
+      downloading,
+      percent,
+      downloadBytes: model.download_bytes || 0,
+      badge: singleLanguageBadge(model.languages),
+    };
+  });
+}
+
+export function groqModelOptions(values) {
+  return (values || []).map((id) => ({
+    value: id,
+    label: id,
+    engine: 'groq',
+    downloaded: true,
+    downloading: false,
+    percent: null,
+    downloadBytes: 0,
+    badge: '',
+  }));
+}
+
 // Options for the Improve dialog's engine/model picker: every downloaded
-// Whisper model is a valid one-off improve engine, and Groq joins the list only
-// when its key is saved. Nemotron is never offered — the backend refuses it as
-// an improve engine because its offline replay already produced the final text.
-// Pure on purpose so the choice list is unit-testable without stores.
-export function improveOptions(models, hasGroqKey) {
+// Whisper size and every downloaded Nemotron quant is a valid one-off improve
+// engine, and Groq joins the list only when its key is saved. Purely built
+// from catalog snapshots, so the choice list is unit-testable without stores.
+export function improveOptions(models, liveModels, hasGroqKey) {
   const options = (models || [])
     .filter((m) => m.id?.startsWith('whisper-') && m.downloaded)
     .map((m) => ({
@@ -36,28 +117,29 @@ export function improveOptions(models, hasGroqKey) {
       model: m.id.replace('whisper-', ''),
       label: `WhisperX · ${m.id.replace('whisper-', '')}`,
     }));
+  for (const quant of liveModels || []) {
+    if (!quant.downloaded) continue;
+    options.push({
+      engine: 'nemotron',
+      model: quant.id,
+      label: `Nemotron 3.5 · ${String(quant.quant || '').replace('_K_M', '').replace('_0', '')}`,
+    });
+  }
   if (hasGroqKey) options.push({ engine: 'groq', model: null, label: 'Groq' });
   return options;
 }
 
-// The Improve dialog's default pick: the choice matching the engine this pass
-// would actually use. A nemotron settings engine improves through local
-// Whisper (the backend refuses nemotron for improve and defaults to the
-// settings whisper_model), and for such a user the settings ``model`` holds
-// the engine's live GGUF id — so the local match resolves through
-// ``activeWhisper`` (the models snapshot's mirror of whisper_model) instead.
-// Returns the first choice when nothing matches and null for an empty list.
-// Pure on purpose so the default selection is unit-testable without stores.
-export function defaultImproveChoice(choices, engine, model, activeWhisper = '') {
+// The Improve dialog's default pick: the choice matching the engine/model this
+// pass would actually use, falling back to the first choice (and null for an
+// empty list). Groq matches by engine alone because its choice carries no
+// model id. Pure on purpose so the default selection is unit-testable.
+export function defaultImproveChoice(choices, engine, model) {
   const list = choices || [];
-  if (list.length === 0) return null;
-  const effectiveEngine = engine === 'nemotron' ? 'local' : engine;
-  const wanted = engine === 'nemotron' ? activeWhisper : model;
   const match = list.find(
-    (choice) => choice.engine === effectiveEngine
-      && (effectiveEngine === 'groq' || choice.model === wanted),
+    (choice) => choice.engine === engine
+      && (engine === 'groq' || choice.model === model),
   );
-  return match || list[0];
+  return match || list[0] || null;
 }
 
 export async function selectWhisperModel(value) {
@@ -122,6 +204,82 @@ export async function selectWhisperModel(value) {
   }
 }
 
+const WHISPER_ID_PREFIX = 'whisper-';
+
+function applyEngineResult(result) {
+  settings.update((state) => ({
+    ...state,
+    engine: result.engine,
+    model: result.model,
+    local_engine: result.local_engine ?? state.local_engine,
+    live_transcription: result.live_transcription ?? state.live_transcription,
+    live_transcription_method:
+      result.live_transcription_method ?? state.live_transcription_method,
+  }));
+}
+
+async function revertSelection(previous) {
+  settings.update((state) => ({ ...state, ...previous }));
+  await call('set_engine', previous.engine, previous.model);
+}
+
+// The unified Model selector's commit path: switch engine and model in one
+// backend call, confirm then start the download for a missing offline model,
+// and roll the whole selection back if that download fails. Returns a small
+// outcome object so the component only maps it to UI feedback.
+export async function selectTranscriptionModel(option) {
+  const current = get(settings);
+  const previous = {
+    engine: current.engine,
+    model: current.model,
+    local_engine: current.local_engine,
+    live_transcription: current.live_transcription,
+    live_transcription_method: current.live_transcription_method,
+  };
+  const needsDownload = option.engine !== 'groq' && !option.downloaded;
+
+  if (needsDownload) {
+    const confirmed = await confirmDialog({
+      title: t('dialog.titleDownloadModel'),
+      message: t('sidebar.confirmModelDownload', {
+        name: option.label,
+        size: formatBytes(option.downloadBytes, t),
+      }),
+      confirmLabel: t('dialog.download'),
+      cancelLabel: t('dialog.cancel'),
+    });
+    if (!confirmed) return { ok: false, handled: true, cancelled: true };
+  }
+
+  const result = await call('set_engine', option.engine, option.value);
+  if (result?.needs_local_setup) {
+    showLocalSetup(result.local_setup, 'selection');
+    return { ok: false, handled: true, setup: true };
+  }
+  if (result?.ok === false) {
+    showToast(result.error, 'error');
+    return { ok: false, handled: true };
+  }
+  applyEngineResult(result);
+
+  if (!needsDownload) return { ok: true, handled: true, downloading: false };
+
+  try {
+    const downloadCall = option.engine === 'nemotron'
+      ? call('download_live_model', option.value)
+      : call('download_model', `${WHISPER_ID_PREFIX}${option.value}`);
+    const downloaded = await downloadCall;
+    if (downloaded.ok) return { ok: true, handled: true, downloading: true };
+    await revertSelection(previous);
+    showToast(downloaded.error, 'error');
+    return { ok: false, handled: true };
+  } catch (error) {
+    await revertSelection(previous);
+    showToast(t('error.unexpected', { message: error?.message || error }), 'error');
+    return { ok: false, handled: true };
+  }
+}
+
 export async function offerActiveWhisperDownload() {
   const current = get(settings);
   if (current.engine !== 'local') return { handled: false };
@@ -132,10 +290,11 @@ export async function offerActiveWhisperDownload() {
 
 // Whether an active model download/prewarm should block recording and model
 // controls for the *currently selected* flow. A Whisper download or prewarm
-// only matters on the Local engine; a pyannote download only matters in
-// Room/Online mode (every engine needs it for diarization there). This lets the
-// user flip to Groq/Call and record immediately while a local model keeps warming in the
-// background. Pure on purpose so it is unit-testable without stores.
+// only matters on the Local engine, a Nemotron quant only on the Nemotron
+// engine, and a pyannote download only in Room/Online mode (every engine needs
+// it for diarization there). This lets the user flip to Groq/Call and record
+// immediately while a local model keeps warming in the background. Pure on
+// purpose so it is unit-testable without stores.
 export function modelDownloadRelevant(download, flowSettings) {
   if (!download) return false;
   const state = download.state;
@@ -144,6 +303,7 @@ export function modelDownloadRelevant(download, flowSettings) {
   const mode = flowSettings?.mode;
   if (state === 'prewarming') return engine === 'local';
   const id = download.model_id || '';
+  if (id.startsWith('nemotron-3.5-asr-streaming')) return engine === 'nemotron';
   if (id.startsWith('whisper-')) return engine === 'local';
   if (id.startsWith('pyannote')) return ['room', 'online'].includes(mode);
   return false;

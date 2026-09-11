@@ -99,6 +99,7 @@ function installDevApi() {
     mode: 'call',
     engine: 'local',
     model: 'medium',
+    local_engine: 'local',
     language: 'auto',
     recording_audio_format: 'opus',
     delete_wav_after: false,
@@ -124,6 +125,7 @@ function installDevApi() {
     mode_values: ['call', 'room', 'online'],
     engine_values: ['local', 'groq'],
     model_values: ['small', 'medium', 'large-v3'],
+    groq_model_values: ['whisper-large-v3-turbo', 'whisper-large-v3'],
     language_values: ['auto', 'en', 'ru', 'es', 'de', 'fr', 'pt', 'ja', 'zh'],
     ui_language: 'en',
     me_name: '',
@@ -203,7 +205,21 @@ function installDevApi() {
       get_initial_state: async () => state,
       poll: async () => eventQueue.splice(0),
       set_mode: ok,
-      set_engine: ok,
+      set_engine: async (engine, model) => {
+        state.engine = engine;
+        if (engine === 'local' || engine === 'nemotron') state.local_engine = engine;
+        state.live_transcription = engine === 'nemotron';
+        state.live_transcription_method = engine === 'nemotron' ? 'streaming' : 'chunked';
+        if (model) state.model = model;
+        return {
+          ok: true,
+          engine,
+          model: state.model,
+          local_engine: state.local_engine,
+          live_transcription: state.live_transcription,
+          live_transcription_method: state.live_transcription_method,
+        };
+      },
       set_model: ok,
       set_local_device: async (value) => {
         state.local_device = value;
