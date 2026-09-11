@@ -10,7 +10,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   import Expandable from './Expandable.svelte';
   import TemplateManagerDialog from './TemplateManagerDialog.svelte';
   import { normalizeTemplateEntries } from '../lib/glossary.js';
-  import { modelCapabilityReadiness } from '../lib/local-models.js';
+  import { modelCapabilityReadiness, nativeModelLabel } from '../lib/local-models.js';
   import { effectivePostStopChoice } from '../lib/transcription.js';
   import { SETTINGS_NAV, settingsNavIndex } from '../lib/settings-nav.js';
   import {
@@ -245,6 +245,11 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   };
   $: liveDownload = liveStreaming.download || null;
   $: liveModels = liveStreaming.models || [];
+  // The catalog snapshot mixes streaming Nemotron quants and offline native
+  // GGUFs; each list is rendered in its own group with its own active id.
+  $: nativeEngine = $settings.engine === 'native';
+  $: streamingLiveModels = liveModels.filter((model) => model.streaming !== false);
+  $: nativeLiveModels = liveModels.filter((model) => model.streaming === false);
 
   // Models-tab status strip: one glance at the state of each capability
   // group (recognition, live, speakers, AI). Each item links to its block
@@ -952,7 +957,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               <span class="hint">{$t('settings.liveResourcesDesc')}</span>
               {#if liveStreaming.cache_path}<p class="hint">{liveStreaming.cache_path}</p>{/if}
 
-              {#if $settings.live_transcription}
+              {#if $settings.live_transcription || nativeEngine}
               <div class="model-group">
                 <span class="eyebrow strong model-group-label">{$t('settings.liveRuntime')}</span>
                 <div class="model-card panel" class:active={liveStreaming.runtime?.ready}>
@@ -986,9 +991,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </div>
               </div>
 
+              {#if $settings.live_transcription}
               <div class="model-group">
                 <span class="eyebrow strong model-group-label">{$t('settings.liveModelsGroup')}<em>{$t('settings.liveModelsHint')}</em></span>
-                {#each liveModels as model (model.id)}
+                {#each streamingLiveModels as model (model.id)}
                   {@const active = model.id === $settings.live_streaming_model}
                   {@const currentDownload = liveDownload?.component === model.id ? liveDownload : null}
                   <div class="model-card panel" class:active>
@@ -996,6 +1002,47 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                       <span class="model-name-wrap">
                         <span class="model-name">Nemotron 3.5 Streaming · {model.quant.replace('_K_M', '').replace('_0', '')}</span>
                         {#if active}<span class="eyebrow model-active model-badge-live"><i class="lamp accent"></i>{$t('settings.badgeLive')}</span>{/if}
+                        <small>{model.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')} · {formatBytes(model.download_bytes, $t)} · {model.license}</small>
+                      </span>
+                    </div>
+                    <div class="eyebrow model-meters">
+                      <span>{$t('settings.localModelsMeterSpeed')}<span class="dots">{#each meterDots(model.speed) as filled}<i class:filled></i>{/each}</span></span>
+                      <span>{$t('settings.localModelsMeterAccuracy')}<span class="dots">{#each meterDots(model.accuracy) as filled}<i class:filled></i>{/each}</span></span>
+                    </div>
+                    {#if currentDownload}
+                      <div class="download-row" class:error={currentDownload.state === 'error'}>
+                        <span>{currentDownload.state === 'error'
+                          ? $msg(currentDownload.error)
+                          : $t('settings.localModelsProgress', {
+                            percent: currentDownload.total_bytes ? Math.min(100, Math.round(currentDownload.done_bytes / currentDownload.total_bytes * 100)) : 0,
+                            done: formatBytes(currentDownload.done_bytes, $t),
+                            total: formatBytes(currentDownload.total_bytes, $t),
+                            speed: '',
+                          })}</span>
+                        {#if currentDownload.state === 'running'}<button class="btn-link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>{/if}
+                      </div>
+                    {/if}
+                    <div class="model-actions">
+                      {#if model.downloaded}
+                        <button class="btn btn-danger" on:click={() => deleteLiveModel(model)} disabled={modelsLocked}><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
+                      {:else}
+                        <button class="btn btn-primary save" on:click={() => downloadLiveModel(model.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+              {/if}
+
+              <div class="model-group">
+                <span class="eyebrow strong model-group-label">{$t('sidebar.modelGroupNative')}<em>{$t('settings.liveModelsHint')}</em></span>
+                {#each nativeLiveModels as model (model.id)}
+                  {@const active = model.id === $settings.native_model}
+                  {@const currentDownload = liveDownload?.component === model.id ? liveDownload : null}
+                  <div class="model-card panel" class:active>
+                    <div class="model-line">
+                      <span class="model-name-wrap">
+                        <span class="model-name">{nativeModelLabel(model)}</span>
                         <small>{model.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')} · {formatBytes(model.download_bytes, $t)} · {model.license}</small>
                       </span>
                     </div>

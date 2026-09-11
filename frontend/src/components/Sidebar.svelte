@@ -11,7 +11,7 @@
   import { confirmDialog } from '../lib/confirm.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
-  import { modelDownloadRelevant, whisperModelOptions, liveModelOptions, groqModelOptions, selectTranscriptionModel } from '../lib/local-models.js';
+  import { modelDownloadRelevant, whisperModelOptions, liveModelOptions, nativeModelOptions, groqModelOptions, selectTranscriptionModel } from '../lib/local-models.js';
 
   export let collapsed = false;
 
@@ -26,7 +26,7 @@
   // selected engine/mode.
   $: modelLocked = locked
     || modelDownloadRelevant($modelDownload, $settings)
-    || (nemotronEngine && liveDownloading);
+    || ((nemotronEngine || nativeEngine) && liveDownloading);
   $: roomBlockedByDevice = $modelsState.runtime?.active_device === 'cpu';
 
   function openSettings() {
@@ -86,6 +86,7 @@
   $: type = m.engine === 'groq' ? 'cloud' : 'local';
   $: whisperOptions = whisperModelOptions($modelsState.models || [], $modelDownload);
   $: liveOptions = liveModelOptions(liveStreaming.models || [], liveDownload);
+  $: nativeOptions = nativeModelOptions(liveStreaming.models || [], liveDownload);
   $: cloudOptions = groqModelOptions(m.groq_model_values || []);
 
   function withIcon(option) {
@@ -102,19 +103,20 @@
     : [
         { label: $t('sidebar.modelGroupWhisper'), options: whisperOptions.map(withIcon) },
         { label: $t('sidebar.modelGroupNemotron'), options: liveOptions.map(withIcon) },
+        { label: $t('sidebar.modelGroupNative'), options: nativeOptions.map(withIcon) },
       ];
 
   async function setType(value) {
     if (locked || type === value) return;
     const target = value === 'cloud'
       ? 'groq'
-      : (m.local_engine === 'nemotron' ? 'nemotron' : 'local');
+      : (['nemotron', 'native'].includes(m.local_engine) ? m.local_engine : 'local');
     changeSetting('set_engine', 'engine', target);
   }
 
   async function changeModel(value) {
     if (modelLocked) return;
-    const option = [...whisperOptions, ...liveOptions, ...cloudOptions]
+    const option = [...whisperOptions, ...liveOptions, ...nativeOptions, ...cloudOptions]
       .find((candidate) => candidate.value === value);
     if (!option) return;
     await selectTranscriptionModel(option);
@@ -189,6 +191,7 @@
     models: [], runtime: {}, download: null, total_bytes: 0, cache_path: '',
   };
   $: nemotronEngine = m.engine === 'nemotron';
+  $: nativeEngine = m.engine === 'native';
   $: liveRuntimeReady = Boolean(liveStreaming.runtime?.ready);
   $: liveDownload = liveStreaming.download || null;
   $: liveDownloading = liveDownload?.state === 'running';
@@ -297,6 +300,8 @@
     </div>
     {#if nemotronEngine}
       <p class="hint engine-hint" role="note">{$t('sidebar.nemotronEngineHint')}</p>
+    {:else if nativeEngine}
+      <p class="hint engine-hint" role="note">{$t('sidebar.nativeEngineHint')}</p>
     {/if}
 
     <div class="field">
@@ -342,6 +347,8 @@
           {/if}
         </div>
       {/if}
+    {:else if nativeEngine}
+      <p class="hint live-note" role="note">{$t('sidebar.nativeFinalOnly')}</p>
     {:else}
       <div class="seg-control live-seg" role="group" aria-label={$t('settings.liveMethod')}>
         <button

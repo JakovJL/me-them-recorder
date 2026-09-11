@@ -1,5 +1,6 @@
 import liveFeature from './live-feature.js';
 import nemotronFeature from './nemotron-feature.js';
+import nativeFeature from './native-feature.js';
 import personalizeFeature from './personalize-feature.js';
 import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
@@ -8,6 +9,7 @@ import messagesFeature from './messages-feature.js';
 export default {
   ...liveFeature.ru,
   ...nemotronFeature.ru,
+  ...nativeFeature.ru,
   ...personalizeFeature.ru,
   ...mcpFeature.ru,
   ...participationFeature.ru,

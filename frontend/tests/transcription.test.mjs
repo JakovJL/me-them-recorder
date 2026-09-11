@@ -126,6 +126,10 @@ describe('effectivePostStopChoice', () => {
     assert.equal(effectivePostStopChoice('auto', 'chunked', 'nemotron'), '');
   });
 
+  test('effectivePostStopChoice hides the radio on native', () => {
+    assert.equal(effectivePostStopChoice('auto', 'chunked', 'native'), '');
+  });
+
   test('explicit choices highlight themselves on every engine', () => {
     assert.equal(effectivePostStopChoice('keep_quick', 'chunked', 'nemotron'), 'keep_quick');
     assert.equal(effectivePostStopChoice('auto_improve', 'streaming', 'local'), 'auto_improve');
@@ -164,6 +168,17 @@ describe('transcriptionModelLabel', () => {
         `Nemotron 3.5 0.6B · ${quant}`,
       );
     }
+  });
+
+  test('transcriptionModelLabel names native models', () => {
+    assert.equal(
+      transcriptionModelLabel({ engine: 'native', model_id: 'parakeet-tdt-0.6b-v3-Q5_K_M' }),
+      'Parakeet TDT 0.6B v3 · Q5',
+    );
+    assert.equal(
+      transcriptionModelLabel({ engine: 'native', model_id: 'gigaam-v3-e2e-rnnt-Q8_0' }),
+      'GigaAM v3 e2e-RNNT · Q8',
+    );
   });
 
   test('derives the engine for meetings saved before the engine field', () => {

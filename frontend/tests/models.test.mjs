@@ -14,6 +14,7 @@ const {
   nemotronModelOptions,
   whisperModelOptions,
   liveModelOptions,
+  nativeModelOptions,
   groqModelOptions,
   singleLanguageBadge,
   modelEngineFor,
@@ -163,6 +164,14 @@ describe('local models', () => {
         { engine: 'local', model: 'small', label: 'WhisperX · small' },
       ]);
     });
+
+    test('improveOptions includes downloaded native models and allows diarization', () => {
+      const native = [{ id: 'gigaam-v3-e2e-rnnt-Q8_0', streaming: false, downloaded: true, display_name: 'GigaAM v3 e2e-RNNT', quant: 'Q8_0' }];
+      const options = improveOptions([], native, false);
+      const choice = options.find((o) => o.engine === 'native');
+      assert.ok(choice);
+      assert.deepEqual(improveChoiceCapabilities(choice), { glossary: false, diarization: true });
+    });
   });
 
   describe('defaultImproveChoice', () => {
@@ -247,6 +256,27 @@ describe('local models', () => {
       assert.equal(options[1].downloading, true);
       assert.equal(options[1].percent, 25);
       assert.equal(options[1].badge, '', 'a multi-language model must not be badged');
+    });
+
+    test('nativeModelOptions labels offline models and filters streaming ones', () => {
+      const models = [
+        { id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', streaming: true, quant: 'Q4_K_M', languages: ['auto'] },
+        { id: 'parakeet-tdt-0.6b-v3-Q5_K_M', streaming: false, display_name: 'Parakeet TDT 0.6B v3', quant: 'Q5_K_M', languages: ['en', 'ru'], download_bytes: 5 },
+        { id: 'gigaam-v3-e2e-rnnt-Q8_0', streaming: false, display_name: 'GigaAM v3 e2e-RNNT', quant: 'Q8_0', languages: ['ru'], download_bytes: 6 },
+      ];
+      const options = nativeModelOptions(models);
+      assert.deepEqual(options.map((o) => o.value), ['parakeet-tdt-0.6b-v3-Q5_K_M', 'gigaam-v3-e2e-rnnt-Q8_0']);
+      assert.equal(options[0].label, 'Parakeet TDT 0.6B v3 · Q5');
+      assert.equal(options[0].engine, 'native');
+      assert.equal(options[1].badge, 'RU');
+    });
+
+    test('liveModelOptions ignores offline entries', () => {
+      const models = [
+        { id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', streaming: true, quant: 'Q4_K_M' },
+        { id: 'parakeet-tdt-0.6b-v2-Q8_0', streaming: false, display_name: 'Parakeet TDT 0.6B v2', quant: 'Q8_0' },
+      ];
+      assert.deepEqual(liveModelOptions(models).map((o) => o.value), ['nemotron-3.5-asr-streaming-0.6b-Q4_K_M']);
     });
 
     test('groqModelOptions are downloadable-free cloud entries', () => {

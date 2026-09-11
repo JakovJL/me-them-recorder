@@ -38,14 +38,14 @@ export function transcriptionLabelKey(stage, phase, phaseTotal) {
  * Which post-Stop radio (if any) SettingsDialog highlights for the stored
  * value. Explicit choices highlight themselves. The ``auto`` sentinel is
  * resolved the way the backend resolves it for the Stop flow — streaming
- * keeps the quick transcript, chunked asks — EXCEPT on the nemotron engine,
- * whose ``auto`` runs the offline final (a better draft, not a visible
- * radio): highlight nothing there instead of mislabeling it "keep quick".
- * Returns '' when no radio matches.
+ * keeps the quick transcript, chunked asks — EXCEPT on the nemotron and
+ * native engines, whose ``auto`` runs an offline final (a better draft, not a
+ * visible radio): highlight nothing there instead of mislabeling it "keep
+ * quick". Returns '' when no radio matches.
  */
 export function effectivePostStopChoice(postStop, liveMethod, engine) {
   if (postStop !== 'auto') return postStop || '';
-  if (engine === 'nemotron') return '';
+  if (engine === 'nemotron' || engine === 'native') return '';
   return liveMethod === 'streaming' ? 'keep_quick' : 'ask';
 }
 
@@ -56,6 +56,18 @@ const NEMOTRON_FAMILY = 'Nemotron 3.5 0.6B';
 function nemotronQuant(modelId) {
   const quant = String(modelId || '').split('-').pop() || '';
   return quant.replace('_K_M', '').replace('_0', '');
+}
+
+/** Map an offline native model id back to its catalog display name. The
+ * catalog snapshot is not available here (this module stays store-free), so
+ * the family prefixes are hardcoded exactly like the id prefixes above. */
+function nativeModelLabel(modelId) {
+  const id = String(modelId || '');
+  if (id.startsWith('gigaam-v3-e2e-rnnt')) return 'GigaAM v3 e2e-RNNT';
+  if (id.startsWith('parakeet-tdt_ctc-110m')) return 'Parakeet 110M';
+  if (id.startsWith('parakeet-tdt-0.6b-v3')) return 'Parakeet TDT 0.6B v3';
+  if (id.startsWith('parakeet-tdt-0.6b-v2')) return 'Parakeet TDT 0.6B v2';
+  return id;
 }
 
 /**
@@ -80,6 +92,11 @@ export function transcriptionModelLabel(transcription) {
     const quant = nemotronQuant(modelId);
     return quant ? `${NEMOTRON_FAMILY} · ${quant}` : NEMOTRON_FAMILY;
   }
+  if (engine === 'native') {
+    const quant = nemotronQuant(modelId);
+    const name = nativeModelLabel(modelId);
+    return quant ? `${name} · ${quant}` : name;
+  }
   if (engine === 'groq') return modelId ? `Groq · ${modelId}` : 'Groq';
   if (engine === 'local') return modelId ? `WhisperX · ${modelId}` : 'WhisperX';
   return modelId;
@@ -88,6 +105,7 @@ export function transcriptionModelLabel(transcription) {
 /** Derive the engine for a meeting saved before the ``engine`` field existed. */
 function legacyEngine(transcription) {
   const modelId = String(transcription?.model_id || '');
+  if (modelId.startsWith('parakeet-') || modelId.startsWith('gigaam-')) return 'native';
   if (String(transcription?.method || '') === 'offline') return 'nemotron';
   if (modelId.startsWith('nemotron-')) return 'nemotron';
   if (modelId.startsWith('whisper-')) return 'groq';

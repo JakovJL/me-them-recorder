@@ -388,7 +388,10 @@ string lives in the frontend dictionary.
    Nemotron-engine strings (engine label, guide hardware detection/card,
    offline-final status/provenance, room-fallback warning, improve-picker and
    setup-component keys) live in `locales/nemotron-feature.js` and spread into
-   all 15 locale dictionaries, and the message-log strings
+   all 15 locale dictionaries, the native offline-engine strings (engine
+   label, Parakeet/GigaAM model group, final-only notes, setup component, and
+   the unsupported-language fallback warning) live in
+   `locales/native-feature.js` the same way, and the message-log strings
    (`messages.title`/`hint`/`empty`/`clear`/`open`/`close`) live in
    `locales/messages-feature.js` the same way, and the live lag strings
    (`live.behind`, `live.behindHint`) in the `resources` block of
@@ -506,45 +509,56 @@ string lives in the frontend dictionary.
   the loading-model / diarizing / mic-then-system stages), and
   `transcriptionModelLabel` (names the engine + model that produced a
   transcript for the history chip — `Nemotron 3.5 0.6B · Q4`,
-  `WhisperX · large-v3-turbo`, `Groq · …`; for a meeting saved before the
-  `engine` field existed it derives the engine from `method`/`model_id` rather
-  than guessing, and returns `''` when nothing can be named).
+  `WhisperX · large-v3-turbo`, `Groq · …`, and native names like
+  `Parakeet TDT 0.6B v3 · Q5`; for a meeting saved before the
+  `engine` field existed it derives the engine from `method`/`model_id` — an
+  `offline` method is Nemotron unless the id is a `parakeet-`/`gigaam-` native
+  one — rather than guessing, and returns `''` when nothing can be named).
 - `src/lib/local-models.js` — unified model-selection helpers. Pure option
   builders feed the sidebar's grouped dropdown: `whisperModelOptions(models,
   download)` (WhisperX sizes with downloaded/downloading state, byte size, and
   a single-language badge), `liveModelOptions(models, download)` (Nemotron
-  quants, same shape), and `groqModelOptions(values)` (Cloud entries, always
-  "downloaded"); `modelEngineFor(value, liveModels, groqValues)` classifies a
-  value and `singleLanguageBadge(languages)` returns `''` unless exactly one
-  language is declared. `selectTranscriptionModel(option)` is the one async
-  pick flow: for a missing local model it asks the localized name/size-aware
-  confirmation, calls the atomic `set_engine(engine, model)`, merges the
-  coupled `local_engine`/live fields, then starts the explicit
-  `download_model` / `download_live_model` after consent and reverts the
-  selection on failure. `selectWhisperModel` / `offerActiveWhisperDownload`
-  remain for the recorder's direct missing-Whisper offer, and
-  `whisperModelEntry` prices the first-run guide's promised size. Its pure
-  `modelCapabilityReadiness` helper also
+  streaming quants, same shape), `nativeModelOptions(models, download)` (the
+  offline `streaming === false` catalog entries, labeled by `nativeModelLabel`
+  from `display_name` + shortened quant — the same label the sidebar and
+  Settings render), and `groqModelOptions(values)` (Cloud entries, always
+  "downloaded"). The streaming builders drop offline entries and the native
+  builder drops streaming ones, so the shared catalog never leaks across
+  groups. `modelEngineFor(value, liveModels, groqValues, nativeModels)`
+  classifies a value and `singleLanguageBadge(languages)` returns `''` unless
+  exactly one language is declared. `selectTranscriptionModel(option)` is the
+  one async pick flow: for a missing local model it asks the localized
+  name/size-aware confirmation, calls the atomic `set_engine(engine, model)`,
+  merges the coupled `local_engine`/live fields, then starts the explicit
+  `download_model` / `download_live_model` (shared by Nemotron and native
+  picks) after consent and reverts the selection on failure. `selectWhisperModel` /
+  `offerActiveWhisperDownload` remain for the recorder's direct missing-Whisper
+  offer, and `whisperModelEntry` prices the first-run guide's promised size.
+  `modelDownloadRelevant(download, settings)` decides whether an active
+  download/prewarm should block recording and model controls for the
+  *currently selected* flow: a Whisper download or prewarm matters only on the
+  Local engine, a Nemotron quant only on Nemotron, a native Parakeet/GigaAM
+  file only on native, and a pyannote download only in Room/Online room modes.
+  This is what lets the user flip to Groq/Call and record at once while a local
+  model keeps warming. Its pure `modelCapabilityReadiness` helper also
   derives the Settings status strip from the selected flow, downloaded assets,
-  and credential requirements: Groq/OpenRouter require their keys, while a
+  and credential requirements: Groq/OpenRouter require their keys, a native
+  flow needs its `native_model` downloaded in the offline catalog, while a
   Custom API may intentionally use a keyless localhost URL/model pair. The
   Improve picker comes from `improveOptions(models, liveModels, hasGroqKey)`
-  (downloaded Whisper sizes + downloaded Nemotron quants + Groq with a key),
+  (downloaded Whisper sizes + downloaded Nemotron quants + downloaded native
+  offline models + Groq with a key),
   `defaultImproveChoice(choices, engine, model)` picks the effective default,
   and `improveChoiceCapabilities(choice)` reports that a Nemotron choice
-  disables glossary and diarization.
+  disables glossary and diarization while a native choice disables the
+  glossary only (pyannote diarization still applies).
 - `src/lib/glossary.js` — pure `normalizeGlossary(values)` (trim, collapse
   whitespace, per-term and total-count caps, case-insensitive de-duplication)
   shared by the Settings global glossary and the Recorder per-meeting chips so
   the stored value matches the backend. `MAX_TERMS` / `MAX_TERM_CHARS` mirror the
   limits in `transcribe/glossary.py`. Structured-template helpers normalize
   canonical terms plus variants, flatten entries for prompt compatibility, and
-  mirror the backend bounds. It also exports the pure
-  `modelDownloadRelevant(download, settings)` predicate that decides whether an
-  active download/prewarm should block recording and model controls for the
-  *currently selected* flow: a Whisper download or prewarm matters only on the
-   Local engine, a pyannote download only in Room/Online room modes. This is what lets the
-  user flip to Groq/Call and record at once while a local model keeps warming.
+  mirror the backend bounds.
 - `src/lib/guide.js` — pure first-run-guide step machine (mic → path)
   consumed by the first-run wizard: `GUIDE_STEPS` (`mic` → `path` → `personalize`), `nextStep`
   (next step id or `null` past the last), and `canAdvance(step, facts)`
@@ -587,16 +601,19 @@ string lives in the frontend dictionary.
   system-output option, and a source-audio storage meter with confirmed
   cleanup. Transcription selection is one flow: a **Type** segment
   (`.type-seg`, Local/Cloud) and a single grouped **Model** dropdown built
-  from `whisperModelOptions` + `liveModelOptions` (Local groups: WhisperX,
-  Nemotron) or `groqModelOptions` (Cloud). Every pick goes through the atomic
+  from `whisperModelOptions` + `liveModelOptions` + `nativeModelOptions`
+  (Local groups: WhisperX, Nemotron, and the offline Parakeet/GigaAM group)
+  or `groqModelOptions` (Cloud). Every pick goes through the atomic
   `selectTranscriptionModel` → `set_engine(engine, model)`; a missing model
   shows a download arrow (an inline spinner while downloading, percent on the
   trigger), a single-language model carries a short badge, and a missing local
   pick asks the localized name/size-aware confirmation before starting the
   explicit download. Switching Type selects Groq for Cloud and the remembered
-  `local_engine` (Whisper or Nemotron) for Local; the live section below shows
-  only Off | By chunks for Whisper/Groq, while a Nemotron engine hides the
-  segment and states that streaming is always on (`sidebar.liveAlwaysOn`).
+  `local_engine` (Whisper, Nemotron, or native) for Local; the live section
+  below shows only Off | By chunks for Whisper/Groq, while a Nemotron engine
+  hides the segment and states that streaming is always on
+  (`sidebar.liveAlwaysOn`) and a native engine states that it is final-only
+  (`sidebar.nativeFinalOnly`).
   Start offers the same
   direct flow for an already-selected missing Whisper model. Only a missing
   Room/pyannote bundle opens Settings on Models via
@@ -607,7 +624,7 @@ string lives in the frontend dictionary.
   The model selector's lock (`modelLocked`) also goes through
   `modelDownloadRelevant`, so a background local prewarm never blocks picking a
   Groq model — only a download/prewarm relevant to the selected engine/mode
-  locks it, plus a running live download on the Nemotron engine.
+  locks it, plus a running live download on the Nemotron or native engine.
   It starts directly with controls instead of repeating app branding. The
   gauge fill interpolates hue indigo → amber → red as usage approaches and
   crosses the 5 GiB warning, and the card border gently pulses once over
@@ -618,7 +635,10 @@ string lives in the frontend dictionary.
   dropdown carries the quants from the live-streaming snapshot (picking one
   calls `set_engine('nemotron', model)`), and missing-runtime/missing-GGUF
   states reuse the existing inline install rows
-  behind the shared live-download machinery. The panel scrolls on the shared
+  behind the shared live-download machinery. The native engine mirrors that
+  coupling: its own hint (`sidebar.nativeEngineHint`) and final-only note
+  replace the live segment, and its offline Model group picks through
+  `set_engine('native', model)`. The panel scrolls on the shared
   thin 6 px hairline rail (the app-wide scrollbar recipe).
 - `src/components/Recorder.svelte` — tape-transport record button: a dark
   standby lens with a dim amber dot when idle, a lit red transport with the
@@ -932,7 +952,12 @@ string lives in the frontend dictionary.
    cards with speed/accuracy dot meters and per-model disk usage; each card
     transitions through not-downloaded → downloading (progress + cancel) →
     downloaded (delete) → active, marked by a badge, with an HF-gated notice
-    linking to the API-keys section when no token is present. The Settings
+    linking to the API-keys section when no token is present. The
+  **Streaming transcription** resources group lists the Live Runtime plus the
+  streaming Nemotron quants and, in its own group, the offline
+  Parakeet/GigaAM models — both use the same download/delete actions, the
+  native group highlights the model in `native_model`, and the group renders
+  for the native engine even though its live transcription stays off. The Settings
     Models tab is management-only (download, delete, status); choosing the
     active model happens in the Sidebar. Delete uses the
     themed programmatic `confirmDialog`; individual delete protects the active Whisper size, while
@@ -1074,7 +1099,8 @@ string lives in the frontend dictionary.
   visible while the user chooses no glossary, current meeting glossary, or a
   template and optional supported diarization, then calls `improve_transcript`.
   It carries an **Improve with** model picker (cards, not a bare select):
-  every downloaded Whisper size, every downloaded Nemotron quant, and Groq
+  every downloaded Whisper size, every downloaded Nemotron quant, every
+  downloaded native offline model, and Groq
   when a key exists (`improveOptions` from `lib/local-models.js`). The default
   follows the effective current engine/model (`defaultImproveChoice`,
   resolving a nemotron settings engine through its current quant), falling
@@ -1084,7 +1110,9 @@ string lives in the frontend dictionary.
   Nemotron choice disables and annotates the glossary fieldset and the
   diarization checkbox (`improveChoiceCapabilities`: the offline replay cannot
   apply terms or split one mixed track — Call/Online keep their channel split
-  while a Room meeting cannot regain its speaker identities). The choice is
+  while a Room meeting cannot regain its speaker identities); a native choice
+  disables and annotates the glossary fieldset only, because its offline pass
+  still runs pyannote diarization. The choice is
   passed as the
   one-off `engine`/`model` override arguments and never mutates settings.
   A failed or cancelled pass cannot erase Quick or the source audio.

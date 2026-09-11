@@ -17,16 +17,27 @@ export function whisperModelEntry(value) {
 // field and the streaming picker share one label format. Pure on purpose so
 // the label mapping is unit-testable without stores.
 export function nemotronModelOptions(models) {
-  return (models || []).map((model) => ({
-    value: model.id,
-    label: `Nemotron 3.5 0.6B · ${String(model.quant || '').replace('_K_M', '').replace('_0', '')}`,
-  }));
+  return (models || [])
+    .filter((model) => model.streaming !== false)
+    .map((model) => ({
+      value: model.id,
+      label: `Nemotron 3.5 0.6B · ${String(model.quant || '').replace('_K_M', '').replace('_0', '')}`,
+    }));
+}
+
+// The offline native engine's label format, shared by the sidebar picker and
+// the Improve list: the catalog's display name plus the shortened quant.
+export function nativeModelLabel(model) {
+  const quant = String(model.quant || '').replace('_K_M', '').replace('_0', '');
+  const name = model.display_name || model.id;
+  return quant ? `${name} · ${quant}` : name;
 }
 
 // Which engine a model choice belongs to. Live quant ids come from the
-// catalog snapshot, Groq ids from the Cloud list; everything else is a
-// local Whisper size.
-export function modelEngineFor(value, liveModels = [], groqValues = []) {
+// catalog snapshot, Groq ids from the Cloud list; the native offline catalog
+// is a separate id set; everything else is a local Whisper size.
+export function modelEngineFor(value, liveModels = [], groqValues = [], nativeModels = []) {
+  if ((nativeModels || []).some((model) => model.id === value)) return 'native';
   if ((liveModels || []).some((model) => model.id === value)) return 'nemotron';
   if ((groqValues || []).includes(value)) return 'groq';
   return 'local';
@@ -77,19 +88,42 @@ export function whisperModelOptions(models, download = null) {
 }
 
 export function liveModelOptions(models, download = null) {
-  return (models || []).map((model) => {
-    const { downloading, percent } = downloadMeta(download, model.id, 'component');
-    return {
-      value: model.id,
-      label: `Nemotron 3.5 0.6B · ${String(model.quant || '').replace('_K_M', '').replace('_0', '')}`,
-      engine: 'nemotron',
-      downloaded: Boolean(model.downloaded),
-      downloading,
-      percent,
-      downloadBytes: model.download_bytes || 0,
-      badge: singleLanguageBadge(model.languages),
-    };
-  });
+  return (models || [])
+    .filter((model) => model.streaming !== false)
+    .map((model) => {
+      const { downloading, percent } = downloadMeta(download, model.id, 'component');
+      return {
+        value: model.id,
+        label: `Nemotron 3.5 0.6B · ${String(model.quant || '').replace('_K_M', '').replace('_0', '')}`,
+        engine: 'nemotron',
+        downloaded: Boolean(model.downloaded),
+        downloading,
+        percent,
+        downloadBytes: model.download_bytes || 0,
+        badge: singleLanguageBadge(model.languages),
+      };
+    });
+}
+
+// The catalog snapshot mixes streaming Nemotron quants and offline native
+// GGUFs; only the offline entries (streaming === false) belong to the native
+// engine's Model group.
+export function nativeModelOptions(models, download = null) {
+  return (models || [])
+    .filter((model) => model.streaming === false)
+    .map((model) => {
+      const { downloading, percent } = downloadMeta(download, model.id, 'component');
+      return {
+        value: model.id,
+        label: nativeModelLabel(model),
+        engine: 'native',
+        downloaded: Boolean(model.downloaded),
+        downloading,
+        percent,
+        downloadBytes: model.download_bytes || 0,
+        badge: singleLanguageBadge(model.languages),
+      };
+    });
 }
 
 export function groqModelOptions(values) {
@@ -119,11 +153,19 @@ export function improveOptions(models, liveModels, hasGroqKey) {
     }));
   const quants = Array.isArray(liveModels) ? liveModels : [];
   for (const quant of quants) {
-    if (!quant.downloaded) continue;
+    if (quant.streaming === false || !quant.downloaded) continue;
     options.push({
       engine: 'nemotron',
       model: quant.id,
       label: `Nemotron 3.5 · ${String(quant.quant || '').replace('_K_M', '').replace('_0', '')}`,
+    });
+  }
+  for (const model of quants) {
+    if (model.streaming !== false || !model.downloaded) continue;
+    options.push({
+      engine: 'native',
+      model: model.id,
+      label: nativeModelLabel(model),
     });
   }
   if (hasGroqKey) options.push({ engine: 'groq', model: null, label: 'Groq' });
@@ -143,11 +185,13 @@ export function defaultImproveChoice(choices, engine, model) {
   return match || list[0] || null;
 }
 
-// The Improve dialog disables the two features the Nemotron offline replay
-// cannot honour: glossary prompts and diarization.
+// The Improve dialog disables the features an offline replay cannot honour:
+// the Nemotron replay takes neither a glossary nor diarization; the native
+// engine ignores glossary prompts but still supports pyannote diarization.
 export function improveChoiceCapabilities(choice) {
   const nemotron = choice?.engine === 'nemotron';
-  return { glossary: !nemotron, diarization: !nemotron };
+  const native = choice?.engine === 'native';
+  return { glossary: !nemotron && !native, diarization: !nemotron };
 }
 
 export async function selectWhisperModel(value) {
@@ -277,7 +321,7 @@ export async function selectTranscriptionModel(option) {
   if (!needsDownload) return { ok: true, handled: true, downloading: false };
 
   try {
-    const downloadCall = option.engine === 'nemotron'
+    const downloadCall = option.engine === 'nemotron' || option.engine === 'native'
       ? call('download_live_model', option.value)
       : call('download_model', `${WHISPER_ID_PREFIX}${option.value}`);
     const downloaded = await downloadCall;
@@ -316,6 +360,7 @@ export function modelDownloadRelevant(download, flowSettings) {
   if (state === 'prewarming') return engine === 'local';
   const id = download.model_id || download.component || '';
   if (id.startsWith('nemotron-3.5-asr-streaming')) return engine === 'nemotron';
+  if (id.startsWith('parakeet-') || id.startsWith('gigaam-')) return engine === 'native';
   if (id.startsWith('whisper-')) return engine === 'local';
   if (id.startsWith('pyannote')) return ['room', 'online'].includes(mode);
   return false;
@@ -337,12 +382,19 @@ export function modelCapabilityReadiness(flowSettings, state, credentials = {}) 
     (model) => model.id === flowSettings?.live_streaming_model
       && model.downloaded,
   );
+  const nativeReady = (live.models || []).some(
+    (model) => model.streaming === false
+      && model.id === flowSettings?.native_model
+      && model.downloaded,
+  );
   const analysisProvider = flowSettings?.analysis_provider;
 
   return {
     recognition: flowSettings?.engine === 'groq'
       ? Boolean(credentials.groq)
-      : Boolean(activeWhisper?.downloaded),
+      : flowSettings?.engine === 'native'
+        ? nativeReady
+        : Boolean(activeWhisper?.downloaded),
     live: !flowSettings?.live_transcription
       || flowSettings?.live_transcription_method !== 'streaming'
       || Boolean(live.runtime?.ready && liveModelReady),
