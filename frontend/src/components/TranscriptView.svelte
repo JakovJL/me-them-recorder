@@ -10,6 +10,7 @@
   import { _hhmmss } from '../lib/format.js';
   import { buildTranscriptText } from '../lib/clipboard.js';
   import { itemTimestamp } from '../lib/meeting.js';
+  import { requestAudioSeek, audioAvailable } from '../lib/audio.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
   import { transcribe, improveTranscript } from '../lib/recorder.js';
@@ -524,7 +525,12 @@
         class:task={lineAnnotation(segment) === 'task'}
         data-transcript-timestamp={_hhmmss(segment.start)}
       >
-        <span class="timestamp">[{_hhmmss(segment.start)}]</span>
+        <span
+          class="timestamp"
+          class:seekable={$audioAvailable}
+          on:dblclick={() => { if ($audioAvailable) requestAudioSeek(segment.start); }}
+          title={$audioAvailable ? $t('transcript.playFromHere') : undefined}
+        >[{_hhmmss(segment.start)}]</span>
         <span class="speaker">{displaySpeaker(segment)}:</span>
         <span class="text">{segment.text}</span>
       </article>
@@ -602,6 +608,8 @@
   .line.decision { box-shadow: inset 3px 0 var(--decision-color); background: color-mix(in srgb, var(--decision-color) 7%, transparent); }
   .line.task { box-shadow: inset 3px 0 var(--task-color); background: color-mix(in srgb, var(--task-color) 7%, transparent); }
   .timestamp { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+  .timestamp.seekable { cursor: pointer; }
+  .timestamp.seekable:hover { color: var(--accent-ink); }
   .speaker { font-weight: var(--font-weight-semibold); }
   .me .speaker { color: var(--me-color); }
   .them .speaker { color: var(--them-color); }

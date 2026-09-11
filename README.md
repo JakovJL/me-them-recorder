@@ -379,11 +379,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 979 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 993 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
-node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 18 frontend test files (402 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
+node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
+                     # 19 frontend test files (407 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -422,7 +422,7 @@ live_model_manager.py verified streaming/offline GGUF catalog/download/delete
 live_runtime_manager.py native Live Runtime release/download/atomic install
 live_runtime_client.py JSON-lines proxy to MeThemLiveRuntime.exe
 live-runtime/       pinned transcribe.cpp C++ sidecar source
-audio/              device enumeration, capture, WAV/FLAC/Ogg Opus I/O
+audio/              device enumeration, capture, WAV/FLAC/Ogg Opus I/O, playback media server
 transcribe/         WhisperX + Groq + Nemotron + native Parakeet/GigaAM engines, pipeline, chunk/native live coordination, offline replay
 diarize/            pyannote diarization, merge, me/them assignment
 analysis/           shared analysis core + OpenRouter/Custom API transports
@@ -443,11 +443,15 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.199** — meeting history gains a rolling
-recency filter (**All / Week / Month / 3 months** — the last 7/30/90 local
-days) next to the calendar toggle, composed as AND with the calendar day and
-the text search, in all 15 languages. The final-only **Parakeet/GigaAM
-native offline engine** joins Local, Groq, and Nemotron: Parakeet TDT 0.6B
+Current release: **v0.1.0-alpha.200** — saved meetings gain a compact
+source-audio player in the right sidebar (play/pause, clickable scrubber,
+clock) whose timeline seeks from any transcript timestamp with a double
+click; in Call mode the me and them tracks play in sync. Meeting history
+also gains a rolling recency filter (**All / Week / Month / 3 months** — the
+last 7/30/90 local days) next to the calendar toggle, composed as AND with
+the calendar day and the text search, in all 15 languages. The final-only
+**Parakeet/GigaAM native offline engine** joins Local, Groq, and Nemotron:
+Parakeet TDT 0.6B
 v3 in 25 European languages, Parakeet v2/110M in English, and Russian GigaAM
 decode through the same small native sidecar, whose livefix3 release adds the
 `offline_*` protocol and the `offline` capability; Call needs neither the

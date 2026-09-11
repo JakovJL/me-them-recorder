@@ -4107,6 +4107,24 @@ class WebApi:
             self._last_mode = "room"
         self._last_stem = stem
 
+    def get_meeting_audio(self) -> dict:
+        """Playable source-audio URLs for the current workspace meeting.
+
+        Read-only: reports only tracks that still exist on disk, so a deleted
+        source file simply disappears from the player instead of breaking it.
+        URLs point at the loopback media server because WebView2 refuses
+        ``file://`` media on the page's HTTP origin.
+        """
+        from audio.media_server import url_for as media_url_for
+
+        tracks = []
+        for label, value in (getattr(self, "_last_wavs", {}) or {}).items():
+            path = Path(value)
+            if path.is_file():
+                tracks.append({"label": label, "url": media_url_for(path)})
+        tracks.sort(key=lambda track: (track["label"] != "me", track["label"]))
+        return {"ok": True, "tracks": tracks}
+
     # ---------------------------------------------------------- credentials
     def save_credentials(self, groq: str, hf: str, openrouter: str = "") -> dict:
         from credentials import (

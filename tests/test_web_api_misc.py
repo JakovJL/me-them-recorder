@@ -1448,3 +1448,43 @@ def test_update_install_is_blocked_during_processing(monkeypatch, tmp_path):
 
     assert result["ok"] is False
     assert result["error"]["key"] == "error.updateBusy"
+
+
+def test_get_meeting_audio_returns_existing_tracks(tmp_path, monkeypatch):
+    api = _api_with_initial_state(monkeypatch)
+    me = tmp_path / "meeting_me.wav"
+    me.write_bytes(b"RIFF")
+    them = tmp_path / "meeting_them.wav"
+    them.write_bytes(b"RIFF")
+    api._last_wavs = {
+        "me": str(me),
+        "them": str(them),
+        "missing": str(tmp_path / "deleted.wav"),
+    }
+
+    result = api.get_meeting_audio()
+
+    assert result["ok"] is True
+    assert [track["label"] for track in result["tracks"]] == ["me", "them"]
+    for track, path in zip(result["tracks"], [me, them]):
+        assert track["url"].startswith("http://127.0.0.1:")
+        assert track["url"].endswith(f"/{path.name}")
+
+
+def test_get_meeting_audio_orders_me_first(tmp_path, monkeypatch):
+    api = _api_with_initial_state(monkeypatch)
+    me = tmp_path / "a_me.opus"
+    me.write_bytes(b"OggS")
+    them = tmp_path / "a_them.opus"
+    them.write_bytes(b"OggS")
+    api._last_wavs = {"them": str(them), "me": str(me)}
+
+    labels = [track["label"] for track in api.get_meeting_audio()["tracks"]]
+
+    assert labels == ["me", "them"]
+
+
+def test_get_meeting_audio_is_empty_without_source_audio(monkeypatch):
+    api = _api_with_initial_state(monkeypatch)
+
+    assert api.get_meeting_audio() == {"ok": True, "tracks": []}

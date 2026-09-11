@@ -16,6 +16,7 @@
   import { transcribe, retrySave, save, openFolder } from '../lib/recorder.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
+  import AudioPlayer from './AudioPlayer.svelte';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -298,6 +299,8 @@
       </div>
     {/key}
   </section>
+
+  <AudioPlayer />
 
   {#if analyzing || asking}
     <div class="hint background-job">

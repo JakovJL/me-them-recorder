@@ -110,6 +110,9 @@ Two directions, both thread-safe:
   `ask_transcript`, `cancel_question`,
   `list_meetings`, `load_meeting`, `delete_meeting`, `rename_meeting`,
   `copy_saved_meeting`, `export_meeting`,
+  `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` with loopback
+  media-server URLs for the open meeting's existing source tracks; drives the
+  right-sidebar player),
   `clear_recordings`, `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact`, `copy_email_contact`, the backward-compatible
   `open_telegram_contact` / `open_email_contact` aliases, `copy_transcript`,
@@ -496,6 +499,10 @@ string lives in the frontend dictionary.
   `copyText(text)` (clipboard write with a hidden-textarea fallback).
 - `src/lib/meeting.js` — shared timestamp normalization and navigation from a
   summary item or Q&A evidence back to the highlighted transcript segment.
+- `src/lib/audio.js` — playback helpers for the source-audio player:
+  `seekRequest` + `requestAudioSeek(seconds)` (a fresh request object per call,
+  so seeking twice to the same second still fires) and `formatPlaybackTime`
+  ("1:23" / "1:23:45"; invalid input clamps to "0:00").
 - `src/lib/calendar.js` — pure calendar helpers for the history view:
   `meetingDay` / `meetingsByDay` (per-day heat counts), `monthGrid` (Monday-start
   grid), `dayHeat` (fixed month-independent heat buckets), and localized
@@ -800,7 +807,13 @@ string lives in the frontend dictionary.
   frozen "them" name, and changes persist on a short debounce — the backend
   rewrites the transcript / `.meta.json`, emits `meeting_history`, and returns
   the updated segments which the sidebar applies to the workspace transcript;
-  on a failed write the field is restored to the backend's value. The stage panel is one
+  on a failed write the field is restored to the backend's value. When the open
+  meeting still has source audio, a compact **audio player**
+  (`AudioPlayer.svelte`, fed by `get_meeting_audio`) sits under the stage panel:
+  play/pause, a clickable scrubber, and a clock, with the Call me/them tracks
+  played in sync; a transcript timestamp double-click seeks there and keeps
+  playing (`lib/audio.js:requestAudioSeek`). It disappears when the audio is
+  gone. The stage panel is one
   card whose body cross-fades between the session stage (idle prompt → live
   recording status → saving → source-save error + Retry → model download
   progress → model download error →
@@ -870,7 +883,10 @@ string lives in the frontend dictionary.
    a **New recording** action that clears the workspace draft, persistent
    incomplete-capture warning, a persistent Draft badge, live-draft banners
    for finalizing and final-pass failure, and temporary source
-   highlighting after a timestamp jump. Speaker labels are
+   highlighting after a timestamp jump. A double-click on a transcript
+   `[HH:MM:SS]` timestamp asks the right-sidebar player to seek there and keep
+   playing (`requestAudioSeek`); the affordance appears only while source audio
+   exists. Speaker labels are
    color-coded (indigo for `me`, amber for `them`); the displayed name comes
    from `speakerLabel(...)` (custom display names), while the color class still
    keys off the stable role. Segments whose timestamp

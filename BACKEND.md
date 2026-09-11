@@ -661,6 +661,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `collect_chunk_samples(stream, start_index)` drains new capture chunks
   into one int16 mono buffer for the live-transcription worker, under the
   same `stream.lock` as the writer.
+- `media_server.py`: `MediaServer` — the token-guarded loopback HTTP server
+  behind the right-sidebar audio player. WebView2 refuses `file://` media on
+  the pywebview HTTP origin, so `get_meeting_audio` returns
+  `http://127.0.0.1:<random port>/<per-process token>/<filename>` URLs from
+  the lazily started singleton (`url_for`). It binds 127.0.0.1 only, serves
+  only files under `recordings/` with a `SOURCE_AUDIO_SUFFIXES` extension,
+  allows GET/HEAD, and answers single `Range` requests with 206/416 so
+  timeline seeks are instant; anything else is a 404.
 - `preprocess.py`: inference preprocessing utilities. `preprocess()` converts
   audio to mono, uses anti-aliased `soxr` HQ resampling, and applies shared
   robust normalization (99.9th percentile, -3 dBFS target, 30 dB gain cap).

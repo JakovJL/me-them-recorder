@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.199** (standalone Windows
+- Current release: **v0.1.0-alpha.200** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -232,6 +232,10 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   (All / Week / Month / 3 months = the last 7/30/90 local days) next to the
   calendar toggle, composed as AND with the calendar day and the text search,
   localized in all 15 languages.
+  It also adds a compact source-audio player to the right sidebar
+  (play/pause, scrubber, clock; the Call me/them tracks play in sync) whose
+  timeline seeks from a transcript timestamp double-click, fed by a read-only
+  `get_meeting_audio` bridge method and hidden when the source audio is gone.
   The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -386,7 +390,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 979 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 993 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
@@ -426,13 +430,13 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `settings.py` | `settings.json` load/save (user prefs) |
 | `templates.py` / `templates.json` | Validated atomic glossary-template store plus bundled starter templates |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
-| `audio/` | Device enumeration, `RecordingSession`, first-run mic probe, WAV/FLAC/Ogg Opus I/O |
+| `audio/` | Device enumeration, `RecordingSession`, first-run mic probe, WAV/FLAC/Ogg Opus I/O, and the loopback media server that streams source audio to the player |
 | `transcribe/` | `pipeline`, WhisperX + Groq engines, `params`, `glossary`, `fallback`, `engine_pool`, `live` (Periodic chunks), `streaming` (native committed/tail coordinator), and `native_engine` (final-only Parakeet/GigaAM offline) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (979 tests); `frontend/tests/` has 18 Node test files (402 tests) |
+| `tests/` | pytest suite (993 tests); `frontend/tests/` has 19 Node test files (407 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |
@@ -521,7 +525,7 @@ PowerShell with the same prompt the script uses:
 ```powershell
 $diff = git diff --cached
 $prompt = "You are reviewing a staged diff for a Python desktop app (Me/Them audio recorder).`nFocus ONLY on: bugs, security issues, regressions, data loss, and correctness.`nDo NOT comment on style, naming, or formatting.`nOutput a concise bullet list of findings. If there are none, output exactly: LGTM"
-"$prompt`n`n--- DIFF ---`n$diff" | cmdc -p --skip-onboarding --max-turns 15
+"$prompt`n`n--- DIFF ---`n$diff" | cmdc -p --skip-onboarding
 ```
 
 Treat the printed verdict exactly like the script's exit codes (`LGTM` → commit;
