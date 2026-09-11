@@ -174,6 +174,7 @@ describe('dictionary completeness', () => {
       'sidebar.nativeFinalOnly',
       'localSetup.componentNativeModel',
       'warn.nativeLanguageFallback',
+      'improve.nativeGlossaryNote',
     ];
     for (const locale of locales) {
       for (const key of keys) {

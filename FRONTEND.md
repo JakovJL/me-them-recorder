@@ -1111,8 +1111,10 @@ string lives in the frontend dictionary.
   diarization checkbox (`improveChoiceCapabilities`: the offline replay cannot
   apply terms or split one mixed track — Call/Online keep their channel split
   while a Room meeting cannot regain its speaker identities); a native choice
-  disables and annotates the glossary fieldset only, because its offline pass
-  still runs pyannote diarization. The choice is
+  disables the glossary fieldset only, annotated with
+  `improve.nativeGlossaryNote`, because its offline pass still runs pyannote
+  diarization. A native choice also shows its own Parakeet/GigaAM label on the
+  engine card instead of the generic engine name. The choice is
   passed as the
   one-off `engine`/`model` override arguments and never mutates settings.
   A failed or cancelled pass cannot erase Quick or the source audio.

@@ -52,6 +52,21 @@
   $: cardModel = selectedEngine === 'groq'
     ? (engine === 'groq' ? model : null)
     : (selectedEngine ? selectedModel : model);
+  // A native choice's own label already names the Parakeet/GigaAM family and
+  // model, so the engine card shows that label instead of a generic engine
+  // name and without repeating the raw model id.
+  $: nativeChoice = cardEngine === 'native'
+    ? improveChoices.find(
+        (choice) => choice.engine === 'native' && choice.model === selectedModel,
+      ) || null
+    : null;
+  $: cardEngineLabel = cardEngine === 'groq'
+    ? $t('engine.groq')
+    : cardEngine === 'nemotron'
+      ? $t('engine.nemotron')
+      : cardEngine === 'native'
+        ? (nativeChoice?.label || $t('engine.native'))
+        : $t('engine.local');
   // Nemotron's offline replay honours neither the glossary nor diarization:
   // gate those controls and explain why instead of silently ignoring them.
   $: capabilities = improveChoiceCapabilities({ engine: selectedEngine ?? engine });
@@ -81,11 +96,7 @@
     <div class="improve-body">
       <div class="engine-card panel">
         <strong>{$t('improve.finalEngine')}</strong>
-        <span class="hint">{cardEngine === 'groq'
-          ? $t('engine.groq')
-          : cardEngine === 'nemotron'
-            ? $t('engine.nemotron')
-            : $t('engine.local')} · {cardModel || '—'} · {language}</span>
+        <span class="hint">{cardEngineLabel}{nativeChoice ? '' : ` · ${cardModel || '—'}`} · {language}</span>
       </div>
 
       {#if improveChoices.length > 0}
@@ -118,7 +129,7 @@
         <label class="check-row"><input type="radio" bind:group={glossaryMode} value="meeting" /> {$t('improve.glossaryMeeting')}</label>
         <label class="check-row"><input type="radio" bind:group={glossaryMode} value="template" /> {$t('improve.glossaryTemplate')}</label>
         {#if !capabilities.glossary}
-          <p class="hint">{$t('improve.nemotronGlossaryNote')}</p>
+          <p class="hint">{$t(cardEngine === 'native' ? 'improve.nativeGlossaryNote' : 'improve.nemotronGlossaryNote')}</p>
         {/if}
         {#if glossaryMode === 'template'}
           <Dropdown

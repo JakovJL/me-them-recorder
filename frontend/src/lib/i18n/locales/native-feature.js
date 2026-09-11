@@ -9,6 +9,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'This engine is offline-only: live transcription stays off and Stop runs the final pass.',
     'localSetup.componentNativeModel': 'Native offline model',
     'warn.nativeLanguageFallback': 'The chosen language is not supported by this offline model; transcribing without a language hint.',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM do not apply the glossary. Choose Whisper or Groq for terminology accuracy.',
   },
   ru: {
     'engine.native': 'Нативно (офлайн)',
@@ -17,6 +18,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'Этот движок работает только офлайн: живая транскрипция отключена, финальный проход идёт после Stop.',
     'localSetup.componentNativeModel': 'Нативная офлайн-модель',
     'warn.nativeLanguageFallback': 'Выбранный язык не поддерживается этой офлайн-моделью; транскрипция без языковой подсказки.',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM не применяют глоссарий. Для точной терминологии выберите Whisper или Groq.',
   },
   de: {
     'engine.native': 'Nativ (offline)',
@@ -25,6 +27,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'Diese Engine arbeitet nur offline: Live-Transkription bleibt aus, der finale Durchlauf startet nach Stop.',
     'localSetup.componentNativeModel': 'Natives Offline-Modell',
     'warn.nativeLanguageFallback': 'Die gewählte Sprache wird von diesem Offline-Modell nicht unterstützt; Transkription ohne Sprachhinweis.',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM wenden das Glossar nicht an. Für korrekte Terminologie wählen Sie Whisper oder Groq.',
   },
   es: {
     'engine.native': 'Nativo (sin conexión)',
@@ -33,6 +36,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'Este motor es solo sin conexión: la transcripción en vivo queda desactivada y la pasada final se ejecuta tras Stop.',
     'localSetup.componentNativeModel': 'Modelo nativo sin conexión',
     'warn.nativeLanguageFallback': 'El modelo sin conexión no admite el idioma elegido; se transcribirá sin indicación de idioma.',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM no aplican el glosario. Para precisión terminológica, elige Whisper o Groq.',
   },
   fr: {
     'engine.native': 'Natif (hors ligne)',
@@ -41,6 +45,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'Ce moteur fonctionne uniquement hors ligne : la transcription en direct reste désactivée et la passe finale démarre après Stop.',
     'localSetup.componentNativeModel': 'Modèle natif hors ligne',
     'warn.nativeLanguageFallback': 'La langue choisie n’est pas prise en charge par ce modèle hors ligne ; transcription sans indication de langue.',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM n’appliquent pas le glossaire. Pour une terminologie précise, choisissez Whisper ou Groq.',
   },
   pt: {
     'engine.native': 'Nativo (offline)',
@@ -49,6 +54,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'Este motor é somente offline: a transcrição ao vivo fica desligada e a passagem final é executada após Stop.',
     'localSetup.componentNativeModel': 'Modelo nativo offline',
     'warn.nativeLanguageFallback': 'O idioma escolhido não é suportado por este modelo offline; transcrição sem indicação de idioma.',
+    'improve.nativeGlossaryNote': 'O Parakeet/GigaAM não aplica o glossário. Para precisão terminológica, escolha Whisper ou Groq.',
   },
   zh: {
     'engine.native': '原生（离线）',
@@ -57,6 +63,7 @@ const feature = {
     'sidebar.nativeFinalOnly': '此引擎仅支持离线：实时转录保持关闭，停止后运行最终转录。',
     'localSetup.componentNativeModel': '原生离线模型',
     'warn.nativeLanguageFallback': '此离线模型不支持所选语言；将在没有语言提示的情况下转录。',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM 不应用术语表。如需术语准确，请选择 Whisper 或 Groq。',
   },
   ja: {
     'engine.native': 'ネイティブ（オフライン）',
@@ -65,6 +72,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'このエンジンはオフライン専用です。ライブ文字起こしはオフのままで、Stop 後に最終処理が実行されます。',
     'localSetup.componentNativeModel': 'ネイティブオフラインモデル',
     'warn.nativeLanguageFallback': '選択した言語はこのオフラインモデルではサポートされていません。言語ヒントなしで文字起こしします。',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM はグロッサリーを適用しません。用語の正確さには Whisper か Groq を選んでください。',
   },
   ko: {
     'engine.native': '네이티브(오프라인)',
@@ -73,6 +81,7 @@ const feature = {
     'sidebar.nativeFinalOnly': '이 엔진은 오프라인 전용입니다. 라이브 전사는 꺼진 상태로 유지되고 중지 후 최종 처리가 실행됩니다.',
     'localSetup.componentNativeModel': '네이티브 오프라인 모델',
     'warn.nativeLanguageFallback': '선택한 언어는 이 오프라인 모델에서 지원되지 않습니다. 언어 힌트 없이 전사합니다.',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM은 용어집을 적용하지 않습니다. 용어 정확성을 위해 Whisper 또는 Groq를 선택하세요.',
   },
   tr: {
     'engine.native': 'Yerleşik (çevrimdışı)',
@@ -81,6 +90,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'Bu motor yalnızca çevrimdışıdır: canlı yazıya dökme kapalı kalır ve nihai geçiş Stop sonrası başlar.',
     'localSetup.componentNativeModel': 'Yerleşik çevrimdışı model',
     'warn.nativeLanguageFallback': 'Seçilen dil bu çevrimdışı model tarafından desteklenmiyor; dil ipucu olmadan yazıya dökülecek.',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM sözlüğü uygulamaz. Terim doğruluğu için Whisper veya Groq seçin.',
   },
   it: {
     'engine.native': 'Nativo (offline)',
@@ -89,6 +99,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'Questo motore è solo offline: la trascrizione live resta disattivata e la passata finale parte dopo Stop.',
     'localSetup.componentNativeModel': 'Modello nativo offline',
     'warn.nativeLanguageFallback': 'La lingua scelta non è supportata da questo modello offline; trascrizione senza suggerimento di lingua.',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM non applicano il glossario. Per la precisione terminologica scegli Whisper o Groq.',
   },
   pl: {
     'engine.native': 'Natywny (offline)',
@@ -97,6 +108,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'Ten silnik działa tylko offline: transkrypcja na żywo pozostaje wyłączona, a przebieg finalny rusza po Stop.',
     'localSetup.componentNativeModel': 'Natywny model offline',
     'warn.nativeLanguageFallback': 'Wybrany język nie jest obsługiwany przez ten model offline; transkrypcja bez wskazówki językowej.',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM nie stosują słownika. Aby zachować poprawną terminologię, wybierz Whisper lub Groq.',
   },
   uk: {
     'engine.native': 'Нативно (офлайн)',
@@ -105,6 +117,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'Цей рушій працює лише офлайн: жива транскрипція вимкнена, фінальний прохід іде після Stop.',
     'localSetup.componentNativeModel': 'Нативна офлайн-модель',
     'warn.nativeLanguageFallback': 'Вибрана мова не підтримується цією офлайн-моделлю; транскрипція без мовної підказки.',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM не застосовують глосарій. Для точної термінології виберіть Whisper або Groq.',
   },
   id: {
     'engine.native': 'Native (luring)',
@@ -113,6 +126,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'Mesin ini hanya luring: transkripsi langsung tetap mati dan proses akhir berjalan setelah Stop.',
     'localSetup.componentNativeModel': 'Model native luring',
     'warn.nativeLanguageFallback': 'Bahasa yang dipilih tidak didukung model luring ini; transkripsi tanpa petunjuk bahasa.',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM tidak menerapkan glosarium. Untuk ketepatan istilah, pilih Whisper atau Groq.',
   },
   vi: {
     'engine.native': 'Native (ngoại tuyến)',
@@ -121,6 +135,7 @@ const feature = {
     'sidebar.nativeFinalOnly': 'Engine này chỉ chạy ngoại tuyến: chép lời trực tiếp luôn tắt và lượt cuối chạy sau Stop.',
     'localSetup.componentNativeModel': 'Mô hình native ngoại tuyến',
     'warn.nativeLanguageFallback': 'Ngôn ngữ đã chọn không được mô hình ngoại tuyến này hỗ trợ; sẽ chép lời không kèm gợi ý ngôn ngữ.',
+    'improve.nativeGlossaryNote': 'Parakeet/GigaAM không áp dụng bảng thuật ngữ. Để đảm bảo thuật ngữ chính xác, hãy chọn Whisper hoặc Groq.',
   },
 };
 
