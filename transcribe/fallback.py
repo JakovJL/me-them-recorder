@@ -36,7 +36,7 @@ def probe_cloud(engine_key: str) -> CloudProbe:
     api.groq.com. Local engines are always considered available (the heavy
     torch check happens lazily in the engine).
     """
-    if engine_key == "local":
+    if engine_key in ("local", "native"):
         return CloudProbe(True, "локальный движок")
 
     if engine_key != "groq":
