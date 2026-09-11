@@ -911,9 +911,9 @@ def test_live_draft_setters_persist_and_emit_settings(monkeypatch):
     api._events = queue.Queue()
     api.session = None
 
-    assert api.set_live_transcription_method("streaming") == {
+    assert api.set_live_transcription_method("chunked") == {
         "ok": True,
-        "value": "streaming",
+        "value": "chunked",
     }
     assert api.set_live_streaming_model(
         "nemotron-3.5-asr-streaming-0.6b-Q8_0"
@@ -922,13 +922,13 @@ def test_live_draft_setters_persist_and_emit_settings(monkeypatch):
         "ok": True,
         "value": "keep_quick",
     }
-    assert api.settings.live_transcription_method == "streaming"
+    assert api.settings.live_transcription_method == "chunked"
     assert api.settings.live_streaming_model.endswith("Q8_0")
     assert api.settings.post_stop_transcription == "keep_quick"
     payloads = [
         event["payload"] for event in api.poll() if event["kind"] == "settings"
     ]
-    assert {"live_transcription_method": "streaming"} in payloads
+    assert {"live_transcription_method": "chunked"} in payloads
     assert {
         "live_streaming_model": "nemotron-3.5-asr-streaming-0.6b-Q8_0"
     } in payloads
@@ -1141,3 +1141,92 @@ def test_save_credentials_surfaces_save_failure(monkeypatch, tmp_path):
     assert res["ok"] is False
     assert res["error"]["key"] == "error.unexpected"
     assert "disk full" in res["error"]["params"]["message"]
+
+
+def _ready_engine_api(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.session = None
+    monkeypatch.setattr(
+        api,
+        "get_local_setup_plan",
+        lambda engine, mode: {"supported": True, "ready": True},
+    )
+    monkeypatch.setattr("transcribe.engine_pool.release_local_engines", lambda: 0)
+    return api
+
+
+def test_set_engine_nemotron_forces_live_streaming(monkeypatch):
+    api = _ready_engine_api(monkeypatch)
+
+    result = api.set_engine("nemotron")
+
+    assert result["ok"] is True
+    assert api.settings.live_transcription is True
+    assert api.settings.live_transcription_method == "streaming"
+    assert api.settings.local_engine == "nemotron"
+    assert result["local_engine"] == "nemotron"
+    payloads = [
+        event["payload"] for event in api.poll() if event["kind"] == "settings"
+    ]
+    assert {
+        "live_transcription": True,
+        "live_transcription_method": "streaming",
+    } in payloads
+
+
+def test_set_engine_whisper_coerces_streaming_to_chunked(monkeypatch):
+    api = _ready_engine_api(monkeypatch)
+    api.settings.engine = "nemotron"
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "streaming"
+    api.settings.local_engine = "nemotron"
+
+    result = api.set_engine("local")
+
+    assert result["ok"] is True
+    assert api.settings.live_transcription is True
+    assert api.settings.live_transcription_method == "chunked"
+    assert api.settings.local_engine == "local"
+
+
+def test_set_engine_cloud_keeps_local_engine_memory(monkeypatch):
+    api = _ready_engine_api(monkeypatch)
+    api.settings.local_engine = "nemotron"
+
+    result = api.set_engine("groq")
+
+    assert result["ok"] is True
+    assert api.settings.local_engine == "nemotron"
+
+
+def test_streaming_method_refused_off_nemotron(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.session = None
+
+    result = api.set_live_transcription_method("streaming")
+
+    assert result == {
+        "ok": False,
+        "error": {"key": "error.streamingNotSupported", "params": {}},
+    }
+    assert api.settings.live_transcription_method == "chunked"
+
+
+def test_set_live_transcription_is_a_noop_on_nemotron(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.session = None
+    api.settings.engine = "nemotron"
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "streaming"
+
+    api.set_live_transcription(False)
+
+    assert api.settings.live_transcription is True
+    assert api.settings.live_transcription_method == "streaming"
+    assert [event for event in api.poll() if event["kind"] == "settings"] == []

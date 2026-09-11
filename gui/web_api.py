@@ -43,6 +43,7 @@ from config import (
     LIVE_STREAMING_MODELS,
     LIVE_TRANSCRIPTION_METHODS,
     LOCAL_DEVICES,
+    LOCAL_ENGINE_KEYS,
     LOCAL_TEMPLATES_FILE,
     MODELS_CACHE,
     MODES,
@@ -755,6 +756,7 @@ class WebApi:
             "live_transcription": self.settings.live_transcription,
             "live_transcription_method": self.settings.live_transcription_method,
             "live_streaming_model": self.settings.live_streaming_model,
+            "local_engine": self.settings.local_engine,
             "live_chunk_seconds": self.settings.live_chunk_seconds,
             "post_stop_transcription": self.settings.post_stop_transcription,
             "global_hotkey_start": self.settings.global_hotkey_start,
@@ -769,6 +771,7 @@ class WebApi:
             "mode_values": [m.key for m in MODES],
             "engine_values": [e.key for e in ENGINES],
             "model_values": _model_values(self.settings.engine),
+            "groq_model_values": list(GROQ_MODELS),
             "ui_language": self.settings.ui_language,
             "language_values": list(SUPPORTED_LANGUAGES),
             **self._device_state(),
@@ -2442,6 +2445,8 @@ class WebApi:
         if plan["supported"] and not plan["ready"]:
             return {"ok": False, "needs_local_setup": True, "local_setup": plan}
         self.settings.engine = key
+        if key in LOCAL_ENGINE_KEYS:
+            self.settings.local_engine = key
         if previous_engine == "local" and key != "local":
             # The pooled WhisperX engine holds device memory for the rest of the
             # session, and the engine we just switched to resolves its own
@@ -2474,15 +2479,31 @@ class WebApi:
                 self.settings.live_streaming_model = new_model
             else:
                 self.settings.whisper_model = new_model
-        if key == "nemotron" and self.settings.live_transcription \
-                and self.settings.live_transcription_method == "chunked":
-            self.settings.live_transcription_method = "streaming"
-            self._put("settings", {"live_transcription_method": "streaming"})
+        # Model-responsibility coupling: Whisper/Groq never stream live, and
+        # Nemotron is always a streaming engine with live on. The UI hides the
+        # invalid controls; this is the one place the state can actually change.
+        if key == "nemotron":
+            if (
+                not self.settings.live_transcription
+                or self.settings.live_transcription_method != "streaming"
+            ):
+                self.settings.live_transcription = True
+                self.settings.live_transcription_method = "streaming"
+                self._put("settings", {
+                    "live_transcription": True,
+                    "live_transcription_method": "streaming",
+                })
+        elif self.settings.live_transcription_method == "streaming":
+            self.settings.live_transcription_method = "chunked"
+            self._put("settings", {"live_transcription_method": "chunked"})
         self._persist_settings()
         self._put("settings", {
             "engine": key,
+            "local_engine": self.settings.local_engine,
             "model_values": model_values,
             "model": new_model,
+            "live_transcription": self.settings.live_transcription,
+            "live_transcription_method": self.settings.live_transcription_method,
         })
         if key == "groq":
             self._put("warn", _msg("warn.cloudEngine"))
@@ -2511,7 +2532,14 @@ class WebApi:
                 cleared = True
             if cleared:
                 self._put("models_state", self._models_snapshot())
-        return {"ok": True, "engine": key, "model": new_model}
+        return {
+            "ok": True,
+            "engine": key,
+            "model": new_model,
+            "local_engine": self.settings.local_engine,
+            "live_transcription": self.settings.live_transcription,
+            "live_transcription_method": self.settings.live_transcription_method,
+        }
 
     def set_ui_language(self, value: str) -> dict | None:
         if value not in UI_LANGUAGES:
@@ -3749,10 +3777,22 @@ class WebApi:
     def set_live_transcription(self, value: bool) -> None:
         if self._reject_locked_configuration():
             return
+        if self.settings.engine == "nemotron":
+            # Nemotron is a streaming engine: live is inherent, never
+            # configurable. A stale caller cannot turn it off.
+            return
         idle_before = self._local_engine_idle_at_startup()
         self.settings.live_transcription = bool(value)
+        if (
+            self.settings.live_transcription
+            and self.settings.live_transcription_method == "streaming"
+        ):
+            self.settings.live_transcription_method = "chunked"
         self._persist_settings()
-        self._put("settings", {"live_transcription": self.settings.live_transcription})
+        self._put("settings", {
+            "live_transcription": self.settings.live_transcription,
+            "live_transcription_method": self.settings.live_transcription_method,
+        })
         self._prewarm_if_engine_needed_again(idle_before)
 
     def set_live_transcription_method(self, value: str) -> dict:
@@ -3763,6 +3803,13 @@ class WebApi:
                 "ok": False,
                 "error": _msg("error.invalidLiveSetting", value=value),
             }
+        if self.settings.engine == "nemotron":
+            # Always streaming on this engine; other methods are a no-op.
+            return {"ok": True, "value": self.settings.live_transcription_method}
+        if value == "streaming":
+            # Streaming is the Nemotron model's responsibility: WhisperX and
+            # Groq can only run chunked live. The UI does not offer this call.
+            return {"ok": False, "error": _msg("error.streamingNotSupported")}
         idle_before = self._local_engine_idle_at_startup()
         self.settings.live_transcription_method = value
         self._persist_settings()

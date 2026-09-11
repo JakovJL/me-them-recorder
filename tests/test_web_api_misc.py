@@ -1287,6 +1287,8 @@ def test_tray_exit_confirmation_does_not_destroy_window(tmp_path):
 
 
 def test_get_initial_state_exposes_keys_not_labels():
+    from config import GROQ_MODELS
+
     api = _api_with_initial_state(None)
 
     state = api.get_initial_state()
@@ -1296,6 +1298,7 @@ def test_get_initial_state_exposes_keys_not_labels():
     assert state["recording_audio_format"] == "opus"
     assert set(state["mode_values"]) == {m.key for m in MODES}
     assert set(state["engine_values"]) == {e.key for e in ENGINES}
+    assert state["groq_model_values"] == list(GROQ_MODELS)
     assert state["ui_language"] in UI_LANGUAGES
 
 
@@ -1317,7 +1320,7 @@ def test_get_initial_state_exposes_every_user_preference():
         "automatic_update_checks", "local_device", "loopback_auto",
         "openrouter_model", "analysis_provider", "custom_api_base_url",
         "custom_api_model", "openrouter_allow_data_collection",
-        "ui_language", "glossary", "me_name",
+        "ui_language", "glossary", "me_name", "local_engine",
     ]:
         assert key in state, f"{key} is missing from get_initial_state()"
 
