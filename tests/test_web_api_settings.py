@@ -1362,3 +1362,10 @@ def test_activate_engine_selection_couples_state(monkeypatch):
     assert api.settings.local_engine == "nemotron", "cloud keeps the local memory"
     assert api.settings.live_transcription_method == "chunked"
     assert payload == {"live_transcription_method": "chunked"}
+
+
+def test_nemotron_model_values_exclude_offline_entries():
+    from config import LIVE_STREAMING_MODELS
+    from gui.web_api import _model_values
+
+    assert set(_model_values("nemotron")) == set(LIVE_STREAMING_MODELS)

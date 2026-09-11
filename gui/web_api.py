@@ -297,7 +297,9 @@ def _model_values(engine_key: str) -> list[str]:
     if engine_key == "nemotron":
         import live_model_manager
 
-        return [item.id for item in live_model_manager.LIVE_MODEL_CATALOG]
+        return [
+            item.id for item in live_model_manager.LIVE_MODEL_CATALOG if item.streaming
+        ]
     return list(GROQ_MODELS if engine_key == "groq" else WHISPER_MODELS)
 
 

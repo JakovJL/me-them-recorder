@@ -41,6 +41,8 @@ class LiveModelInfo:
     license: str
     speed: int
     accuracy: int
+    display_name: str = ""
+    chunk_seconds: int = 0
 
 
 _BASE_URL = (
@@ -48,6 +50,17 @@ _BASE_URL = (
     "nemotron-3.5-asr-streaming-0.6b-gguf/resolve/main/"
 )
 _LANGUAGES = ("auto", "en", "es", "de", "fr", "pt", "ru", "ja", "zh")
+_NATIVE_BASE_URLS = {
+    "parakeet-v3": "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/main/",
+    "parakeet-v2": "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/main/",
+    "parakeet-110m": "https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/main/",
+    "gigaam": "https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf/resolve/main/",
+}
+_PARAKEET_V3_LANGUAGES = (
+    "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu",
+    "it", "lv", "lt", "mt", "pl", "pt", "ro", "ru", "sk", "sl", "es", "sv",
+    "uk",
+)
 LIVE_MODEL_CATALOG: tuple[LiveModelInfo, ...] = (
     LiveModelInfo(
         id="nemotron-3.5-asr-streaming-0.6b-Q4_K_M",
@@ -97,7 +110,143 @@ LIVE_MODEL_CATALOG: tuple[LiveModelInfo, ...] = (
         speed=1,
         accuracy=3,
     ),
+    LiveModelInfo(
+        id="parakeet-tdt-0.6b-v3-Q4_K_M",
+        family="parakeet",
+        quant="Q4_K_M",
+        filename="parakeet-tdt-0.6b-v3-Q4_K_M.gguf",
+        url=_NATIVE_BASE_URLS["parakeet-v3"] + "parakeet-tdt-0.6b-v3-Q4_K_M.gguf",
+        sha256="b68557be1e3c40207fd7c4bd9d63f1d3316b963f15325bfb0cc16a8bb0ffd181",
+        download_bytes=485_425_504,
+        languages=_PARAKEET_V3_LANGUAGES,
+        streaming=False,
+        timestamps="word",
+        runtime_protocol=1,
+        license="CC-BY-4.0",
+        speed=3,
+        accuracy=1,
+        display_name="Parakeet TDT 0.6B v3",
+    ),
+    LiveModelInfo(
+        id="parakeet-tdt-0.6b-v3-Q5_K_M",
+        family="parakeet",
+        quant="Q5_K_M",
+        filename="parakeet-tdt-0.6b-v3-Q5_K_M.gguf",
+        url=_NATIVE_BASE_URLS["parakeet-v3"] + "parakeet-tdt-0.6b-v3-Q5_K_M.gguf",
+        sha256="cc722e76adc1a629fc0b2535de879d99b8160d07ad4c0215e2ca7d7ea0ae4b8f",
+        download_bytes=548_946_272,
+        languages=_PARAKEET_V3_LANGUAGES,
+        streaming=False,
+        timestamps="word",
+        runtime_protocol=1,
+        license="CC-BY-4.0",
+        speed=2,
+        accuracy=2,
+        display_name="Parakeet TDT 0.6B v3",
+    ),
+    LiveModelInfo(
+        id="parakeet-tdt-0.6b-v3-Q8_0",
+        family="parakeet",
+        quant="Q8_0",
+        filename="parakeet-tdt-0.6b-v3-Q8_0.gguf",
+        url=_NATIVE_BASE_URLS["parakeet-v3"] + "parakeet-tdt-0.6b-v3-Q8_0.gguf",
+        sha256="5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7",
+        download_bytes=739_508_576,
+        languages=_PARAKEET_V3_LANGUAGES,
+        streaming=False,
+        timestamps="word",
+        runtime_protocol=1,
+        license="CC-BY-4.0",
+        speed=1,
+        accuracy=3,
+        display_name="Parakeet TDT 0.6B v3",
+    ),
+    LiveModelInfo(
+        id="parakeet-tdt-0.6b-v2-Q5_K_M",
+        family="parakeet",
+        quant="Q5_K_M",
+        filename="parakeet-tdt-0.6b-v2-Q5_K_M.gguf",
+        url=_NATIVE_BASE_URLS["parakeet-v2"] + "parakeet-tdt-0.6b-v2-Q5_K_M.gguf",
+        sha256="dfa904520b95451599683613fea47766c378c5fdf5d8cddf48151226b6eaec85",
+        download_bytes=539_012_608,
+        languages=("en",),
+        streaming=False,
+        timestamps="word",
+        runtime_protocol=1,
+        license="CC-BY-4.0",
+        speed=2,
+        accuracy=2,
+        display_name="Parakeet TDT 0.6B v2",
+    ),
+    LiveModelInfo(
+        id="parakeet-tdt-0.6b-v2-Q8_0",
+        family="parakeet",
+        quant="Q8_0",
+        filename="parakeet-tdt-0.6b-v2-Q8_0.gguf",
+        url=_NATIVE_BASE_URLS["parakeet-v2"] + "parakeet-tdt-0.6b-v2-Q8_0.gguf",
+        sha256="f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa",
+        download_bytes=729_574_912,
+        languages=("en",),
+        streaming=False,
+        timestamps="word",
+        runtime_protocol=1,
+        license="CC-BY-4.0",
+        speed=1,
+        accuracy=3,
+        display_name="Parakeet TDT 0.6B v2",
+    ),
+    LiveModelInfo(
+        id="parakeet-tdt_ctc-110m-Q8_0",
+        family="parakeet",
+        quant="Q8_0",
+        filename="parakeet-tdt_ctc-110m-Q8_0.gguf",
+        url=_NATIVE_BASE_URLS["parakeet-110m"] + "parakeet-tdt_ctc-110m-Q8_0.gguf",
+        sha256="7dd44c74a331d788a4e5f8b16913b3feb29ced22cf5613aad0e0f6cd30516296",
+        download_bytes=135_373_280,
+        languages=("en",),
+        streaming=False,
+        timestamps="word",
+        runtime_protocol=1,
+        license="CC-BY-4.0",
+        speed=3,
+        accuracy=1,
+        display_name="Parakeet 110M",
+    ),
+    LiveModelInfo(
+        id="gigaam-v3-e2e-rnnt-Q8_0",
+        family="gigaam",
+        quant="Q8_0",
+        filename="gigaam-v3-e2e-rnnt-Q8_0.gguf",
+        url=_NATIVE_BASE_URLS["gigaam"] + "gigaam-v3-e2e-rnnt-Q8_0.gguf",
+        sha256="78d63b47723b7f8d78c6113a6ef983b5a86e2a86f6c273e1f5cb6967b1c4467a",
+        download_bytes=273_724_832,
+        languages=("ru",),
+        streaming=False,
+        timestamps="word",
+        runtime_protocol=1,
+        license="MIT",
+        speed=3,
+        accuracy=2,
+        display_name="GigaAM v3 e2e-RNNT",
+        chunk_seconds=20,
+    ),
 )
+
+DEFAULT_NATIVE_MODEL = "parakeet-tdt-0.6b-v3-Q5_K_M"
+
+
+def native_model_ids() -> list[str]:
+    return [item.id for item in LIVE_MODEL_CATALOG if not item.streaming]
+
+
+def find_native_model(model_id: str) -> LiveModelInfo | None:
+    info = find_live_model(model_id)
+    return info if info is not None and not info.streaming else None
+
+
+def is_downloaded(model_id: str, directory: Path = LIVE_MODELS_DIR) -> bool:
+    info = find_live_model(model_id)
+    return info is not None and _marker_valid(info, directory)
 
 
 def find_live_model(model_id: str) -> LiveModelInfo | None:
