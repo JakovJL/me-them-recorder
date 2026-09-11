@@ -300,6 +300,10 @@ def _model_values(engine_key: str) -> list[str]:
         return [
             item.id for item in live_model_manager.LIVE_MODEL_CATALOG if item.streaming
         ]
+    if engine_key == "native":
+        from live_model_manager import native_model_ids
+
+        return native_model_ids()
     return list(GROQ_MODELS if engine_key == "groq" else WHISPER_MODELS)
 
 
@@ -1127,14 +1131,49 @@ class WebApi:
                 download_bytes += component["download_bytes"]
                 disk_bytes += component["disk_bytes"]
 
+        # Native offline engine: readiness is gated by the Live Runtime
+        # (which must advertise the offline capability) plus the selected
+        # GGUF quant. This branch only PREPENDS those components and falls
+        # through to the shared branches below, exactly like nemotron.
+        if engine_key == "native":
+            import live_model_manager
+            from live_runtime_manager import supports_offline
+
+            setup = self.get_live_streaming_setup(validate=False)
+            if not setup["runtime"].get("ready") or not supports_offline():
+                component = {
+                    "id": "live-runtime",
+                    "name_key": "localSetup.componentLiveRuntime",
+                    "download_bytes": 81_000_000,
+                    "disk_bytes": 81_000_000,
+                }
+                components.append(component)
+                download_bytes += component["download_bytes"]
+                disk_bytes += component["disk_bytes"]
+            if not live_model_manager.is_downloaded(self.settings.native_model):
+                info = live_model_manager.find_live_model(self.settings.native_model)
+                component = {
+                    "id": self.settings.native_model,
+                    "name_key": "localSetup.componentNativeModel",
+                    "name": info.display_name if info else "",
+                    "download_bytes": info.download_bytes if info else 0,
+                    "disk_bytes": info.download_bytes if info else 0,
+                }
+                components.append(component)
+                download_bytes += component["download_bytes"]
+                disk_bytes += component["disk_bytes"]
+
         # Torch runtime requirement: Local always; Room/Online for every
         # OTHER engine (their diarizing pipelines run through it). Nemotron
         # scopes it to Room ONLY — its Call/Online final is the native
         # replay and never touches Torch (a later Improve validates its own
-        # path).
+        # path). Native needs it for Room/Online too (pyannote still runs in
+        # the Local Runtime) but never for Call (the sidecar decodes it).
         needs_torch_runtime = engine_key == "local" or mode_key in ("room", "online")
         if engine_key == "nemotron":
             needs_torch_runtime = mode_key == "room"
+        if engine_key == "native":
+            needs_torch_runtime = mode_key in ("room", "online")
         if external and needs_torch_runtime:
             runtime = runtime_manager.runtime_snapshot()
             if not runtime["installed"]:
@@ -1203,10 +1242,11 @@ class WebApi:
                 disk_bytes += component["disk_bytes"]
 
         ready = not components
-        # The nemotron engine brings its own native Live Runtime, so its
-        # setup stays supported even where the Torch runtime is not external
-        # (dev runs); every other engine still follows the runtime packaging.
-        supported = external or engine_key == "nemotron"
+        # The nemotron and native engines bring their own native Live
+        # Runtime, so their setup stays supported even where the Torch
+        # runtime is not external (dev runs); every other engine still
+        # follows the runtime packaging.
+        supported = external or engine_key in ("nemotron", "native")
         with getattr(self, "_local_setup_lock", threading.Lock()):
             setup_state = copy.deepcopy(getattr(self, "_local_setup_state", {"state": "idle"}))
         return {
@@ -1367,13 +1407,14 @@ class WebApi:
                 "total_bytes": plan["download_bytes"],
                 "error": None,
             }
-            # The nemotron engine installs through the shared live-download
-            # slot (native runtime + GGUF) instead of the Torch runtime
-            # installer; it keeps this exact job-state machine — state dict,
-            # guards, and thread slot — via its own worker below.
+            # The nemotron and native engines install through the shared
+            # live-download slot (native runtime + GGUF) instead of the Torch
+            # runtime installer; they keep this exact job-state machine —
+            # state dict, guards, and thread slot — via their own worker
+            # below.
             worker = (
                 self._run_nemotron_setup
-                if engine == "nemotron"
+                if engine in ("nemotron", "native")
                 else self._run_local_setup
             )
             thread = threading.Thread(
@@ -1538,6 +1579,7 @@ class WebApi:
                 is_live_component = (
                     component_id == "live-runtime"
                     or component_id == self.settings.live_streaming_model
+                    or component_id == self.settings.native_model
                 )
                 if is_live_component:
                     live_id = (
@@ -2034,6 +2076,28 @@ class WebApi:
                 if not setup["ready"]:
                     return _msg("error.liveStreamingNotReady")
                 return None
+        if engine_key == "native":
+            if (
+                with_diarization
+                and mode_key in ("room", "online")
+                and runtime_manager.use_external_runtime()
+                and not runtime_manager.validate_runtime()
+            ):
+                return _msg("error.localRuntimeNotInstalled")
+            from live_model_manager import is_downloaded
+            from live_runtime_manager import supports_offline
+
+            if not supports_offline() or not is_downloaded(self.settings.native_model):
+                return _msg("error.liveStreamingNotReady")
+            if (
+                with_diarization
+                and mode_key in ("room", "online")
+                and not model_manager.is_pyannote_downloaded(MODELS_CACHE)
+            ):
+                info = model_manager.find_model("pyannote-3.1")
+                name = info.name if info is not None else "pyannote 3.1"
+                return _msg("error.localModelNotDownloaded", name=name)
+            return None
         if engine_key == "local":
             size = self.settings.whisper_model
             if not model_manager.is_whisper_downloaded(size, MODELS_CACHE):
@@ -2444,6 +2508,13 @@ class WebApi:
             if self.settings.live_transcription_method != "streaming":
                 self.settings.live_transcription_method = "streaming"
                 payload["live_transcription_method"] = "streaming"
+        elif engine == "native":
+            if self.settings.live_transcription:
+                self.settings.live_transcription = False
+                payload["live_transcription"] = False
+            if self.settings.live_transcription_method != "chunked":
+                self.settings.live_transcription_method = "chunked"
+                payload["live_transcription_method"] = "chunked"
         elif self.settings.live_transcription_method == "streaming":
             self.settings.live_transcription_method = "chunked"
             payload["live_transcription_method"] = "chunked"
@@ -2471,6 +2542,8 @@ class WebApi:
                 self.settings.groq_model = requested
             elif key == "nemotron":
                 self.settings.live_streaming_model = requested
+            elif key == "native":
+                self.settings.native_model = requested
             else:
                 self.settings.whisper_model = requested
             self._persist_settings()
@@ -2510,6 +2583,8 @@ class WebApi:
                 self.settings.groq_model = new_model
             elif key == "nemotron":
                 self.settings.live_streaming_model = new_model
+            elif key == "native":
+                self.settings.native_model = new_model
             else:
                 self.settings.whisper_model = new_model
         self._persist_settings()
@@ -3060,12 +3135,13 @@ class WebApi:
 
         ``engine``/``model`` are one-off overrides for this pass only (the
         post-Stop "Improve with" choice): the settings are never rewritten.
-        ``local``, ``groq``, and ``nemotron`` may improve. A Nemotron pass
-        runs the existing offline replay of the saved tracks and commits as
-        ``quality="improved"``; with no explicit engine a nemotron *settings*
-        engine replays its current quant (``live_streaming_model``). The
-        replay cannot split one mixed track, so a diarized Nemotron pass is
-        refused with ``error.nemotronNoDiarization`` before starting.
+        ``local``, ``groq``, ``nemotron``, and ``native`` may improve. A
+        Nemotron pass runs the existing offline replay of the saved tracks
+        and commits as ``quality="improved"``; with no explicit engine a
+        nemotron *settings* engine replays its current quant
+        (``live_streaming_model``). The replay cannot split one mixed track,
+        so a diarized Nemotron pass is refused with
+        ``error.nemotronNoDiarization`` before starting.
         """
         if getattr(self, "session", None) is not None:
             return {"ok": False, "error": _msg("error.stopRecordingFirst")}
@@ -3088,6 +3164,7 @@ class WebApi:
             "local",
             "groq",
             "nemotron",
+            "native",
         ):
             return {"ok": False, "error": _msg("error.invalidImproveEngine")}
         effective_engine = engine_override or self.settings.engine
@@ -3168,7 +3245,7 @@ class WebApi:
             engine_override=engine_override,
             model_override=model_override,
             result_quality=(
-                "improved" if effective_engine == "nemotron" else None
+                "improved" if effective_engine in ("nemotron", "native") else None
             ),
         )
         if not started:
@@ -3734,6 +3811,8 @@ class WebApi:
             return self.settings.groq_model
         if engine_key == "nemotron":
             return self.settings.live_streaming_model
+        if engine_key == "native":
+            return self.settings.native_model
         return self.settings.whisper_model
 
     def set_language(self, value: str) -> None:
@@ -3797,9 +3876,10 @@ class WebApi:
     def set_live_transcription(self, value: bool) -> None:
         if self._reject_locked_configuration():
             return
-        if self.settings.engine == "nemotron":
+        if self.settings.engine in ("nemotron", "native"):
             # Nemotron is a streaming engine: live is inherent, never
-            # configurable. A stale caller cannot turn it off.
+            # configurable. The native offline engine has no live path at
+            # all. A stale caller cannot change either.
             return
         idle_before = self._local_engine_idle_at_startup()
         self.settings.live_transcription = bool(value)
@@ -3826,9 +3906,14 @@ class WebApi:
         if self.settings.engine == "nemotron":
             # Always streaming on this engine; other methods are a no-op.
             return {"ok": True, "value": self.settings.live_transcription_method}
-        if value == "streaming":
-            # Streaming is the Nemotron model's responsibility: WhisperX and
-            # Groq can only run chunked live. The UI does not offer this call.
+        if value == "streaming" and self.settings.engine in (
+            "local",
+            "groq",
+            "native",
+        ):
+            # Streaming is the Nemotron model's responsibility: WhisperX,
+            # Groq, and the native offline engine can only run chunked live.
+            # The UI does not offer this call.
             return {"ok": False, "error": _msg("error.streamingNotSupported")}
         idle_before = self._local_engine_idle_at_startup()
         self.settings.live_transcription_method = value
@@ -4639,6 +4724,14 @@ class WebApi:
                         mode_key=mode_key,
                         draft_segments=live_draft or None,
                         engine_override="nemotron",
+                    )
+                elif self.settings.engine == "native":
+                    self._start_transcription(
+                        paths,
+                        stem,
+                        mode_key=mode_key,
+                        draft_segments=live_draft or None,
+                        max_speakers=max_speakers,
                     )
                 else:
                     self._start_transcription(
@@ -6540,6 +6633,16 @@ class WebApi:
             try:
                 diarization_warning = None
 
+                if engine_key == "native":
+                    from transcribe.native_engine import language_hint_for
+
+                    requested = None if language == "auto" else language
+                    _hint, fell_back = language_hint_for(
+                        engine_model or self.settings.native_model, requested
+                    )
+                    if fell_back:
+                        put("warn", _msg("warn.nativeLanguageFallback"))
+
                 def progress(done, total):
                     if cancel_event.is_set():
                         raise _TranscriptionCancelled()
@@ -6690,14 +6793,15 @@ class WebApi:
                     assign_speaker_ids(segments)
                 # Committed inside the state lock below, before any ``done``
                 # event, so the payload and the auto-save read the same
-                # provenance. The Nemotron replay is the offline final on the
-                # post-Stop path; an improve replay pins "improved" instead.
+                # provenance. The Nemotron replay and the native offline
+                # engine are the offline final on the post-Stop path; an
+                # improve replay pins "improved" instead.
                 quality = (
                     result_quality
-                    or ("final" if engine_key == "nemotron" else "improved")
+                    or ("final" if engine_key in ("nemotron", "native") else "improved")
                 )
                 quality_method = (
-                    "offline" if engine_key == "nemotron" else "final"
+                    "offline" if engine_key in ("nemotron", "native") else "final"
                 )
                 # The offline replay never diarizes: for Nemotron the online
                 # loopback is inherently one combined remote voice, so the

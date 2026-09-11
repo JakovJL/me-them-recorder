@@ -678,3 +678,50 @@ def test_cancel_batch_marks_remaining_files_cancelled(monkeypatch, tmp_path):
     assert all(status in ("done", "cancelled", "failed") for status in statuses)
     assert snapshot["state"] == "ready"
     assert api._batch_running is False
+
+
+def test_native_required_models_ready_requires_offline_runtime(monkeypatch):
+    api = _import_api(monkeypatch, Path("tmp-does-not-matter"))
+    api.settings.engine = "native"
+    api.settings.mode = "call"
+    api.settings.native_model = "parakeet-tdt-0.6b-v2-Q8_0"
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr("live_runtime_manager.supports_offline", lambda: False)
+    monkeypatch.setattr(
+        "live_model_manager.is_downloaded", lambda model_id, *a, **k: True
+    )
+    error = api._check_required_models_ready()
+    assert error is not None and error["key"] == "error.liveStreamingNotReady"
+
+
+def test_native_required_models_ready_reports_missing_model(monkeypatch):
+    api = _import_api(monkeypatch, Path("tmp-does-not-matter"))
+    api.settings.engine = "native"
+    api.settings.mode = "call"
+    api.settings.native_model = "parakeet-tdt-0.6b-v2-Q8_0"
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr("live_runtime_manager.supports_offline", lambda: True)
+    monkeypatch.setattr(
+        "live_model_manager.is_downloaded", lambda model_id, *a, **k: False
+    )
+    error = api._check_required_models_ready()
+    assert error is not None and error["key"] == "error.liveStreamingNotReady"
+
+
+def test_native_room_requires_pyannote_but_not_whisper(monkeypatch):
+    api = _import_api(monkeypatch, Path("tmp-does-not-matter"))
+    api.settings.engine = "native"
+    api.settings.mode = "room"
+    api.settings.native_model = "parakeet-tdt-0.6b-v2-Q8_0"
+    api._room_blocked_by_device = lambda: False
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr("runtime_manager.validate_runtime", lambda: True)
+    monkeypatch.setattr("live_runtime_manager.supports_offline", lambda: True)
+    monkeypatch.setattr(
+        "live_model_manager.is_downloaded", lambda model_id, *a, **k: True
+    )
+    monkeypatch.setattr(
+        "model_manager.is_pyannote_downloaded", lambda cache: False
+    )
+    error = api._check_required_models_ready()
+    assert error is not None and error["key"] == "error.localModelNotDownloaded"

@@ -120,9 +120,11 @@ Two directions, both thread-safe:
   `improve_transcript(glossary_mode, template_name, with_diarization,
   engine=None, model=None)` (the trailing pair is a one-off engine/model
   override from the Improve dialog's picker — `local` + Whisper size, `groq`,
-  or `nemotron` + a downloaded quant that replays the saved tracks offline;
-  no override runs the configured engine, and a Nemotron pass refuses
-  `with_diarization=True` with `error.nemotronNoDiarization`),
+  `nemotron` + a downloaded quant that replays the saved tracks offline, or
+  `native` + a downloaded Parakeet/GigaAM quant that re-runs the offline
+  pipeline; no override runs the configured engine, a Nemotron pass refuses
+  `with_diarization=True` with `error.nemotronNoDiarization`, and the frontend
+  disables the glossary choice on a native pass),
   `minimize_window`, `close_window`, `configure_tray`,
   `cancel_exit_confirm`, `exit_now`, `exit_wait_and_save`, `prepare_close`,
    `set_live_transcription`, `set_live_transcription_method`,
@@ -132,8 +134,9 @@ Two directions, both thread-safe:
    `post_stop_transcription` as `"auto"`, and `SettingsDialog` highlights the
    radio that matches the active live method — streaming → keep quick,
    chunked → ask — until the user picks one explicitly, except on the
-   `nemotron` engine whose `auto` runs the offline final (no visible radio:
-   nothing is highlighted, via `effectivePostStopChoice` from
+   `nemotron` engine whose `auto` runs the offline final and on the `native`
+   engine whose `auto` runs its single automatic offline pass (no visible
+   radio: nothing is highlighted, via `effectivePostStopChoice` from
    `lib/transcription.js`, which mirrors the backend's
    `config.resolve_post_stop_action` sentinel resolution)),
    `set_global_hotkey_stop`, `set_ui_language`,
@@ -274,11 +277,15 @@ refreshes the selectors when Auto resolves a new Windows output.
 
 `get_initial_state()` returns the full UI state. Mode and engine are returned as
 **keys** (`mode` = `"call"`/`"room"`/`"online"`,
-`engine` = `"local"`/`"groq"`/`"nemotron"`), and the
+`engine` = `"local"`/`"groq"`/`"nemotron"`/`"native"`), and the
 selectable options are **key lists** (`mode_values`, `engine_values`, plus
 `groq_model_values` for the Cloud half of the sidebar's grouped model list);
-`local_engine` (`"local"`/`"nemotron"`) is the remembered local engine the
-sidebar Type toggle restores after a Cloud session. Device
+`local_engine` (`"local"`/`"nemotron"`/`"native"`) is the remembered local
+engine the sidebar Type toggle restores after a Cloud session, and the set of
+selectable models follows the engine (`model_values`: Whisper sizes for local,
+Groq models for cloud, Nemotron quants or Parakeet/GigaAM quants for their
+native engines; the persisted `native_model` catalog id is part of initial
+state). Device
 lists are arrays of objects `{name, automatic}` (`mic_values` / `loopback_values`),
 with the currently chosen device name in `mic` / `loopback` and an Auto flag in
 `loopback_auto`. The active interface locale is in `ui_language`
@@ -305,12 +312,14 @@ engine. `set_engine` is the one atomic model-selection call behind the
 sidebar's Type + Model flow: it applies the model-responsibility coupling (a
 local engine updates `local_engine`; `nemotron` forces
 `live_transcription=true` + `live_transcription_method="streaming"`;
-`local`/`groq` coerce `streaming` to `chunked`), emits the changed fields, and
+`native` forces `live_transcription=false` +
+`live_transcription_method="chunked"`; `local`/`groq` coerce `streaming` to
+`chunked`), emits the changed fields, and
 returns `{ok, engine, model, local_engine, live_transcription,
 live_transcription_method}` (the frontend merges those, so one pick can never
 leave a stale live mode). `set_live_transcription` is a no-op while the engine
-is `nemotron`, and `set_live_transcription_method("streaming")` on
-`local`/`groq` returns the locale-agnostic
+is `nemotron` or `native`, and `set_live_transcription_method("streaming")` on
+`local`/`groq`/`native` returns the locale-agnostic
 `{ok: false, error: {key: "error.streamingNotSupported"}}` payload. In
 installed builds they may return
 `{ok: false, needs_local_setup: true, local_setup}` without changing the

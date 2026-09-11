@@ -1369,3 +1369,30 @@ def test_nemotron_model_values_exclude_offline_entries():
     from gui.web_api import _model_values
 
     assert set(_model_values("nemotron")) == set(LIVE_STREAMING_MODELS)
+
+
+def test_activate_engine_selection_native_forces_live_off(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "streaming"
+
+    payload = api._activate_engine_selection("native")
+
+    assert api.settings.engine == "native"
+    assert api.settings.local_engine == "native"
+    assert api.settings.live_transcription is False
+    assert api.settings.live_transcription_method == "chunked"
+    assert payload == {
+        "live_transcription": False,
+        "live_transcription_method": "chunked",
+    }
+
+
+def test_set_live_transcription_is_a_noop_on_native(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "native"
+    api.set_live_transcription(True)
+    assert api.settings.live_transcription is False

@@ -144,6 +144,11 @@ def supports_offline_context(directory: Path = LIVE_RUNTIME_DIR) -> bool:
     return "offline-context" in snapshot(directory).get("capabilities", [])
 
 
+def supports_offline(directory: Path = LIVE_RUNTIME_DIR) -> bool:
+    """Whether the installed runtime exposes the offline decode methods."""
+    return "offline" in snapshot(directory).get("capabilities", [])
+
+
 def _download(
     url: str,
     target: Path,

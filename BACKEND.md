@@ -85,10 +85,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   otherwise keeps its remembered local engine. The bridge mirrors the same rules:
   `_activate_engine_selection` (shared by `set_engine`, `defer_local_setup`,
   and both local-setup completion paths) updates `local_engine` only for a
-  local engine and applies the live coupling; `set_live_transcription` is
+  local engine and applies the live coupling (native is forced to
+  `live_transcription=False` + `"chunked"`); `set_live_transcription` is
   a no-op while the engine is
-  `nemotron`; and `set_live_transcription_method("streaming")` on
-  `local`/`groq` returns the locale-agnostic
+  `nemotron` or `native`; and `set_live_transcription_method("streaming")` on
+  `local`/`groq`/`native` returns the locale-agnostic
   `error.streamingNotSupported` payload. `set_engine(engine, model=None)` is
   the one atomic model-selection call: it persists the optional target model
   before the readiness plan, applies the coupling, and returns and emits
@@ -242,6 +243,21 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `prompt_on_start` while a first-run-guide offer is live, so the guide owns
   launch 1; a guide dismissed with X resurfaces the consent on the next
   launch instead of stacking a second modal beneath it.
+  The `native` offline engine uses the same shape: its branch PREPENDS the
+  native Live Runtime when the snapshot is not ready OR the installed
+  manifest lacks the `offline` capability
+  (`live_runtime_manager.supports_offline`), plus the selected `native_model`
+  GGUF when not downloaded, then falls through to the shared external
+  branches scoped so Call needs neither Torch, pyannote, nor Whisper (the
+  sidecar decodes it alone) while Room AND Online carry the Torch runtime and
+  the pyannote requirement (both still diarize through the Local Runtime,
+  unlike nemotron Online). `supported` stays true for native even where the
+  Torch runtime is not external (dev runs). `_check_required_models_ready`
+  applies the same native gates, refusing `error.liveStreamingNotReady` when
+  the runtime lacks `offline` or the GGUF is not downloaded.
+  `download_local_setup` routes `nemotron` and `native` alike through
+  `_run_nemotron_setup`, which classifies the selected `native_model` id as a
+  live component next to `live-runtime` and `live_streaming_model`.
 - CPU Local Runtime uses the CPU Torch wheels and CTranslate2/WhisperX int8.
   Room and Online room modes are rejected on a CPU runtime for both Local and Groq transcription;
   changing the device to CPU while either is selected switches the saved mode to
@@ -475,12 +491,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   version directory. The runtime and GGUF models are separate components.
 - `live_runtime_client.py` owns the persistent JSON-lines child process. Protocol
   v1 supports `hello`, model load/unload, two stream begin/feed/finalize calls,
-  and shutdown. `begin(stream_id, language, context_right=None)` adds the
+  the offline decode methods (`offline_begin` / `offline_feed` / `offline_run`;
+  the client's `supports_offline` reads the `offline` hello capability), and
+  shutdown. `begin(stream_id, language, context_right=None)` adds the
   livefix2 optional field: it is omitted unless a positive trained value is
   requested AND the installed runtime's manifest advertises the
   `offline-context` capability (`live_runtime_manager.supports_offline_context`),
   so a preserved livefix1 runtime keeps its exact wire shape and decodes at
-  R=0. `config.LIVE_RUNTIME_VERSION` is
+  R=0. `live_runtime_manager.supports_offline` gates the native offline engine
+  on the installed manifest's `offline` capability. `config.LIVE_RUNTIME_VERSION` is
   `transcribe-cpp-0.2.0-856d7c1-protocol-1-livefix2`; the protocol stays 1
   (additive optional field). Stdout is reserved for bounded protocol responses; stderr is
   drained to the main log. A timeout, mismatched response ID, or process exit
@@ -826,7 +845,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   pipeline through the ordinary `_start_transcription` (the replay cannot
   split one mixed track) with the persisted `whisper_model` and a persistent
   `warn.nemotronRoomFallback` banner, keyed on engine+mode so explicit legacy
-  `auto_improve` values follow the same rule. An explicit `auto_improve`
+  `auto_improve` values follow the same rule. The `native` offline engine has
+  no live draft to keep (it forces live off), so Stop always runs the ordinary
+  `_start_transcription` pipeline for its resolved `native_final` action and
+  commits `quality="final"`, `method="offline"`; unlike nemotron it keeps the
+  configured Room/Online diarization, so a diarized Online pass is not
+  `remote_speakers_combined`. Before the pipeline branch, a native pass checks
+  `transcribe/native_engine.language_hint_for`: an explicit language the
+  selected model does not support decodes without a hint and emits
+  `warn.nativeLanguageFallback` instead of hard-failing. An explicit `auto_improve`
   keeps its full-source WhisperX/Groq meaning on every engine: with a
   nemotron settings engine the pass pins the LOCAL engine (model from
   `whisper_model`) so it cannot silently degrade into the identical replay
@@ -858,8 +885,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   with_diarization, engine=None, model=None)` re-runs a full ASR engine from
   retained source audio. `engine`/`model` are one-off overrides for that pass
   only (the post-Stop "Improve with" choice) and never rewrite settings:
-  `engine` accepts `local` (with a Whisper size in `model`), `groq`, or
-  `nemotron` (with a downloaded quant in `model`); unknown values are refused
+  `engine` accepts `local` (with a Whisper size in `model`), `groq`,
+  `nemotron`, or `native` (with a downloaded quant in `model`); unknown
+  values are refused
   (`error.invalidImproveEngine`, `error.unknownModel`), a Groq pass without a
   key is refused, and a Nemotron pass with `with_diarization=True` is refused
   with `error.nemotronNoDiarization` because the offline replay cannot split
@@ -867,7 +895,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `quality="improved"`, `method="offline"` through the `result_quality`
   parameter (the post-Stop `nemotron_final` path passes none and still commits
   `quality="final"`); with no explicit engine, a nemotron *settings* engine
-  replays its current quant (`live_streaming_model`). The glossary choice is
+  replays its current quant (`live_streaming_model`). A native pass runs the
+  offline pipeline on the same `result_quality` provenance
+  (`quality="improved"`, `method="offline"`) and keeps diarization — the
+  Improve dialog disables its glossary choice instead. The glossary choice is
   one of no glossary, the current meeting glossary, or a named template;
   optional diarization follows Call/Room/Online rules and is unavailable on a
   Nemotron pass. On success it marks `quality=improved`, invalidates derived
