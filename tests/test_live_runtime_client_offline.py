@@ -60,3 +60,27 @@ def test_offline_run_timeout_scales_with_duration(monkeypatch):
     monkeypatch.setattr(client, "_request", fake_request)
     client.offline_run(duration_seconds=3600.0)
     assert captured["timeout"] >= 3600.0 * 2.0
+
+
+class _EndedProcess:
+    def __init__(self) -> None:
+        self.stdout = ""
+        self.killed = False
+
+    def poll(self):
+        return 0
+
+    def kill(self) -> None:
+        self.killed = True
+
+
+def test_worker_death_clears_cached_hello_result():
+    client = LiveRuntimeClient()
+    process = _EndedProcess()
+    client._process = process
+    client._hello_result = {"protocol_version": 1, "capabilities": ["offline"]}
+
+    client._read_stdout(process)
+
+    assert client._process is None
+    assert client._hello_result is None

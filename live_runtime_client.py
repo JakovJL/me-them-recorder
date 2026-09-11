@@ -94,6 +94,7 @@ class LiveRuntimeClient:
                     pass
             if self._process is process:
                 self._process = None
+                self._hello_result = None
             self._fail_pending(protocol_error or "live runtime worker exited")
 
     @staticmethod
