@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.195** (standalone Windows
+- Current release: **v0.1.0-alpha.196** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -161,8 +161,8 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   private overrides remain in a separate writable file.
   The next batch promotes the streaming Nemotron 3.5 model to a first-class
   third **transcription engine** (`engine="nemotron"`): the sidebar Model field
-  becomes its Q4/Q5/Q8 quant picker (editing `live_streaming_model`), live
-  methods collapse to Streaming|Off, and the post-Stop `"auto"` default
+  becomes its Q4/Q5/Q8 quant picker (editing `live_streaming_model`), live is
+  always on for it, and the post-Stop `"auto"` default
   resolves to a new `nemotron_final` action — a faster-than-realtime offline
   replay of the saved tracks through the same StreamingCoordinator
   (`transcribe/offline.py`) at right-context R=13, which Live Runtime livefix2
@@ -176,9 +176,10 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   Online keeps the Nemotron final with remote voices combined under `them`,
   imports/batch transcribe through the replay as plain text (the split toggle
   is hidden and refused), `improve_transcript` gains one-off `engine`/`model`
-  overrides (downloaded Whisper sizes + Groq in a picker; nemotron itself is
-  refused as an improve engine, and a nemotron *settings* engine defaults the
-  pass to local Whisper), the local setup plan covers the engine's Live
+  overrides (downloaded Whisper sizes, downloaded Nemotron quants, and Groq in a
+  picker; a Nemotron pass replays the saved tracks offline and refuses
+  diarization, and a nemotron *settings* engine with no override replays its
+  current quant), the local setup plan covers the engine's Live
   Runtime + quant components, and the first-run guide picks the local path by
   hardware (`models_state.runtime.nvidia_gpu`): GPU machines keep Whisper,
   processor-only machines get the light ~570 MB Nemotron card with the other
@@ -188,6 +189,25 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   as one aligned per-speaker table: shares are of total speech (so they sum to
   100%), long low-density fragments are excluded as unreliable, and the hero
   balance bar, word and question counters are gone.
+  The latest batch simplifies model selection to one sidebar flow: a **Type**
+  segment (Local/Cloud) and a single grouped **Model** dropdown whose pick is
+  the one atomic `set_engine(engine, model)` call. Local lists WhisperX sizes
+  (Off/By chunks live) and Nemotron quants (always streaming); Cloud lists Groq
+  (Off/By chunks live). Missing models carry a download arrow and a running
+  download an inline spinner; a model that declares exactly one language gets a
+  short badge. Settings → Transcription is management-only (a per-model note,
+  the chunk cadence, and the post-Stop policy) and Settings → Models no longer
+  offers Activate buttons. The persisted `local_engine` key remembers which
+  local engine the Type toggle restores and survives a Cloud session; settings
+  load normalizes the coupling (`nemotron` forces live + streaming,
+  `local`/`groq` coerce streaming to chunked), and the bridge enforces it:
+  `set_live_transcription_method("streaming")` off Nemotron refuses with
+  `error.streamingNotSupported`, while `set_live_transcription` is a no-op on
+  Nemotron. The Improve picker offers the downloaded quants as one-off replay
+  targets (`quality="improved"`, `method="offline"`) and disables glossary and
+  speaker separation for them with honest notes — the replay keeps the
+  Call/Online channel split but cannot give a Room meeting its speaker
+  identities back.
   The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -342,7 +362,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 921 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 935 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
@@ -388,7 +408,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (921 tests); `frontend/tests/` has 18 Node test files |
+| `tests/` | pytest suite (935 tests); `frontend/tests/` has 18 Node test files (386 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, and traceability |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized |

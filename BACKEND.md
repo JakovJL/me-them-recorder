@@ -32,7 +32,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
     transcription engine (`local` | `groq` | `nemotron`; the allowlist in
     `settings.py` and `config.ENGINES` gained `nemotron`, old files keep
     local/groq unchanged and `get_initial_state()["engine_values"]` follows)
-    and Whisper/Groq models, `analysis_provider`, selected
+    and Whisper/Groq models, `local_engine` (`local` | `nemotron`;
+    `config.LOCAL_ENGINE_KEYS`) — the remembered local engine the sidebar Type
+    toggle restores across a Cloud session — `analysis_provider`, selected
     OpenRouter model/privacy policy, Custom API base URL/model, language,
     microphone/loopback identity and Auto mode,
     source-audio format/deletion behavior, automatic transcript saving, theme,
@@ -64,6 +66,22 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   the action migrate to `auto_improve` to
   preserve the pre-streaming full pass; the sentinel itself is never written
   back by the UI. Existing installations without a method remain `chunked`.
+- Load-time normalization enforces the model-responsibility coupling: an
+  `engine="nemotron"` file is forced to `live_transcription=True` +
+  `live_transcription_method="streaming"` and records
+  `local_engine="nemotron"`; `local`/`groq` files that stored `"streaming"`
+  load as `"chunked"` and set `local_engine="local"`. An absent or invalid
+  `local_engine` migrates to `"local"`. The bridge mirrors the same rules:
+  `_activate_engine_selection` (shared by `set_engine` and both local-setup
+  completion paths) updates `local_engine` only for a local engine and applies
+  the live coupling; `set_live_transcription` is a no-op while the engine is
+  `nemotron`; and `set_live_transcription_method("streaming")` on
+  `local`/`groq` returns the locale-agnostic
+  `error.streamingNotSupported` payload. `set_engine(engine, model=None)` is
+  the one atomic model-selection call: it persists the optional target model
+  before the readiness plan, applies the coupling, and returns and emits
+  `local_engine`, `live_transcription`, and `live_transcription_method`
+  alongside `engine`/`model`.
 - Every `WebApi` launch increments `launch_count` at the end of `__init__` and
   persists it immediately through the same atomic save as every preference
   change. `get_initial_state()["first_run_offer"]` is computed by
@@ -106,7 +124,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    Credential verification results and recognized OpenRouter privacy-policy
    failures use this contract too; provider/model identifiers stay locale-neutral.
    `get_initial_state()` returns `mode` / `engine` / `ui_language` as keys and
-   `mode_values` / `engine_values` as key lists; device lists are
+   `mode_values` / `engine_values` as key lists, plus `local_engine` and the
+   Cloud model list `groq_model_values`; device lists are
    `[{name, automatic}]`. It also carries every user-facing persisted
    preference — both auto-save flags included — because the frontend replaces
    its settings store with that payload at startup and only merges later
@@ -300,7 +319,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `MODEL_CATALOG` is a frozen tuple of `ModelInfo` dataclasses (four Whisper
   sizes — small/medium/large-v3-turbo/large-v3, with large-v3-turbo as the
   default — and pyannote 3.1). Each entry carries the HF repo id, approximate
-  size, speed/accuracy meter values, and a localized description key. The
+  size, speed/accuracy meter values, a localized description key, and a
+  `languages` tuple (`None` means every language, serialized as a list by
+  `_model_state`) that the sidebar badges only when exactly one language is
+  declared. The
   turbo checkpoint is hosted by `mobiuslabsgmbh` (Systran never published a
   CTranslate2 turbo conversion), so the cache path is derived from each
   entry's repo id rather than a hard-coded vendor prefix.
@@ -824,18 +846,22 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   with_diarization, engine=None, model=None)` re-runs a full ASR engine from
   retained source audio. `engine`/`model` are one-off overrides for that pass
   only (the post-Stop "Improve with" choice) and never rewrite settings:
-  `engine` accepts `local` (with a Whisper size in `model`) or `groq`; unknown
-  values are refused (`error.invalidImproveEngine`, `error.unknownModel`), a
-  Groq pass without a key is refused, and `nemotron` is refused outright
-  because its offline replay already produced the final text — with no explicit
-  engine, a nemotron *settings* engine defaults the pass to local Whisper via
-  the independently persisted `whisper_model` (the sidebar quant lives in
-  `live_streaming_model`). It accepts no glossary, current meeting terms, or a
-  named template; optional diarization follows Call/Room/Online rules. On success
-  it marks `quality=improved`, invalidates derived analysis/Q&A, and only then
-  applies the source deletion preference. Cancellation/failure restores the
-  usable Quick/final result. Deterministic template Apply/Undo remains a separate
-  text-only workflow.
+  `engine` accepts `local` (with a Whisper size in `model`), `groq`, or
+  `nemotron` (with a downloaded quant in `model`); unknown values are refused
+  (`error.invalidImproveEngine`, `error.unknownModel`), a Groq pass without a
+  key is refused, and a Nemotron pass with `with_diarization=True` is refused
+  with `error.nemotronNoDiarization` because the offline replay cannot split
+  one mixed track. A Nemotron pass runs the existing offline replay and commits
+  `quality="improved"`, `method="offline"` through the `result_quality`
+  parameter (the post-Stop `nemotron_final` path passes none and still commits
+  `quality="final"`); with no explicit engine, a nemotron *settings* engine
+  replays its current quant (`live_streaming_model`). The glossary choice is
+  one of no glossary, the current meeting glossary, or a named template;
+  optional diarization follows Call/Room/Online rules and is unavailable on a
+  Nemotron pass. On success it marks `quality=improved`, invalidates derived
+  analysis/Q&A, and only then applies the source deletion preference.
+  Cancellation/failure restores the usable Quick/final result. Deterministic
+  template Apply/Undo remains a separate text-only workflow.
 - `gui.web_api` admits only one transcription worker at a time. Its public
   state is `idle` / `running` / `ready` / `error`; failures release the lock,
   retain the source audio for retry, and emit a persistent error state. A

@@ -119,9 +119,10 @@ Two directions, both thread-safe:
   `{ok: false, error}`),
   `improve_transcript(glossary_mode, template_name, with_diarization,
   engine=None, model=None)` (the trailing pair is a one-off engine/model
-  override from the Improve dialog's picker — `local` + Whisper size or
-  `groq`; `nemotron` is refused by the backend because its offline final
-  already produced the text, and no override runs the configured engine),
+  override from the Improve dialog's picker — `local` + Whisper size, `groq`,
+  or `nemotron` + a downloaded quant that replays the saved tracks offline;
+  no override runs the configured engine, and a Nemotron pass refuses
+  `with_diarization=True` with `error.nemotronNoDiarization`),
   `minimize_window`, `close_window`, `configure_tray`,
   `cancel_exit_confirm`, `exit_now`, `exit_wait_and_save`, `prepare_close`,
    `set_live_transcription`, `set_live_transcription_method`,
@@ -274,7 +275,10 @@ refreshes the selectors when Auto resolves a new Windows output.
 `get_initial_state()` returns the full UI state. Mode and engine are returned as
 **keys** (`mode` = `"call"`/`"room"`/`"online"`,
 `engine` = `"local"`/`"groq"`/`"nemotron"`), and the
-selectable options are **key lists** (`mode_values`, `engine_values`). Device
+selectable options are **key lists** (`mode_values`, `engine_values`, plus
+`groq_model_values` for the Cloud half of the sidebar's grouped model list);
+`local_engine` (`"local"`/`"nemotron"`) is the remembered local engine the
+sidebar Type toggle restores after a Cloud session. Device
 lists are arrays of objects `{name, automatic}` (`mic_values` / `loopback_values`),
 with the currently chosen device name in `mic` / `loopback` and an Auto flag in
 `loopback_auto`. The active interface locale is in `ui_language`
@@ -297,7 +301,18 @@ argument — a validated model for the *target* engine (the first-run guide's
 `set_engine('local', 'small')`), selected and persisted before the readiness
 plan is built, so the returned dialog and its installer price the promised
 model; invalid values are ignored and `needs_local_setup` never switches the
-engine. In installed builds they may return
+engine. `set_engine` is the one atomic model-selection call behind the
+sidebar's Type + Model flow: it applies the model-responsibility coupling (a
+local engine updates `local_engine`; `nemotron` forces
+`live_transcription=true` + `live_transcription_method="streaming"`;
+`local`/`groq` coerce `streaming` to `chunked`), emits the changed fields, and
+returns `{ok, engine, model, local_engine, live_transcription,
+live_transcription_method}` (the frontend merges those, so one pick can never
+leave a stale live mode). `set_live_transcription` is a no-op while the engine
+is `nemotron`, and `set_live_transcription_method("streaming")` on
+`local`/`groq` returns the locale-agnostic
+`{ok: false, error: {key: "error.streamingNotSupported"}}` payload. In
+installed builds they may return
 `{ok: false, needs_local_setup: true, local_setup}` without changing the
 current selection. `get_local_setup_plan(engine, mode, whisper_model?)`
 prices an optional explicit Whisper size in its disclosure without
@@ -485,18 +500,30 @@ string lives in the frontend dictionary.
   `WhisperX · large-v3-turbo`, `Groq · …`; for a meeting saved before the
   `engine` field existed it derives the engine from `method`/`model_id` rather
   than guessing, and returns `''` when nothing can be named).
-- `src/lib/local-models.js` — direct missing-Whisper selection flow: resolves
-  the catalog entry, asks a localized name/size-aware confirmation, preserves
-  the previous selection on cancel/failure, and starts the explicit bridge
-  download after consent. Its pure `modelCapabilityReadiness` helper also
+- `src/lib/local-models.js` — unified model-selection helpers. Pure option
+  builders feed the sidebar's grouped dropdown: `whisperModelOptions(models,
+  download)` (WhisperX sizes with downloaded/downloading state, byte size, and
+  a single-language badge), `liveModelOptions(models, download)` (Nemotron
+  quants, same shape), and `groqModelOptions(values)` (Cloud entries, always
+  "downloaded"); `modelEngineFor(value, liveModels, groqValues)` classifies a
+  value and `singleLanguageBadge(languages)` returns `''` unless exactly one
+  language is declared. `selectTranscriptionModel(option)` is the one async
+  pick flow: for a missing local model it asks the localized name/size-aware
+  confirmation, calls the atomic `set_engine(engine, model)`, merges the
+  coupled `local_engine`/live fields, then starts the explicit
+  `download_model` / `download_live_model` after consent and reverts the
+  selection on failure. `selectWhisperModel` / `offerActiveWhisperDownload`
+  remain for the recorder's direct missing-Whisper offer, and
+  `whisperModelEntry` prices the first-run guide's promised size. Its pure
+  `modelCapabilityReadiness` helper also
   derives the Settings status strip from the selected flow, downloaded assets,
   and credential requirements: Groq/OpenRouter require their keys, while a
-  Custom API may intentionally use a keyless localhost URL/model pair. It
-  also exports the pure Nemotron-engine helpers: `nemotronModelOptions`
-  (sidebar quant labels from the live-model snapshot) and the improve-picker
-  trio `improveOptions` (downloaded Whisper sizes + Groq when a key exists;
-  Nemotron is never listed) / `defaultImproveChoice` (effective default,
-  resolving a nemotron settings engine through the snapshot's Whisper model).
+  Custom API may intentionally use a keyless localhost URL/model pair. The
+  Improve picker comes from `improveOptions(models, liveModels, hasGroqKey)`
+  (downloaded Whisper sizes + downloaded Nemotron quants + Groq with a key),
+  `defaultImproveChoice(choices, engine, model)` picks the effective default,
+  and `improveChoiceCapabilities(choice)` reports that a Nemotron choice
+  disables glossary and diarization.
 - `src/lib/glossary.js` — pure `normalizeGlossary(values)` (trim, collapse
   whitespace, per-term and total-count caps, case-insensitive de-duplication)
   shared by the Settings global glossary and the Recorder per-meeting chips so
@@ -546,14 +573,22 @@ string lives in the frontend dictionary.
   the questions welcome state.
 - `src/components/Sidebar.svelte` — primary nav (icon-only Settings toggle on
   the left, then recording / history items via `sidebar.recording` /
-  `sidebar.history`), mode/engine/model/language and
-  mic/loopback selectors (all themed `Dropdown` listboxes), an explicit Auto
+  `sidebar.history`), mode/language and mic/loopback selectors (all themed
+  `Dropdown` listboxes), an explicit Auto
   system-output option, and a source-audio storage meter with confirmed
-  cleanup. Selecting a local Whisper size shows an inline "not downloaded"
-  badge under the selector when the file is missing from `MODELS_CACHE`;
-  Selecting that size asks whether to download it now (including its name and
-  approximate size); confirmation selects it and starts `download_model`
-  directly, while cancel keeps the previous model. Start offers the same
+  cleanup. Transcription selection is one flow: a **Type** segment
+  (`.type-seg`, Local/Cloud) and a single grouped **Model** dropdown built
+  from `whisperModelOptions` + `liveModelOptions` (Local groups: WhisperX,
+  Nemotron) or `groqModelOptions` (Cloud). Every pick goes through the atomic
+  `selectTranscriptionModel` → `set_engine(engine, model)`; a missing model
+  shows a download arrow (an inline spinner while downloading, percent on the
+  trigger), a single-language model carries a short badge, and a missing local
+  pick asks the localized name/size-aware confirmation before starting the
+  explicit download. Switching Type selects Groq for Cloud and the remembered
+  `local_engine` (Whisper or Nemotron) for Local; the live section below shows
+  only Off | By chunks for Whisper/Groq, while a Nemotron engine hides the
+  segment and states that streaming is always on (`sidebar.liveAlwaysOn`).
+  Start offers the same
   direct flow for an already-selected missing Whisper model. Only a missing
   Room/pyannote bundle opens Settings on Models via
   `desiredSettingsSection`. Installed builds await `set_mode` / `set_engine`;
@@ -567,16 +602,13 @@ string lives in the frontend dictionary.
   It starts directly with controls instead of repeating app branding. The
   gauge fill interpolates hue indigo → amber → red as usage approaches and
   crosses the 5 GiB warning, and the card border gently pulses once over
-   the limit. The Room and Online room options are disabled with a localized hint when the active
+  the limit. The Room and Online room options are disabled with a localized hint when the active
   runtime reports the CPU variant.
-  Nemotron engine coupling: when `engine === 'nemotron'` an informational hint
-  (`sidebar.nemotronEngineHint`) appears under Engine, the Model dropdown
-  becomes the quant picker (`nemotronModelOptions` over the live-streaming
-  model snapshot, writing `live_streaming_model` via
-  `set_live_streaming_model`), the live-method group collapses to
-  Streaming|Off (Periodic chunks is a dead control on this engine and the
-  live section's own model picker is hidden — one source of truth), and
-  missing-runtime/missing-GGUF states reuse the existing inline install rows
+  Nemotron engine coupling: an informational hint
+  (`sidebar.nemotronEngineHint`) appears under the Type segment, the Model
+  dropdown carries the quants from the live-streaming snapshot (picking one
+  calls `set_engine('nemotron', model)`), and missing-runtime/missing-GGUF
+  states reuse the existing inline install rows
   behind the shared live-download machinery. The panel scrolls on the shared
   thin 6 px hairline rail (the app-wide scrollbar recipe).
 - `src/components/Recorder.svelte` — tape-transport record button: a dark
@@ -701,8 +733,9 @@ string lives in the frontend dictionary.
   side of the same dialog: `confirmDialog(options)` stores a request and
   returns a promise; the global `ConfirmHost` (mounted in App.svelte above
   every other modal) renders it and `resolveConfirm(value)` settles the
-  promise. This replaced every remaining `window.confirm` — the sidebar
-  model-download suggestion (`selectWhisperModel` in `lib/local-models.js`),
+  promise. This replaced every remaining `window.confirm` — the sidebar and
+  recorder model-download confirmations (`selectTranscriptionModel` /
+  `selectWhisperModel` in `lib/local-models.js`),
   the sidebar source-audio cleanup, and Settings' delete-model /
   clear-all-models / paid-model / data-training consents. Generic `dialog.*`
   i18n keys supply the labels.
@@ -809,7 +842,9 @@ string lives in the frontend dictionary.
     canonical-spelling changes, applies them with one-level Undo, or confirms a
     source-audio re-transcription. A `quality=quick` provenance card explains
     that the text is complete but can be improved, shows its live method/model,
-    and opens `ImproveTranscriptDialog` while retained source audio exists.
+    and opens `ImproveTranscriptDialog` (fed with the downloaded Whisper
+    sizes, Nemotron quants, and Groq-with-key choices) while retained source
+    audio exists.
     Provenance has three tiers: on the Nemotron engine the quick notice
     instead offers **Decode offline (better draft)** (`quick.runFinal`, shown
     while source audio exists) which triggers the offline final pass, and a
@@ -1029,15 +1064,18 @@ string lives in the frontend dictionary.
 - `src/components/ImproveTranscriptDialog.svelte` — keeps the Quick transcript
   visible while the user chooses no glossary, current meeting glossary, or a
   template and optional supported diarization, then calls `improve_transcript`.
-  It now carries an **Improve with** model picker (cards, not a bare select):
-  every downloaded Whisper size plus Groq when a key exists
-  (`improveOptions` from `lib/local-models.js`; Nemotron is never offered —
-  its replay already produced the final text). The default follows the
-  effective current engine/model (`defaultImproveChoice`, resolving a
-  nemotron settings engine through the snapshot's `whisper_model` because the
-  settings `model` then holds the live GGUF id), falling back to Groq when no
-  Whisper model is downloaded; an empty option list hides the picker and the
-  pass uses the backend's configured engine. The choice is passed as the
+  It carries an **Improve with** model picker (cards, not a bare select):
+  every downloaded Whisper size, every downloaded Nemotron quant, and Groq
+  when a key exists (`improveOptions` from `lib/local-models.js`). The default
+  follows the effective current engine/model (`defaultImproveChoice`,
+  resolving a nemotron settings engine through its current quant), falling
+  back to Groq when no Whisper model is downloaded; an empty option list hides
+  the picker and the pass uses the backend's configured engine. Selecting a
+  Nemotron choice disables and annotates the glossary fieldset and the
+  diarization checkbox (`improveChoiceCapabilities`: the offline replay cannot
+  apply terms or split one mixed track — Call/Online keep their channel split
+  while a Room meeting cannot regain its speaker identities). The choice is
+  passed as the
   one-off `engine`/`model` override arguments and never mutates settings.
   A failed or cancelled pass cannot erase Quick or the source audio.
 - `src/components/LivePanel.svelte` — bottom drawer that slides up over the
@@ -1079,10 +1117,16 @@ string lives in the frontend dictionary.
 - `src/components/TemplatePickerDialog.svelte` — shared searchable picker for
   prompt seeding, transcript preview/apply, and source-audio re-transcription.
 - `src/components/Dropdown.svelte` — reusable themed listbox that replaces the
-  native `<select>` for the sidebar mode/engine/model/language and mic/loopback
-  pickers. Click to open, check-mark on the chosen item, rotating chevron,
+  native `<select>` for the sidebar mode/model/language and mic/loopback
+  pickers. Options may carry `icon` (`'download'` for a missing local model /
+  `'spinner'` while it downloads), `badge` (a single-language code), and
+  `percent` (download progress); flat options and grouped options
+  (`{label, options}`) share that shape, and the trigger renders the selected
+  option's icon/percent/badge too. Click to open, check-mark on the chosen
+  item, rotating chevron,
   keyboard navigation (arrows/Enter/Escape), disabled options, click-outside dismissal, and a
-  reduced-motion-safe pop animation. The trigger carries a `title` tooltip with
+  reduced-motion-safe pop animation (the spinner is stilled under
+  `prefers-reduced-motion`). The trigger carries a `title` tooltip with
   the full selected label, so truncated device names stay readable on hover.
   Emits `change` with the selected value.
 - `src/components/Toasts.svelte` — transient notifications. The durable log of
@@ -1148,9 +1192,9 @@ string lives in the frontend dictionary.
   `.progress-sm` (analysis) and `.progress-lg` (downloads) sizes, used by
   model download, transcription, update, local-setup, and batch meters; live
   signal meters (VU strips, mic level) stay component-local. Every dropdown
-  is the shared `Dropdown` component (sidebar mode/engine/model/language,
-  model sort, OpenRouter and Custom API pickers, compute device, streaming
-  quant, speaker limits, glossary template, guide language) — no native
+  is the shared `Dropdown` component (sidebar mode/model/language,
+  model sort, OpenRouter and Custom API pickers, compute device,
+  speaker limits, glossary template, guide language) — no native
   `<select>` remains, and grouped options (Free/Paid) render as group
    headers — while text fields compose `.input` with layout-only local hooks,
    and `color-scheme` is declared per theme for native menus. Icon-only
@@ -1240,7 +1284,7 @@ development diagnostics only.
   Reopening a meeting whose summary is still generating shows that running state
   and lets it finish live; a job whose transcript the user has left saves its
   result to that meeting and posts a notice (a stale answer is dropped).
-  Configuration controls (mode/engine/model/language/devices) and meeting delete
+  Configuration controls (mode/model/language/devices) and meeting delete
   remain disabled during any active work. Save/cleanup/analysis/Q&A controls
   are also disabled while the visible transcript is a recovery draft. An
   accepted Quick transcript is complete and remains usable for save/export/

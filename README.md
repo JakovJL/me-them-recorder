@@ -57,12 +57,17 @@ explicitly choose cloud transcription, summary, or Q&A.
   (cloud, very fast), and *Nemotron* (fast local: instant streaming draft on
   any GPU or the processor, then a faster-than-realtime offline decode after
   Stop; on Room recordings the final falls back to the Whisper pipeline
-  because speaker separation needs it). Local Runtime offers CUDA/NVIDIA GPU
+  because speaker separation needs it). Pick them in one sidebar flow — a
+  **Type** segment (Local/Cloud) and one grouped **Model** list (WhisperX
+  sizes and Nemotron quants under Local, Groq under Cloud); the picked model
+  decides the engine and its live behavior, and each local engine is
+  remembered when you switch to Cloud and back. Local Runtime offers CUDA/NVIDIA GPU
   and CPU variants; CPU uses an efficient int8 path and supports Call mode
   only.
-- **Choose how live text appears** in Call and Online room modes: true native
-  streaming with selectable Nemotron 3.5 Q4/Q5/Q8 GGUF, the existing periodic
-  WhisperX/Groq chunks, or Off. Streaming keeps one model loaded with independent
+- **Choose how live text appears** in Call and Online room modes: WhisperX and
+  Groq run the existing periodic chunks or stay Off, while a Nemotron quant
+  always streams (true native streaming, selected as the sidebar Model).
+  Streaming keeps one model loaded with independent
   `Me` (microphone) and `Them` (system audio) states; Online room combines remote
   voices under `Them`, while Room remains a post-Stop diarization workflow.
   Stop immediately freezes capture, the timer, and controls, then produces a
@@ -71,9 +76,13 @@ explicitly choose cloud transcription, summary, or Q&A.
   honestly labeled — one click on **Improve** still reaches full WhisperX/Groq
   accuracy with a glossary); Ask offers three actions: keep the quick draft,
   run the offline decode, or Improve. Ask, always improve, or keep Quick is
-  the user's choice on every engine. **Improve transcript** can later re-run WhisperX/Groq from retained
+  the user's choice on every engine. **Improve transcript** can later re-run
+  WhisperX/Groq from retained
   source audio with no glossary, the current meeting glossary, or a template,
-  and optional supported speaker separation. Quick stays usable unless and until
+  and optional supported speaker separation — or replay a downloaded Nemotron
+  quant as an improved draft without glossary or speaker separation
+  (Call/Online keep their channel split; a Room meeting cannot get its speaker
+  names back). Quick stays usable unless and until
   the improved result succeeds. Concurrent Start actions from the button,
   keyboard, or global hotkey are admitted only once, so they cannot launch
   competing capture and native-streaming workers.
@@ -365,11 +374,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 921 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 935 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 18 frontend test files: i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
+                     # 18 frontend test files (386 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -429,6 +438,6 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.195** (the single source of truth is
+Current release: **v0.1.0-alpha.196** (the single source of truth is
 `config.APP_VERSION` — keep this line in sync with it). Authenticode signing and
 clean-machine release certification are still pending.

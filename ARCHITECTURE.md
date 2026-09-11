@@ -143,7 +143,7 @@ from another meeting's segments.
   published as `batch` / `batch_progress` events, and the batch is exclusive
   with recording and ordinary transcription (they share the engine pool).
 
-## Three engines
+## Engines and model responsibility
 
 | Engine | Key | Notes |
 |---|---|---|
@@ -151,7 +151,24 @@ from another meeting's segments.
 | Groq API | `groq` | Cloud; audio leaves the machine; VAD-based chunking in `groq_engine.py`; each upload reports an indeterminate in-flight stage |
 | Nemotron (fast local) | `nemotron` | The native streaming model as a full engine: instant live draft plus a faster-than-realtime offline final (`transcribe/offline.py` replays the saved tracks through `StreamingCoordinator` at `context_right=13`, capability-gated on the livefix2 runtime); no glossary on this path — Improve owns glossaries; Room falls back to the `local` pipeline and imports transcribe as plain text. |
 
-Both are created via `transcribe/pipeline._create_engine` and share the
+The engine is not chosen separately: the sidebar offers one **Type** segment
+(Local/Cloud) and one grouped **Model** dropdown, and the picked model
+determines the engine through the atomic `set_engine(engine, model)` bridge
+call. Local lists the WhisperX sizes (chunked live or off) and the Nemotron
+quants (always streaming); Cloud lists Groq (chunked live or off). Each local
+engine's live responsibility is fixed: WhisperX and Groq can only run chunked
+live or stay off, while a Nemotron quant always streams. The persisted
+`local_engine` key remembers the last local engine so the Type toggle restores
+Whisper or Nemotron after a Cloud session. Settings load normalizes the
+coupling (`nemotron` forces `live_transcription=True` +
+`method="streaming"`; `local`/`groq` coerce `streaming` to `chunked`), and the
+bridge enforces it at the one point state can change:
+`set_live_transcription_method("streaming")` off Nemotron is refused with
+`error.streamingNotSupported`, and `set_live_transcription` is a no-op there.
+A model that declares exactly one language is badged in the dropdown; a
+missing model carries a download arrow.
+
+All three are created via `transcribe/pipeline._create_engine` and share the
 `engine.transcribe(path, params, progress=...)` interface. In an installed
 build, `LocalRuntimeEngine` preserves that interface over a versioned JSON-lines
 protocol to `MeThemLocalRuntime.exe`; live arrays travel through short-lived
@@ -201,8 +218,9 @@ small tokenizer so WhisperX can rebuild it without reloading the model; Auto
 mode starts fresh for each independent input so one channel or live window does
 not pin the language of the next one.
 
-Call/Online-room live transcription has three user-selectable states: Off,
-Periodic chunks, and Streaming. Periodic chunks retain the existing cached
+Call/Online-room live transcription follows the selected model: WhisperX and
+Groq are Off or Periodic chunks (both user-selectable), while a Nemotron quant
+always streams. Periodic chunks retain the existing cached
 WhisperX/Groq worker and configurable window size; each channel's window is
 resampled from that channel's own capture rate and carries its own timeline
 offset, because WASAPI loopback runs at the system mix format (often 44.1 kHz)
@@ -274,8 +292,12 @@ quick transcript usable and keeps the source audio). Explicit choices and the
 `auto_improve` migration value pass through unchanged (a `nemotron` + Room
 recording routes `auto_improve`/`nemotron_final` through the local WhisperX
 pipeline fallback regardless). A later **Improve** action offers no glossary, the current
-meeting glossary, or a selected template, plus supported final diarization. The
-quick transcript stays usable until improvement succeeds. A live-runtime error
+meeting glossary, or a selected template, plus supported final diarization; it
+can re-run WhisperX or Groq that way, or replay a downloaded Nemotron quant
+offline (committing `quality="improved"`, `method="offline"`; the replay cannot
+apply a glossary or diarize, so the dialog disables both — Call/Online keep
+their channel split, while a Room meeting cannot regain its speaker
+identities). The quick transcript stays usable until improvement succeeds. A live-runtime error
 or timeout never promotes partial text to Quick: the ordinary full-source pass
 runs and the partial segments remain only as a recovery draft. The engine pool
 continues to serialize Periodic-chunk inference against its final pass; the
@@ -402,7 +424,7 @@ meeting's saved transcript (`<stem>.analysis.json` + `.summary.md`, only when th
 transcript is saved) and emits a `status.analysisAutosaved` notice, while a stale
 Q&A result is dropped. Loading a meeting whose summary is still generating shows
 that running state instead of an idle "create summary" button. Configuration
-mutations (mode/engine/model/language/devices/credentials) remain rejected while
+mutations (mode/model/language/devices/credentials) remain rejected while
 any job runs. A second analysis or question still waits for the first. Each
 worker releases its state into `ready` or `error`; a failed transcription keeps
 its source inputs for retry. A monotonic generation token (`self._gen`)
