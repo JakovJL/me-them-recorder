@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from transcribe.native_engine import (
+    NativeOfflineEngine,
+    NativeOfflineError,
+    language_hint_for,
+    split_silence_spans,
+)
+from transcribe.params import TranscribeParams
+
+
+class _FakeClient:
+    def __init__(self, segments):
+        self.segments = segments
+        self.loaded = None
+        self.language = None
+        self.fed = []
+        self.durations = []
+
+    def load_model(self, path, backend="auto"):
+        self.loaded = (path, backend)
+        return {}
+
+    def offline_begin(self, language=""):
+        self.language = language
+        return {}
+
+    def offline_feed(self, pcm16):
+        self.fed.append(np.asarray(pcm16))
+        return {"buffered_ms": 0}
+
+    def offline_run(self, *, duration_seconds):
+        self.durations.append(duration_seconds)
+        return {"text": "", "language": "", "segments": self.segments}
+
+
+def test_language_hint_single_language_model_always_uses_its_language():
+    hint, fell_back = language_hint_for("parakeet-tdt-0.6b-v2-Q8_0", "ru")
+    assert hint == "en"
+    assert fell_back is False
+
+
+def test_language_hint_multilingual_uses_supported_request_and_reports_fallback():
+    assert language_hint_for("parakeet-tdt-0.6b-v3-Q5_K_M", "ru") == ("ru", False)
+    assert language_hint_for("parakeet-tdt-0.6b-v3-Q5_K_M", "ja") == ("", True)
+    assert language_hint_for("parakeet-tdt-0.6b-v3-Q5_K_M", "") == ("", False)
+
+
+def test_split_silence_spans_splits_long_speech():
+    samples = np.ones(16000 * 50, dtype=np.float32) * 0.2
+    spans = split_silence_spans(samples, max_seconds=20.0)
+    assert len(spans) == 3
+    assert spans[0][0] == 0
+    assert spans[-1][1] == samples.size
+
+
+def test_engine_converts_segments_and_uses_hint(tmp_path, monkeypatch):
+    from live_model_manager import find_live_model
+
+    info = find_live_model("parakeet-tdt-0.6b-v3-Q5_K_M")
+    model_path = tmp_path / info.filename
+    model_path.write_bytes(b"gguf")
+    monkeypatch.setattr(
+        "transcribe.native_engine.validate_model", lambda model_id: model_path
+    )
+    monkeypatch.setattr("transcribe.native_engine.load_audio_mono", lambda path: np.ones(16000, dtype=np.float32) * 0.1)
+    client = _FakeClient([
+        {"t0_ms": 100, "t1_ms": 900, "text": " привет "},
+        {"t0_ms": 900, "t1_ms": 1200, "text": "  "},
+        {"t0_ms": 1200, "t1_ms": 2000, "text": "мир"},
+    ])
+    engine = NativeOfflineEngine(info.id, client=client)
+    segments = engine.transcribe("x.wav", TranscribeParams(language="ru"))
+    assert client.language == "ru"
+    assert [(s.start, s.end, s.text) for s in segments] == [
+        (0.1, 0.9, "привет"),
+        (1.2, 2.0, "мир"),
+    ]
+
+
+def test_engine_unknown_model_raises():
+    with pytest.raises(NativeOfflineError):
+        NativeOfflineEngine("nope").transcribe("x.wav", TranscribeParams(language="ru"))
