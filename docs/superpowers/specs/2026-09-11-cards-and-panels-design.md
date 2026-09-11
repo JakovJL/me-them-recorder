@@ -14,7 +14,10 @@ rows `--bg-elev`, and notices compute three different bases. The same
 component reads differently per style: light studio flattens `--card-bg` to
 the desk tone (frame only) while light indigo makes it white. Shadows are ad
 hoc (none / `--shadow-soft` / both stacked on the transcript overflow menu).
-Drift is structural: the next new card invents its own surface.
+A third, global proto-recipe `.card` (in `theme.css`) already exists and is
+worn by the workspace pane, the history rows, and the empty-state card; this
+pass retires it. Drift is structural: the next new card invents its own
+surface.
 
 ## Scope
 
@@ -72,13 +75,16 @@ All in `frontend/src/styles/theme.css`:
 - `.panel-well` — `background: var(--bg-elev-2); border-radius:
   var(--radius-sm);`, no frame. Used by the two nested import strips only.
 - `.notice` with tones `.accent` / `.success` / `.warn` / `.danger`. A tone
-  class sets `--tone` (`--accent`, `--success-text`, `--warning-text`,
-  `--danger-text`); the recipe reads border `color-mix(in srgb, var(--tone)
-  45%, var(--border))`, background `color-mix(in srgb, var(--tone) 9%,
-  var(--card-bg))`, text `var(--tone)`. Without a tone class the notice keeps
-  the current neutral Settings look verbatim: `border: var(--border);
-  background: var(--surface-subtle); color: var(--text-dim)`. The existing
-  Settings `warning` modifier becomes the `warn` tone.
+  class sets `--tone` (frame and fill: `--accent`, `--success-text`,
+  `--warning-text`, `--danger-text`) and `--tone-ink` (text): accent and
+  success keep `--text` (the transcript notices carry plain text today), warn
+  and danger use the tone itself. The recipe reads border `color-mix(in srgb,
+  var(--tone) 45%, var(--border))`, background `color-mix(in srgb, var(--tone)
+  9%, var(--card-bg))`, text `var(--tone-ink, var(--text-dim))`. Without a
+  tone class the notice keeps the current neutral Settings look verbatim:
+  `border: var(--border); background: var(--surface-subtle); color:
+  var(--text-dim)`. The existing Settings `warning` modifier becomes the
+  `warn` tone.
 
 **Shape exceptions** keep local geometry while taking the surface from the
 recipe: Q&A answer bubble radii (`QuestionsView .answer-card`,
@@ -89,7 +95,7 @@ overflow menu (`.panel` surface plus a single `--shadow`).
 transcript overflow menu) carry `--shadow`; in-flow containers carry none.
 `.import-card`, `.stage-card`, `.meeting-meta` drop `--shadow-soft`; the
 transcript overflow menu drops the stacked `--shadow, --shadow-soft` pair.
-If `--shadow-soft` has no remaining consumer afterwards, remove the token.
+`--shadow-soft` stays: the Dialog and Sidebar chrome legitimately keep it.
 
 ## Migration map
 
@@ -130,6 +136,12 @@ If `--shadow-soft` has no remaining consumer afterwards, remove the token.
 - `ImproveTranscriptDialog.svelte`: `.cloud-note` (warn; stops borrowing the
   engine-card surface).
 
+**Legacy global recipe (retired)** — the `theme.css` `.card` rule and its
+three consumers move to `.panel`: the `MeetingWorkspace.svelte` pane
+(`class="panel card"` → `class="panel"`), `HistoryView.svelte` `.meeting`,
+and the `EmptyState.svelte` card variant (`class:card` → `class:panel`, local
+surface dropped). The `.card` rule is then deleted.
+
 **Untouched:** `.provider-panel` (left-border group), `.manual-json-panel`
 (layout wrapper), `.qa-source` and hover/selection tints (inline actions, not
 containers), all chrome and controls.
@@ -141,6 +153,9 @@ containers), all chrome and controls.
 - `.answer-card`, `.qa-answer`, FirstRunGuide `.choice-card`: Well → Card
   (in dark themes visibly lighter).
 - Three soft shadows removed; the transcript menu keeps one.
+- The workspace pane and the history toolbar move from the raised fill to the
+  card level (dark themes: slightly darker translucent fill); the empty-state
+  card loses its soft shadow.
 - Notices share one formula; tone colors unchanged, intensity normalizes.
 - Everything else is parity.
 
