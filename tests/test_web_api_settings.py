@@ -470,6 +470,36 @@ def test_local_setup_rolls_back_selection_when_settings_cannot_be_saved(monkeypa
     assert api._local_setup_thread is None
 
 
+def test_local_setup_completion_updates_local_engine(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._local_setup_lock = threading.Lock()
+    api._local_setup_state = {"state": "running"}
+    api._local_setup_thread = threading.current_thread()
+    api.settings.engine = "groq"
+    api.settings.local_engine = "nemotron"
+    monkeypatch.setattr(
+        api,
+        "get_local_setup_plan",
+        lambda *_args: {"components": [], "download_bytes": 0},
+    )
+    monkeypatch.setattr(api, "_persist_settings", lambda: True)
+    monkeypatch.setattr(api, "_emit_local_setup", lambda *_args: None)
+    monkeypatch.setattr(api, "_prewarm_local_engine", lambda *_args: None)
+    monkeypatch.setattr(api, "_models_snapshot", lambda: {})
+
+    api._run_local_setup("local", "call", threading.Event())
+
+    assert api.settings.engine == "local"
+    assert api.settings.local_engine == "local"
+    assert api._local_setup_state["state"] == "complete"
+    payloads = [
+        event["payload"] for event in api.poll() if event["kind"] == "settings"
+    ]
+    assert any(payload.get("local_engine") == "local" for payload in payloads)
+
+
 def _api_with_live_setup(monkeypatch, runtime_ready=False, model_downloaded=False):
     """Bare WebApi plus a stubbed live-streaming setup snapshot."""
     api = _api_with_settings(monkeypatch)
@@ -761,6 +791,7 @@ def test_download_local_setup_nemotron_coerces_chunked_to_streaming(monkeypatch)
     _wait_setup_job_settled(api)
     assert api._local_setup_state["state"] == "complete"
     assert api.settings.engine == "nemotron"
+    assert api.settings.local_engine == "nemotron"
     assert api.settings.live_transcription_method == "streaming"
     settings_events = [
         event for event in api.poll() if event["kind"] == "settings"
@@ -1230,3 +1261,33 @@ def test_set_live_transcription_is_a_noop_on_nemotron(monkeypatch):
     assert api.settings.live_transcription is True
     assert api.settings.live_transcription_method == "streaming"
     assert [event for event in api.poll() if event["kind"] == "settings"] == []
+
+
+def test_activate_engine_selection_couples_state(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+
+    payload = api._activate_engine_selection("nemotron")
+    assert api.settings.engine == "nemotron"
+    assert api.settings.local_engine == "nemotron"
+    assert api.settings.live_transcription is True
+    assert api.settings.live_transcription_method == "streaming"
+    assert payload == {
+        "live_transcription": True,
+        "live_transcription_method": "streaming",
+    }
+
+    payload = api._activate_engine_selection("local")
+    assert api.settings.local_engine == "local"
+    assert api.settings.live_transcription_method == "chunked"
+    assert payload == {"live_transcription_method": "chunked"}
+
+    api.settings.engine = "nemotron"
+    api.settings.local_engine = "nemotron"
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "streaming"
+    payload = api._activate_engine_selection("groq")
+    assert api.settings.engine == "groq"
+    assert api.settings.local_engine == "nemotron", "cloud keeps the local memory"
+    assert api.settings.live_transcription_method == "chunked"
+    assert payload == {"live_transcription_method": "chunked"}

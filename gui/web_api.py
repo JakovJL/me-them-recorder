@@ -1444,9 +1444,10 @@ class WebApi:
                     self.settings.local_runtime_prompt_seen,
                     self.settings.engine,
                     self.settings.mode,
+                    self.settings.local_engine,
                 )
                 self.settings.local_runtime_prompt_seen = True
-                self.settings.engine = engine
+                self._activate_engine_selection(engine)
                 self.settings.mode = mode
                 if self._persist_settings():
                     self._local_setup_state.update(
@@ -1457,6 +1458,7 @@ class WebApi:
                         self.settings.local_runtime_prompt_seen,
                         self.settings.engine,
                         self.settings.mode,
+                        self.settings.local_engine,
                     ) = previous
                     error = _msg(
                         "error.localRuntimeUnexpected",
@@ -1469,6 +1471,7 @@ class WebApi:
             self._put("settings", {
                 "mode": mode,
                 "engine": engine,
+                "local_engine": self.settings.local_engine,
                 "model_values": _model_values(engine),
                 "model": model,
             })
@@ -1596,7 +1599,7 @@ class WebApi:
             detail = getattr(exc, "detail", "") or str(exc)
             error = _msg(key, message=detail)
 
-        coerced_live_method = False
+        coupling: dict = {}
         with self._local_setup_lock:
             if error:
                 self._local_setup_state.update(state="error", error=error)
@@ -1607,21 +1610,13 @@ class WebApi:
                     self.settings.local_runtime_prompt_seen,
                     self.settings.engine,
                     self.settings.mode,
+                    self.settings.live_transcription,
                     self.settings.live_transcription_method,
+                    self.settings.local_engine,
                 )
                 self.settings.local_runtime_prompt_seen = True
-                self.settings.engine = engine
+                coupling = self._activate_engine_selection(engine)
                 self.settings.mode = mode
-                if (
-                    engine == "nemotron"
-                    and self.settings.live_transcription
-                    and self.settings.live_transcription_method == "chunked"
-                ):
-                    # Mirror set_engine's nemotron coercion here: selecting
-                    # the engine returned needs_local_setup before set_engine
-                    # could coerce, so the setup completion point owns it.
-                    self.settings.live_transcription_method = "streaming"
-                    coerced_live_method = True
                 if self._persist_settings():
                     self._local_setup_state.update(
                         state="complete", stage="complete", component="", error=None
@@ -1631,7 +1626,9 @@ class WebApi:
                         self.settings.local_runtime_prompt_seen,
                         self.settings.engine,
                         self.settings.mode,
+                        self.settings.live_transcription,
                         self.settings.live_transcription_method,
+                        self.settings.local_engine,
                     ) = previous
                     error = _msg(
                         "error.localRuntimeUnexpected",
@@ -1643,11 +1640,11 @@ class WebApi:
             settings_payload = {
                 "mode": mode,
                 "engine": engine,
+                "local_engine": self.settings.local_engine,
                 "model_values": _model_values(engine),
                 "model": self._current_model_for(engine),
             }
-            if coerced_live_method:
-                settings_payload["live_transcription_method"] = "streaming"
+            settings_payload.update(coupling)
             self._put("settings", settings_payload)
             self._put("models_state", self._models_snapshot())
         self._emit_local_setup(engine, mode)
@@ -2416,6 +2413,30 @@ class WebApi:
             "mode": self.settings.mode,
         }
 
+    def _activate_engine_selection(self, engine: str) -> dict:
+        """Apply the engine's model-responsibility coupling to settings.
+
+        Shared by ``set_engine`` and the local-setup completion paths so the
+        ``local_engine`` memory and the Nemotron live coupling cannot drift when
+        an engine becomes active outside the ordinary selector. Returns the
+        changed live-coupling fields for the caller's settings event.
+        """
+        self.settings.engine = engine
+        payload: dict = {}
+        if engine in LOCAL_ENGINE_KEYS:
+            self.settings.local_engine = engine
+        if engine == "nemotron":
+            if not self.settings.live_transcription:
+                self.settings.live_transcription = True
+                payload["live_transcription"] = True
+            if self.settings.live_transcription_method != "streaming":
+                self.settings.live_transcription_method = "streaming"
+                payload["live_transcription_method"] = "streaming"
+        elif self.settings.live_transcription_method == "streaming":
+            self.settings.live_transcription_method = "chunked"
+            payload["live_transcription_method"] = "chunked"
+        return payload
+
     def set_engine(self, value: str, model: Optional[str] = None) -> dict:
         if self._reject_locked_configuration():
             return {"ok": False, "error": _msg("warn.settingsLocked")}
@@ -2444,9 +2465,9 @@ class WebApi:
         plan = self.get_local_setup_plan(key, self.settings.mode)
         if plan["supported"] and not plan["ready"]:
             return {"ok": False, "needs_local_setup": True, "local_setup": plan}
-        self.settings.engine = key
-        if key in LOCAL_ENGINE_KEYS:
-            self.settings.local_engine = key
+        coupling = self._activate_engine_selection(key)
+        if coupling:
+            self._put("settings", coupling)
         if previous_engine == "local" and key != "local":
             # The pooled WhisperX engine holds device memory for the rest of the
             # session, and the engine we just switched to resolves its own
@@ -2479,23 +2500,6 @@ class WebApi:
                 self.settings.live_streaming_model = new_model
             else:
                 self.settings.whisper_model = new_model
-        # Model-responsibility coupling: Whisper/Groq never stream live, and
-        # Nemotron is always a streaming engine with live on. The UI hides the
-        # invalid controls; this is the one place the state can actually change.
-        if key == "nemotron":
-            if (
-                not self.settings.live_transcription
-                or self.settings.live_transcription_method != "streaming"
-            ):
-                self.settings.live_transcription = True
-                self.settings.live_transcription_method = "streaming"
-                self._put("settings", {
-                    "live_transcription": True,
-                    "live_transcription_method": "streaming",
-                })
-        elif self.settings.live_transcription_method == "streaming":
-            self.settings.live_transcription_method = "chunked"
-            self._put("settings", {"live_transcription_method": "chunked"})
         self._persist_settings()
         self._put("settings", {
             "engine": key,
