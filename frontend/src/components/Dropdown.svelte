@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher, onMount, onDestroy } from 'svelte';
-  import { ChevronDown, Check } from 'lucide-svelte';
+  import { ChevronDown, Check, Download, Loader2 } from 'lucide-svelte';
 
   export let value = '';
   export let options = [];
@@ -18,13 +18,21 @@
         ...o.options.map((child) =>
           typeof child === 'string'
             ? { value: child, label: child, disabled: false }
-            : { value: child.value, label: child.label, disabled: Boolean(child.disabled) }
+            : {
+                value: child.value, label: child.label,
+                disabled: Boolean(child.disabled),
+                icon: child.icon || '', badge: child.badge || '',
+                percent: child.percent ?? null,
+              }
         ),
       ];
     }
     return typeof o === 'string'
       ? [{ value: o, label: o, disabled: false }]
-      : [{ value: o.value, label: o.label, disabled: Boolean(o.disabled) }];
+      : [{
+          value: o.value, label: o.label, disabled: Boolean(o.disabled),
+          icon: o.icon || '', badge: o.badge || '', percent: o.percent ?? null,
+        }];
   });
   $: selected = items.find((o) => o.value === value) || null;
 
@@ -107,10 +115,9 @@
   onDestroy(() => window.removeEventListener('mousedown', onWindowClick));
 </script>
 
-<div class="dropdown" class:open class:disabled bind:this={rootEl}>
+<div class="dropdown" class:open class:disabled id={id || undefined} bind:this={rootEl}>
   <button
     type="button"
-    {id}
     class="trigger focus-halo"
     {disabled}
     aria-haspopup="listbox"
@@ -122,9 +129,15 @@
     on:keydown={onKeydown}
   >
     <span class="trigger-label" class:placeholder={!selected}>
-      {selected ? selected.label : '—'}
+      {#if selected?.icon === 'download'}<span class="opt-icon"><Download size={13} /></span>{/if}
+      {#if selected?.icon === 'spinner'}<span class="opt-icon spin"><Loader2 size={13} /></span>{/if}
+      <span class="trigger-text">{selected ? selected.label : '—'}</span>
+      {#if selected?.percent != null}<span class="opt-percent">{selected.percent}%</span>{/if}
     </span>
-    <span class="chevron" class:rotated={open}><ChevronDown size={15} /></span>
+    <span class="trigger-tail">
+      {#if selected?.badge}<span class="opt-badge">{selected.badge}</span>{/if}
+      <span class="chevron" class:rotated={open}><ChevronDown size={15} /></span>
+    </span>
   </button>
 
   {#if open}
@@ -144,8 +157,17 @@
             on:mouseenter={() => { if (!item.disabled) activeIndex = i; }}
             on:click={() => choose(item)}
           >
-            <span class="opt-label">{item.label}</span>
-            {#if item.value === value}<Check size={14} class="opt-check" />{/if}
+            <span class="opt-label">
+              {#if item.icon === 'download'}<span class="opt-icon"><Download size={13} /></span>{/if}
+              {#if item.icon === 'spinner'}<span class="opt-icon spin"><Loader2 size={13} /></span>{/if}
+              {#if !item.icon}<span class="opt-icon-space" aria-hidden="true"></span>{/if}
+              <span class="opt-text">{item.label}</span>
+            </span>
+            <span class="opt-tail">
+              {#if item.badge}<span class="opt-badge">{item.badge}</span>{/if}
+              {#if item.percent != null}<span class="opt-percent">{item.percent}%</span>{/if}
+              {#if item.value === value}<Check size={14} class="opt-check" />{/if}
+            </span>
           </li>
         {/if}
       {/each}
@@ -174,8 +196,10 @@
   .trigger:hover:not(:disabled) { border-color: var(--accent); }
   .open .trigger { border-color: var(--accent); }
 
-  .trigger-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trigger-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .trigger-label.placeholder { color: var(--text-dim); }
+  .trigger-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trigger-tail { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 
   .chevron { display: inline-flex; flex: 0 0 auto; color: var(--text-dim); transition: transform 0.18s ease; }
   .chevron.rotated { transform: rotate(180deg); }
@@ -217,7 +241,14 @@
   .list li.option-disabled { color: var(--text-dim); opacity: 0.45; cursor: not-allowed; }
   .list li.option-disabled.active { background: transparent; }
 
-  .opt-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .opt-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .opt-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .opt-tail { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .opt-icon { color: var(--text-dim); flex: 0 0 auto; }
+  .opt-icon.spin { animation: opt-spin 1s linear infinite; }
+  .opt-icon-space { width: 13px; flex: 0 0 auto; }
+  .opt-badge { font-size: var(--font-size-micro); font-family: var(--font-mono); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 4px; color: var(--text-dim); }
+  .opt-percent { font-family: var(--font-mono); font-size: var(--font-size-micro); color: var(--text-dim); }
   .opt-check { flex: 0 0 auto; color: var(--accent); }
 
   @keyframes pop {
@@ -225,8 +256,11 @@
     to { opacity: 1; transform: translateY(0) scale(1); }
   }
 
+  @keyframes opt-spin { to { transform: rotate(360deg); } }
+
   @media (prefers-reduced-motion: reduce) {
     .list { animation: none; }
     .chevron { transition: none; }
+    .opt-icon.spin { animation: none; }
   }
 </style>

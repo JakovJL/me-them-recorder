@@ -11,6 +11,15 @@ import { setupJsdom, loadComponents } from './svelte-components.mjs';
 const dom = setupJsdom();
 dom.window.pywebview = {
   api: {
+    set_engine: async (engine, model) => ({
+      ok: true,
+      engine,
+      model: model || { local: 'medium', groq: 'whisper-large-v3-turbo', nemotron: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M' }[engine],
+      local_engine: engine === 'groq' ? 'local' : engine,
+      live_transcription: engine === 'nemotron',
+      live_transcription_method: engine === 'nemotron' ? 'streaming' : 'chunked',
+      model_values: [],
+    }),
     set_live_transcription: async (value) => ({ ok: true, value }),
     set_live_transcription_method: async (value) => ({ ok: true, value }),
     set_live_streaming_model: async (value) => ({ ok: true, value }),
@@ -39,9 +48,26 @@ beforeEach(() => {
   settings.update((s) => ({
     ...s,
     mode: 'call',
+    engine: 'local',
+    model: 'medium',
+    local_engine: 'local',
+    groq_model_values: ['whisper-large-v3-turbo'],
     live_transcription: false,
     live_transcription_method: 'chunked',
     live_streaming_model: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+  }));
+  modelsState.update((s) => ({
+    ...s,
+    models: [
+      { id: 'whisper-small', kind: 'whisper', size_id: 'small', name: 'Whisper small', downloaded: false, approx_bytes: 480, languages: null },
+      { id: 'whisper-medium', kind: 'whisper', size_id: 'medium', name: 'Whisper medium', downloaded: true, approx_bytes: 1500, languages: null },
+    ],
+    live_streaming: {
+      ...(s.live_streaming || {}),
+      models: [{ id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', quant: 'Q4_K_M', downloaded: false, download_bytes: 495, languages: ['auto'] }],
+      runtime: { ready: true, version: '1', error: null },
+      download: null,
+    },
   }));
 });
 
@@ -56,63 +82,88 @@ function render() {
   };
 }
 
-function segButtons() {
-  return [...document.querySelectorAll('.live-seg button')];
-}
-
-function modelDropdown() {
-  return document.querySelector('#live-model');
-}
-
-describe('sidebar live transcription module', () => {
-  test('renders Off / Chunked / Streaming with Off active by default', async () => {
+describe('sidebar type and model selector', () => {
+  test('renders the Type segment and the model dropdown', async () => {
     const { cleanup } = render();
-    assert.deepEqual(
-      segButtons().map((b) => b.textContent.trim()),
-      ['Off', 'By chunks', 'Streaming'],
+    const typeButtons = [...document.querySelectorAll('.type-seg button')];
+    assert.deepEqual(typeButtons.map((b) => b.textContent.trim()), ['Local', 'Cloud']);
+    assert.ok(document.querySelector('#model'), 'one unified model selector');
+    assert.equal(document.querySelector('#engine'), null, 'no separate engine dropdown');
+    cleanup();
+  });
+
+  test('switching to Cloud selects the Groq engine', async () => {
+    const calls = [];
+    dom.window.pywebview.api.set_engine = async (engine, model) => {
+      calls.push(['set_engine', engine, model]);
+      return {
+        ok: true, engine: 'groq', model: 'whisper-large-v3-turbo',
+        local_engine: 'local', live_transcription: false,
+        live_transcription_method: 'chunked', model_values: [],
+      };
+    };
+    const { cleanup } = render();
+    document.querySelectorAll('.type-seg button')[1].click();
+    await tick();
+    await tick();
+    assert.deepEqual(calls, [['set_engine', 'groq', undefined]]);
+    assert.equal(get(settings).engine, 'groq');
+    cleanup();
+  });
+
+  test('missing local models carry a download icon; downloaded ones do not', async () => {
+    const { cleanup } = render();
+    document.querySelector('#model .trigger').click();
+    await tick();
+    const rows = [...document.querySelectorAll('#model li[role="option"]')];
+    const rowFor = (text) => rows.find((row) => row.textContent.includes(text));
+    assert.ok(rowFor('Whisper small').querySelector('.opt-icon'), 'missing model badged');
+    assert.equal(rowFor('Whisper medium').querySelector('.opt-icon'), null, 'downloaded model clean');
+    cleanup();
+  });
+
+  test('Nemotron hides the live control and states streaming is always on', async () => {
+    settings.update((s) => ({
+      ...s,
+      engine: 'nemotron',
+      model: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+      live_transcription: true,
+      live_transcription_method: 'streaming',
+    }));
+    const { cleanup } = render();
+    assert.equal(document.querySelector('.live-seg'), null);
+    assert.match(
+      document.querySelector('.module.live .live-note').textContent,
+      /always on/i,
     );
-    assert.equal(segButtons()[0].getAttribute('aria-pressed'), 'true');
-    assert.equal(segButtons()[1].getAttribute('aria-pressed'), 'false');
-    assert.equal(segButtons()[2].getAttribute('aria-pressed'), 'false');
-    assert.equal(modelDropdown(), null, 'model picker hidden while live is off');
     cleanup();
   });
 
-  test('Streaming turns live on and enables the model picker with an install row', async () => {
+  test('Whisper offers Off | By chunks and chunked turns live on', async () => {
+    settings.update((s) => ({
+      ...s,
+      engine: 'local',
+      model: 'medium',
+      live_transcription: false,
+      live_transcription_method: 'chunked',
+    }));
     const { cleanup } = render();
-    segButtons()[2].click();
+    const buttons = [...document.querySelectorAll('.live-seg button')];
+    assert.deepEqual(buttons.map((b) => b.textContent.trim()), ['Off', 'By chunks']);
+    buttons[1].click();
     await tick();
-
-    assert.equal(get(settings).live_transcription, true);
-    assert.equal(get(settings).live_transcription_method, 'streaming');
-    assert.equal(segButtons()[2].getAttribute('aria-pressed'), 'true');
-    assert.equal(segButtons()[0].getAttribute('aria-pressed'), 'false');
-    // Model picker visible and enabled.
-    assert.ok(modelDropdown(), 'model dropdown should be rendered');
-    assert.equal(modelDropdown().disabled, false);
-    // Runtime is missing in the test store → inline Download row.
-    const installRows = [...document.querySelectorAll('.live-install')];
-    assert.equal(installRows.length, 1, 'runtime row only (no catalog models in store)');
-    assert.match(installRows[0].textContent, /Download/);
-    cleanup();
-  });
-
-  test('Chunked disables the streaming model picker with the blocked note', async () => {
-    const { cleanup } = render();
-    segButtons()[2].click();
-    await tick();
-    segButtons()[1].click();
-    await tick();
-
     assert.equal(get(settings).live_transcription, true);
     assert.equal(get(settings).live_transcription_method, 'chunked');
-    assert.equal(segButtons()[1].getAttribute('aria-pressed'), 'true');
-    // The picker stays visible but disabled, with an explanatory note.
-    assert.equal(modelDropdown().disabled, true);
-    const note = document.querySelector('.live-note.live-blocked');
-    assert.ok(note, 'blocked note is shown');
-    assert.match(note.textContent, /unavailable in chunked mode/);
-    assert.equal(document.querySelector('.live-install'), null, 'install rows hidden in chunked mode');
+    cleanup();
+  });
+
+  test('room mode disables chunked live and shows the Call/Online hint', async () => {
+    settings.update((s) => ({ ...s, mode: 'room', engine: 'local', model: 'medium' }));
+    const { cleanup } = render();
+    const [off, chunked] = document.querySelectorAll('.live-seg button');
+    assert.equal(off.disabled, false);
+    assert.equal(chunked.disabled, true);
+    assert.match(document.querySelector('.live-note').textContent, /Room mode/);
     cleanup();
   });
 
@@ -122,34 +173,6 @@ describe('sidebar live transcription module', () => {
     await tick();
     assert.equal(get(settingsOpen), true);
     assert.equal(get(desiredSettingsSection), 'transcription');
-    cleanup();
-  });
-
-  test('model picker stays disabled in chunked mode even when runtime is ready', async () => {
-    modelsState.update((s) => ({
-      ...s,
-      live_streaming: {
-        ...(s.live_streaming || {}),
-        runtime: { ready: true, version: '1', error: null },
-      },
-    }));
-    const { cleanup } = render();
-    segButtons()[1].click();
-    await tick();
-    assert.equal(get(settings).live_transcription_method, 'chunked');
-    assert.equal(modelDropdown().disabled, true);
-    assert.equal(document.querySelector('.live-install'), null, 'no install row in chunked mode');
-    cleanup();
-  });
-
-  test('room mode blocks chunked/streaming and shows the Call/Online hint', async () => {
-    settings.update((s) => ({ ...s, mode: 'room' }));
-    const { cleanup } = render();
-    const [off, chunked, streaming] = segButtons();
-    assert.equal(off.disabled, false, 'Off stays available to clean up the state');
-    assert.equal(chunked.disabled, true);
-    assert.equal(streaming.disabled, true);
-    assert.match(document.querySelector('.live-note').textContent, /Room mode/);
     cleanup();
   });
 });
