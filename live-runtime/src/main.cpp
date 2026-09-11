@@ -22,6 +22,8 @@ namespace {
 constexpr std::size_t kMaxLineBytes = 1024 * 1024;
 constexpr int kProtocolVersion = 1;
 constexpr std::size_t kStableHypothesisCount = 3;
+// 4 hours of 16 kHz mono float PCM is the offline buffer ceiling.
+constexpr std::size_t kMaxOfflineSamples = 16000ULL * 60ULL * 60ULL * 4ULL;
 
 struct StreamView {
     std::deque<std::string> full_history;
@@ -347,7 +349,8 @@ public:
             return "{\"protocol_version\":1,\"runtime\":\"MeThemLiveRuntime\",\"transcribe_version\":" +
                    json_escape(transcribe_version()) +
                    ",\"transcribe_commit\":" + json_escape(transcribe_version_commit()) +
-                   ",\"capabilities\":[\"streaming\",\"multi-session\",\"cpu\"" + vulkan + "]}";
+                   ",\"capabilities\":[\"streaming\",\"multi-session\"," +
+                   json_escape("offline") + ",\"cpu\"" + vulkan + "]}";
         }
         if (method == "load_model") return load_model(params);
         if (method == "unload_model") {
@@ -357,6 +360,9 @@ public:
         if (method == "begin") return begin(params);
         if (method == "feed") return feed(params, false);
         if (method == "finalize") return feed(params, true);
+        if (method == "offline_begin") return offline_begin(params);
+        if (method == "offline_feed") return offline_feed(params);
+        if (method == "offline_run") return offline_run(params);
         if (method == "shutdown") {
             shutdown_ = true;
             unload();
@@ -372,6 +378,9 @@ private:
     ModelPtr model_;
     std::map<std::string, SessionPtr> sessions_;
     std::map<std::string, StreamView> stream_views_;
+    std::vector<float> offline_samples_;
+    std::string offline_language_;
+    bool offline_active_ = false;
     bool shutdown_ = false;
 
     static const std::string & string_param(const Json & params, const char * key) {
@@ -383,6 +392,9 @@ private:
     void unload() {
         sessions_.clear();
         stream_views_.clear();
+        offline_samples_.clear();
+        offline_language_.clear();
+        offline_active_ = false;
         model_.reset();
     }
 
@@ -542,6 +554,78 @@ private:
             throw std::runtime_error(std::string("stream operation failed: ") + transcribe_status_string(status));
         }
         return snapshot(stream, found->second.get(), update.input_received_ms, final);
+    }
+
+    std::string offline_begin(const Json & params) {
+        if (!model_) throw std::runtime_error("model is not loaded");
+        const Json & language = params.at("language");
+        if (language.kind != Json::Kind::Null && language.kind != Json::Kind::String) {
+            throw std::runtime_error("language must be a string");
+        }
+        offline_language_ = language.kind == Json::Kind::String ? language.string : "";
+        offline_samples_.clear();
+        offline_active_ = true;
+        return "{}";
+    }
+
+    std::string offline_feed(const Json & params) {
+        if (!offline_active_) throw std::runtime_error("offline session is not active");
+        const std::vector<std::uint8_t> bytes = decode_base64(string_param(params, "pcm16"));
+        if (bytes.empty() || bytes.size() % 2 != 0) throw std::runtime_error("invalid pcm16 payload");
+        const std::size_t incoming = bytes.size() / 2;
+        if (offline_samples_.size() + incoming > kMaxOfflineSamples) {
+            throw std::runtime_error("offline buffer limit exceeded");
+        }
+        for (std::size_t index = 0; index < incoming; ++index) {
+            const std::uint16_t packed = static_cast<std::uint16_t>(bytes[index * 2]) |
+                (static_cast<std::uint16_t>(bytes[index * 2 + 1]) << 8);
+            const std::int32_t pcm = packed >= 0x8000u
+                ? static_cast<std::int32_t>(packed) - 0x10000
+                : static_cast<std::int32_t>(packed);
+            offline_samples_.push_back(static_cast<float>(pcm) / 32768.0f);
+        }
+        return "{\"buffered_ms\":" + std::to_string(
+            static_cast<std::int64_t>(offline_samples_.size()) * 1000 / 16000) + "}";
+    }
+
+    std::string offline_run(const Json &) {
+        if (!offline_active_) throw std::runtime_error("offline session is not active");
+        if (offline_samples_.empty()) throw std::runtime_error("no audio was fed");
+        transcribe_session * raw = nullptr;
+        const transcribe_status init = transcribe_session_init(model_.get(), nullptr, &raw);
+        if (init != TRANSCRIBE_OK) {
+            throw std::runtime_error(std::string("session init failed: ") + transcribe_status_string(init));
+        }
+        SessionPtr session(raw);
+        transcribe_run_params run_params;
+        transcribe_run_params_init(&run_params);
+        run_params.language = offline_language_.empty() ? nullptr : offline_language_.c_str();
+        const transcribe_status status = transcribe_run(
+            session.get(), offline_samples_.data(),
+            static_cast<int>(offline_samples_.size()), &run_params
+        );
+        if (status != TRANSCRIBE_OK) {
+            throw std::runtime_error(std::string("offline run failed: ") + transcribe_status_string(status));
+        }
+        const char * text = transcribe_full_text(session.get());
+        const char * detected = transcribe_detected_language(session.get());
+        const int count = transcribe_n_segments(session.get());
+        std::string segments = "[";
+        for (int index = 0; index < count; ++index) {
+            transcribe_segment row;
+            transcribe_segment_init(&row);
+            if (transcribe_get_segment(session.get(), index, &row) != TRANSCRIBE_OK) continue;
+            if (segments.size() > 1) segments += ",";
+            segments += "{\"t0_ms\":" + std::to_string(row.t0_ms) +
+                        ",\"t1_ms\":" + std::to_string(row.t1_ms) +
+                        ",\"text\":" + json_escape(row.text != nullptr ? row.text : "") + "}";
+        }
+        segments += "]";
+        offline_samples_.clear();
+        offline_active_ = false;
+        return "{\"text\":" + json_escape(text != nullptr ? text : "") +
+               ",\"language\":" + json_escape(detected != nullptr ? detected : "") +
+               ",\"segments\":" + segments + "}";
     }
 };
 
