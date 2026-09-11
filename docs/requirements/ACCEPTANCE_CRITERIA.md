@@ -223,9 +223,61 @@ manual or automated tests without changing their meaning.
 
 ## Analysis, settings, and application lifecycle
 
+### AC-TRN-007 — File import and batch transcription
+
+**Covers:** TRN-010, TRN-011.
+
+- **Given** the user picks one audio file (or several) from disk
+- **When** transcription starts
+- **Then** each file runs through the Room pipeline as its own job, shows
+  per-file progress, and never disturbs the current workspace or a running
+  recording.
+- **And** the optional `me`/`them` split appears only when the pyannote model
+  and a non-CPU runtime are available; otherwise the file transcribes as
+  plain text without pretending to split speakers.
+- **And** a batch failure marks only the failing file; `cancel_batch` stops
+  after the current file.
+
+### AC-TRN-008 — One sidebar engine selection
+
+**Covers:** TRN-012, TRN-008.
+
+- **Given** the sidebar shows a Type segment (Local/Cloud) and one grouped
+  Model dropdown
+- **When** the user picks any engine/model pair
+- **Then** the choice applies as a single atomic engine/model switch, shows a
+  download affordance for missing models, and never starts a download without
+  explicit confirmation.
+- **And** each engine's live behavior matches its promise (Local WhisperX/
+  Groq chunked or off, Nemotron always streaming, native Parakeet/GigaAM
+  final-only).
+
+### AC-OUT-006 — Glossary templates lifecycle
+
+**Covers:** OUT-007, TRN-006.
+
+- **Given** glossary templates exist (bundled starters and user templates)
+- **When** the user seeds a recording/import, applies a template to a saved
+  transcript, or re-transcribes retained source audio
+- **Then** the rewrite shows a preview with one-level undo, and a failed
+  apply leaves the previous text unchanged.
+
+### AC-APP-003 — Global hotkeys and MCP surface
+
+**Covers:** APP-004, APP-005.
+
+- **Given** the user has configured global recording hotkeys
+- **When** a hotkey is pressed while another application has focus
+- **Then** recording starts/stops (subject to the normal admission guards)
+  and the tray status reflects the change.
+- **Given** the MCP server is registered in an assistant client
+- **When** the assistant calls list/search/get tools
+- **Then** it reads saved meetings read-only from `output/`, including while
+  the GUI is closed, and no tool can write or delete anything.
+
 ### AC-ANA-001 — Analysis and grounded Q&A
 
-**Covers:** ANA-001, ANA-002.
+**Covers:** ANA-001, ANA-002, ANA-006.
 
 - **Given** a completed transcript exists
 - **When** the user starts a summary or asks a question
@@ -233,6 +285,8 @@ manual or automated tests without changing their meaning.
   success, or a localized error.
 - **And** Q&A evidence contains timestamps from the transcript.
 - **And** an unsupported answer is reported as not found rather than invented.
+- **And** in-flight summary and Q&A generation can be cancelled cooperatively
+  without erasing a previously saved analysis.
 
 ### AC-ANA-002 — Privacy and estimation
 

@@ -14,6 +14,10 @@ expanded.
 | REC-005 | AC-REC-003 | TC-REC-005 | Automated: transcription failure/retry tests |
 | CAP-001 | AC-CAP-001 | TC-REC-003 | Automated: missing/silent and final compact-timeline interruption warnings; manual device recovery coverage required |
 | TRN-003, TRN-007 | AC-REC-005 | TC-REC-004, TC-REC-007, TC-REC-008 | Automated: settings migration, live delta, Quick lifecycle, Improve/cancel/failure tests; native timing/audio quality manual coverage required |
+| TRN-010, TRN-011 | AC-TRN-007 | — | Automated: importer/batch WebApi tests |
+| TRN-012, TRN-008 | AC-TRN-008 | — | Automated: settings coupling, sidebar model tests; manual hardware pass required |
+| OUT-006 | — | — | Automated: provenance/meta sidecar tests |
+| OUT-007, TRN-006 | AC-OUT-006 | TC-SET-001 | Automated: glossary/template store tests |
 | TRN-008, NFR-008 | AC-TRN-005 | TC-TRN-007 | Automated: catalog, downloader, archive/path/protocol and crash-fallback contracts; Target: native build plus full corpus/hardware/update audit |
 | TRN-009 | AC-TRN-006 | TC-TRN-008 | Automated: raw silence/room-tone/quiet/final-tail classification, Call/Online channel skipping, and conservative Russian draft hint |
 | TRN-004 | AC-TRN-001 | TC-TRN-001, TC-TRN-002 | Automated: setup/model guard tests |
@@ -33,6 +37,11 @@ expanded.
 | APP-001 | AC-APP-001 | TC-APP-001 | Target: native tray smoke test |
 | APP-002 | AC-APP-002 | TC-APP-002 | Automated: updater tests; release channel manual coverage required |
 | APP-003 | AC-TRN-004 | TC-TRN-004 | Automated: device/mode guard tests |
+| APP-004 | AC-APP-003 | — | Automated: hotkey manager tests; manual global-focus coverage required |
+| APP-005 | AC-APP-003 | — | Automated: MCP queries/server/registration tests; manual client registration pass required |
+| ANA-006 | AC-ANA-001 | — | Automated: analysis/question cancel tests |
+| ANA-007 | — | — | Automated: analysis/custom-provider tests |
+| ANA-008 | — | — | Automated: cancel/exit-confirm tests |
 | NFR-001, NFR-002 | AC-TRN-002, AC-OUT-001 | TC-TRN-003, TC-OUT-001 | Automated: atomic write/download tests |
 | NFR-003 | AC-REC-002, AC-APP-001 | TC-REC-001, TC-APP-001 | Automated: worker/state-lock tests; manual shutdown coverage required |
 | NFR-004 | AC-OUT-002 | TC-OUT-002, TC-TRN-006 | Automated: schema compatibility tests |
