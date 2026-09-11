@@ -1697,6 +1697,7 @@ class WebApi:
                 "local_engine": self.settings.local_engine,
                 "model_values": _model_values(engine),
                 "model": self._current_model_for(engine),
+                "native_model": self.settings.native_model,
             }
             settings_payload.update(coupling)
             self._put("settings", settings_payload)
@@ -2068,6 +2069,8 @@ class WebApi:
         needs_torch_runtime = engine_key == "local" or mode_key in ("room", "online")
         if engine_key == "nemotron":
             needs_torch_runtime = mode_key == "room"
+        if engine_key == "native":
+            needs_torch_runtime = with_diarization and mode_key in ("room", "online")
         if (
             runtime_manager.use_external_runtime()
             and needs_torch_runtime
@@ -2083,13 +2086,6 @@ class WebApi:
                     return _msg("error.liveStreamingNotReady")
                 return None
         if engine_key == "native":
-            if (
-                with_diarization
-                and mode_key in ("room", "online")
-                and runtime_manager.use_external_runtime()
-                and not runtime_manager.validate_runtime()
-            ):
-                return _msg("error.localRuntimeNotInstalled")
             from live_model_manager import is_downloaded
             from live_runtime_manager import supports_offline
 
@@ -5990,6 +5986,17 @@ class WebApi:
                                     wav_paths={"me": Path(job["dest"])},
                                     delete_wav=self.settings.delete_wav_after,
                                 )
+                                if self.settings.engine == "native":
+                                    from output import save_transcription_metadata
+
+                                    save_transcription_metadata(
+                                        job["stem"],
+                                        "final",
+                                        "offline",
+                                        self._current_model_for("native"),
+                                        self.settings.language,
+                                        engine="native",
+                                    )
                         except Exception as exc:  # noqa: BLE001
                             log.exception("batch save failed for %s", job["name"])
                             job["status"] = "failed"

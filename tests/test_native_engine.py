@@ -145,3 +145,101 @@ def test_engine_prefers_runtime_language_for_segments_on_auto(tmp_path, monkeypa
 def test_engine_unknown_model_raises():
     with pytest.raises(NativeOfflineError):
         NativeOfflineEngine("nope").transcribe("x.wav", TranscribeParams(language="ru"))
+
+
+def test_engine_collapses_client_failures_to_native_offline_error(
+    tmp_path, monkeypatch
+):
+    from live_model_manager import find_live_model
+
+    info = find_live_model("parakeet-tdt-0.6b-v2-Q8_0")
+    monkeypatch.setattr(
+        "transcribe.native_engine.validate_model",
+        lambda model_id: tmp_path / info.filename,
+    )
+    monkeypatch.setattr(
+        "transcribe.native_engine.load_audio_mono",
+        lambda path: np.ones(16000, dtype=np.float32) * 0.1,
+    )
+
+    class _BrokenClient(_FakeClient):
+        def offline_run(self, *, duration_seconds):
+            raise RuntimeError("worker crashed")
+
+    engine = NativeOfflineEngine(info.id, client=_BrokenClient([]))
+    with pytest.raises(NativeOfflineError, match="offline decode failed"):
+        engine.transcribe("x.wav", TranscribeParams(language="en"))
+
+
+def test_engine_lets_progress_callback_errors_escape(tmp_path, monkeypatch):
+    from live_model_manager import find_live_model
+
+    info = find_live_model("parakeet-tdt-0.6b-v2-Q8_0")
+    monkeypatch.setattr(
+        "transcribe.native_engine.validate_model",
+        lambda model_id: tmp_path / info.filename,
+    )
+    monkeypatch.setattr(
+        "transcribe.native_engine.load_audio_mono",
+        lambda path: np.ones(16000, dtype=np.float32) * 0.1,
+    )
+
+    class _Cancelled(Exception):
+        pass
+
+    def progress(done, total):
+        raise _Cancelled()
+
+    client = _FakeClient(
+        [{"t0_ms": 0, "t1_ms": 500, "text": "hello"}]
+    )
+    engine = NativeOfflineEngine(info.id, client=client)
+    with pytest.raises(_Cancelled):
+        engine.transcribe(
+            "x.wav", TranscribeParams(language="en"), progress=progress
+        )
+
+
+def test_engine_offsets_each_span_for_a_chunked_model(tmp_path, monkeypatch):
+    from live_model_manager import find_live_model
+
+    info = find_live_model("gigaam-v3-e2e-rnnt-Q8_0")
+    assert info.chunk_seconds > 0, "the multi-span path needs a chunked model"
+    monkeypatch.setattr(
+        "transcribe.native_engine.validate_model",
+        lambda model_id: tmp_path / info.filename,
+    )
+    loud = np.ones(16000 * 2, dtype=np.float32) * 0.2
+    silence = np.zeros(16000 * 2, dtype=np.float32)
+    samples = np.concatenate([loud, silence, loud])
+    monkeypatch.setattr(
+        "transcribe.native_engine.load_audio_mono", lambda path: samples
+    )
+
+    class _SpanClient(_FakeClient):
+        def __init__(self):
+            super().__init__([])
+            self.queued = [
+                {
+                    "language": "ru",
+                    "segments": [{"t0_ms": 100, "t1_ms": 900, "text": "раз"}],
+                },
+                {
+                    "language": "ru",
+                    "segments": [{"t0_ms": 200, "t1_ms": 1000, "text": "два"}],
+                },
+            ]
+
+        def offline_run(self, *, duration_seconds):
+            self.durations.append(duration_seconds)
+            return self.queued.pop(0)
+
+    client = _SpanClient()
+    engine = NativeOfflineEngine(info.id, client=client)
+    segments = engine.transcribe("x.wav", TranscribeParams(language="ru"))
+
+    assert client.durations == [2.0, 2.0]
+    assert [(s.start, s.end, s.text) for s in segments] == [
+        (0.1, 0.9, "раз"),
+        (4.2, 5.0, "два"),
+    ]

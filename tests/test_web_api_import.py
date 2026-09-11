@@ -499,6 +499,11 @@ def test_transcribe_imported_batch_copies_transcribes_and_saves(monkeypatch, tmp
     api._transcribe_imported_audio = _fake_transcribe(
         [Segment(start=0.0, end=1.2, text="hello", speaker=None)]
     )
+    meta_calls = []
+    monkeypatch.setattr(
+        "output.save_transcription_metadata",
+        lambda *args, **kwargs: meta_calls.append((args, kwargs)),
+    )
 
     result = api.transcribe_imported_batch(
         [str(src_dir / "notes.wav"), str(src_dir / "call.mp3")],
@@ -514,6 +519,8 @@ def test_transcribe_imported_batch_copies_transcribes_and_saves(monkeypatch, tmp
     assert (out_path / "notes.json").exists()
     assert (out_path / "notes.txt").exists()
     assert (out_path / "call.json").exists()
+    # Non-native engines keep writing transcripts without native provenance.
+    assert meta_calls == []
     snapshot = api._batch_snapshot()
     assert snapshot["state"] == "ready"
     assert snapshot["done"] == 2
@@ -632,6 +639,38 @@ def test_transcribe_imported_batch_derives_unique_stems(monkeypatch, tmp_path):
     assert stems == ["notes", "notes-2"]
     assert (out_path / "notes.json").exists()
     assert (out_path / "notes-2.json").exists()
+
+
+def test_transcribe_imported_batch_writes_native_provenance(monkeypatch, tmp_path):
+    api, out_path = _batch_api(monkeypatch, tmp_path)
+    api.settings.engine = "native"
+    api.settings.native_model = "gigaam-v3-e2e-rnnt-Q8_0"
+    api.settings.language = "ru"
+    calls = []
+    monkeypatch.setattr(
+        "output.save_transcription_metadata",
+        lambda *args, **kwargs: calls.append((args, kwargs)),
+    )
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "call.wav").write_bytes(b"RIFF")
+    api._transcribe_imported_audio = _fake_transcribe(
+        [Segment(start=0.0, end=1.0, text="привет", speaker=None)]
+    )
+
+    result = api.transcribe_imported_batch(
+        [str(src_dir / "call.wav")], with_diarization=False
+    )
+
+    assert result["ok"] is True
+    _wait_batch_done(api)
+    assert (out_path / "call.json").exists()
+    assert calls == [
+        (
+            ("call", "final", "offline", "gigaam-v3-e2e-rnnt-Q8_0", "ru"),
+            {"engine": "native"},
+        )
+    ]
 
 
 def test_transcribe_imported_batch_refuses_while_transcribing(monkeypatch, tmp_path):
@@ -768,3 +807,21 @@ def test_native_room_requires_pyannote_but_not_whisper(monkeypatch):
     )
     error = api._check_required_models_ready()
     assert error is not None and error["key"] == "error.localModelNotDownloaded"
+
+
+def test_native_room_import_without_diarization_skips_torch_runtime(monkeypatch):
+    api = _import_api(monkeypatch, Path("tmp-does-not-matter"))
+    api.settings.engine = "native"
+    api.settings.mode = "room"
+    api.settings.native_model = "parakeet-tdt-0.6b-v2-Q8_0"
+    api._room_blocked_by_device = lambda: False
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr("runtime_manager.validate_runtime", lambda: False)
+    monkeypatch.setattr("live_runtime_manager.supports_offline", lambda: True)
+    monkeypatch.setattr(
+        "live_model_manager.is_downloaded", lambda model_id, *a, **k: True
+    )
+
+    assert api._check_required_models_ready(with_diarization=False) is None
+    error = api._check_required_models_ready(with_diarization=True)
+    assert error is not None and error["key"] == "error.localRuntimeNotInstalled"

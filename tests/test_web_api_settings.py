@@ -873,6 +873,38 @@ def test_download_local_setup_nemotron_coerces_chunked_to_streaming(monkeypatch)
     )
 
 
+def test_download_local_setup_native_reports_the_installed_model(monkeypatch):
+    """The completion payload must echo native_model.
+
+    ``selectTranscriptionModel`` returns on ``needs_local_setup`` before
+    ``mergeEngineSelection``, so the settings store only learns the installed
+    native model from this event.
+    """
+    api = _api_ready_for_nemotron_download(monkeypatch)
+    api.settings.engine = "local"
+    api.settings.native_model = "gigaam-v3-e2e-rnnt-Q8_0"
+    api.get_local_setup_plan = lambda engine, mode: {
+        "components": [{"id": api.settings.native_model}],
+        "download_bytes": 0,
+    }
+    monkeypatch.setattr(
+        api, "_start_live_download", lambda component: {"ok": True}
+    )
+
+    result = api.download_local_setup("native", "call")
+
+    assert result["ok"] is True
+    _wait_setup_job_settled(api)
+    assert api._local_setup_state["state"] == "complete"
+    settings_events = [
+        event for event in api.poll() if event["kind"] == "settings"
+    ]
+    assert any(
+        event["payload"].get("native_model") == "gigaam-v3-e2e-rnnt-Q8_0"
+        for event in settings_events
+    )
+
+
 def test_download_local_setup_nemotron_room_downloads_whisper_model(monkeypatch):
     """A Room plan's whisper component installs through the same managed
     model download the local branch uses, and success persists the engine."""

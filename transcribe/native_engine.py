@@ -29,6 +29,15 @@ class NativeOfflineError(RuntimeError):
     pass
 
 
+def _collapse_runtime_call(operation: Callable, *args, **kwargs):
+    try:
+        return operation(*args, **kwargs)
+    except NativeOfflineError:
+        raise
+    except Exception as exc:
+        raise NativeOfflineError(f"offline decode failed: {exc}") from exc
+
+
 def language_hint_for(model_id: str, requested: Optional[str]) -> tuple[str, bool]:
     """Return ``(hint, fell_back)`` for a native model.
 
@@ -124,7 +133,7 @@ class NativeOfflineEngine:
             return []
 
         client = self._runtime_client()
-        client.load_model(model_path, backend="auto")
+        _collapse_runtime_call(client.load_model, model_path, backend="auto")
         if stage is not None:
             stage("transcribing")
 
@@ -141,15 +150,16 @@ class NativeOfflineEngine:
         feed_samples = int(_FEED_SECONDS * _SAMPLE_RATE)
         for span_start, span_end in spans:
             chunk = np.asarray(samples[span_start:span_end], dtype=np.float32)
-            client.offline_begin(hint)
+            _collapse_runtime_call(client.offline_begin, hint)
             for offset in range(0, chunk.size, feed_samples):
                 piece = chunk[offset:offset + feed_samples]
                 pcm16 = np.clip(
                     np.rint(piece * 32767.0), -32768, 32767
                 ).astype(np.int16)
-                client.offline_feed(pcm16)
-            result = client.offline_run(
-                duration_seconds=chunk.size / _SAMPLE_RATE
+                _collapse_runtime_call(client.offline_feed, pcm16)
+            result = _collapse_runtime_call(
+                client.offline_run,
+                duration_seconds=chunk.size / _SAMPLE_RATE,
             )
             offset_seconds = span_start / _SAMPLE_RATE
             runtime_language = str(result.get("language") or "").strip()

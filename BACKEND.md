@@ -256,7 +256,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   applies the same native gates, refusing `error.liveStreamingNotReady` when
   the runtime lacks `offline` or the GGUF is not downloaded (it checks the
   pass's effective model, so a downloaded Improve override is not refused
-  because the remembered `native_model` is not downloaded).
+  because the remembered `native_model` is not downloaded); an import with
+  `with_diarization=False` also relaxes the Torch-runtime demand, because a
+  plain Room/Online import folds the one track through the sidecar without
+  pyannote.
   `download_local_setup` routes `nemotron` and `native` alike through
   `_run_nemotron_setup`, which classifies the selected `native_model` id as a
   live component next to `live-runtime` and `live_streaming_model`.
@@ -490,7 +493,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   also declare `family` (`parakeet`/`gigaam`), `streaming=False`, `languages`,
   and `chunk_seconds` (20 for GigaAM, 0 for one-pass models).
   `DEFAULT_NATIVE_MODEL` is `parakeet-tdt-0.6b-v3-Q5_K_M`, and
-  `native_model_ids()` / `find_native_model()` / `is_downloaded()` serve the
+  `native_model_ids()` and `is_downloaded()` serve the
   native pickers and readiness checks. Downloads are
   explicit HTTPS, resumable through `.part`, verified before rename, and marked
   complete only after an atomic sidecar marker. Arbitrary GGUF discovery is not
@@ -802,7 +805,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `language_hint_for`'s `fell_back` flag into the localized
   `warn.nativeLanguageFallback`. The optional glossary prompt is
   ignored by design; a runtime/model/timeout failure collapses into
-  `NativeOfflineError`.
+  `NativeOfflineError`. Batch imports under `native` mirror the Stop path's
+  provenance after the transcript save (`quality="final"`, `method="offline"`,
+  the selected quant, and the batch language); other engines' batch output is
+  unchanged.
 - `whisperx_engine.py`: `WhisperXEngine` — local GPU inference, `int8_float16`
   compute type with VRAM-aware fallback. App-owned WAV/FLAC/Ogg Opus files are
   decoded in-process with `soundfile` and the shared preprocessor, so standalone builds
