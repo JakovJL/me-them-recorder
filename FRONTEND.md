@@ -502,7 +502,10 @@ string lives in the frontend dictionary.
   `weekdayLabels` / `monthLabel` / `dateLabel`. `weekdayLabels` prefers the
   compact `narrow` glyphs but falls back to `short` forms (пн, Mon) whenever
   the seven narrow labels collide (ru п/в/с, en T/S); CJK narrow sets such as
-  月火水木金土日 are distinct and stay.
+  月火水木金土日 are distinct and stay. The history recency filter also lives
+  here: `periodStartKey` / `meetingInPeriod` implement the rolling
+  `week`/`month`/`quarter` windows (the last 7/30/90 local days, today
+  included); records without a usable date pass only `all`.
 - `src/lib/transcription.js` — pure helpers for the processing UI:
   `decodeTranscriptionProgress` (phase + overall percent from the backend's
   per-phase 1000-unit progress pairs), `transcriptionLabelKey` (i18n key for
@@ -750,7 +753,11 @@ string lives in the frontend dictionary.
   `window.confirm` / `window.prompt`, which ignored the app's CSS theme. A
   per-day heat **calendar panel**
   (`MeetingsCalendar.svelte`, driven by `calendar.js`) filters the list to the
-  selected day (combined with text search as AND). Copy loads
+  selected day (combined with text search as AND). A rolling recency segment
+  (**All / Week / Month / 3 months** — the last 7/30/90 local days,
+  `calendar.js:periodStartKey`/`meetingInPeriod`) sits in the same row as the
+  calendar toggle and composes with the day and the search as AND; records
+  without a usable date are excluded from an active period. Copy loads
   and formats the full saved transcript in Python, avoiding a large text payload
   over the JS bridge. Opening an item restores its transcript and optional
   saved analysis; malformed files are omitted without breaking the list.

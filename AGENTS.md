@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.198** (standalone Windows
+- Current release: **v0.1.0-alpha.199** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   an immediate Stop transition that freezes capture and the timer before the
   final live drain, saved-meeting history, a preflight analysis
@@ -228,6 +228,10 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   kept, provenance is `quality="final"`/`"improved"` + `method="offline"`, and
   every string ships in the shared `native-feature.js` block across all 15
   locales.
+  The latest batch adds a rolling recency filter to meeting history
+  (All / Week / Month / 3 months = the last 7/30/90 local days) next to the
+  calendar toggle, composed as AND with the calendar day and the text search,
+  localized in all 15 languages.
   The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -428,7 +432,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (979 tests); `frontend/tests/` has 18 Node test files (395 tests) |
+| `tests/` | pytest suite (979 tests); `frontend/tests/` has 18 Node test files (402 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |

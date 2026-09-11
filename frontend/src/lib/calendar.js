@@ -35,6 +35,35 @@ export function meetingsByDay(meetings) {
 }
 
 /**
+ * Rolling window lengths (in local days, today included) for the History
+ * recency filter. A period missing from the map means "no bound" (all).
+ */
+export const HISTORY_PERIOD_DAYS = { week: 7, month: 30, quarter: 90 };
+
+/**
+ * Earliest local day a history period shows, as a YYYY-MM-DD key, or null for
+ * an unbounded period. Windows roll from today and include it: "week" is the
+ * last 7 local days, so the 7th day back is still shown.
+ */
+export function periodStartKey(period, now = new Date()) {
+  const days = HISTORY_PERIOD_DAYS[period];
+  if (!days) return null;
+  return dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1)));
+}
+
+/**
+ * Whether a meeting record falls inside the rolling history period. Silent
+ * "all" passes records without a usable date; an active period excludes them
+ * (an undated record cannot be proven recent).
+ */
+export function meetingInPeriod(meeting, period, now = new Date()) {
+  const start = periodStartKey(period, now);
+  if (!start) return true;
+  const day = meetingDay(meeting);
+  return Boolean(day) && day >= start;
+}
+
+/**
  * Build the visible month grid as 7-column cells. Each cell is
  * { day, key, inMonth }; leading/trailing padding cells have day/key null.
  * Weeks start on Monday (the convention for ru/uk and most supported locales).

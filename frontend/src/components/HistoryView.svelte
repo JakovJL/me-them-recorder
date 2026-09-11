@@ -6,7 +6,7 @@
   import MeetingsCalendar from './MeetingsCalendar.svelte';
   import EmptyState from './EmptyState.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { meetingDay, dateLabel } from '../lib/calendar.js';
+  import { meetingDay, meetingInPeriod, dateLabel } from '../lib/calendar.js';
 
   // The summary model's icon ids (analysis "icon" field, mirroring
   // analysis.core.ICON_IDS) map onto glyphs for the meeting chip. A meeting
@@ -35,6 +35,15 @@
   // YYYY-MM-DD chosen in the calendar panel; null shows all meetings. Combined
   // with the text search as AND (search runs inside the selected day).
   let selectedDate = null;
+  // Rolling recency window ("all" | "week" | "month" | "quarter"). Composes
+  // with the calendar day and the search as AND; session-only by design.
+  let selectedPeriod = 'all';
+  const PERIOD_OPTIONS = [
+    { value: 'all', labelKey: 'history.periodAll' },
+    { value: 'week', labelKey: 'history.periodWeek' },
+    { value: 'month', labelKey: 'history.periodMonth' },
+    { value: 'quarter', labelKey: 'history.period3Months' },
+  ];
 
   // Opening a meeting stays available while an analysis/Q&A runs in the
   // background (the job saves its result for the meeting it belongs to);
@@ -43,9 +52,12 @@
     || $transcriptionState === 'running';
   $: locked = busy || $analysisState === 'running' || $questionState === 'running';
   $: query = search.trim().toLocaleLowerCase();
+  $: periodMeetings = selectedPeriod === 'all'
+    ? $meetings
+    : $meetings.filter((meeting) => meetingInPeriod(meeting, selectedPeriod));
   $: dayMeetings = selectedDate
-    ? $meetings.filter((meeting) => meetingDay(meeting) === selectedDate)
-    : $meetings;
+    ? periodMeetings.filter((meeting) => meetingDay(meeting) === selectedDate)
+    : periodMeetings;
   $: filtered = dayMeetings.filter((meeting) => {
     if (!query) return true;
     const haystack = [
@@ -176,7 +188,22 @@
     </button>
   </header>
 
-  <MeetingsCalendar {selectedDate} on:select={(e) => onSelectDay(e.detail)} />
+  <MeetingsCalendar {selectedDate} on:select={(e) => onSelectDay(e.detail)}>
+    <div
+      slot="filters"
+      class="seg-control period-seg"
+      role="group"
+      aria-label={$t('history.periodFilter')}
+    >
+      {#each PERIOD_OPTIONS as option (option.value)}
+        <button
+          class:active={selectedPeriod === option.value}
+          aria-pressed={selectedPeriod === option.value}
+          on:click={() => (selectedPeriod = option.value)}
+        >{$t(option.labelKey)}</button>
+      {/each}
+    </div>
+  </MeetingsCalendar>
 
   <div class="toolbar panel">
     <Search size={16} />
@@ -195,8 +222,12 @@
     <EmptyState variant="card" title={$t('history.emptyTitle')} description={$t('history.emptyDesc')}>
       <span slot="icon"><FileText size={28} /></span>
     </EmptyState>
-  {:else if selectedDate && !dayMeetings.length}
+  {:else if selectedDate && selectedPeriod === 'all' && !dayMeetings.length}
     <EmptyState variant="card" title={$t('history.calendarNoMeetingsDay')}>
+      <span slot="icon"><CalendarIcon size={26} /></span>
+    </EmptyState>
+  {:else if selectedPeriod !== 'all' && !dayMeetings.length}
+    <EmptyState variant="card" title={$t('history.periodNoMeetings')}>
       <span slot="icon"><CalendarIcon size={26} /></span>
     </EmptyState>
   {:else if !filtered.length}

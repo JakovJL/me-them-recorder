@@ -1,8 +1,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  dateLabel, dayHeat, dayKey, intlLocale, meetingDay, meetingsByDay, monthGrid,
-  monthLabel, shiftMonth, weekdayLabels,
+  dateLabel, dayHeat, dayKey, intlLocale, meetingDay, meetingInPeriod, meetingsByDay,
+  monthGrid, monthLabel, periodStartKey, shiftMonth, weekdayLabels,
 } from '../src/lib/calendar.js';
 import { formatDateTime } from '../src/lib/format.js';
 import { translatePlural } from '../src/lib/i18n/index.js';
@@ -72,6 +72,58 @@ describe('meetingsByDay', () => {
   test('returns an empty map for empty input', () => {
     assert.deepEqual(meetingsByDay([]), {});
     assert.deepEqual(meetingsByDay(undefined), {});
+  });
+});
+
+describe('history period filter', () => {
+  const now = new Date(2026, 7, 8, 12, 0); // local noon, Aug 8 2026
+
+  test('periodStartKey returns rolling inclusive windows', () => {
+    assert.equal(periodStartKey('all', now), null);
+    assert.equal(periodStartKey('week', now), '2026-08-02');    // last 7 days incl. today
+    assert.equal(periodStartKey('month', now), '2026-07-10');   // last 30 days
+    assert.equal(periodStartKey('quarter', now), '2026-05-11'); // last 90 days
+  });
+
+  test('periodStartKey treats unknown periods as unbounded', () => {
+    assert.equal(periodStartKey('', now), null);
+    assert.equal(periodStartKey('bogus', now), null);
+  });
+
+  test('meetingInPeriod includes the boundary day and excludes the day before', () => {
+    assert.equal(meetingInPeriod({ day: '2026-08-02' }, 'week', now), true);
+    assert.equal(meetingInPeriod({ day: '2026-08-01' }, 'week', now), false);
+    assert.equal(meetingInPeriod({ day: '2026-08-08' }, 'week', now), true);
+  });
+
+  test('meetingInPeriod lets "all" pass meetings without a usable date', () => {
+    assert.equal(meetingInPeriod({}, 'all', now), true);
+    assert.equal(meetingInPeriod({ saved_at: 'garbage' }, 'all', now), true);
+  });
+
+  test('meetingInPeriod excludes undated meetings from an active period', () => {
+    assert.equal(meetingInPeriod({}, 'week', now), false);
+    assert.equal(meetingInPeriod({ saved_at: 'garbage' }, 'week', now), false);
+    assert.equal(meetingInPeriod(null, 'month', now), false);
+  });
+
+  test('meetingInPeriod prefers the backend day field over saved_at', () => {
+    assert.equal(
+      meetingInPeriod({ day: '2026-08-08', saved_at: '2025-01-01T00:00:00' }, 'week', now),
+      true,
+    );
+    assert.equal(
+      meetingInPeriod({ day: '2025-01-01', saved_at: '2026-08-08T00:00:00' }, 'week', now),
+      false,
+    );
+  });
+
+  test('month and quarter windows are wider than week', () => {
+    assert.equal(meetingInPeriod({ day: '2026-07-20' }, 'week', now), false);
+    assert.equal(meetingInPeriod({ day: '2026-07-20' }, 'month', now), true);
+    assert.equal(meetingInPeriod({ day: '2026-06-01' }, 'month', now), false);
+    assert.equal(meetingInPeriod({ day: '2026-06-01' }, 'quarter', now), true);
+    assert.equal(meetingInPeriod({ day: '2026-05-10' }, 'quarter', now), false);
   });
 });
 

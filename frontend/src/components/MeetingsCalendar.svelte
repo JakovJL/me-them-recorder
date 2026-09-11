@@ -52,18 +52,21 @@
 </script>
 
 <section class="calendar-section">
-  <button
-    class="btn btn-ghost calendar-toggle"
-    class:open={open}
-    class:has-filter={selectedDate}
-    on:click={toggle}
-    aria-expanded={open}
-    aria-controls="meetings-calendar-panel"
-  >
-    <Calendar size={15} />
-    <span>{$t('history.calendar')}</span>
-    {#if selectedDate}<span class="lamp accent" aria-hidden="true"></span>{/if}
-  </button>
+  <div class="calendar-controls">
+    <button
+      class="btn btn-ghost calendar-toggle"
+      class:open={open}
+      class:has-filter={selectedDate}
+      on:click={toggle}
+      aria-expanded={open}
+      aria-controls="meetings-calendar-panel"
+    >
+      <Calendar size={15} />
+      <span>{$t('history.calendar')}</span>
+      {#if selectedDate}<span class="lamp accent" aria-hidden="true"></span>{/if}
+    </button>
+    <slot name="filters" />
+  </div>
 
   <Expandable open={open}>
     <div id="meetings-calendar-panel" class="calendar-panel panel">
@@ -125,6 +128,10 @@
 
 <style>
   .calendar-section { margin: 16px 0 0; display: flex; flex-direction: column; }
+
+  /* The calendar toggle and the History recency filter share one row; the
+     filter wraps under the toggle on narrow panes. */
+  .calendar-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
   .calendar-toggle { align-self: flex-start; }
   .calendar-toggle:hover:not(:disabled), .calendar-toggle.open { border-color: var(--accent); }
