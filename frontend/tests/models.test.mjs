@@ -551,3 +551,22 @@ describe('modelCapabilityReadiness', () => {
     );
   });
 });
+
+const { improveChoiceCapabilities } = await import('../src/lib/local-models.js');
+
+describe('improveChoiceCapabilities', () => {
+  test('Nemotron disables glossary and diarization; others keep both', () => {
+    assert.deepEqual(improveChoiceCapabilities({ engine: 'nemotron' }), {
+      glossary: false, diarization: false,
+    });
+    assert.deepEqual(improveChoiceCapabilities({ engine: 'local' }), {
+      glossary: true, diarization: true,
+    });
+    assert.deepEqual(improveChoiceCapabilities({ engine: 'groq' }), {
+      glossary: true, diarization: true,
+    });
+    assert.deepEqual(improveChoiceCapabilities(null), {
+      glossary: true, diarization: true,
+    });
+  });
+});

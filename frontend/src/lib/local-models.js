@@ -143,6 +143,13 @@ export function defaultImproveChoice(choices, engine, model) {
   return match || list[0] || null;
 }
 
+// The Improve dialog disables the two features the Nemotron offline replay
+// cannot honour: glossary prompts and diarization.
+export function improveChoiceCapabilities(choice) {
+  const nemotron = choice?.engine === 'nemotron';
+  return { glossary: !nemotron, diarization: !nemotron };
+}
+
 export async function selectWhisperModel(value) {
   const current = get(settings);
   const previous = current.model;

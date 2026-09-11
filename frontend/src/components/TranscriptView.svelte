@@ -86,9 +86,13 @@
   // from the backend's exact runtime/device/model check rather than engine type.
   $: diarizationAvailable = Boolean($modelsState.diarization_available);
   // One-off improve engines for the Improve dialog: every downloaded Whisper
-  // model plus Groq when its key is saved (the localSetup plan reports the
-  // key). Nemotron is never offered — the backend refuses it for improve.
-  $: improveChoices = improveOptions($modelsState.models, Boolean($localSetup.has_groq_key));
+  // model, every downloaded Nemotron quant, and Groq when its key is saved
+  // (the localSetup plan reports the key).
+  $: improveChoices = improveOptions(
+    $modelsState.models,
+    $modelsState.live_streaming?.models || [],
+    Boolean($localSetup.has_groq_key),
+  );
 
   async function onImproveSubmit(options) {
     const result = await improveTranscript(options);
@@ -545,7 +549,6 @@
     mode={$transcriptMode || $settings.mode}
     templates={$glossaryTemplates}
     {improveChoices}
-    activeWhisper={$modelsState.active_whisper || ''}
     {diarizationAvailable}
     onImprove={onImproveSubmit}
     onClose={() => (improveOpen = false)}

@@ -3,7 +3,7 @@
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
   import { t } from '../lib/i18n.svelte.js';
-  import { defaultImproveChoice } from '../lib/local-models.js';
+  import { defaultImproveChoice, improveChoiceCapabilities } from '../lib/local-models.js';
 
   export let open = false;
   export let engine = 'local';
@@ -12,14 +12,11 @@
   export let mode = 'call';
   export let templates = [];
   export let diarizationAvailable = false;
-  // One-off improve engines (downloaded Whisper sizes + Groq with a key) from
-  // improveOptions(); empty means nothing usable is installed, the picker is
-  // hidden, and the pass falls back to the backend's configured engine.
+  // One-off improve engines (downloaded Whisper sizes, downloaded Nemotron
+  // quants, and Groq with a key) from improveOptions(); empty means nothing
+  // usable is installed, the picker is hidden, and the pass falls back to the
+  // backend's configured engine.
   export let improveChoices = [];
-  // The models snapshot's whisper_model. A nemotron settings engine improves
-  // through local Whisper, and its settings ``model`` then holds the live GGUF
-  // id — defaultImproveChoice resolves the local default through this instead.
-  export let activeWhisper = '';
   export let onImprove = null;
   export let onClose = null;
 
@@ -28,7 +25,7 @@
   let withDiarization = true;
   // The picker's one-off engine/model. Null means "no explicit choice": the
   // bridge call omits the override and the backend uses its configured engine
-  // (a nemotron settings engine improves through local Whisper there).
+  // (a nemotron settings engine replays its current quant there).
   let selectedEngine = null;
   let selectedModel = null;
   let wasOpen = false;
@@ -37,24 +34,36 @@
     glossaryMode = 'meeting';
     templateName = templates[0]?.name || '';
     withDiarization = mode !== 'call' && diarizationAvailable;
-    // Default to the choice matching the current effective engine/model (a
-    // nemotron settings engine resolves through activeWhisper), else the
-    // first offered choice; null only when nothing is offered at all.
-    const fallback = defaultImproveChoice(improveChoices, engine, model, activeWhisper);
+    // Default to the choice matching the current effective engine/model, else
+    // the first offered choice; null only when nothing is offered at all.
+    const fallback = defaultImproveChoice(improveChoices, engine, model);
     selectedEngine = fallback?.engine ?? null;
     selectedModel = fallback?.model ?? null;
+    if ((fallback?.engine ?? engine) === 'nemotron') {
+      glossaryMode = 'none';
+      withDiarization = false;
+    }
   }
   $: wasOpen = open;
   $: canSubmit = glossaryMode !== 'template' || Boolean(templateName);
   // The engine-card reflects the engine this pass will actually use: the
-  // picked choice when the picker is offered, otherwise the settings-derived
-  // effective engine (never "Nemotron", which the backend refuses for improve).
-  $: cardEngine = selectedEngine ?? (engine === 'nemotron' ? 'local' : engine);
+  // picked choice when the picker is offered, otherwise the settings engine.
+  $: cardEngine = selectedEngine ?? engine;
   $: cardModel = selectedEngine === 'groq'
     ? (engine === 'groq' ? model : null)
-    : (selectedEngine === 'local'
-      ? selectedModel
-      : (engine === 'nemotron' ? activeWhisper : model));
+    : (selectedEngine ? selectedModel : model);
+  // Nemotron's offline replay honours neither the glossary nor diarization:
+  // gate those controls and explain why instead of silently ignoring them.
+  $: capabilities = improveChoiceCapabilities({ engine: selectedEngine ?? engine });
+
+  function selectChoice(choice) {
+    selectedEngine = choice.engine;
+    selectedModel = choice.model;
+    if (choice.engine === 'nemotron') {
+      glossaryMode = 'none';
+      withDiarization = false;
+    }
+  }
 
   function submit() {
     if (!canSubmit) return;
@@ -72,7 +81,11 @@
     <div class="improve-body">
       <div class="engine-card panel">
         <strong>{$t('improve.finalEngine')}</strong>
-        <span class="hint">{cardEngine === 'groq' ? $t('engine.groq') : $t('engine.local')} · {cardModel || '—'} · {language}</span>
+        <span class="hint">{cardEngine === 'groq'
+          ? $t('engine.groq')
+          : cardEngine === 'nemotron'
+            ? $t('engine.nemotron')
+            : $t('engine.local')} · {cardModel || '—'} · {language}</span>
       </div>
 
       {#if improveChoices.length > 0}
@@ -84,7 +97,7 @@
                 type="radio"
                 name="improve-engine"
                 checked={selectedEngine === choice.engine && (selectedModel ?? null) === (choice.model ?? null)}
-                on:change={() => { selectedEngine = choice.engine; selectedModel = choice.model; }}
+                on:change={() => selectChoice(choice)}
               />
               {choice.label}
             </label>
@@ -99,11 +112,14 @@
         </div>
       {/if}
 
-      <fieldset>
+      <fieldset disabled={!capabilities.glossary}>
         <legend>{$t('improve.glossary')}</legend>
         <label class="check-row"><input type="radio" bind:group={glossaryMode} value="none" /> {$t('improve.glossaryNone')}</label>
         <label class="check-row"><input type="radio" bind:group={glossaryMode} value="meeting" /> {$t('improve.glossaryMeeting')}</label>
         <label class="check-row"><input type="radio" bind:group={glossaryMode} value="template" /> {$t('improve.glossaryTemplate')}</label>
+        {#if !capabilities.glossary}
+          <p class="hint">{$t('improve.nemotronGlossaryNote')}</p>
+        {/if}
         {#if glossaryMode === 'template'}
           <Dropdown
             value={templateName}
@@ -117,11 +133,12 @@
       </fieldset>
 
       {#if mode !== 'call'}
-        <label class="diarization-option check-row multi panel" class:disabled={!diarizationAvailable}>
-          <input type="checkbox" bind:checked={withDiarization} disabled={!diarizationAvailable} />
+        <label class="diarization-option check-row multi panel" class:disabled={!diarizationAvailable || !capabilities.diarization}>
+          <input type="checkbox" bind:checked={withDiarization} disabled={!diarizationAvailable || !capabilities.diarization} />
           <span>
             <strong>{$t('improve.diarization')}</strong>
             <small class="hint">{$t(diarizationAvailable ? 'improve.diarizationDesc' : 'improve.diarizationUnavailable')}</small>
+            {#if !capabilities.diarization}<small class="hint">{$t('improve.nemotronDiarizationNote')}</small>{/if}
           </span>
         </label>
       {/if}
