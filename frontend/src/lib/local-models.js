@@ -117,7 +117,8 @@ export function improveOptions(models, liveModels, hasGroqKey) {
       model: m.id.replace('whisper-', ''),
       label: `WhisperX · ${m.id.replace('whisper-', '')}`,
     }));
-  for (const quant of liveModels || []) {
+  const quants = Array.isArray(liveModels) ? liveModels : [];
+  for (const quant of quants) {
     if (!quant.downloaded) continue;
     options.push({
       engine: 'nemotron',
@@ -220,7 +221,11 @@ function applyEngineResult(result) {
 
 async function revertSelection(previous) {
   settings.update((state) => ({ ...state, ...previous }));
-  await call('set_engine', previous.engine, previous.model);
+  try {
+    await call('set_engine', previous.engine, previous.model);
+  } catch {
+    // The original download/bridge error is the useful one to show.
+  }
 }
 
 // The unified Model selector's commit path: switch engine and model in one
@@ -302,7 +307,7 @@ export function modelDownloadRelevant(download, flowSettings) {
   const engine = flowSettings?.engine;
   const mode = flowSettings?.mode;
   if (state === 'prewarming') return engine === 'local';
-  const id = download.model_id || '';
+  const id = download.model_id || download.component || '';
   if (id.startsWith('nemotron-3.5-asr-streaming')) return engine === 'nemotron';
   if (id.startsWith('whisper-')) return engine === 'local';
   if (id.startsWith('pyannote')) return ['room', 'online'].includes(mode);

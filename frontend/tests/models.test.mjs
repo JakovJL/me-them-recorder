@@ -5,11 +5,12 @@ import { setupPywebviewMock } from './helpers.mjs';
 
 setupPywebviewMock();
 
-const { modelsState, modelDownload, settings } = await import('../src/lib/store.js');
+const { modelsState, modelDownload, settings, localSetupDialog } = await import('../src/lib/store.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 const {
   modelCapabilityReadiness,
   selectWhisperModel,
+  selectTranscriptionModel,
   nemotronModelOptions,
   whisperModelOptions,
   liveModelOptions,
@@ -155,6 +156,13 @@ describe('local models', () => {
       ]);
       assert.deepEqual(improveOptions(null, null, false), []);
     });
+
+    test('tolerates the legacy two-argument call without throwing', () => {
+      const models = [{ id: 'whisper-small', downloaded: true }];
+      assert.deepEqual(improveOptions(models, true, false), [
+        { engine: 'local', model: 'small', label: 'WhisperX · small' },
+      ]);
+    });
   });
 
   describe('defaultImproveChoice', () => {
@@ -280,7 +288,6 @@ describe('local models', () => {
       };
       settings.update((state) => ({ ...state, engine: 'local', model: 'medium', local_engine: 'local' }));
 
-      const { selectTranscriptionModel } = await import('../src/lib/local-models.js');
       await selectTranscriptionModel({
         value: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
         engine: 'nemotron', downloaded: true,
@@ -292,6 +299,137 @@ describe('local models', () => {
       assert.equal(get(settings).engine, 'nemotron');
       assert.equal(get(settings).live_transcription, true);
       assert.equal(get(settings).live_transcription_method, 'streaming');
+    });
+
+    test('a cancelled download keeps the previous selection', async () => {
+      const calls = [];
+      window.pywebview.api.set_engine = async (engine, model) => {
+        calls.push(['set_engine', engine, model]);
+        return { ok: true, engine, model };
+      };
+      settings.update((state) => ({
+        ...state, engine: 'local', model: 'medium', local_engine: 'local',
+        live_transcription: false, live_transcription_method: 'chunked',
+      }));
+
+      const pending = selectTranscriptionModel({
+        value: 'small', engine: 'local', downloaded: false,
+        label: 'Whisper small', downloadBytes: 480,
+      });
+      assert.ok(get(confirmRequest), 'undownloaded model opens the themed dialog');
+      resolveConfirm(false);
+      const result = await pending;
+
+      assert.equal(result.cancelled, true);
+      assert.deepEqual(calls, [], 'cancel must not call the bridge');
+      assert.equal(get(settings).engine, 'local');
+      assert.equal(get(settings).model, 'medium');
+      assert.equal(get(settings).live_transcription, false);
+    });
+
+    test('a needed local setup opens the dialog and leaves settings alone', async () => {
+      const calls = [];
+      window.pywebview.api.set_engine = async (engine, model) => {
+        calls.push(['set_engine', engine, model]);
+        return {
+          ok: false,
+          needs_local_setup: true,
+          local_setup: { engine: 'nemotron', mode: 'call', ready: false, components: [] },
+        };
+      };
+      settings.update((state) => ({
+        ...state, engine: 'local', model: 'medium', local_engine: 'local',
+        live_transcription: false, live_transcription_method: 'chunked',
+      }));
+      localSetupDialog.set({ open: false, context: 'initial', targetEngine: 'local', targetMode: 'call' });
+
+      const result = await selectTranscriptionModel({
+        value: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+        engine: 'nemotron', downloaded: true,
+      });
+
+      assert.equal(result.setup, true);
+      assert.equal(get(localSetupDialog).open, true);
+      assert.equal(get(localSetupDialog).context, 'selection');
+      assert.equal(get(settings).engine, 'local', 'setup does not activate the engine');
+      assert.equal(get(settings).model, 'medium');
+    });
+
+    test('a failed quant download rolls back every coupled key', async () => {
+      const calls = [];
+      window.pywebview.api.set_engine = async (engine, model) => {
+        calls.push(['set_engine', engine, model]);
+        return {
+          ok: true, engine, model,
+          local_engine: engine === 'groq' ? 'local' : engine,
+          live_transcription: engine === 'nemotron',
+          live_transcription_method: engine === 'nemotron' ? 'streaming' : 'chunked',
+        };
+      };
+      window.pywebview.api.download_live_model = async (id) => {
+        calls.push(['download_live_model', id]);
+        return { ok: false, error: { key: 'error.downloadFailed', params: {} } };
+      };
+      settings.update((state) => ({
+        ...state, engine: 'local', model: 'medium', local_engine: 'local',
+        live_transcription: false, live_transcription_method: 'chunked',
+      }));
+
+      const pending = selectTranscriptionModel({
+        value: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+        engine: 'nemotron', downloaded: false,
+        label: 'Nemotron 3.5 0.6B · Q4', downloadBytes: 495,
+      });
+      resolveConfirm(true);
+      const result = await pending;
+
+      assert.equal(result.ok, false);
+      assert.deepEqual(calls, [
+        ['set_engine', 'nemotron', 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M'],
+        ['download_live_model', 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M'],
+        ['set_engine', 'local', 'medium'],
+      ]);
+      const state = get(settings);
+      assert.equal(state.engine, 'local');
+      assert.equal(state.model, 'medium');
+      assert.equal(state.local_engine, 'local');
+      assert.equal(state.live_transcription, false);
+      assert.equal(state.live_transcription_method, 'chunked');
+    });
+
+    test('a failed download resolves even when the revert call rejects', async () => {
+      let setEngineCalls = 0;
+      window.pywebview.api.set_engine = async (engine, model) => {
+        setEngineCalls += 1;
+        if (setEngineCalls > 1) throw new Error('bridge gone');
+        return {
+          ok: true, engine, model,
+          local_engine: engine, live_transcription: engine === 'nemotron',
+          live_transcription_method: engine === 'nemotron' ? 'streaming' : 'chunked',
+        };
+      };
+      window.pywebview.api.download_live_model = async () => ({
+        ok: false, error: { key: 'error.downloadFailed', params: {} },
+      });
+      settings.update((state) => ({
+        ...state, engine: 'local', model: 'medium', local_engine: 'local',
+        live_transcription: false, live_transcription_method: 'chunked',
+      }));
+
+      const pending = selectTranscriptionModel({
+        value: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+        engine: 'nemotron', downloaded: false,
+        label: 'Nemotron 3.5 0.6B · Q4', downloadBytes: 495,
+      });
+      resolveConfirm(true);
+      const result = await pending;
+
+      assert.equal(result.ok, false);
+      assert.equal(get(settings).engine, 'local');
+      assert.equal(get(settings).model, 'medium');
+      assert.equal(get(settings).local_engine, 'local');
+      assert.equal(get(settings).live_transcription, false);
+      assert.equal(get(settings).live_transcription_method, 'chunked');
     });
   });
 
@@ -355,6 +493,14 @@ describe('modelDownloadRelevant', () => {
     assert.equal(modelDownloadRelevant(dlQuant, { engine: 'nemotron', mode: 'call' }), true);
     assert.equal(modelDownloadRelevant(dlQuant, { engine: 'local', mode: 'call' }), false);
     assert.equal(modelDownloadRelevant(dlQuant, { engine: 'groq', mode: 'call' }), false);
+    assert.equal(
+      modelDownloadRelevant(
+        { component: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', state: 'running' },
+        { engine: 'nemotron', mode: 'call' },
+      ),
+      true,
+      'the live download tuple reports the quant as component, not model_id',
+    );
   });
 });
 
