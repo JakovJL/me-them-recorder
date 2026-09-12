@@ -41,10 +41,10 @@
     return normalized.findIndex((candidate) => entryTerm(candidate).toLowerCase() === term);
   }
 
-  function toggle(index) {
+  function toggle(term) {
     const next = new Set(expanded);
-    if (next.has(index)) next.delete(index);
-    else next.add(index);
+    if (next.has(term)) next.delete(term);
+    else next.add(term);
     expanded = next;
   }
 
@@ -64,19 +64,22 @@
   function remove(entry) {
     const index = indexOf(entry);
     if (index < 0) return;
-    expanded.delete(index);
+    expanded.delete(entryTerm(entry).toLowerCase());
     expanded = new Set(expanded);
     emit(removeGlossaryEntry(normalized, index));
   }
 
   function addVariant(entry, event) {
-    const raw = (event.currentTarget.value || '').trim();
-    if (!raw) return;
+    const parts = (event.currentTarget.value || '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (!parts.length) return;
     event.currentTarget.value = '';
     const index = indexOf(entry);
     if (index < 0) return;
     emit(setGlossaryEntry(normalized, index, {
-      variants: [...entryVariants(entry), raw],
+      variants: [...entryVariants(entry), ...parts],
     }));
   }
 
@@ -119,7 +122,6 @@
 
   <ul class="term-list">
     {#each visible as entry (entryTerm(entry).toLowerCase())}
-      {@const index = indexOf(entry)}
       <li class="term-row">
         <div class="term-head">
           <input
@@ -136,8 +138,8 @@
           <button
             type="button"
             class="btn btn-icon term-toggle"
-            on:click={() => toggle(index)}
-            aria-expanded={expanded.has(index)}
+            on:click={() => toggle(entryTerm(entry).toLowerCase())}
+            aria-expanded={expanded.has(entryTerm(entry).toLowerCase())}
             aria-label={$t('glossary.alternativesLabel')}
             disabled={disabled}
           ><ChevronDown size={15} /></button>
@@ -149,7 +151,7 @@
             disabled={disabled}
           ><X size={15} /></button>
         </div>
-        {#if expanded.has(index)}
+        {#if expanded.has(entryTerm(entry).toLowerCase())}
           <div class="variant-list">
             {#each entryVariants(entry) as variant, variantIndex (variant.toLowerCase())}
               <span class="variant-chip">
