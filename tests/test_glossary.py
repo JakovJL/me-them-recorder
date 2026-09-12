@@ -1,5 +1,4 @@
 from transcribe.glossary import (
-    MAX_TERMS,
     MAX_VARIANTS,
     TemplateEntry,
     apply_entries,
@@ -28,7 +27,7 @@ def test_normalize_caps_term_length_and_count():
     long = "x" * 80
     result = normalize_terms([long] + [f"t{i}" for i in range(300)])
     assert len(result[0]) == 80
-    assert len(result) == MAX_TERMS
+    assert len(result) == 250
 
 
 def test_normalize_rejects_non_list():
@@ -115,7 +114,7 @@ def test_normalize_entries_caps_term_and_variant_length():
 
 def test_normalize_entries_caps_total_count():
     entries = normalize_entries([f"t{i}" for i in range(300)])
-    assert len(entries) == MAX_TERMS
+    assert len(entries) == 250
 
 
 def test_normalize_entries_rejects_non_list_and_unknown_shapes():
@@ -149,7 +148,7 @@ def test_entries_to_terms_dedups_across_entries():
 
 def test_entries_to_terms_caps_at_max_terms():
     entries = [{"term": f"t{i}", "variants": [f"v{i}"]} for i in range(200)]
-    assert len(entries_to_terms(entries)) == MAX_TERMS
+    assert len(entries_to_terms(entries)) == 250
 
 
 def test_apply_entries_rewrites_variants_to_canonical():
