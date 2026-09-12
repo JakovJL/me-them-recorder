@@ -147,6 +147,17 @@ describe('glossaryPromptStats', () => {
     assert.ok(stats.promptChars <= 1024);
   });
 
+  test('reports a character-budget truncation below the 250 cap', () => {
+    const entries = Array.from(
+      { length: 40 },
+      (_, i) => `t${String(i).padStart(2, '0')}${'x'.repeat(77)}`,
+    );
+    const stats = glossaryPromptStats(entries);
+    assert.equal(stats.terms, 40);
+    assert.equal(stats.truncated, true);
+    assert.ok(stats.promptChars <= 1024);
+  });
+
   test('empty input is zero and not truncated', () => {
     assert.deepEqual(glossaryPromptStats([]), { terms: 0, promptChars: 0, truncated: false });
   });

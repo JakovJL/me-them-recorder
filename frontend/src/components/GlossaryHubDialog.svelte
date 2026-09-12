@@ -22,6 +22,9 @@
 
   let section = 'global';
   let listQuery = '';
+  // Bumped on a rejected save so the editor remounts and re-reads the
+  // persisted list instead of keeping the rejected draft on screen.
+  let editorRevision = 0;
 
   $: locked = $recState !== 'idle'
     || $transcriptionState === 'running'
@@ -42,6 +45,7 @@
     if (!result?.ok) {
       settings.update((state) => ({ ...state, glossary: previous }));
       showToast($msg(result.error), 'error');
+      editorRevision += 1;
       return;
     }
     settings.update((state) => ({ ...state, glossary: result.glossary }));
@@ -50,7 +54,10 @@
   async function saveTemplate(values) {
     if (!selectedTemplate) return;
     const result = await call('save_glossary_template', selectedTemplate.name, values);
-    if (!result?.ok) showToast($msg(result.error), 'error');
+    if (!result?.ok) {
+      showToast($msg(result.error), 'error');
+      editorRevision += 1;
+    }
   }
 
   async function createTemplate() {
@@ -175,13 +182,15 @@
             <span class="eyebrow strong">{$t('settings.glossaryGlobal')}</span>
           </header>
           <GlossaryCounter entries={$settings.glossary || []} />
-          <GlossaryEditor
-            values={$settings.glossary || []}
-            placeholder={$t('glossary.placeholder')}
-            ariaLabel={$t('settings.glossaryGlobal')}
-            disabled={locked}
-            on:change={(event) => saveGlobal(event.detail)}
-          />
+          {#key `global-${editorRevision}`}
+            <GlossaryEditor
+              values={$settings.glossary || []}
+              placeholder={$t('glossary.placeholder')}
+              ariaLabel={$t('settings.glossaryGlobal')}
+              disabled={locked}
+              on:change={(event) => saveGlobal(event.detail)}
+            />
+          {/key}
           <span class="hint">{$t('settings.glossaryGlobalHint')}</span>
         {:else if selectedTemplate}
           <header class="hub-editor-head">
@@ -201,13 +210,15 @@
             ><Trash2 size={15} /></button>
           </header>
           <GlossaryCounter entries={selectedTemplate.terms} />
-          <GlossaryEditor
-            values={selectedTemplate.terms}
-            placeholder={$t('glossary.placeholder')}
-            ariaLabel={$t('templates.termsLabel', { name: selectedTemplate.name })}
-            disabled={locked}
-            on:change={(event) => saveTemplate(event.detail)}
-          />
+          {#key `${section}-${editorRevision}`}
+            <GlossaryEditor
+              values={selectedTemplate.terms}
+              placeholder={$t('glossary.placeholder')}
+              ariaLabel={$t('templates.termsLabel', { name: selectedTemplate.name })}
+              disabled={locked}
+              on:change={(event) => saveTemplate(event.detail)}
+            />
+          {/key}
         {/if}
       </section>
     </div>
