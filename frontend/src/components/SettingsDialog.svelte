@@ -5,6 +5,7 @@
 import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask, formatBytes } from '../lib/format.js';
   import VariantChipInput from './VariantChipInput.svelte';
+  import GlossaryCounter from './GlossaryCounter.svelte';
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
@@ -1605,6 +1606,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     disabled={modelsLocked}
                     on:change={(e) => setGlossary(e.detail)}
                   />
+                  <GlossaryCounter entries={$settings.glossary || []} />
                   <span class="hint">{$t('settings.glossaryGlobalHint')}</span>
                 </div>
 

@@ -13,6 +13,7 @@
   import { modelDownloadRelevant } from '../lib/local-models.js';
   import { motionReduced } from '../lib/motion.js';
   import VariantChipInput from './VariantChipInput.svelte';
+  import GlossaryCounter from './GlossaryCounter.svelte';
   import TemplatePickerDialog from './TemplatePickerDialog.svelte';
 
   $: recording = $recState === 'recording';
@@ -48,6 +49,10 @@
   // ember index orbits the dial, and a one-shot ignition fires the moment
   // the model is ready (see the Spark section below).
   $: prewarming = modelPreparing && $modelDownload?.state === 'prewarming';
+
+  // The counter reflects the prompt the next transcription will actually use:
+  // global terms first, then this meeting's terms.
+  $: glossaryCounterEntries = [...($settings.glossary || []), ...$meetingGlossary];
 
   // Imported-audio flow: after the native picker returns, an inline card shows
   // the chosen filename and, when speaker diarization is available, a "split
@@ -924,6 +929,7 @@
         ariaLabel={$t('recorder.glossaryTitle')}
         on:change={(e) => meetingGlossary.set(e.detail)}
       />
+      <GlossaryCounter entries={glossaryCounterEntries} />
       <span class="hint meeting-glossary-hint">{$t('recorder.glossaryHint')}</span>
     </div>
 
@@ -1498,6 +1504,7 @@
   .meeting-glossary :global(.variant-chip-input) { flex: 1 1 0%; min-width: 0; order: 1; }
   .glossary-apply { flex: 0 0 auto; white-space: nowrap; order: 2; }
   .meeting-glossary-hint { flex-basis: 100%; order: 3; text-align: center; }
+  .meeting-glossary :global(.glossary-counter) { flex-basis: 100%; order: 4; }
   .meeting-glossary.has-terms { flex-direction: column; flex-wrap: nowrap; }
   .meeting-glossary.has-terms :global(.variant-chip-input) { flex: none; width: 100%; order: 0; }
   .meeting-glossary.has-terms .glossary-apply { order: -1; align-self: center; }
@@ -1505,6 +1512,7 @@
      HEIGHT (vertical main axis), which wraps the hint sideways next to the
      button. The hint is a full-width centered line at the bottom instead. */
   .meeting-glossary.has-terms .meeting-glossary-hint { flex-basis: auto; width: 100%; }
+  .meeting-glossary.has-terms :global(.glossary-counter) { flex-basis: auto; width: 100%; }
   .import-btn {
     min-height: 38px; padding: 0 16px; border-radius: var(--radius-full);
     color: var(--text); font-weight: var(--font-weight-semibold);

@@ -32,7 +32,10 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   independent verified Q4/Q5/Q8 model downloads, complete Quick transcripts,
   user-controlled post-Stop Ask/Keep/auto-improve, and later glossary-aware
   WhisperX/Groq Improve (the native Live Runtime is published under the
-  immutable `live-runtime-v1` tag, user-approved 2026-09-04), and full UI localization in 15 languages (English by default
+  immutable `live-runtime-v1` tag, user-approved 2026-09-04), each glossary now
+  accepts up to 250 terms and every glossary editor shows a live
+  terms/prompt-budget counter that honestly warns when the 1024-character
+  prompt truncates, and full UI localization in 15 languages (English by default
   whenever there is no explicit saved choice; reactive runtime
   switching, locale-agnostic backend/credential message keys, frontend-owned
   translation), normalized capture-warning banners, a durable in-app message log
@@ -436,7 +439,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (993 tests); `frontend/tests/` has 19 Node test files (407 tests) |
+| `tests/` | pytest suite (993 tests); `frontend/tests/` has 19 Node test files (416 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |

@@ -383,7 +383,7 @@ pytest tests/ -v     # 993 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 19 frontend test files (407 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
+                     # 19 frontend test files (416 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -457,6 +457,11 @@ decode through the same small native sidecar, whose livefix3 release adds the
 `offline_*` protocol and the `offline` capability; Call needs neither the
 Torch Local Runtime nor a Whisper model, Room/Online pair the native speech
 recognition with the existing pyannote merge, single-language models keep
-their language, and GigaAM audio is split at silence. (The single source of
-truth is `config.APP_VERSION` — keep this line in sync with it.) Authenticode
+their language, and GigaAM audio is split at silence. Glossaries now accept
+up to 250 terms, and every glossary editor — global, meeting, and template —
+shows a live `N/250 terms · M/1024 prompt characters` counter that switches
+to a warning when the 1024-character prompt budget truncates what reaches the
+model; the terms stay saved and are still applied to the transcript. (The
+single source of truth is `config.APP_VERSION` — keep this line in sync with
+it.) Authenticode
 signing and clean-machine release certification are still pending.

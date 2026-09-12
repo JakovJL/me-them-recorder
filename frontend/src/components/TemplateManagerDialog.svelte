@@ -1,6 +1,7 @@
 <script>
   import Dialog from './Dialog.svelte';
   import VariantChipInput from './VariantChipInput.svelte';
+  import GlossaryCounter from './GlossaryCounter.svelte';
   import { Plus, Trash2 } from 'lucide-svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { call, showToast } from '../lib/bridge.js';
@@ -136,6 +137,7 @@
               disabled={modelsLocked}
               on:change={(e) => updateTemplateTerms(template, e.detail)}
             />
+            <GlossaryCounter entries={template.terms} />
             <span class="hint">{templateTermsHint(template)}</span>
           </div>
         {/each}

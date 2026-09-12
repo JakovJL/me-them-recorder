@@ -570,7 +570,10 @@ string lives in the frontend dictionary.
   the stored value matches the backend. `MAX_TERMS` / `MAX_TERM_CHARS` mirror the
   limits in `transcribe/glossary.py`. Structured-template helpers normalize
   canonical terms plus variants, flatten entries for prompt compatibility, and
-  mirror the backend bounds.
+  mirror the backend bounds. `flattenAllTerms` / `glossaryPromptStats` back the
+  `GlossaryCounter` budget readout: an uncapped flattened term count plus a
+  simulation of the backend prompt (`MAX_PROMPT_CHARS = 1024`) that reports
+  `promptChars` and whether the budget truncates.
 - `src/lib/guide.js` — pure first-run-guide step machine (mic → path)
   consumed by the first-run wizard: `GUIDE_STEPS` (`mic` → `path` → `personalize`), `nextStep`
   (next step id or `null` past the last), and `canAdvance(step, facts)`
@@ -1176,6 +1179,12 @@ string lives in the frontend dictionary.
   Settings, Recorder, and template management. Each canonical chip expands to
   edit comma-separated variants while preserving the mixed string/object wire
   format.
+- `src/components/GlossaryCounter.svelte` — read-only budget readout rendered by
+  every glossary editing surface (Settings global, Recorder meeting, template
+  cards): a `hint` span with `Terms N/250 · Prompt M/1024` that switches to the
+  shared warning tone and appends the truncation sentence once the
+  1024-character prompt budget drops terms from what the backend will send. It
+  consumes `glossaryPromptStats` and never mutates the entry list.
 - `src/components/TemplateManagerDialog.svelte` — localized modal for listing,
   creating, renaming, deleting, and editing shared or local templates. It uses
   the global confirm host for destructive actions and locks mutation while
