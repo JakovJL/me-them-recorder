@@ -184,6 +184,21 @@ describe('dictionary completeness', () => {
       }
     }
   });
+  test('glossary-feature keys exist in all 15 locales', () => {
+    const locales = ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi'];
+    const keys = [
+      'glossary.counterTerms',
+      'glossary.counterPrompt',
+      'glossary.counterTruncated',
+    ];
+    for (const locale of locales) {
+      for (const key of keys) {
+        const out = translate(locale, key);
+        assert.notEqual(out, key, `${locale}: ${key} must be defined`);
+        assert.notEqual(out, '', `${locale}: ${key} must not be empty`);
+      }
+    }
+  });
   test('English bootstrap state has no Russian device placeholder flash', () => {
     const bootstrap = get(settings);
     assert.equal(bootstrap.ui_language, 'en');

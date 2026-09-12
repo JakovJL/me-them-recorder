@@ -1,6 +1,7 @@
 import liveFeature from './live-feature.js';
 import nemotronFeature from './nemotron-feature.js';
 import nativeFeature from './native-feature.js';
+import glossaryFeature from './glossary-feature.js';
 import personalizeFeature from './personalize-feature.js';
 import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
@@ -10,6 +11,7 @@ export default {
   ...liveFeature.ja,
   ...nemotronFeature.ja,
   ...nativeFeature.ja,
+  ...glossaryFeature.ja,
   ...personalizeFeature.ja,
   ...mcpFeature.ja,
   ...participationFeature.ja,
