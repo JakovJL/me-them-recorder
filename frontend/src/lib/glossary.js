@@ -1,6 +1,8 @@
-export const MAX_TERMS = 80;
+export const MAX_TERMS = 250;
 export const MAX_TERM_CHARS = 80;
 export const MAX_VARIANTS = 8;
+export const MAX_PROMPT_CHARS = 1024;
+const PROMPT_PREFIX = 'Familiar terms: ';
 
 export function normalizeGlossary(values) {
   if (!Array.isArray(values)) return [];
@@ -84,18 +86,54 @@ export function templateCanonicalTerms(entries) {
 // transcribe/glossary.entries_to_terms (what ``apply_glossary_template``
 // flattens into the per-meeting chips).
 export function flattenTemplateEntries(entries) {
+  return flattenAllTerms(entries).slice(0, MAX_TERMS);
+}
+
+// Uncapped flat list used by the prompt-budget counter: mirrors the flatten
+// half of transcribe/glossary.py without its MAX_TERMS cutoff, so an
+// over-limit stored list reports its real size instead of a capped 250.
+export function flattenAllTerms(values) {
+  if (!Array.isArray(values)) return [];
   const seen = new Set();
   const out = [];
-  for (const entry of normalizeTemplateEntries(entries)) {
-    for (const value of [entryTerm(entry), ...entryVariants(entry)]) {
+  for (const raw of values) {
+    // MAX_VARIANTS mirrors transcribe/glossary.normalize_entries: beyond it
+    // the backend never feeds a variant to the prompt, so the counter must
+    // not count it either.
+    const variants = entryVariants(raw).slice(0, MAX_VARIANTS);
+    for (const candidate of [entryTerm(raw), ...variants]) {
+      if (typeof candidate !== 'string') continue;
+      let value = candidate.replace(/\s+/g, ' ').trim();
+      if (!value) continue;
+      if (value.length > MAX_TERM_CHARS) value = value.slice(0, MAX_TERM_CHARS).trim();
+      if (!value) continue;
       const key = value.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(value);
-      if (out.length >= MAX_TERMS) return out;
     }
   }
   return out;
+}
+
+// Simulates transcribe/glossary.build_glossary_prompt for an arbitrary entry
+// list: flatten, cap at MAX_TERMS, then append terms while the
+// ``Familiar terms: …, .`` candidate stays within MAX_PROMPT_CHARS. ``terms``
+// is deliberately uncapped so the UI can warn honestly past the limit.
+export function glossaryPromptStats(values) {
+  const terms = flattenAllTerms(values);
+  const parts = [];
+  for (const term of terms.slice(0, MAX_TERMS)) {
+    const candidate = PROMPT_PREFIX + [...parts, term].join(', ') + '.';
+    if (candidate.length > MAX_PROMPT_CHARS) break;
+    parts.push(term);
+  }
+  const prompt = parts.length ? PROMPT_PREFIX + parts.join(', ') + '.' : '';
+  return {
+    terms: terms.length,
+    promptChars: prompt.length,
+    truncated: parts.length < terms.length,
+  };
 }
 
 // Rebuild template entries after the user edited the canonical chip list:

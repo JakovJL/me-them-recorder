@@ -14,6 +14,8 @@ const {
   mergeTemplateTerms,
   entryTerm,
   entryVariants,
+  flattenAllTerms,
+  glossaryPromptStats,
 } = await import('../src/lib/glossary.js');
 
 describe('meeting glossary store', () => {
@@ -34,9 +36,9 @@ describe('normalizeGlossary', () => {
 
   test('caps term length and count', () => {
     const long = 'x'.repeat(80);
-    const out = normalizeGlossary([long, ...Array.from({ length: 100 }, (_, i) => `t${i}`)]);
+    const out = normalizeGlossary([long, ...Array.from({ length: 300 }, (_, i) => `t${i}`)]);
     assert.equal(out[0].length, 80);
-    assert.equal(out.length, 80);
+    assert.equal(out.length, 250);
   });
 });
 
@@ -112,5 +114,57 @@ describe('template helpers', () => {
       ]),
       ['Acme Corp', { term: 'тест-кейс', variants: ['тест кейс', 'тесткейс'] }],
     );
+  });
+});
+
+describe('glossaryPromptStats', () => {
+  test('reports the uncapped term count, prompt length, and no truncation', () => {
+    assert.deepEqual(glossaryPromptStats(['Alpha']), {
+      terms: 1,
+      promptChars: 'Familiar terms: Alpha.'.length,
+      truncated: false,
+    });
+  });
+
+  test('flattens variants and dedupes casefold', () => {
+    const stats = glossaryPromptStats([
+      { term: 'митап', variants: ['митинг'] },
+      'Митинг',
+    ]);
+    assert.equal(stats.terms, 2);
+    assert.equal(stats.truncated, false);
+  });
+
+  test('reports an over-limit list uncapped and truncated', () => {
+    const entries = Array.from({ length: 300 }, (_, i) => `t${i}`);
+    const stats = glossaryPromptStats(entries);
+    assert.equal(stats.terms, 300);
+    assert.equal(stats.truncated, true);
+    assert.ok(stats.promptChars <= 1024);
+  });
+
+  test('empty input is zero and not truncated', () => {
+    assert.deepEqual(glossaryPromptStats([]), { terms: 0, promptChars: 0, truncated: false });
+  });
+
+  test('prompt length matches the backend formula for a small list', () => {
+    const stats = glossaryPromptStats(['Acme Corp', { term: 'митап', variants: ['митинг'] }]);
+    assert.equal(stats.promptChars, 'Familiar terms: Acme Corp, митап, митинг.'.length);
+  });
+});
+
+describe('flattenAllTerms', () => {
+  test('keeps an over-limit list uncapped', () => {
+    const entries = Array.from({ length: 300 }, (_, i) => `t${i}`);
+    assert.equal(flattenAllTerms(entries).length, 300);
+  });
+
+  test('caps variants per entry at MAX_VARIANTS (term + 8)', () => {
+    const raw = { term: 'term', variants: Array.from({ length: 12 }, (_, i) => `v${i}`) };
+    assert.equal(flattenAllTerms([raw]).length, 9);
+  });
+
+  test('trims, collapses whitespace, and drops empties and duplicates', () => {
+    assert.deepEqual(flattenAllTerms(['  Acme   Corp ', 'acme corp', '', null, 5]), ['Acme Corp']);
   });
 });
