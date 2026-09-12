@@ -190,6 +190,11 @@ describe('dictionary completeness', () => {
       'glossary.counterTerms',
       'glossary.counterPrompt',
       'glossary.counterTruncated',
+      'glossary.manage',
+      'glossary.search',
+      'glossary.addTerm',
+      'glossary.edit',
+      'glossary.empty',
     ];
     for (const locale of locales) {
       for (const key of keys) {
