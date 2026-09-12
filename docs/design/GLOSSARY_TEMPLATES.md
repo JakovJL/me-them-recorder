@@ -56,7 +56,7 @@ This feature adds **named glossary templates**:
 ```
 Template = {
     "name":  str,        # unique key (casefold), trimmed, 1..64 chars
-    "terms": [Entry],    # ordered, ≤ MAX_TERMS (80)
+    "terms": [Entry],    # ordered, ≤ MAX_TERMS (250)
 }
 ```
 
@@ -103,7 +103,7 @@ consumer that understands the old format keeps working.
 
 | Constant | Value | Notes |
 |---|---|---|
-| `MAX_TERMS` | 80 | Per template (reuse existing `transcribe/glossary.MAX_TERMS`); the flattened union with global + meeting lists is already capped by `normalize_terms`. |
+| `MAX_TERMS` | 250 | Per template (reuse existing `transcribe/glossary.MAX_TERMS`); the flattened union with global + meeting lists is capped at the same bound when `entries_to_terms` builds the prompt. |
 | `MAX_TERM_CHARS` | 80 | Per term and per variant (existing constant). |
 | `MAX_VARIANTS` | 8 | New, per entry; keeps templates predictable and the prompt bounded. |
 | `MAX_PROMPT_CHARS` | 1024 | Unchanged; `build_glossary_prompt` truncates as it does today. |
@@ -179,7 +179,7 @@ the **same structured entry shape as templates** — plain strings or
 variants (the `serialize_entries` rule). Applying a template seeds the
 meeting glossary with the structured entries instead of the flattened list,
 so variants survive apply → panel edits → transcription and stay visible and
-editable in the UI (`VariantChipInput`). Flattening happens only at the
+editable in the UI (`GlossaryEditor`). Flattening happens only at the
 prompt boundary: `build_glossary_prompt` runs `entries_to_terms` over both
 lists, so `_glossary_prompt()` and the pipeline are unchanged. Old
 plain-string glossaries load unchanged (a string is a valid entry), and
@@ -328,18 +328,19 @@ Implemented as `re_transcribe_with_template(name)`:
   pattern as `meetingGlossary`, bridge.js:728).
 - `frontend/src/lib/bridge.js`: dev-API stubs + subscribe wiring for the new
   methods.
-- `SettingsDialog.svelte` → Transcription tab: only a compact
-  "Manage templates…" button (plus a template count) opens
-  `TemplateManagerDialog`, a modal hosting the whole template manager —
-  list, create, rename, delete, and edit terms via `VariantChipInput`, a
-  chip input where each chip (canonical term) expands into an inline editor
-  for the canonical and its comma-separated alternative spellings. Keeping
-  the manager in a modal keeps the settings panel from sprawling into an
-  open book of template cards. The same chip input backs the global glossary
-  field and the Recorder meeting glossary, so every glossary surface
-  stores/edits the structured entries instead of plain strings.
-- `Recorder.svelte` idle: "Use template" picker above the meeting-glossary
-  chips; selecting one fills the chips (`apply_glossary_template`).
+- `SettingsDialog.svelte` → Transcription tab: a compact glossary summary card
+  (a `GlossaryCounter` budget readout plus a template count) whose
+  `glossary.manage` button opens `GlossaryHubDialog` — a modal master-detail
+  manager with the pinned global list first, then the searchable template
+  list (create, rename, delete). Keeping the manager in a modal keeps the
+  settings panel from sprawling into an open book of template cards.
+- `GlossaryEditor.svelte` is the one structured editor behind every surface:
+  term rows whose variants expand on demand plus a search field, emitting the
+  full normalized entry list on every change.
+- `Recorder.svelte` idle: a "Use template" picker above a compact
+  meeting-glossary row (quick-add input, Edit, counter); selecting a template
+  fills the per-meeting list through `apply_glossary_template`, and Edit opens
+  `GlossaryHubDialog` in `mode="meeting"` for the current meeting's list.
 - `MeetingWorkspace.svelte` / `TranscriptView.svelte`: "Apply template…"
   action with a change preview (count per term) and one-level Undo.
 - i18n: new keys in all **15** locale files (`frontend/src/lib/i18n/locales/*.js`).

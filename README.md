@@ -41,6 +41,9 @@ explicitly choose cloud transcription, summary, or Q&A.
 - **Reusable glossary templates.** Save canonical names and technical terms
   with alternate spellings, apply them before transcription, clean an existing
   transcript with preview and Undo, or re-transcribe while source audio exists.
+  One hub manages the global list and every template, the Recorder opens the
+  same editor for the current meeting, and a live terms/prompt-budget counter
+  warns before the 1024-character prompt budget starts dropping terms.
 - **15 interface languages.** English, Russian, German, Spanish, French,
   Portuguese, Chinese, Japanese, Korean, Turkish, Italian, Polish, Ukrainian,
   Indonesian, and Vietnamese are switchable at runtime.
@@ -383,7 +386,7 @@ pytest tests/ -v     # 993 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 19 frontend test files (416 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
+                     # 19 frontend test files (421 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, budget counter, normalization), speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -461,7 +464,12 @@ their language, and GigaAM audio is split at silence. Glossaries now accept
 up to 250 terms, and every glossary editor — global, meeting, and template —
 shows a live `N/250 terms · M/1024 prompt characters` counter that switches
 to a warning when the 1024-character prompt budget truncates what reaches the
-model; the terms stay saved and are still applied to the transcript. (The
+model; the terms stay saved and are still applied to the transcript. The
+glossary was rebuilt around one hub and one shared editor: the global list and
+every template live in a single master-detail manager (Settings →
+Transcription → **Manage glossary**), the Recorder keeps a compact meeting row
+(quick add, Edit, counter) that opens the same editor, so all three surfaces
+store and edit the same structured term-plus-variants model. (The
 single source of truth is `config.APP_VERSION` — keep this line in sync with
 it.) Authenticode
 signing and clean-machine release certification are still pending.

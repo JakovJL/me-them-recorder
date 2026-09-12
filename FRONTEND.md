@@ -394,12 +394,15 @@ string lives in the frontend dictionary.
    all 15 locale dictionaries, the native offline-engine strings (engine
    label, Parakeet/GigaAM model group, final-only notes, setup component, and
    the unsupported-language fallback warning) live in
-   `locales/native-feature.js` the same way, and the message-log strings
+   `locales/native-feature.js` the same way, the message-log strings
    (`messages.title`/`hint`/`empty`/`clear`/`open`/`close`) live in
-   `locales/messages-feature.js` the same way, and the live lag strings
+   `locales/messages-feature.js` the same way, the live lag strings
    (`live.behind`, `live.behindHint`) in the `resources` block of
    `locales/live-feature.js` — the same block that already carries the live
-   start/warning messages. Pluralization
+   start/warning messages — and the glossary counter/hub/editor strings
+   (`glossary.counterTerms`/`counterPrompt`/`counterTruncated`,
+   `glossary.manage`/`search`/`addTerm`/`edit`/`empty`) live in
+   `locales/glossary-feature.js` the same way. Pluralization
    covers the supported one/few/many/other rules; East Asian, Indonesian, and
    Vietnamese use `other`. Adding a language requires a dictionary, a plural
    rule, `UI_LANGUAGES`, and the matching backend `config.UI_LANGUAGES` entry.
@@ -566,14 +569,19 @@ string lives in the frontend dictionary.
   glossary only (pyannote diarization still applies).
 - `src/lib/glossary.js` — pure `normalizeGlossary(values)` (trim, collapse
   whitespace, per-term and total-count caps, case-insensitive de-duplication)
-  shared by the Settings global glossary and the Recorder per-meeting chips so
-  the stored value matches the backend. `MAX_TERMS` / `MAX_TERM_CHARS` mirror the
-  limits in `transcribe/glossary.py`. Structured-template helpers normalize
-  canonical terms plus variants, flatten entries for prompt compatibility, and
-  mirror the backend bounds. `flattenAllTerms` / `glossaryPromptStats` back the
-  `GlossaryCounter` budget readout: an uncapped flattened term count plus a
-  simulation of the backend prompt (`MAX_PROMPT_CHARS = 1024`) that reports
-  `promptChars` and whether the budget truncates.
+  shared by every flat glossary consumer so the stored value matches the
+  backend. `MAX_TERMS` (250) / `MAX_TERM_CHARS` / `MAX_VARIANTS` /
+  `MAX_PROMPT_CHARS` (1024) mirror the limits in `transcribe/glossary.py`.
+  Structured-template helpers normalize canonical terms plus variants
+  (`normalizeTemplateEntries`, `templateCanonicalTerms`, `mergeTemplateTerms`)
+  and flatten entries for prompt compatibility (`flattenTemplateEntries`).
+  `flattenAllTerms` / `glossaryPromptStats` back the `GlossaryCounter` budget
+  readout: an uncapped flattened term count plus a simulation of the backend
+  prompt (`build_glossary_prompt`) that reports `promptChars` and whether the
+  budget truncates. The editor operations — `filterGlossaryEntries`,
+  `addGlossaryEntry`, `setGlossaryEntry`, `removeGlossaryEntry` — are pure list
+  transforms behind `GlossaryEditor`; each returns a normalized mixed
+  string/object entry list, so the component only ships the emitted array.
 - `src/lib/guide.js` — pure first-run-guide step machine (mic → path)
   consumed by the first-run wizard: `GUIDE_STEPS` (`mic` → `path` → `personalize`), `nextStep`
   (next step id or `null` past the last), and `canAdvance(step, facts)`
@@ -717,8 +725,10 @@ string lives in the frontend dictionary.
    While idle, a glossary-template picker can replace the visible per-meeting
    structured glossary before recording/import. It is hidden during capture;
    direct backend apply remains safe for the frozen final-pass context.
-   In the idle state the recorder also shows a per-meeting glossary chip input
-   (`ChipInput`); editing it updates `meetingGlossary`, which the bridge
+   In the idle state the recorder also shows a compact per-meeting glossary row
+   — a quick-add input, an **Edit** action that opens `GlossaryHubDialog` in
+   its meeting mode, and the shared `GlossaryCounter` — backed by the
+   `meetingGlossary` store, which the bridge
    mirrors to the backend for the next transcription. The meeting title and
    "them" display-name inputs now live in the right sidebar (see below); a
    `meeting_context` event from Python clears the glossary, name, and title
@@ -964,16 +974,17 @@ string lives in the frontend dictionary.
     `prefers-reduced-motion` (which also freezes the plate slide). The **Models**
     tab combines the AI-models provider list (below) with a **Local models**
     group. The Transcription tab holds the global structured glossary
-     (a `VariantChipInput` of canonical names plus alternate spellings) and a
-     compact glossary-template count/manager action, a **Speakers**
-     preference group with a "me" display-name input persisted via `set_me_name`
-     (empty shows the default "me"), the per-meeting field on the recorder, and
-     the **Live transcription** group. It is management-only: a per-model note
-     (Nemotron always streams live; Whisper and Groq follow the sidebar's model
-     choice), the chunk cadence for every model, and the post-Stop policy (Ask,
-     auto-improve, keep Quick — with nothing highlighted for the `auto`
-     sentinel on `nemotron` or `native`, whose offline pass is the only
-     transcript it has). Live on/off, method, and streaming-model
+    as a compact summary card — the shared `GlossaryCounter` plus a
+    `glossary.manage` button that opens `GlossaryHubDialog` — rather than an
+    inline editor, a **Speakers**
+    preference group with a "me" display-name input persisted via `set_me_name`
+    (empty shows the default "me"), the per-meeting field on the recorder, and
+    the **Live transcription** group. It is management-only: a per-model note
+    (Nemotron always streams live; Whisper and Groq follow the sidebar's model
+    choice), the chunk cadence for every model, and the post-Stop policy (Ask,
+    auto-improve, keep Quick — with nothing highlighted for the `auto`
+    sentinel on `nemotron` or `native`, whose offline pass is the only
+    transcript it has). Live on/off, method, and streaming-model
      selection live in the Sidebar's unified model picker, not here.
      The **Local models** group starts with a
   Compute device selector for Auto/NVIDIA GPU/CPU, reports the detected adapter,
@@ -1170,25 +1181,28 @@ string lives in the frontend dictionary.
   instead of appearing only when something is wrong. Hidden on stop.
   Mounted by `Recorder.svelte`.
 
-- `src/components/ChipInput.svelte` — legacy reusable flat tag input (chips plus a text
-  field; Enter or comma adds a term, Backspace on an empty field removes the
-  last one, blur commits). It is controlled through a `values` prop and emits
-  `change` with the full new array; parents normalize via `glossary.js` before
-  storing.
-- `src/components/VariantChipInput.svelte` — structured glossary editor used by
-  Settings, Recorder, and template management. Each canonical chip expands to
-  edit comma-separated variants while preserving the mixed string/object wire
-  format.
+- `src/components/GlossaryEditor.svelte` — the one glossary editor shared by the
+  global list, templates, and the per-meeting list: a search field, one row per
+  term, and variants expanded on demand (comma-separated input adds several at
+  once, Backspace/× removes). Controlled through a `values` prop carrying the
+  mixed string/`{term, variants}` wire shape; emits `change` with the full
+  normalized list, so parents never hand-build the stored format. A `disabled`
+  prop locks it during recording/transcription/analysis/Q&A.
 - `src/components/GlossaryCounter.svelte` — read-only budget readout rendered by
   every glossary editing surface (Settings global, Recorder meeting, template
   cards): a `hint` span with `Terms N/250 · Prompt M/1024` that switches to the
   shared warning tone and appends the truncation sentence once the
   1024-character prompt budget drops terms from what the backend will send. It
   consumes `glossaryPromptStats` and never mutates the entry list.
-- `src/components/TemplateManagerDialog.svelte` — localized modal for listing,
-  creating, renaming, deleting, and editing shared or local templates. It uses
-  the global confirm host for destructive actions and locks mutation while
-  analysis or Q&A is active.
+- `src/components/GlossaryHubDialog.svelte` — the one glossary hub.
+  `mode="hub"` (Settings) is a master-detail manager: a pinned global-glossary
+  entry first, then the searchable template list with create/rename/delete, the
+  selected list edited by `GlossaryEditor` under its `GlossaryCounter`.
+  `mode="meeting"` (Recorder) is a single-list editor for the ephemeral
+  per-meeting glossary. Mutations go through the existing bridge methods
+  (`set_glossary`, `save_glossary_template`, `rename_glossary_template`,
+  `delete_glossary_template`); destructive actions use the global confirm host,
+  and the dialog locks editing while recording or any worker runs.
 - `src/components/TemplatePickerDialog.svelte` — shared searchable picker for
   prompt seeding, transcript preview/apply, and source-audio re-transcription.
 - `src/components/Dropdown.svelte` — reusable themed listbox that replaces the

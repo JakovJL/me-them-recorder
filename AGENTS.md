@@ -239,6 +239,16 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   (play/pause, scrubber, clock; the Call me/them tracks play in sync) whose
   timeline seeks from a transcript timestamp double-click, fed by a read-only
   `get_meeting_audio` bridge method and hidden when the source audio is gone.
+  The latest batch rebuilds the glossary around one hub and one shared
+  editor: Settings → Transcription → **Manage glossary** opens a master-detail
+  `GlossaryHubDialog` (pinned global list plus the searchable template list,
+  edited by the same `GlossaryEditor`), while the Recorder keeps a compact
+  meeting row (quick add, Edit, counter) that opens the same dialog in its
+  meeting mode, so global, template, and per-meeting lists share one
+  structured term-plus-variants editor and counter; the superseded
+  `ChipInput` / `VariantChipInput` / `TemplateManagerDialog` components are
+  gone and the shared strings ship in the `glossary-feature.js` i18n block
+  across all 15 locales.
   The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -394,7 +404,7 @@ verified version table remain in `README.md`.
 
 ```bash
 pytest tests/ -v      # 993 tests; external APIs are mocked; Custom has a local mock-server smoke
-node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
+node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
 `pytest` needs the project virtualenv: activate `.venv` first, or on Windows call
@@ -439,7 +449,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (993 tests); `frontend/tests/` has 19 Node test files (416 tests) |
+| `tests/` | pytest suite (993 tests); `frontend/tests/` has 19 Node test files (421 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |
