@@ -646,7 +646,7 @@ describe('theme.css focus indicators', () => {
   test('one field halo for text fields and composers', () => {
     assert.match(css, /\.focus-halo:focus,\s*\.focus-halo:focus-within \{[\s\S]{0,140}?box-shadow: 0 0 0 3px color-mix\(in srgb, var\(--accent\) 22%, transparent\)/);
     for (const name of [
-      'Dropdown.svelte', 'ChipInput.svelte', 'VariantChipInput.svelte',
+      'Dropdown.svelte', 'GlossaryEditor.svelte',
       'TranscriptView.svelte', 'QuestionsView.svelte', 'LivePanel.svelte',
     ]) {
       assert.match(component(name), /class="[^"]*\bfocus-halo\b/, `${name} composes the field halo`);
@@ -654,8 +654,7 @@ describe('theme.css focus indicators', () => {
     assert.doesNotMatch(component('SettingsDialog.svelte'), /\.search-row input:focus/);
     assert.doesNotMatch(component('SettingsDialog.svelte'), /\.live-interval-num:focus/);
     assert.doesNotMatch(component('SummaryView.svelte'), /\.focus-input:focus/);
-    assert.doesNotMatch(component('ChipInput.svelte'), /:focus-within/);
-    assert.doesNotMatch(component('VariantChipInput.svelte'), /:focus-within/);
+    assert.doesNotMatch(component('GlossaryEditor.svelte'), /:focus-within/);
     assert.doesNotMatch(component('QuestionsView.svelte'), /\.composer:focus-within/);
     assert.doesNotMatch(component('LivePanel.svelte'), /textarea:focus/);
   });
@@ -827,7 +826,7 @@ describe('theme.css label and hint recipes', () => {
   test('no component re-declares the caps label recipe', () => {
     for (const name of [
       'Sidebar.svelte', 'SettingsDialog.svelte', 'QuestionsView.svelte',
-      'LivePanel.svelte', 'VariantChipInput.svelte', 'Dropdown.svelte',
+      'LivePanel.svelte', 'GlossaryEditor.svelte', 'Dropdown.svelte',
     ]) {
       assert.doesNotMatch(
         component(name), /text-transform: uppercase/,
@@ -837,14 +836,15 @@ describe('theme.css label and hint recipes', () => {
   });
 
   test('micro text comes from the type scale', () => {
-    assert.doesNotMatch(component('VariantChipInput.svelte'), /font-size: 10px/);
+    assert.doesNotMatch(component('GlossaryEditor.svelte'), /font-size: 10px/);
     assert.doesNotMatch(component('Recorder.svelte'), /font-size: 9px/);
     assert.doesNotMatch(component('SummaryView.svelte'), /font-size: 11px/);
   });
 
   test('hint prose composes the shared recipe', () => {
     for (const name of [
-      'ActionRow.svelte', 'FirstRunGuide.svelte', 'HistoryView.svelte',
+      'ActionRow.svelte', 'FirstRunGuide.svelte', 'GlossaryEditor.svelte',
+      'GlossaryHubDialog.svelte', 'HistoryView.svelte',
       'ImproveTranscriptDialog.svelte', 'LivePanel.svelte', 'ParticipationView.svelte',
       'QuestionsView.svelte', 'Recorder.svelte', 'RightSidebar.svelte',
       'SettingsDialog.svelte', 'Sidebar.svelte', 'SummaryView.svelte',
