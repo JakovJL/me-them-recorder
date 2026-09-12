@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-MAX_TERMS = 80
+MAX_TERMS = 250
 MAX_TERM_CHARS = 80
 MAX_PROMPT_CHARS = 1024
 # Alternative spellings per template entry; keeps templates predictable and

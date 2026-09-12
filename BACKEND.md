@@ -848,7 +848,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `transcribe/glossary.py`: structured `TemplateEntry` normalization plus pure
   `normalize_terms` / `build_glossary_prompt` helpers that flatten canonical
   terms and variants, merge the global and per-meeting lists (global first), de-duplicate
-  case-insensitively, and cap at `MAX_TERMS=80`, `MAX_TERM_CHARS=80`, and
+  case-insensitively, and cap at `MAX_TERMS=250`, `MAX_TERM_CHARS=80`, and
   `MAX_PROMPT_CHARS=1024`. The prompt uses sentence-style
   `Familiar terms: X, Y, Z.` rather than a bare comma-list. `combine_prompt`
   appends bounded rolling context after the glossary, while
