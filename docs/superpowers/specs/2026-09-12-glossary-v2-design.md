@@ -137,7 +137,9 @@ helper/component), `README.md`, `AGENTS.md` (release note + version), `PLANS.md`
 - `GlossaryEditor.svelte` — the one editor: a searchable list of term rows
   (term first, variants expand inline on demand), add-term field, variant
   add/remove per row. Normalization goes through `glossary.js`; emits the full
-  normalized entry list. A compact mode is used by the Recorder quick-add row.
+  normalized entry list. The Recorder's quick-add field uses the same
+  `addGlossaryEntry` helper rather than rendering the editor inline; "Edit"
+  opens this editor in a modal.
 - `GlossaryHubDialog.svelte` — shared `Dialog` shell, master-detail:
   - left: search field, pinned **Global glossary**, template list, **New
     template** action (name prompt through `confirmDialog`, as today);
