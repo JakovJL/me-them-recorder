@@ -16,6 +16,10 @@ const {
   entryVariants,
   flattenAllTerms,
   glossaryPromptStats,
+  filterGlossaryEntries,
+  addGlossaryEntry,
+  setGlossaryEntry,
+  removeGlossaryEntry,
 } = await import('../src/lib/glossary.js');
 
 describe('meeting glossary store', () => {
@@ -166,5 +170,50 @@ describe('flattenAllTerms', () => {
 
   test('trims, collapses whitespace, and drops empties and duplicates', () => {
     assert.deepEqual(flattenAllTerms(['  Acme   Corp ', 'acme corp', '', null, 5]), ['Acme Corp']);
+  });
+});
+
+describe('editor helpers', () => {
+  const entries = ['Acme Corp', { term: 'митап', variants: ['митинг', 'mitap'] }];
+
+  test('filterGlossaryEntries matches term and variants case-insensitively', () => {
+    assert.deepEqual(filterGlossaryEntries(entries, 'acme'), ['Acme Corp']);
+    assert.deepEqual(filterGlossaryEntries(entries, 'МИТИНГ'), [
+      { term: 'митап', variants: ['митинг', 'mitap'] },
+    ]);
+    assert.deepEqual(filterGlossaryEntries(entries, ''), normalizeTemplateEntries(entries));
+  });
+
+  test('addGlossaryEntry appends and normalizes', () => {
+    assert.deepEqual(addGlossaryEntry(entries, '  Новый '), [
+      'Acme Corp',
+      { term: 'митап', variants: ['митинг', 'mitap'] },
+      'Новый',
+    ]);
+    assert.deepEqual(addGlossaryEntry(entries, 'acme corp'), normalizeTemplateEntries(entries));
+  });
+
+  test('setGlossaryEntry replaces the term and its variants', () => {
+    assert.deepEqual(setGlossaryEntry(entries, 1, { term: 'семинар' }), [
+      'Acme Corp',
+      { term: 'семинар', variants: ['митинг', 'mitap'] },
+    ]);
+    assert.deepEqual(setGlossaryEntry(entries, 1, { variants: ['митинг'] }), [
+      'Acme Corp',
+      { term: 'митап', variants: ['митинг'] },
+    ]);
+  });
+
+  test('an emptied term removes the entry', () => {
+    assert.deepEqual(setGlossaryEntry(entries, 0, { term: '   ' }), [
+      { term: 'митап', variants: ['митинг', 'mitap'] },
+    ]);
+  });
+
+  test('removeGlossaryEntry drops the entry at the index', () => {
+    assert.deepEqual(removeGlossaryEntry(entries, 0), [
+      { term: 'митап', variants: ['митинг', 'mitap'] },
+    ]);
+    assert.deepEqual(removeGlossaryEntry(entries, 9), normalizeTemplateEntries(entries));
   });
 });

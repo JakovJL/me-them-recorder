@@ -150,3 +150,48 @@ export function mergeTemplateTerms(prevEntries, nextCanonical) {
   const added = next.filter((term) => !keptKeys.has(lower(term)));
   return [...kept, ...added];
 }
+
+// --- editor operations ------------------------------------------------------
+// Pure list transforms behind the shared GlossaryEditor; each returns a
+// normalized entry list in the same mixed string/object shape the backend
+// stores, so callers never hand-build the wire format.
+
+export function filterGlossaryEntries(entries, query) {
+  const normalized = normalizeTemplateEntries(entries);
+  const needle = String(query || '').trim().toLowerCase();
+  if (!needle) return normalized;
+  return normalized.filter((entry) => {
+    if (entryTerm(entry).toLowerCase().includes(needle)) return true;
+    return entryVariants(entry).some((variant) => variant.toLowerCase().includes(needle));
+  });
+}
+
+export function addGlossaryEntry(entries, term) {
+  const base = Array.isArray(entries) ? entries : [];
+  return normalizeTemplateEntries([...base, term]);
+}
+
+export function setGlossaryEntry(entries, index, patch = {}) {
+  const normalized = normalizeTemplateEntries(entries);
+  if (!Number.isInteger(index) || index < 0 || index >= normalized.length) {
+    return normalized;
+  }
+  const current = normalized[index];
+  const term = typeof patch.term === 'string' ? patch.term : entryTerm(current);
+  const variants = Array.isArray(patch.variants) ? patch.variants : entryVariants(current);
+  const next = normalized.slice();
+  next[index] = variants.length ? { term, variants } : term;
+  // Re-normalizing applies the same cleanup as the backend; an emptied term
+  // is dropped here, which is the editor's delete-by-clearing behavior.
+  return normalizeTemplateEntries(next);
+}
+
+export function removeGlossaryEntry(entries, index) {
+  const normalized = normalizeTemplateEntries(entries);
+  if (!Number.isInteger(index) || index < 0 || index >= normalized.length) {
+    return normalized;
+  }
+  const next = normalized.slice();
+  next.splice(index, 1);
+  return next;
+}

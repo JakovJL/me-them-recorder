@@ -443,7 +443,7 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.201** — saved meetings gain a compact
+Current release: **v0.1.0-alpha.202** — saved meetings gain a compact
 source-audio player in the right sidebar (play/pause, clickable scrubber,
 clock) whose timeline seeks from any transcript timestamp with a double
 click; in Call mode the me and them tracks play in sync. Meeting history
