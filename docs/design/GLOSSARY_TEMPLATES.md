@@ -161,7 +161,7 @@ A **separate store file**, not a new `settings.json` field.
 
 - `settings.json` is rewritten on every preference change
   (`_persist_settings`) and re-validated wholesale; templates are a separate,
-  potentially large, independently changing artifact (many templates × 80
+  potentially large, independently changing artifact (many templates × 250
   terms). Mixing them couples unrelated writes.
 - A standalone file is trivially shareable/backupable (the user asked for
   copy/paste-able templates) and can gain import/export without a settings

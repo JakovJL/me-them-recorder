@@ -1183,8 +1183,11 @@ string lives in the frontend dictionary.
 
 - `src/components/GlossaryEditor.svelte` — the one glossary editor shared by the
   global list, templates, and the per-meeting list: a search field, one row per
-  term, and variants expanded on demand (comma-separated input adds several at
-  once, Backspace/× removes). Controlled through a `values` prop carrying the
+  term, and variants expanded on demand. Enter in the add field saves the typed
+  term, and the same field's blur commits too; the variant input splits on
+  commas and adds several at once on Enter or blur; × removes a term or a
+  variant, and clearing a term field removes the row. Controlled through a
+  `values` prop carrying the
   mixed string/`{term, variants}` wire shape; emits `change` with the full
   normalized list, so parents never hand-build the stored format. A `disabled`
   prop locks it during recording/transcription/analysis/Q&A.
