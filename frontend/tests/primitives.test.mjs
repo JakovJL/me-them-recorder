@@ -888,7 +888,6 @@ describe('shared container surfaces', () => {
     'MessagesDialog.svelte': { panel: ['row'] },
     'LocalSetupDialog.svelte': { panel: ['component'] },
     'UpdateDialog.svelte': { panel: ['notes'] },
-    'TemplateManagerDialog.svelte': { panel: ['template-card'] },
     'ImproveTranscriptDialog.svelte': { panel: ['engine-card', 'diarization-option'] },
     'EmptyState.svelte': { panel: ['empty-state.panel'] },
     'Recorder.svelte': { panel: ['import-card'], well: ['import-file', 'import-nosplit'] },

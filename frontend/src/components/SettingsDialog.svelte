@@ -4,13 +4,11 @@
   import { confirmDialog } from '../lib/confirm.js';
 import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask, formatBytes } from '../lib/format.js';
-  import VariantChipInput from './VariantChipInput.svelte';
   import GlossaryCounter from './GlossaryCounter.svelte';
+  import GlossaryHubDialog from './GlossaryHubDialog.svelte';
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
-  import TemplateManagerDialog from './TemplateManagerDialog.svelte';
-  import { normalizeTemplateEntries } from '../lib/glossary.js';
   import { modelCapabilityReadiness, nativeModelLabel } from '../lib/local-models.js';
   import { effectivePostStopChoice } from '../lib/transcription.js';
   import { SETTINGS_NAV, settingsNavIndex } from '../lib/settings-nav.js';
@@ -810,24 +808,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     return setGlobalHotkey('global_hotkey_stop', 'set_global_hotkey_stop', event);
   }
 
-  async function setGlossary(values) {
-    const previous = $settings.glossary || [];
-    const normalized = normalizeTemplateEntries(values);
-    settings.update((s) => ({ ...s, glossary: normalized }));
-    const result = await call('set_glossary', normalized);
-    if (!result.ok) {
-      settings.update((s) => ({ ...s, glossary: previous }));
-      showToast($msg(result.error), 'error');
-      return;
-    }
-    settings.update((s) => ({ ...s, glossary: result.glossary }));
-  }
-
-  // ---- glossary templates --------------------------------------------------
-  // The template manager lives in its own modal (TemplateManagerDialog); the
-  // Transcription panel only shows a "Manage templates…" button, so the
-  // settings screen never sprawls into an open book of template cards.
-  let templateManagerOpen = false;
+  // ---- glossary ------------------------------------------------------------
+  // Editing lives in the shared hub (GlossaryHubDialog); the Transcription
+  // panel keeps only a summary card and the entry point.
+  let glossaryHubOpen = false;
 
   async function setMeName(value) {
     const name = (value || '').trim();
@@ -1599,33 +1583,24 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <strong>{$t('settings.glossaryGlobal')}</strong>
                     <span class="hint">{$t('settings.glossaryDesc')}</span>
                   </div>
-                  <VariantChipInput
-                    values={$settings.glossary || []}
-                    placeholder={$t('glossary.placeholder')}
-                    ariaLabel={$t('settings.glossaryGlobal')}
-                    disabled={modelsLocked}
-                    on:change={(e) => setGlossary(e.detail)}
-                  />
                   <GlossaryCounter entries={$settings.glossary || []} />
+                  <div class="templates-manage-row">
+                    <button class="btn btn-ghost" on:click={() => (glossaryHubOpen = true)}>
+                      <Layers3 size={15} />{$t('glossary.manage')}
+                    </button>
+                    <span class="hint">
+                      {$glossaryTemplates.length
+                        ? $t('templates.templatesCount', { count: $glossaryTemplates.length })
+                        : $t('templates.empty')}
+                    </span>
+                  </div>
                   <span class="hint">{$t('settings.glossaryGlobalHint')}</span>
+                  <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
                 </div>
-
-                <div class="templates-manage-row">
-                  <button class="btn btn-ghost" on:click={() => (templateManagerOpen = true)}>
-                    <Layers3 size={15} />{$t('templates.manage')}
-                  </button>
-                  <span class="hint">
-                    {$glossaryTemplates.length
-                      ? $t('templates.templatesCount', { count: $glossaryTemplates.length })
-                      : $t('templates.empty')}
-                  </span>
-                </div>
-                <TemplateManagerDialog
-                  open={templateManagerOpen}
-                  onClose={() => (templateManagerOpen = false)}
+                <GlossaryHubDialog
+                  open={glossaryHubOpen}
+                  onClose={() => (glossaryHubOpen = false)}
                 />
-
-                <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
               </div>
 
             <div class="pref-group">
