@@ -3200,17 +3200,25 @@ class WebApi:
             return {"ok": False, "error": _msg("error.invalidGlossaryMode")}
         if mode == "none":
             glossary_prompt = ""
+            # The explicit "no glossary" choice governs the deterministic
+            # post pass too: no entries, no auto-apply, no card.
+            glossary_entries: list = []
         elif mode == "meeting":
             from transcribe.glossary import build_glossary_prompt
 
-            glossary_prompt = build_glossary_prompt(
-                self.settings.glossary,
+            meeting_entries = list(
                 getattr(
                     self,
                     "_last_meeting_glossary",
                     getattr(self, "_meeting_glossary", []),
-                ),
+                )
+                or []
             )
+            glossary_prompt = build_glossary_prompt(
+                self.settings.glossary,
+                meeting_entries,
+            )
+            glossary_entries = list(self.settings.glossary or []) + meeting_entries
         else:
             store = getattr(self, "_templates", None)
             template = (
@@ -3225,6 +3233,9 @@ class WebApi:
             glossary_prompt = build_glossary_prompt(
                 self.settings.glossary,
                 template.get("terms", []),
+            )
+            glossary_entries = list(self.settings.glossary or []) + list(
+                template.get("terms", []) or []
             )
 
         existing = {
@@ -3246,6 +3257,7 @@ class WebApi:
             max_speakers=getattr(self, "_last_max_speakers", None),
             invalidate_saved_analysis=True,
             glossary_prompt_override=glossary_prompt,
+            glossary_entries=glossary_entries,
             engine_override=engine_override,
             model_override=model_override,
             result_quality=(
@@ -4689,6 +4701,10 @@ class WebApi:
                             self.settings.glossary,
                             getattr(self, "_last_meeting_glossary", []),
                         ),
+                        glossary_entries=(
+                            list(self.settings.glossary or [])
+                            + list(getattr(self, "_last_meeting_glossary", []) or [])
+                        ),
                         engine_override="local",
                         persistent_warning=_msg("warn.nemotronRoomFallback"),
                     )
@@ -4715,6 +4731,10 @@ class WebApi:
                             self.settings.glossary,
                             getattr(self, "_last_meeting_glossary", []),
                         ),
+                        glossary_entries=(
+                            list(self.settings.glossary or [])
+                            + list(getattr(self, "_last_meeting_glossary", []) or [])
+                        ),
                         # Decision 4: the migrated ``auto_improve`` value
                         # keeps meaning the full-source WhisperX/Groq pass.
                         # On a nemotron settings engine the worker would
@@ -4731,6 +4751,8 @@ class WebApi:
                         ),
                     )
                 elif action == "nemotron_final":
+                    from transcribe.glossary import build_glossary_prompt
+
                     self._start_transcription(
                         paths,
                         stem,
@@ -4738,6 +4760,17 @@ class WebApi:
                         draft_segments=live_draft,
                         preserved_quality="quick",
                         engine_override="nemotron",
+                        # The replay must honor the same frozen meeting
+                        # glossary the neighbouring final passes do; the
+                        # auto-apply then reuses exactly this list.
+                        glossary_prompt_override=build_glossary_prompt(
+                            self.settings.glossary,
+                            getattr(self, "_last_meeting_glossary", []),
+                        ),
+                        glossary_entries=(
+                            list(self.settings.glossary or [])
+                            + list(getattr(self, "_last_meeting_glossary", []) or [])
+                        ),
                     )
             else:
                 # No quick draft to upgrade: the post-Stop action still does
@@ -4814,7 +4847,9 @@ class WebApi:
         return {"applied": sum(stats.values()), "stats": stats,
                 "segments": work, "raw_segments": raw_work}
 
-    def _commit_auto_apply_undo(self, pre_segments: list, pre_raw: list) -> None:
+    def _commit_auto_apply_undo(
+        self, pre_segments: list, pre_raw: list, *, saved_after_apply: bool = True
+    ) -> None:
         """Commit the workspace side effects of a successful auto-apply.
 
         Stores the one-level undo buffer from the pre-apply segments and bumps
@@ -4825,10 +4860,12 @@ class WebApi:
         that call this write the applied text to disk in the same operation,
         so the saved files already match the workspace and a lingering flag
         would make the next save delete analysis sidecars generated for that
-        same applied text. Undo restores dirtiness on its own —
-        ``saved_after_apply=True`` makes ``undo_template_apply`` mark the
-        transcript dirty so the next save rewrites the restored pre-apply
-        text and removes the stale sidecars.
+        same applied text. ``saved_after_apply`` records whether a save
+        actually persisted the applied text in the same operation (the quick
+        write always does; the final worker only when the auto-save ran and
+        succeeded) — ``undo_template_apply`` uses it to re-dirty the
+        transcript so the next save rewrites the restored pre-apply text and
+        removes the stale sidecars.
         """
         with self._transcribe_state_lock:
             self._template_apply_undo = {
@@ -4840,7 +4877,7 @@ class WebApi:
                 "content_dirty": bool(
                     getattr(self, "_transcript_content_dirty", False)
                 ),
-                "saved_after_apply": True,
+                "saved_after_apply": bool(saved_after_apply),
             }
             self._content_gen = getattr(self, "_content_gen", 0) + 1
 
@@ -6579,6 +6616,7 @@ class WebApi:
         invalidate_saved_analysis: bool = False,
         preserved_quality: str | None = None,
         glossary_prompt_override: str | None = None,
+        glossary_entries: list | None = None,
         engine_override: Optional[str] = None,
         model_override: Optional[str] = None,
         result_quality: Optional[str] = None,
@@ -7004,9 +7042,36 @@ class WebApi:
                     self._apply_role_display_names(
                         segments, them_name=role_them_name
                     )
+                # F2 auto-apply: rewrite variants to canonical spellings
+                # BEFORE the state commit and the auto-save below, so the
+                # workspace, the done payload, and the saved files all carry
+                # the applied text. Without an explicit list the entries are
+                # exactly the combined list this pass's prompt used
+                # (settings.glossary + the pending meeting glossary — the
+                # same sources as ``_glossary_prompt``).
+                if glossary_entries is None:
+                    combined_entries = list(
+                        getattr(self.settings, "glossary", []) or []
+                    ) + list(getattr(self, "_meeting_glossary", []) or [])
+                else:
+                    combined_entries = list(glossary_entries)
+                raw_for_apply = list(
+                    getattr(self, "_last_segments_raw", []) or []
+                )
+                pre_apply_segments = copy.deepcopy(segments)
+                pre_apply_raw = copy.deepcopy(raw_for_apply)
+                auto_applied = self._auto_apply_glossary_result(
+                    segments, raw_for_apply, combined_entries
+                )
+                if auto_applied:
+                    segments = auto_applied["segments"]
+                    raw_for_apply = auto_applied["raw_segments"]
                 with self._transcribe_state_lock:
                     if not self._transcription_generation_current(gen):
                         return
+                    if auto_applied:
+                        self._last_segments = segments
+                        self._last_segments_raw = raw_for_apply
                     self._meeting_speaker_names = {
                         stem: self._speaker_name_map(segments)
                     }
@@ -7049,6 +7114,26 @@ class WebApi:
                             generation=gen,
                             quality=quality,
                         )
+                    )
+                if auto_applied:
+                    # When no save persisted the applied text, the workspace
+                    # is the only copy — mark it dirty so the next save
+                    # rewrites the files and drops stale analysis sidecars
+                    # (undo relies on the same flag in reverse).
+                    if not title_saved:
+                        with self._transcribe_state_lock:
+                            self._transcript_content_dirty = True
+                    self._commit_auto_apply_undo(
+                        pre_apply_segments,
+                        pre_apply_raw,
+                        saved_after_apply=bool(title_saved),
+                    )
+                    put(
+                        "glossary_auto_applied",
+                        {
+                            "applied": auto_applied["applied"],
+                            "stats": auto_applied["stats"],
+                        },
                     )
                 # The pending title is consumed only when a save actually
                 # persisted it. With auto-save disabled it stays pending so a
