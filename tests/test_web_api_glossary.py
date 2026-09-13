@@ -78,6 +78,22 @@ def test_save_glossary_template_creates_normalizes_and_emits(monkeypatch):
     assert events["glossary_templates"]["templates"] == [result["template"]]
 
 
+def test_save_glossary_template_keeps_prompt_flag(monkeypatch):
+    api = _api(monkeypatch)
+
+    result = api.save_glossary_template("Acme", [
+        {"term": "митап", "variants": ["митинг"], "prompt": False},
+        "Alpha",
+    ])
+
+    assert result["ok"] is True
+    assert result["template"]["terms"] == [
+        {"term": "митап", "variants": ["митинг"], "prompt": False},
+        "Alpha",
+    ]
+    assert api._templates["templates"][0]["terms"] == result["template"]["terms"]
+
+
 def test_save_glossary_template_replaces_same_name_keeping_position(monkeypatch):
     api = _api(monkeypatch)
     api._templates = _template_store(api)
@@ -602,6 +618,28 @@ def test_set_glossary_keeps_structured_entries(monkeypatch):
     assert events["settings"]["glossary"] == result["glossary"]
 
 
+def test_set_glossary_round_trips_prompt_flag(monkeypatch):
+    api = _api(monkeypatch)
+
+    result = api.set_glossary([
+        {"term": "Acme", "variants": ["akme"], "prompt": False},
+        {"term": "митап", "prompt": True},
+        "Beta",
+    ])
+
+    assert result == {
+        "ok": True,
+        "glossary": [
+            {"term": "Acme", "variants": ["akme"], "prompt": False},
+            "митап",
+            "Beta",
+        ],
+    }
+    assert api.settings.glossary == result["glossary"]
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["settings"]["glossary"] == result["glossary"]
+
+
 def test_set_glossary_rejected_while_locked(monkeypatch):
     api = _api(monkeypatch)
     api.session = SimpleNamespace()
@@ -639,6 +677,24 @@ def test_set_meeting_glossary_keeps_structured_entries(monkeypatch):
         "ok": True,
         "meeting_glossary": [
             {"term": "тест-кейс", "variants": ["тест кейс", "тесткейс"]},
+            "Спринт",
+        ],
+    }
+    assert api._meeting_glossary == result["meeting_glossary"]
+
+
+def test_set_meeting_glossary_keeps_prompt_flag(monkeypatch):
+    api = _api(monkeypatch)
+
+    result = api.set_meeting_glossary([
+        {"term": "тест-кейс", "variants": ["тест кейс"], "prompt": False},
+        "Спринт",
+    ])
+
+    assert result == {
+        "ok": True,
+        "meeting_glossary": [
+            {"term": "тест-кейс", "variants": ["тест кейс"], "prompt": False},
             "Спринт",
         ],
     }

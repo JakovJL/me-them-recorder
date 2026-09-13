@@ -891,7 +891,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   drain combines it with `context_prompt` per window, while post-stop
   transcription remains glossary-only. `set_glossary` persists the normalized
   global list to `settings.glossary`, `set_meeting_glossary` keeps the per-meeting
-  list in memory only, and `get_initial_state` exposes both. The local engine
+  list in memory only, and `get_initial_state` exposes both. All glossary
+  payloads (global list, meeting list, template terms) carry the `prompt`
+  flag through the same `normalize_entries`/`serialize_entries` boundary —
+  no dedicated bridge methods exist for it. The local engine
   applies the prompt to WhisperX's `TranscriptionOptions` for the duration of
   each file/live/align+diarize call because WhisperX 3.3.1 does not accept
   `initial_prompt` as a `transcribe` keyword; the original options are restored
