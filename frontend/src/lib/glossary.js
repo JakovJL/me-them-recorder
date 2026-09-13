@@ -36,11 +36,19 @@ export function entryVariants(entry) {
   return entry && typeof entry === 'object' && Array.isArray(entry.variants) ? entry.variants : [];
 }
 
+// True when the entry carries the explicit "exclude from prompt" flag.
+// Mirrors transcribe/glossary.normalize_entries: only an exact ``false``
+// excludes — absent, true, or unknown values stay in the prompt.
+export function entryExcluded(entry) {
+  return entry !== null && typeof entry === 'object' && entry.prompt === false;
+}
+
 export function normalizeTemplateEntries(values) {
   if (!Array.isArray(values)) return [];
   const seen = new Set();
   const out = [];
   for (const raw of values) {
+    const excluded = entryExcluded(raw);
     const term = entryTerm(raw);
     if (typeof term !== 'string') continue;
     let value = term.replace(/\s+/g, ' ').trim();
@@ -64,8 +72,16 @@ export function normalizeTemplateEntries(values) {
       if (variants.length >= MAX_VARIANTS) break;
     }
     // Collapse to a plain string when there are no variants (mirrors the
-    // backend's serialization rule so the stored shape stays compact).
-    out.push(variants.length ? { term: value, variants } : value);
+    // backend's serialization rule so the stored shape stays compact). An
+    // excluded entry always stays an object carrying ``prompt: false`` —
+    // a plain string has nowhere to keep the flag.
+    if (excluded) {
+      const item = { term: value, prompt: false };
+      if (variants.length) item.variants = variants;
+      out.push(item);
+    } else {
+      out.push(variants.length ? { term: value, variants } : value);
+    }
     if (out.length >= MAX_TERMS) break;
   }
   return out;
@@ -97,6 +113,9 @@ export function flattenAllTerms(values) {
   const seen = new Set();
   const out = [];
   for (const raw of values) {
+    // Excluded entries spend no prompt budget — mirrors
+    // transcribe/glossary.entries_to_terms skipping ``prompt: false``.
+    if (entryExcluded(raw)) continue;
     // MAX_VARIANTS mirrors transcribe/glossary.normalize_entries: beyond it
     // the backend never feeds a variant to the prompt, so the counter must
     // not count it either.
@@ -116,23 +135,36 @@ export function flattenAllTerms(values) {
   return out;
 }
 
-// Simulates transcribe/glossary.build_glossary_prompt for an arbitrary entry
-// list: flatten, cap at MAX_TERMS, then append terms while the
-// ``Familiar terms: …, .`` candidate stays within MAX_PROMPT_CHARS. ``terms``
-// is deliberately uncapped so the UI can warn honestly past the limit.
-export function glossaryPromptStats(values) {
-  const terms = flattenAllTerms(values);
+// Mirrors transcribe/glossary.prompt_budget for an arbitrary entry list:
+// flatten (main list first, then ``extra``), cap at MAX_TERMS, then append
+// terms while the ``Familiar terms: …, .`` candidate stays within the
+// character budget. ``terms`` is deliberately uncapped so the UI can warn
+// honestly past the limit; ``included``/``excluded``/``boundaries`` expose
+// exactly which terms reach the model and where the cut line falls.
+export function glossaryBudget(values, extra = [], maxChars = MAX_PROMPT_CHARS) {
+  const terms = flattenAllTerms([
+    ...(Array.isArray(values) ? values : []),
+    ...(Array.isArray(extra) ? extra : []),
+  ]);
   const parts = [];
   for (const term of terms.slice(0, MAX_TERMS)) {
     const candidate = PROMPT_PREFIX + [...parts, term].join(', ') + '.';
-    if (candidate.length > MAX_PROMPT_CHARS) break;
+    if (candidate.length > maxChars) break;
     parts.push(term);
   }
   const prompt = parts.length ? PROMPT_PREFIX + parts.join(', ') + '.' : '';
+  const overflow = terms.slice(parts.length);
   return {
     terms: terms.length,
     promptChars: prompt.length,
-    truncated: parts.length < terms.length,
+    truncated: overflow.length > 0,
+    included: parts,
+    excluded: overflow,
+    prompt,
+    boundaries: [
+      ...parts.map((term) => [term, true]),
+      ...overflow.map((term) => [term, false]),
+    ],
   };
 }
 
@@ -180,7 +212,15 @@ export function setGlossaryEntry(entries, index, patch = {}) {
   const term = typeof patch.term === 'string' ? patch.term : entryTerm(current);
   const variants = Array.isArray(patch.variants) ? patch.variants : entryVariants(current);
   const next = normalized.slice();
-  next[index] = variants.length ? { term, variants } : term;
+  // Editing an excluded entry keeps it excluded — the flag rides term/variant
+  // edits the same way the backend's normalize/serialize round-trip keeps it.
+  if (entryExcluded(current)) {
+    next[index] = variants.length
+      ? { term, variants, prompt: false }
+      : { term, prompt: false };
+  } else {
+    next[index] = variants.length ? { term, variants } : term;
+  }
   // Re-normalizing applies the same cleanup as the backend; an emptied term
   // is dropped here, which is the editor's delete-by-clearing behavior.
   return normalizeTemplateEntries(next);
@@ -193,6 +233,49 @@ export function removeGlossaryEntry(entries, index) {
   }
   const next = normalized.slice();
   next.splice(index, 1);
+  return next;
+}
+
+// Position is the priority signal inside the prompt (earlier terms get their
+// budget first), so reordering is the primary overflow management action.
+export function moveGlossaryEntry(entries, from, to) {
+  const normalized = normalizeTemplateEntries(entries);
+  if (
+    !Number.isInteger(from)
+    || !Number.isInteger(to)
+    || from < 0
+    || from >= normalized.length
+    || to < 0
+    || to >= normalized.length
+    || from === to
+  ) {
+    return normalized;
+  }
+  const next = normalized.slice();
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+// Flip an entry's "exclude from prompt" flag: excluded entries spend no
+// prompt budget, but the deterministic post pass still rewrites their
+// spellings. Re-enabling restores the compact included shape (plain string
+// when there are no variants), mirroring the backend serialization.
+export function toggleGlossaryPrompt(entries, index) {
+  const normalized = normalizeTemplateEntries(entries);
+  if (!Number.isInteger(index) || index < 0 || index >= normalized.length) {
+    return normalized;
+  }
+  const current = normalized[index];
+  const next = normalized.slice();
+  const variants = entryVariants(current);
+  if (entryExcluded(current)) {
+    next[index] = variants.length ? { term: entryTerm(current), variants } : entryTerm(current);
+  } else {
+    const item = { term: entryTerm(current), prompt: false };
+    if (variants.length) item.variants = variants;
+    next[index] = item;
+  }
   return next;
 }
 
@@ -230,6 +313,7 @@ export function draftIsDirty(draft) {
       const a = typeof entry === 'string' ? { term: entry, variants: [] } : entry;
       const b = typeof other === 'string' ? { term: other, variants: [] } : other;
       return a.term !== b.term
+        || (a.prompt === false) !== (b.prompt === false)
         || JSON.stringify(a.variants || []) !== JSON.stringify(b.variants || []);
     }
     return JSON.stringify(entry) !== JSON.stringify(other);

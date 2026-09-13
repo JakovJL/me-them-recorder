@@ -1,15 +1,18 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { ChevronDown, Plus, X } from 'lucide-svelte';
+  import { ChevronDown, ChevronUp, Eye, EyeOff, Plus, X } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte.js';
   import {
     addGlossaryEntry,
+    entryExcluded,
     entryTerm,
     entryVariants,
     filterGlossaryEntries,
+    moveGlossaryEntry,
     normalizeTemplateEntries,
     removeGlossaryEntry,
     setGlossaryEntry,
+    toggleGlossaryPrompt,
   } from '../lib/glossary.js';
 
   // The one glossary editor: term rows with variants expanded on demand and a
@@ -69,6 +72,18 @@
     emit(removeGlossaryEntry(normalized, index));
   }
 
+  function move(entry, delta) {
+    const index = indexOf(entry);
+    if (index < 0) return;
+    emit(moveGlossaryEntry(normalized, index, index + delta));
+  }
+
+  function togglePrompt(entry) {
+    const index = indexOf(entry);
+    if (index < 0) return;
+    emit(toggleGlossaryPrompt(normalized, index));
+  }
+
   function addVariant(entry, event) {
     const parts = (event.currentTarget.value || '')
       .split(',')
@@ -122,7 +137,7 @@
 
   <ul class="term-list">
     {#each visible as entry (entryTerm(entry).toLowerCase())}
-      <li class="term-row">
+      <li class="term-row" class:excluded={entryExcluded(entry)}>
         <div class="term-head">
           <input
             class="input text-input term-name"
@@ -137,6 +152,20 @@
           {/if}
           <button
             type="button"
+            class="btn btn-icon term-move"
+            on:click={() => move(entry, -1)}
+            aria-label={$t('glossary.moveUp')}
+            disabled={disabled || indexOf(entry) <= 0}
+          ><ChevronUp size={15} /></button>
+          <button
+            type="button"
+            class="btn btn-icon term-move"
+            on:click={() => move(entry, 1)}
+            aria-label={$t('glossary.moveDown')}
+            disabled={disabled || indexOf(entry) === normalized.length - 1}
+          ><ChevronDown size={15} /></button>
+          <button
+            type="button"
             class="btn btn-icon term-toggle"
             on:click={() => toggle(entryTerm(entry).toLowerCase())}
             aria-expanded={expanded.has(entryTerm(entry).toLowerCase())}
@@ -145,12 +174,26 @@
           ><ChevronDown size={15} /></button>
           <button
             type="button"
+            class="btn btn-icon term-prompt-toggle"
+            class:off={entryExcluded(entry)}
+            on:click={() => togglePrompt(entry)}
+            aria-pressed={entryExcluded(entry)}
+            aria-label={entryExcluded(entry)
+              ? $t('glossary.includeInPrompt')
+              : $t('glossary.excludeFromPrompt')}
+            disabled={disabled}
+          >{#if entryExcluded(entry)}<Eye size={15} />{:else}<EyeOff size={15} />{/if}</button>
+          <button
+            type="button"
             class="btn btn-icon danger term-remove"
             on:click={() => remove(entry)}
             aria-label={$t('glossary.remove', { value: entryTerm(entry) })}
             disabled={disabled}
           ><X size={15} /></button>
         </div>
+        {#if entryExcluded(entry)}
+          <p class="term-excluded-hint">{$t('glossary.excludedHint')}</p>
+        {/if}
         {#if expanded.has(entryTerm(entry).toLowerCase())}
           <div class="variant-list">
             {#each entryVariants(entry) as variant, variantIndex (variant.toLowerCase())}
@@ -218,6 +261,14 @@
   .term-name { flex: 1; min-width: 0; }
   .term-variant-count { min-width: 16px; text-align: center; color: var(--text-dim); }
   .term-toggle[aria-expanded="true"] { color: var(--accent); }
+  .term-prompt-toggle.off { color: var(--text-dim); }
+  .term-prompt-toggle:hover:not(:disabled):not(.off) { color: var(--text-dim); }
+  .term-row.excluded { opacity: 0.55; }
+  .term-excluded-hint {
+    margin: 0;
+    color: var(--text-dim);
+    font-size: var(--font-size-caption);
+  }
   .variant-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .variant-chip {
     display: inline-flex; align-items: center; gap: 4px;

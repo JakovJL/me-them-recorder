@@ -15,11 +15,13 @@ const {
   entryTerm,
   entryVariants,
   flattenAllTerms,
-  glossaryPromptStats,
+  glossaryBudget,
   filterGlossaryEntries,
   addGlossaryEntry,
   setGlossaryEntry,
   removeGlossaryEntry,
+  moveGlossaryEntry,
+  toggleGlossaryPrompt,
 } = await import('../src/lib/glossary.js');
 
 describe('meeting glossary store', () => {
@@ -68,6 +70,24 @@ describe('normalizeTemplateEntries', () => {
   test('rejects non-list and unknown shapes', () => {
     assert.deepEqual(normalizeTemplateEntries('oops'), []);
     assert.deepEqual(normalizeTemplateEntries([5, null, { no_term: true }, { term: '' }]), []);
+  });
+  test('keeps prompt:false on excluded entries and drops the flag when included', () => {
+    assert.deepEqual(
+      normalizeTemplateEntries([
+        { term: 'митап', variants: ['митинг'], prompt: false },
+        { term: 'Bare', prompt: false },
+        { term: 'In', prompt: true },
+        { term: 'Junk', prompt: 'no' },
+        'Plain',
+      ]),
+      [
+        { term: 'митап', variants: ['митинг'], prompt: false },
+        { term: 'Bare', prompt: false },
+        'In',
+        'Junk',
+        'Plain',
+      ],
+    );
   });
 });
 
@@ -121,30 +141,66 @@ describe('template helpers', () => {
   });
 });
 
-describe('glossaryPromptStats', () => {
-  test('reports the uncapped term count, prompt length, and no truncation', () => {
-    assert.deepEqual(glossaryPromptStats(['Alpha']), {
+describe('glossaryBudget', () => {
+  test('mirrors the backend greedy fill with included/excluded/boundaries', () => {
+    assert.deepEqual(glossaryBudget(['Alpha']), {
       terms: 1,
       promptChars: 'Familiar terms: Alpha.'.length,
       truncated: false,
+      included: ['Alpha'],
+      excluded: [],
+      prompt: 'Familiar terms: Alpha.',
+      boundaries: [['Alpha', true]],
     });
   });
 
   test('flattens variants and dedupes casefold', () => {
-    const stats = glossaryPromptStats([
+    const budget = glossaryBudget([
       { term: 'митап', variants: ['митинг'] },
       'Митинг',
     ]);
-    assert.equal(stats.terms, 2);
-    assert.equal(stats.truncated, false);
+    assert.equal(budget.terms, 2);
+    assert.equal(budget.truncated, false);
+  });
+
+  test('marks the overflow boundary at maxChars', () => {
+    const budget = glossaryBudget(['aaaaaaaaaa', 'bbbbbbbbbb', 'cc'], [], 40);
+    assert.deepEqual(budget.included, ['aaaaaaaaaa', 'bbbbbbbbbb']);
+    assert.deepEqual(budget.excluded, ['cc']);
+    assert.equal(budget.prompt, 'Familiar terms: aaaaaaaaaa, bbbbbbbbbb.');
+    assert.deepEqual(budget.boundaries, [
+      ['aaaaaaaaaa', true],
+      ['bbbbbbbbbb', true],
+      ['cc', false],
+    ]);
+  });
+
+  test('merges extra terms after the main list', () => {
+    const budget = glossaryBudget(['Alpha'], ['Beta']);
+    assert.deepEqual(budget.included, ['Alpha', 'Beta']);
+    assert.deepEqual(budget.boundaries, [['Alpha', true], ['Beta', true]]);
+  });
+
+  test('skips prompt-excluded entries entirely', () => {
+    const budget = glossaryBudget([
+      { term: 'In', variants: ['inn'] },
+      { term: 'Out', variants: ['outt'], prompt: false },
+      'Alpha',
+    ]);
+    assert.deepEqual(budget.included, ['In', 'inn', 'Alpha']);
+    assert.deepEqual(budget.excluded, []);
+    assert.equal(budget.terms, 3);
+    assert.ok(budget.boundaries.every(([, inPrompt]) => inPrompt));
   });
 
   test('reports an over-limit list uncapped and truncated', () => {
     const entries = Array.from({ length: 300 }, (_, i) => `t${i}`);
-    const stats = glossaryPromptStats(entries);
-    assert.equal(stats.terms, 300);
-    assert.equal(stats.truncated, true);
-    assert.ok(stats.promptChars <= 1024);
+    const budget = glossaryBudget(entries);
+    assert.equal(budget.terms, 300);
+    assert.equal(budget.truncated, true);
+    assert.ok(budget.promptChars <= 1024);
+    assert.equal(budget.included.length + budget.excluded.length, 300);
+    assert.equal(budget.boundaries.length, 300);
   });
 
   test('reports a character-budget truncation below the 250 cap', () => {
@@ -152,19 +208,27 @@ describe('glossaryPromptStats', () => {
       { length: 40 },
       (_, i) => `t${String(i).padStart(2, '0')}${'x'.repeat(77)}`,
     );
-    const stats = glossaryPromptStats(entries);
-    assert.equal(stats.terms, 40);
-    assert.equal(stats.truncated, true);
-    assert.ok(stats.promptChars <= 1024);
+    const budget = glossaryBudget(entries);
+    assert.equal(budget.terms, 40);
+    assert.equal(budget.truncated, true);
+    assert.ok(budget.promptChars <= 1024);
   });
 
   test('empty input is zero and not truncated', () => {
-    assert.deepEqual(glossaryPromptStats([]), { terms: 0, promptChars: 0, truncated: false });
+    assert.deepEqual(glossaryBudget([]), {
+      terms: 0,
+      promptChars: 0,
+      truncated: false,
+      included: [],
+      excluded: [],
+      prompt: '',
+      boundaries: [],
+    });
   });
 
   test('prompt length matches the backend formula for a small list', () => {
-    const stats = glossaryPromptStats(['Acme Corp', { term: 'митап', variants: ['митинг'] }]);
-    assert.equal(stats.promptChars, 'Familiar terms: Acme Corp, митап, митинг.'.length);
+    const budget = glossaryBudget(['Acme Corp', { term: 'митап', variants: ['митинг'] }]);
+    assert.equal(budget.promptChars, 'Familiar terms: Acme Corp, митап, митинг.'.length);
   });
 });
 
@@ -181,6 +245,17 @@ describe('flattenAllTerms', () => {
 
   test('trims, collapses whitespace, and drops empties and duplicates', () => {
     assert.deepEqual(flattenAllTerms(['  Acme   Corp ', 'acme corp', '', null, 5]), ['Acme Corp']);
+  });
+
+  test('skips prompt-excluded entries', () => {
+    assert.deepEqual(
+      flattenAllTerms([
+        { term: 'In', variants: ['inn'] },
+        { term: 'Out', variants: ['outt'], prompt: false },
+        'Alpha',
+      ]),
+      ['In', 'inn', 'Alpha'],
+    );
   });
 });
 
@@ -226,6 +301,65 @@ describe('editor helpers', () => {
       { term: 'митап', variants: ['митинг', 'mitap'] },
     ]);
     assert.deepEqual(removeGlossaryEntry(entries, 9), normalizeTemplateEntries(entries));
+  });
+
+  test('setGlossaryEntry keeps the prompt flag on an excluded entry', () => {
+    const excluded = [{ term: 'B', variants: ['bee'], prompt: false }];
+    assert.deepEqual(setGlossaryEntry(excluded, 0, { term: 'C' }), [
+      { term: 'C', variants: ['bee'], prompt: false },
+    ]);
+  });
+});
+
+describe('prompt budget helpers', () => {
+  const entries = ['A', { term: 'B', variants: ['bee'] }, 'C'];
+
+  test('moveGlossaryEntry reorders entries and keeps the shape', () => {
+    assert.deepEqual(moveGlossaryEntry(entries, 2, 0), [
+      'C',
+      'A',
+      { term: 'B', variants: ['bee'] },
+    ]);
+  });
+
+  test('moveGlossaryEntry carries the excluded flag with the entry', () => {
+    const flagged = ['A', { term: 'B', prompt: false }];
+    assert.deepEqual(moveGlossaryEntry(flagged, 0, 1), [
+      { term: 'B', prompt: false },
+      'A',
+    ]);
+  });
+
+  test('moveGlossaryEntry ignores out-of-range and no-op moves', () => {
+    assert.deepEqual(moveGlossaryEntry(entries, 0, 9), entries);
+    assert.deepEqual(moveGlossaryEntry(entries, -1, 0), entries);
+    assert.deepEqual(moveGlossaryEntry(entries, 1, 1), entries);
+    assert.deepEqual(moveGlossaryEntry(entries, 0.5, 1), entries);
+  });
+
+  test('toggleGlossaryPrompt excludes an entry', () => {
+    assert.deepEqual(toggleGlossaryPrompt(entries, 0), [
+      { term: 'A', prompt: false },
+      { term: 'B', variants: ['bee'] },
+      'C',
+    ]);
+    assert.deepEqual(toggleGlossaryPrompt(entries, 1), [
+      'A',
+      { term: 'B', variants: ['bee'], prompt: false },
+      'C',
+    ]);
+  });
+
+  test('toggleGlossaryPrompt re-enables and collapses back to the compact shape', () => {
+    const excluded = toggleGlossaryPrompt(entries, 0);
+    assert.deepEqual(toggleGlossaryPrompt(excluded, 0), entries);
+    const excludedVariant = toggleGlossaryPrompt(entries, 1);
+    assert.deepEqual(toggleGlossaryPrompt(excludedVariant, 1), entries);
+  });
+
+  test('toggleGlossaryPrompt ignores out-of-range indexes', () => {
+    assert.deepEqual(toggleGlossaryPrompt(entries, 9), entries);
+    assert.deepEqual(toggleGlossaryPrompt(entries, -1), entries);
   });
 });
 
@@ -291,5 +425,14 @@ describe('glossary draft flow helper', () => {
     assert.equal(draftIsDirty({ entries: ['митап'], saved: [{ term: 'митап', variants: [] }] }), false);
     assert.equal(draftIsDirty({ entries, saved: ['митап'] }), true);
     assert.equal(draftIsDirty({ entries: ['A'], saved: ['B'] }), true);
+  });
+
+  test('draftIsDirty sees a prompt-flag toggle across the string/object forms', async () => {
+    const { draftIsDirty } = await import('../src/lib/glossary.js');
+    // A variant-less entry toggled to excluded becomes an object; against a
+    // saved plain string the flag change alone must read as dirty.
+    assert.equal(draftIsDirty({ entries: [{ term: 'A', prompt: false }], saved: ['A'] }), true);
+    assert.equal(draftIsDirty({ entries: ['A'], saved: [{ term: 'A', prompt: false }] }), true);
+    assert.equal(draftIsDirty({ entries: ['A'], saved: ['A'] }), false);
   });
 });

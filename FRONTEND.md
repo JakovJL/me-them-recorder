@@ -579,13 +579,20 @@ string lives in the frontend dictionary.
   backend. `MAX_TERMS` (250) / `MAX_TERM_CHARS` / `MAX_VARIANTS` /
   `MAX_PROMPT_CHARS` (1024) mirror the limits in `transcribe/glossary.py`.
   Structured-template helpers normalize canonical terms plus variants
-  (`normalizeTemplateEntries`, `templateCanonicalTerms`, `mergeTemplateTerms`)
-  and flatten entries for prompt compatibility (`flattenTemplateEntries`).
-  `flattenAllTerms` / `glossaryPromptStats` back the `GlossaryCounter` budget
-  readout: an uncapped flattened term count plus a simulation of the backend
-  prompt (`build_glossary_prompt`) that reports `promptChars` and whether the
-  budget truncates. The editor operations — `filterGlossaryEntries`,
-  `addGlossaryEntry`, `setGlossaryEntry`, `removeGlossaryEntry` — are pure list
+  (`normalizeTemplateEntries`, `templateCanonicalTerms`, `mergeTemplateTerms`;
+  `entryExcluded` reads the per-entry "exclude from prompt" flag, which
+  `normalizeTemplateEntries` carries and only an explicit `false` sets) and
+  flatten entries for prompt compatibility (`flattenTemplateEntries`;
+  `flattenAllTerms` skips flag-excluded entries).
+  `flattenAllTerms` / `glossaryBudget(values, extra, maxChars)` back the
+  `GlossaryCounter` budget readout: an uncapped flattened term count plus a
+  mirror of the backend `prompt_budget` that reports `promptChars`, the
+  `included`/`excluded` term lists, the simulated `prompt` string, and the
+  per-term `boundaries` cut line. The editor operations —
+  `filterGlossaryEntries`, `addGlossaryEntry`, `setGlossaryEntry`,
+  `removeGlossaryEntry`, `moveGlossaryEntry` (position = prompt priority),
+  `toggleGlossaryPrompt` (exclude/re-include; re-enabling collapses back to
+  the compact shape) — are pure list
   transforms behind `GlossaryEditor`; each returns a normalized mixed
   string/object entry list, so the component only ships the emitted array.
   `glossaryAutoApplyVisible(card, ctx)` gates the transcript workspace's
@@ -1201,17 +1208,23 @@ string lives in the frontend dictionary.
   term, and variants expanded on demand. Enter in the add field saves the typed
   term, and the same field's blur commits too; the variant input splits on
   commas and adds several at once on Enter or blur; × removes a term or a
-  variant, and clearing a term field removes the row. Controlled through a
+  variant, and clearing a term field removes the row. Each row also carries
+  up/down reorder buttons (position is the prompt-priority signal) and an
+  exclude-from-prompt toggle (EyeOff/Eye): an excluded row renders dimmed with
+  a "not in the prompt" hint and keeps spelling rewriting while spending no
+  budget. Controlled through a
   `values` prop carrying the
-  mixed string/`{term, variants}` wire shape; emits `change` with the full
+  mixed string/`{term, variants, prompt?}` wire shape; emits `change` with the full
   normalized list, so parents never hand-build the stored format. A `disabled`
   prop locks it during recording/transcription/analysis/Q&A.
 - `src/components/GlossaryCounter.svelte` — read-only budget readout rendered by
   every glossary editing surface (Settings global, Recorder meeting, template
-  cards): a `hint` span with `Terms N/250 · Prompt M/1024` that switches to the
+  cards): a `hint` span with `Terms N/250 · Prompt M/1024 · Reach the model:
+  X/Y` that switches to the
   shared warning tone and appends the truncation sentence once the
-  1024-character prompt budget drops terms from what the backend will send. It
-  consumes `glossaryPromptStats` and never mutates the entry list.
+  1024-character prompt budget drops terms from what the backend will send,
+  plus an `Excluded: K` count when flag-excluded entries exist. It
+  consumes `glossaryBudget` and never mutates the entry list.
 - `src/components/GlossaryHubDialog.svelte` — the one glossary hub.
   `mode="hub"` (Settings) is a master-detail manager: a pinned global-glossary
   entry first, then the searchable template list with create/rename/delete, the

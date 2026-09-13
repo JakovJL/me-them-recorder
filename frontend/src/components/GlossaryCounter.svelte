@@ -1,19 +1,25 @@
 <script>
   import { t } from '../lib/i18n.svelte.js';
-  import { glossaryPromptStats } from '../lib/glossary.js';
+  import { entryExcluded, glossaryBudget, normalizeTemplateEntries } from '../lib/glossary.js';
 
   // Honest budget readout for any glossary editing surface: the flat term
   // count is uncapped (312/250 is a valid warning state) and the character
   // count simulates the backend prompt. Entries beyond the budget are still
-  // saved and still rewritten by Apply.
+  // saved and still rewritten by Apply; entries excluded from the prompt are
+  // counted separately and never hidden.
   export let entries = [];
 
-  $: stats = glossaryPromptStats(entries);
+  $: budget = glossaryBudget(entries);
+  // Count over the normalized list so the number agrees with the budget's
+  // deduplicated view of the same data.
+  $: excludedCount = normalizeTemplateEntries(entries).filter(entryExcluded).length;
 </script>
 
-<span class="hint glossary-counter" class:warn={stats.truncated}>
-  {$t('glossary.counterTerms', { terms: stats.terms })} ·
-  {$t('glossary.counterPrompt', { chars: stats.promptChars })}{#if stats.truncated} ·
+<span class="hint glossary-counter" class:warn={budget.truncated}>
+  {$t('glossary.counterTerms', { terms: budget.terms })} ·
+  {$t('glossary.counterPrompt', { chars: budget.promptChars })} ·
+  {$t('glossary.counterBudget', { count: budget.included.length, total: budget.terms })}{#if excludedCount} ·
+  {$t('glossary.counterExcluded', { count: excludedCount })}{/if}{#if budget.truncated} ·
   {$t('glossary.counterTruncated')}{/if}
 </span>
 
