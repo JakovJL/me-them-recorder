@@ -1,5 +1,6 @@
 from transcribe.glossary import (
     MAX_VARIANTS,
+    BudgetResult,
     TemplateEntry,
     apply_entries,
     build_context_snippet,
@@ -8,6 +9,7 @@ from transcribe.glossary import (
     entries_to_terms,
     normalize_entries,
     normalize_terms,
+    prompt_budget,
 )
 from transcribe.types import Segment
 
@@ -63,6 +65,91 @@ def test_build_prompt_truncates_by_chars_without_cutting_terms():
     assert prompt.endswith(".")
     for piece in prompt.removeprefix("Familiar terms: ").removesuffix(".").split(", "):
         assert piece in terms
+
+
+# -------------------------------------------------------------- prompt budget
+
+
+def test_prompt_budget_all_terms_fit():
+    result = prompt_budget(["Alpha", "Beta"])
+    assert result.included == ["Alpha", "Beta"]
+    assert result.excluded == []
+    assert result.prompt == "Familiar terms: Alpha, Beta."
+    assert result.boundaries == [("Alpha", True), ("Beta", True)]
+
+
+def test_prompt_budget_empty_input():
+    assert prompt_budget([]) == BudgetResult(included=[], excluded=[], prompt="", boundaries=[])
+
+
+def test_prompt_budget_marks_overflow_boundary():
+    result = prompt_budget(["aaaaaaaaaa", "bbbbbbbbbb", "cc"], max_chars=40)
+    assert result.included == ["aaaaaaaaaa", "bbbbbbbbbb"]
+    assert result.excluded == ["cc"]
+    assert result.prompt == "Familiar terms: aaaaaaaaaa, bbbbbbbbbb."
+    assert result.boundaries == [
+        ("aaaaaaaaaa", True),
+        ("bbbbbbbbbb", True),
+        ("cc", False),
+    ]
+
+
+def test_prompt_budget_mirrors_build_prompt_with_meeting_terms():
+    result = prompt_budget(["Alpha"], ["alpha", "Beta"])
+    assert result.prompt == build_glossary_prompt(["Alpha"], ["alpha", "Beta"])
+    assert result.included == ["Alpha", "Beta"]
+    assert result.boundaries == [("Alpha", True), ("Beta", True)]
+
+
+def test_prompt_budget_omits_flag_excluded_terms():
+    result = prompt_budget([{"term": "Alpha"}, {"term": "Out", "prompt": False}])
+    assert result.included == ["Alpha"]
+    assert result.excluded == []
+    assert result.boundaries == [("Alpha", True)]
+
+
+def test_build_prompt_skips_excluded_entries():
+    prompt = build_glossary_prompt([
+        {"term": "Alpha"},
+        {"term": "Secret", "prompt": False},
+        "Beta",
+    ])
+    assert prompt == "Familiar terms: Alpha, Beta."
+    assert "Secret" not in prompt
+    assert "prompt" not in prompt
+
+
+def test_normalize_entries_keeps_prompt_flag():
+    assert normalize_entries([
+        "Plain",
+        {"term": "In", "prompt": True},
+        {"term": "Out", "variants": ["outt"], "prompt": False},
+    ]) == [
+        TemplateEntry(term="Plain"),
+        TemplateEntry(term="In"),
+        TemplateEntry(term="Out", variants=("outt",), prompt=False),
+    ]
+
+
+def test_normalize_entries_treats_unknown_flag_values_as_included():
+    assert normalize_entries([{"term": "A", "prompt": "no"}]) == [TemplateEntry(term="A")]
+
+
+def test_entries_to_terms_skips_excluded():
+    assert entries_to_terms([
+        {"term": "In", "variants": ["inn"]},
+        {"term": "Out", "variants": ["outt"], "prompt": False},
+    ]) == ["In", "inn"]
+
+
+def test_apply_entries_ignores_prompt_flag():
+    segments = [seg("akme corp и аутт")]
+    _, stats = apply_entries(segments, [
+        {"term": "Acme", "variants": ["akme"], "prompt": False},
+        {"term": "Вне", "variants": ["аутт"], "prompt": False},
+    ])
+    assert segments[0].text == "Acme corp и Вне"
+    assert stats == {"Acme": 1, "Вне": 1}
 
 
 def test_combine_prompt_prioritizes_glossary_and_bounds_context():

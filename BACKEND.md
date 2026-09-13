@@ -869,7 +869,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `normalize_terms` / `build_glossary_prompt` helpers that flatten canonical
   terms and variants, merge the global and per-meeting lists (global first), de-duplicate
   case-insensitively, and cap at `MAX_TERMS=250`, `MAX_TERM_CHARS=80`, and
-  `MAX_PROMPT_CHARS=1024`. The prompt uses sentence-style
+  `MAX_PROMPT_CHARS=1024`. An entry may carry `prompt: false` ("exclude from
+  prompt"): such entries are skipped by `entries_to_terms` and so spend no
+  prompt budget, while the deterministic post pass (`apply_entries`) ignores
+  the flag and still rewrites their spellings — prompt inclusion and
+  post-pass membership are deliberately independent. Only an explicit
+  `false` excludes; absent/true/unknown values stay included, and
+  `serialize_entries` (templates.py) writes the key back only for excluded
+  entries, so old files load unchanged. `prompt_budget(entries,
+  meeting_terms=(), max_chars=MAX_PROMPT_CHARS)` is the pure budget
+  simulation behind `build_glossary_prompt`: it returns a `BudgetResult`
+  with the ordered IN list, the OUT remainder, the final prompt string
+  (byte-identical to `build_glossary_prompt`), and a per-term
+  `(term, in_prompt)` boundary list for the editor's visible cut line.
+  The prompt uses sentence-style
   `Familiar terms: X, Y, Z.` rather than a bare comma-list. `combine_prompt`
   appends bounded rolling context after the glossary, while
   `build_context_snippet` builds a word-boundary snippet from the last two

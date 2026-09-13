@@ -18,11 +18,31 @@ class TemplateEntry:
     The canonical ``term`` is the spelling the user wants in the transcript;
     ``variants`` are other spellings to feed the engine prompt and to rewrite
     to the canonical form in the post-transcription pass. A plain-string
-    template entry is the legacy form with no variants.
+    template entry is the legacy form with no variants. ``prompt=False``
+    keeps the entry out of the engine prompt (no prompt budget spent) while
+    the deterministic post pass still rewrites its spellings.
     """
 
     term: str
     variants: tuple[str, ...] = ()
+    prompt: bool = True
+
+
+@dataclass(frozen=True)
+class BudgetResult:
+    """Where the ``MAX_PROMPT_CHARS`` cut line falls for one glossary list.
+
+    ``included`` are the flattened terms inside ``prompt`` (in order),
+    ``excluded`` the remainder that did not fit, and ``boundaries`` marks
+    every budget-eligible term as in/out of the prompt. Entries excluded by
+    their ``prompt: false`` flag appear in none of the three — the flag
+    itself already says they are out.
+    """
+
+    included: list[str]
+    excluded: list[str]
+    prompt: str
+    boundaries: list[tuple[str, bool]]
 
 
 def _clean(term: object) -> str:
@@ -60,19 +80,23 @@ def normalize_entries(entries: object) -> list[TemplateEntry]:
     collapses whitespace, dedups by casefold, and applies the same bounds
     (``MAX_TERMS`` entries, ``MAX_TERM_CHARS`` per term/variant) plus the
     per-entry ``MAX_VARIANTS`` cap. A variant equal to its own canonical term
-    is dropped; unknown shapes and empty terms are skipped.
+    is dropped; unknown shapes and empty terms are skipped. A dict entry's
+    ``prompt`` key is carried through: only an explicit ``False`` excludes
+    the term from the prompt, absent/true/junk stays included.
     """
     if not isinstance(entries, list):
         return []
     seen_terms: set[str] = set()
     out: list[TemplateEntry] = []
     for raw in entries:
+        in_prompt = True
         if isinstance(raw, str):
             term = _clean(raw)
             raw_variants: object = ()
         elif isinstance(raw, dict):
             term = _clean(raw.get("term"))
             raw_variants = raw.get("variants")
+            in_prompt = raw.get("prompt") is not False
         else:
             continue
         if not term:
@@ -95,7 +119,7 @@ def normalize_entries(entries: object) -> list[TemplateEntry]:
                 variants.append(variant)
                 if len(variants) >= MAX_VARIANTS:
                     break
-        out.append(TemplateEntry(term=term, variants=tuple(variants)))
+        out.append(TemplateEntry(term=term, variants=tuple(variants), prompt=in_prompt))
         if len(out) >= MAX_TERMS:
             break
     return out
@@ -195,11 +219,14 @@ def entries_to_terms(entries: object) -> list[str]:
     Canonical terms and their variants are combined, deduplicated by
     casefold, and capped at ``MAX_TERMS`` — the same shape ``normalize_terms``
     produces, so a template slots into the existing glossary pipeline without
-    any changes there.
+    any changes there. Entries carrying ``prompt: false`` are skipped: they
+    still belong to the post pass, but spend no prompt budget.
     """
     seen: set[str] = set()
     out: list[str] = []
     for entry in normalize_entries(entries):
+        if not entry.prompt:
+            continue
         for value in (entry.term, *entry.variants):
             key = value.casefold()
             if key in seen:
@@ -211,6 +238,38 @@ def entries_to_terms(entries: object) -> list[str]:
     return out
 
 
+def prompt_budget(
+    entries: object,
+    meeting_terms: object = (),
+    max_chars: int = MAX_PROMPT_CHARS,
+) -> BudgetResult:
+    """Simulate the greedy prompt fill and report where the cut line falls.
+
+    Pure mirror of the fill ``build_glossary_prompt`` performs: both lists
+    may hold plain strings or ``{term, variants}`` entries; flag-excluded
+    entries never enter the budget. Returns the ordered IN list, the OUT
+    remainder, the final prompt string (byte-identical to
+    :func:`build_glossary_prompt`), and a per-term ``(term, in_prompt)``
+    boundary list the editor renders as the visible budget cut.
+    """
+    combined = entries_to_terms(list(entries or []) + list(meeting_terms or []))
+    prefix = "Familiar terms: "
+    parts: list[str] = []
+    for term in combined:
+        candidate = prefix + ", ".join(parts + [term]) + "."
+        if len(candidate) > max_chars:
+            break
+        parts.append(term)
+    prompt = prefix + ", ".join(parts) + "." if parts else ""
+    return BudgetResult(
+        included=parts,
+        excluded=combined[len(parts):],
+        prompt=prompt,
+        boundaries=[(term, True) for term in parts]
+        + [(term, False) for term in combined[len(parts):]],
+    )
+
+
 def build_glossary_prompt(
     global_terms: object,
     meeting_terms: object = (),
@@ -219,21 +278,9 @@ def build_glossary_prompt(
     # Both lists may hold plain strings or {term, variants} entries (the
     # structured glossary model); flatten to the plain term list at this
     # boundary — the only place the engine prompt needs a flat shape.
-    combined = entries_to_terms(
-        list(global_terms or []) + list(meeting_terms or [])
-    )
-    if not combined:
-        return ""
-    prefix = "Familiar terms: "
-    parts: list[str] = []
-    for term in combined:
-        candidate = prefix + ", ".join(parts + [term]) + "."
-        if len(candidate) > max_chars:
-            break
-        parts.append(term)
-    if not parts:
-        return ""
-    return prefix + ", ".join(parts) + "."
+    return prompt_budget(
+        global_terms, meeting_terms=meeting_terms, max_chars=max_chars
+    ).prompt
 
 
 def combine_prompt(
