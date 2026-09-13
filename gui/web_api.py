@@ -4784,6 +4784,66 @@ class WebApi:
                     )
         return {"ok": True, "paths": paths}
 
+    def _auto_apply_glossary_result(
+        self,
+        segments: list,
+        raw_segments: list,
+        entries: object,
+    ) -> dict:
+        """Run the deterministic glossary post pass on workspace copies.
+
+        Returns ``{applied, stats}`` when the setting is on, the combined
+        glossary is non-empty, and at least one replacement was made — the
+        caller then commits the rewritten segments and populates the one-level
+        undo. Any other case returns ``{}`` and nothing changes: the pass is a
+        no-op, not a state transition.
+        """
+        if not getattr(self.settings, "glossary_auto_apply", False):
+            return {}
+        from transcribe.glossary import apply_entries, normalize_entries
+
+        if not normalize_entries(entries):
+            return {}
+        work = copy.deepcopy(list(segments or []))
+        raw_work = copy.deepcopy(list(raw_segments or []))
+        _, stats = apply_entries(work, entries)
+        if raw_work:
+            apply_entries(raw_work, entries)
+        if not stats:
+            return {}
+        return {"applied": sum(stats.values()), "stats": stats,
+                "segments": work, "raw_segments": raw_work}
+
+    def _commit_auto_apply_undo(self, pre_segments: list, pre_raw: list) -> None:
+        """Commit the workspace side effects of a successful auto-apply.
+
+        Stores the one-level undo buffer from the pre-apply segments and bumps
+        the content generation (the applied text is new content for any later
+        analysis/Q&A snapshot).
+
+        The transcript is NOT marked content-dirty here: both commit paths
+        that call this write the applied text to disk in the same operation,
+        so the saved files already match the workspace and a lingering flag
+        would make the next save delete analysis sidecars generated for that
+        same applied text. Undo restores dirtiness on its own —
+        ``saved_after_apply=True`` makes ``undo_template_apply`` mark the
+        transcript dirty so the next save rewrites the restored pre-apply
+        text and removes the stale sidecars.
+        """
+        with self._transcribe_state_lock:
+            self._template_apply_undo = {
+                "segments": copy.deepcopy(pre_segments),
+                "raw_segments": copy.deepcopy(pre_raw),
+                "analysis": copy.deepcopy(getattr(self, "_last_analysis", None)),
+                "analysis_state": getattr(self, "_analysis_state", "idle"),
+                "analysis_error": copy.deepcopy(getattr(self, "_analysis_error", "")),
+                "content_dirty": bool(
+                    getattr(self, "_transcript_content_dirty", False)
+                ),
+                "saved_after_apply": True,
+            }
+            self._content_gen = getattr(self, "_content_gen", 0) + 1
+
     def _commit_quick_transcript(
         self,
         segments,
@@ -4808,6 +4868,20 @@ class WebApi:
         frozen_glossary = copy.deepcopy(
             getattr(self, "_meeting_glossary", []) or []
         )
+        # F2 auto-apply: rewrite variants to canonical spellings BEFORE the
+        # state commit and the disk write, so the saved meeting, meeting
+        # history, and the workspace all carry the applied text. The entries
+        # are exactly the combined list this pass's prompt used
+        # (settings.glossary + the frozen meeting glossary).
+        pre_apply_segments = copy.deepcopy(committed)
+        pre_apply_raw: list = []
+        auto_applied = self._auto_apply_glossary_result(
+            committed,
+            pre_apply_raw,
+            list(self.settings.glossary) + frozen_glossary,
+        )
+        if auto_applied:
+            committed = auto_applied["segments"]
         with self._transcribe_state_lock:
             self._last_segments = committed
             self._last_segments_raw = []
@@ -4825,6 +4899,16 @@ class WebApi:
             self._last_mode = mode_key
             self._has_transcript = bool(committed)
             self._transcription_state = "ready" if committed else "idle"
+
+        if auto_applied:
+            self._commit_auto_apply_undo(pre_apply_segments, pre_apply_raw)
+            self._put(
+                "glossary_auto_applied",
+                {
+                    "applied": auto_applied["applied"],
+                    "stats": auto_applied["stats"],
+                },
+            )
 
         saved = False
         title_saved = False
@@ -4870,6 +4954,14 @@ class WebApi:
                     "error",
                     _msg("error.unexpected", message=str(exc)),
                 )
+
+        if auto_applied:
+            # The applied text is new content: drop analysis/Q&A derived from
+            # the pre-apply wording (spec Ф2). The Q&A history file was already
+            # written above from the pre-reset snapshot, so nothing is lost
+            # from the saved meeting.
+            self._clear_analysis()
+            self._clear_questions()
 
         # Quick is a complete meeting boundary. Freeze its context above and
         # clear pending fields just like a successful final pass, otherwise a

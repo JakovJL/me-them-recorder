@@ -13,6 +13,7 @@ from gui.web_api import (
     _recordings_storage_state,
     _stream_health,
 )
+from transcribe.types import Segment
 
 from test_web_api_models import _models_api
 
@@ -820,6 +821,184 @@ def test_stop_auto_improve_preserves_quick_while_starting_final_pass(
     assert started[0][1]["draft_segments"][0].text == "quick text"
     assert started[0][1]["preserved_quality"] == "quick"
     assert "Nemotron" in started[0][1]["glossary_prompt_override"]
+
+
+def _auto_apply_api(monkeypatch, entries=None):
+    """Quick-commit fixture with a combined glossary and auto-apply on.
+
+    Settings.glossary carries the global list; the frozen meeting glossary
+    adds a per-meeting term with a variant — the pass sees both shapes.
+    """
+    import output
+
+    api = _quick_stop_api("ask")
+    api._transcribe_state_lock = threading.Lock()
+    api._output_lock = threading.Lock()
+    api.settings.glossary_auto_apply = True
+    api.settings.glossary = ["Acme Corp"]
+    api._meeting_glossary = [
+        {"term": "Nemotron", "variants": ["немотрон"]}
+    ]
+    api._meeting_template = None
+    api._template_apply_undo = None
+    api._transcript_content_dirty = False
+    api._content_gen = 0
+    api._last_analysis = None
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api.session = None  # quick commit runs after the capture has stopped
+    api._them_name = ""
+    api._meeting_title = ""
+    api._question_history = []
+    api._emit_meeting_history = lambda: None
+    monkeypatch.setattr(output, "write_both", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        output, "save_transcription_metadata", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(output, "write_qa_history", lambda *args, **kwargs: None)
+    monkeypatch.setattr(output, "save_meeting_title", lambda *args, **kwargs: None)
+    return api
+
+
+def test_quick_commit_auto_apply_rewrites_before_write(monkeypatch):
+    import output
+
+    api = _auto_apply_api(monkeypatch)
+    api._live_segments = [
+        Segment(0, 2, "acme corp и немотрон обсуждены", speaker="me"),
+    ]
+    written = {}
+    monkeypatch.setattr(
+        output,
+        "write_both",
+        lambda segments, **kwargs: written.update(
+            texts=[s.text for s in segments]
+        ),
+    )
+
+    saved = api._commit_quick_transcript(
+        list(api._live_segments),
+        "meeting_quick",
+        {"me": "me.wav", "them": "them.wav"},
+        method="chunked",
+        model_id="small",
+        mode_key="call",
+    )
+
+    assert saved is True
+    # The applied text is committed AND written: disk and workspace agree.
+    assert api._last_segments[0].text == "Acme Corp и Nemotron обсуждены"
+    assert written["texts"] == ["Acme Corp и Nemotron обсуждены"]
+    # One-level undo holds the pre-apply state; the quick write persisted
+    # the applied text, so undo keeps the transcript dirty afterwards.
+    assert api._template_apply_undo is not None
+    assert api._template_apply_undo["segments"][0].text == (
+        "acme corp и немотрон обсуждены"
+    )
+    assert api._template_apply_undo["saved_after_apply"] is True
+    # The quick write already persisted the applied text, so the workspace is
+    # NOT dirty — a later save must not delete analysis sidecars generated
+    # for the same applied text. Only undo re-dirties (saved_after_apply).
+    assert api._transcript_content_dirty is False
+
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["glossary_auto_applied"]["applied"] == 2
+    assert events["glossary_auto_applied"]["stats"] == {
+        "Acme Corp": 1,
+        "Nemotron": 1,
+    }
+
+
+def test_quick_commit_auto_apply_off_leaves_transcript(monkeypatch):
+    import output
+
+    api = _auto_apply_api(monkeypatch)
+    api.settings.glossary_auto_apply = False
+    api._live_segments = [Segment(0, 2, "acme corp текст", speaker="me")]
+    written = {}
+    monkeypatch.setattr(
+        output,
+        "write_both",
+        lambda segments, **kwargs: written.update(
+            texts=[s.text for s in segments]
+        ),
+    )
+
+    api._commit_quick_transcript(
+        list(api._live_segments),
+        "meeting_quick",
+        {"me": "me.wav", "them": "them.wav"},
+        method="chunked",
+        model_id="small",
+        mode_key="call",
+    )
+
+    assert api._last_segments[0].text == "acme corp текст"
+    assert written["texts"] == ["acme corp текст"]
+    assert api._template_apply_undo is None
+    assert api._transcript_content_dirty is False
+    assert all(
+        ev["kind"] != "glossary_auto_applied" for ev in api.poll()
+    )
+
+
+def test_quick_commit_auto_apply_no_match_is_noop(monkeypatch):
+    import output
+
+    api = _auto_apply_api(monkeypatch)
+    api._live_segments = [Segment(0, 2, "обычный текст", speaker="me")]
+    monkeypatch.setattr(
+        output,
+        "write_both",
+        lambda segments, **kwargs: None,
+    )
+
+    api._commit_quick_transcript(
+        list(api._live_segments),
+        "meeting_quick",
+        {"me": "me.wav", "them": "them.wav"},
+        method="chunked",
+        model_id="small",
+        mode_key="call",
+    )
+
+    assert api._last_segments[0].text == "обычный текст"
+    assert api._template_apply_undo is None
+    assert api._transcript_content_dirty is False
+    assert all(
+        ev["kind"] != "glossary_auto_applied" for ev in api.poll()
+    )
+
+
+def test_quick_commit_auto_apply_noop_after_undo_restores_pre_apply(monkeypatch):
+    import output
+
+    api = _auto_apply_api(monkeypatch)
+    api._live_segments = [Segment(0, 2, "митинг по acme corp", speaker="me")]
+    api._meeting_glossary = [{"term": "митап", "variants": ["митинг"]}]
+    monkeypatch.setattr(
+        output,
+        "write_both",
+        lambda segments, **kwargs: None,
+    )
+
+    api._commit_quick_transcript(
+        list(api._live_segments),
+        "meeting_quick",
+        {"me": "me.wav", "them": "them.wav"},
+        method="chunked",
+        model_id="small",
+        mode_key="call",
+    )
+
+    assert api._last_segments[0].text == "митап по Acme Corp"
+    assert api._transcript_content_dirty is False
+    result = api.undo_template_apply()
+    assert result == {"ok": True, "undone": True}
+    # Undo restores the pre-apply text and re-dirties the transcript (the
+    # saved files hold the applied text), so the next save rewrites them.
+    assert api._last_segments[0].text == "митинг по acme corp"
+    assert api._transcript_content_dirty is True
 
 
 def test_quick_commit_freezes_glossary_and_clears_pending_context(monkeypatch):
