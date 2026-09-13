@@ -756,6 +756,7 @@ class WebApi:
             "delete_wav_after": self.settings.delete_wav_after,
             "auto_save_transcript": self.settings.auto_save_transcript,
             "auto_save_analysis": self.settings.auto_save_analysis,
+            "glossary_auto_apply": self.settings.glossary_auto_apply,
             "theme": self.settings.theme,
             "theme_style": self.settings.theme_style,
             "animations": self.settings.animations,
@@ -3875,6 +3876,25 @@ class WebApi:
         self.settings.auto_save_analysis = bool(value)
         self._persist_settings()
         self._put("settings", {"auto_save_analysis": self.settings.auto_save_analysis})
+
+    def set_glossary_auto_apply(self, value: object) -> dict:
+        """Toggle the deterministic post-transcript glossary rewrite.
+
+        Persists immediately like every other preference setter and mirrors
+        the value through a ``settings`` event, so a restarted frontend keeps
+        the toggle in sync. Refused while the configuration is locked
+        (recording/transcription/analysis in flight), like the sibling
+        toggles.
+        """
+        if self._reject_locked_configuration():
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
+        self.settings.glossary_auto_apply = bool(value)
+        self._persist_settings()
+        self._put(
+            "settings",
+            {"glossary_auto_apply": self.settings.glossary_auto_apply},
+        )
+        return {"ok": True, "value": self.settings.glossary_auto_apply}
 
     def set_live_transcription(self, value: bool) -> None:
         if self._reject_locked_configuration():

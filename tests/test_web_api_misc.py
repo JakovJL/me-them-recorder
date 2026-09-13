@@ -1,3 +1,4 @@
+import json
 import queue
 import threading
 from types import SimpleNamespace
@@ -100,6 +101,29 @@ def test_auto_save_analysis_defaults_true_and_validates_bool():
     assert any(
         "auto_save_analysis" in problem for problem in settings.validate()
     )
+
+
+def test_glossary_auto_apply_defaults_false_and_validates_bool():
+    from settings import Settings
+
+    settings = Settings()
+    assert settings.glossary_auto_apply is False
+    settings.glossary_auto_apply = "yes"
+    assert any(
+        "glossary_auto_apply" in problem for problem in settings.validate()
+    )
+
+
+def test_glossary_auto_apply_stored_non_bool_loads_as_false(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"glossary_auto_apply": "yes"}),
+        encoding="utf-8",
+    )
+
+    from settings import load
+
+    assert load(path).glossary_auto_apply is False
 
 
 def test_global_hotkey_setters_persist_and_reregister(monkeypatch):
@@ -1321,6 +1345,7 @@ def test_get_initial_state_exposes_every_user_preference():
         "openrouter_model", "analysis_provider", "custom_api_base_url",
         "custom_api_model", "openrouter_allow_data_collection",
         "ui_language", "glossary", "me_name", "local_engine",
+        "glossary_auto_apply",
     ]:
         assert key in state, f"{key} is missing from get_initial_state()"
 

@@ -105,6 +105,7 @@ function installDevApi() {
     delete_wav_after: false,
     auto_save_transcript: true,
     auto_save_analysis: true,
+    glossary_auto_apply: false,
     theme: 'dark',
     theme_style: 'studio',
     animations: true,
@@ -248,6 +249,10 @@ function installDevApi() {
       set_auto_save_analysis: async (value) => {
         state.auto_save_analysis = Boolean(value);
         return { ok: true, value: state.auto_save_analysis };
+      },
+      set_glossary_auto_apply: async (value) => {
+        state.glossary_auto_apply = Boolean(value);
+        return { ok: true, value: state.glossary_auto_apply };
       },
       set_live_transcription: async (value) => ({ ok: true, value }),
       set_live_transcription_method: async (value) => ({ ok: true, value }),

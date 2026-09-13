@@ -36,6 +36,35 @@ def test_set_auto_save_analysis(monkeypatch):
     assert events["settings"]["auto_save_analysis"] is False
 
 
+def test_set_glossary_auto_apply(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    api.set_glossary_auto_apply(True)
+
+    assert api.settings.glossary_auto_apply is True
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["settings"]["glossary_auto_apply"] is True
+
+    api.set_glossary_auto_apply(0)
+    assert api.settings.glossary_auto_apply is False
+
+
+def test_set_glossary_auto_apply_refused_while_locked(monkeypatch):
+    from gui.web_api import _msg
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    monkeypatch.setattr(api, "_reject_locked_configuration", lambda: True)
+
+    result = api.set_glossary_auto_apply(True)
+
+    assert result["ok"] is False
+    assert api.settings.glossary_auto_apply is False
+
+
 def test_set_engine_updates_model_values(monkeypatch):
     from config import ENGINES, GROQ_MODELS, WHISPER_MODELS
 
