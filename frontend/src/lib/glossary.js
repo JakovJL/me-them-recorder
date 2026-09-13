@@ -208,3 +208,38 @@ export function glossaryAutoApplyVisible(card, ctx) {
   if (!ctx.stem || card.stem !== ctx.stem) return false;
   return true;
 }
+
+// The AI draft lives in local dialog state and never auto-saves. "Dirty"
+// means the draft's entries differ from the last saved snapshot — an entry
+// list that was never saved is always dirty, because leaving the dialog
+// would silently discard user-visible content. Comparison runs on the
+// serialized on-disk form (variant-free entries collapse to strings), so an
+// unsaved-but-equal representation never reads as a modification.
+export function draftIsDirty(draft) {
+  if (!draft) return false;
+  const current = normalizeTemplateEntries(draft.entries || []).map((entry) =>
+    typeof entry === 'string' ? entry : entry);
+  if (draft.saved === null || draft.saved === undefined) return current.length > 0;
+  const saved = normalizeTemplateEntries(draft.saved || []);
+  if (current.length !== saved.length) return true;
+  return current.some((entry, index) => {
+    const other = saved[index];
+    if (typeof entry !== typeof other) {
+      // ``митап`` and {term: 'митап', variants: []} are the same entry once
+      // saved; compare by canonical term plus variants content.
+      const a = typeof entry === 'string' ? { term: entry, variants: [] } : entry;
+      const b = typeof other === 'string' ? { term: other, variants: [] } : other;
+      return a.term !== b.term
+        || JSON.stringify(a.variants || []) !== JSON.stringify(b.variants || []);
+    }
+    return JSON.stringify(entry) !== JSON.stringify(other);
+  });
+}
+
+// Stage machine for the hub's draft pane: which confirmations apply.
+// ``empty`` — nothing generated yet; ``dirty`` — unsaved edits present
+// (regenerating or leaving needs a confirm); ``clean`` — nothing to lose.
+export function draftStage(draft) {
+  if (!draft) return 'empty';
+  return draftIsDirty(draft) ? 'dirty' : 'clean';
+}

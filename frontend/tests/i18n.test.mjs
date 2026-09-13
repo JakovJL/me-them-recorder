@@ -199,6 +199,18 @@ describe('dictionary completeness', () => {
       'glossary.autoApplyDesc',
       'glossary.autoAppliedTitle',
       'glossary.autoAppliedHint',
+      'glossary.generate',
+      'glossary.generateHint',
+      'glossary.draftName',
+      'glossary.draftDescription',
+      'glossary.draftSave',
+      'glossary.draftDirty',
+      'glossary.draftTitle',
+      'glossary.draftGenerated',
+      'glossary.draftNotReady',
+      'glossary.draftManual',
+      'error.draftDescriptionRequired',
+      'error.draftProviderNotReady',
     ];
     for (const locale of locales) {
       for (const key of keys) {

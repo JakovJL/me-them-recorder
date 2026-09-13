@@ -1221,6 +1221,13 @@ string lives in the frontend dictionary.
   (`set_glossary`, `save_glossary_template`, `rename_glossary_template`,
   `delete_glossary_template`); destructive actions use the global confirm host,
   and the dialog locks editing while recording or any worker runs.
+  The hub also drafts a new template with AI (`glossary.generate`): the
+  description alone goes to `generate_glossary_draft`, the result lands in a
+  local **unsaved** draft pane (readiness via `get_glossary_draft_state`,
+  read fresh on dialog open) rendered by the same editor, and it becomes a
+  template only through the explicit Save. Regeneration and dialog close with
+  unsaved draft edits require a confirm (`draftIsDirty` in `lib/glossary.js`);
+  a rejected bridge call never leaves the Generate button disabled.
 - `src/components/TemplatePickerDialog.svelte` — shared searchable picker for
   prompt seeding, transcript preview/apply, and source-audio re-transcription.
 - `src/components/Dropdown.svelte` — reusable themed listbox that replaces the

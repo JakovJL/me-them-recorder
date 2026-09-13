@@ -259,3 +259,37 @@ describe('glossary auto-apply card', () => {
     assert.deepEqual(card.stats, [{ term: 'Acme Corp', count: 2 }]);
   });
 });
+
+describe('glossary draft flow helper', () => {
+  test('draftStage gates generate/save/discard decisions', async () => {
+    const { draftStage, draftIsDirty } = await import('../src/lib/glossary.js');
+    // No draft yet: generation is the only meaningful action.
+    assert.equal(draftStage(null), 'empty');
+    // A never-saved draft with content is dirty; an empty one is clean.
+    assert.equal(draftStage({ entries: ['A'], saved: null }), 'dirty');
+    assert.equal(draftStage({ entries: [], saved: null }), 'clean');
+    // A saved-then-reverted draft is clean.
+    assert.equal(draftStage({ entries: [], saved: [] }), 'clean');
+    // draftIsDirty stays the underlying predicate.
+    assert.equal(draftIsDirty(null), false);
+  });
+
+  test('draftStage is a pure classifier: the dialog owns the actions', async () => {
+    // Draft state stays in the dialog component; the helper only classifies.
+    const { draftStage } = await import('../src/lib/glossary.js');
+    assert.equal(draftStage({ entries: ['X'], saved: ['X'] }), 'clean');
+  });
+
+  test('draftIsDirty compares draft entries against the last saved snapshot', async () => {
+    const { draftIsDirty } = await import('../src/lib/glossary.js');
+    const entries = [{ term: 'митап', variants: ['митинг'] }];
+    assert.equal(draftIsDirty({ entries, saved: null }), true);
+    assert.equal(draftIsDirty({ entries, saved: entries }), false);
+    assert.equal(draftIsDirty({ entries, saved: [{ term: 'митап', variants: ['митинг'] }] }), false);
+    // A saved bare string and a variant-free object are the same entry;
+    // the draft's extra variant genuinely differs and reads as dirty.
+    assert.equal(draftIsDirty({ entries: ['митап'], saved: [{ term: 'митап', variants: [] }] }), false);
+    assert.equal(draftIsDirty({ entries, saved: ['митап'] }), true);
+    assert.equal(draftIsDirty({ entries: ['A'], saved: ['B'] }), true);
+  });
+});
