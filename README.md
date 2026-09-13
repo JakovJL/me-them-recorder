@@ -446,13 +446,16 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.204** — the glossary can now be applied
+Current release: **v0.1.0-alpha.205** — the glossary can now be applied
 automatically: a Settings → Transcription toggle makes every Quick, final, or
 Improved transcript silently rewrite spelling variants to canonical terms
 (using the same combined glossary the pass itself used, before the transcript
 is saved), with a transcript card showing what changed and a one-level Undo;
 recovery drafts and loaded saved meetings are never rewritten, and an explicit
-"no glossary" Improve choice skips the pass. Saved meetings also gain a compact
+"no glossary" Improve choice skips the pass. The glossary hub can also draft a
+new template with AI from a short role/topic description — nothing but that
+description leaves the machine, and the draft is saved only by explicit action.
+Saved meetings also gain a compact
 source-audio player in the right sidebar (play/pause, clickable scrubber,
 clock) whose timeline seeks from any transcript timestamp with a double
 click; in Call mode the me and them tracks play in sync. Meeting history
