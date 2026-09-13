@@ -787,6 +787,12 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     call('set_auto_save_analysis', checked);
   }
 
+  function setGlossaryAutoApply(e) {
+    const checked = e.target.checked;
+    settings.update((s) => ({ ...s, glossary_auto_apply: checked }));
+    call('set_glossary_auto_apply', checked);
+  }
+
   async function setGlobalHotkey(field, method, event) {
     const previous = $settings[field] || '';
     const value = event.currentTarget.value.trim().toLowerCase();
@@ -1596,6 +1602,15 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   </div>
                   <span class="hint">{$t('settings.glossaryGlobalHint')}</span>
                   <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
+                  <label class="check-row checkbox compact">
+                    <input
+                      type="checkbox"
+                      checked={$settings.glossary_auto_apply}
+                      on:change={setGlossaryAutoApply}
+                    />
+                    <span class="check-state">{$settings.glossary_auto_apply ? $t('common.yes') : $t('common.no')}</span>
+                  </label>
+                  <span class="hint">{$t('glossary.autoApplyDesc')}</span>
                 </div>
                 <GlossaryHubDialog
                   open={glossaryHubOpen}

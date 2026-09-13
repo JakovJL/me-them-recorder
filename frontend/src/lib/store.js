@@ -142,6 +142,12 @@ export const meetingGlossary = writable([]);
 // Settings → Transcription. Seeded from initial state and kept in sync by the
 // ``glossary_templates`` event emitted after every create/rename/delete.
 export const glossaryTemplates = writable([]);
+// Glossary auto-apply card state: the backend emits ``glossary_auto_applied``
+// after a Quick/final/Improved commit actually rewrote variants; the payload
+// carries { applied, stats, stem } and the card renders in the transcript
+// workspace until the meeting changes or a new pass starts. One-level undo
+// reuses the existing template-apply undo bridge call.
+export const glossaryAutoApplied = writable(null);
 // Per-meeting display name for the "them" speaker; always starts blank and is
 // reset on New recording. Mirrored to the bridge via set_them_name.
 export const themName = writable('');
@@ -386,6 +392,7 @@ export function resetRecordingUi() {
   liveQuestionProgress.set([0, 0]);
   liveQuestionHistory.set([]);
   meetingGlossary.set([]);
+  glossaryAutoApplied.set(null);
   meetingTitle.set('');
   themName.set('');
   meetingMetaLoaded.set(false);

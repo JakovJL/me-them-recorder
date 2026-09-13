@@ -228,3 +228,34 @@ describe('editor helpers', () => {
     assert.deepEqual(removeGlossaryEntry(entries, 9), normalizeTemplateEntries(entries));
   });
 });
+
+describe('glossary auto-apply card', () => {
+  test('visibility: card shows for a matching stem, hides otherwise', async () => {
+    const { glossaryAutoApplyVisible } = await import('../src/lib/glossary.js');
+    const card = { stem: 'meeting_1', applied: 2 };
+    assert.equal(glossaryAutoApplyVisible(card, { stem: 'meeting_1', running: false }), true);
+    assert.equal(glossaryAutoApplyVisible(card, { stem: 'meeting_2', running: false }), false);
+    assert.equal(glossaryAutoApplyVisible(card, { stem: 'meeting_1', running: true }), false);
+    assert.equal(glossaryAutoApplyVisible(null, { stem: 'meeting_1', running: false }), false);
+    assert.equal(glossaryAutoApplyVisible({ stem: 'meeting_1', applied: 0 }, { stem: 'meeting_1', running: false }), false);
+  });
+
+  test('the auto_applied store resets on a new capture', async () => {
+    const { glossaryAutoApplied, resetRecordingUi } = await import('../src/lib/store.js');
+    glossaryAutoApplied.set({ stem: 'x', applied: 3, stats: [{ term: 'A', count: 3 }] });
+    assert.equal(resetRecordingUi(), true);
+    assert.equal(get(glossaryAutoApplied), null);
+  });
+
+  test('the event handler converts backend stats dict and keeps the payload stem', async () => {
+    const { glossaryAutoApplied } = await import('../src/lib/store.js');
+    const mod = await import('../src/lib/bridge.js');
+    mod.applyEvent({ kind: 'glossary_auto_applied', payload: {
+      stem: 'meeting_9', applied: 2, stats: { 'Acme Corp': 2 },
+    } });
+    const card = get(glossaryAutoApplied);
+    assert.equal(card.stem, 'meeting_9');
+    assert.equal(card.applied, 2);
+    assert.deepEqual(card.stats, [{ term: 'Acme Corp', count: 2 }]);
+  });
+});

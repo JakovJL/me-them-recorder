@@ -195,3 +195,16 @@ export function removeGlossaryEntry(entries, index) {
   next.splice(index, 1);
   return next;
 }
+
+// The glossary auto-apply card is a review surface for the deterministic
+// post pass: it belongs to the meeting it was applied to, disappears when
+// that meeting is replaced (a new stem) or when a pass is running again
+// (the card would describe stale text), and never appears for a no-op
+// (the backend simply emits nothing when nothing changed).
+export function glossaryAutoApplyVisible(card, ctx) {
+  if (!card || !ctx) return false;
+  if (!card.applied || card.applied <= 0) return false;
+  if (ctx.running) return false;
+  if (!ctx.stem || card.stem !== ctx.stem) return false;
+  return true;
+}

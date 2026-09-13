@@ -98,7 +98,8 @@ Two directions, both thread-safe:
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
   `set_analysis_provider`, `set_animations`, `set_language`, `set_local_device`,
   `set_theme`, `set_theme_style`, `set_recording_audio_format`, `set_delete_wav`,
-  `set_auto_save_transcript`, `set_auto_save_analysis`, `list_devices`, `set_devices`,
+  `set_auto_save_transcript`, `set_auto_save_analysis`, `set_glossary_auto_apply`,
+  `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
   `delete_credential`, `start_recording(max_speakers?)`, `pause_recording`,
   `stop_recording`, `transcribe_last`, `pick_audio_file`,
@@ -582,6 +583,9 @@ string lives in the frontend dictionary.
   `addGlossaryEntry`, `setGlossaryEntry`, `removeGlossaryEntry` — are pure list
   transforms behind `GlossaryEditor`; each returns a normalized mixed
   string/object entry list, so the component only ships the emitted array.
+  `glossaryAutoApplyVisible(card, ctx)` gates the transcript workspace's
+  auto-apply card: it renders only for the current meeting stem while no
+  pass is running and the backend reported at least one replacement.
 - `src/lib/guide.js` — pure first-run-guide step machine (mic → path)
   consumed by the first-run wizard: `GUIDE_STEPS` (`mic` → `path` → `personalize`), `nextStep`
   (next step id or `null` past the last), and `canAdvance(step, facts)`
@@ -907,7 +911,11 @@ string lives in the frontend dictionary.
     tint (indigo for decisions, emerald for tasks) so the transcript visibly
     carries forward from the analysis. Its glossary-template action previews
     canonical-spelling changes, applies them with one-level Undo, or confirms a
-    source-audio re-transcription. A `quality=quick` provenance card explains
+    source-audio re-transcription. A `glossary_auto_applied` event (Quick,
+    final, or Improved commit rewrote variants through the deterministic post
+    pass) surfaces as a card with the per-term ×count line and the same
+    one-level Undo; it is cleared when a new capture starts, a new pass runs,
+    or the meeting stem changes. A `quality=quick` provenance card explains
     that the text is complete but can be improved, shows its live method/model,
     and opens `ImproveTranscriptDialog` (fed with the downloaded Whisper
     sizes, Nemotron quants, and Groq-with-key choices) while retained source
@@ -975,7 +983,9 @@ string lives in the frontend dictionary.
     tab combines the AI-models provider list (below) with a **Local models**
     group. The Transcription tab holds the global structured glossary
     as a compact summary card — the shared `GlossaryCounter` plus a
-    `glossary.manage` button that opens `GlossaryHubDialog` — rather than an
+    `glossary.manage` button that opens `GlossaryHubDialog`, and the
+    `glossary.autoApply` toggle persisted via `set_glossary_auto_apply` —
+    rather than an
     inline editor, a **Speakers**
     preference group with a "me" display-name input persisted via `set_me_name`
     (empty shows the default "me"), the per-meeting field on the recorder, and

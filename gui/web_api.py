@@ -4944,6 +4944,7 @@ class WebApi:
                 {
                     "applied": auto_applied["applied"],
                     "stats": auto_applied["stats"],
+                    "stem": stem,
                 },
             )
 
@@ -7133,6 +7134,7 @@ class WebApi:
                         {
                             "applied": auto_applied["applied"],
                             "stats": auto_applied["stats"],
+                            "stem": stem,
                         },
                     )
                 # The pending title is consumed only when a save actually

@@ -4,9 +4,10 @@
   import {
     transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
     transcriptDraft, transcriptQuality, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
-    glossaryTemplates, hasWav, modelsState, localSetup,
+    glossaryTemplates, glossaryAutoApplied, hasWav, modelsState, localSetup,
   } from '../lib/store.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
+  import { glossaryAutoApplyVisible } from '../lib/glossary.js';
   import { _hhmmss } from '../lib/format.js';
   import { buildTranscriptText } from '../lib/clipboard.js';
   import { itemTimestamp } from '../lib/meeting.js';
@@ -83,6 +84,14 @@
   // recordings/ copies load_meeting restores into ``has_wav``) — without it
   // only the deterministic post pass (Apply template) is offered.
   $: improveVisible = $hasWav && $transcript.length > 0;
+  // Glossary auto-apply card: a deterministic post pass rewrote variants
+  // after the last commit. Visible while the same meeting is open and no
+  // pass is running; Undo reuses the template-apply undo bridge call.
+  $: autoApplyCard = $glossaryAutoApplied;
+  $: autoApplyVisible = glossaryAutoApplyVisible(autoApplyCard, {
+    stem: $currentMeeting?.stem || '',
+    running: $transcriptionState === 'running',
+  });
   // Groq final ASR can still use the local pyannote pass, so availability comes
   // from the backend's exact runtime/device/model check rather than engine type.
   $: diarizationAvailable = Boolean($modelsState.diarization_available);
@@ -182,10 +191,14 @@
     }
     if (!result.undone) {
       templateUndo = false;
+      // A stale card (the backend buffer was already replaced) must not
+      // survive a failed undo: its count no longer describes the text.
+      glossaryAutoApplied.set(null);
       showToast($t('transcript.templateUndoNone'), 'info');
       return;
     }
     templateUndo = false;
+    glossaryAutoApplied.set(null);
     showToast($t('transcript.templateUndone'), 'ok');
   }
 
@@ -479,6 +492,32 @@
           <span>{$t('quick.improvingDesc')}</span>
         </div>
         <button class="btn btn-ghost" on:click={cancelImprovement}>{$t('quick.cancel')}</button>
+      </div>
+    {/if}
+  </Expandable>
+
+  <!-- The glossary auto-apply card: the deterministic post pass rewrote
+       spelling variants after the last commit (the backend applies before
+       the disk write, so this card, the workspace, and the saved files
+       always agree). A no-op never emits, so nothing appears. The × just
+       hides the card locally; Undo restores the pre-apply text. -->
+  <Expandable open={autoApplyVisible}>
+    {#if autoApplyVisible && autoApplyCard}
+      <div class="quick-notice notice accent" role="status">
+        <div class="quick-copy">
+          <strong>{$t('glossary.autoAppliedTitle', { count: autoApplyCard.applied })}</strong>
+          <span>{autoApplyCard.stats.map((entry) => `“${entry.term}” ×${entry.count}`).join(', ')}</span>
+          <small>{$t('glossary.autoAppliedHint')}</small>
+        </div>
+        <button class="btn btn-ghost" on:click={undoTemplateApply}>
+          <RotateCcw size={15} />{$t('transcript.templateUndo')}
+        </button>
+        <button
+          class="btn btn-ghost btn-icon"
+          on:click={() => glossaryAutoApplied.set(null)}
+          aria-label={$t('dialog.cancel')}
+          title={$t('dialog.cancel')}
+        ><X size={15} /></button>
       </div>
     {/if}
   </Expandable>

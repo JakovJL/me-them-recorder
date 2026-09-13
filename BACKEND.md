@@ -113,6 +113,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   persist stays unconditional (it is loss prevention, not convenience), and a
   cancelled job still persists nothing. `set_auto_save_analysis` mirrors the
   transcript toggle's persist-and-emit contract.
+- `glossary_auto_apply` (default `false`) runs the deterministic glossary post
+  pass (`apply_entries` over the combined entries the pass itself used) right
+  after a Quick/final/Improved transcript commits — BEFORE the auto-save disk
+  write, so the workspace, the saved `.txt`/`.json`, and the history always
+  carry the applied text. The event `glossary_auto_applied` (`{applied, stats,
+  stem}`) fires only when at least one replacement was made and feeds the
+  transcript card; a no-op emits nothing. Recovery drafts and loaded saved
+  meetings are never rewritten. An explicit Improve "no glossary" choice
+  skips the pass (empty entry list). One-level Undo reuses
+  `undo_template_apply`; `saved_after_apply` records whether the applied text
+  reached disk so Undo marks the workspace dirty exactly when a manual save
+  is needed. `set_glossary_auto_apply` persists and emits the setting.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
    `"wav"`. `set_recording_audio_format(value)` persists the choice for new
    recordings; old source files are neither converted nor hidden. The legacy

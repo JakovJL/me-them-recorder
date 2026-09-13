@@ -195,6 +195,10 @@ describe('dictionary completeness', () => {
       'glossary.addTerm',
       'glossary.edit',
       'glossary.empty',
+      'glossary.autoApply',
+      'glossary.autoApplyDesc',
+      'glossary.autoAppliedTitle',
+      'glossary.autoAppliedHint',
     ];
     for (const locale of locales) {
       for (const key of keys) {

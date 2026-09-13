@@ -4,7 +4,7 @@ import {
   recState, hasWav, hasTranscript, transcriptDraft, transcriptQuality, transcriptSaveState, transcriptionState,
   transcriptionError, transcriptionWarning, transcriptionProgress, transcriptionStage, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
-  meetings, currentMeeting, meetingGlossary, glossaryTemplates, themName, liveThemName, meetingTitle,
+  meetings, currentMeeting, meetingGlossary, glossaryTemplates, glossaryAutoApplied, themName, liveThemName, meetingTitle,
   meetingMetaLoaded, meetingMetaMode,
   importChoice, batchChoice, batch,
   analysis, analysisState, analysisError, analysisProgress, analysisFocus,
@@ -616,6 +616,10 @@ export function applyEvent(ev) {
         });
         transcriptDraft.set(false);
         transcriptQuality.set('');
+        // A fresh recording replaces the previous meeting entirely: the
+        // auto-apply card belonged to the old transcript and must not leak
+        // into the new one.
+        glossaryAutoApplied.set(null);
       }
       break;
     case 'timer': recordingElapsed.set(ev.payload); break;
@@ -709,6 +713,10 @@ export function applyEvent(ev) {
         questionError.set('');
         meetingTab.set('transcript');
         transcriptFocus.set(null);
+        // A new pass replaces the transcript the card described: hide it for
+        // the duration and never resurrect it afterwards (a no-op pass
+        // re-emits nothing, so the card would otherwise survive forever).
+        glossaryAutoApplied.set(null);
       }
       if (ev.payload === 'idle') transcriptionProgress.set([0, 0]);
       break;
@@ -848,6 +856,20 @@ export function applyEvent(ev) {
       glossaryTemplates.set(
         Array.isArray(ev.payload?.templates) ? ev.payload.templates : [],
       );
+      break;
+    case 'glossary_auto_applied':
+      // A successful deterministic post pass (backend applies BEFORE the
+      // disk write, so workspace, saved files, and this card always agree).
+      // A no-op never emits, so no card appears. The backend ``stats`` is a
+      // {term: count} dict; the card renders it as "term" ×count pairs.
+      glossaryAutoApplied.set({
+        stem: ev.payload?.stem || '',
+        applied: Number(ev.payload?.applied) || 0,
+        stats: Object.entries(ev.payload?.stats || {}).map(([term, count]) => ({
+          term,
+          count: Number(count) || 0,
+        })),
+      });
       break;
     case 'update': {
       const previous = get(updateStatus);
