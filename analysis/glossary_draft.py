@@ -11,6 +11,7 @@ template. Nothing is persisted: the caller decides what to do with the list.
 
 from __future__ import annotations
 
+import copy
 import json
 from typing import Any, Callable
 
@@ -102,6 +103,7 @@ def _payload(
     output_language: str | None,
     *,
     structured_output: bool,
+    provider_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     system_prompt = _SYSTEM_PROMPT
     if output_language:
@@ -129,6 +131,8 @@ def _payload(
         "temperature": 0.4,
         "max_tokens": 1_500,
     }
+    if provider_options is not None:
+        payload["provider"] = copy.deepcopy(provider_options)
     if structured_output:
         payload["response_format"] = {
             "type": "json_schema",
@@ -177,6 +181,7 @@ def generate_glossary_draft(
     base_url: str = "",
     output_language: str | None = None,
     structured_output: bool = True,
+    provider_options: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Generate a template draft; returns the serialized entry list.
 
@@ -199,6 +204,7 @@ def generate_glossary_draft(
         text,
         output_language,
         structured_output=structured_output,
+        provider_options=provider_options,
     )
     for attempt in range(MAX_RETRIES):
         try:

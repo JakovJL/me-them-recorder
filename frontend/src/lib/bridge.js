@@ -254,6 +254,24 @@ function installDevApi() {
         state.glossary_auto_apply = Boolean(value);
         return { ok: true, value: state.glossary_auto_apply };
       },
+      get_glossary_draft_state: async () => ({
+        ok: true,
+        ready: true,
+        provider: state.analysis_provider || 'openrouter',
+      }),
+      generate_glossary_draft: async (description) => {
+        const topic = String(description || '').trim();
+        if (!topic) {
+          return { ok: false, error: { key: 'error.draftDescriptionRequired', params: {} } };
+        }
+        return {
+          ok: true,
+          entries: [
+            { term: 'Acme Corp', variants: ['Acme', 'Akme Corp'] },
+            { term: 'митап', variants: ['митинг'] },
+          ],
+        };
+      },
       set_live_transcription: async (value) => ({ ok: true, value }),
       set_live_transcription_method: async (value) => ({ ok: true, value }),
       set_live_streaming_model: async (value) => ({ ok: true, value }),

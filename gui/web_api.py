@@ -3908,6 +3908,109 @@ class WebApi:
         )
         return {"ok": True, "value": self.settings.glossary_auto_apply}
 
+    def _glossary_draft_readiness(self) -> tuple[str, bool]:
+        """Which analysis provider can draft a template right now.
+
+        OpenRouter is ready when its key is saved (the model has a default);
+        Custom API is ready when a model is selected on a valid base URL —
+        the key stays optional because localhost servers rarely need one.
+        """
+        provider = self.settings.analysis_provider
+        if provider == "custom":
+            base_url = str(self.settings.custom_api_base_url or "").strip()
+            model = str(self.settings.custom_api_model or "").strip()
+            return ("custom", bool(base_url and model))
+        return ("openrouter", bool(getattr(self, "_openrouter_key", "")))
+
+    def get_glossary_draft_state(self) -> dict:
+        """Readiness for the hub's AI "Generate" button (no caching)."""
+        provider, ready = self._glossary_draft_readiness()
+        return {"ok": True, "ready": ready, "provider": provider}
+
+    def generate_glossary_draft(self, description: object) -> dict:
+        """Draft glossary entries from a role/topic description.
+
+        Calls the configured analysis provider with the description only —
+        never a transcript, meeting, or glossary content — and returns the
+        normalized entry list. Nothing is saved: the draft lands in the
+        frontend editor and persists only through the existing manual save.
+        """
+        from analysis.core import AnalysisError
+        from analysis.glossary_draft import (
+            DraftDescriptionError,
+            DraftProviderError,
+            clean_description,
+            generate_glossary_draft as _generate,
+        )
+
+        provider, ready = self._glossary_draft_readiness()
+        if not ready:
+            return {"ok": False, "error": _msg("error.draftProviderNotReady")}
+        if not clean_description(description):
+            return {"ok": False, "error": _msg("error.draftDescriptionRequired")}
+        model = (
+            self.settings.openrouter_model
+            if provider == "openrouter"
+            else self.settings.custom_api_model
+        )
+        try:
+            if provider == "openrouter":
+                from analysis import openrouter as transport_module
+
+                request_json = transport_module._request_json
+                # Inside the guarded block: a catalogue hiccup (or any
+                # unexpected failure in the capability lookup) must surface
+                # as a localized payload, not a rejected JS promise.
+                structured = self._openrouter_supports_structured_output(model)
+            else:
+                from analysis import custom_api as transport_module
+
+                def request_json(
+                    payload, api_key, _base=self.settings.custom_api_base_url
+                ):
+                    return transport_module._request_json(
+                        payload, api_key, base_url=_base
+                    )
+
+                structured = True
+            entries = _generate(
+                description,
+                provider=provider,
+                transport=request_json,
+                model=model,
+                api_key=(
+                    self._openrouter_key
+                    if provider == "openrouter"
+                    else self._custom_api_key
+                ),
+                base_url=self.settings.custom_api_base_url or "",
+                output_language=self.settings.ui_language or None,
+                structured_output=structured,
+                # The same privacy contract as summary/Q&A: the user's
+                # data-collection choice travels with every OpenRouter
+                # request ("deny" unless explicitly allowed).
+                provider_options=(
+                    {
+                        "data_collection": (
+                            "allow"
+                            if self.settings.openrouter_allow_data_collection
+                            else "deny"
+                        )
+                    }
+                    if provider == "openrouter"
+                    else None
+                ),
+            )
+        except (DraftDescriptionError, DraftProviderError) as exc:
+            return {"ok": False, "error": _exception_msg(exc)}
+        except AnalysisError as exc:
+            return {"ok": False, "error": _exception_msg(exc)}
+        except Exception as exc:  # noqa: BLE001
+            # A raw transport failure (dropped connection, timeout) must
+            # still surface as a localized payload, not a rejected promise.
+            return {"ok": False, "error": _exception_msg(exc)}
+        return {"ok": True, "entries": entries}
+
     def set_live_transcription(self, value: bool) -> None:
         if self._reject_locked_configuration():
             return

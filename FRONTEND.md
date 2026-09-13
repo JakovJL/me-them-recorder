@@ -99,6 +99,11 @@ Two directions, both thread-safe:
   `set_analysis_provider`, `set_animations`, `set_language`, `set_local_device`,
   `set_theme`, `set_theme_style`, `set_recording_audio_format`, `set_delete_wav`,
   `set_auto_save_transcript`, `set_auto_save_analysis`, `set_glossary_auto_apply`,
+  `get_glossary_draft_state()` (→ `{ok, ready, provider}` gating the hub's
+  AI "Generate" button; OpenRouter ready ⇔ key saved, Custom ⇔ model + base
+  URL, key optional), `generate_glossary_draft(description)` (→
+  `{ok, entries}` or `{ok: false, error}`; sends only the description, never
+  persists),
   `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
   `delete_credential`, `start_recording(max_speakers?)`, `pause_recording`,

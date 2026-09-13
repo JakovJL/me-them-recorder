@@ -2,8 +2,10 @@ import queue
 import threading
 from types import SimpleNamespace
 
+import pytest
+
 import gui.web_api as web_api_module
-from gui.web_api import WebApi
+from gui.web_api import WebApi, _msg
 from templates import find_template
 from transcribe.types import Segment
 
@@ -1074,3 +1076,131 @@ def test_nemotron_final_stop_applies_last_meeting_glossary(monkeypatch, tmp_path
     assert api._last_segments_raw == []
     events = {ev["kind"]: ev["payload"] for ev in api.poll()}
     assert events["glossary_auto_applied"]["applied"] == 2
+
+
+# --- F3: AI draft of a glossary template (bridge + readiness) ---------------
+
+
+def _draft_api(monkeypatch):
+    """Minimal WebApi stub for the draft bridge methods (no workspace use)."""
+    from settings import Settings
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._openrouter_key = ""
+    api._custom_api_key = ""
+    return api
+
+
+def test_draft_state_reports_provider_readiness(monkeypatch):
+    api = _draft_api(monkeypatch)
+
+    # No keys, no model: nothing is ready.
+    state = api.get_glossary_draft_state()
+    assert state["ready"] is False
+
+    # An OpenRouter key alone makes the default provider ready.
+    api._openrouter_key = "sk-or"
+    state = api.get_glossary_draft_state()
+    assert state == {"ok": True, "ready": True, "provider": "openrouter"}
+
+    # Custom readiness needs a model; the key stays optional (localhost).
+    api.settings.analysis_provider = "custom"
+    api.settings.custom_api_base_url = "http://localhost:1234"
+    api.settings.custom_api_model = ""
+    state = api.get_glossary_draft_state()
+    assert state["ready"] is False
+    api.settings.custom_api_model = "qwen"
+    state = api.get_glossary_draft_state()
+    assert state == {"ok": True, "ready": True, "provider": "custom"}
+
+
+def test_generate_glossary_draft_passes_transport_and_never_persists(monkeypatch):
+    import json as json_mod
+
+    api = _draft_api(monkeypatch)
+    api._openrouter_key = "sk-or"
+    api.settings.analysis_provider = "openrouter"
+    api.settings.openrouter_model = "test/model"
+
+    captured = {}
+
+    def fake_transport(payload, api_key):
+        captured["payload"] = payload
+        captured["api_key"] = api_key
+        content = json_mod.dumps(
+            {"entries": [{"term": "митап", "variants": ["митинг"]}]},
+            ensure_ascii=False,
+        )
+        return {
+            "model": "test/model",
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": content},
+                    "finish_reason": "stop",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(
+        "analysis.openrouter._request_json", fake_transport
+    )
+    # Warm the catalogue: the capability lookup must not hit the network.
+    api._openrouter_models_cache = [
+        {"id": "test/model", "supports_structured_output": True}
+    ]
+
+    templates_before = api.list_glossary_templates()
+    result = api.generate_glossary_draft("  Java   платежи  ")
+    assert result["ok"] is True
+    assert result["entries"] == [{"term": "митап", "variants": ["митинг"]}]
+    assert captured["api_key"] == "sk-or"
+    # The warmed catalogue says the model supports schemas, so the strict
+    # response_format envelope reached the transport.
+    assert captured["payload"]["response_format"]["type"] == "json_schema"
+    # Only the description left the machine.
+    blob = json_mod.dumps(captured["payload"], ensure_ascii=False)
+    assert "Java платежи" in blob
+    # The privacy policy travels with the request: deny unless the user
+    # explicitly allowed data collection (same contract as summary/Q&A).
+    assert captured["payload"]["provider"] == {"data_collection": "deny"}
+    api.settings.openrouter_allow_data_collection = True
+    api.generate_glossary_draft("second call")
+    assert captured["payload"]["provider"] == {"data_collection": "allow"}
+    # Nothing was saved.
+    assert api.list_glossary_templates() == templates_before
+    assert api.settings.glossary == []
+
+    # An empty description is refused before any transport call.
+    refused = api.generate_glossary_draft("   ")
+    assert refused == {
+        "ok": False,
+        "error": _msg("error.draftDescriptionRequired"),
+    }
+
+
+def test_generate_glossary_draft_maps_provider_failures(monkeypatch):
+    from analysis.core import AnalysisError
+
+    api = _draft_api(monkeypatch)
+    api._openrouter_key = "sk-or"
+
+    def failing_transport(payload, api_key):
+        raise AnalysisError("boom")
+
+    monkeypatch.setattr(
+        "analysis.openrouter._request_json", failing_transport
+    )
+    result = api.generate_glossary_draft("desc")
+    assert result["ok"] is False
+    assert result["error"]  # localized message key
+
+
+def test_generate_glossary_draft_refuses_unready_provider(monkeypatch):
+    from analysis.glossary_draft import DraftProviderError
+
+    api = _draft_api(monkeypatch)
+    result = api.generate_glossary_draft("desc")
+    assert result["ok"] is False
+    assert result["error"] == _msg("error.draftProviderNotReady")

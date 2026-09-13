@@ -15,6 +15,8 @@ const feature = {
     'glossary.autoApplyDesc': 'After each Quick, final, or Improved transcript, spelling variants are silently rewritten to canonical terms (with a card and one-level Undo).',
     'glossary.autoAppliedTitle': 'Glossary applied: {{count}} replacement(s)',
     'glossary.autoAppliedHint': 'Undo restores the previous text.',
+    'error.draftDescriptionRequired': 'Enter a short role or meeting topic first.',
+    'error.draftProviderNotReady': 'AI draft needs a configured analysis provider: save an OpenRouter key or select a Custom API model in Settings.',
   },
   ru: {
     'glossary.counterTerms': 'Терминов {{terms}}/250',
@@ -29,6 +31,8 @@ const feature = {
     'glossary.autoApplyDesc': 'После каждого Quick, финального или улучшенного транскрипта варианты написания заменяются на канонические термины (с карточкой и отменой на один шаг).',
     'glossary.autoAppliedTitle': 'Глоссарий применён: замен {{count}}',
     'glossary.autoAppliedHint': 'Отмена возвращает прежний текст.',
+    'error.draftDescriptionRequired': 'Сначала введите краткое описание роли или темы встречи.',
+    'error.draftProviderNotReady': 'Для ИИ-черновика нужен настроенный провайдер: сохраните ключ OpenRouter или выберите модель Custom API в настройках.',
   },
   de: {
     'glossary.counterTerms': 'Begriffe {{terms}}/250',
@@ -43,6 +47,8 @@ const feature = {
     'glossary.autoApplyDesc': 'Nach jedem Quick-, finalen oder verbesserten Transkript werden Schreibvarianten stillschweigend durch kanonische Begriffe ersetzt (mit Karte und einstufigem Rückgängig).',
     'glossary.autoAppliedTitle': 'Glossar angewendet: {{count}} Ersetzung(en)',
     'glossary.autoAppliedHint': 'Rückgängig stellt den vorherigen Text wieder her.',
+    'error.draftDescriptionRequired': 'Geben Sie zuerst eine kurze Rolle oder ein Besprechungsthema ein.',
+    'error.draftProviderNotReady': 'Für den KI-Entwurf ist ein konfigurierter Anbieter nötig: Speichern Sie einen OpenRouter-Schlüssel oder wählen Sie ein Custom-API-Modell in den Einstellungen.',
   },
   es: {
     'glossary.counterTerms': 'Términos {{terms}}/250',
@@ -57,6 +63,8 @@ const feature = {
     'glossary.autoApplyDesc': 'Tras cada transcripción rápida, final o mejorada, las variantes de escritura se reescriben silenciosamente a los términos canónicos (con tarjeta y deshacer de un nivel).',
     'glossary.autoAppliedTitle': 'Glosario aplicado: {{count}} sustitución(es)',
     'glossary.autoAppliedHint': 'Deshacer restaura el texto anterior.',
+    'error.draftDescriptionRequired': 'Introduzca antes una breve función o tema de la reunión.',
+    'error.draftProviderNotReady': 'El borrador con IA necesita un proveedor configurado: guarde una clave de OpenRouter o seleccione un modelo de API personalizada en Ajustes.',
   },
   fr: {
     'glossary.counterTerms': 'Termes {{terms}}/250',
@@ -71,6 +79,8 @@ const feature = {
     'glossary.autoApplyDesc': 'Après chaque transcription rapide, finale ou améliorée, les variantes d’orthographe sont réécrites silencieusement en termes canoniques (avec carte et annulation à un niveau).',
     'glossary.autoAppliedTitle': 'Glossaire appliqué : {{count}} remplacement(s)',
     'glossary.autoAppliedHint': 'Annuler restaure le texte précédent.',
+    'error.draftDescriptionRequired': 'Saisissez d’abord un court rôle ou un sujet de réunion.',
+    'error.draftProviderNotReady': 'Le brouillon IA nécessite un fournisseur configuré : enregistrez une clé OpenRouter ou sélectionnez un modèle API personnalisée dans les réglages.',
   },
   pt: {
     'glossary.counterTerms': 'Termos {{terms}}/250',
@@ -85,6 +95,8 @@ const feature = {
     'glossary.autoApplyDesc': 'Após cada transcrição rápida, final ou melhorada, as variantes de grafia são reescritas silenciosamente para os termos canônicos (com cartão e desfazer de um nível).',
     'glossary.autoAppliedTitle': 'Glossário aplicado: {{count}} substituição(ões)',
     'glossary.autoAppliedHint': 'Desfazer restaura o texto anterior.',
+    'error.draftDescriptionRequired': 'Insira antes uma breve função ou tema de reunião.',
+    'error.draftProviderNotReady': 'O rascunho com IA precisa de um provedor configurado: salve uma chave OpenRouter ou selecione um modelo de API personalizada nas configurações.',
   },
   zh: {
     'glossary.counterTerms': '术语 {{terms}}/250',
@@ -99,6 +111,8 @@ const feature = {
     'glossary.autoApplyDesc': '每次快速、最终或改进的转写完成后，拼写变体会静默重写为规范术语（带卡片和一步撤销）。',
     'glossary.autoAppliedTitle': '术语表已应用：{{count}} 处替换',
     'glossary.autoAppliedHint': '撤销可恢复之前的文本。',
+    'error.draftDescriptionRequired': '请先输入简短的角色或会议主题。',
+    'error.draftProviderNotReady': 'AI 草稿需要已配置的分析服务：请在设置中保存 OpenRouter 密钥或选择自定义 API 模型。',
   },
   ja: {
     'glossary.counterTerms': '用語 {{terms}}/250',
@@ -113,6 +127,8 @@ const feature = {
     'glossary.autoApplyDesc': 'クイック・最終・改善済みの各文字起こしの後、表記の揺れは正規の用語へ静かに書き換えられます（カードと 1 段階の元に戻す付き）。',
     'glossary.autoAppliedTitle': '用語集を適用：{{count}} 件の置換',
     'glossary.autoAppliedHint': '元に戻すと以前のテキストに戻ります。',
+    'error.draftDescriptionRequired': '先に役割や会議のトピックを短く入力してください。',
+    'error.draftProviderNotReady': 'AI 下書きには分析プロバイダーの設定が必要です。設定で OpenRouter キーを保存するか Custom API モデルを選択してください。',
   },
   ko: {
     'glossary.counterTerms': '용어 {{terms}}/250',
@@ -127,6 +143,8 @@ const feature = {
     'glossary.autoApplyDesc': '빠른·최종·개선된 전사 후에는 표기 변형이 자동으로 표준 용어로 다시 쓰입니다(카드와 1단계 실행 취소 포함).',
     'glossary.autoAppliedTitle': '용어집 적용됨: {{count}}회 치환',
     'glossary.autoAppliedHint': '실행 취소하면 이전 텍스트로 돌아갑니다.',
+    'error.draftDescriptionRequired': '먼저 역할이나 회의 주제를 짧게 입력하세요.',
+    'error.draftProviderNotReady': 'AI 초안에는 구성된 분석 공급자가 필요합니다. 설정에서 OpenRouter 키를 저장하거나 사용자 지정 API 모델을 선택하세요.',
   },
   tr: {
     'glossary.counterTerms': 'Terim {{terms}}/250',
@@ -141,6 +159,8 @@ const feature = {
     'glossary.autoApplyDesc': 'Her Hızlı, nihai veya geliştirilmiş transkriptten sonra yazım çeşitleri sessizce standart terimlere dönüştürülür (kart ve tek adımlı geri alma ile).',
     'glossary.autoAppliedTitle': 'Sözlük uygulandı: {{count}} değişiklik',
     'glossary.autoAppliedHint': 'Geri al önceki metni geri getirir.',
+    'error.draftDescriptionRequired': 'Önce kısa bir rol veya toplantı konusu girin.',
+    'error.draftProviderNotReady': 'Yapay zeka taslağı için yapılandırılmış bir sağlayıcı gerekir: Ayarlar’dan bir OpenRouter anahtarı kaydedin veya Özel API modeli seçin.',
   },
   it: {
     'glossary.counterTerms': 'Termini {{terms}}/250',
@@ -155,6 +175,8 @@ const feature = {
     'glossary.autoApplyDesc': 'Dopo ogni trascrizione rapida, finale o migliorata, le varianti ortografiche vengono riscritte silenziosamente nei termini canonici (con scheda e annullamento a un livello).',
     'glossary.autoAppliedTitle': 'Glossario applicato: {{count}} sostituzione/i',
     'glossary.autoAppliedHint': 'Annulla ripristina il testo precedente.',
+    'error.draftDescriptionRequired': 'Inserisci prima un breve ruolo o argomento della riunione.',
+    'error.draftProviderNotReady': 'La bozza IA richiede un provider configurato: salva una chiave OpenRouter o seleziona un modello API personalizzato nelle impostazioni.',
   },
   pl: {
     'glossary.counterTerms': 'Terminy {{terms}}/250',
@@ -169,6 +191,8 @@ const feature = {
     'glossary.autoApplyDesc': 'Po każdej szybkiej, końcowej lub ulepszonej transkrypcji warianty pisowni są po cichu zamieniane na terminy kanoniczne (z kartą i jednopoziomowym cofnięciem).',
     'glossary.autoAppliedTitle': 'Słownik zastosowany: {{count}} zamian',
     'glossary.autoAppliedHint': 'Cofnij przywraca poprzedni tekst.',
+    'error.draftDescriptionRequired': 'Najpierw wpisz krótką rolę lub temat spotkania.',
+    'error.draftProviderNotReady': 'Wersja robocza AI wymaga skonfigurowanego dostawcy: zapisz klucz OpenRouter lub wybierz model własnego API w ustawieniach.',
   },
   uk: {
     'glossary.counterTerms': 'Термінів {{terms}}/250',
@@ -183,6 +207,8 @@ const feature = {
     'glossary.autoApplyDesc': 'Після кожного швидкого, фінального чи покращеного транскрипта варіанти написання тихо замінюються канонічними термінами (з карткою та однорівневим скасуванням).',
     'glossary.autoAppliedTitle': 'Глосарій застосовано: замін {{count}}',
     'glossary.autoAppliedHint': 'Скасування повертає попередній текст.',
+    'error.draftDescriptionRequired': 'Спочатку введіть короткий опис ролі чи теми зустрічі.',
+    'error.draftProviderNotReady': 'Для ІІ-чернетки потрібен налаштований провайдер: збережіть ключ OpenRouter або виберіть модель Custom API у налаштуваннях.',
   },
   id: {
     'glossary.counterTerms': 'Istilah {{terms}}/250',
@@ -197,6 +223,8 @@ const feature = {
     'glossary.autoApplyDesc': 'Setelah setiap transkrip Cepat, final, atau yang disempurnakan, variasi ejaan ditulis ulang secara senyap menjadi istilah kanonik (dengan kartu dan Undo satu tingkat).',
     'glossary.autoAppliedTitle': 'Glosarium diterapkan: {{count}} penggantian',
     'glossary.autoAppliedHint': 'Undo mengembalikan teks sebelumnya.',
+    'error.draftDescriptionRequired': 'Masukkan dulu peran atau topik rapat singkat.',
+    'error.draftProviderNotReady': 'Draf AI memerlukan penyedia analisis yang dikonfigurasi: simpan kunci OpenRouter atau pilih model API khusus di Pengaturan.',
   },
   vi: {
     'glossary.counterTerms': 'Thuật ngữ {{terms}}/250',
@@ -211,6 +239,8 @@ const feature = {
     'glossary.autoApplyDesc': 'Sau mỗi bản chép nhanh, cuối cùng hoặc đã cải thiện, các biến thể chính tả được viết lại âm thầm thành thuật ngữ chuẩn (kèm thẻ và hoàn tác một cấp).',
     'glossary.autoAppliedTitle': 'Đã áp dụng bảng thuật ngữ: {{count}} thay thế',
     'glossary.autoAppliedHint': 'Hoàn tác khôi phục văn bản trước đó.',
+    'error.draftDescriptionRequired': 'Trước tiên hãy nhập vai trò hoặc chủ đề cuộc họp ngắn gọn.',
+    'error.draftProviderNotReady': 'Bản nháp AI cần một nhà cung cấp phân tích đã cấu hình: lưu khóa OpenRouter hoặc chọn mô hình API tùy chỉnh trong Cài đặt.',
   },
 };
 

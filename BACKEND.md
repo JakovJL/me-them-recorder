@@ -125,6 +125,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `undo_template_apply`; `saved_after_apply` records whether the applied text
   reached disk so Undo marks the workspace dirty exactly when a manual save
   is needed. `set_glossary_auto_apply` persists and emits the setting.
+- `generate_glossary_draft(description)` drafts glossary entries from a short
+  role/topic description over the configured analysis provider (see
+  `analysis/glossary_draft.py`): only the cleaned description plus the UI
+  language name and the user's data-collection policy leave the machine; the
+  strict `{entries: [{term, variants}]}` schema response is normalized and
+  returned without persisting anything. `get_glossary_draft_state()` reports
+  provider readiness (OpenRouter ⇔ key saved; Custom ⇔ model + base URL, key
+  optional) with no caching.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
    `"wav"`. `set_recording_audio_format(value)` persists the choice for new
    recordings; old source files are neither converted nor hidden. The legacy
