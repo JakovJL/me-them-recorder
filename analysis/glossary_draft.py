@@ -28,12 +28,18 @@ from transcribe.glossary import (
     MAX_TERMS,
     MAX_VARIANTS,
     MAX_TERM_CHARS,
+    entries_to_terms,
     normalize_entries,
 )
 
 from templates import serialize_entries
 
 _DESCRIPTION_CAP = 500
+# Default "how many terms to generate" when the caller passes nothing usable.
+# The prompt budget still carries only the first ~40-70 flattened terms to
+# the model; everything beyond keeps rewriting spellings through the
+# deterministic post pass.
+_DRAFT_DEFAULT_TARGET = 100
 
 DraftTransport = Callable[[dict[str, Any], str], dict[str, Any]]
 
@@ -81,9 +87,20 @@ _SYSTEM_PROMPT = (
     "names, abbreviations, and proper nouns likely to be misheard or "
     "misspelled in such meetings. Each entry has the canonical spelling "
     "(`term`) and common mishearings or alternative spellings (`variants`). "
-    "Prefer 5-15 high-value entries over a long generic list. Terms use the "
-    "script of the described domain. Respond with JSON only."
+    "Terms use the script of the described domain. Respond with JSON only."
 )
+
+
+def _target_value(value: object) -> int:
+    """Clamp the user's requested term count into the schema's bounds."""
+    if value is None or isinstance(value, bool):
+        return _DRAFT_DEFAULT_TARGET
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        # OverflowError: int(float('inf')) — junk falls back to the default.
+        return _DRAFT_DEFAULT_TARGET
+    return min(MAX_TERMS, max(10, number))
 
 
 def clean_description(value: object) -> str:
@@ -102,9 +119,20 @@ def _payload(
     output_language: str | None,
     *,
     structured_output: bool,
+    target: int = _DRAFT_DEFAULT_TARGET,
+    existing_terms: object = (),
     provider_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    system_prompt = _SYSTEM_PROMPT
+    system_prompt = (
+        f"{_SYSTEM_PROMPT}\nReturn approximately {target} high-value entries."
+    )
+    existing = entries_to_terms(existing_terms) if existing_terms else []
+    if existing:
+        system_prompt = (
+            f"{system_prompt}\nThe glossary already contains these terms: "
+            f"{', '.join(existing)}. Return only NEW entries that are not in "
+            "this list."
+        )
     if output_language:
         name = UI_LANGUAGE_NAMES.get(output_language)
         if name:
@@ -147,11 +175,78 @@ def _payload(
     return payload
 
 
-def _entries_from_response(response: dict[str, Any]) -> list[dict[str, Any]]:
-    value, _model = _json_from_response(response)
+def _entries_from_value(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, dict) or not isinstance(value.get("entries"), list):
         raise AnalysisResultError("Модель вернула черновик неверной структуры")
     return serialize_entries(normalize_entries(value["entries"]))
+
+
+def _entries_from_response(response: dict[str, Any]) -> list[dict[str, Any]]:
+    value, _model = _json_from_response(response)
+    return _entries_from_value(value)
+
+
+def _json_from_text(text: object) -> Any:
+    """Parse a pasted AI answer: tolerate code fences and surrounding prose.
+
+    Deterministic salvage in three attempts — the raw text, the block between
+    the outermost ``` fences (dropping a language tag line), and the substring
+    from the first ``{`` to the last ``}`` — with the last JSON error's
+    position kept as the paste-back detail.
+    """
+    value = str(text or "").strip()
+    candidates = [value]
+    if "```" in value:
+        first = value.index("```")
+        last = value.rfind("```")
+        if last > first:
+            block_lines = value[first + 3: last].splitlines()
+            if block_lines and not block_lines[0].lstrip().startswith(("{", "[")):
+                block_lines = block_lines[1:]
+            candidates.append("\n".join(block_lines))
+    first_brace = value.find("{")
+    last_brace = value.rfind("}")
+    if 0 <= first_brace < last_brace:
+        candidates.append(value[first_brace: last_brace + 1])
+    detail = "no JSON found"
+    for candidate in candidates:
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError as exc:
+            detail = str(exc)
+    raise AnalysisResultError(f"Модель вернула невалидный JSON: {detail}") from None
+
+
+def parse_glossary_draft_text(text: object) -> list[dict[str, Any]]:
+    """Parse a manually pasted external-AI answer into a draft entry list."""
+    return _entries_from_value(_json_from_text(text))
+
+
+def build_glossary_draft_prompt(
+    description: object,
+    target: object = None,
+    output_language: str | None = None,
+) -> str:
+    """The paste-ready prompt text for the manual external-AI draft flow.
+
+    The same instruction the API path sends (schema envelope, target count,
+    language line), joined as plain text — no ``response_format`` exists
+    outside an HTTP payload.
+    """
+    clean = clean_description(description)
+    if not clean:
+        raise DraftDescriptionError("Описание роли или темы обязательно")
+    payload = _payload(
+        "external",
+        clean,
+        output_language,
+        structured_output=False,
+        target=_target_value(target),
+    )
+    return "\n\n".join(
+        str(message.get("content") or "")
+        for message in payload["messages"]
+    )
 
 
 def _parse_draft_entries(response: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
@@ -169,14 +264,22 @@ def generate_glossary_draft(
     base_url: str = "",
     output_language: str | None = None,
     structured_output: bool = True,
+    target: object = None,
+    existing: object = None,
     provider_options: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Generate a template draft; returns the serialized entry list.
 
-    ``transport`` is the analysis provider's ``request_json`` callable (the
-    bridge passes OpenRouter's or Custom API's). Raises ``DraftDescriptionError``
-    for an empty description and ``DraftProviderError`` when no provider/model
-    is configured; transport/parse failures go through the shared adaptive
+    ``target`` is the requested entry count (clamped to 10..MAX_TERMS; junk
+    and None fall back to 100) — the model is asked for approximately that
+    many entries. ``existing`` lists terms the draft already contains; the
+    prompt then asks for NEW entries only (the caller merges and de-duplicates
+    — first occurrence keeps its position). ``transport`` is the analysis
+    provider's ``request_json``
+    callable (the bridge passes OpenRouter's or Custom API's). Raises
+    ``DraftDescriptionError`` for an empty description and
+    ``DraftProviderError`` when no provider/model is configured;
+    transport/parse failures go through the shared adaptive
     retry (``core._request_validated``): a truncated output retries with a
     compact instruction, a rejected ``response_format`` downgrades to plain
     JSON, and every adaptation is logged. Exhaustion surfaces as an
@@ -195,6 +298,8 @@ def generate_glossary_draft(
         text,
         output_language,
         structured_output=structured_output,
+        target=_target_value(target),
+        existing_terms=existing,
         provider_options=provider_options,
     )
     entries, _model = _request_validated(

@@ -361,6 +361,19 @@ describe('prompt budget helpers', () => {
     assert.deepEqual(toggleGlossaryPrompt(entries, 9), entries);
     assert.deepEqual(toggleGlossaryPrompt(entries, -1), entries);
   });
+
+  test('entryOutOfBudget marks entries whose terms all miss the budget', async () => {
+    const { entryOutOfBudget } = await import('../src/lib/glossary.js');
+    const included = new Set(['in', 'inn', 'alpha']);
+    assert.equal(entryOutOfBudget({ term: 'In', variants: ['inn'] }, included), false);
+    assert.equal(entryOutOfBudget('Alpha', included), false);
+    assert.equal(entryOutOfBudget({ term: 'Out', variants: ['outt'] }, included), true);
+    // A partially included entry (term in, one variant out) is not out.
+    assert.equal(entryOutOfBudget({ term: 'In', variants: ['inn', 'missing'] }, included), false);
+    // Without budget info nothing is marked out.
+    assert.equal(entryOutOfBudget({ term: 'Out' }, null), false);
+    assert.equal(entryOutOfBudget({ term: 'Out' }, new Set()), false);
+  });
 });
 
 describe('glossary auto-apply card', () => {

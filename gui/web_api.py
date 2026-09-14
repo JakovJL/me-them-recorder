@@ -3927,13 +3927,56 @@ class WebApi:
         provider, ready = self._glossary_draft_readiness()
         return {"ok": True, "ready": ready, "provider": provider}
 
-    def generate_glossary_draft(self, description: object) -> dict:
+    def get_glossary_draft_prompt(self, description: object, target: object = None) -> dict:
+        """The paste-ready prompt text for the manual external-AI draft flow.
+
+        Purely local text assembly — no provider readiness required and
+        nothing leaves the machine until the user pastes it somewhere.
+        """
+        from analysis.glossary_draft import (
+            DraftDescriptionError,
+            build_glossary_draft_prompt,
+        )
+
+        try:
+            prompt = build_glossary_draft_prompt(
+                description,
+                target=target,
+                output_language=self.settings.ui_language or None,
+            )
+        except DraftDescriptionError:
+            return {"ok": False, "error": _msg("error.draftDescriptionRequired")}
+        return {"ok": True, "prompt": prompt}
+
+    def import_glossary_draft(self, text: object) -> dict:
+        """Parse a manually pasted external-AI answer into draft entries.
+
+        Local parsing only. On failure the payload carries ``detail`` — the
+        raw parse error text the UI offers to copy back into the external AI
+        together with its JSON, so the AI can fix its own answer.
+        """
+        from analysis.core import AnalysisError
+        from analysis.glossary_draft import parse_glossary_draft_text
+
+        try:
+            entries = parse_glossary_draft_text(text)
+        except AnalysisError as exc:
+            return {
+                "ok": False,
+                "error": _msg("error.draftImportFailed"),
+                "detail": str(exc),
+            }
+        return {"ok": True, "entries": entries}
+
+    def generate_glossary_draft(self, description: object, target: object = None, existing: object = None) -> dict:
         """Draft glossary entries from a role/topic description.
 
         Calls the configured analysis provider with the description only —
         never a transcript, meeting, or glossary content — and returns the
-        normalized entry list. Nothing is saved: the draft lands in the
-        frontend editor and persists only through the existing manual save.
+        normalized entry list. ``target`` is the requested entry count (the
+        core clamps it to 10..250; junk falls back to 100). Nothing is saved:
+        the draft lands in the frontend editor and persists only through the
+        existing manual save.
         """
         from analysis.core import AnalysisError
         from analysis.glossary_draft import (
@@ -3986,6 +4029,8 @@ class WebApi:
                 base_url=self.settings.custom_api_base_url or "",
                 output_language=self.settings.ui_language or None,
                 structured_output=structured,
+                target=target,
+                existing=existing,
                 # The same privacy contract as summary/Q&A: the user's
                 # data-collection choice travels with every OpenRouter
                 # request ("deny" unless explicitly allowed).

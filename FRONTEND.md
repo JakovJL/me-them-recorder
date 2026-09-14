@@ -1208,11 +1208,18 @@ string lives in the frontend dictionary.
   term, and variants expanded on demand. Enter in the add field saves the typed
   term, and the same field's blur commits too; the variant input splits on
   commas and adds several at once on Enter or blur; × removes a term or a
-  variant, and clearing a term field removes the row. Each row also carries
-  up/down reorder buttons (position is the prompt-priority signal) and an
-  exclude-from-prompt toggle (EyeOff/Eye): an excluded row renders dimmed with
+  variant, and clearing a term field removes the row. Each row also carries a
+  drag-to-reorder grip handle (HTML5 DnD on real indices, so it works in the
+  filtered view; position is the prompt-priority signal) and an
+  exclude-from-prompt toggle whose eye shows the
+  state (open = in the prompt, crossed = excluded): an excluded row renders dimmed with
   a "not in the prompt" hint and keeps spelling rewriting while spending no
-  budget. Controlled through a
+  budget. When the parent passes `includedTerms` (the Set of terms that made
+  it into the prompt, from `glossaryBudget(...).included`), rows beyond the
+  cut line (`entryOutOfBudget`) render dimmed with a crossed eye and a
+  disabled eye toggle — the prompt cannot take them either way; the hub passes
+  it for the draft, global, and template panes (the meeting-mode editor is
+  exempt, its real prompt combines both lists). Controlled through a
   `values` prop carrying the
   mixed string/`{term, variants, prompt?}` wire shape; emits `change` with the full
   normalized list, so parents never hand-build the stored format. A `disabled`
@@ -1235,12 +1242,33 @@ string lives in the frontend dictionary.
   `delete_glossary_template`); destructive actions use the global confirm host,
   and the dialog locks editing while recording or any worker runs.
   The hub also drafts a new template with AI (`glossary.generate`): the
-  description alone goes to `generate_glossary_draft`, the result lands in a
+  description alone goes to `generate_glossary_draft(description, target, existing)`,
+  where `target` is the generate panel's "how many terms" slider (10–250,
+  default 100) and `existing` is passed by the **Generate more…** flow (a
+  mini-dialog bounded by the remaining 250-term budget; the button is
+  disabled once the list already overflows the prompt budget) whose fresh entries
+  are appended and de-duplicated onto the current draft — the same flow also
+  lives in the template pane header, where the template name serves as the
+  description and the merged terms persist through the regular template
+  save. The result lands in a
   local **unsaved** draft pane (readiness via `get_glossary_draft_state`,
-  read fresh on dialog open) rendered by the same editor, and it becomes a
-  template only through the explicit Save. Regeneration and dialog close with
+  read fresh on dialog open) rendered by the same editor, the template name
+  prefills from the description until the user types one, and Save lives in
+  the pane header; the draft becomes a
+  template only through that explicit Save. Regeneration and dialog close with
   unsaved draft edits require a confirm (`draftIsDirty` in `lib/glossary.js`);
   a rejected bridge call never leaves the Generate button disabled.
+  The **Via external AI** button opens `GlossaryExternalDraftDialog`.
+- `src/components/GlossaryExternalDraftDialog.svelte` — the manual
+  external-AI draft flow, fully offline: it builds the paste-ready prompt via
+  `get_glossary_draft_prompt(description, target)`, offers a copy button and a
+  paste field, and imports through `import_glossary_draft(text)` (local
+  parsing, fences and surrounding prose tolerated). A failed parse keeps the
+  dialog open and shows the localized message plus the raw `detail` text with
+  its own copy button, so the user can paste the error back into the external
+  AI together with the answer and import the corrected JSON. Import emits
+  `imported` with the normalized entries; the hub creates a draft from them
+  or appends-and-de-duplicates onto the existing one.
 - `src/components/TemplatePickerDialog.svelte` — shared searchable picker for
   prompt seeding, transcript preview/apply, and source-audio re-transcription.
 - `src/components/Dropdown.svelte` — reusable themed listbox that replaces the

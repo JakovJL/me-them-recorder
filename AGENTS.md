@@ -10,12 +10,20 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.207** (standalone Windows
+- Current release: **v0.1.0-alpha.209** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
-  the AI glossary draft working with reasoning models — no output-token cap,
+  the glossary draft opened up: a manual **via-external-AI** flow
+  (paste-ready prompt + local offline JSON parsing, with a copyable
+  parse-error message so the external AI can fix its own answer) and a
+  **generate-more** append path (existing terms steer the prompt, a
+  mini-dialog bounds the count by the 250-term maximum), plus
+  the AI glossary draft tuned by real use — a target-count slider (10–250),
+  auto-prefilled template name, Save in the pane header, drag-to-reorder rows
+  instead of arrow buttons, a state-showing eye icon — and working with
+  reasoning models — no output-token cap,
   the JSON envelope always travels in the prompt, adaptive retry with logging
   instead of "invalid data" failures — plus
-  visible glossary prompt-budget management: up/down reorder gives position
+  visible glossary prompt-budget management: drag order gives position
   priority in the prompt, a per-term "exclude from prompt" flag drops the
   term from the budget while the deterministic post pass still rewrites its
   spellings, and the counter honestly reports how many flattened terms reach
@@ -416,7 +424,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1039 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 1044 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
@@ -462,7 +470,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1039 tests); `frontend/tests/` has 19 Node test files (441 tests) |
+| `tests/` | pytest suite (1044 tests); `frontend/tests/` has 19 Node test files (441 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |

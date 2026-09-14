@@ -259,7 +259,25 @@ function installDevApi() {
         ready: true,
         provider: state.analysis_provider || 'openrouter',
       }),
-      generate_glossary_draft: async (description) => {
+      get_glossary_draft_prompt: async (description, _target) => ({
+        ok: true,
+        prompt: `Role or meeting topic: ${String(description || '').trim()}\n\nReturn one JSON object matching this schema exactly: {"entries": [{"term": "…", "variants": ["…"]}]}`,
+      }),
+      import_glossary_draft: async (text) => {
+        const raw = String(text || '');
+        try {
+          const value = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+          if (!value || !Array.isArray(value.entries)) throw new Error('entries array missing');
+          return { ok: true, entries: value.entries };
+        } catch (error) {
+          return {
+            ok: false,
+            error: { key: 'error.draftImportFailed', params: {} },
+            detail: String(error?.message || error),
+          };
+        }
+      },
+      generate_glossary_draft: async (description, _target, _existing) => {
         const topic = String(description || '').trim();
         if (!topic) {
           return { ok: false, error: { key: 'error.draftDescriptionRequired', params: {} } };

@@ -125,12 +125,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `undo_template_apply`; `saved_after_apply` records whether the applied text
   reached disk so Undo marks the workspace dirty exactly when a manual save
   is needed. `set_glossary_auto_apply` persists and emits the setting.
-- `generate_glossary_draft(description)` drafts glossary entries from a short
+- `generate_glossary_draft(description, target=None)` drafts glossary entries
+  from a short
   role/topic description over the configured analysis provider (see
   `analysis/glossary_draft.py`): only the cleaned description plus the UI
   language name and the user's data-collection policy leave the machine; the
   strict `{entries: [{term, variants}]}` schema response is normalized and
-  returned without persisting anything. Requests set no `max_tokens` (a fixed
+  returned without persisting anything. `target` (the draft pane's slider)
+  is the requested entry count, clamped to 10..250 with 100 as the fallback
+  for junk, and travels in the prompt ("Return approximately N high-value
+  entries") in place of the former 5-15 advice. Requests set no `max_tokens`
+  (a fixed
   cap starves reasoning models that spend the output budget on hidden
   reasoning before writing any JSON) and the `{entries: [...]}` envelope
   travels in the prompt in both structured and plain mode (some providers,
@@ -139,6 +144,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   truncated output retries with a compact instruction, a rejected
   `response_format` downgrades to plain JSON, every adaptation is logged, and
   exhaustion raises the localized truncation/invalid-response errors.
+  `generate_glossary_draft` also accepts `existing` (an entry list the draft
+  already contains): the prompt then lists those terms and asks for NEW
+  entries only, so the caller can append-and-de-duplicate ("generate more").
+  Two sibling bridge methods serve the manual external-AI flow, both purely
+  local with no provider readiness required:
+  `get_glossary_draft_prompt(description, target)` returns the paste-ready
+  prompt text, and `import_glossary_draft(text)` parses a pasted answer
+  (tolerating code fences and surrounding prose) into normalized entries;
+  a failed parse returns the localized message plus a `detail` field — the
+  raw JSON-error text the UI offers to copy back into the external AI
+  together with its answer.
   `get_glossary_draft_state()` reports
   provider readiness (OpenRouter ⇔ key saved; Custom ⇔ model + base URL, key
   optional) with no caching.

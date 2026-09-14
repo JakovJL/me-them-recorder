@@ -1516,7 +1516,10 @@
      terms exist. */
   .meeting-glossary {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-    width: 100%;
+    /* Same column discipline as the import block below: a full-width row
+       reads as a separate form, not a sidebar block (review 2026-09-14). */
+    width: min(420px, 86%);
+    margin-inline: auto;
   }
   .glossary-apply, .glossary-edit { flex: 0 0 auto; white-space: nowrap; }
   .glossary-quick-add { flex: 1 1 12ch; min-width: 0; }

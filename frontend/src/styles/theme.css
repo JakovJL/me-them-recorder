@@ -563,6 +563,10 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
   .input::placeholder { color: var(--text-dim); }
 
+  /* Multi-line inputs need the vertical padding the single-line .input omits
+     (its 32px height centers one line); without it the caret hugs the top. */
+  textarea.input { padding: 8px 10px; }
+
   /* --- Field focus: one accent halo -----------------------------------------
      Text fields and the containers that wrap them (search, composers, chip
      inputs, the dropdown trigger) show the same accent border and soft halo;

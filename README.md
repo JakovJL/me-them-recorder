@@ -382,7 +382,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1039 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1044 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -446,15 +446,27 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.207** — AI glossary drafting now works with
+Current release: **v0.1.0-alpha.209** — the glossary draft gains two
+provider-agnostic paths: **Via external AI** shows the paste-ready prompt,
+you run it through any external AI and paste the JSON answer back (parsing
+is local and offline; a failed parse offers its raw error text to copy back
+into the AI together with the answer, so the AI fixes its own JSON), and
+**Generate more…** appends fresh terms to the existing draft — a mini-dialog
+asks how many (bounded by the 250-term maximum) and the prompt is steered
+away from the terms the draft already contains. The draft pane is also tuned by
+real use: a slider sets how many terms to generate (10–250), the template name
+prefills itself from the description, Save moved into the pane header, term
+rows reorder by dragging a grip handle (earlier terms get prompt priority —
+no more twin arrow buttons), and the eye icon now shows the state (open = in
+the prompt, crossed = excluded) instead of the action. AI glossary drafting
+also works with
 reasoning models (GLM flash and the like): requests set no output-token cap
 (a fixed cap only fed the model's hidden reasoning and returned empty text),
 the required JSON shape is stated in the prompt itself, and a truncated or
 malformed answer is retried adaptively — with the attempts logged — instead
 of failing with "the model returned invalid data". The glossary prompt budget
-becomes visible and manageable: editor rows gained up/down reorder buttons (position
-is the priority — earlier terms reach the model first) and a per-term
-"exclude from prompt" toggle, and the counter now states exactly how many
+is visible and manageable: rows carry a per-term
+"exclude from prompt" toggle, and the counter states exactly how many
 flattened terms reach the model (X/Y) plus how many are excluded. An excluded
 term spends no prompt budget, yet its spelling variants are still rewritten in
 every saved transcript; overflow at the 1024-character limit is shown, never

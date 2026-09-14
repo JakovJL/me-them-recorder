@@ -17,8 +17,8 @@
 
 <span class="hint glossary-counter" class:warn={budget.truncated}>
   {$t('glossary.counterTerms', { terms: budget.terms })} ·
-  {$t('glossary.counterPrompt', { chars: budget.promptChars })} ·
-  {$t('glossary.counterBudget', { count: budget.included.length, total: budget.terms })}{#if excludedCount} ·
+  {$t('glossary.counterPrompt', { chars: budget.promptChars })}{#if budget.terms} ·
+  {$t('glossary.counterBudget', { count: budget.included.length, total: budget.terms })}{/if}{#if excludedCount} ·
   {$t('glossary.counterExcluded', { count: excludedCount })}{/if}{#if budget.truncated} ·
   {$t('glossary.counterTruncated')}{/if}
 </span>

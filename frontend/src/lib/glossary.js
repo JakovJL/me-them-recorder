@@ -257,6 +257,21 @@ export function moveGlossaryEntry(entries, from, to) {
   return next;
 }
 
+// True when every flattened term of the entry falls outside the prompt
+// budget (``includedTerms``: Set of lowercased terms that made it into the
+// prompt, from glossaryBudget(...).included). Rows beyond the cut line
+// render dimmed with a crossed eye — their spellings still rewrite through
+// the deterministic post pass, but the model never sees them. A null/empty
+// set means "no budget info" and marks nothing.
+export function entryOutOfBudget(entry, includedTerms) {
+  if (!includedTerms || includedTerms.size === 0) return false;
+  const terms = [entryTerm(entry), ...entryVariants(entry)].map(
+    (term) => String(term).toLowerCase(),
+  );
+  if (!terms.length) return false;
+  return terms.every((term) => !includedTerms.has(term));
+}
+
 // Flip an entry's "exclude from prompt" flag: excluded entries spend no
 // prompt budget, but the deterministic post pass still rewrites their
 // spellings. Re-enabling restores the compact included shape (plain string

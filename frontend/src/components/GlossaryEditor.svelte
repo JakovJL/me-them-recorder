@@ -1,10 +1,11 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { ChevronDown, ChevronUp, Eye, EyeOff, Plus, X } from 'lucide-svelte';
+  import { ChevronDown, Eye, EyeOff, GripVertical, Plus, X } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte.js';
   import {
     addGlossaryEntry,
     entryExcluded,
+    entryOutOfBudget,
     entryTerm,
     entryVariants,
     filterGlossaryEntries,
@@ -18,11 +19,14 @@
   // The one glossary editor: term rows with variants expanded on demand and a
   // search field. ``values`` is the mixed string/{term, variants} wire shape;
   // every operation re-normalizes through glossary.js, so the emitted list is
-  // always exactly what the backend stores.
+  // always exactly what the backend stores. ``includedTerms`` (optional Set of
+  // lowercased prompt terms) marks rows beyond the budget cut line: dimmed,
+  // crossed eye, and a disabled eye toggle — the prompt cannot take them.
   export let values = [];
   export let placeholder = '';
   export let ariaLabel = '';
   export let disabled = false;
+  export let includedTerms = null;
 
   const dispatch = createEventDispatcher();
   let query = '';
@@ -31,6 +35,16 @@
 
   $: normalized = normalizeTemplateEntries(values);
   $: visible = filterGlossaryEntries(normalized, query);
+
+  function rowOutOfPrompt(entry) {
+    return entryExcluded(entry) || entryOutOfBudget(entry, includedTerms);
+  }
+
+  function rowOverBudget(entry) {
+    // Beyond the budget cut line (not user-excluded): the eye toggle is
+    // meaningless there — the prompt cannot take the term either way.
+    return !entryExcluded(entry) && entryOutOfBudget(entry, includedTerms);
+  }
 
   function emit(next) {
     dispatch('change', normalizeTemplateEntries(next));
@@ -72,10 +86,51 @@
     emit(removeGlossaryEntry(normalized, index));
   }
 
-  function move(entry, delta) {
+  // Position is the prompt-priority signal, so rows reorder by dragging the
+  // grip handle (real indices via ``indexOf`` — works in the filtered view).
+  let dragIndex = null;
+  let dropIndex = null;
+
+  function onDragStart(entry, event) {
+    dragIndex = indexOf(entry);
+    event.dataTransfer.effectAllowed = 'move';
+    try {
+      event.dataTransfer.setData('text/plain', String(dragIndex));
+    } catch {
+      // Some engines refuse setData; the drop still uses dragIndex.
+    }
+  }
+
+  function onDragOver(entry, event) {
+    if (dragIndex === null) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    dropIndex = indexOf(entry);
+  }
+
+  function onDrop(entry, event) {
+    event.preventDefault();
+    const from = dragIndex;
+    const to = indexOf(entry);
+    dragIndex = null;
+    dropIndex = null;
+    if (from === null || to === null || from === to) return;
+    emit(moveGlossaryEntry(normalized, from, to));
+  }
+
+  function onDragEnd() {
+    dragIndex = null;
+    dropIndex = null;
+  }
+
+  // Keyboard fallback on the focused grip: ↑/↓ move the row (WCAG 2.1.1 —
+  // HTML5 drag-and-drop alone is mouse-only).
+  function onReorderKeydown(entry, event) {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
     const index = indexOf(entry);
     if (index < 0) return;
-    emit(moveGlossaryEntry(normalized, index, index + delta));
+    emit(moveGlossaryEntry(normalized, index, index + (event.key === 'ArrowUp' ? -1 : 1)));
   }
 
   function togglePrompt(entry) {
@@ -137,8 +192,25 @@
 
   <ul class="term-list">
     {#each visible as entry (entryTerm(entry).toLowerCase())}
-      <li class="term-row" class:excluded={entryExcluded(entry)}>
+      <li
+        class="term-row"
+        class:excluded={rowOutOfPrompt(entry)}
+        class:drag-over={dragIndex !== null && dropIndex === indexOf(entry)}
+        on:dragover={(event) => onDragOver(entry, event)}
+        on:drop={(event) => onDrop(entry, event)}
+      >
         <div class="term-head">
+          <button
+            type="button"
+            class="btn btn-icon term-drag"
+            draggable="true"
+            on:dragstart={(event) => onDragStart(entry, event)}
+            on:dragend={onDragEnd}
+            on:keydown={(event) => onReorderKeydown(entry, event)}
+            aria-label={$t('glossary.dragToReorder')}
+            title={$t('glossary.dragToReorder')}
+            disabled={disabled}
+          ><GripVertical size={15} /></button>
           <input
             class="input text-input term-name"
             value={entryTerm(entry)}
@@ -152,37 +224,32 @@
           {/if}
           <button
             type="button"
-            class="btn btn-icon term-move"
-            on:click={() => move(entry, -1)}
-            aria-label={$t('glossary.moveUp')}
-            disabled={disabled || indexOf(entry) <= 0}
-          ><ChevronUp size={15} /></button>
-          <button
-            type="button"
-            class="btn btn-icon term-move"
-            on:click={() => move(entry, 1)}
-            aria-label={$t('glossary.moveDown')}
-            disabled={disabled || indexOf(entry) === normalized.length - 1}
-          ><ChevronDown size={15} /></button>
-          <button
-            type="button"
             class="btn btn-icon term-toggle"
             on:click={() => toggle(entryTerm(entry).toLowerCase())}
             aria-expanded={expanded.has(entryTerm(entry).toLowerCase())}
             aria-label={$t('glossary.alternativesLabel')}
             disabled={disabled}
           ><ChevronDown size={15} /></button>
+          <!-- The eye shows the STATE: open = the term is in the prompt,
+               crossed = excluded. Clicking flips it. -->
           <button
             type="button"
             class="btn btn-icon term-prompt-toggle"
-            class:off={entryExcluded(entry)}
+            class:off={rowOutOfPrompt(entry)}
             on:click={() => togglePrompt(entry)}
             aria-pressed={entryExcluded(entry)}
-            aria-label={entryExcluded(entry)
+            aria-label={rowOutOfPrompt(entry)
+              ? $t('glossary.counterTruncated')
+              : entryExcluded(entry)
               ? $t('glossary.includeInPrompt')
               : $t('glossary.excludeFromPrompt')}
-            disabled={disabled}
-          >{#if entryExcluded(entry)}<Eye size={15} />{:else}<EyeOff size={15} />{/if}</button>
+            title={rowOutOfPrompt(entry)
+              ? $t('glossary.counterTruncated')
+              : entryExcluded(entry)
+              ? $t('glossary.includeInPrompt')
+              : $t('glossary.excludeFromPrompt')}
+            disabled={disabled || rowOverBudget(entry)}
+          >{#if rowOutOfPrompt(entry)}<EyeOff size={15} />{:else}<Eye size={15} />{/if}</button>
           <button
             type="button"
             class="btn btn-icon danger term-remove"
@@ -261,8 +328,10 @@
   .term-name { flex: 1; min-width: 0; }
   .term-variant-count { min-width: 16px; text-align: center; color: var(--text-dim); }
   .term-toggle[aria-expanded="true"] { color: var(--accent); }
+  .term-drag { cursor: grab; color: var(--text-dim); }
+  .term-drag:active { cursor: grabbing; }
+  .term-row.drag-over { border-color: var(--accent); }
   .term-prompt-toggle.off { color: var(--text-dim); }
-  .term-prompt-toggle:hover:not(:disabled):not(.off) { color: var(--text-dim); }
   .term-row.excluded { opacity: 0.55; }
   .term-excluded-hint {
     margin: 0;

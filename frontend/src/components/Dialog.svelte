@@ -1,4 +1,14 @@
+<script context="module">
+  // Topmost-dialog guard: with nested modals (e.g. the glossary hub opening
+  // a draft sub-dialog), Escape must close only the dialog on top of the
+  // stack — a per-instance window handler would fire for every mounted
+  // dialog at once.
+  const escapeStack = [];
+  let escapeSeq = 0;
+</script>
+
 <script>
+  import { onDestroy } from 'svelte';
   import { X } from 'lucide-svelte';
 
   // Shared modal shell: overlay + backdrop + header (icon/title/subtitle/close)
@@ -25,8 +35,16 @@
 
   const titleId = `dialog-title-${Math.random().toString(36).slice(2, 8)}`;
 
+  const escapeToken = ++escapeSeq;
+  escapeStack.push(escapeToken);
+  onDestroy(() => {
+    const index = escapeStack.indexOf(escapeToken);
+    if (index >= 0) escapeStack.splice(index, 1);
+  });
+
   function onKeydown(event) {
     if (event.key !== 'Escape' || !onClose) return;
+    if (escapeStack[escapeStack.length - 1] !== escapeToken) return;
     event.preventDefault();
     onClose();
   }

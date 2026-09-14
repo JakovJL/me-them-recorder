@@ -2,7 +2,8 @@
   import Dialog from './Dialog.svelte';
   import GlossaryCounter from './GlossaryCounter.svelte';
   import GlossaryEditor from './GlossaryEditor.svelte';
-  import { Layers3, Plus, Sparkles, Trash2 } from 'lucide-svelte';
+  import GlossaryExternalDraftDialog from './GlossaryExternalDraftDialog.svelte';
+  import { ClipboardList, Layers3, Plus, Sparkles, Trash2 } from 'lucide-svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
@@ -10,7 +11,12 @@
     glossaryTemplates, meetingGlossary, recState, settings,
     transcriptionState, analysisState, questionState,
   } from '../lib/store.js';
-  import { normalizeTemplateEntries, draftIsDirty } from '../lib/glossary.js';
+  import {
+    MAX_TERMS,
+    draftIsDirty,
+    glossaryBudget,
+    normalizeTemplateEntries,
+  } from '../lib/glossary.js';
 
   // The one glossary hub. ``mode="hub"`` is the master-detail manager (global
   // entry pinned first, then templates); ``mode="meeting"`` edits only the
@@ -34,9 +40,54 @@
   let draft = null;
   let draftName = '';
   let draftDescription = '';
+  // Requested entry count for the AI draft; the backend clamps to 10..250.
+  // Deliberately NOT reset with the draft — it is a per-session preference.
+  let draftTarget = 100;
   let generating = false;
   let draftReady = false;
   let draftStateLoaded = false;
+
+  // --- generate-more + manual external-AI flow -----------------------------
+  let externalOpen = false;
+  let moreOpen = false;
+  let moreFor = 'draft';
+  let moreMax = 250;
+  let moreTarget = 50;
+
+  // The 250 budget the counter shows is the FLATTENED term count (canonical
+  // terms + variants), so "generate more" must be bounded by that same
+  // number. Bounding by entry count would promise additions the budget
+  // cannot hold (44 flat terms + 225 new entries ≠ 250).
+  $: draftFlatRemaining = Math.max(0, MAX_TERMS - glossaryBudget(draft?.entries || []).terms);
+  $: templateFlatRemaining = Math.max(0, MAX_TERMS - glossaryBudget(selectedTemplate?.terms || []).terms);
+
+  // The prompt-budget cut line for every hub-mode editor: rows beyond it
+  // render dimmed with a crossed eye (the meeting-mode editor is exempt —
+  // its real prompt combines the global and meeting lists).
+  $: draftIncluded = new Set(glossaryBudget(draft?.entries || []).included.map((t) => t.toLowerCase()));
+  $: globalIncluded = new Set(glossaryBudget($settings.glossary || []).included.map((t) => t.toLowerCase()));
+  $: templateIncluded = new Set(glossaryBudget(selectedTemplate?.terms || []).included.map((t) => t.toLowerCase()));
+  // An already-overflowing draft leaves no room for "generate more": new
+  // terms would not reach the model either.
+  $: draftBudgetFull = draft ? glossaryBudget(draft.entries).truncated : false;
+  $: templateBudgetFull = selectedTemplate
+    ? glossaryBudget(selectedTemplate.terms || []).truncated
+    : false;
+
+  // The external-AI button stays enabled; an empty description lights the
+  // description field up in the danger color instead of dead-ending the
+  // click on a disabled control.
+  let descInvalid = false;
+  $: if (descInvalid && draftDescription.trim()) descInvalid = false;
+
+  function openExternal() {
+    if (!draftDescription.trim()) {
+      descInvalid = true;
+      return;
+    }
+    descInvalid = false;
+    externalOpen = true;
+  }
 
   $: locked = $recState !== 'idle'
     || $transcriptionState === 'running'
@@ -175,9 +226,11 @@
     draftDescription = '';
   }
 
-  async function generateDraft() {
+  async function generateDraft(append = false) {
     if (generating) return;
-    if (draft && draftIsDirty(draft)) {
+    // Appending cannot lose the existing draft, so the dirty confirm only
+    // guards a full regeneration that would replace it.
+    if (!append && draft && draftIsDirty(draft)) {
       const confirmed = await confirmDialog({
         title: $t('glossary.generate'),
         message: $t('glossary.draftDirty'),
@@ -188,17 +241,96 @@
     }
     generating = true;
     try {
-      const result = await call('generate_glossary_draft', draftDescription);
+      const result = await call(
+        'generate_glossary_draft',
+        draftDescription,
+        append ? moreTarget : draftTarget,
+        append ? draft.entries : undefined,
+      );
       if (!result?.ok) {
         showToast($msg(result.error), 'error');
         return;
       }
-      draft = { entries: result.entries || [], saved: null };
+      if (append) {
+        // normalize keeps the first occurrence of every term, so existing
+        // entries keep their position and duplicate newcomers are dropped.
+        draft = {
+          ...draft,
+          entries: normalizeTemplateEntries([...(draft.entries || []), ...(result.entries || [])]),
+        };
+      } else {
+        draft = { entries: result.entries || [], saved: null };
+        // Suggest a name from the description; an explicit user name survives.
+        if (!draftName.trim()) {
+          draftName = draftDescription.replace(/\s+/g, ' ').trim().slice(0, 64);
+        }
+      }
       section = 'draft';
       showToast($t('glossary.draftGenerated'), 'ok');
     } finally {
       // The bridge call performs a network round-trip and can reject; the
       // Generate button must never stay disabled for the dialog's lifetime.
+      generating = false;
+    }
+  }
+
+  function applyExternalEntries(entries) {
+    const incoming = normalizeTemplateEntries(entries || []);
+    if (!incoming.length) return;
+    if (draft) {
+      draft = {
+        ...draft,
+        entries: normalizeTemplateEntries([...(draft.entries || []), ...incoming]),
+      };
+    } else {
+      draft = { entries: incoming, saved: null };
+      if (!draftName.trim()) {
+        draftName = draftDescription.replace(/\s+/g, ' ').trim().slice(0, 64);
+      }
+    }
+    section = 'draft';
+    showToast($t('glossary.draftGenerated'), 'ok');
+  }
+
+  function openMore(forWhat) {
+    moreFor = forWhat;
+    const flatRemaining = forWhat === 'draft'
+      ? draftFlatRemaining
+      : templateFlatRemaining;
+    moreMax = Math.max(10, flatRemaining);
+    moreTarget = Math.min(moreTarget, moreMax);
+    moreOpen = true;
+  }
+
+  async function generateMore() {
+    moreOpen = false;
+    if (moreFor === 'template') await generateTemplateMore();
+    else await generateDraft(true);
+  }
+
+  // "Generate more" for a saved template: the template name is the domain
+  // description, fresh entries append to the stored terms through the
+  // regular save path (first occurrence wins, so existing terms keep their
+  // position).
+  async function generateTemplateMore() {
+    if (!selectedTemplate || generating) return;
+    generating = true;
+    try {
+      const result = await call(
+        'generate_glossary_draft',
+        selectedTemplate.name,
+        moreTarget,
+        selectedTemplate.terms,
+      );
+      if (!result?.ok) {
+        showToast($msg(result.error), 'error');
+        return;
+      }
+      await saveTemplate(
+        normalizeTemplateEntries([...(selectedTemplate.terms || []), ...(result.entries || [])]),
+      );
+      showToast($t('glossary.draftGenerated'), 'ok');
+    } finally {
       generating = false;
     }
   }
@@ -265,20 +397,44 @@
           <span>{$t('glossary.draftDescription')}</span>
           <textarea
             class="input text-input"
+            class:desc-invalid={descInvalid}
             rows="3"
             bind:value={draftDescription}
             maxlength="500"
             disabled={locked || generating}
           ></textarea>
         </label>
+        <label class="draft-field">
+          <span>{$t('glossary.draftTarget')}</span>
+          <span class="draft-target">
+            <input
+              type="range"
+              min="10"
+              max="250"
+              step="5"
+              bind:value={draftTarget}
+              disabled={locked || generating}
+              aria-label={$t('glossary.draftTarget')}
+            />
+            <span class="draft-target-value">{draftTarget}</span>
+          </span>
+        </label>
         <button
           class="btn btn-ghost hub-new"
-          on:click={generateDraft}
+          on:click={() => generateDraft()}
           disabled={locked || generating || !draftReady}
           title={draftReady ? $t('glossary.generateHint') : $t('glossary.draftNotReady')}
         >
           {#if generating}<span class="spinner" aria-hidden="true"></span>{/if}
           <Sparkles size={15} />{$t('glossary.generate')}
+        </button>
+        <button
+          class="btn btn-ghost hub-new"
+          on:click={openExternal}
+          disabled={locked || generating}
+          title={$t('glossary.externalHint')}
+        >
+          <ClipboardList size={15} />{$t('glossary.draftExternal')}
         </button>
         {#if !draftReady}
           <span class="hint hub-empty">{$t('glossary.draftNotReady')}</span>
@@ -314,8 +470,25 @@
         {#if section === 'draft' && draft}
           <!-- MUST stay first: a user template literally named "draft"
                would otherwise shadow the AI draft pane. -->
-          <header class="hub-editor-head">
+          <header class="hub-editor-head draft-head">
             <span class="eyebrow strong">{$t('glossary.generate')}</span>
+            <span class="draft-head-actions">
+              <button
+                type="button"
+                class="btn btn-ghost draft-more"
+                on:click={() => openMore('draft')}
+                disabled={locked || generating || !draftReady || draftFlatRemaining < 10 || draftBudgetFull}
+                title={draftBudgetFull
+                  ? $t('glossary.counterTruncated')
+                  : $t('glossary.generateMore')}
+              ><Sparkles size={14} />{$t('glossary.generateMore')}</button>
+              <button
+                type="button"
+                class="btn btn-primary draft-save"
+                on:click={saveDraft}
+                disabled={locked}
+              >{$t('glossary.draftSave')}</button>
+            </span>
           </header>
           <label class="draft-field">
             <span>{$t('glossary.draftName')}</span>
@@ -334,14 +507,10 @@
               placeholder={$t('glossary.placeholder')}
               ariaLabel={$t('glossary.draftName')}
               disabled={locked}
+              includedTerms={draftIncluded}
               on:change={(event) => (draft = { ...draft, entries: event.detail })}
             />
           {/key}
-          <div class="draft-actions">
-            <button class="btn btn-primary" on:click={saveDraft} disabled={locked}>
-              {$t('glossary.draftSave')}
-            </button>
-          </div>
           <span class="hint">{$t('glossary.generateHint')}</span>
         {:else if section === 'global'}
           <header class="hub-editor-head">
@@ -354,6 +523,7 @@
               placeholder={$t('glossary.placeholder')}
               ariaLabel={$t('settings.glossaryGlobal')}
               disabled={locked}
+              includedTerms={globalIncluded}
               on:change={(event) => saveGlobal(event.detail)}
             />
           {/key}
@@ -369,6 +539,14 @@
               disabled={locked}
             />
             <button
+              class="btn btn-ghost"
+              on:click={() => openMore('template')}
+              disabled={locked || generating || !draftReady || templateFlatRemaining < 10 || templateBudgetFull}
+              title={templateBudgetFull
+                ? $t('glossary.counterTruncated')
+                : $t('glossary.generateMore')}
+            ><Sparkles size={14} />{$t('glossary.generateMore')}</button>
+            <button
               class="btn btn-icon danger"
               on:click={deleteTemplate}
               aria-label={$t('templates.delete')}
@@ -382,6 +560,7 @@
               placeholder={$t('glossary.placeholder')}
               ariaLabel={$t('templates.termsLabel', { name: selectedTemplate.name })}
               disabled={locked}
+              includedTerms={templateIncluded}
               on:change={(event) => saveTemplate(event.detail)}
             />
           {/key}
@@ -389,6 +568,45 @@
       </section>
     </div>
   </Dialog>
+  {#if externalOpen}
+    <GlossaryExternalDraftDialog
+      description={draftDescription}
+      target={draftTarget}
+      zIndex={110}
+      onClose={() => (externalOpen = false)}
+      on:imported={(event) => applyExternalEntries(event.detail)}
+    />
+  {/if}
+  {#if moreOpen}
+    <Dialog
+      title={$t('glossary.generateMore')}
+      subtitle={$t('glossary.generateMoreCount', { max: moreMax })}
+      onClose={() => (moreOpen = false)}
+      size="md"
+      zIndex={110}
+    >
+      <label class="draft-field">
+        <span class="draft-target">
+          <input
+            type="range"
+            min="10"
+            max={moreMax}
+            step="5"
+            bind:value={moreTarget}
+            disabled={generating}
+          />
+          <span class="draft-target-value">{moreTarget}</span>
+        </span>
+      </label>
+      <button
+        slot="footer"
+        type="button"
+        class="btn btn-primary"
+        on:click={generateMore}
+        disabled={generating}
+      >{#if generating}<span class="spinner" aria-hidden="true"></span>{/if}{$t('glossary.generate')}</button>
+    </Dialog>
+  {/if}
 {/if}
 
 <style>
@@ -419,9 +637,24 @@
   }
   .hub-editor-head { display: flex; align-items: center; gap: 8px; }
   .hub-name { flex: 1; min-width: 0; }
+  .draft-head { justify-content: space-between; }
+  .draft-head-actions { display: flex; align-items: center; gap: 6px; }
+  .draft-save { padding: 5px 12px; }
+  .draft-more { padding: 5px 10px; }
   .draft-field { display: flex; flex-direction: column; gap: 4px; }
   .draft-field span { font-size: 12px; color: var(--text-dim); }
-  .draft-actions { display: flex; justify-content: flex-end; }
+  /* Empty-description nudge: the danger border + soft halo mirrors the
+     focus-halo recipe, so the state is unmistakable but not alarming. */
+  .desc-invalid {
+    border-color: var(--danger-border);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger-border) 25%, transparent);
+  }
+  .draft-target { display: flex; align-items: center; gap: 8px; }
+  .draft-target input[type="range"] { flex: 1; }
+  .draft-target-value {
+    min-width: 3ch; text-align: right;
+    font-size: var(--font-size-caption); color: var(--text);
+  }
   .hub-desc textarea { resize: vertical; min-height: 56px; }
   .spinner {
     width: 13px; height: 13px; flex: none;

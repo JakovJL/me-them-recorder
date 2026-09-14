@@ -4,14 +4,17 @@ import pytest
 
 from analysis.core import (
     AnalysisError,
+    AnalysisResultError,
     AnalysisTruncatedError,
     StructuredOutputUnsupported,
 )
 from analysis.glossary_draft import (
     DraftDescriptionError,
     DraftProviderError,
+    build_glossary_draft_prompt,
     clean_description,
     generate_glossary_draft,
+    parse_glossary_draft_text,
 )
 from transcribe.glossary import MAX_TERMS
 
@@ -220,6 +223,112 @@ def test_permanent_reasoning_starvation_raises_truncated_error():
             base_url="http://localhost:1234",
             output_language="ru",
         )
+
+
+def test_target_count_shapes_the_prompt_and_is_clamped():
+    calls = []
+
+    def transport(payload, api_key):
+        calls.append(payload)
+        return _response([{"term": "Acme", "variants": ["акме"]}])
+
+    for target in (150, "junk", 9999, 5, None, float("inf")):
+        generate_glossary_draft(
+            "desc",
+            provider="custom",
+            transport=transport,
+            model="m",
+            api_key="k",
+            base_url="",
+            output_language="en",
+            target=target,
+        )
+
+    # The requested target travels in the system prompt's target sentence.
+    def target_sentence(index):
+        content = calls[index]["messages"][0]["content"]
+        marker = "high-value entries"
+        return content[content.rfind("approximately"):content.rfind(marker) + len(marker)]
+
+    assert target_sentence(0) == "approximately 150 high-value entries"
+    assert "5-15" not in calls[0]["messages"][0]["content"]
+    # Junk, None, and non-finite numbers fall back to the default of 100.
+    assert target_sentence(1) == "approximately 100 high-value entries"
+    assert target_sentence(4) == "approximately 100 high-value entries"
+    assert target_sentence(5) == "approximately 100 high-value entries"
+    # The target clamps to the schema bounds: 250 max, 10 min.
+    assert target_sentence(2) == "approximately 250 high-value entries"
+    assert target_sentence(3) == "approximately 10 high-value entries"
+
+
+def test_build_prompt_returns_paste_ready_text():
+    prompt = build_glossary_draft_prompt(
+        "  Java разработчик  ", target=150, output_language="ru"
+    )
+    assert "Role or meeting topic: Java разработчик" in prompt
+    assert "approximately 150 high-value entries" in prompt
+    # The envelope travels in the text: the external AI never sees
+    # ``response_format``.
+    assert '"entries"' in prompt
+    assert "Russian" in prompt
+    with pytest.raises(DraftDescriptionError):
+        build_glossary_draft_prompt("   ")
+
+
+def test_parse_glossary_draft_text_accepts_fenced_json_and_normalizes():
+    fenced = 'Вот глоссарий:\n```json\n{"entries": [{"term": "waitgroup", "variants": ["вейтруп"]}, "Acme Corp"]}\n```'
+    entries = parse_glossary_draft_text(fenced)
+    assert entries == [
+        {"term": "waitgroup", "variants": ["вейтруп"]},
+        "Acme Corp",
+    ]
+
+
+def test_parse_glossary_draft_text_reports_pasteable_error_detail():
+    with pytest.raises(AnalysisResultError) as exc_info:
+        parse_glossary_draft_text('{"entries": [{"term": "broken"')
+    # The detail names the JSON position so it can be pasted back into the
+    # external AI to fix the answer.
+    assert "невалидный JSON" in str(exc_info.value)
+    with pytest.raises(AnalysisError):
+        parse_glossary_draft_text("просто текст без JSON")
+
+
+def test_existing_terms_steer_generation_prompt():
+    calls = []
+
+    def transport(payload, api_key):
+        calls.append(payload)
+        return _response([{"term": "goroutine", "variants": ["горутина"]}])
+
+    generate_glossary_draft(
+        "desc",
+        provider="custom",
+        transport=transport,
+        model="m",
+        api_key="k",
+        base_url="",
+        output_language="en",
+        target=30,
+        existing=["waitgroup", {"term": "гонка данных", "variants": ["гонкой данных"]}],
+    )
+    system = calls[0]["messages"][0]["content"]
+    assert "already contains" in system
+    assert "waitgroup" in system
+    assert "гонка данных" in system
+    assert "approximately 30 high-value entries" in system
+    # Without existing terms the line is absent.
+    calls.clear()
+    generate_glossary_draft(
+        "desc",
+        provider="custom",
+        transport=transport,
+        model="m",
+        api_key="k",
+        base_url="",
+        output_language="en",
+    )
+    assert "already contains" not in calls[0]["messages"][0]["content"]
 
 
 def test_plain_json_fallback_when_structured_output_unsupported():
