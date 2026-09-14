@@ -201,14 +201,16 @@ def _request_json(
 ) -> dict[str, Any]:
     """POST one Chat Completions request with bounded transport retries."""
     url = f"{normalize_base_url(base_url)}/chat/completions"
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=body,
-        method="POST",
-        headers=_headers(api_key, json_body=True),
-    )
     for attempt in range(core.MAX_RETRIES):
+        # The body is rebuilt per attempt: a retry may carry a modified
+        # payload (e.g. the thinking field stripped after a 400).
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request(
+            url,
+            data=body,
+            method="POST",
+            headers=_headers(api_key, json_body=True),
+        )
         try:
             with _urlopen(request, timeout=120) as response:
                 value = json.loads(response.read().decode("utf-8"))
@@ -223,6 +225,20 @@ def _request_json(
                 and _structured_output_rejected(message)
             ):
                 raise core.StructuredOutputUnsupported(message) from exc
+            if (
+                exc.code in {400, 422}
+                and "thinking" in payload
+                and "thinking" in message.lower()
+                and attempt < core.MAX_RETRIES - 1
+            ):
+                # The endpoint does not know GLM-style reasoning switches;
+                # strip the field and retry without it. On the last attempt
+                # fall through so the endpoint's real message surfaces.
+                payload = {
+                    key: value for key, value in payload.items()
+                    if key != "thinking"
+                }
+                continue
             if exc.code in {401, 403}:
                 raise CustomApiAuthError(message or "Custom API authentication failed") from exc
             if exc.code == 404:

@@ -154,7 +154,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (tolerating code fences and surrounding prose) into normalized entries;
   a failed parse returns the localized message plus a `detail` field — the
   raw JSON-error text the UI offers to copy back into the external AI
-  together with its answer.
+  together with its answer. Draft requests switch off hidden reasoning per
+  provider — OpenRouter receives `reasoning: {"enabled": false}`, Custom/GLM
+  endpoints `thinking: {"type": "disabled"}` (stripped and retried when a
+  400 rejects the field) — so hybrid-reasoning models answer in seconds
+  instead of stalling in their reasoning pass.
   `get_glossary_draft_state()` reports
   provider readiness (OpenRouter ⇔ key saved; Custom ⇔ model + base URL, key
   optional) with no caching.

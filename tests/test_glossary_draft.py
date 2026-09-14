@@ -331,6 +331,36 @@ def test_existing_terms_steer_generation_prompt():
     assert "already contains" not in calls[0]["messages"][0]["content"]
 
 
+def test_disable_reasoning_and_thinking_flags_shape_the_payload():
+    calls = []
+
+    def transport(payload, api_key):
+        calls.append(payload)
+        return _response([{"term": "Acme", "variants": ["акме"]}])
+
+    generate_glossary_draft(
+        "desc", provider="openrouter", transport=transport, model="m",
+        api_key="k", base_url="", output_language="en", disable_reasoning=True,
+    )
+    generate_glossary_draft(
+        "desc", provider="custom", transport=transport, model="m",
+        api_key="k", base_url="", output_language="en", disable_thinking=True,
+    )
+    generate_glossary_draft(
+        "desc", provider="custom", transport=transport, model="m",
+        api_key="k", base_url="", output_language="en",
+    )
+
+    # OpenRouter's unified reasoning switch: hybrid models skip the hidden
+    # reasoning pass instead of burning minutes before the JSON.
+    assert calls[0]["reasoning"] == {"enabled": False}
+    # GLM endpoints control the same thing with their own field.
+    assert calls[1]["thinking"] == {"type": "disabled"}
+    # By default neither non-standard field travels.
+    assert "reasoning" not in calls[2]
+    assert "thinking" not in calls[2]
+
+
 def test_plain_json_fallback_when_structured_output_unsupported():
     calls = []
 

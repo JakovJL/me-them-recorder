@@ -211,6 +211,46 @@ def test_explicit_schema_rejection_falls_back_once_to_plain_json(monkeypatch):
     assert "provider" not in payloads[1]
 
 
+def test_thinking_rejection_strips_the_field_and_retries(monkeypatch):
+    monkeypatch.setattr(custom_api.time, "sleep", lambda _: None)
+    seen = []
+
+    class _Ok:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({
+                "model": "local-model",
+                "choices": [{
+                    "message": {"content": '{"summary":"ok"}'},
+                    "finish_reason": "stop",
+                }],
+            }).encode()
+
+    def fake_urlopen(request, timeout):
+        seen.append(json.loads(request.data.decode("utf-8")))
+        if len(seen) == 1:
+            raise _http_error(400, "Invalid request: 'thinking' is not supported by this model")
+        return _Ok()
+
+    monkeypatch.setattr(custom_api, "_urlopen", fake_urlopen)
+
+    result = custom_api._request_json(
+        {"model": "local-model", "messages": [], "thinking": {"type": "disabled"}},
+        "",
+        base_url="http://localhost:1234/v1",
+    )
+
+    assert result["choices"][0]["message"]["content"] == '{"summary":"ok"}'
+    assert len(seen) == 2
+    assert "thinking" in seen[0]
+    assert "thinking" not in seen[1]
+
+
 def test_truncated_custom_result_changes_request_before_retry(monkeypatch):
     payloads = []
 

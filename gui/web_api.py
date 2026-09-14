@@ -4031,6 +4031,11 @@ class WebApi:
                 structured_output=structured,
                 target=target,
                 existing=existing,
+                # Drafting a term list is a divergent task; hybrid-reasoning
+                # models skip their hidden-reasoning pass so generation does
+                # not stall for minutes before the JSON appears.
+                disable_reasoning=(provider == "openrouter"),
+                disable_thinking=(provider == "custom"),
                 # The same privacy contract as summary/Q&A: the user's
                 # data-collection choice travels with every OpenRouter
                 # request ("deny" unless explicitly allowed).

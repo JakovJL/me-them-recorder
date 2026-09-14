@@ -121,6 +121,8 @@ def _payload(
     structured_output: bool,
     target: int = _DRAFT_DEFAULT_TARGET,
     existing_terms: object = (),
+    disable_reasoning: bool = False,
+    disable_thinking: bool = False,
     provider_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     system_prompt = (
@@ -172,6 +174,17 @@ def _payload(
                 "schema": _DRAFT_SCHEMA,
             },
         }
+    if disable_reasoning:
+        # OpenRouter's unified reasoning switch: hybrid-reasoning models
+        # (DeepSeek V4 and the like) skip the hidden-reasoning pass instead
+        # of burning minutes before writing any JSON. Drafting a term list
+        # is a divergent task that does not need it; providers that do not
+        # support the switch ignore the field.
+        payload["reasoning"] = {"enabled": False}
+    if disable_thinking:
+        # GLM endpoints control the same thing with their own field; the
+        # Custom transport strips it and retries when an endpoint rejects it.
+        payload["thinking"] = {"type": "disabled"}
     return payload
 
 
@@ -266,6 +279,8 @@ def generate_glossary_draft(
     structured_output: bool = True,
     target: object = None,
     existing: object = None,
+    disable_reasoning: bool = False,
+    disable_thinking: bool = False,
     provider_options: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Generate a template draft; returns the serialized entry list.
@@ -300,6 +315,8 @@ def generate_glossary_draft(
         structured_output=structured_output,
         target=_target_value(target),
         existing_terms=existing,
+        disable_reasoning=disable_reasoning,
+        disable_thinking=disable_thinking,
         provider_options=provider_options,
     )
     entries, _model = _request_validated(

@@ -139,18 +139,20 @@ def _read_error(exc: urllib.error.HTTPError) -> str:
 
 def _request_json(payload: dict[str, Any], api_key: str) -> dict[str, Any]:
     """POST once with bounded retries for rate limits and server failures."""
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    request = urllib.request.Request(
-        OPENROUTER_URL,
-        data=body,
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {api_key.strip()}",
-            "Content-Type": "application/json",
-            "X-Title": "Me/Them Recorder",
-        },
-    )
     for attempt in range(core.MAX_RETRIES):
+        # The body is rebuilt per attempt: a retry may carry a modified
+        # payload (e.g. the reasoning switch stripped after a 400).
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request(
+            OPENROUTER_URL,
+            data=body,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {api_key.strip()}",
+                "Content-Type": "application/json",
+                "X-Title": "Me/Them Recorder",
+            },
+        )
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
                 return json.loads(response.read().decode("utf-8"))
@@ -169,6 +171,20 @@ def _request_json(payload: dict[str, Any], api_key: str) -> dict[str, Any]:
                     "Включите разрешение на обработку данных в настройках приложения "
                     "и Free model training в Privacy Settings OpenRouter."
                 ) from exc
+            if (
+                exc.code == 400
+                and "reasoning" in payload
+                and "reasoning" in message.lower()
+                and attempt < core.MAX_RETRIES - 1
+            ):
+                # A mandatory-reasoning model rejects the disable switch:
+                # strip it and retry with reasoning left on. On the last
+                # attempt fall through so the real error message surfaces.
+                payload = {
+                    key: value for key, value in payload.items()
+                    if key != "reasoning"
+                }
+                continue
             if exc.code not in {429, 500, 502, 503, 504} or attempt == core.MAX_RETRIES - 1:
                 suffix = f": {message}" if message else ""
                 raise AnalysisError(f"OpenRouter: HTTP {exc.code}{suffix}") from exc
