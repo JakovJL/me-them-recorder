@@ -896,7 +896,7 @@ describe('shared container surfaces', () => {
     'TranscriptView.svelte': { panel: ['speaker-names', 'more-menu'], shape: ['more-menu'], shadow: ['more-menu'] },
     'QuestionsView.svelte': { panel: ['answer-card'], shape: ['answer-card'] },
     'LivePanel.svelte': { panel: ['qa-answer'], shape: ['qa-answer'] },
-    'SummaryView.svelte': { panel: ['estimate-card', 'focus-panel-inner'] },
+    'SummaryView.svelte': { panel: ['focus-panel-inner'] },
     'SettingsDialog.svelte': {
       panel: ['privacy-card', 'key-card', 'preference-card', 'device-card', 'model-card', 'style-card', 'choice-card', 'coming-soon', 'status-item'],
     },

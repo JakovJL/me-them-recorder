@@ -527,13 +527,21 @@ persisted. Q&A chat is persisted with the meeting as `<stem>.qa.json`
 survives transcript content changes because it is a chat log. History lists
 `has_qa` alongside `has_analysis`.
 
-Before analysis, the bridge applies the real 24,000-character chunk plan and
-combines it with current OpenRouter catalogue prices to return deliberately
-broad request, token, usual-time, and cost ranges. Custom API preserves request,
-token, and time estimates but reports price as unknown. Estimation does not send
-the transcript.
-Provider queues, tokenizers, and automatic retries can exceed the displayed
-range, so it is never presented as a billing guarantee.
+Before analysis, the bridge no longer surfaces a preflight estimate to the
+Summary tab — `get_analysis_estimate` remains on the bridge, but the UI shows
+real provider usage after a run instead. The analysis path is model-aware: the
+bridge resolves the selected OpenRouter model's context length from the cached
+catalogue and caps each transcript chunk at `context // 2` characters, bounded
+to a 24,000-character floor and a 128,000-character ceiling (Custom APIs and
+the random free router keep the 24k default), and the HTTP timeout scales with
+prompt size so the largest chunks finish. Every summary HTTP pass — parts,
+merge, adaptive retries — is captured by a usage accumulator in
+`analysis/core.py`; when the provider reported usage on at least one pass, the
+result carries `usage = {prompt_tokens, completion_tokens, total_tokens,
+requests, cost_usd?}`, where `cost_usd` survives only when every counted pass
+reported one. Provider queues, tokenizers, and automatic retries make any
+pre-run number a guess, which is why the honest numbers come from the run
+itself.
 
 If the user closes the window or chooses Tray → Exit while analysis or Q&A is
 running, the frontend shows an explicit choice: keep working, exit immediately,

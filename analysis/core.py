@@ -20,6 +20,10 @@ from transcribe.types import Segment, segment_speaker_label
 log = logging.getLogger(__name__)
 
 MAX_CHUNK_CHARS = 24_000
+# Transcript-chunk ceiling for models whose context window allows more than
+# the conservative default (context//2 chars, bounded — see
+# ``chunk_cap_for_context`` below).
+MAX_CHUNK_CEILING = 128_000
 MAX_RETRIES = 3
 MAX_RESULT_RETRIES = 3
 # Upper bound for the adaptive "length" retry, kept only as a defensive
@@ -30,6 +34,33 @@ MAX_RESULT_RETRIES = 3
 # endpoints") for capped models.
 MAX_RESULT_TOKENS = 12_000
 _TRUNCATION_REASONS = {"length", "max_tokens", "max_output_tokens"}
+
+
+def chunk_cap_for_context(context_length: int | None) -> int:
+    """Transcript-chunk ceiling for a model context: context//2 chars, bounded
+    to [24k, 128k]. Unknown contexts keep the conservative 24k default."""
+    if not context_length or int(context_length) <= 0:
+        return MAX_CHUNK_CHARS
+    return min(MAX_CHUNK_CEILING, max(MAX_CHUNK_CHARS, int(context_length) // 2))
+
+
+def request_timeout_for(payload: dict[str, Any]) -> float:
+    """HTTP timeout scaled to prompt size (interim until streaming).
+
+    The 120 s baseline covers the typical ≤24k-char chunk request; every
+    additional 24k prompt chars buys +30 s, so the largest requests the 128k
+    chunk ceiling allows still finish instead of dying mid-generation.
+    Malformed ``messages`` (non-dict entries, non-string content) count as
+    zero chars and never raise.
+    """
+    messages = payload.get("messages") if isinstance(payload, dict) else None
+    chars = 0
+    if isinstance(messages, list):
+        for message in messages:
+            if isinstance(message, dict) and isinstance(message.get("content"), str):
+                chars += len(message["content"])
+    extra = 30.0 * math.ceil((chars - 24_000) / 24_000)
+    return 120.0 + max(0.0, extra)
 
 
 class AnalysisError(RuntimeError):
@@ -543,6 +574,56 @@ def _content_from_response(response: dict[str, Any]) -> tuple[dict[str, Any], st
     return _normalize_analysis(value), model
 
 
+def _usage_of(response: dict[str, Any]) -> dict[str, Any] | None:
+    """Normalize one provider response's ``usage`` block, or ``None``.
+
+    Token fields are coerced to non-negative ints; a missing or zero
+    ``total_tokens`` is derived from the prompt and completion sums because
+    some OpenAI-compatible servers omit it (a zero sum would hide real usage
+    in the footer). ``cost`` keeps only a numeric value (as ``cost_usd``)
+    because a missing cost must stay distinguishable from a zero cost
+    downstream.
+    """
+    usage = response.get("usage")
+    if not isinstance(usage, dict):
+        return None
+
+    def _int(key: str) -> int:
+        try:
+            return max(0, int(usage.get(key) or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    cost = usage.get("cost")
+    prompt = _int("prompt_tokens")
+    completion = _int("completion_tokens")
+    total = _int("total_tokens")
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total if total > 0 else prompt + completion,
+        "cost_usd": float(cost) if isinstance(cost, (int, float)) else None,
+    }
+
+
+def _sum_usage(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """Sum per-request usage snapshots into one honest total.
+
+    ``cost_usd`` survives only when every captured request reported one — a
+    partial cost would understate the real spend, so it is dropped instead.
+    """
+    total: dict[str, Any] = {
+        "prompt_tokens": sum(e["prompt_tokens"] for e in events),
+        "completion_tokens": sum(e["completion_tokens"] for e in events),
+        "total_tokens": sum(e["total_tokens"] for e in events),
+        "requests": len(events),
+    }
+    costs = [e["cost_usd"] for e in events if e.get("cost_usd") is not None]
+    if len(costs) == len(events):
+        total["cost_usd"] = round(sum(costs), 6)
+    return total
+
+
 def _normalize_analysis(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise AnalysisError("Модель вернула результат неверной структуры")
@@ -981,6 +1062,7 @@ def analyze_transcript(
     output_language: str | None = None,
     focus: dict[str, Any] | None = None,
     disable_reasoning: bool = False,
+    max_chunk_chars: int = MAX_CHUNK_CHARS,
 ) -> dict[str, Any]:
     """Analyze a completed transcript and return the stable UI/output shape.
 
@@ -989,6 +1071,11 @@ def analyze_transcript(
     transcript. The base prompt already prefers the transcript's own language;
     pinning it explicitly is the reliable fallback some models need (they may
     otherwise pick an unrelated language).
+
+    ``max_chunk_chars`` bounds each transcript part sent to the model. The
+    conservative default keeps the historical 24k split; the bridge passes a
+    larger cap for OpenRouter models whose context window allows it (see
+    ``chunk_cap_for_context``).
 
     ``disable_reasoning`` switches off the model's hidden-reasoning pass
     (``reasoning: {"enabled": false}`` on OpenRouter, ``thinking:
@@ -1000,6 +1087,13 @@ def analyze_transcript(
     steered toward the selection, and deselected sections are zeroed in the
     returned result (which also carries the applied ``focus`` so the UI can
     render exactly what was generated).
+
+    When the provider reported usage on at least one successful HTTP pass of
+    the run (parts, merge, adaptive retries), the result carries a ``usage``
+    total: ``{"prompt_tokens", "completion_tokens", "total_tokens",
+    "requests", "cost_usd"?}``. The sums and ``requests`` cover the passes
+    that reported usage; ``cost_usd`` appears only when every counted pass
+    reported one.
     """
     if require_api_key and (not api_key or not api_key.strip()):
         raise AnalysisError(f"Не указан ключ {provider_name}")
@@ -1012,7 +1106,7 @@ def analyze_transcript(
         if provider == "openrouter"
         else None
     )
-    chunks = _chunk_transcript(segments)
+    chunks = _chunk_transcript(segments, max_chars=max_chunk_chars)
     total_requests = len(chunks) + (1 if len(chunks) > 1 else 0)
     part_results: list[dict[str, Any]] = []
     actual_models: list[str] = []
@@ -1022,6 +1116,18 @@ def analyze_transcript(
         if disable_reasoning
         else None
     )
+    usage_events: list[dict[str, Any]] = []
+
+    def request_json_with_usage(payload: dict[str, Any], key: str) -> dict[str, Any]:
+        # Every summary HTTP pass funnels through here — per-part requests,
+        # the merge, and each adaptive retry inside _request_validated — so
+        # the accumulator sees every token the run actually spent.
+        response = request_json(payload, key)
+        captured = _usage_of(response)
+        if captured:
+            usage_events.append(captured)
+        return response
+
     for index, chunk in enumerate(chunks, start=1):
         _raise_if_cancelled(cancel)
         part, actual_model = _analyze_part(
@@ -1032,7 +1138,7 @@ def analyze_transcript(
             api_key,
             provider_options,
             structured_output,
-            request_json,
+            request_json_with_usage,
             provider_name,
             system_prompt=system_prompt,
             reasoning_field=reasoning_field,
@@ -1065,7 +1171,7 @@ def analyze_transcript(
             ),
             api_key,
             _content_from_response,
-            request_json=request_json,
+            request_json=request_json_with_usage,
             provider_name=provider_name,
             cancel=cancel,
         )
@@ -1096,6 +1202,8 @@ def analyze_transcript(
             "sections": focus["sections"],
             "emphasis": focus["emphasis"],
         }
+    if usage_events:
+        result["usage"] = _sum_usage(usage_events)
     return result
 
 
@@ -1115,6 +1223,7 @@ def answer_question(
     model_validator: Callable[[str], str],
     provider_name: str = "Analysis provider",
     cancel: threading.Event | None = None,
+    max_chunk_chars: int = MAX_CHUNK_CHARS,
 ) -> dict[str, Any]:
     """Answer a user question using only timestamped transcript evidence."""
     if require_api_key and (not api_key or not api_key.strip()):
@@ -1133,7 +1242,7 @@ def answer_question(
         if provider == "openrouter"
         else None
     )
-    chunks = _chunk_transcript(segments)
+    chunks = _chunk_transcript(segments, max_chars=max_chunk_chars)
     total_requests = len(chunks) + (1 if len(chunks) > 1 else 0)
     conversation = _question_context(history)
     partials: list[dict[str, Any]] = []

@@ -73,6 +73,7 @@ from templates import (
     upsert_template,
 )
 
+from analysis.core import MAX_CHUNK_CHARS
 from analysis.core import AnalysisCancelled as _AnalysisCancelled
 from audio.mic_test import MicTest
 
@@ -3766,6 +3767,25 @@ class WebApi:
             if model.get("id") == model_id:
                 return bool(model.get("supports_structured_output", True))
         return False
+
+    def _resolve_chunk_cap(self, provider: str, model: str) -> int:
+        """Transcript-chunk cap for the analysis model (24k floor, 128k ceiling).
+
+        Only OpenRouter models with a known catalogue context window get a
+        larger cap than the conservative 24k default; Custom APIs and the
+        random free router keep it. May fetch the model catalogue on a cold
+        cache — call it from a worker thread, never the UI thread.
+        """
+        if provider != "openrouter" or model == DEFAULT_OPENROUTER_MODEL:
+            return MAX_CHUNK_CHARS
+        context_length = None
+        for entry in self.list_openrouter_models().get("models", []):
+            if entry.get("id") == model:
+                context_length = entry.get("context_length")
+                break
+        from analysis.core import chunk_cap_for_context
+
+        return chunk_cap_for_context(context_length)
 
     def _resolve_model_name(self, model_id: str) -> str:
         """Return a human-friendly model name if the catalogue is already loaded.
@@ -8065,6 +8085,7 @@ class WebApi:
                         output_language=self._analysis_output_language(segments),
                         focus=focus,
                         disable_reasoning=not self.settings.analysis_reasoning,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
                     )
                 # Decorate with a human-friendly model name so the UI can show
                 # "Cohere: North Mini Code (free)" instead of the raw id. The
@@ -8369,6 +8390,7 @@ class WebApi:
                             self._openrouter_supports_structured_output(model)
                         ),
                         cancel=cancel,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
                     )
                 answer["model_name"] = self._resolve_analysis_model_name(
                     provider,
@@ -8530,6 +8552,7 @@ class WebApi:
                             self._openrouter_supports_structured_output(model)
                         ),
                         cancel=cancel,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
                     )
                 answer["model_name"] = self._resolve_analysis_model_name(
                     provider, str(answer.get("model") or model)

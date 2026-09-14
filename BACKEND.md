@@ -1074,6 +1074,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   source does not support an answer, `not_found` is true and evidence is empty.
 - The stable result shape is
   `{summary, decisions, tasks, questions, chapters, model, requested_model, parts, provider}`.
+  When the provider reported usage on at least one successful HTTP pass of the
+  summary run (parts, merge, adaptive retries), the result additionally carries
+  `usage = {prompt_tokens, completion_tokens, total_tokens, requests, cost_usd?}`;
+  the token sums and `requests` cover the passes that reported usage, a
+  missing `total_tokens` is derived from the prompt and completion sums, and
+  `cost_usd` is present only when every counted pass reported one. The key is
+  absent entirely when the provider sent no usage. Q&A results do not
+  carry usage.
   The bridge additionally attaches a human-friendly `model_name` (resolved from
   the active provider's cached catalogue, never via a network call) so the UI can show
   "Cohere: North Mini Code (free)" instead of the raw `model` id. The same
@@ -1084,14 +1092,28 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   invalid result transitions once to schema-guided plain JSON rather than
   repeating the same request. Malformed or incomplete transport responses
   become localized analysis errors instead of leaking into the UI.
-- Long transcripts are split at `Segment` boundaries (24,000 characters per
-  part), processed independently, then consolidated in a final request for
-  both summaries and Q&A. Progress counts part requests and consolidation.
-- `estimate_analysis()` applies the same chunk plan before a request is sent and
-  returns broad input/output token, request-count, latency, and USD cost ranges.
+- Long transcripts are split at `Segment` boundaries, processed independently,
+  then consolidated in a final request for both summaries and Q&A. Progress
+  counts part requests and consolidation. The per-part cap is model-aware:
+  `chunk_cap_for_context` allows `context_length // 2` characters, bounded to a
+  24,000-character floor and a 128,000-character ceiling. The conservative 24k
+  default applies to unknown contexts, Custom APIs, and the random free router;
+  the bridge resolves a selected OpenRouter model's context from the cached
+  catalogue (`_resolve_chunk_cap`, worker-thread only — a cold cache fetches
+  the catalogue). The HTTP timeout scales with prompt size
+  (`request_timeout_for`: 120 s baseline plus 30 s per additional 24,000
+  prompt characters) so the largest 128k chunks finish instead of dying
+  mid-generation — an interim measure until the streaming transport lands.
+- `estimate_analysis()` applies the conservative 24,000-character chunk plan —
+  not the run's model-aware cap, so a large-context model may execute fewer,
+  larger parts than the estimate counts — and returns broad input/output
+  token, request-count, latency, and USD cost ranges.
   The bridge resolves current per-million-token catalogue prices when available;
   the random free router is known locally as zero-cost. The result is an estimate,
   not a billing guarantee, because tokenizers, provider queues, and retries vary.
+  The bridge method remains available, but the Summary UI no longer shows
+  preflight estimates — the result footer reports real provider usage after a
+  run instead.
 - `openrouter/free` remains the default, but settings and the analyzer also
   accept explicitly selected free or paid OpenRouter model IDs. Strict-schema
   requests set `provider.require_parameters=true`; compatible plain-JSON requests
@@ -1140,7 +1162,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   hosts keep the ordinary `urlopen` path and its system proxy. Custom
   transport maps URL, auth, catalogue, empty-catalogue,
   404, rate-limit, connection, and invalid-response failures to localized keys.
-  Its preflight estimate keeps request/token/time ranges and marks price unknown.
+  The Summary tab shows no preflight estimate for Custom APIs; real usage
+  appears in the result footer when the server reports it.
 - Analysis has its own `idle` / `running` / `ready` / `error` state. It and Q&A
   run as background jobs: they do not block recording, meeting browsing, or a new
   transcription (pure HTTP, no shared audio/engine resource), but stay exclusive

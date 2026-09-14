@@ -212,7 +212,9 @@ def _request_json(
             headers=_headers(api_key, json_body=True),
         )
         try:
-            with _urlopen(request, timeout=120) as response:
+            with _urlopen(
+                request, timeout=core.request_timeout_for(payload)
+            ) as response:
                 value = json.loads(response.read().decode("utf-8"))
             if not isinstance(value, dict):
                 raise CustomApiResponseError("Custom API response is not an object")

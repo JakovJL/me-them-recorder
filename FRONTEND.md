@@ -113,7 +113,7 @@ Two directions, both thread-safe:
   `pick_audio_files`, `transcribe_imported_batch(paths, with_diarization, max_speakers?)`,
   `cancel_batch`,
    `save_outputs`, `analyze_transcript`, `cancel_analysis`,
-  `get_analysis_estimate`, `save_analysis`, `set_analysis_focus_default`,
+  `get_analysis_estimate` (kept on the bridge; the Summary UI no longer calls it), `save_analysis`, `set_analysis_focus_default`,
   `ask_transcript`, `cancel_question`,
   `list_meetings`, `load_meeting`, `delete_meeting`, `rename_meeting`,
   `copy_saved_meeting`, `export_meeting`,
@@ -391,8 +391,10 @@ string lives in the frontend dictionary.
    bundles and cannot replace restored preferences with development defaults.
  - `src/lib/i18n/` — **single source of truth** for all UI text, split into:
    `index.js` (public API: `messages`, `UI_LANGUAGES`, `translate`, `translatePlural`,
-   `translateMsg`), `interpolate.js` (`{{param}}` and `{{#if n > 1}}…{{/if}}`
-   resolution), `plural.js` (locale-specific plural rule table), and one flat
+   `translateMsg`), `interpolate.js` (`{{param}}`, `{{#if n > 1}}…{{/if}}`
+   numeric comparison, and a plain truthiness `{{#if param}}…{{/if}}` whose
+   body renders only when the param is present and non-empty — used for
+   optional trailing segments such as the summary footer's usage label), `plural.js` (locale-specific plural rule table), and one flat
    key-value dictionary per supported locale under `locales/`. Feature-scoped
    blocks keep cross-locale contracts reviewable in one file — the
    Nemotron-engine strings (engine label, guide hardware detection/card,
@@ -944,8 +946,9 @@ string lives in the frontend dictionary.
     These controls are disabled during analysis
     or Q&A as well as recording/transcription/save work.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
-  states plus a preflight card showing estimated parts/requests, token range,
-  ordinary latency range, and selected-model cost. A **Reasoning: on/off**
+  states. The empty state is a title + description plus one icon-free action
+  row (`.start-row`): a **Reasoning: on/off** toggle and the Create button.
+  The **Reasoning: on/off**
   toggle (in the ready actions and next to the empty-state Create button)
   persists `analysis_reasoning` through `set_analysis_reasoning` — off makes
   the summary request carry the provider's reasoning-off switch so
@@ -963,7 +966,11 @@ string lives in the frontend dictionary.
   choice can be saved as the default through `set_analysis_focus_default` and
   is persisted as `settings.analysis_focus`. The footer shows the model's
   human-friendly name (`model_name`, e.g. "Cohere: North Mini Code (free)")
-  and falls back to the raw `model` id when the name is missing.
+  and falls back to the raw `model` id when the name is missing; when the
+  analysis pipeline reported provider usage (`usage.total_tokens`, optional
+  `cost_usd`), it appends a localized token count (`summary.token` plural) and
+  the dollar cost (two decimals, three below $0.01) — old analyses without
+  `usage` render the footer exactly as before.
  - `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
    prompts, a fixed composer, per-answer model metadata (preferring the friendly
    `model_name` over the raw id), retry state, and clickable evidence excerpts
@@ -1476,8 +1483,10 @@ development diagnostics only.
   as stable message keys, so every locale explains the next action without
   exposing backend/provider wording. The privacy message lists both required
   consent steps and confirms there is no automatic paid-model fallback.
-- Custom API has no OpenRouter privacy or paid-model warning. Its price is shown
-  as unknown while request, token, and time estimates remain available. Summary
+- Custom API has no OpenRouter privacy or paid-model warning. The Summary tab
+  no longer shows preflight estimates; real provider usage (tokens, and cost
+  when the provider reports one) appears in the result footer after a run.
+  Summary
   and Q&A labels are provider-neutral, and connection/auth/catalogue errors use
   the same localized message-key flow in every supported interface language.
 - `openrouter/free` remains the no-cost default. Selecting a known paid model

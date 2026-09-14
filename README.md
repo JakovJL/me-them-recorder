@@ -382,11 +382,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1049 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1061 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 19 frontend test files (442 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
+                     # 19 frontend test files (443 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -446,7 +446,17 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.211** — the Summary tab gained a
+Current release: **v0.1.0-alpha.212** — the Summary tab is honest before and
+after a run: the empty state is a title, a description, and one icon-free
+action row (the **Reasoning: on/off** toggle next to Create), and the result
+footer reports the real provider usage — tokens summed across every HTTP pass
+of the run, plus the dollar cost when the provider reports one for each
+counted pass. The analysis request also adapts to the model: the transcript
+chunk cap scales with the context window (24k characters by default and
+floor, up to 128k for models whose context allows it; Custom APIs and the
+random free router keep 24k) and the HTTP timeout grows with prompt size, so
+large chunks finish instead of dying mid-generation. The previous release
+added a
 **Reasoning: on/off** toggle (persisted as `analysis_reasoning`): off makes
 the summary request skip the model's hidden-reasoning pass
 (provider-specific switches with a strip-and-retry fallback), so

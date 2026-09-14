@@ -154,7 +154,9 @@ def _request_json(payload: dict[str, Any], api_key: str) -> dict[str, Any]:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=120) as response:
+            with urllib.request.urlopen(
+                request, timeout=core.request_timeout_for(payload)
+            ) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             message = _read_error(exc)
@@ -241,6 +243,7 @@ def analyze_transcript(
     output_language: str | None = None,
     focus: dict[str, Any] | None = None,
     disable_reasoning: bool = False,
+    max_chunk_chars: int = core.MAX_CHUNK_CHARS,
 ) -> dict[str, Any]:
     return core.analyze_transcript(
         segments,
@@ -257,6 +260,7 @@ def analyze_transcript(
         output_language=output_language,
         focus=focus,
         disable_reasoning=disable_reasoning,
+        max_chunk_chars=max_chunk_chars,
     )
 
 
@@ -271,6 +275,7 @@ def answer_question(
     structured_output: bool = True,
     *,
     cancel: threading.Event | None = None,
+    max_chunk_chars: int = core.MAX_CHUNK_CHARS,
 ) -> dict[str, Any]:
     return core.answer_question(
         segments,
@@ -286,6 +291,7 @@ def answer_question(
         model_validator=_selected_model,
         provider_name="OpenRouter",
         cancel=cancel,
+        max_chunk_chars=max_chunk_chars,
     )
 
 

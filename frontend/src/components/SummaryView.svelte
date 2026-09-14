@@ -1,5 +1,5 @@
 <script>
-  import { Clock3, Brain, Coins, Layers3, RefreshCw, Save, Settings2, Sparkles, X } from 'lucide-svelte';
+  import { Brain, RefreshCw, Save, Settings2, Sparkles, X } from 'lucide-svelte';
   import { get } from 'svelte/store';
   import {
     analysis, analysisState, analysisError, analysisProgress,
@@ -69,55 +69,25 @@
     'error.customApiAuth',
     'error.customApiConnection',
   ].includes($analysisError.key || '');
-  let estimate = null;
-  let estimating = false;
-  let estimateSignature = '';
-  let estimateRequest = 0;
-  $: signature = $transcriptDraft ? '' : `${$settings.analysis_provider}:${$settings.openrouter_model}:${$settings.custom_api_model}:${$transcript.length}:${$transcript.reduce((total, item) => total + (item.text || '').length, 0)}`;
-  $: if (signature && signature !== estimateSignature) {
-    estimateSignature = signature;
-    refreshEstimate();
-  }
-
-  async function refreshEstimate() {
-    const request = ++estimateRequest;
-    estimating = true;
-    try {
-      const result = await call('get_analysis_estimate');
-      if (request === estimateRequest) estimate = result.ok ? result.estimate : null;
-    } catch (_) {
-      if (request === estimateRequest) estimate = null;
-    } finally {
-      if (request === estimateRequest) estimating = false;
-    }
-  }
-
-  function compactNumber(value) {
+  // Real provider usage, when the analysis pipeline reported it (see
+  // analysis/core.py `_sum_usage`): token totals plus an optional cost that is
+  // only present when every counted pass reported one. Old saved analyses have
+  // no `usage` and the footer renders exactly as before.
+  function formatTokens(value) {
     const number = Math.max(0, Number(value) || 0);
     if (number >= 1000) return $t('number.thousand', { value: (number / 1000).toFixed(number >= 10000 ? 0 : 1) });
     return `${Math.round(number)}`;
   }
 
-  function timeValue(seconds) {
-    const value = Math.max(0, Number(seconds) || 0);
-    return value < 60 ? $t('summary.sec', { value: Math.round(value) }) : $t('summary.min', { value: Math.ceil(value / 60) });
-  }
-
-  function timeRange(value) {
-    return `${timeValue(value.low)}–${timeValue(value.high)}`;
-  }
-
-  function tokenRange() {
-    const low = estimate.input_tokens.low + estimate.output_tokens.low;
-    const high = estimate.input_tokens.high + estimate.output_tokens.high;
-    return `${compactNumber(low)}–${compactNumber(high)}`;
-  }
-
-  function costRange(cost) {
-    if (cost.free) return $t('summary.free');
-    if (!cost.known) return $t('summary.costUnknown');
-    if (cost.high < 0.01) return '< $0.01';
-    return `$${cost.low.toFixed(2)}–$${cost.high.toFixed(2)}`;
+  function usageLabel(usage) {
+    if (!usage || !usage.total_tokens) return '';
+    const tokens = formatTokens(usage.total_tokens);
+    let label = $nt('summary.token', usage.total_tokens, { tokens });
+    const cost = usage.cost_usd;
+    if (typeof cost === 'number' && cost > 0) {
+      label += ' · $' + (cost < 0.01 ? cost.toFixed(3) : cost.toFixed(2));
+    }
+    return label;
   }
 </script>
 
@@ -180,7 +150,6 @@
         <div>
           <strong>{$t('summary.creating')}</strong>
           <span>{$t('summary.creatingDesc')}</span>
-          {#if estimate}<small class="hint">{$t('summary.usual')} {timeRange(estimate.seconds)} · {$nt('summary.request', estimate.requests)}</small>{/if}
         </div>
         {#if $analysisProgress[1]}<b>{$analysisProgress[0]}/{$analysisProgress[1]}</b>{/if}
         <button class="btn btn-danger cancel" on:click={cancelAnalysis} title={$t('summary.cancel')}><X size={15} />{$t('summary.cancel')}</button>
@@ -203,36 +172,10 @@
     </EmptyState>
   {:else if !$analysis}
     <EmptyState width="min(560px, 94%)" title={$t($transcriptDraft ? 'summary.draftTitle' : 'summary.emptyTitle')} description={$t($transcriptDraft ? 'summary.draftDesc' : 'summary.emptyDesc')}>
-      {#if !$transcriptDraft}<div class="estimate-card panel" aria-busy={estimating}>
-        {#if estimating && !estimate}
-          <span class="estimate-loading"><RefreshCw class="spin" size={15} />{$t('summary.estimating')}</span>
-        {:else if estimate}
-          <div>
-            <span class="hint"><Layers3 size={15} />{$t('summary.volume')}</span>
-            <strong>{estimate.parts === 1 ? $t('summary.shortTranscript') : $nt('summary.part', estimate.parts)} · {$nt('summary.request', estimate.requests)}</strong>
-          </div>
-          <div>
-            <span class="hint"><Clock3 size={15} />{$t('summary.usual')}</span>
-            <strong>{timeRange(estimate.seconds)}</strong>
-          </div>
-          <div>
-            <span class="hint"><Coins size={15} />{$t('summary.cost')}</span>
-            <strong>{costRange(estimate.cost_usd)}</strong>
-          </div>
-          <small class="hint">{$t('summary.tokensApprox', { tokens: tokenRange() })}</small>
-        {:else}
-          <span class="estimate-loading">{$t('summary.estimateUnavailable')}</span>
-        {/if}
-      </div>{/if}
-      <button
-        class="btn btn-ghost reasoning-toggle"
-        class:off={!$settings.analysis_reasoning}
-        on:click={toggleReasoning}
-        aria-pressed={$settings.analysis_reasoning}
-        title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}
-      ><Brain size={15} />{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
-      <button class="btn btn-primary create" on:click={analyze} disabled={asking || $transcriptDraft}><Sparkles size={16} />{$t('summary.createSummary')}</button>
-      <small class="hint sent-note">{$t('summary.sentToCloud')}</small>
+      <div class="start-row">
+        <button class="btn btn-ghost reasoning-toggle" class:off={!$settings.analysis_reasoning} on:click={toggleReasoning} aria-pressed={$settings.analysis_reasoning} title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')} disabled={asking}>{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
+        <button class="btn btn-primary create" on:click={analyze} disabled={asking || $transcriptDraft}>{$t('summary.createSummary')}</button>
+      </div>
     </EmptyState>
   {:else}
     <div class="summary-content">
@@ -319,6 +262,7 @@
         <footer class="hint model">{$t('summary.model', {
           model: displayModel($analysis.model_name, $analysis.model, $t),
           parts: $analysis.parts,
+          usage: usageLabel($analysis.usage),
         })}</footer>
       </article>
     </div>
@@ -361,14 +305,8 @@
   .actions { justify-self: end; }
   .empty-actions { margin-top: 17px; }
   .spark { width: 54px; height: 54px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-lg); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); }
-  .create { margin-top: 18px; min-height: 38px; padding: 0 15px; }
-  .sent-note { margin-top: 10px; }
-  .estimate-card { width: 100%; min-height: 88px; margin-top: 18px; padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: left; }
-  .estimate-card > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .estimate-card > div > span { display: flex; align-items: center; gap: 5px; }
-  .estimate-card strong { font-size: var(--font-size-control); line-height: var(--line-height-tight); }
-  .estimate-card > small { grid-column: 1 / -1; margin: 0; }
-  .estimate-loading { grid-column: 1 / -1; align-self: center; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--text-dim); font-size: var(--font-size-control); }
+  .create { min-height: 38px; padding: 0 15px; }
+  .start-row { margin-top: 18px; display: flex; gap: 7px; align-items: center; }
   .loading-state { margin-top: 18px; overflow: hidden; }
   .loading-copy { display: flex; align-items: center; gap: 12px; }
   .loading-copy .spark { width: 42px; height: 42px; border-radius: var(--radius-md); }
