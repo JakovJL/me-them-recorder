@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Макет · Фазы генерации саммари</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* ==== Токены приложения (indigo · dark, как в скриншоте) ==== */
+  :root {
+    --bg: #0f1115; --bg-elev: #161a21; --bg-elev-2: #1a1d24;
+    --text: #e6e9ef; --text-dim: #9aa3b2; --border: #262b36;
+    --accent: #4f46e5; --accent-rgb: 79, 70, 229; --accent-ink: #818cf8;
+    --on-accent: #fff;
+    --danger-text: #ef9a9a; --success-text: #67c48a;
+    --radius-sm: 8px; --radius-md: 12px; --radius-lg: 16px; --radius-full: 999px;
+    --font: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px;
+    padding: 34px 16px;
+  }
+
+  /* ==== Шапка макета ==== */
+  .mockup-bar { width: min(560px, 100%); display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+  .mockup-tag {
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--accent-ink); border: 1px solid rgba(var(--accent-rgb), 0.45); border-radius: var(--radius-full);
+    padding: 3px 9px; background: rgba(var(--accent-rgb), 0.10);
+  }
+  .mockup-bar h1 { font-size: 15px; font-weight: 600; margin: 0 auto 0 2px; }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+  .seg button {
+    border: none; background: transparent; color: var(--text-dim); font-family: var(--font); font-size: 12px;
+    padding: 5px 12px; cursor: pointer;
+  }
+  .seg button.on { background: rgba(var(--accent-rgb), 0.16); color: var(--accent-ink); font-weight: 600; }
+
+  /* ==== Карточка фаз (то, что предлагаем вместо скелета) ==== */
+  .phase-card {
+    width: min(560px, 100%); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    background: linear-gradient(180deg, var(--bg-elev), #151920);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.35); padding: 18px 18px 14px;
+  }
+
+  /* Степпер фаз — шелкография консоли */
+  .stepper { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 16px; }
+  .step {
+    display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono);
+    font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-dim);
+    opacity: 0.45; transition: opacity .3s, color .3s;
+  }
+  .step .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--text-dim); }
+  .step.current { opacity: 1; color: var(--accent-ink); }
+  .step.current .dot { background: var(--accent-ink); animation: dotpulse 1.2s ease-in-out infinite; }
+  .step.done { opacity: 0.8; color: var(--success-text); }
+  .step.done .dot { display: none; }
+  .step .tick { display: none; }
+  .step.done .tick { display: inline; }
+  .step-sep { color: var(--border); font-size: 10px; }
+  @keyframes dotpulse { 50% { transform: scale(1.7); opacity: .55; } }
+
+  /* Герой-ряд: иконка фазы + статус */
+  .hero { display: flex; gap: 14px; align-items: flex-start; min-height: 58px; }
+  .phase-icon {
+    position: relative; flex: 0 0 56px; height: 56px; border-radius: var(--radius-md);
+    background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink);
+    display: grid; place-items: center;
+  }
+  .phase-icon.busy { animation: breathe 2.6s ease-in-out infinite; }
+  @keyframes breathe {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0.00); }
+    50% { box-shadow: 0 0 0 9px rgba(var(--accent-rgb), 0.07); }
+  }
+  .phase-icon svg { position: absolute; width: 24px; height: 24px; opacity: 0; transform: scale(.7) rotate(-12deg); transition: opacity .35s, transform .35s; }
+  .phase-icon svg.on { opacity: 1; transform: scale(1) rotate(0); }
+
+  .status { min-width: 0; padding-top: 3px; }
+  .status h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; line-height: 1.25; }
+  .status .live {
+    font-family: var(--font-mono); font-size: 12px; color: var(--accent-ink);
+    font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* Хвост рассуждения — терминальная лента живого reasoning */
+  .tail {
+    position: relative; margin: 12px 0 0 70px; padding: 9px 12px 8px; overflow: hidden;
+    border-left: 2px solid rgba(var(--accent-rgb), 0.5); border-radius: 4px;
+    background: rgba(var(--accent-rgb), 0.055);
+    font-family: var(--font-mono); font-size: 11px; line-height: 1.55; color: var(--text-dim);
+    max-height: 56px;
+  }
+  .tail::before {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 18px;
+    background: linear-gradient(180deg, var(--bg-elev), transparent); pointer-events: none;
+  }
+  .tail .caret { display: inline-block; width: 7px; height: 12px; margin-left: 2px; vertical-align: -2px;
+    background: var(--accent-ink); opacity: .8; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* Зона результата: скелет при письме → строки при готовности */
+  .writing { margin: 14px 0 2px 70px; display: flex; flex-direction: column; gap: 11px; }
+  .writing div {
+    height: 12px; border-radius: var(--radius-full);
+    background: linear-gradient(100deg, var(--bg-elev-2) 25%, rgba(var(--accent-rgb), 0.13) 42%, var(--bg-elev-2) 58%);
+    background-size: 220% 100%; animation: shimmer 1.4s infinite linear;
+  }
+  @keyframes shimmer { to { background-position-x: -220%; } }
+  .writing div:nth-child(1) { width: 42%; } .writing div:nth-child(2) { width: 88%; }
+  .writing div:nth-child(3) { width: 74%; }
+
+  .result { margin: 14px 0 2px 70px; display: flex; flex-direction: column; gap: 9px; }
+  .result .row { display: flex; align-items: baseline; gap: 9px; animation: rise .45s both; }
+  .result .row:nth-child(2) { animation-delay: .12s; } .result .row:nth-child(3) { animation-delay: .24s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(5px); } }
+  .result .k {
+    flex: 0 0 auto; font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--accent-ink);
+  }
+  .result .v { height: 9px; border-radius: var(--radius-full); background: var(--bg-elev-2); flex: 0 0 clamp(120px, 42%, 300px); }
+
+  /* Прогресс частей + таймер */
+  .meter { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+  .meter .label { font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em; color: var(--text-dim); text-transform: uppercase; white-space: nowrap; }
+  .track { flex: 1; height: 4px; border-radius: var(--radius-full); background: rgba(200,205,212,0.14); position: relative; overflow: hidden; }
+  .fill { position: absolute; inset: 0 auto 0 0; width: 0%; border-radius: inherit; background: var(--accent); transition: width .5s; }
+  .fill .flow {
+    position: absolute; inset: 0; width: 60px; border-radius: inherit;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent);
+    animation: flow 1.1s linear infinite;
+  }
+  @keyframes flow { from { left: -60px; } to { left: 100%; } }
+  .clock { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; }
+
+  /* Низ карточки */
+  .cardfoot { display: flex; align-items: center; gap: 10px; margin-top: 13px; }
+  .cardfoot .note { color: var(--text-dim); font-size: 11px; }
+  .cancel {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    border: 1px solid var(--border); background: transparent; color: var(--danger-text);
+    border-radius: var(--radius-sm); font-family: var(--font); font-size: 12px; padding: 5px 11px;
+  }
+  .cancel:hover { border-color: var(--danger-text); }
+  .cancel svg { width: 13px; height: 13px; }
+
+  /* Готово: вместо отмены — итог с реальным usage */
+  .donefoot { display: none; align-items: center; gap: 8px; margin-top: 13px; padding-top: 11px; border-top: 1px solid var(--border); }
+  .donefoot .ok { color: var(--success-text); display: inline-flex; }
+  .donefoot .ok svg { width: 15px; height: 15px; }
+  .donefoot .usage { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+  .donefoot .usage b { color: var(--text); font-weight: 500; }
+  .replay {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    border: 1px solid rgba(var(--accent-rgb), 0.5); background: rgba(var(--accent-rgb), 0.12);
+    color: var(--accent-ink); border-radius: var(--radius-sm); font-family: var(--font); font-size: 12px; padding: 5px 11px;
+  }
+  .replay svg { width: 13px; height: 13px; }
+
+  .phase-card.done .cardfoot { display: none; }
+  .phase-card.done .donefoot { display: flex; }
+
+  .caption { width: min(560px, 100%); margin-top: 14px; color: var(--text-dim); font-size: 11px; line-height: 1.6; }
+  .caption b { color: var(--text); font-weight: 500; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .phase-icon.busy, .step.current .dot, .fill .flow, .writing div, .tail .caret { animation: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="mockup-bar">
+  <span class="mockup-tag">Макет</span>
+  <h1>Фазы генерации саммари</h1>
+  <div class="seg" id="seg">
+    <button data-parts="1">1 часть</button>
+    <button data-parts="2" class="on">2 части</button>
+  </div>
+</div>
+
+<div class="phase-card" id="card">
+  <div class="stepper" id="stepper"></div>
+
+  <div class="hero">
+    <div class="phase-icon busy" id="icon"></div>
+    <div class="status">
+      <h2 id="title">—</h2>
+      <div class="live" id="live"></div>
+    </div>
+  </div>
+
+  <div class="tail" id="tail" style="display:none"><span id="tail-text"></span><span class="caret"></span></div>
+  <div class="writing" id="writing" style="display:none"><div></div><div></div><div></div></div>
+  <div class="result" id="result" style="display:none">
+    <div class="row"><span class="k">Кратко</span><span class="v"></span></div>
+    <div class="row"><span class="k">Решения</span><span class="v"></span></div>
+    <div class="row"><span class="k">Задачи</span><span class="v"></span></div>
+  </div>
+
+  <div class="meter">
+    <span class="label" id="parts-label">часть 1/2</span>
+    <div class="track"><div class="fill" id="fill"><div class="flow"></div></div></div>
+    <span class="clock" id="clock">00:00.0</span>
+  </div>
+
+  <div class="cardfoot">
+    <span class="note">Фазы читаются из потока ответа, не по таймеру. Тишина в потоке — единственный повод для повтора.</span>
+    <button class="cancel" id="cancel">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      Отменить
+    </button>
+  </div>
+
+  <div class="donefoot">
+    <span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg></span>
+    <span class="usage">24.3 с · <b>18 400</b> токенов · <b>$0.013</b> · deepseek-v4-flash</span>
+    <button class="replay" id="replay">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+      Повторить
+    </button>
+  </div>
+</div>
+
+<p class="caption">
+  <b>Что здесь настоящее:</b> фазы «рассуждает» и «пишет» — это дельты потокового ответа
+  (<span style="font-family:var(--font-mono)">delta.reasoning</span> / <span style="font-family:var(--font-mono)">delta.content</span>),
+  лента выше — живой хвост reasoning, счётчик знаков — реально принятые байты.
+  «Склейка» появляется только когда частей действительно больше одной,
+  «Оформляю» — локальный постпроход. Финальная строка — usage провайдера из последнего чанка.
+</p>
+
+<script>
+  const ICONS = {
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904z"/><path d="M6 12h16"/></svg>',
+    brain: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/><path d="M17.599 6.5a3 3 0 0 0 .399-1.375"/><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"/><path d="M3.477 10.896a4 4 0 0 1 .585-.396"/><path d="M19.938 10.5a4 4 0 0 1 .585.396"/><path d="M6 18a4 4 0 0 1-1.967-.516"/><path d="M19.967 17.484A4 4 0 0 1 18 18"/></svg>',
+    pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>',
+    merge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>',
+    checks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>',
+  };
+  const STEPS = [
+    { id: 'send',    label: 'Отправка' },
+    { id: 'reason',  label: 'Рассуждение' },
+    { id: 'write',   label: 'Написание' },
+    { id: 'merge',   label: 'Склейка', multi: true },
+    { id: 'finalize',label: 'Оформление' },
+  ];
+  const REASON_LINES = [
+    'Встреча — созвон по релизу. Выделяю решения: дату перенесли на 14 октября,',
+    'бюджет подтверждён — 1.2 млн. Задачи: Иван готовит смету, Аня пишет тест-план.',
+    'Проверяю таймкоды глав и открытый вопрос про доступ к стенду.',
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const card = $('card'), icon = $('icon'), title = $('title'), live = $('live');
+  const tail = $('tail'), tailText = $('tail-text'), writing = $('writing'), result = $('result');
+  const fill = $('fill'), partsLabel = $('parts-label'), clock = $('clock'), stepper = $('stepper');
+  let parts = 2, timers = [], t0 = 0;
+
+  // Иконки фаз проставлены один раз, показываем нужную классом .on
+  icon.innerHTML = Object.entries(ICONS).map(([k, svg]) => svg.replace('<svg', `<svg data-k="${k}"`)).join('');
+
+  function buildStepper() {
+    stepper.innerHTML = '';
+    const visible = STEPS.filter((s) => !s.multi || parts > 1);
+    visible.forEach((s, i) => {
+      if (i) {
+        const sep = document.createElement('span');
+        sep.className = 'step-sep'; sep.textContent = '·';
+        stepper.appendChild(sep);
+      }
+      const el = document.createElement('span');
+      el.className = 'step'; el.dataset.id = s.id;
+      el.innerHTML = `<span class="dot"></span><span class="tick">✓</span>${s.label}`;
+      stepper.appendChild(el);
+    });
+  }
+
+  function setStep(id) {
+    let passed = true;
+    stepper.querySelectorAll('.step').forEach((el) => {
+      el.classList.toggle('current', el.dataset.id === id);
+      el.classList.toggle('done', passed && el.dataset.id !== id);
+      if (el.dataset.id === id) passed = false;
+    });
+  }
+
+  function phase(name, opts) {
+    icon.querySelectorAll('svg').forEach((s) => s.classList.toggle('on', s.dataset.k === name));
+    title.textContent = opts.title;
+    live.textContent = opts.live || '';
+    tail.style.display = name === 'brain' ? '' : 'none';
+    writing.style.display = name === 'pen' ? '' : 'none';
+    icon.classList.toggle('busy', name !== 'checks' || !opts.done);
+    partsLabel.textContent = opts.partsLabel;
+    fill.style.width = opts.fill;
+    fill.querySelector('.flow').style.display = opts.done ? 'none' : '';
+  }
+
+  function typeTail(onDone) {
+    tailText.textContent = '';
+    let li = 0, ci = 0;
+    function tick() {
+      if (li >= REASON_LINES.length) { onDone && onDone(); return; }
+      const line = REASON_LINES[li];
+      tailText.textContent += line[ci];
+      ci += 1;
+      if (ci >= line.length) { li += 1; ci = 0; tailText.textContent += '\n'; }
+      timers.push(setTimeout(tick, 14));
+    }
+    tick();
+  }
+
+  function countUp(target, dur, fmt) {
+    const start = performance.now();
+    (function frame(now) {
+      const k = Math.min(1, (now - start) / dur);
+      live.textContent = fmt(Math.round(target * (1 - Math.pow(1 - k, 2))));
+      if (k < 1) timers.push(setTimeout(() => requestAnimationFrame(frame), 50));
+    })(start);
+  }
+
+  const num = (v) => v.toLocaleString('ru-RU');
+
+  function run() {
+    timers.forEach(clearTimeout); timers = [];
+    t0 = performance.now();
+    card.classList.remove('done');
+    result.style.display = 'none';
+    buildStepper();
+    (function tickClock() {
+      const s = (performance.now() - t0) / 1000;
+      clock.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}.${Math.floor((s % 1) * 10)}`;
+      timers.push(setTimeout(tickClock, 100));
+    })();
+
+    const at = (ms, fn) => timers.push(setTimeout(fn, ms));
+    let t = 200;
+    const seg = (i) => `${Math.round((i / parts) * 100)}%`;
+
+    phase('send', { title: parts > 1 ? 'Отправляю часть 1 из 2' : 'Отправляю транскрипт', live: '14 236 знаков → deepseek-v4-flash', partsLabel: `часть 1/${parts}`, fill: '0%' });
+    setStep('send');
+    t += 1400;
+
+    at(t, () => { phase('brain', { title: 'Модель рассуждает…', live: 'deepseek-v4-flash · reasoning', partsLabel: `часть 1/${parts}`, fill: '0%' }); setStep('reason'); typeTail(); });
+    t += 4600;
+    at(t, () => { phase('pen', { title: parts > 1 ? 'Пишет саммари — часть 1' : 'Пишет саммари…', live: 'принято 0 знаков', partsLabel: `часть 1/${parts}`, fill: parts > 1 ? '0%' : seg(0.55) }); setStep('write'); countUp(9800, parts > 1 ? 4200 : 4800, (v) => `принято ${num(v)} знаков`); });
+    t += parts > 1 ? 4500 : 5000;
+
+    if (parts > 1) {
+      at(t, () => { phase('send', { title: 'Отправляю часть 2 из 2', live: '11 870 знаков → deepseek-v4-flash', partsLabel: 'часть 2/2', fill: seg(1) }); setStep('send'); tailText.textContent = ''; });
+      t += 1200;
+      at(t, () => { phase('brain', { title: 'Модель рассуждает…', live: 'deepseek-v4-flash · reasoning', partsLabel: 'часть 2/2', fill: seg(1) }); setStep('reason'); typeTail(); });
+      t += 2600;
+      at(t, () => { phase('pen', { title: 'Пишет саммари — часть 2', live: 'принято 0 знаков', partsLabel: 'часть 2/2', fill: seg(1) }); setStep('write'); countUp(8600, 2800, (v) => `принято ${num(v)} знаков`); });
+      t += 3100;
+      at(t, () => { phase('merge', { title: 'Склеиваю части…', live: '2 черновика → один итог', partsLabel: 'склейка', fill: seg(2) }); setStep('merge'); });
+      t += 2200;
+    }
+    at(t, () => { phase('checks', { title: 'Оформляю…', live: 'разбор JSON · глоссарий · сохранение', partsLabel: 'финал', fill: '100%' }); setStep('finalize'); });
+    t += 2100;
+    at(t, () => {
+      phase('checks', { title: 'Саммари готово', done: true, partsLabel: 'готово', fill: '100%' });
+      writing.style.display = 'none'; tail.style.display = 'none';
+      result.style.display = '';
+      card.classList.add('done');
+      timers.forEach(clearTimeout); timers = [];
+    });
+  }
+
+  $('replay').addEventListener('click', run);
+  $('cancel').addEventListener('click', () => { title.textContent = 'Отменено'; });
+  document.querySelectorAll('.seg button').forEach((b) => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('.seg button').forEach((x) => x.classList.remove('on'));
+      b.classList.add('on');
+      parts = Number(b.dataset.parts);
+      run();
+    });
+  });
+
+  run();
+</script>
+</body>
+</html>
