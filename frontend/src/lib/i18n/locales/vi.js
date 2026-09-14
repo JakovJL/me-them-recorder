@@ -506,6 +506,8 @@ export default {
   'summary.creating': 'Đang tạo tóm tắt',
   'summary.creatingDesc': 'Chỉ phân tích nội dung bản phiên âm hiện tại',
   'summary.createSummary': 'Tạo tóm tắt',
+  'summary.reasoningOn': 'Suy luận: bật',
+  'summary.reasoningOff': 'Suy luận: tắt',
   'summary.failed': 'Không thể tạo tóm tắt',
   'summary.retry': 'Thử lại',
   'summary.cancel': 'Hủy',

@@ -506,6 +506,8 @@ export default {
   'summary.creating': 'Creazione riepilogo',
   'summary.creatingDesc': 'Analisi solo del contenuto attuale della trascrizione',
   'summary.createSummary': 'Crea riepilogo',
+  'summary.reasoningOn': 'Ragionamento: attivo',
+  'summary.reasoningOff': 'Ragionamento: disattivato',
   'summary.failed': 'Impossibile creare il riepilogo',
   'summary.retry': 'Riprova',
   'summary.cancel': 'Annulla',

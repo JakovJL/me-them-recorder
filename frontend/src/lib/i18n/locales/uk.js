@@ -506,6 +506,8 @@ export default {
   'summary.creating': 'Створення підсумку',
   'summary.creatingDesc': 'Аналізування лише поточного вмісту транскрипту',
   'summary.createSummary': 'Створити підсумок',
+  'summary.reasoningOn': 'Міркування: увімк',
+  'summary.reasoningOff': 'Міркування: вимк',
   'summary.failed': 'Не вдалося створити підсумок',
   'summary.retry': 'Повторити',
   'summary.cancel': 'Скасувати',

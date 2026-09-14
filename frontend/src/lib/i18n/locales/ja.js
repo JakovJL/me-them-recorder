@@ -506,6 +506,8 @@ export default {
   'summary.creating': '要約を作成中',
   'summary.creatingDesc': '現在のトランスクリプト内容のみを分析中',
   'summary.createSummary': '要約を作成',
+  'summary.reasoningOn': '思考: オン',
+  'summary.reasoningOff': '思考: オフ',
   'summary.failed': '要約を作成できませんでした',
   'summary.retry': '再試行',
   'summary.cancel': 'キャンセル',

@@ -420,6 +420,7 @@ def _payload(
     schema_name: str = "meeting_analysis",
     provider_options: dict[str, Any] | None = None,
     structured_output: bool = True,
+    reasoning_field: str | None = None,
 ) -> dict[str, Any]:
     if not structured_output:
         system_prompt = (
@@ -440,6 +441,16 @@ def _payload(
         # truncated result is answered by the adaptive retry (compact
         # instruction) or an honest truncation error.
     }
+    if reasoning_field == "reasoning":
+        # OpenRouter's unified reasoning switch: hybrid-reasoning models skip
+        # the hidden-reasoning pass. Providers that do not support it ignore
+        # the field; a mandatory-reasoning model's 400 is answered by the
+        # transport's strip-and-retry.
+        payload["reasoning"] = {"enabled": False}
+    elif reasoning_field == "thinking":
+        # GLM endpoints control the same thing with their own field; the
+        # Custom transport strips it and retries when an endpoint rejects it.
+        payload["thinking"] = {"type": "disabled"}
     if provider_options is not None:
         payload["provider"] = copy.deepcopy(provider_options)
     if structured_output:
@@ -929,6 +940,7 @@ def _analyze_part(
     request_json: Callable[[dict[str, Any], str], dict[str, Any]],
     provider_name: str,
     system_prompt: str = _SYSTEM_PROMPT,
+    reasoning_field: str | None = None,
 ) -> tuple[dict[str, Any], str]:
     prompt = (
         f"Analyze transcript part {index} of {total}. Extract a concise summary, "
@@ -943,6 +955,7 @@ def _analyze_part(
             system_prompt=system_prompt,
             provider_options=provider_options,
             structured_output=structured_output,
+            reasoning_field=reasoning_field,
         ),
         key,
         _content_from_response,
@@ -967,6 +980,7 @@ def analyze_transcript(
     cancel: threading.Event | None = None,
     output_language: str | None = None,
     focus: dict[str, Any] | None = None,
+    disable_reasoning: bool = False,
 ) -> dict[str, Any]:
     """Analyze a completed transcript and return the stable UI/output shape.
 
@@ -975,6 +989,10 @@ def analyze_transcript(
     transcript. The base prompt already prefers the transcript's own language;
     pinning it explicitly is the reliable fallback some models need (they may
     otherwise pick an unrelated language).
+
+    ``disable_reasoning`` switches off the model's hidden-reasoning pass
+    (``reasoning: {"enabled": false}`` on OpenRouter, ``thinking:
+    {"type": "disabled"}`` on GLM endpoints) for faster, cheaper summaries.
 
     ``focus`` is the user's customization: which sections to include
     (``sections``), the detail level (``emphasis``: concise/standard/detailed),
@@ -999,6 +1017,11 @@ def analyze_transcript(
     part_results: list[dict[str, Any]] = []
     actual_models: list[str] = []
     system_prompt = _analysis_system_prompt(output_language, focus)
+    reasoning_field = (
+        ("reasoning" if provider == "openrouter" else "thinking")
+        if disable_reasoning
+        else None
+    )
     for index, chunk in enumerate(chunks, start=1):
         _raise_if_cancelled(cancel)
         part, actual_model = _analyze_part(
@@ -1012,6 +1035,7 @@ def analyze_transcript(
             request_json,
             provider_name,
             system_prompt=system_prompt,
+            reasoning_field=reasoning_field,
         )
         part_results.append(part)
         if actual_model:
@@ -1037,6 +1061,7 @@ def analyze_transcript(
                 system_prompt=system_prompt,
                 provider_options=provider_options,
                 structured_output=structured_output,
+                reasoning_field=reasoning_field,
             ),
             api_key,
             _content_from_response,

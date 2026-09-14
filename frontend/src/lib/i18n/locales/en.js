@@ -503,6 +503,8 @@ export default {
   'summary.creating': 'Creating summary',
   'summary.creatingDesc': 'Analyzing only the current transcript content',
   'summary.createSummary': 'Create summary',
+  'summary.reasoningOn': 'Reasoning: on',
+  'summary.reasoningOff': 'Reasoning: off',
   'summary.failed': 'Could not create summary',
   'summary.retry': 'Retry',
   'summary.cancel': 'Cancel',

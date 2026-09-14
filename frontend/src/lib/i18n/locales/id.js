@@ -506,6 +506,8 @@ export default {
   'summary.creating': 'Membuat ringkasan',
   'summary.creatingDesc': 'Hanya menganalisis konten transkrip saat ini',
   'summary.createSummary': 'Buat ringkasan',
+  'summary.reasoningOn': 'Penalaran: aktif',
+  'summary.reasoningOff': 'Penalaran: nonaktif',
   'summary.failed': 'Tidak dapat membuat ringkasan',
   'summary.retry': 'Coba lagi',
   'summary.cancel': 'Batal',

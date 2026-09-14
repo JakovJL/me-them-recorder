@@ -240,6 +240,7 @@ def analyze_transcript(
     cancel: threading.Event | None = None,
     output_language: str | None = None,
     focus: dict[str, Any] | None = None,
+    disable_reasoning: bool = False,
 ) -> dict[str, Any]:
     return core.analyze_transcript(
         segments,
@@ -255,6 +256,7 @@ def analyze_transcript(
         cancel=cancel,
         output_language=output_language,
         focus=focus,
+        disable_reasoning=disable_reasoning,
     )
 
 

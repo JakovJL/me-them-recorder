@@ -757,6 +757,7 @@ class WebApi:
             "auto_save_transcript": self.settings.auto_save_transcript,
             "auto_save_analysis": self.settings.auto_save_analysis,
             "glossary_auto_apply": self.settings.glossary_auto_apply,
+            "analysis_reasoning": self.settings.analysis_reasoning,
             "theme": self.settings.theme,
             "theme_style": self.settings.theme_style,
             "animations": self.settings.animations,
@@ -3888,6 +3889,24 @@ class WebApi:
         self.settings.auto_save_analysis = bool(value)
         self._persist_settings()
         self._put("settings", {"auto_save_analysis": self.settings.auto_save_analysis})
+
+    def set_analysis_reasoning(self, value: object) -> dict:
+        """Toggle the analysis model's hidden-reasoning pass for summaries.
+
+        On by default (reasoning improves factual grounding of the summary);
+        off makes hybrid-reasoning models answer in seconds. Persists
+        immediately and mirrors the value through a ``settings`` event, like
+        every sibling preference setter.
+        """
+        if self._reject_locked_configuration():
+            return {"ok": False, "error": _msg("warn.settingsLocked")}
+        self.settings.analysis_reasoning = bool(value)
+        self._persist_settings()
+        self._put(
+            "settings",
+            {"analysis_reasoning": self.settings.analysis_reasoning},
+        )
+        return {"ok": True, "value": self.settings.analysis_reasoning}
 
     def set_glossary_auto_apply(self, value: object) -> dict:
         """Toggle the deterministic post-transcript glossary rewrite.
@@ -8026,6 +8045,7 @@ class WebApi:
                         cancel=cancel,
                         output_language=self._analysis_output_language(segments),
                         focus=focus,
+                        disable_reasoning=not self.settings.analysis_reasoning,
                     )
                 else:
                     from analysis import analyze_transcript as run_analysis
@@ -8044,6 +8064,7 @@ class WebApi:
                         cancel=cancel,
                         output_language=self._analysis_output_language(segments),
                         focus=focus,
+                        disable_reasoning=not self.settings.analysis_reasoning,
                     )
                 # Decorate with a human-friendly model name so the UI can show
                 # "Cohere: North Mini Code (free)" instead of the raw id. The

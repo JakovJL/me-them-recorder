@@ -286,6 +286,27 @@ def test_truncated_custom_result_changes_request_before_retry(monkeypatch):
     assert "compact" in payloads[1]["messages"][0]["content"].lower()
 
 
+def test_custom_reasoning_disable_uses_thinking_field(monkeypatch):
+    payloads = []
+
+    def request(payload, api_key, *, base_url):
+        payloads.append(payload)
+        return _response(_analysis())
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+
+    custom_api.analyze_transcript(
+        [Segment(0, 1, "Hello")],
+        "",
+        base_url="http://localhost:1234/v1",
+        model="local-model",
+        disable_reasoning=True,
+    )
+
+    assert payloads[0]["thinking"] == {"type": "disabled"}
+    assert "reasoning" not in payloads[0]
+
+
 def test_custom_question_returns_provider_and_validated_evidence(monkeypatch):
     question = {
         "answer": "Friday",

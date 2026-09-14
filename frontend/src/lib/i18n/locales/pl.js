@@ -506,6 +506,8 @@ export default {
   'summary.creating': 'Tworzenie podsumowania',
   'summary.creatingDesc': 'Analizowanie tylko bieżącej zawartości transkryptu',
   'summary.createSummary': 'Utwórz podsumowanie',
+  'summary.reasoningOn': 'Rozumowanie: włączone',
+  'summary.reasoningOff': 'Rozumowanie: wyłączone',
   'summary.failed': 'Nie udało się utworzyć podsumowania',
   'summary.retry': 'Ponów',
   'summary.cancel': 'Anuluj',

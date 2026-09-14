@@ -471,6 +471,29 @@ def test_truncated_result_retries_with_compact_instruction_when_uncapped(monkeyp
     assert "compact" in calls[1]["messages"][0]["content"].lower()
 
 
+def test_reasoning_can_be_disabled_per_request(monkeypatch):
+    calls = []
+    responses = iter([_response(summary="Быстро", model="m")])
+
+    def fake_request(payload, key):
+        calls.append(payload)
+        return next(responses)
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+
+    analyze_transcript(
+        [Segment(0, 1, "Текст", speaker="me")], "key", disable_reasoning=True
+    )
+
+    assert calls[0]["reasoning"] == {"enabled": False}
+
+    calls.clear()
+    responses = iter([_response(summary="Обычно", model="m")])
+    analyze_transcript([Segment(0, 1, "Текст", speaker="me")], "key")
+    assert "reasoning" not in calls[0]
+    assert "thinking" not in calls[0]
+
+
 def test_repeated_truncation_stops_after_adaptive_retry(monkeypatch):
     calls = []
 

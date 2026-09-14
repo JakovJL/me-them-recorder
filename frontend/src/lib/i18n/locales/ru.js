@@ -503,6 +503,8 @@ export default {
   'summary.creating': 'Создаём резюме',
   'summary.creatingDesc': 'Анализируем только содержание текущего транскрипта',
   'summary.createSummary': 'Создать резюме',
+  'summary.reasoningOn': 'Размышления: вкл',
+  'summary.reasoningOff': 'Размышления: выкл',
   'summary.failed': 'Не удалось создать резюме',
   'summary.retry': 'Повторить',
   'summary.cancel': 'Отменить',

@@ -51,6 +51,21 @@ def test_set_glossary_auto_apply(monkeypatch):
     assert api.settings.glossary_auto_apply is False
 
 
+def test_set_analysis_reasoning(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    api.set_analysis_reasoning(False)
+
+    assert api.settings.analysis_reasoning is False
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["settings"]["analysis_reasoning"] is False
+
+    api.set_analysis_reasoning(1)
+    assert api.settings.analysis_reasoning is True
+
+
 def test_set_glossary_auto_apply_refused_while_locked(monkeypatch):
     from gui.web_api import _msg
 

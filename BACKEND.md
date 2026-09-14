@@ -113,6 +113,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   persist stays unconditional (it is loss prevention, not convenience), and a
   cancelled job still persists nothing. `set_auto_save_analysis` mirrors the
   transcript toggle's persist-and-emit contract.
+- `analysis_reasoning` (default `true`) lets the analysis model use its
+  hidden-reasoning pass for the meeting summary. When off, summary requests
+  carry the provider's reasoning-off switch — `reasoning: {"enabled": false}`
+  on OpenRouter, `thinking: {"type": "disabled"}` on GLM endpoints, both with
+  a strip-and-retry fallback for endpoints that reject the field. The
+  Summary tab toggle persists via `set_analysis_reasoning` (same
+  persist-and-emit contract); Q&A always keeps reasoning.
 - `glossary_auto_apply` (default `false`) runs the deterministic glossary post
   pass (`apply_entries` over the combined entries the pass itself used) right
   after a Quick/final/Improved transcript commits — BEFORE the auto-save disk

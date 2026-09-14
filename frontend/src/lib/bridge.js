@@ -106,6 +106,7 @@ function installDevApi() {
     auto_save_transcript: true,
     auto_save_analysis: true,
     glossary_auto_apply: false,
+    analysis_reasoning: true,
     theme: 'dark',
     theme_style: 'studio',
     animations: true,
@@ -253,6 +254,10 @@ function installDevApi() {
       set_glossary_auto_apply: async (value) => {
         state.glossary_auto_apply = Boolean(value);
         return { ok: true, value: state.glossary_auto_apply };
+      },
+      set_analysis_reasoning: async (value) => {
+        state.analysis_reasoning = Boolean(value);
+        return { ok: true, value: state.analysis_reasoning };
       },
       get_glossary_draft_state: async () => ({
         ok: true,

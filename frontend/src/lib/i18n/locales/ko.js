@@ -506,6 +506,8 @@ export default {
   'summary.creating': '요약 생성 중',
   'summary.creatingDesc': '현재 전사본 내용만 분석 중',
   'summary.createSummary': '요약 생성',
+  'summary.reasoningOn': '추론: 켬',
+  'summary.reasoningOff': '추론: 끔',
   'summary.failed': '요약을 생성할 수 없습니다',
   'summary.retry': '다시 시도',
   'summary.cancel': '취소',

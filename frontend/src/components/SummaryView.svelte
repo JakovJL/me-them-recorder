@@ -1,5 +1,5 @@
 <script>
-  import { Clock3, Coins, Layers3, RefreshCw, Save, Settings2, Sparkles, X } from 'lucide-svelte';
+  import { Clock3, Brain, Coins, Layers3, RefreshCw, Save, Settings2, Sparkles, X } from 'lucide-svelte';
   import { get } from 'svelte/store';
   import {
     analysis, analysisState, analysisError, analysisProgress,
@@ -16,6 +16,10 @@
 
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
+  // The bridge's settings event keeps the store in sync after the call.
+  function toggleReasoning() {
+    call('set_analysis_reasoning', !$settings.analysis_reasoning);
+  }
   // The displayed result carries the focus it was generated with (old saved
   // analyses have none and default to showing every section).
   $: resultSections = Array.isArray($analysis?.focus?.sections)
@@ -156,6 +160,14 @@
 
   {#if $analysis}
     <div class="actions">
+      <button
+        class="btn btn-ghost reasoning-toggle"
+        class:off={!$settings.analysis_reasoning}
+        on:click={toggleReasoning}
+        aria-pressed={$settings.analysis_reasoning}
+        title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}
+        disabled={analyzing}
+      ><Brain size={15} />{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
       <button class="btn btn-ghost" on:click={analyze} disabled={analyzing || asking || $transcriptDraft}><RefreshCw size={15} />{$t('summary.refresh')}</button>
       <button class="btn btn-primary" on:click={saveAnalysis} disabled={analyzing || asking}><Save size={15} />{$t('summary.save')}</button>
     </div>
@@ -212,6 +224,13 @@
           <span class="estimate-loading">{$t('summary.estimateUnavailable')}</span>
         {/if}
       </div>{/if}
+      <button
+        class="btn btn-ghost reasoning-toggle"
+        class:off={!$settings.analysis_reasoning}
+        on:click={toggleReasoning}
+        aria-pressed={$settings.analysis_reasoning}
+        title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}
+      ><Brain size={15} />{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
       <button class="btn btn-primary create" on:click={analyze} disabled={asking || $transcriptDraft}><Sparkles size={16} />{$t('summary.createSummary')}</button>
       <small class="hint sent-note">{$t('summary.sentToCloud')}</small>
     </EmptyState>
@@ -307,6 +326,8 @@
 </section>
 
 <style>
+  .reasoning-toggle.off { opacity: 0.55; }
+  .reasoning-toggle:disabled { opacity: 0.55; }
   /* The hosting pane clips its children (overflow: hidden), so this section
      is the single scroll container: when the focus panel pushes content past
      the fold, the whole view scrolls and nothing becomes unreachable. The

@@ -506,6 +506,8 @@ export default {
   'summary.creating': '正在生成摘要',
   'summary.creatingDesc': '仅分析当前转录稿内容',
   'summary.createSummary': '生成摘要',
+  'summary.reasoningOn': '思考：开',
+  'summary.reasoningOff': '思考：关',
   'summary.failed': '无法生成摘要',
   'summary.retry': '重试',
   'summary.cancel': '取消',

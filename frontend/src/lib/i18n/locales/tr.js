@@ -506,6 +506,8 @@ export default {
   'summary.creating': 'Özet oluşturuluyor',
   'summary.creatingDesc': 'Yalnızca mevcut transkript içeriği analiz ediliyor',
   'summary.createSummary': 'Özet oluştur',
+  'summary.reasoningOn': 'Akıl yürütme: açık',
+  'summary.reasoningOff': 'Akıl yürütme: kapalı',
   'summary.failed': 'Özet oluşturulamadı',
   'summary.retry': 'Yeniden dene',
   'summary.cancel': 'İptal',

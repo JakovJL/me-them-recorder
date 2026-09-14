@@ -506,6 +506,8 @@ export default {
   'summary.creating': 'Zusammenfassung wird erstellt',
   'summary.creatingDesc': 'Nur der aktuelle Inhalt der Abschrift wird analysiert',
   'summary.createSummary': 'Zusammenfassung erstellen',
+  'summary.reasoningOn': 'Denkprozess: ein',
+  'summary.reasoningOff': 'Denkprozess: aus',
   'summary.failed': 'Zusammenfassung konnte nicht erstellt werden',
   'summary.retry': 'Erneut versuchen',
   'summary.cancel': 'Abbrechen',

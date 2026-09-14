@@ -99,6 +99,7 @@ Two directions, both thread-safe:
   `set_analysis_provider`, `set_animations`, `set_language`, `set_local_device`,
   `set_theme`, `set_theme_style`, `set_recording_audio_format`, `set_delete_wav`,
   `set_auto_save_transcript`, `set_auto_save_analysis`, `set_glossary_auto_apply`,
+  `set_analysis_reasoning`,
   `get_glossary_draft_state()` (→ `{ok, ready, provider}` gating the hub's
   AI "Generate" button; OpenRouter ready ⇔ key saved, Custom ⇔ model + base
   URL, key optional), `generate_glossary_draft(description)` (→
@@ -944,7 +945,11 @@ string lives in the frontend dictionary.
     or Q&A as well as recording/transcription/save work.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
   states plus a preflight card showing estimated parts/requests, token range,
-  ordinary latency range, and selected-model cost. The loading state exposes a
+  ordinary latency range, and selected-model cost. A **Reasoning: on/off**
+  toggle (in the ready actions and next to the empty-state Create button)
+  persists `analysis_reasoning` through `set_analysis_reasoning` — off makes
+  the summary request carry the provider's reasoning-off switch so
+  hybrid-reasoning models answer in seconds. The loading state exposes a
   **Cancel** button that calls `cancel_analysis` (the backend releases the slot
   immediately and emits `analysis_state=idle` + a `status.analysisCancelled`
   toast, so the UI returns to its input-ready state at once and a new summary

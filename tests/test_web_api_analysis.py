@@ -238,7 +238,7 @@ def test_analyze_transcript_routes_to_custom_provider_without_key(monkeypatch):
     }
 
     def fake_analysis(segments, key, *, base_url, model, progress, cancel=None,
-                      output_language=None, focus=None):
+                      output_language=None, focus=None, disable_reasoning=False):
         seen.update(key=key, base_url=base_url, model=model)
         progress(1, 1)
         return expected
@@ -367,6 +367,7 @@ def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
         cancel=None,
         output_language=None,
         focus=None,
+        disable_reasoning=False,
     ):
         seen.update(
             segments=segments,
@@ -549,7 +550,7 @@ def test_stale_analysis_autosaves_to_original_meeting(monkeypatch, tmp_path):
     }
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False):
         api._content_gen += 1  # the user moved to another meeting mid-flight
         return payload
 
@@ -586,7 +587,7 @@ def test_cancelled_analysis_is_not_autosaved_even_when_job_stale(monkeypatch, tm
     (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False):
         api._content_gen += 1  # the user moved to another meeting mid-flight
         cancel.set()  # ...and pressed Cancel
         return {"summary": "не должно сохраниться", "model": "model:free"}
@@ -627,7 +628,7 @@ def test_stale_analysis_dropped_when_transcript_unsaved(monkeypatch, tmp_path):
     api = _stale_api(monkeypatch, tmp_path)  # no meeting_left.json on disk
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False):
         api._content_gen += 1
         return {"summary": "Итоги", "model": "model:free"}
 
@@ -652,7 +653,7 @@ def test_analysis_publishes_live_when_user_returns_to_same_meeting(monkeypatch, 
     payload = {"summary": "Итоги", "model": "model:free"}
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False):
         # The user browses to another meeting and then back to this one. That
         # changes the stem transiently but not the transcript content, so the
         # result must still publish here rather than be auto-saved.
@@ -679,7 +680,7 @@ def test_fresh_analysis_autosaves_to_the_open_meeting(monkeypatch, tmp_path):
     payload = {"summary": "Итоги", "model": "model:free"}
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False):
         return payload  # the user stays on this meeting the whole time
 
     monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
@@ -709,7 +710,7 @@ def test_fresh_analysis_autosave_disabled_keeps_manual_save(monkeypatch, tmp_pat
     (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False):
         return {"summary": "Итоги", "model": "model:free"}
 
     monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
@@ -734,7 +735,7 @@ def test_fresh_analysis_autosave_skipped_without_saved_transcript(monkeypatch, t
     api = _stale_api(monkeypatch, tmp_path)  # no meeting_left.json on disk
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False):
         return {"summary": "Итоги", "model": "model:free"}
 
     monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
@@ -766,7 +767,7 @@ def test_fresh_analysis_autosave_failure_keeps_ready(monkeypatch, tmp_path):
     monkeypatch.setattr(output_module, "write_analysis", broken_write)
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False):
         return {"summary": "Итоги", "model": "model:free"}
 
     monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
@@ -794,7 +795,7 @@ def test_analysis_progress_suppressed_after_user_leaves(monkeypatch):
     api = _stale_api(monkeypatch, Path("."))  # _last_stem == "meeting_left"
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False):
         api._last_stem = "other_meeting"  # user browsed away mid-flight
         progress(1, 2)  # must be suppressed: job no longer current
         api._last_stem = "meeting_left"  # user came back
@@ -1054,7 +1055,7 @@ def test_cancel_analysis_releases_slot_immediately(monkeypatch):
     api = _cancel_api(monkeypatch)
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False):
         # The worker would normally block on a provider request here; it is
         # deferred, so this body runs only when replayed below.
         return {"summary": "не должно дойти", "model": model}
@@ -1109,7 +1110,7 @@ def test_cancel_then_restart_analysis_passes_admission(monkeypatch):
     monkeypatch.setattr(
         analysis_module, "analyze_transcript",
         lambda segments, key, model, progress, allow_data_collection,
-        structured_output, cancel=None, output_language=None, focus=None: payload,
+        structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False: payload,
     )
     monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
     assert api.analyze_transcript() == {"ok": True}
@@ -1145,7 +1146,7 @@ def test_stale_worker_does_not_override_new_job(monkeypatch):
     monkeypatch.setattr(
         analysis_module, "analyze_transcript",
         lambda segments, key, model, progress, allow_data_collection,
-        structured_output, cancel=None, output_language=None, focus=None: {"summary": "B", "model": "m"},
+        structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False: {"summary": "B", "model": "m"},
     )
     monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
     assert api.analyze_transcript() == {"ok": True}
@@ -1214,7 +1215,7 @@ def test_cancel_analysis_fresh_event_per_job(monkeypatch):
     api = _cancel_api(monkeypatch)
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False):
         # If the event were stale-set from a previous run, this would raise.
         assert not cancel.is_set(), "cancel event must be fresh per job"
         progress(1, 1)
@@ -1261,7 +1262,7 @@ def test_analyze_transcript_forwards_focus_to_provider(monkeypatch):
     seen = {}
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False):
         seen.update(segments=segments, key=key, focus=focus)
         progress(1, 1)
         return expected

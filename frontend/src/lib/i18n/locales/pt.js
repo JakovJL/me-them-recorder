@@ -506,6 +506,8 @@ export default {
   'summary.creating': 'Criando resumo',
   'summary.creatingDesc': 'Analisando apenas o conteúdo atual da transcrição',
   'summary.createSummary': 'Criar resumo',
+  'summary.reasoningOn': 'Raciocínio: ligado',
+  'summary.reasoningOff': 'Raciocínio: desligado',
   'summary.failed': 'Não foi possível criar o resumo',
   'summary.retry': 'Tentar novamente',
   'summary.cancel': 'Cancelar',

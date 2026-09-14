@@ -131,6 +131,10 @@ class Settings:
     # on a committed transcript (Quick/final/improve). Off by default; the
     # one-level Undo snapshot still lets the user revert any pass.
     glossary_auto_apply: bool = False
+    # Let the analysis model use its hidden-reasoning pass for the meeting
+    # summary. On by default (reasoning improves factual grounding); the
+    # Summary tab toggle turns it off for faster, cheaper generations.
+    analysis_reasoning: bool = True
     # UI color theme: "dark" | "light".
     theme: str = "dark"
     # Visual style of the UI, independent of the dark/light theme:
@@ -213,6 +217,8 @@ class Settings:
             problems.append("auto_save_analysis должно быть true или false")
         if not isinstance(self.glossary_auto_apply, bool):
             problems.append("glossary_auto_apply должно быть true или false")
+        if not isinstance(self.analysis_reasoning, bool):
+            problems.append("analysis_reasoning должно быть true или false")
         if self.live_transcription_method not in LIVE_TRANSCRIPTION_METHODS:
             problems.append(
                 "Неизвестный метод живой транскрипции: "
