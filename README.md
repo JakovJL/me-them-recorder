@@ -382,7 +382,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1036 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1039 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -446,8 +446,13 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.206** — the glossary prompt budget becomes
-visible and manageable: editor rows gained up/down reorder buttons (position
+Current release: **v0.1.0-alpha.207** — AI glossary drafting now works with
+reasoning models (GLM flash and the like): requests set no output-token cap
+(a fixed cap only fed the model's hidden reasoning and returned empty text),
+the required JSON shape is stated in the prompt itself, and a truncated or
+malformed answer is retried adaptively — with the attempts logged — instead
+of failing with "the model returned invalid data". The glossary prompt budget
+becomes visible and manageable: editor rows gained up/down reorder buttons (position
 is the priority — earlier terms reach the model first) and a per-term
 "exclude from prompt" toggle, and the counter now states exactly how many
 flattened terms reach the model (X/Y) plus how many are excluded. An excluded

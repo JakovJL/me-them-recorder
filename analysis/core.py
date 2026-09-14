@@ -22,11 +22,12 @@ log = logging.getLogger(__name__)
 MAX_CHUNK_CHARS = 24_000
 MAX_RETRIES = 3
 MAX_RESULT_RETRIES = 3
-# Upper bound for the adaptive "length" retry. Realistic analysis output is
-# ~1k-6k tokens (the schema caps each field and the prompt keeps items compact);
-# a fully-loaded merge of a long, dense meeting can approach ~7k. The ceiling
-# sits comfortably above that without reaching the high max_tokens values that
-# make OpenRouter refuse to route (HTTP 404 "no endpoints") for capped models.
+# Upper bound for the adaptive "length" retry, kept only as a defensive
+# ceiling for payloads that still carry an explicit ``max_tokens``. App
+# payloads set none: reasoning models spend a fixed output budget on hidden
+# reasoning before any content appears, so an app-set cap starves the answer,
+# and explicit high values make OpenRouter refuse to route (HTTP 404 "no
+# endpoints") for capped models.
 MAX_RESULT_TOKENS = 12_000
 _TRUNCATION_REASONS = {"length", "max_tokens", "max_output_tokens"}
 
@@ -417,11 +418,6 @@ def _payload(
     system_prompt: str = _SYSTEM_PROMPT,
     schema: dict[str, Any] = _ANALYSIS_SCHEMA,
     schema_name: str = "meeting_analysis",
-    # Default output budget for one analysis part / the merge. 2_500 truncated
-    # dense parts (finish_reason=length -> invalid JSON -> a wasted retry), so it
-    # is raised to cover realistic parts (up to ~6k tokens) outright; the adaptive
-    # retry escalates to MAX_RESULT_TOKENS for an occasional very dense merge.
-    max_tokens: int = 6_000,
     provider_options: dict[str, Any] | None = None,
     structured_output: bool = True,
 ) -> dict[str, Any]:
@@ -437,7 +433,12 @@ def _payload(
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.1,
-        "max_tokens": max_tokens,
+        # No ``max_tokens``: reasoning models spend a fixed output budget on
+        # hidden reasoning first, so an app-set cap starves the answer, and
+        # explicit high values make OpenRouter refuse to route for capped
+        # models. The provider's own ceiling bounds runaway output; a
+        # truncated result is answered by the adaptive retry (compact
+        # instruction) or an honest truncation error.
     }
     if provider_options is not None:
         payload["provider"] = copy.deepcopy(provider_options)
@@ -653,6 +654,11 @@ def _length_retry_payload(payload: dict[str, Any]) -> dict[str, Any] | None:
         current_tokens = int(retry.get("max_tokens") or 0)
     except (TypeError, ValueError):
         current_tokens = 0
+    if current_tokens <= 0:
+        # No app-set cap: the provider's own ceiling truncated the result.
+        # Raising "the limit" would invent one the app never set; the caller
+        # falls back to the compact strategy instead.
+        return None
     next_tokens = min(
         MAX_RESULT_TOKENS,
         max(current_tokens * 2, current_tokens + 1_500),
@@ -761,9 +767,12 @@ def _request_validated(
                     next_payload = _plain_json_retry_payload(current_payload)
                     if next_payload is not None:
                         strategy = "plain_json"
-                if next_payload is None and "compact" not in used_strategies:
-                    strategy = "compact"
-                    next_payload = _compact_retry_payload(current_payload)
+            # Shared compact fallback: the length strategy returns None when
+            # the app set no cap (the provider's own ceiling truncated us),
+            # and a non-truncation failure with no plain-JSON downgrade left.
+            if next_payload is None and "compact" not in used_strategies:
+                strategy = "compact"
+                next_payload = _compact_retry_payload(current_payload)
 
             if next_payload is None or attempt == MAX_RESULT_RETRIES - 1:
                 if finish_reason in _TRUNCATION_REASONS:
@@ -802,7 +811,6 @@ def _question_payload(
         system_prompt=_QUESTION_SYSTEM_PROMPT,
         schema=_QUESTION_SCHEMA,
         schema_name="transcript_question_answer",
-        max_tokens=1_500,
         provider_options=provider_options,
         structured_output=structured_output,
     )
@@ -820,7 +828,6 @@ def _question_merge_payload(
         system_prompt=_QUESTION_MERGE_SYSTEM_PROMPT,
         schema=_QUESTION_SCHEMA,
         schema_name="transcript_question_answer",
-        max_tokens=1_500,
         provider_options=provider_options,
         structured_output=structured_output,
     )

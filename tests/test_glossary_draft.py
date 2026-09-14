@@ -2,7 +2,11 @@ import json
 
 import pytest
 
-from analysis.core import AnalysisError, StructuredOutputUnsupported
+from analysis.core import (
+    AnalysisError,
+    AnalysisTruncatedError,
+    StructuredOutputUnsupported,
+)
 from analysis.glossary_draft import (
     DraftDescriptionError,
     DraftProviderError,
@@ -119,6 +123,103 @@ def test_entries_shape_normalization_and_caps():
     assert payload["response_format"]["type"] == "json_schema"
     schema = payload["response_format"]["json_schema"]["schema"]
     assert schema["properties"]["entries"]["maxItems"] == MAX_TERMS
+
+
+def test_payload_has_no_token_limit_and_always_teaches_the_schema():
+    calls = []
+
+    def transport(payload, api_key):
+        calls.append(payload)
+        return _response([{"term": "Acme", "variants": []}])
+
+    for structured in (True, False):
+        generate_glossary_draft(
+            "desc",
+            provider="custom",
+            transport=transport,
+            model="m",
+            api_key="k",
+            base_url="",
+            output_language="en",
+            structured_output=structured,
+        )
+    for payload in calls:
+        # Reasoning models spend a fixed output budget on hidden reasoning
+        # before any JSON appears, so the app must not set a cap at all —
+        # the provider's own ceiling and the adaptive retries bound output.
+        assert "max_tokens" not in payload
+        # Providers that silently ignore ``response_format`` still learn the
+        # required envelope from the prompt itself.
+        assert '"entries"' in payload["messages"][0]["content"]
+
+
+def test_reasoning_starved_empty_response_is_retried_adaptively():
+    calls = []
+    starved = {
+        "model": "glm",
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "reasoning_content": "thinking",
+                },
+                "finish_reason": "length",
+            }
+        ],
+    }
+
+    def transport(payload, api_key):
+        calls.append(payload)
+        if len(calls) == 1:
+            return starved
+        return _response([{"term": "Acme", "variants": []}])
+
+    entries = generate_glossary_draft(
+        "desc",
+        provider="custom",
+        transport=transport,
+        model="m",
+        api_key="k",
+        base_url="http://localhost:1234",
+        output_language="ru",
+    )
+
+    assert entries == ["Acme"]
+    assert len(calls) == 2
+    assert all("max_tokens" not in payload for payload in calls)
+    # The retry adapted the request instead of repeating it verbatim.
+    assert calls[0]["messages"][0]["content"] != calls[1]["messages"][0]["content"]
+
+
+def test_permanent_reasoning_starvation_raises_truncated_error():
+    starved = {
+        "model": "glm",
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "reasoning_content": "thinking",
+                },
+                "finish_reason": "length",
+            }
+        ],
+    }
+
+    def transport(payload, api_key):
+        return starved
+
+    with pytest.raises(AnalysisTruncatedError):
+        generate_glossary_draft(
+            "desc",
+            provider="custom",
+            transport=transport,
+            model="m",
+            api_key="k",
+            base_url="http://localhost:1234",
+            output_language="ru",
+        )
 
 
 def test_plain_json_fallback_when_structured_output_unsupported():

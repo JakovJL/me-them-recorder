@@ -441,7 +441,7 @@ def test_invalid_analysis_result_is_retried_automatically(monkeypatch):
     assert calls[1] != calls[2]
 
 
-def test_truncated_result_retries_once_with_larger_output_budget(monkeypatch):
+def test_truncated_result_retries_with_compact_instruction_when_uncapped(monkeypatch):
     responses = iter([
         {"model": "short:free", "choices": [{
             "message": {"content": '{"summary":"Обрезано'},
@@ -463,8 +463,12 @@ def test_truncated_result_retries_once_with_larger_output_budget(monkeypatch):
     assert result["summary"] == "Полный ответ"
     assert len(calls) == 2
     assert calls[0]["model"] == calls[1]["model"] == "openrouter/free"
-    assert calls[0]["max_tokens"] == 6_000
-    assert calls[1]["max_tokens"] == 12_000
+    # No explicit output cap anywhere: the provider's own ceiling triggered
+    # the truncation, so the retry adapts the prompt instead of raising a
+    # limit it never set.
+    assert "max_tokens" not in calls[0]
+    assert "max_tokens" not in calls[1]
+    assert "compact" in calls[1]["messages"][0]["content"].lower()
 
 
 def test_repeated_truncation_stops_after_adaptive_retry(monkeypatch):

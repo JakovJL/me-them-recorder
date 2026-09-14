@@ -130,7 +130,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `analysis/glossary_draft.py`): only the cleaned description plus the UI
   language name and the user's data-collection policy leave the machine; the
   strict `{entries: [{term, variants}]}` schema response is normalized and
-  returned without persisting anything. `get_glossary_draft_state()` reports
+  returned without persisting anything. Requests set no `max_tokens` (a fixed
+  cap starves reasoning models that spend the output budget on hidden
+  reasoning before writing any JSON) and the `{entries: [...]}` envelope
+  travels in the prompt in both structured and plain mode (some providers,
+  e.g. z.ai, silently ignore `response_format: json_schema`). Parse failures
+  run through the shared adaptive retry (`core._request_validated`): a
+  truncated output retries with a compact instruction, a rejected
+  `response_format` downgrades to plain JSON, every adaptation is logged, and
+  exhaustion raises the localized truncation/invalid-response errors.
+  `get_glossary_draft_state()` reports
   provider readiness (OpenRouter ⇔ key saved; Custom ⇔ model + base URL, key
   optional) with no caching.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or

@@ -238,7 +238,12 @@ def test_truncated_custom_result_changes_request_before_retry(monkeypatch):
 
     assert len(payloads) == 2
     assert payloads[1] != payloads[0]
-    assert payloads[1]["max_tokens"] > payloads[0]["max_tokens"]
+    # No explicit output cap: the provider's own ceiling caused the
+    # truncation, so the retry adapts the prompt (compact instruction)
+    # instead of raising a limit the app never set.
+    assert "max_tokens" not in payloads[0]
+    assert "max_tokens" not in payloads[1]
+    assert "compact" in payloads[1]["messages"][0]["content"].lower()
 
 
 def test_custom_question_returns_provider_and_validated_evidence(monkeypatch):

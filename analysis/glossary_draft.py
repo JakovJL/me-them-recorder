@@ -16,11 +16,10 @@ import json
 from typing import Any, Callable
 
 from analysis.core import (
-    MAX_RETRIES,
     AnalysisError,
     AnalysisResultError,
-    StructuredOutputUnsupported,
     _json_from_response,
+    _request_validated,
 )
 from analysis.core import (
     UI_LANGUAGE_NAMES,  # noqa: F401  (re-exported for the bridge/tests)
@@ -113,15 +112,14 @@ def _payload(
                 f"{system_prompt}\nWrite term spellings the user would expect "
                 f"in {name} ({output_language})."
             )
+    # The schema always travels in the prompt: providers that silently ignore
+    # ``response_format`` (observed on z.ai/GLM) still learn the required
+    # ``{"entries": [...]}`` envelope instead of guessing the shape.
+    system_prompt = (
+        f"{system_prompt}\nReturn one JSON object matching this schema exactly:\n"
+        f"{json.dumps(_DRAFT_SCHEMA, ensure_ascii=False, separators=(',', ':'))}"
+    )
     user_prompt = f"Role or meeting topic: {description}"
-    if not structured_output:
-        # The analysis core's plain-JSON mode: without ``response_format`` the
-        # schema travels inside the prompt, otherwise the model has no way to
-        # know the expected ``{"entries": [...]}`` envelope at all.
-        system_prompt = (
-            f"{system_prompt}\nReturn one JSON object matching this schema exactly:\n"
-            f"{json.dumps(_DRAFT_SCHEMA, ensure_ascii=False, separators=(',', ':'))}"
-        )
     payload = {
         "model": model,
         "messages": [
@@ -129,7 +127,11 @@ def _payload(
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.4,
-        "max_tokens": 1_500,
+        # No ``max_tokens``: reasoning models spend a fixed output budget on
+        # hidden reasoning first (observed: 1.5k reasoning tokens and an
+        # empty answer on GLM flash), so any app-set cap starves the actual
+        # JSON. The provider's own ceiling bounds runaway output and the
+        # adaptive retry answers a truncated result honestly.
     }
     if provider_options is not None:
         payload["provider"] = copy.deepcopy(provider_options)
@@ -145,30 +147,16 @@ def _payload(
     return payload
 
 
-def _plain_retry(payload: dict[str, Any]) -> dict[str, Any] | None:
-    """The analysis core's downgrade: schema instruction in the prompt."""
-    if "response_format" not in payload:
-        return None
-    downgraded = dict(payload)
-    downgraded.pop("response_format", None)
-    schema = _DRAFT_SCHEMA
-    downgraded["messages"] = list(payload["messages"])
-    downgraded["messages"][-1] = {
-        "role": "user",
-        "content": (
-            f"{payload['messages'][-1]['content']}\n"
-            "Return one JSON object matching this schema exactly:\n"
-            f"{json.dumps(schema, ensure_ascii=False, separators=(',', ':'))}"
-        ),
-    }
-    return downgraded
-
-
 def _entries_from_response(response: dict[str, Any]) -> list[dict[str, Any]]:
     value, _model = _json_from_response(response)
     if not isinstance(value, dict) or not isinstance(value.get("entries"), list):
         raise AnalysisResultError("Модель вернула черновик неверной структуры")
     return serialize_entries(normalize_entries(value["entries"]))
+
+
+def _parse_draft_entries(response: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
+    """Adapter for ``core._request_validated`` (parser returns value + model)."""
+    return _entries_from_response(response), ""
 
 
 def generate_glossary_draft(
@@ -188,8 +176,11 @@ def generate_glossary_draft(
     ``transport`` is the analysis provider's ``request_json`` callable (the
     bridge passes OpenRouter's or Custom API's). Raises ``DraftDescriptionError``
     for an empty description and ``DraftProviderError`` when no provider/model
-    is configured; any transport/parse failure surfaces as an ``AnalysisError``
-    subclass with a localized message key.
+    is configured; transport/parse failures go through the shared adaptive
+    retry (``core._request_validated``): a truncated output retries with a
+    compact instruction, a rejected ``response_format`` downgrades to plain
+    JSON, and every adaptation is logged. Exhaustion surfaces as an
+    ``AnalysisError`` subclass with a localized message key.
     """
     text = clean_description(description)
     if not text:
@@ -206,24 +197,11 @@ def generate_glossary_draft(
         structured_output=structured_output,
         provider_options=provider_options,
     )
-    for attempt in range(MAX_RETRIES):
-        try:
-            response = transport(payload, api_key)
-        except StructuredOutputUnsupported:
-            downgraded = _plain_retry(payload)
-            if downgraded is None:
-                raise
-            payload = downgraded
-            continue
-        try:
-            return _entries_from_response(response)
-        except AnalysisError as exc:
-            if attempt == MAX_RETRIES - 1:
-                raise AnalysisResultError(
-                    f"{exc} (после {attempt + 1} попыток)"
-                ) from exc
-            downgraded = _plain_retry(payload)
-            if downgraded is None:
-                raise AnalysisResultError(str(exc)) from exc
-            payload = downgraded
-    raise AnalysisResultError("Провайдер не вернул корректный черновик")
+    entries, _model = _request_validated(
+        payload,
+        api_key,
+        _parse_draft_entries,
+        request_json=transport,
+        provider_name="Glossary draft",
+    )
+    return entries
