@@ -45,11 +45,20 @@ def serialize_entries(entries: list[TemplateEntry]) -> list:
 
     An entry without variants serializes as a plain string — byte-identical to
     the legacy flat glossary format — while one with variants serializes as an
-    object, keeping the file compact and readable.
+    object, keeping the file compact and readable. An entry excluded from the
+    prompt always serializes as an object carrying ``"prompt": false`` (a
+    plain string has nowhere to keep the flag); included entries never carry
+    the key.
     """
     out: list = []
     for entry in entries:
-        if entry.variants:
+        if not entry.prompt:
+            item: object = {"term": entry.term}
+            if entry.variants:
+                item["variants"] = list(entry.variants)
+            item["prompt"] = False
+            out.append(item)
+        elif entry.variants:
             out.append({"term": entry.term, "variants": list(entry.variants)})
         else:
             out.append(entry.term)

@@ -646,7 +646,7 @@ describe('theme.css focus indicators', () => {
   test('one field halo for text fields and composers', () => {
     assert.match(css, /\.focus-halo:focus,\s*\.focus-halo:focus-within \{[\s\S]{0,140}?box-shadow: 0 0 0 3px color-mix\(in srgb, var\(--accent\) 22%, transparent\)/);
     for (const name of [
-      'Dropdown.svelte', 'ChipInput.svelte', 'VariantChipInput.svelte',
+      'Dropdown.svelte', 'GlossaryEditor.svelte',
       'TranscriptView.svelte', 'QuestionsView.svelte', 'LivePanel.svelte',
     ]) {
       assert.match(component(name), /class="[^"]*\bfocus-halo\b/, `${name} composes the field halo`);
@@ -654,8 +654,7 @@ describe('theme.css focus indicators', () => {
     assert.doesNotMatch(component('SettingsDialog.svelte'), /\.search-row input:focus/);
     assert.doesNotMatch(component('SettingsDialog.svelte'), /\.live-interval-num:focus/);
     assert.doesNotMatch(component('SummaryView.svelte'), /\.focus-input:focus/);
-    assert.doesNotMatch(component('ChipInput.svelte'), /:focus-within/);
-    assert.doesNotMatch(component('VariantChipInput.svelte'), /:focus-within/);
+    assert.doesNotMatch(component('GlossaryEditor.svelte'), /:focus-within/);
     assert.doesNotMatch(component('QuestionsView.svelte'), /\.composer:focus-within/);
     assert.doesNotMatch(component('LivePanel.svelte'), /textarea:focus/);
   });
@@ -827,7 +826,7 @@ describe('theme.css label and hint recipes', () => {
   test('no component re-declares the caps label recipe', () => {
     for (const name of [
       'Sidebar.svelte', 'SettingsDialog.svelte', 'QuestionsView.svelte',
-      'LivePanel.svelte', 'VariantChipInput.svelte', 'Dropdown.svelte',
+      'LivePanel.svelte', 'GlossaryEditor.svelte', 'Dropdown.svelte',
     ]) {
       assert.doesNotMatch(
         component(name), /text-transform: uppercase/,
@@ -837,14 +836,15 @@ describe('theme.css label and hint recipes', () => {
   });
 
   test('micro text comes from the type scale', () => {
-    assert.doesNotMatch(component('VariantChipInput.svelte'), /font-size: 10px/);
+    assert.doesNotMatch(component('GlossaryEditor.svelte'), /font-size: 10px/);
     assert.doesNotMatch(component('Recorder.svelte'), /font-size: 9px/);
     assert.doesNotMatch(component('SummaryView.svelte'), /font-size: 11px/);
   });
 
   test('hint prose composes the shared recipe', () => {
     for (const name of [
-      'ActionRow.svelte', 'FirstRunGuide.svelte', 'HistoryView.svelte',
+      'ActionRow.svelte', 'FirstRunGuide.svelte', 'GlossaryEditor.svelte',
+      'GlossaryHubDialog.svelte', 'HistoryView.svelte',
       'ImproveTranscriptDialog.svelte', 'LivePanel.svelte', 'ParticipationView.svelte',
       'QuestionsView.svelte', 'Recorder.svelte', 'RightSidebar.svelte',
       'SettingsDialog.svelte', 'Sidebar.svelte', 'SummaryView.svelte',
@@ -888,7 +888,6 @@ describe('shared container surfaces', () => {
     'MessagesDialog.svelte': { panel: ['row'] },
     'LocalSetupDialog.svelte': { panel: ['component'] },
     'UpdateDialog.svelte': { panel: ['notes'] },
-    'TemplateManagerDialog.svelte': { panel: ['template-card'] },
     'ImproveTranscriptDialog.svelte': { panel: ['engine-card', 'diarization-option'] },
     'EmptyState.svelte': { panel: ['empty-state.panel'] },
     'Recorder.svelte': { panel: ['import-card'], well: ['import-file', 'import-nosplit'] },
@@ -897,7 +896,7 @@ describe('shared container surfaces', () => {
     'TranscriptView.svelte': { panel: ['speaker-names', 'more-menu'], shape: ['more-menu'], shadow: ['more-menu'] },
     'QuestionsView.svelte': { panel: ['answer-card'], shape: ['answer-card'] },
     'LivePanel.svelte': { panel: ['qa-answer'], shape: ['qa-answer'] },
-    'SummaryView.svelte': { panel: ['estimate-card', 'focus-panel-inner'] },
+    'SummaryView.svelte': { panel: ['focus-panel-inner'] },
     'SettingsDialog.svelte': {
       panel: ['privacy-card', 'key-card', 'preference-card', 'device-card', 'model-card', 'style-card', 'choice-card', 'coming-soon', 'status-item'],
     },
@@ -957,7 +956,7 @@ describe('shared container surfaces', () => {
     assert.match(transcripts, /class:accent=\{/);
     assert.match(transcripts, /class:danger=\{/);
     assert.match(transcripts, /class="quick-notice notice accent"/);
-    assert.match(transcripts, /class="quick-notice final-notice notice success"/);
+    assert.doesNotMatch(transcripts, /final-notice/);
     assert.match(component('ExitConfirmDialog.svelte'), /class="notice warn"/);
     assert.match(component('FirstRunGuide.svelte'), /class="card-error notice danger"/);
     assert.match(component('ImproveTranscriptDialog.svelte'), /class="cloud-note notice warn"/);

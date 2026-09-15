@@ -101,6 +101,20 @@ def test_save_round_trips_through_load(tmp_path):
     assert load_templates(path) == store
 
 
+def test_save_round_trip_keeps_prompt_flag(tmp_path):
+    path = tmp_path / "templates.json"
+    store = _store(templates=[
+        {"name": "Acme kickoff", "terms": [
+            "Acme Corp",
+            {"term": "митап", "variants": ["митинг"], "prompt": False},
+        ]},
+    ])
+
+    save_templates(store, path)
+
+    assert load_templates(path) == store
+
+
 def test_save_writes_utf8_and_indent(tmp_path):
     path = tmp_path / "templates.json"
     save_templates(_store(templates=[{"name": "митап", "terms": ["митинг"]}]), path)
@@ -127,6 +141,21 @@ def test_serialize_entries_collapses_plain_terms_to_strings():
     assert serialize_entries(entries) == [
         "Acme Corp",
         {"term": "митап", "variants": ["митинг"]},
+    ]
+
+
+def test_serialize_entries_keeps_excluded_flag():
+    entries = [
+        TemplateEntry(term="Acme Corp"),
+        TemplateEntry(term="митап", variants=("митинг",)),
+        TemplateEntry(term="Out", variants=("outt",), prompt=False),
+        TemplateEntry(term="Bare", prompt=False),
+    ]
+    assert serialize_entries(entries) == [
+        "Acme Corp",
+        {"term": "митап", "variants": ["митинг"]},
+        {"term": "Out", "variants": ["outt"], "prompt": False},
+        {"term": "Bare", "prompt": False},
     ]
 
 

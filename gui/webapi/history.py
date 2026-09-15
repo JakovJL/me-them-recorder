@@ -1,0 +1,433 @@
+"""History domain of the WebApi bridge: saved-meeting CRUD and cleanup.
+
+All methods were moved verbatim from ``gui/web_api.py``; the composition root
+inherits ``HistoryMixin`` so the public js_api contract is unchanged.
+"""
+from __future__ import annotations
+
+import copy
+import logging
+import time
+from pathlib import Path
+from typing import Optional
+
+from gui.webapi._common import msg
+
+log = logging.getLogger(__name__)
+
+
+class HistoryMixin:
+    """Saved-meeting history: list, open, delete, rename, export, cleanup."""
+
+    @staticmethod
+    def _meeting_history() -> list[dict]:
+        from output import list_saved_meetings
+
+        return list_saved_meetings()
+
+    def _emit_meeting_history(self) -> None:
+        self._put("meeting_history", self._meeting_history())
+
+    def get_meeting_audio(self) -> dict:
+        """Playable source-audio URLs for the current workspace meeting.
+
+        Read-only: reports only tracks that still exist on disk, so a deleted
+        source file simply disappears from the player instead of breaking it.
+        URLs point at the loopback media server because WebView2 refuses
+        ``file://`` media on the page's HTTP origin.
+        """
+        from audio.media_server import url_for as media_url_for
+
+        tracks = []
+        for label, value in (getattr(self, "_last_wavs", {}) or {}).items():
+            path = Path(value)
+            if path.is_file():
+                tracks.append({"label": label, "url": media_url_for(path)})
+        tracks.sort(key=lambda track: (track["label"] != "me", track["label"]))
+        return {"ok": True, "tracks": tracks}
+
+    def list_meetings(self) -> dict:
+        """Return saved transcripts that can be reopened in the workspace."""
+        return {"ok": True, "meetings": self._meeting_history()}
+
+    def load_meeting(self, stem: str) -> dict:
+        """Replace the current workspace with one saved transcript.
+
+        Browsing stays available while an analysis or question runs in the
+        background: the in-flight job detects the workspace change on completion
+        and persists its result for the meeting it belongs to. Recording, saving,
+        and transcription still block loading (they mutate the workspace live).
+        """
+        if (
+            getattr(self, "_saving_recording", False)
+            or getattr(self, "session", None) is not None
+            or getattr(self, "_transcribing", False)
+        ):
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        try:
+            from output import load_saved_meeting
+
+            loaded = load_saved_meeting(stem)
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+
+        segments = loaded["segments"]
+        loaded_stem = str(loaded["stem"])
+        transcription = dict(loaded.get("transcription", {}))
+        # Resolve the saved analysis (and its display model name) before taking
+        # the state lock so the lock is held only briefly.
+        saved_analysis = loaded["analysis"]
+        saved_qa = list(loaded.get("qa_history", []))
+        if isinstance(saved_analysis, dict):
+            # Analyses saved before provider selection were necessarily OpenRouter.
+            saved_analysis.setdefault("provider", "openrouter")
+            if saved_analysis.get("model") and not saved_analysis.get("model_name"):
+                saved_analysis["model_name"] = self._resolve_analysis_model_name(
+                    str(saved_analysis["provider"]),
+                    str(saved_analysis["model"]),
+                )
+        with self._transcribe_state_lock:
+            # Opening a meeting deliberately does NOT bump ``_content_gen``: a
+            # background job that belongs to this very meeting stays live and
+            # publishes its result here on completion, so returning to a meeting
+            # whose summary is still generating shows it finish instead of an
+            # idle "create summary" button.
+            self._last_segments = segments
+            self._last_segments_raw = []
+            self._last_transcript_is_draft = bool(loaded.get("draft", False))
+            self._last_transcript_quality = str(
+                transcription.get("quality", "improved")
+            )
+            self._last_transcription_engine = str(
+                transcription.get("engine", "")
+            )
+            self._last_transcription_method = str(
+                transcription.get("method", "")
+            )
+            self._last_transcription_model_id = str(
+                transcription.get("model_id", "")
+            )
+            self._last_transcription_language = str(
+                transcription.get("language", "")
+            )
+            self._last_remote_speakers_combined = bool(
+                transcription.get("remote_speakers_combined", False)
+            )
+            self._last_meeting_glossary = copy.deepcopy(
+                transcription.get("meeting_glossary", [])
+            )
+            self._last_stem = loaded_stem
+            self._loaded_stem = loaded_stem
+            self._them_name = ""
+            self._meeting_title = ""
+            self._last_max_speakers = None
+            self._transcription_warning = ""
+            self._meeting_speaker_names = {
+                loaded_stem: self._speaker_name_map(segments)
+            }
+            self._meeting_glossary = []
+            self._meeting_template = None
+            self._template_apply_undo = None
+            self._transcript_content_dirty = False
+            analysis_running_here = (
+                self._analyzing and self._analysis_job_stem == loaded_stem
+            )
+            question_running_here = (
+                self._asking_question and self._question_job_stem == loaded_stem
+            )
+            if analysis_running_here:
+                self._last_analysis = None
+                self._analysis_state = "running"
+            else:
+                self._last_analysis = saved_analysis
+                self._analysis_state = "ready" if saved_analysis else "idle"
+            self._analysis_error = ""
+            self._question_state = "running" if question_running_here else "idle"
+            self._question_error = ""
+            self._question_history = list(saved_qa)
+            # Publish the analysis/question state under the lock so it is queued
+            # before any concurrent background job — which must read
+            # ``_last_stem`` under this same lock to decide where its result
+            # goes — can emit its completion. That ordering is what guarantees a
+            # "running" workspace is always resolved by the job that owns it.
+            self._put("analysis_done", self._last_analysis)
+            self._put("analysis_state", self._analysis_state)
+            self._put("analysis_error", "")
+            self._put("question_restore", list(self._question_history))
+            self._put("question_state", self._question_state)
+        self._last_mode = "saved"
+        self._has_transcript = bool(segments)
+        self._transcription_state = "ready" if segments else "idle"
+        self._capture_warning = ""
+
+        from audio.io import find_recording_audio
+
+        import gui.web_api as _root
+
+        me_path = find_recording_audio(_root.RECORDINGS_DIR, self._last_stem, "me")
+        them_path = find_recording_audio(
+            _root.RECORDINGS_DIR,
+            self._last_stem,
+            "them",
+            me_path.suffix if me_path is not None else "",
+        )
+        self._last_wavs = {}
+        if me_path is not None:
+            self._last_wavs["me"] = str(me_path)
+        if them_path is not None:
+            self._last_wavs["them"] = str(them_path)
+        if "me" in self._last_wavs and "them" in self._last_wavs:
+            # Online meetings have the same two source tracks as Call, but
+            # their remote turns retain speaker_id values. Use that persisted
+            # shape when reopening a meeting because mode itself is not stored
+            # in the transcript JSON schema.
+            self._last_mode = (
+                "online"
+                if any(getattr(segment, "speaker_id", None) for segment in segments)
+                else "call"
+            )
+        elif "me" in self._last_wavs:
+            self._last_mode = "room"
+        if self._last_mode == "room" or any(
+            getattr(segment, "speaker_id", None) for segment in segments
+        ):
+            self._ensure_speaker_ids(segments)
+            self._meeting_speaker_names = {
+                loaded_stem: self._speaker_name_map(segments)
+            }        # Reloaded meetings default to diarization-on retry; the imported-audio
+        # no-split choice is not persisted to the transcript schema.
+        self._last_with_diarization = True
+        # The sidebar's Meeting details fields now edit the *saved* meeting:
+        # prefill them with the persisted title and (Call mode only) the frozen
+        # "them" display name, and mark the context as loaded so the frontend
+        # routes changes straight back into this meeting.
+        from output import load_meeting_title
+
+        self._put(
+            "meeting_context",
+            {
+                "meeting_glossary": [],
+                "them_name": self._call_them_name(segments),
+                "meeting_title": load_meeting_title(loaded_stem),
+                "loaded": True,
+                "mode": self._last_mode,
+            },
+        )
+
+        meeting = next(
+            (
+                item for item in self._meeting_history()
+                if item.get("stem") == self._last_stem
+            ),
+            {
+                "stem": self._last_stem,
+                "saved_at": loaded["saved_at"],
+                "segment_count": len(segments),
+                "duration": max((segment.end for segment in segments), default=0),
+                "excerpt": "",
+                "has_analysis": self._last_analysis is not None,
+            },
+        )
+        # Send the real capture mode (call/room/online), inferred just above
+        # from the saved source tracks, so the right-sidebar meta never renders
+        # a literal "mode.saved" i18n key.
+        self._put("done", (
+            self._last_stem,
+            self._segment_payload(segments),
+            self._last_mode,
+            {
+                "draft": bool(loaded.get("draft", False)),
+                "finalizing": False,
+                "quality": self._last_transcript_quality,
+                "remote_speakers_combined": (
+                    self._last_remote_speakers_combined
+                ),
+            },
+        ))
+        self._put("transcript_quality", self._last_transcript_quality)
+        self._put("transcript_draft", bool(loaded.get("draft", False)))
+        self._put("has_wav", bool(self._last_wavs))
+        self._put("capture_warning", "")
+        self._put("transcription_warning", "")
+        self._put("meeting_loaded", meeting)
+        self._put("status", msg("status.openedMeeting", stem=self._last_stem))
+        return {"ok": True, "meeting": meeting}
+
+    def delete_meeting(self, stem: str) -> dict:
+        """Delete all saved output files for a meeting."""
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        try:
+            from output import delete_saved_meeting
+
+            with self._transcribe_state_lock:
+                with self._output_guard():
+                    deleted = delete_saved_meeting(stem)
+                current = self._last_stem == stem
+                if current:
+                    self._content_gen += 1
+                    with self._gen_lock:
+                        self._gen += 1
+                    self._last_segments = []
+                    self._last_segments_raw = []
+                    self._meeting_speaker_names = {}
+                    self._loaded_stem = None
+                    self._last_transcript_is_draft = False
+                    self._transcript_content_dirty = False
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        if current:
+            self._has_transcript = False
+            self._last_analysis = None
+            self._analysis_state = "idle"
+            self._analysis_error = ""
+            self._question_state = "idle"
+            self._question_error = ""
+            self._question_history = []
+            self._put("done", (stem, [], "saved"))
+            self._put("has_transcript", False)
+            self._put("analysis_done", None)
+            self._put("analysis_state", "idle")
+            self._put("question_reset", None)
+        self._emit_meeting_history()
+        return {"ok": True, "deleted": deleted}
+
+    def rename_meeting(self, stem: str, title: str) -> dict:
+        """Set or clear a user-friendly title for a saved meeting."""
+        try:
+            from output import save_meeting_title
+
+            save_meeting_title(stem, title)
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        self._emit_meeting_history()
+        return {"ok": True, "title": title.strip()}
+
+    def export_meeting(self, stem: str) -> dict:
+        """Export a saved meeting as a single Markdown file."""
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        try:
+            from output import export_markdown
+
+            analysis_override = (
+                copy.deepcopy(self._last_analysis)
+                if stem == getattr(self, "_last_stem", "")
+                and isinstance(getattr(self, "_last_analysis", None), dict)
+                else None
+            )
+            with self._output_guard():
+                path = export_markdown(
+                    stem,
+                    analysis_override=analysis_override,
+                )
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        return {"ok": True, "path": str(path)}
+
+    def clear_recordings(self, max_age_days: Optional[int] = None) -> dict:
+        """Delete source audio only; completed transcript files are untouched.
+
+        ``max_age_days`` narrows the sweep to files whose modification time
+        (the moment the recording finished writing) is at least that many days
+        old; ``None`` keeps the historic behavior of deleting every
+        source-audio file. Invalid ages are rejected outright — falling back
+        to "delete everything" on bad input would be dangerous.
+        """
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": msg("error.draftNotFinal")}
+        if self._configuration_locked():
+            return {
+                "ok": False,
+                "error": msg("warn.clearUnavailable"),
+            }
+        cutoff: Optional[float] = None
+        if max_age_days is not None:
+            try:
+                days = int(max_age_days)
+            except (TypeError, ValueError):
+                return {"ok": False, "error": msg("error.invalidCleanupAge")}
+            if days <= 0:
+                return {"ok": False, "error": msg("error.invalidCleanupAge")}
+            cutoff = time.time() - days * 86400.0
+        deleted = 0
+        skipped = 0
+        freed_bytes = 0
+        errors = []
+        import gui.web_api as _root
+
+        try:
+            from audio.io import source_audio_files
+
+            paths = source_audio_files(_root.RECORDINGS_DIR)
+        except OSError as exc:
+            log.warning("recordings cleanup scan failed: %s", exc)
+            return {
+                "ok": False,
+                "error": msg("error.folderReadFailed", message=str(exc)),
+            }
+        for path in paths:
+            try:
+                stat = path.stat()
+                size = stat.st_size
+                mtime = stat.st_mtime
+            except OSError:
+                if cutoff is not None:
+                    # Unknown age: never guess with a scoped deletion.
+                    skipped += 1
+                    continue
+                size = 0
+                mtime = 0.0
+            if cutoff is not None and mtime >= cutoff:
+                skipped += 1
+                continue
+            try:
+                path.unlink()
+                deleted += 1
+                freed_bytes += size
+            except OSError as exc:
+                log.warning("recording cleanup failed for %s: %s", path, exc)
+                errors.append(path.name)
+        self._last_wavs = {
+            key: value for key, value in self._last_wavs.items()
+            if Path(value).exists()
+        }
+        storage = _root._recordings_storage_state()
+        self._put("has_wav", bool(self._last_wavs))
+        self._put("storage", storage)
+        result = {
+            "ok": not errors,
+            "deleted": deleted,
+            "skipped": skipped,
+            "freed_bytes": freed_bytes,
+            "storage": storage,
+        }
+        if errors:
+            result["error"] = msg("error.deleteFailed", names=", ".join(errors))
+        return result
+
+    def copy_saved_meeting(self, stem: str) -> dict:
+        """Copy a saved transcript without sending its full text over the bridge."""
+        import gui.web_api as _root  # clipboard is patchable on the root module
+
+        try:
+            from output import load_saved_meeting
+            from transcribe.types import segment_speaker_label
+
+            segments = load_saved_meeting(stem)["segments"]
+            lines = []
+            for segment in segments:
+                seconds = max(0, int(segment.start))
+                hours, remainder = divmod(seconds, 3600)
+                minutes, seconds = divmod(remainder, 60)
+                label = segment_speaker_label(segment)
+                lines.append(
+                    f"[{hours:02d}:{minutes:02d}:{seconds:02d}] "
+                    f"{label}: {segment.text}"
+                )
+            _root._set_clipboard("\n".join(lines))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("copy saved meeting failed: %s", exc)
+            return {"ok": False, "error": msg("error.copyFailed", message=str(exc))}
+        return {"ok": True}
+

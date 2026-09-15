@@ -17,6 +17,7 @@ TOKEN_NAMES = (
     "HF_TOKEN",
     "OPENROUTER_API_KEY",
     "CUSTOM_API_KEY",
+    "CEREBRAS_API_KEY",
 )
 
 
@@ -48,6 +49,7 @@ def activate_tokens(
     hf_token: str,
     openrouter_api_key: str = "",
     custom_api_key: str = "",
+    cerebras_api_key: str = "",
 ) -> None:
     """Apply entry values atomically without writing them to disk."""
     values = {
@@ -55,6 +57,7 @@ def activate_tokens(
         "HF_TOKEN": hf_token.strip(),
         "OPENROUTER_API_KEY": openrouter_api_key.strip(),
         "CUSTOM_API_KEY": custom_api_key.strip(),
+        "CEREBRAS_API_KEY": cerebras_api_key.strip(),
     }
     previous = {name: os.environ.get(name) for name in values}
     try:
@@ -79,6 +82,7 @@ def save_tokens(
     *,
     openrouter_api_key: str = "",
     custom_api_key: str = "",
+    cerebras_api_key: str = "",
 ) -> None:
     """Persist tokens to the git-ignored ``.env`` and activate them now.
 
@@ -101,10 +105,17 @@ def save_tokens(
         "HF_TOKEN": hf_token.strip(),
         "OPENROUTER_API_KEY": openrouter_api_key.strip(),
         "CUSTOM_API_KEY": custom_api_key.strip(),
+        "CEREBRAS_API_KEY": cerebras_api_key.strip(),
     }
     for name, value in values.items():
         set_key(str(path), name, value, quote_mode="always")
-    activate_tokens(groq_api_key, hf_token, openrouter_api_key, custom_api_key)
+    activate_tokens(
+        groq_api_key,
+        hf_token,
+        openrouter_api_key,
+        custom_api_key,
+        cerebras_api_key,
+    )
 
 
 def delete_token(name: str) -> None:
@@ -252,4 +263,57 @@ def verify_openrouter(api_key: str) -> dict:
     return {
         "ok": True,
         "message": _msg("credentials.connected", provider="OpenRouter"),
+    }
+
+
+def verify_cerebras(api_key: str) -> dict:
+    """Check a Cerebras key against the models endpoint (no transcript sent)."""
+    if not api_key or not api_key.strip():
+        return {"ok": True, "message": _msg("credentials.optionalNotProvided")}
+    import urllib.error
+    import urllib.request
+
+    from config import APP_VERSION
+
+    request = urllib.request.Request(
+        "https://api.cerebras.ai/v1/models",
+        headers={
+            "Authorization": f"Bearer {api_key.strip()}",
+            # Cloudflare fronts the API and 403s (error 1010) the bare
+            # python-urllib signature before the key is ever checked.
+            "User-Agent": f"MeThemRecorder/{APP_VERSION}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10):
+            pass
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            return {
+                "ok": False,
+                "message": _msg("credentials.invalid", provider="Cerebras"),
+            }
+        if exc.code == 429:
+            return {
+                "ok": False,
+                "message": _msg("credentials.rateLimit", provider="Cerebras"),
+            }
+        if exc.code == 402:
+            # No permanent free tier: without active billing the API answers
+            # 402 on every request, including the key check.
+            return {
+                "ok": False,
+                "message": _msg("credentials.billing", provider="Cerebras"),
+            }
+        return {"ok": False, "message": f"Cerebras: HTTP {exc.code}"}
+    except urllib.error.URLError:
+        return {
+            "ok": False,
+            "message": _msg("credentials.connection", provider="Cerebras"),
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "message": f"Cerebras: {type(exc).__name__}"}
+    return {
+        "ok": True,
+        "message": _msg("credentials.connected", provider="Cerebras"),
     }

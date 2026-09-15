@@ -12,7 +12,9 @@
   import { t, msg } from '../lib/i18n.svelte.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
   import { motionReduced } from '../lib/motion.js';
-  import VariantChipInput from './VariantChipInput.svelte';
+  import GlossaryCounter from './GlossaryCounter.svelte';
+  import GlossaryHubDialog from './GlossaryHubDialog.svelte';
+  import { addGlossaryEntry } from '../lib/glossary.js';
   import TemplatePickerDialog from './TemplatePickerDialog.svelte';
 
   $: recording = $recState === 'recording';
@@ -49,6 +51,10 @@
   // the model is ready (see the Spark section below).
   $: prewarming = modelPreparing && $modelDownload?.state === 'prewarming';
 
+  // The counter reflects the prompt the next transcription will actually use:
+  // global terms first, then this meeting's terms.
+  $: glossaryCounterEntries = [...($settings.glossary || []), ...$meetingGlossary];
+
   // Imported-audio flow: after the native picker returns, an inline card shows
   // the chosen filename and, when speaker diarization is available, a "split
   // speakers" toggle. ``importSplit`` is local card state reset each time a
@@ -68,10 +74,18 @@
   $: nemotronEngine = $settings.engine === 'nemotron';
 
   // Glossary template picker: the "Use template" button opens a modal listing
-  // the stored templates; choosing one seeds the per-meeting chips below
-  // (canonical terms + variants) through ``apply_glossary_template``. The
-  // chips stay fully editable afterwards.
+  // the stored templates; choosing one seeds the per-meeting list through
+  // ``apply_glossary_template``. The list stays fully editable in the hub.
   let templatePickerOpen = false;
+  let glossaryEditorOpen = false;
+  let glossaryQuickTerm = '';
+
+  function addQuickGlossaryTerm() {
+    const term = glossaryQuickTerm.trim();
+    if (!term) return;
+    glossaryQuickTerm = '';
+    meetingGlossary.set(addGlossaryEntry($meetingGlossary, term));
+  }
 
   async function pickTemplate(template) {
     templatePickerOpen = false;
@@ -918,14 +932,28 @@
         type="button"
         on:click={() => (templatePickerOpen = true)}
       ><Layers3 size={15} />{$t('recorder.templateTitle')}</button>
-      <VariantChipInput
-        values={$meetingGlossary}
+      <input
+        class="input text-input glossary-quick-add focus-halo"
+        type="text"
+        bind:value={glossaryQuickTerm}
         placeholder={$t('glossary.placeholder')}
-        ariaLabel={$t('recorder.glossaryTitle')}
-        on:change={(e) => meetingGlossary.set(e.detail)}
+        aria-label={$t('recorder.glossaryTitle')}
+        on:keydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addQuickGlossaryTerm(); } }}
+        on:blur={addQuickGlossaryTerm}
       />
+      <button
+        class="btn btn-ghost glossary-edit"
+        type="button"
+        on:click={() => (glossaryEditorOpen = true)}
+      >{$t('glossary.edit')}</button>
+      <GlossaryCounter entries={glossaryCounterEntries} />
       <span class="hint meeting-glossary-hint">{$t('recorder.glossaryHint')}</span>
     </div>
+    <GlossaryHubDialog
+      mode="meeting"
+      open={glossaryEditorOpen}
+      onClose={() => (glossaryEditorOpen = false)}
+    />
 
     <div class="import-block">
       <Expandable open={!$importChoice && !$batchChoice && $batch.state === 'idle'}>
@@ -1483,28 +1511,21 @@
   .speaker-limit > span { color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
   .speaker-limit small { line-height: 1.35; }
   .import-speaker-limit { width: 100%; text-align: left; }
-  /* The glossary block flexes between two states. Empty field: input and the
-     Apply-glossary button share one row (input left, button right at the
-     input's height, hint below). Once terms are added the field wraps and
-     grows, so the button moves back above it as a small centered pill — it
-     never stretches alongside the chip stack. */
+  /* The glossary block: apply-template, quick add, Edit, and the budget
+     counter share one row while empty; the counter wraps to its own line once
+     terms exist. */
   .meeting-glossary {
-    width: min(360px, 86%);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: stretch;
-    gap: 8px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    /* Same column discipline as the import block below: a full-width row
+       reads as a separate form, not a sidebar block (review 2026-09-14). */
+    width: min(420px, 86%);
+    margin-inline: auto;
   }
-  .meeting-glossary :global(.variant-chip-input) { flex: 1 1 0%; min-width: 0; order: 1; }
-  .glossary-apply { flex: 0 0 auto; white-space: nowrap; order: 2; }
-  .meeting-glossary-hint { flex-basis: 100%; order: 3; text-align: center; }
-  .meeting-glossary.has-terms { flex-direction: column; flex-wrap: nowrap; }
-  .meeting-glossary.has-terms :global(.variant-chip-input) { flex: none; width: 100%; order: 0; }
-  .meeting-glossary.has-terms .glossary-apply { order: -1; align-self: center; }
-  /* In column mode ``flex-basis: 100%`` would mean 100% of the container
-     HEIGHT (vertical main axis), which wraps the hint sideways next to the
-     button. The hint is a full-width centered line at the bottom instead. */
-  .meeting-glossary.has-terms .meeting-glossary-hint { flex-basis: auto; width: 100%; }
+  .glossary-apply, .glossary-edit { flex: 0 0 auto; white-space: nowrap; }
+  .glossary-quick-add { flex: 1 1 12ch; min-width: 0; }
+  .meeting-glossary :global(.glossary-counter) { flex-basis: 100%; order: 4; }
+  .meeting-glossary-hint { flex-basis: 100%; order: 5; text-align: center; }
+  .meeting-glossary.has-terms :global(.glossary-counter) { flex-basis: auto; width: 100%; }
   .import-btn {
     min-height: 38px; padding: 0 16px; border-radius: var(--radius-full);
     color: var(--text); font-weight: var(--font-weight-semibold);

@@ -16,6 +16,10 @@ from typing import Any
 
 from config import (
     ANALYSIS_PROVIDERS,
+    CEREBRAS_REASONING_EFFORTS,
+    DEFAULT_CEREBRAS_ANALYSIS_MODEL,
+    DEFAULT_CEREBRAS_REASONING_EFFORT,
+    DEFAULT_GROQ_ANALYSIS_MODEL,
     DEFAULT_RECORDING_AUDIO_FORMAT,
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
@@ -31,6 +35,8 @@ from config import (
     SETTINGS_FILE,
     SUPPORTED_LANGUAGES,
     UI_LANGUAGES,
+    cerebras_analysis_model,
+    groq_analysis_model,
     WHISPER_MODELS,
     valid_openrouter_model_id,
 )
@@ -84,6 +90,14 @@ class Settings:
     groq_model: str = "whisper-large-v3-turbo"
     # OpenRouter random free router or an explicitly selected model.
     openrouter_model: str = DEFAULT_OPENROUTER_MODEL
+    # Groq analysis model id (config.GROQ_ANALYSIS_MODELS). Distinct from the
+    # transcription ``groq_model``; reuses the same GROQ_API_KEY credential.
+    groq_analysis_model: str = DEFAULT_GROQ_ANALYSIS_MODEL
+    # Cerebras analysis model id (config.CEREBRAS_ANALYSIS_MODELS).
+    # Distinct key (CEREBRAS_API_KEY) and reasoning-effort level; the Summary
+    # reasoning toggle still owns on/off.
+    cerebras_model: str = DEFAULT_CEREBRAS_ANALYSIS_MODEL
+    cerebras_reasoning_effort: str = DEFAULT_CEREBRAS_REASONING_EFFORT
     # Provider used for explicit summary and transcript Q&A actions.
     analysis_provider: str = "openrouter"
     # Default "summary focus": which sections a meeting analysis includes
@@ -127,6 +141,14 @@ class Settings:
     # Automatically write a generated summary (analysis sidecars) to the
     # meeting as soon as it completes, without a manual Save click.
     auto_save_analysis: bool = True
+    # Deterministically rewrite glossary variants to their canonical spellings
+    # on a committed transcript (Quick/final/improve). Off by default; the
+    # one-level Undo snapshot still lets the user revert any pass.
+    glossary_auto_apply: bool = False
+    # Let the analysis model use its hidden-reasoning pass for the meeting
+    # summary. On by default (reasoning improves factual grounding); the
+    # Summary tab toggle turns it off for faster, cheaper generations.
+    analysis_reasoning: bool = True
     # UI color theme: "dark" | "light".
     theme: str = "dark"
     # Visual style of the UI, independent of the dark/light theme:
@@ -207,6 +229,10 @@ class Settings:
             problems.append("live_transcription должно быть true или false")
         if not isinstance(self.auto_save_analysis, bool):
             problems.append("auto_save_analysis должно быть true или false")
+        if not isinstance(self.glossary_auto_apply, bool):
+            problems.append("glossary_auto_apply должно быть true или false")
+        if not isinstance(self.analysis_reasoning, bool):
+            problems.append("analysis_reasoning должно быть true или false")
         if self.live_transcription_method not in LIVE_TRANSCRIPTION_METHODS:
             problems.append(
                 "Неизвестный метод живой транскрипции: "
@@ -265,6 +291,15 @@ class Settings:
             )
         if self.groq_model not in GROQ_MODELS:
             problems.append(f"Неизвестная Groq-модель: {self.groq_model!r}")
+        if cerebras_analysis_model(self.cerebras_model) is None:
+            problems.append(
+                f"Неизвестная Cerebras-модель: {self.cerebras_model!r}"
+            )
+        if self.cerebras_reasoning_effort not in CEREBRAS_REASONING_EFFORTS:
+            problems.append(
+                "Неизвестный уровень reasoning Cerebras: "
+                f"{self.cerebras_reasoning_effort!r}"
+            )
         if not valid_openrouter_model_id(self.openrouter_model):
             problems.append("Некорректный идентификатор OpenRouter-модели")
         if self.analysis_provider not in ANALYSIS_PROVIDERS:
@@ -364,6 +399,14 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["openrouter_allow_data_collection"] = False
     if merged.get("analysis_provider") not in ANALYSIS_PROVIDERS:
         merged["analysis_provider"] = "openrouter"
+    # A stale or hand-edited Groq analysis model falls back to the catalog
+    # default so the provider stays usable without a settings edit.
+    if groq_analysis_model(merged.get("groq_analysis_model")) is None:
+        merged["groq_analysis_model"] = DEFAULT_GROQ_ANALYSIS_MODEL
+    if cerebras_analysis_model(merged.get("cerebras_model")) is None:
+        merged["cerebras_model"] = DEFAULT_CEREBRAS_ANALYSIS_MODEL
+    if merged.get("cerebras_reasoning_effort") not in CEREBRAS_REASONING_EFFORTS:
+        merged["cerebras_reasoning_effort"] = DEFAULT_CEREBRAS_REASONING_EFFORT
     if not isinstance(merged.get("custom_api_base_url"), str):
         merged["custom_api_base_url"] = ""
     else:
@@ -389,6 +432,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["theme_style"] = "studio"
     if not isinstance(merged.get("animations"), bool):
         merged["animations"] = True
+    if not isinstance(merged.get("glossary_auto_apply"), bool):
+        merged["glossary_auto_apply"] = False
     if not isinstance(merged.get("live_transcription"), bool):
         merged["live_transcription"] = False
     if merged.get("live_transcription_method") not in LIVE_TRANSCRIPTION_METHODS:

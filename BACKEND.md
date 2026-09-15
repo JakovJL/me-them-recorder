@@ -37,7 +37,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
     `local_engine` (`local` | `nemotron` | `native`;
     `config.LOCAL_ENGINE_KEYS`) — the remembered local engine the sidebar Type
     toggle restores across a Cloud session — `analysis_provider`, selected
-    OpenRouter model/privacy policy, Custom API base URL/model, language,
+    OpenRouter model/privacy policy, Groq analysis model, Cerebras model and
+    reasoning effort, Custom API base URL/model, language,
     microphone/loopback identity and Auto mode,
     source-audio format/deletion behavior, automatic transcript saving, theme,
     theme,
@@ -113,6 +114,69 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   persist stays unconditional (it is loss prevention, not convenience), and a
   cancelled job still persists nothing. `set_auto_save_analysis` mirrors the
   transcript toggle's persist-and-emit contract.
+- `analysis_reasoning` (default `true`) lets the analysis model use its
+  hidden-reasoning pass for the meeting summary. When off, summary requests
+  carry the provider's reasoning-off switch — `reasoning: {"enabled": false}`
+  on OpenRouter, `thinking: {"type": "disabled"}` on GLM endpoints,
+  `reasoning_effort: "none"` on qwen models (Groq and Cerebras) / `"low"` on
+  the gpt-oss family (compound exposes no switch and stays untouched), all
+  with a strip-and-retry fallback for endpoints that reject the field. When
+  on, Cerebras additionally sends the persisted `cerebras_reasoning_effort`
+  (`low`/`medium`/`high`). The
+  Summary tab toggle persists via `set_analysis_reasoning` (same
+  persist-and-emit contract); Q&A always keeps reasoning.
+- `glossary_auto_apply` (default `false`) runs the deterministic glossary post
+  pass (`apply_entries` over the combined entries the pass itself used) right
+  after a Quick/final/Improved transcript commits — BEFORE the auto-save disk
+  write, so the workspace, the saved `.txt`/`.json`, and the history always
+  carry the applied text. The event `glossary_auto_applied` (`{applied, stats,
+  stem}`) fires only when at least one replacement was made and feeds the
+  transcript card; a no-op emits nothing. Recovery drafts and loaded saved
+  meetings are never rewritten. An explicit Improve "no glossary" choice
+  skips the pass (empty entry list). One-level Undo reuses
+  `undo_template_apply`; `saved_after_apply` records whether the applied text
+  reached disk so Undo marks the workspace dirty exactly when a manual save
+  is needed. `set_glossary_auto_apply` persists and emits the setting.
+- `generate_glossary_draft(description, target=None)` drafts glossary entries
+  from a short
+  role/topic description over the configured analysis provider (see
+  `analysis/glossary_draft.py`): only the cleaned description plus the UI
+  language name and the user's data-collection policy leave the machine; the
+  strict `{entries: [{term, variants}]}` schema response is normalized and
+  returned without persisting anything. `target` (the draft pane's slider)
+  is the requested entry count, clamped to 10..250 with 100 as the fallback
+  for junk, and travels in the prompt ("Return approximately N high-value
+  entries") in place of the former 5-15 advice. Requests set no `max_tokens`
+  (a fixed
+  cap starves reasoning models that spend the output budget on hidden
+  reasoning before writing any JSON) and the `{entries: [...]}` envelope
+  travels in the prompt in both structured and plain mode (some providers,
+  e.g. z.ai, silently ignore `response_format: json_schema`). Parse failures
+  run through the shared adaptive retry (`core._request_validated`): a
+  truncated output retries with a compact instruction, a rejected
+  `response_format` downgrades to plain JSON, every adaptation is logged, and
+  exhaustion raises the localized truncation/invalid-response errors.
+  `generate_glossary_draft` also accepts `existing` (an entry list the draft
+  already contains): the prompt then lists those terms and asks for NEW
+  entries only, so the caller can append-and-de-duplicate ("generate more").
+  Two sibling bridge methods serve the manual external-AI flow, both purely
+  local with no provider readiness required:
+  `get_glossary_draft_prompt(description, target)` returns the paste-ready
+  prompt text, and `import_glossary_draft(text)` parses a pasted answer
+  (tolerating code fences and surrounding prose) into normalized entries;
+  a failed parse returns the localized message plus a `detail` field — the
+  raw JSON-error text the UI offers to copy back into the external AI
+  together with its answer. Draft requests switch off hidden reasoning per
+  provider — OpenRouter receives `reasoning: {"enabled": false}`, Custom/GLM
+  endpoints `thinking: {"type": "disabled"}` (stripped and retried when a
+  400 rejects the field), Groq and Cerebras `reasoning_effort` (`"none"` on
+  qwen, `"low"` on the gpt-oss family, nothing on compound) — so
+  hybrid-reasoning models answer in
+  seconds instead of stalling in their reasoning pass.
+  `get_glossary_draft_state()` reports
+  provider readiness (OpenRouter ⇔ key saved; Custom ⇔ model + base URL, key
+  optional; Groq ⇔ the shared transcription key saved; Cerebras ⇔ its own
+  key saved) with no caching.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
    `"wav"`. `set_recording_audio_format(value)` persists the choice for new
    recordings; old source files are neither converted nor hidden. The legacy
@@ -491,7 +555,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   GigaAM v3 e2e-RNNT Q8_0 (Russian). Every entry carries exact URL, byte size,
   SHA-256, language/capability, protocol, and license metadata; offline entries
   also declare `family` (`parakeet`/`gigaam`), `streaming=False`, `languages`,
-  and `chunk_seconds` (20 for GigaAM, 0 for one-pass models).
+  and `chunk_seconds` (20 for GigaAM, 0 for the Parakeets, which the engine
+  caps at 120-second spans).
   `DEFAULT_NATIVE_MODEL` is `parakeet-tdt-0.6b-v3-Q5_K_M`, and
   `native_model_ids()` and `is_downloaded()` serve the
   native pickers and readiness checks. Downloads are
@@ -692,10 +757,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   claim where the gap occurred. Final logs include device, block count, peak
   RMS, duration, and state.
 - `gui.web_api` reports the total size/count of direct WAV/FLAC/Opus files
-  files against a 5 GiB warning threshold. `clear_recordings()` is blocked
+  files against a 5 GiB warning threshold. `clear_recordings(max_age_days?)` is
+  blocked
   while recording/saving/transcribing/analyzing/answering or while the current
   transcript is a recovery draft, and deletes source audio only; transcript TXT/JSON
-  files are never part of this cleanup. The
+  files are never part of this cleanup. An optional
+  `max_age_days` narrows the sweep to files older than the window by
+  modification time (invalid ages are rejected outright, files that fail
+  `stat` under a scoped sweep are skipped), and the result reports the
+  `skipped` count alongside `deleted`. The
   recording stop gate publishes `saving`, freezes the session timer, and closes
   capture before waiting for the final live drain or starting disk I/O. Captured
   chunks remain readable after device close. Repeated Stop calls are treated as
@@ -806,9 +876,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `split_silence_spans` — 1-second RMS windows at a -50 dBFS floor, runs of at
   least 0.5 s kept whole, and only an overlong unbroken run hard-split at the
   cap — and each span's segment `t0_ms`/`t1_ms` rows are offset onto the shared
-  timeline; every other model decodes its track in one pass. It feeds 16 kHz
+  timeline; every other model (chunk_seconds 0 — the Parakeets) is split by
+  the same helper at a 120-second cap so no offline span runs the whole
+  track in one pass: the runtime's Vulkan decode buffers scale with the span
+  length, and a multi-minute single span asks for gigabytes of device memory
+  that 4 GiB GPUs cannot allocate (the worker exits with "Device memory
+  allocation failed" and the pass reports `NativeOfflineError`). It feeds 16 kHz
   PCM16 in bounded 20-second requests, emits `stage="transcribing"` and
-  fed-seconds progress, and returns `Segment`s carrying the runtime-reported
+  span-count progress (not fed seconds — raw sample counts would read as
+  thousands of phases after the frontend's per-1000 phase encoding), and
+  returns `Segment`s carrying the runtime-reported
   language (falling back to the resolved hint); the bridge turns
   `language_hint_for`'s `fell_back` flag into the localized
   `warn.nativeLanguageFallback`. The optional glossary prompt is
@@ -848,8 +925,21 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `transcribe/glossary.py`: structured `TemplateEntry` normalization plus pure
   `normalize_terms` / `build_glossary_prompt` helpers that flatten canonical
   terms and variants, merge the global and per-meeting lists (global first), de-duplicate
-  case-insensitively, and cap at `MAX_TERMS=80`, `MAX_TERM_CHARS=80`, and
-  `MAX_PROMPT_CHARS=1024`. The prompt uses sentence-style
+  case-insensitively, and cap at `MAX_TERMS=250`, `MAX_TERM_CHARS=80`, and
+  `MAX_PROMPT_CHARS=1024`. An entry may carry `prompt: false` ("exclude from
+  prompt"): such entries are skipped by `entries_to_terms` and so spend no
+  prompt budget, while the deterministic post pass (`apply_entries`) ignores
+  the flag and still rewrites their spellings — prompt inclusion and
+  post-pass membership are deliberately independent. Only an explicit
+  `false` excludes; absent/true/unknown values stay included, and
+  `serialize_entries` (templates.py) writes the key back only for excluded
+  entries, so old files load unchanged. `prompt_budget(entries,
+  meeting_terms=(), max_chars=MAX_PROMPT_CHARS)` is the pure budget
+  simulation behind `build_glossary_prompt`: it returns a `BudgetResult`
+  with the ordered IN list, the OUT remainder, the final prompt string
+  (byte-identical to `build_glossary_prompt`), and a per-term
+  `(term, in_prompt)` boundary list for the editor's visible cut line.
+  The prompt uses sentence-style
   `Familiar terms: X, Y, Z.` rather than a bare comma-list. `combine_prompt`
   appends bounded rolling context after the glossary, while
   `build_context_snippet` builds a word-boundary snippet from the last two
@@ -858,7 +948,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   drain combines it with `context_prompt` per window, while post-stop
   transcription remains glossary-only. `set_glossary` persists the normalized
   global list to `settings.glossary`, `set_meeting_glossary` keeps the per-meeting
-  list in memory only, and `get_initial_state` exposes both. The local engine
+  list in memory only, and `get_initial_state` exposes both. All glossary
+  payloads (global list, meeting list, template terms) carry the `prompt`
+  flag through the same `normalize_entries`/`serialize_entries` boundary —
+  no dedicated bridge methods exist for it. The local engine
   applies the prompt to WhisperX's `TranscriptionOptions` for the duration of
   each file/live/align+diarize call because WhisperX 3.3.1 does not accept
   `initial_prompt` as a `transcribe` keyword; the original options are restored
@@ -1002,6 +1095,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   source does not support an answer, `not_found` is true and evidence is empty.
 - The stable result shape is
   `{summary, decisions, tasks, questions, chapters, model, requested_model, parts, provider}`.
+  When the provider reported usage on at least one successful HTTP pass of the
+  summary run (parts, merge, adaptive retries), the result additionally carries
+  `usage = {prompt_tokens, completion_tokens, total_tokens, requests, cost_usd?}`;
+  the token sums and `requests` cover the passes that reported usage, a
+  missing `total_tokens` is derived from the prompt and completion sums, and
+  `cost_usd` is present only when every counted pass reported one. The key is
+  absent entirely when the provider sent no usage. Q&A results do not
+  carry usage.
   The bridge additionally attaches a human-friendly `model_name` (resolved from
   the active provider's cached catalogue, never via a network call) so the UI can show
   "Cohere: North Mini Code (free)" instead of the raw `model` id. The same
@@ -1012,14 +1113,176 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   invalid result transitions once to schema-guided plain JSON rather than
   repeating the same request. Malformed or incomplete transport responses
   become localized analysis errors instead of leaking into the UI.
-- Long transcripts are split at `Segment` boundaries (24,000 characters per
-  part), processed independently, then consolidated in a final request for
-  both summaries and Q&A. Progress counts part requests and consolidation.
-- `estimate_analysis()` applies the same chunk plan before a request is sent and
-  returns broad input/output token, request-count, latency, and USD cost ranges.
+- Long transcripts are split at `Segment` boundaries, processed independently,
+  then consolidated in a final request for both summaries and Q&A. Progress
+  counts part requests and consolidation. The per-part cap is model-aware:
+  `chunk_cap_for_context` allows `context_length // 2` characters, bounded to a
+  24,000-character floor and a 128,000-character ceiling. The conservative 24k
+  default applies to unknown contexts, Custom APIs, and the random free router;
+  the bridge resolves a selected OpenRouter model's context from the cached
+  catalogue (`_resolve_chunk_cap`, worker-thread only — a cold cache fetches
+  the catalogue). The blocking HTTP timeout scales with prompt size
+  (`request_timeout_for`: 120 s baseline plus 30 s per additional 24,000
+  prompt characters) so the largest 128k chunks finish instead of dying
+  mid-generation; the streaming branch replaces the total-timeout problem
+  with a per-read silence guard instead.
+- The OpenRouter transport has a streaming branch: `analysis/openrouter.py`
+  `_request_json` accepts keyword-only `on_delta`/`cancel` (both absent keeps
+  the historical blocking request byte-for-byte). The streaming request adds
+  `stream: true` + `stream_options.include_usage`, iterates SSE lines decoded
+  by `core.parse_sse_line` (non-dict JSON events skipped, `[DONE]` ends the
+  stream), forwards non-empty `delta.reasoning`/`delta.content` texts through
+  `on_delta(kind, text)`, checks `cancel` between lines (raising
+  `AnalysisCancelled`), and assembles the same blocking-shape response dict
+  (content joined, last seen `model`, final chunk `usage`, the choice's last
+  non-null `finish_reason` (event-level fallback) defaulting to `"stop"`)
+  so usage accumulation and the
+  adaptive retries work unchanged. A mid-stream read failure — silence past
+  `core.IDLE_TIMEOUT_S` (90 s = dead stream), a dropped TLS/TCP connection,
+  or a cut-short body — re-enters the same bounded retry path as a
+  connection failure, and every attempt opens with `on_delta("reset", "")`
+  so a consumer discards partial text from earlier attempts instead of
+  appending onto it. The `cancel` flag is checked between lines ahead of
+  every skip branch, so the silent phase of a reasoning model (blank lines,
+  keep-alive comments) honors it too. An SSE `{"error": ...}` event raises
+  `AnalysisError`
+  carrying the provider's message. A
+  server that ignores `stream` and answers a plain JSON body is parsed as
+  blocking JSON (graceful degradation). `core.analyze_transcript` accepts
+  `on_event` and emits `{"phase": "send", "part": i, "parts": n}` before each
+  part request and `{"phase": "merge"}` before the merge; the OpenRouter
+  `analyze_transcript` adapter forwards `on_event` by wrapping the transport
+  so deltas arrive as `{"type": "reasoning"|"content", "text"}` events. The
+  bridge passes `on_event` to both transports and publishes the deltas as
+  `analysis_phase` events: reasoning texts accumulate into a rolling
+  350-character window (`_ANALYSIS_REASONING_WINDOW_CHARS` — the full window,
+  never a delta, is sent each time), delta emissions are throttled to at most
+  four per second (`_ANALYSIS_PHASE_EMIT_INTERVAL`), the accepted-characters
+  counter is cumulative across parts and the merge pass (a send/merge
+  boundary carries it into a base the next attempt adds onto, while a retry
+  without one discards only the retried pass's partial characters), coarse
+  `send`/`merge`
+  phases pass through unthrottled, a `{"phase": "finalize"}` follows the
+  assembled result, and every exit path (done, cancel, stale job, error)
+  closes with `{"phase": "idle"}`. A callback exception is caught and logged,
+  never raised into the transport — the UI must not be able to kill a paid
+  generation.
+- The Custom API transport (`analysis/custom_api.py`) has the same streaming
+  branch with Custom-server specifics: reasoning deltas map from
+  `delta.reasoning_content` (DeepSeek-style) and `delta.reasoning` (both,
+  non-empty strings only); reads go through `_urlopen`, so loopback servers
+  keep their no-proxy path; and a server that rejects the stream switches
+  with an HTTP 400 whose message names stream/stream_options/an unknown
+  parameter (`_stream_rejected`) gets exactly one automatic blocking retry
+  without the stream keys on the next attempt, while any other 4xx fails
+  normally. The legacy blocking branch (no `on_delta`/`cancel`), the
+  assembled blocking-shape response dict, the idle-timeout/dropped-connection
+  retry mapping, the reset signal per streaming attempt, and the
+  plain-JSON-body degradation are identical to the OpenRouter transport, and
+  `custom_api.analyze_transcript` forwards `on_event` the same way.
+- The Groq transport (`analysis/groq.py`) is a third analysis provider
+  (`config.ANALYSIS_PROVIDERS = ("openrouter", "groq", "cerebras", "custom")`) selected
+  after OpenRouter in Settings. It reuses the transcription
+  `GROQ_API_KEY` credential and hits Groq's OpenAI-compatible
+  `chat/completions` endpoint with a curated catalog
+  (`config.GROQ_ANALYSIS_MODELS`): `groq/compound` (default),
+  `groq/compound-mini`, `openai/gpt-oss-120b/20b`, and `qwen/qwen3.8-27b`
+  — each entry carries the model family, the context window, a
+  `max_chunk_chars` ceiling, and a `strict_tpm` flag that drives the
+  settings-UI warning. The catalog is deliberate: Groq's llama models are
+  enterprise-only and its `/models` endpoint mixes in transcription models
+  with no pricing metadata. `list_groq_analysis_models` serves the catalog
+  to the UI; `set_groq_analysis_model` persists a catalog id; unknown ids
+  normalize back to the default on settings load. The chunk cap is
+  per-model, not per-provider — compound runs at 70K tokens/minute (free
+  tier) and keeps the 24k split, while the gpt-oss/qwen family is capped at
+  8K tokens/minute where 24k characters of Russian text would 429 on the
+  first request, so those models cap at 12k characters
+  (`_resolve_chunk_cap` reads the catalog). Compound tools
+  (web_search/visit_website/code_interpreter) are Groq defaults — the app
+  sends no `compound_custom` and the model decides. Groq specifics in the
+  transport: every request carries an app `User-Agent` because Groq's
+  Cloudflare 403s the bare python-urllib signature (error 1010) before the
+  API is reached (the transcription engine never noticed — the official groq
+  SDK sends its own); qwen payloads under JSON mode get
+  `reasoning_format: "parsed"` (the `"raw"` default is a hard 400 there, and
+  `"parsed"` routes reasoning into `delta.reasoning` for the live phase); a
+  400 naming `reasoning_effort` strips the field and retries; a rejected
+  `response_format` raises `StructuredOutputUnsupported` for the core's
+  plain-JSON downgrade; and every HTTP pass logs the real remaining budget
+  from the `X-RateLimit-Remaining-Requests/Tokens` response headers — the
+  only honest limit numbers, since published tiers float. Streaming
+  (`_read_stream` shared with OpenRouter in `core.py`), the idle guard, the
+  reset protocol, usage normalization (Groq reports no cost — the footer
+  shows token counts only), and the adaptive retries are identical to the
+  other transports. Live-verified with a free-tier key: `groq/compound`
+  answered a strict JSON instruction through the blocking path and streamed
+  content + reasoning deltas through the SSE path.
+- The Cerebras transport (`analysis/cerebras.py`) is a fourth analysis
+  provider selected after Groq in Settings. It uses its own
+  `CEREBRAS_API_KEY` credential and speaks the OpenAI-compatible
+  `chat/completions` surface at `https://api.cerebras.ai/v1` with a curated
+  two-model catalog (`config.CEREBRAS_ANALYSIS_MODELS`): `qwen-3.8-27b`
+  (default; 131k context, 24k-char chunk cap, `strict_tpm: false`) and
+  `gpt-oss-120b` (131k context, 12k-char chunk cap, `strict_tpm: true` — the
+  account's trial window measures about 5 requests and 30K uncached tokens
+  per minute). Both entries carry public per-token prices, so the preflight
+  estimate shows a real cost range (`get_analysis_estimate` reads the
+  catalog); the run itself reports tokens only, like Groq. The Summary
+  reasoning toggle keeps its on/off meaning: on sends the persisted
+  `settings.cerebras_reasoning_effort` (`low`/`medium`/`high`) as
+  `reasoning_effort`, off relies on the shared disable mapping — `"none"` on
+  qwen, `"low"` on gpt-oss-120b, which cannot disable reasoning. The
+  transport mirrors Groq: app User-Agent, SSE streaming with
+  `stream_options.include_usage`, `delta.reasoning` for the live phase, a
+  400 naming `reasoning_effort` strips and retries, structured-output
+  rejection raises `StructuredOutputUnsupported`, and every pass logs the
+  `x-ratelimit-*` budget. Rate-limit/server/connection backoff additionally
+  calls the `on_retry` callback the bridge wires to a visible status
+  (`status.analysisRateLimited` / `status.analysisRetrying` with the delay
+  and attempt counters), so a rate-limited run says it is waiting instead of
+  stalling silently. `save_credentials`/`verify_credentials` gained an
+  optional `cerebras` argument (the key check calls `GET /v1/models`);
+  `settings.cerebras_model` and `settings.cerebras_reasoning_effort`
+  normalize to catalog/effort defaults on load. Glossary drafts ride the
+  same provider (readiness ⇔ key saved; requests disable reasoning like
+  Groq), and capability readiness in the UI follows
+  `credentials.cerebras`.
+  Both the transport and the key check honor the Windows system proxy:
+  `app.py` calls `system_proxy.apply_system_proxy()` at startup, which
+  mirrors the WinINET `ProxyEnable`/`ProxyServer`/`ProxyOverride` values into
+  `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` unless proxy environment variables
+  are already set. Python's own registry fallback never runs once `NO_PROXY`
+  exists, which left VPN-configured machines going direct — Cerebras then
+  403s ("Sorry, you have been blocked") on the blocked IP. PAC
+  (`AutoConfigURL`) needs a JS engine and is left alone. Override entries are
+  translated to NO_PROXY's literal suffix semantics: `*.corp.example`
+  becomes `corp.example`, `<local>` becomes the always-present loopback
+  exemption, and CIDR/interior-wildcard entries are dropped instead of
+  turning into dead rules; Custom API additionally bypasses private-range
+  and single-label intranet hosts (`_is_local_host`). The key check
+  (`verify_cerebras`) also sends the app User-Agent, because Cloudflare
+  fronts the API and answers the bare python-urllib signature with error
+  1010. A 402 (Cerebras has no permanent free tier; trial credits require a
+  payment method) maps to the localized `credentials.billing` key in the
+  key check and to a billing-specific message in the transport, instead of
+  a bare "HTTP 402".
+- Live-verified against a real provider: `deepseek-v4-flash` reasons
+  adaptively — the structured summary request produced zero reasoning tokens
+  even with reasoning left enabled, while an explicitly reasoning-enabled
+  request streamed `delta.reasoning` — so a run may legitimately skip the
+  reasoning phase entirely; the frontend phase card simply never lights the
+  "Reasoning" step and falls back to the writing phase gracefully.
+- `estimate_analysis()` applies the conservative 24,000-character chunk plan —
+  not the run's model-aware cap, so a large-context model may execute fewer,
+  larger parts than the estimate counts — and returns broad input/output
+  token, request-count, latency, and USD cost ranges.
   The bridge resolves current per-million-token catalogue prices when available;
   the random free router is known locally as zero-cost. The result is an estimate,
   not a billing guarantee, because tokenizers, provider queues, and retries vary.
+  The bridge method remains available, but the Summary UI no longer shows
+  preflight estimates — the result footer reports real provider usage after a
+  run instead.
 - `openrouter/free` remains the default, but settings and the analyzer also
   accept explicitly selected free or paid OpenRouter model IDs. Strict-schema
   requests set `provider.require_parameters=true`; compatible plain-JSON requests
@@ -1060,6 +1323,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   message content are normalized before schema validation.
 - `OPENROUTER_API_KEY` lives in the git-ignored `.env`, alongside Groq/HF. Its
   verification uses `GET /api/v1/key` and never uploads a transcript.
+  `CEREBRAS_API_KEY` is stored there too; its verification uses
+  `GET /v1/models` (same private-file lifecycle, incl. atomic deletion).
   `CUSTOM_API_KEY` is stored there too but is optional; when non-empty it is
   sent as `Authorization: Bearer`, while an empty value supports unauthenticated
   local servers. The transport (`_urlopen`) sends loopback-host requests
@@ -1068,7 +1333,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   hosts keep the ordinary `urlopen` path and its system proxy. Custom
   transport maps URL, auth, catalogue, empty-catalogue,
   404, rate-limit, connection, and invalid-response failures to localized keys.
-  Its preflight estimate keeps request/token/time ranges and marks price unknown.
+  The Summary tab shows no preflight estimate for Custom APIs; real usage
+  appears in the result footer when the server reports it.
 - Analysis has its own `idle` / `running` / `ready` / `error` state. It and Q&A
   run as background jobs: they do not block recording, meeting browsing, or a new
   transcription (pure HTTP, no shared audio/engine resource), but stay exclusive

@@ -1,12 +1,13 @@
 <script>
-  import { Copy, MoreHorizontal, Pencil, RotateCcw, Search, Sparkles, X } from 'lucide-svelte';
+  import { Copy, MoreHorizontal, Pencil, RotateCcw, Search, Sparkles, Wand2, X } from 'lucide-svelte';
   import { onDestroy, tick } from 'svelte';
   import {
     transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
     transcriptDraft, transcriptQuality, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
-    glossaryTemplates, hasWav, modelsState, localSetup,
+    glossaryTemplates, glossaryAutoApplied, hasWav, modelsState, localSetup,
   } from '../lib/store.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
+  import { glossaryAutoApplyVisible } from '../lib/glossary.js';
   import { _hhmmss } from '../lib/format.js';
   import { buildTranscriptText } from '../lib/clipboard.js';
   import { itemTimestamp } from '../lib/meeting.js';
@@ -43,9 +44,6 @@
   // switches to progress + Cancel and never auto-hides.
   let quickDismissed = false;
   let quickTimer;
-  // The final (offline-decode) provenance card is a decision surface like the
-  // nemotron quick notice: dismissed only explicitly, never on a timer.
-  let finalDismissed = false;
   let moreOpen = false;
 
   $: quickReady = $transcriptQuality === 'quick' && $transcriptionState !== 'running';
@@ -55,7 +53,6 @@
   // through the settings engine), so the quick notice carries that action
   // and — being a decision, not just a notification — does not auto-dismiss.
   $: nemotronEngine = $settings.engine === 'nemotron';
-  $: finalReady = $transcriptQuality === 'final';
   $: {
     if (quickReady && !nemotronEngine) {
       clearTimeout(quickTimer);
@@ -66,9 +63,6 @@
     // Any non-quick quality (a fresh recording, an improved final transcript)
     // resets the dismissal so the next quick transcript notifies again.
     if ($transcriptQuality !== 'quick') quickDismissed = false;
-    // Likewise, leaving the final tier (a new recording or an Improve pass
-    // committing) re-arms the offline-decode provenance card.
-    if ($transcriptQuality !== 'final') finalDismissed = false;
   }
   $: transcriptBusy = $transcript.length === 0
     || $transcriptDraft
@@ -83,6 +77,14 @@
   // recordings/ copies load_meeting restores into ``has_wav``) — without it
   // only the deterministic post pass (Apply template) is offered.
   $: improveVisible = $hasWav && $transcript.length > 0;
+  // Glossary auto-apply card: a deterministic post pass rewrote variants
+  // after the last commit. Visible while the same meeting is open and no
+  // pass is running; Undo reuses the template-apply undo bridge call.
+  $: autoApplyCard = $glossaryAutoApplied;
+  $: autoApplyVisible = glossaryAutoApplyVisible(autoApplyCard, {
+    stem: $currentMeeting?.stem || '',
+    running: $transcriptionState === 'running',
+  });
   // Groq final ASR can still use the local pyannote pass, so availability comes
   // from the backend's exact runtime/device/model check rather than engine type.
   $: diarizationAvailable = Boolean($modelsState.diarization_available);
@@ -182,10 +184,14 @@
     }
     if (!result.undone) {
       templateUndo = false;
+      // A stale card (the backend buffer was already replaced) must not
+      // survive a failed undo: its count no longer describes the text.
+      glossaryAutoApplied.set(null);
       showToast($t('transcript.templateUndoNone'), 'info');
       return;
     }
     templateUndo = false;
+    glossaryAutoApplied.set(null);
     showToast($t('transcript.templateUndone'), 'ok');
   }
 
@@ -347,7 +353,10 @@
           disabled={transcriptBusy}
           title={transcriptBusy ? undefined : $t('improve.subtitle')}
         >
-          <Sparkles size={15} />{$t('quick.improve')}
+          <!-- Wand2, not Sparkles: the summary tab owns the sparkle identity
+               (tab icon, history has-summary chip) and the two actions sat
+               side by side looking like the same feature. -->
+          <Wand2 size={15} />{$t('quick.improve')}
         </button>
       {/if}
       <button class="btn btn-primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{$t('transcript.copy')}</button>
@@ -483,32 +492,25 @@
     {/if}
   </Expandable>
 
-  <!-- The offline-decode provenance card: the Nemotron final is an honest
-       middle tier — a fast full-file decode, better than the live quick
-       draft, still short of a glossary Improve — so the copy names exactly
-       what produced the text and hands off to the same Improve flow. It sits
-       between the quick notice and the (head-row-only) improved state, and
-       dismisses only explicitly (×), like the decision cards above. -->
-  <Expandable open={finalReady && !finalDismissed}>
-    {#if finalReady && !finalDismissed}
-      <div class="quick-notice final-notice notice success" role="status">
+  <!-- The glossary auto-apply card: the deterministic post pass rewrote
+       spelling variants after the last commit (the backend applies before
+       the disk write, so this card, the workspace, and the saved files
+       always agree). A no-op never emits, so nothing appears. The × just
+       hides the card locally; Undo restores the pre-apply text. -->
+  <Expandable open={autoApplyVisible}>
+    {#if autoApplyVisible && autoApplyCard}
+      <div class="quick-notice notice accent" role="status">
         <div class="quick-copy">
-          <strong>{$t('final.title')}</strong>
-          <span>{$t('final.desc')}</span>
+          <strong>{$t('glossary.autoAppliedTitle', { count: autoApplyCard.applied })}</strong>
+          <span>{autoApplyCard.stats.map((entry) => `“${entry.term}” ×${entry.count}`).join(', ')}</span>
+          <small>{$t('glossary.autoAppliedHint')}</small>
         </div>
-        {#if improveVisible}
-          <button
-            class="btn btn-ghost improve"
-            on:click={() => (improveOpen = true)}
-            disabled={transcriptBusy}
-            title={transcriptBusy ? undefined : $t('improve.subtitle')}
-          >
-            <Sparkles size={15} />{$t('quick.improve')}
-          </button>
-        {/if}
+        <button class="btn btn-ghost" on:click={undoTemplateApply}>
+          <RotateCcw size={15} />{$t('transcript.templateUndo')}
+        </button>
         <button
           class="btn btn-ghost btn-icon"
-          on:click={() => (finalDismissed = true)}
+          on:click={() => glossaryAutoApplied.set(null)}
           aria-label={$t('dialog.cancel')}
           title={$t('dialog.cancel')}
         ><X size={15} /></button>
@@ -556,6 +558,7 @@
     templates={$glossaryTemplates}
     {improveChoices}
     {diarizationAvailable}
+    finalQuality={$transcriptQuality === 'final'}
     onImprove={onImproveSubmit}
     onClose={() => (improveOpen = false)}
   />

@@ -10,11 +10,73 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.200** (standalone Windows
+- Current release: **v0.1.0-alpha.227** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
+  a Cerebras 402 that names the required billing instead of a bare status,
+  a startup WinINET-proxy bootstrap (`system_proxy.py`) so VPN clients that
+  configure Internet Options instead of proxy env vars are honored —
+  fixes Cerebras 403s behind such setups — plus
+  Groq as a third analysis provider — summary, Q&A, and glossary drafts over
+  Groq's OpenAI-compatible API with the shared transcription key: a curated
+  catalog (`groq/compound` default, compound-mini, gpt-oss-120b/20b,
+  qwen3.8-27b) with per-model chunk ceilings honoring the free tier's
+  tokens-per-minute windows (compound 70K → 24k-char parts; gpt-oss/qwen
+  8K → 12k) and a strict-TPM selection warning, qwen `reasoning_format:
+  parsed` under JSON mode, `reasoning_effort` reasoning-toggle mapping, an
+  app User-Agent (Groq's Cloudflare 403s bare python-urllib), and
+  X-RateLimit header logging,
+  plus Cerebras as a fourth analysis provider on the same surface — its own
+  `CEREBRAS_API_KEY`, the curated two-model catalog (qwen-3.8-27b default,
+  gpt-oss-120b) with per-model chunk ceilings and a strict-trial warning, a
+  Reasoning-effort selector (low/medium/high; the Summary toggle still owns
+  off, mapping to `"none"` on qwen and `"low"` on gpt-oss, which cannot
+  disable reasoning), catalog-price cost estimates, and a visible retry
+  status when the provider rate-limits a run —
+  plus
+  a live summary-phase card in the Summary tab's loading state — a
+  send/reason/write/merge/finalize stepper (merge only for multi-part runs),
+  a crossfading breathing phase icon, the live reasoning tail, an
+  accepted-characters counter, and a parts meter with elapsed clock, folded
+  from the bridge's `analysis_phase` events by `frontend/src/lib/analysisPhases.js`;
+  summaries now stream from both providers (SSE via `core.parse_sse_line`, a
+  90-second silence guard instead of a total timeout, instant between-lines
+  cancel, and a Custom-server 400 stream-rejection fallback to one blocking
+  retry without the stream keys; live-verified: deepseek-v4-flash reasons
+  adaptively, so the UI falls back to the writing phase when no reasoning
+  streams) —
+  plus
+  a persisted Summary-tab reasoning toggle (`analysis_reasoning` — off sends
+  the provider's reasoning-off switch for faster summaries), plus
+  AI glossary drafting that skips the model's hidden-reasoning pass
+  (provider-specific switches, with a strip-and-retry fallback), plus
+  the glossary draft opened up: a manual **via-external-AI** flow
+  (paste-ready prompt + local offline JSON parsing, with a copyable
+  parse-error message so the external AI can fix its own answer) and a
+  **generate-more** append path (existing terms steer the prompt, a
+  mini-dialog bounds the count by the 250-term maximum), plus
+  the AI glossary draft tuned by real use — a target-count slider (10–250),
+  auto-prefilled template name, Save in the pane header, drag-to-reorder rows
+  instead of arrow buttons, a state-showing eye icon — and working with
+  reasoning models — no output-token cap,
+  the JSON envelope always travels in the prompt, adaptive retry with logging
+  instead of "invalid data" failures — plus
+  visible glossary prompt-budget management: drag order gives position
+  priority in the prompt, a per-term "exclude from prompt" flag drops the
+  term from the budget while the deterministic post pass still rewrites its
+  spellings, and the counter honestly reports how many flattened terms reach
+  the model and how many are excluded — plus
+  an optional glossary auto-apply that rewrites spelling variants to
+  canonical terms in every Quick/final/Improved transcript before it is
+  saved — same combined glossary the pass used, with a per-term
+  replacement card and one-level Undo; recovery drafts and loaded saved
+  meetings are exempt), plus
   an immediate Stop transition that freezes capture and the timer before the
-  final live drain, saved-meeting history, a preflight analysis
-  estimate, a visual pass — inline decision/task highlights, peak-hold meters,
+  final live drain, saved-meeting history, an honest Summary empty state and a
+  result footer that shows real provider token usage and cost — with a
+  model-aware analysis chunk cap (24k characters by default and floor, up to
+  128k for models whose context allows it) and prompt-scaled HTTP timeouts —
+  a visual pass —
+  inline decision/task highlights, peak-hold meters,
   continuous storage gauge, a typography pass that funnels every section
   head, field label, and hint into shared silk-screen and caption recipes —
   a context stage panel that centralizes
@@ -32,7 +94,10 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   independent verified Q4/Q5/Q8 model downloads, complete Quick transcripts,
   user-controlled post-Stop Ask/Keep/auto-improve, and later glossary-aware
   WhisperX/Groq Improve (the native Live Runtime is published under the
-  immutable `live-runtime-v1` tag, user-approved 2026-09-04), and full UI localization in 15 languages (English by default
+  immutable `live-runtime-v1` tag, user-approved 2026-09-04), each glossary now
+  accepts up to 250 terms and every glossary editor shows a live
+  terms/prompt-budget counter that honestly warns when the 1024-character
+  prompt truncates, and full UI localization in 15 languages (English by default
   whenever there is no explicit saved choice; reactive runtime
   switching, locale-agnostic backend/credential message keys, frontend-owned
   translation), normalized capture-warning banners, a durable in-app message log
@@ -170,8 +235,8 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   `offline-context`, delayloaded Vulkan so loader-less machines still start);
   a preserved runtime without that capability simply decodes at R=0. The
   final is honest provenance
-  (`quality="final"`, `method="offline"`, an in-app "better draft, Improve for
-  glossary accuracy" card), source-audio auto-deletion stays suppressed until
+  (`quality="final"`, `method="offline"`, explained by a one-line hint in the
+  Improve dialog instead of a persistent card), source-audio auto-deletion stays suppressed until
   `quality=improved`, Room recordings fall back to the local WhisperX
   pipeline with a persistent banner (the replay cannot split one mixed track),
   Online keeps the Nemotron final with remote voices combined under `them`,
@@ -236,6 +301,16 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   (play/pause, scrubber, clock; the Call me/them tracks play in sync) whose
   timeline seeks from a transcript timestamp double-click, fed by a read-only
   `get_meeting_audio` bridge method and hidden when the source audio is gone.
+  The latest batch rebuilds the glossary around one hub and one shared
+  editor: Settings → Transcription → **Manage glossary** opens a master-detail
+  `GlossaryHubDialog` (pinned global list plus the searchable template list,
+  edited by the same `GlossaryEditor`), while the Recorder keeps a compact
+  meeting row (quick add, Edit, counter) that opens the same dialog in its
+  meeting mode, so global, template, and per-meeting lists share one
+  structured term-plus-variants editor and counter; the superseded
+  `ChipInput` / `VariantChipInput` / `TemplateManagerDialog` components are
+  gone and the shared strings ship in the `glossary-feature.js` i18n block
+  across all 15 locales.
   The canonical number lives in `config.APP_VERSION`
   — that constant is the single source of truth; the text here must match it.
 - Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
@@ -369,8 +444,11 @@ code.
 
 - **GUI:** A web frontend (Vite + Svelte 5) hosted in a `pywebview` window.
   `app.py` is a thin entry that calls `gui.host.run()`; `gui/web_api.py` is the
-  `pywebview` js_api bridge (ports the former CustomTkinter `App` logic, no
-  tkinter). Transcription runs in a background daemon thread.
+  `pywebview` js_api bridge — the composition root that defines `WebApi` and
+  inherits the per-domain mixins from the `gui/webapi/` package (`_common` shared
+  helpers, plus `history`, `updates`, `models`, `glossary`, `settings`,
+  `analysis` mixins). The public js_api contract is unchanged by the split.
+  Transcription runs in a background daemon thread.
 - **Audio capture:** `sounddevice` + `PyAudioWPatch` (WASAPI loopback).
 - **Transcription:** WhisperX (local, GPU) **or** Groq API (cloud).
 - **Diarization:** pyannote.audio (Room and Online room modes).
@@ -390,8 +468,8 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 993 tests; external APIs are mocked; Custom has a local mock-server smoke
-node --test --test-concurrency=1 frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
+pytest tests/ -v      # 1174 tests; external APIs are mocked; Custom has a local mock-server smoke
+node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
 `pytest` needs the project virtualenv: activate `.venv` first, or on Windows call
@@ -411,6 +489,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `launch.bat` | Console launcher for diagnostics after installation |
 | `app.py` | Thin entry → `gui.host.run()` (starts the pywebview window) |
 | `storage.py` | Frozen-release writable paths and legacy state migration |
+| `system_proxy.py` | Startup mirror of the Windows (WinINET / Internet Options) proxy into the process environment, so VPN clients that configure no proxy env vars are still honored |
 | `updater.py` | Public GitHub Releases check, SemVer/channel selection, resumable Setup download, and SHA-256 verification |
 | `model_manager.py` | Local model catalog, disk scan, download/delete (Whisper + pyannote) |
 | `runtime_manager.py` | Compatible Local Runtime selection, resumable multipart/mirror download, safe atomic install, and manifest validation |
@@ -422,7 +501,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `live-runtime/` | Pinned transcribe.cpp C++ sidecar source and CMake build |
 | `packaging/` | PyInstaller onedir spec + Inno Setup definition; `packaging/README.md` is the release build runbook (read before changing the pipeline) |
 | `requirements-build.txt` | Pinned release-only build tooling |
-| `gui/` | `host.py` (pywebview window), `tray.py` (Windows tray), and `web_api.py` (js_api bridge), no tkinter |
+| `gui/` | `host.py` (pywebview window), `tray.py` (Windows tray), and `web_api.py` (js_api bridge composition root) plus `webapi/` (per-domain mixin modules: `_common`, `history`, `updates`, `models`, `glossary`, `settings`, `analysis`), no tkinter |
 | `mcp/` | Read-only saved-meeting queries (`queries.py`), dependency-free stdio MCP JSON-RPC server (`server.py`, `__main__.py`), cwd-independent spawn launcher (`stdio.py`), and client registration for Claude Desktop, Cursor, ZCode, OpenCode (JSON) and Codex (TOML with parse-verify + rollback) (`registration.py`) |
 | `hotkey.py` | Windows `RegisterHotKey` manager for configurable global recording shortcuts |
 | `frontend/` | Vite + Svelte 5 web UI (recorder plus tabbed transcript/summary/Q&A workspace, sidebars, settings, toasts) |
@@ -433,10 +512,10 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `audio/` | Device enumeration, `RecordingSession`, first-run mic probe, WAV/FLAC/Ogg Opus I/O, and the loopback media server that streams source audio to the player |
 | `transcribe/` | `pipeline`, WhisperX + Groq engines, `params`, `glossary`, `fallback`, `engine_pool`, `live` (Periodic chunks), `streaming` (native committed/tail coordinator), and `native_engine` (final-only Parakeet/GigaAM offline) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
-| `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
+| `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (993 tests); `frontend/tests/` has 19 Node test files (407 tests) |
+| `tests/` | pytest suite (1174 tests); `frontend/tests/` has 20 Node test files (476 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |

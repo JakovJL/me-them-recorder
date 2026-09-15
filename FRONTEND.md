@@ -25,7 +25,14 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
 
 - **`gui/web_api.py`** — a `pywebview` `js_api` object. It ports the former
   `App` GUI logic (device pickers, recording, transcription/analysis/Q&A workers,
-  generation token, credentials, remap, settings persistence). Every successful
+  generation token, credentials, remap, settings persistence). Since the
+  bridge was split by domain, the module is the composition root: it keeps
+  `__init__`, the event pump, and cross-domain plumbing, and inherits the
+  domain mixins from `gui/webapi/` (`HistoryMixin`, `UpdatesMixin`,
+  `ModelsMixin`, `GlossaryMixin`, `SettingsMixin`, `AnalysisMixin`; shared
+  helpers live in `gui/webapi/_common.py`). The public js_api contract is
+  unchanged — every method stays reachable on the same `WebApi` object, so the
+  frontend, the tray, and the tests are unaffected. Every successful
   preference setter writes `settings.json` immediately, while an actual app exit
   from the tray is a final persistence checkpoint. A write failure is logged and
   shown as a warning without interrupting the in-session UI update. No tkinter. State/events are
@@ -96,9 +103,23 @@ Two directions, both thread-safe:
    `{speaker_id: custom_name}` mapping for finalized Room/import/Online-room voices),
    `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
+  `set_groq_analysis_model`, `list_groq_analysis_models` (curated catalog
+  with `strict_tpm` + `max_chunk_chars` per model),
+  `set_cerebras_analysis_model`, `list_cerebras_analysis_models` (curated
+  catalog with `strict_tpm`, `max_chunk_chars`, and `reasoning_off`),
+  `set_cerebras_reasoning_effort` (`low`/`medium`/`high`; the Summary
+  reasoning toggle still owns on/off),
   `set_analysis_provider`, `set_animations`, `set_language`, `set_local_device`,
   `set_theme`, `set_theme_style`, `set_recording_audio_format`, `set_delete_wav`,
-  `set_auto_save_transcript`, `set_auto_save_analysis`, `list_devices`, `set_devices`,
+  `set_auto_save_transcript`, `set_auto_save_analysis`, `set_glossary_auto_apply`,
+  `set_analysis_reasoning`,
+  `get_glossary_draft_state()` (→ `{ok, ready, provider}` gating the hub's
+  AI "Generate" button; OpenRouter ready ⇔ key saved, Custom ⇔ model + base
+  URL, key optional, Groq ⇔ the shared Groq key saved, Cerebras ⇔ its own
+  key saved), `generate_glossary_draft(description)` (→
+  `{ok, entries}` or `{ok: false, error}`; sends only the description, never
+  persists),
+  `list_devices`, `set_devices`,
   `save_credentials`, `verify_credentials`, `get_credentials`,
   `delete_credential`, `start_recording(max_speakers?)`, `pause_recording`,
   `stop_recording`, `transcribe_last`, `pick_audio_file`,
@@ -106,14 +127,16 @@ Two directions, both thread-safe:
   `pick_audio_files`, `transcribe_imported_batch(paths, with_diarization, max_speakers?)`,
   `cancel_batch`,
    `save_outputs`, `analyze_transcript`, `cancel_analysis`,
-  `get_analysis_estimate`, `save_analysis`, `set_analysis_focus_default`,
+  `get_analysis_estimate` (kept on the bridge; the Summary UI no longer calls it), `save_analysis`, `set_analysis_focus_default`,
   `ask_transcript`, `cancel_question`,
   `list_meetings`, `load_meeting`, `delete_meeting`, `rename_meeting`,
   `copy_saved_meeting`, `export_meeting`,
   `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` with loopback
   media-server URLs for the open meeting's existing source tracks; drives the
   right-sidebar player),
-  `clear_recordings`, `open_folder`, `open_openrouter_privacy`,
+  `clear_recordings(maxAgeDays?)` (optional age filter in days — the sidebar
+  picks the scope from a selector above the cleanup button: everything or
+  recordings older than 7/30/90 days), `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact`, `copy_email_contact`, the backward-compatible
   `open_telegram_contact` / `open_email_contact` aliases, `copy_transcript`,
   `remap_speakers`,
@@ -163,7 +186,7 @@ Two directions, both thread-safe:
   `error`, `has_wav`, `has_transcript`, `transcription_state`, `transcription_stage`,
   `transcription_warning`, `storage`, `batch`, `batch_progress`,
    `theme`, `settings`, `done`, `partial`, `live_delta`, `live_state`, `live_lag`, `analysis_state`,
-  `analysis_progress`,
+  `analysis_progress`, `analysis_phase`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
   `question_error`, `question_done`, `question_reset`, `question_restore`, `meeting_history`,
    `meeting_loaded`, `meeting_context`, `transcript_draft`, `draft_saved`, `update`,
@@ -172,12 +195,14 @@ Two directions, both thread-safe:
    `exit_confirm`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`). The dispatcher
    is exported as `applyEvent` for
-  Node tests; `progress` updates both the localized `status` and the dedicated
-  `transcriptionProgress` store.
+  Node tests; `progress` updates the dedicated
+  `transcriptionProgress` store only — the titlebar line deliberately stays
+  out of transcription (the right stage card owns it; a repeating percent at
+   the very top was a duplicate).
    `transcription_stage` carries the coarse pipeline phase (`loading_model` /
    `transcribing` / `diarizing`) that granular progress cannot express. Each
-   stage transition clears the previous numeric progress and marks the titlebar
-   and stage meter indeterminate until the next measured progress event; this
+   stage transition clears the previous numeric progress and marks the stage
+   meter indeterminate until the next measured progress event; this
    prevents a long in-flight cloud chunk from looking frozen at its last
    completed-chunk percentage.
    `transcription_warning` is the persistent payload published when text
@@ -201,6 +226,20 @@ Two directions, both thread-safe:
    variant, anything else leaves it closed.
    `exit_confirm` asks the frontend to
    open the exit-confirm modal while analysis or Q&A is running.
+   `analysis_phase` carries the live summary-generation phase for the Summary
+   tab's loading card in two payload shapes: coarse phase dicts
+   `{"phase": "send", "part": i, "parts": n}` (before each part request),
+   `{"phase": "merge"}` (before the merge), `{"phase": "finalize"}` (after
+   the result assembles), and `{"phase": "idle"}` (every exit path); and
+   streaming delta dicts `{"type": "reasoning", "text": window}` (the full
+   ≤350-char reasoning window, replaced each time, not a delta),
+   `{"type": "content", "written": n, "part": i, "parts": n}` (cumulative
+   accepted characters), and `{"type": "reset"}` (a retry attempt restarted —
+   discard the tail; the counter is recomputed by the bridge, which keeps it
+   cumulative across parts and the merge pass). Delta emissions are throttled
+   to four per
+   second by the bridge; `src/lib/analysisPhases.js` folds them into the
+   `analysisPhase` store and ignores unknown `type`/`phase` values.
    `update` is a single structured state with `idle` / `checking` /
    `up_to_date` / `available` / `downloading` / `ready` / `error` /
    `unsupported`, release metadata, byte progress, localized error payload,
@@ -305,7 +344,9 @@ includes `analysis_provider`, `openrouter_model`, `custom_api_base_url`,
 `custom_api_model`, and `analysis_focus` (the saved section/emphasis default);
 `local_setup` describes optional local requirements, and
 `get_credentials()` separately returns the masked-field
-sources including optional `CUSTOM_API_KEY`. `set_mode` / `set_engine` take a
+sources including optional `CUSTOM_API_KEY`. `CEREBRAS_API_KEY` is a
+first-class key card too; `save_credentials` / `verify_credentials` accept an
+optional `cerebras` argument next to `groq`/`hf`/`openrouter`. `set_mode` / `set_engine` take a
 **key**; `set_engine` additionally accepts an optional second `model`
 argument — a validated model for the *target* engine (the first-run guide's
 `set_engine('local', 'small')`), selected and persisted before the readiness
@@ -384,8 +425,10 @@ string lives in the frontend dictionary.
    bundles and cannot replace restored preferences with development defaults.
  - `src/lib/i18n/` — **single source of truth** for all UI text, split into:
    `index.js` (public API: `messages`, `UI_LANGUAGES`, `translate`, `translatePlural`,
-   `translateMsg`), `interpolate.js` (`{{param}}` and `{{#if n > 1}}…{{/if}}`
-   resolution), `plural.js` (locale-specific plural rule table), and one flat
+   `translateMsg`), `interpolate.js` (`{{param}}`, `{{#if n > 1}}…{{/if}}`
+   numeric comparison, and a plain truthiness `{{#if param}}…{{/if}}` whose
+   body renders only when the param is present and non-empty — used for
+   optional trailing segments such as the summary footer's usage label), `plural.js` (locale-specific plural rule table), and one flat
    key-value dictionary per supported locale under `locales/`. Feature-scoped
    blocks keep cross-locale contracts reviewable in one file — the
    Nemotron-engine strings (engine label, guide hardware detection/card,
@@ -394,12 +437,15 @@ string lives in the frontend dictionary.
    all 15 locale dictionaries, the native offline-engine strings (engine
    label, Parakeet/GigaAM model group, final-only notes, setup component, and
    the unsupported-language fallback warning) live in
-   `locales/native-feature.js` the same way, and the message-log strings
+   `locales/native-feature.js` the same way, the message-log strings
    (`messages.title`/`hint`/`empty`/`clear`/`open`/`close`) live in
-   `locales/messages-feature.js` the same way, and the live lag strings
+   `locales/messages-feature.js` the same way, the live lag strings
    (`live.behind`, `live.behindHint`) in the `resources` block of
    `locales/live-feature.js` — the same block that already carries the live
-   start/warning messages. Pluralization
+   start/warning messages — and the glossary counter/hub/editor strings
+   (`glossary.counterTerms`/`counterPrompt`/`counterTruncated`,
+   `glossary.manage`/`search`/`addTerm`/`edit`/`empty`) live in
+   `locales/glossary-feature.js` the same way. Pluralization
    covers the supported one/few/many/other rules; East Asian, Indonesian, and
    Vietnamese use `other`. Adding a language requires a dictionary, a plural
    rule, `UI_LANGUAGES`, and the matching backend `config.UI_LANGUAGES` entry.
@@ -415,12 +461,30 @@ string lives in the frontend dictionary.
  - `src/lib/shortcuts.js` — pure `spaceShortcutAllowed(target, modalOpen)` gate
    for the global Space start/stop shortcut: any open modal, text field, or
    contenteditable target owns the key instead.
+ - `src/lib/analysisPhases.js` — pure reducer for the live summary-generation
+   phases. `PHASES` is the canonical `['send', 'reason', 'write', 'merge',
+   'finalize']` order; `visiblePhases(parts)` hides `merge` for single-part
+   runs; `createPhaseState(parts)` seeds `{parts, phase: 'send', part: 1,
+   tail: '', written: 0}`; `applyPhaseEvent(state, event)` folds one bridge
+   `analysis_phase` payload into a new state — `send` sets phase/part/parts,
+   `reasoning` sets phase `reason` and REPLACES the ≤350-char tail (the
+   bridge sends the full window each time, never a delta), `content` sets
+   phase `write` plus the cumulative `written` counter, `merge`/`finalize`
+   set their phase, `reset` discards the tail (the counter stays — the
+   bridge emits cumulative totals across parts and the merge pass and
+   restarts it only on a true retry), `idle` returns `null`, and unknown
+   `type`/`phase` values are ignored (forward compatibility); reasoning and
+   content deltas arriving during the merge pass refresh tail/counter
+   without pulling the stepper back from Merging.
  - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
    `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
    `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
    `transcriptDraft`,
    `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
-   `analysisProgress`, `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
+   `analysisProgress`, `analysisPhase` (the live summary-generation state
+   folded from `analysis_phase` events — `{parts, phase, part, tail,
+   written}` or `null`; cleared on `idle`, on `analysis_state` leaving
+   `running`, and on `analysis_done`), `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
    `questionState`, `questionError`, `questionProgress`, `questionHistory`,
     `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`,
     `liveUnstable`,
@@ -514,8 +578,10 @@ string lives in the frontend dictionary.
   `week`/`month`/`quarter` windows (the last 7/30/90 local days, today
   included); records without a usable date pass only `all`.
 - `src/lib/transcription.js` — pure helpers for the processing UI:
-  `decodeTranscriptionProgress` (phase + overall percent from the backend's
-  per-phase 1000-unit progress pairs), `transcriptionLabelKey` (i18n key for
+  `decodeTranscriptionProgress` (phase + one global percent from the backend's
+  per-phase 1000-unit progress pairs — the bar spans all phases, reaching
+  100% only at the end of the last phase, so multi-track runs never spike to
+  100% per track), `transcriptionLabelKey` (i18n key for
   the loading-model / diarizing / mic-then-system stages), and
   `transcriptionModelLabel` (names the engine + model that produced a
   transcript for the history chip — `Nemotron 3.5 0.6B · Q4`,
@@ -566,11 +632,29 @@ string lives in the frontend dictionary.
   glossary only (pyannote diarization still applies).
 - `src/lib/glossary.js` — pure `normalizeGlossary(values)` (trim, collapse
   whitespace, per-term and total-count caps, case-insensitive de-duplication)
-  shared by the Settings global glossary and the Recorder per-meeting chips so
-  the stored value matches the backend. `MAX_TERMS` / `MAX_TERM_CHARS` mirror the
-  limits in `transcribe/glossary.py`. Structured-template helpers normalize
-  canonical terms plus variants, flatten entries for prompt compatibility, and
-  mirror the backend bounds.
+  shared by every flat glossary consumer so the stored value matches the
+  backend. `MAX_TERMS` (250) / `MAX_TERM_CHARS` / `MAX_VARIANTS` /
+  `MAX_PROMPT_CHARS` (1024) mirror the limits in `transcribe/glossary.py`.
+  Structured-template helpers normalize canonical terms plus variants
+  (`normalizeTemplateEntries`, `templateCanonicalTerms`, `mergeTemplateTerms`;
+  `entryExcluded` reads the per-entry "exclude from prompt" flag, which
+  `normalizeTemplateEntries` carries and only an explicit `false` sets) and
+  flatten entries for prompt compatibility (`flattenTemplateEntries`;
+  `flattenAllTerms` skips flag-excluded entries).
+  `flattenAllTerms` / `glossaryBudget(values, extra, maxChars)` back the
+  `GlossaryCounter` budget readout: an uncapped flattened term count plus a
+  mirror of the backend `prompt_budget` that reports `promptChars`, the
+  `included`/`excluded` term lists, the simulated `prompt` string, and the
+  per-term `boundaries` cut line. The editor operations —
+  `filterGlossaryEntries`, `addGlossaryEntry`, `setGlossaryEntry`,
+  `removeGlossaryEntry`, `moveGlossaryEntry` (position = prompt priority),
+  `toggleGlossaryPrompt` (exclude/re-include; re-enabling collapses back to
+  the compact shape) — are pure list
+  transforms behind `GlossaryEditor`; each returns a normalized mixed
+  string/object entry list, so the component only ships the emitted array.
+  `glossaryAutoApplyVisible(card, ctx)` gates the transcript workspace's
+  auto-apply card: it renders only for the current meeting stem while no
+  pass is running and the backend reported at least one replacement.
 - `src/lib/guide.js` — pure first-run-guide step machine (mic → path)
   consumed by the first-run wizard: `GUIDE_STEPS` (`mic` → `path` → `personalize`), `nextStep`
   (next step id or `null` past the last), and `canAdvance(step, facts)`
@@ -714,8 +798,10 @@ string lives in the frontend dictionary.
    While idle, a glossary-template picker can replace the visible per-meeting
    structured glossary before recording/import. It is hidden during capture;
    direct backend apply remains safe for the frozen final-pass context.
-   In the idle state the recorder also shows a per-meeting glossary chip input
-   (`ChipInput`); editing it updates `meetingGlossary`, which the bridge
+   In the idle state the recorder also shows a compact per-meeting glossary row
+   — a quick-add input, an **Edit** action that opens `GlossaryHubDialog` in
+   its meeting mode, and the shared `GlossaryCounter` — backed by the
+   `meetingGlossary` store, which the bridge
    mirrors to the backend for the next transcription. The meeting title and
    "them" display-name inputs now live in the right sidebar (see below); a
    `meeting_context` event from Python clears the glossary, name, and title
@@ -894,25 +980,50 @@ string lives in the frontend dictionary.
     tint (indigo for decisions, emerald for tasks) so the transcript visibly
     carries forward from the analysis. Its glossary-template action previews
     canonical-spelling changes, applies them with one-level Undo, or confirms a
-    source-audio re-transcription. A `quality=quick` provenance card explains
+    source-audio re-transcription. A `glossary_auto_applied` event (Quick,
+    final, or Improved commit rewrote variants through the deterministic post
+    pass) surfaces as a card with the per-term ×count line and the same
+    one-level Undo; it is cleared when a new capture starts, a new pass runs,
+    or the meeting stem changes. A `quality=quick` provenance card explains
     that the text is complete but can be improved, shows its live method/model,
     and opens `ImproveTranscriptDialog` (fed with the downloaded Whisper
     sizes, Nemotron quants, and Groq-with-key choices) while retained source
     audio exists.
     Provenance has three tiers: on the Nemotron engine the quick notice
     instead offers **Decode offline (better draft)** (`quick.runFinal`, shown
-    while source audio exists) which triggers the offline final pass, and a
-    `quality=final` provenance card (`final.title`/`final.desc`, an
-    explicit-dismiss decision surface like the quick notice, never on a timer)
-    presents the offline decode honestly — a faster, more accurate draft with
-    Improve one click away for glossary-grade accuracy, never a Whisper-parity
-    claim; leaving the final tier resets the dismissal.
+    while source audio exists) which triggers the offline final pass. A
+    `quality=final` transcript shows no persistent card: the provenance
+    explanation lives at the moment of decision — `ImproveTranscriptDialog`
+    carries a one-line `improve.finalDraftHint` (the workspace passes
+    `finalQuality`) noting the text is an offline decode and that glossary
+    Improve reaches reference accuracy; the improved state is head-row-only.
     These controls are disabled during analysis
     or Q&A as well as recording/transcription/save work.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready
-  states plus a preflight card showing estimated parts/requests, token range,
-  ordinary latency range, and selected-model cost. The loading state exposes a
-  **Cancel** button that calls `cancel_analysis` (the backend releases the slot
+  states. The empty state is a title + description plus one icon-free action
+  row (`.start-row`): a **Reasoning: on/off** toggle and the Create button.
+  The **Reasoning: on/off**
+  toggle (in the ready actions and next to the empty-state Create button)
+  persists `analysis_reasoning` through `set_analysis_reasoning` — off makes
+  the summary request carry the provider's reasoning-off switch so
+  hybrid-reasoning models answer in seconds. The loading state is a live
+  **phase card** mirroring `mockups/summary-phases.html`: a silk-screen
+  stepper (`summary.phaseSend/Reason/Write/Merge/Finalize`; current step
+  pulses a dot, passed steps show a tick, and `merge` appears only when
+  `parts > 1` via `visiblePhases`), a 56 px icon square crossfading
+  `SendHorizontal/Brain/PenLine/GitMerge/ListChecks` (lucide-svelte) with a
+  breathing glow while the phase is send/reason/write, the model's live
+  reasoning tail (mono, accent left border, top fade, bottom-pinned, shown
+  while the tail is non-empty), a shimmer skeleton during the write phase
+  with a plural-aware accepted-characters counter (`summary.phaseWritten`
+  via `$nt`), and the parts meter (`analysisProgress` fill with a flow
+  stripe, 18 % indeterminate hold for single-part runs) plus a 100 ms
+  elapsed clock that runs only while `analysisState === 'running'` and is
+  cleared on destroy; `prefers-reduced-motion` (and the app-wide
+  `motion-off` class) disables the pulse/breath/shimmer/flow/caret
+  animations. Before the first `analysis_phase` event the card shows the
+  `summary.phaseIdle` "thinking" line. The loading state keeps the **Cancel**
+  button that calls `cancel_analysis` (the backend releases the slot
   immediately and emits `analysis_state=idle` + a `status.analysisCancelled`
   toast, so the UI returns to its input-ready state at once and a new summary
   can be started right away; a previously ready summary, if any, re-renders).
@@ -925,7 +1036,11 @@ string lives in the frontend dictionary.
   choice can be saved as the default through `set_analysis_focus_default` and
   is persisted as `settings.analysis_focus`. The footer shows the model's
   human-friendly name (`model_name`, e.g. "Cohere: North Mini Code (free)")
-  and falls back to the raw `model` id when the name is missing.
+  and falls back to the raw `model` id when the name is missing; when the
+  analysis pipeline reported provider usage (`usage.total_tokens`, optional
+  `cost_usd`), it appends a localized token count (`summary.token` plural) and
+  the dollar cost (two decimals, three below $0.01) — old analyses without
+  `usage` render the footer exactly as before.
  - `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
    prompts, a fixed composer, per-answer model metadata (preferring the friendly
    `model_name` over the raw id), retry state, and clickable evidence excerpts
@@ -961,16 +1076,19 @@ string lives in the frontend dictionary.
     `prefers-reduced-motion` (which also freezes the plate slide). The **Models**
     tab combines the AI-models provider list (below) with a **Local models**
     group. The Transcription tab holds the global structured glossary
-     (a `VariantChipInput` of canonical names plus alternate spellings) and a
-     compact glossary-template count/manager action, a **Speakers**
-     preference group with a "me" display-name input persisted via `set_me_name`
-     (empty shows the default "me"), the per-meeting field on the recorder, and
-     the **Live transcription** group. It is management-only: a per-model note
-     (Nemotron always streams live; Whisper and Groq follow the sidebar's model
-     choice), the chunk cadence for every model, and the post-Stop policy (Ask,
-     auto-improve, keep Quick — with nothing highlighted for the `auto`
-     sentinel on `nemotron` or `native`, whose offline pass is the only
-     transcript it has). Live on/off, method, and streaming-model
+    as a compact summary card — the shared `GlossaryCounter` plus a
+    `glossary.manage` button that opens `GlossaryHubDialog`, and the
+    `glossary.autoApply` toggle persisted via `set_glossary_auto_apply` —
+    rather than an
+    inline editor, a **Speakers**
+    preference group with a "me" display-name input persisted via `set_me_name`
+    (empty shows the default "me"), the per-meeting field on the recorder, and
+    the **Live transcription** group. It is management-only: a per-model note
+    (Nemotron always streams live; Whisper and Groq follow the sidebar's model
+    choice), the chunk cadence for every model, and the post-Stop policy (Ask,
+    auto-improve, keep Quick — with nothing highlighted for the `auto`
+    sentinel on `nemotron` or `native`, whose offline pass is the only
+    transcript it has). Live on/off, method, and streaming-model
      selection live in the Sidebar's unified model picker, not here.
      The **Local models** group starts with a
   Compute device selector for Auto/NVIDIA GPU/CPU, reports the detected adapter,
@@ -999,24 +1117,37 @@ string lives in the frontend dictionary.
    update card keeps the title, description, and current status at full width,
    with the automatic-check toggle and manual-check button in a separate
    wrapping action row so localized labels do not squeeze the explanatory text.
-   Within the AI-models section five ordinary provider buttons (Open Router,
-   OpenAI, DeepSeek API, Ollama, Custom API) are stacked vertically, one per
+   Within the AI-models section six ordinary provider buttons (Open Router,
+   Groq, OpenAI, DeepSeek API, Ollama, Custom API) are stacked vertically, one per
    row, each a self-contained accordion item that starts collapsed. Clicking a
    button unfolds its settings panel DIRECTLY BENEATH that button (not at the
    bottom of the list), and collapses any other open one; clicking the open
    button again collapses it. This keeps the panel next to its trigger even
-   with many providers. Open Router and Custom API have active panels; OpenAI,
+   with many providers. Open Router, Groq, and Custom API have active panels;
+   OpenAI,
    DeepSeek API, and Ollama retain the "coming soon" note.
    The OpenRouter model catalogue lives inside the Open Router item. The model
    section contains the searchable current catalogue, visible free/paid
-  filter buttons, name/reliability/context/price sorting, selected-model and
-  compatibility notices, per-million-token prices, random/manual choices, and
-  explicit provider-data consent. The Custom API panel accepts an HTTP(S) API
-  root, an optional key, loads `{data: [{id}]}` from `/models`, and activates a
-  selected model only after that list succeeds. A saved model remains shown
-  during a later outage. Active-provider badges and actions switch summary and
-  Q&A together without deleting the other provider's configuration. API keys
-  use provider cards that explain each
+   filter buttons, name/reliability/context/price sorting, selected-model and
+   compatibility notices, per-million-token prices, random/manual choices, and
+    explicit provider-data consent. The Groq panel sits between Open Router and
+    Custom API: it reuses the transcription Groq key (without one it shows a
+    banner linking to the Keys section), serves the curated catalog from
+    `list_groq_analysis_models` as a dropdown, and shows a yellow notice when
+    the selected model is strict-TPM (gpt-oss/qwen on the free tier's 8K
+    tokens-per-minute cap; compound carries no warning). "Use" saves the model
+    and activates the provider in one action. The Cerebras panel sits right
+    below Groq and uses its own key card (same banner pattern): the curated
+    two-model catalog comes from `list_cerebras_analysis_models` (qwen-3.8-27b
+    default, gpt-oss-120b with the strict-trial notice), a Reasoning-effort
+    dropdown (`set_cerebras_reasoning_effort`, low/medium/high) sits under the
+    model picker, and a hint explains that gpt-oss-120b cannot disable
+    reasoning (with the Summary toggle off it runs at low effort). The Custom API panel accepts an HTTP(S) API
+   root, an optional key, loads `{data: [{id}]}` from `/models`, and activates a
+   selected model only after that list succeeds. A saved model remains shown
+   during a later outage. Active-provider badges and actions switch summary and
+   Q&A together without deleting the other provider's configuration. API keys
+   use provider cards that explain each
    key's purpose. The dedicated **Appearance** section holds the visual style
   picker (``studio`` console vs the former ``indigo`` look, persisted as
   `settings.theme_style` via `set_theme_style`), the dark/light toggle, and the
@@ -1167,19 +1298,72 @@ string lives in the frontend dictionary.
   instead of appearing only when something is wrong. Hidden on stop.
   Mounted by `Recorder.svelte`.
 
-- `src/components/ChipInput.svelte` — legacy reusable flat tag input (chips plus a text
-  field; Enter or comma adds a term, Backspace on an empty field removes the
-  last one, blur commits). It is controlled through a `values` prop and emits
-  `change` with the full new array; parents normalize via `glossary.js` before
-  storing.
-- `src/components/VariantChipInput.svelte` — structured glossary editor used by
-  Settings, Recorder, and template management. Each canonical chip expands to
-  edit comma-separated variants while preserving the mixed string/object wire
-  format.
-- `src/components/TemplateManagerDialog.svelte` — localized modal for listing,
-  creating, renaming, deleting, and editing shared or local templates. It uses
-  the global confirm host for destructive actions and locks mutation while
-  analysis or Q&A is active.
+- `src/components/GlossaryEditor.svelte` — the one glossary editor shared by the
+  global list, templates, and the per-meeting list: a search field, one row per
+  term, and variants expanded on demand. Enter in the add field saves the typed
+  term, and the same field's blur commits too; the variant input splits on
+  commas and adds several at once on Enter or blur; × removes a term or a
+  variant, and clearing a term field removes the row. Each row also carries a
+  drag-to-reorder grip handle (HTML5 DnD on real indices, so it works in the
+  filtered view; position is the prompt-priority signal) and an
+  exclude-from-prompt toggle whose eye shows the
+  state (open = in the prompt, crossed = excluded): an excluded row renders dimmed with
+  a "not in the prompt" hint and keeps spelling rewriting while spending no
+  budget. When the parent passes `includedTerms` (the Set of terms that made
+  it into the prompt, from `glossaryBudget(...).included`), rows beyond the
+  cut line (`entryOutOfBudget`) render dimmed with a crossed eye and a
+  disabled eye toggle — the prompt cannot take them either way; the hub passes
+  it for the draft, global, and template panes (the meeting-mode editor is
+  exempt, its real prompt combines both lists). Controlled through a
+  `values` prop carrying the
+  mixed string/`{term, variants, prompt?}` wire shape; emits `change` with the full
+  normalized list, so parents never hand-build the stored format. A `disabled`
+  prop locks it during recording/transcription/analysis/Q&A.
+- `src/components/GlossaryCounter.svelte` — read-only budget readout rendered by
+  every glossary editing surface (Settings global, Recorder meeting, template
+  cards): a `hint` span with `Terms N/250 · Prompt M/1024 · Reach the model:
+  X/Y` that switches to the
+  shared warning tone and appends the truncation sentence once the
+  1024-character prompt budget drops terms from what the backend will send,
+  plus an `Excluded: K` count when flag-excluded entries exist. It
+  consumes `glossaryBudget` and never mutates the entry list.
+- `src/components/GlossaryHubDialog.svelte` — the one glossary hub.
+  `mode="hub"` (Settings) is a master-detail manager: a pinned global-glossary
+  entry first, then the searchable template list with create/rename/delete, the
+  selected list edited by `GlossaryEditor` under its `GlossaryCounter`.
+  `mode="meeting"` (Recorder) is a single-list editor for the ephemeral
+  per-meeting glossary. Mutations go through the existing bridge methods
+  (`set_glossary`, `save_glossary_template`, `rename_glossary_template`,
+  `delete_glossary_template`); destructive actions use the global confirm host,
+  and the dialog locks editing while recording or any worker runs.
+  The hub also drafts a new template with AI (`glossary.generate`): the
+  description alone goes to `generate_glossary_draft(description, target, existing)`,
+  where `target` is the generate panel's "how many terms" slider (10–250,
+  default 100) and `existing` is passed by the **Generate more…** flow (a
+  mini-dialog bounded by the remaining 250-term budget; the button is
+  disabled once the list already overflows the prompt budget) whose fresh entries
+  are appended and de-duplicated onto the current draft — the same flow also
+  lives in the template pane header, where the template name serves as the
+  description and the merged terms persist through the regular template
+  save. The result lands in a
+  local **unsaved** draft pane (readiness via `get_glossary_draft_state`,
+  read fresh on dialog open) rendered by the same editor, the template name
+  prefills from the description until the user types one, and Save lives in
+  the pane header; the draft becomes a
+  template only through that explicit Save. Regeneration and dialog close with
+  unsaved draft edits require a confirm (`draftIsDirty` in `lib/glossary.js`);
+  a rejected bridge call never leaves the Generate button disabled.
+  The **Via external AI** button opens `GlossaryExternalDraftDialog`.
+- `src/components/GlossaryExternalDraftDialog.svelte` — the manual
+  external-AI draft flow, fully offline: it builds the paste-ready prompt via
+  `get_glossary_draft_prompt(description, target)`, offers a copy button and a
+  paste field, and imports through `import_glossary_draft(text)` (local
+  parsing, fences and surrounding prose tolerated). A failed parse keeps the
+  dialog open and shows the localized message plus the raw `detail` text with
+  its own copy button, so the user can paste the error back into the external
+  AI together with the answer and import the corrected JSON. Import emits
+  `imported` with the normalized entries; the hub creates a draft from them
+  or appends-and-de-duplicates onto the existing one.
 - `src/components/TemplatePickerDialog.svelte` — shared searchable picker for
   prompt seeding, transcript preview/apply, and source-audio re-transcription.
 - `src/components/Dropdown.svelte` — reusable themed listbox that replaces the
@@ -1382,8 +1566,10 @@ development diagnostics only.
   as stable message keys, so every locale explains the next action without
   exposing backend/provider wording. The privacy message lists both required
   consent steps and confirms there is no automatic paid-model fallback.
-- Custom API has no OpenRouter privacy or paid-model warning. Its price is shown
-  as unknown while request, token, and time estimates remain available. Summary
+- Custom API has no OpenRouter privacy or paid-model warning. The Summary tab
+  no longer shows preflight estimates; real provider usage (tokens, and cost
+  when the provider reports one) appears in the result footer after a run.
+  Summary
   and Q&A labels are provider-neutral, and connection/auth/catalogue errors use
   the same localized message-key flow in every supported interface language.
 - `openrouter/free` remains the no-cost default. Selecting a known paid model

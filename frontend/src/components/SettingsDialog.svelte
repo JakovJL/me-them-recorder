@@ -4,12 +4,11 @@
   import { confirmDialog } from '../lib/confirm.js';
 import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask, formatBytes } from '../lib/format.js';
-  import VariantChipInput from './VariantChipInput.svelte';
+  import GlossaryCounter from './GlossaryCounter.svelte';
+  import GlossaryHubDialog from './GlossaryHubDialog.svelte';
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
-  import TemplateManagerDialog from './TemplateManagerDialog.svelte';
-  import { normalizeTemplateEntries } from '../lib/glossary.js';
   import { modelCapabilityReadiness, nativeModelLabel } from '../lib/local-models.js';
   import { effectivePostStopChoice } from '../lib/transcription.js';
   import { SETTINGS_NAV, settingsNavIndex } from '../lib/settings-nav.js';
@@ -123,6 +122,8 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   // its settings panel unfolds directly beneath the button (scales to many).
   const providers = [
     { key: 'openrouter', label: 'Open Router' },
+    { key: 'groq', label: 'Groq' },
+    { key: 'cerebras', label: 'Cerebras' },
     { key: 'openai', label: 'OpenAI' },
     { key: 'deepseek', label: 'DeepSeek API' },
     { key: 'ollama', label: 'Ollama' },
@@ -131,16 +132,20 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   let groq = '';
   let hf = '';
   let openrouter = '';
+  let cerebras = '';
   let groqReal = '';
   let hfReal = '';
   let openrouterReal = '';
+  let cerebrasReal = '';
   let showGroq = false;
   let showHf = false;
   let showOpenrouter = false;
+  let showCerebras = false;
   let saving = false;
   let groqStatus = null;
   let hfStatus = null;
   let openrouterStatus = null;
+  let cerebrasStatus = null;
   let customApiBaseUrl = '';
   let customApiKey = '';
   let customApiKeyReal = '';
@@ -151,6 +156,17 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   let customSaving = false;
   let customError = '';
   let showCustomApiKey = false;
+  let groqAnalysisModel = '';
+  let groqModels = [];
+  let groqModelsLoaded = false;
+  let groqModelsLoading = false;
+  let groqError = '';
+  let cerebrasModel = '';
+  let cerebrasModels = [];
+  let cerebrasModelsLoaded = false;
+  let cerebrasModelsLoading = false;
+  let cerebrasError = '';
+  let cerebrasReasoningEffort = 'medium';
   let openrouterModel = RANDOM_MODEL;
   let openrouterModelChoice = RANDOM_MODEL;
   let openrouterModels = [{
@@ -267,6 +283,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
       groq: Boolean(groqReal),
       openrouter: Boolean(openrouterReal),
       custom: Boolean(customApiKeyReal),
+      cerebras: Boolean(cerebrasReal),
     },
   );
   $: recognitionOk = capabilityReadiness.recognition;
@@ -283,6 +300,21 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   $: aiProvider = providers.find((p) => p.key === $settings.analysis_provider) || null;
   $: aiLabel = aiProvider ? aiProvider.label : $settings.analysis_provider;
   $: aiOk = capabilityReadiness.ai;
+  $: groqModelOptions = groqModels.map((model) => ({
+    value: model.id,
+    label: `${model.name || model.id} · ${Math.round(Number(model.context_length || 0) / 1000)}K`,
+  }));
+  $: selectedGroqModel = groqModels.find((model) => model.id === groqAnalysisModel) || null;
+  $: cerebrasModelOptions = cerebrasModels.map((model) => ({
+    value: model.id,
+    label: `${model.name || model.id} · ${Math.round(Number(model.context_length || 0) / 1000)}K`,
+  }));
+  $: selectedCerebrasModel = cerebrasModels.find((model) => model.id === cerebrasModel) || null;
+  $: cerebrasEffortOptions = [
+    { value: 'low', label: $t('settings.cerebrasEffortLow') },
+    { value: 'medium', label: $t('settings.cerebrasEffortMedium') },
+    { value: 'high', label: $t('settings.cerebrasEffortHigh') },
+  ];
 
   function scrollToGroup(id) {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -411,13 +443,16 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     hfReal = (c && c.HF_TOKEN) || '';
     openrouterReal = (c && c.OPENROUTER_API_KEY) || '';
     customApiKeyReal = (c && c.CUSTOM_API_KEY) || '';
+    cerebrasReal = (c && c.CEREBRAS_API_KEY) || '';
     groq = '';
     hf = '';
     openrouter = '';
+    cerebras = '';
     customApiKey = '';
     showGroq = false;
     showHf = false;
     showOpenrouter = false;
+    showCerebras = false;
     showCustomApiKey = false;
     activeSection = pendingSection || 'models';
     activeProvider = null;
@@ -425,6 +460,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     modelKind = 'all';
     modelSort = 'name';
     openrouterModel = $settings.openrouter_model || RANDOM_MODEL;
+    groqAnalysisModel = $settings.groq_analysis_model || '';
+    cerebrasModel = $settings.cerebras_model || '';
+    cerebrasReasoningEffort = $settings.cerebras_reasoning_effort || 'medium';
     customApiBaseUrl = $settings.custom_api_base_url || '';
     customApiModel = $settings.custom_api_model || '';
     customModels = [];
@@ -432,6 +470,8 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     customError = '';
     syncOpenrouterModelChoice();
     await loadOpenrouterModels(false);
+    await loadGroqModels();
+    await loadCerebrasModels();
   }
   $: if ($settingsOpen) load();
 
@@ -440,13 +480,15 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     hfStatus = (hf || hfReal) && payload?.hf ? payload.hf : null;
     openrouterStatus = (openrouter || openrouterReal) && payload?.openrouter
       ? payload.openrouter : null;
+    cerebrasStatus = (cerebras || cerebrasReal) && payload?.cerebras
+      ? payload.cerebras : null;
   }
 
   async function saveKeys() {
     if (saving) return;
     saving = true;
-    groqStatus = hfStatus = openrouterStatus = null;
-    const r = await call('save_credentials', groq, hf, openrouter);
+    groqStatus = hfStatus = openrouterStatus = cerebrasStatus = null;
+    const r = await call('save_credentials', groq, hf, openrouter, cerebras);
     saving = false;
     if (!r.ok) {
       showToast($t('settings.saveError', { error: $msg(r.error) }), 'error');
@@ -458,16 +500,18 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     if (groq) groqReal = groq;
     if (hf) hfReal = hf;
     if (openrouter) openrouterReal = openrouter;
+    if (cerebras) cerebrasReal = cerebras;
     const okAll = (!groqReal || r.groq.ok)
       && (!hfReal || r.hf.ok)
-      && (!openrouterReal || r.openrouter.ok);
+      && (!openrouterReal || r.openrouter.ok)
+      && (!cerebrasReal || r.cerebras.ok);
     showToast(okAll ? $t('settings.keysSaved') : $t('settings.keysSavedIssues'), okAll ? 'ok' : 'warn');
   }
 
   async function checkOnly() {
     if (saving) return;
     saving = true;
-    const r = await call('verify_credentials', groq, hf, openrouter);
+    const r = await call('verify_credentials', groq, hf, openrouter, cerebras);
     saving = false;
     setStatus(r);
     showToast($t('settings.verifyDone'), 'info');
@@ -479,6 +523,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
       if (name === 'GROQ_API_KEY') { groq = ''; groqReal = ''; groqStatus = null; }
       else if (name === 'HF_TOKEN') { hf = ''; hfReal = ''; hfStatus = null; }
       else if (name === 'OPENROUTER_API_KEY') { openrouter = ''; openrouterReal = ''; openrouterStatus = null; }
+      else if (name === 'CEREBRAS_API_KEY') { cerebras = ''; cerebrasReal = ''; cerebrasStatus = null; }
       else { customApiKey = ''; customApiKeyReal = ''; customModels = []; customModelsLoaded = false; }
       showToast($t('settings.keyDeleted'), 'info');
     } else {
@@ -497,6 +542,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   function revealOpenrouter() {
     showOpenrouter = !showOpenrouter;
     if (showOpenrouter && !openrouter && openrouterReal) openrouter = openrouterReal;
+  }
+  function revealCerebras() {
+    showCerebras = !showCerebras;
+    if (showCerebras && !cerebras && cerebrasReal) cerebras = cerebrasReal;
   }
   function revealCustomApiKey() {
     showCustomApiKey = !showCustomApiKey;
@@ -564,6 +613,82 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     }
     settings.update((s) => ({ ...s, analysis_provider: 'openrouter' }));
     showToast($t('settings.openrouterSelected'), 'ok');
+  }
+
+  async function loadGroqModels() {
+    if (groqModelsLoading) return;
+    groqModelsLoading = true;
+    groqError = '';
+    const r = await call('list_groq_analysis_models');
+    groqModelsLoading = false;
+    groqModels = Array.isArray(r?.models) ? r.models : [];
+    groqModelsLoaded = Boolean(r?.ok) && groqModels.length > 0;
+    groqError = r?.ok
+      ? ''
+      : (r?.error ? $msg(r.error) : $t('settings.catalogError'));
+    if (!groqModels.some((model) => model.id === groqAnalysisModel)) {
+      groqAnalysisModel = groqModels[0]?.id || groqAnalysisModel;
+    }
+  }
+
+  async function useGroq() {
+    const save = await call('set_groq_analysis_model', groqAnalysisModel);
+    if (!save?.ok) {
+      showToast(save?.error ? $msg(save.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    const r = await call('set_analysis_provider', 'groq');
+    if (!r?.ok) {
+      showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    settings.update((s) => ({
+      ...s,
+      analysis_provider: 'groq',
+      groq_analysis_model: groqAnalysisModel,
+    }));
+    showToast($t('settings.groqSelected'), 'ok');
+  }
+
+  async function loadCerebrasModels() {
+    if (cerebrasModelsLoading) return;
+    cerebrasModelsLoading = true;
+    cerebrasError = '';
+    const r = await call('list_cerebras_analysis_models');
+    cerebrasModelsLoading = false;
+    cerebrasModels = Array.isArray(r?.models) ? r.models : [];
+    cerebrasModelsLoaded = Boolean(r?.ok) && cerebrasModels.length > 0;
+    cerebrasError = r?.ok
+      ? ''
+      : (r?.error ? $msg(r.error) : $t('settings.catalogError'));
+    if (!cerebrasModels.some((model) => model.id === cerebrasModel)) {
+      cerebrasModel = cerebrasModels[0]?.id || cerebrasModel;
+    }
+  }
+
+  async function useCerebras() {
+    const save = await call('set_cerebras_analysis_model', cerebrasModel);
+    if (!save?.ok) {
+      showToast(save?.error ? $msg(save.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    const effort = await call('set_cerebras_reasoning_effort', cerebrasReasoningEffort);
+    if (!effort?.ok) {
+      showToast(effort?.error ? $msg(effort.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    const r = await call('set_analysis_provider', 'cerebras');
+    if (!r?.ok) {
+      showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    settings.update((s) => ({
+      ...s,
+      analysis_provider: 'cerebras',
+      cerebras_model: cerebrasModel,
+      cerebras_reasoning_effort: cerebrasReasoningEffort,
+    }));
+    showToast($t('settings.cerebrasSelected'), 'ok');
   }
 
   function syncOpenrouterModelChoice() {
@@ -788,6 +913,12 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     call('set_auto_save_analysis', checked);
   }
 
+  function setGlossaryAutoApply(e) {
+    const checked = e.target.checked;
+    settings.update((s) => ({ ...s, glossary_auto_apply: checked }));
+    call('set_glossary_auto_apply', checked);
+  }
+
   async function setGlobalHotkey(field, method, event) {
     const previous = $settings[field] || '';
     const value = event.currentTarget.value.trim().toLowerCase();
@@ -809,24 +940,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     return setGlobalHotkey('global_hotkey_stop', 'set_global_hotkey_stop', event);
   }
 
-  async function setGlossary(values) {
-    const previous = $settings.glossary || [];
-    const normalized = normalizeTemplateEntries(values);
-    settings.update((s) => ({ ...s, glossary: normalized }));
-    const result = await call('set_glossary', normalized);
-    if (!result.ok) {
-      settings.update((s) => ({ ...s, glossary: previous }));
-      showToast($msg(result.error), 'error');
-      return;
-    }
-    settings.update((s) => ({ ...s, glossary: result.glossary }));
-  }
-
-  // ---- glossary templates --------------------------------------------------
-  // The template manager lives in its own modal (TemplateManagerDialog); the
-  // Transcription panel only shows a "Manage templates…" button, so the
-  // settings screen never sprawls into an open book of template cards.
-  let templateManagerOpen = false;
+  // ---- glossary ------------------------------------------------------------
+  // Editing lives in the shared hub (GlossaryHubDialog); the Transcription
+  // panel keeps only a summary card and the entry point.
+  let glossaryHubOpen = false;
 
   async function setMeName(value) {
     const name = (value || '').trim();
@@ -1260,6 +1377,126 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </button>
               </div>
             </section>
+                      {:else if p.key === 'groq'}
+            <section>
+              <div class="section-head">
+                <div>
+                  <h3>Groq</h3>
+                  <p>{$t('settings.groqAnalysisDesc')}</p>
+                </div>
+              </div>
+
+              {#if !groqReal}
+                <div class="setup-banner">
+                  <div>
+                    <strong>{$t('settings.groqKeyNeededTitle')}</strong>
+                    <span class="hint">{$t('settings.groqKeyNeededDesc')}</span>
+                  </div>
+                  <button class="btn btn-primary" on:click={() => activeSection = 'keys'}>{$t('settings.apiKeys')}</button>
+                </div>
+              {:else}
+                <span class="hint">{$t('settings.groqKeyShared')}</span>
+              {/if}
+
+              <label class="eyebrow field-label" for="groq-analysis-model">{$t('settings.selectModel')}</label>
+              <div class="model-row">
+                <Dropdown
+                  id="groq-analysis-model"
+                  value={groqAnalysisModel}
+                  options={groqModelOptions}
+                  disabled={groqModelsLoading || !groqModelsLoaded}
+                  ariaLabel={$t('settings.selectModel')}
+                  on:change={(e) => (groqAnalysisModel = e.detail)}
+                />
+              </div>
+              {#if groqError}<div class="hint model-error">{groqError}</div>{/if}
+              {#if selectedGroqModel?.strict_tpm}
+                <div class="notice warn">
+                  <strong>{$t('settings.groqStrictLimitTitle')}</strong>
+                  <span>{$t('settings.groqStrictLimit')}</span>
+                </div>
+              {/if}
+
+              <div class="actions">
+                <button
+                  class="btn btn-primary save"
+                  on:click={useGroq}
+                  disabled={groqModelsLoading || !groqModelsLoaded || !groqAnalysisModel}
+                >
+                  <Check size={16} />
+                  {$settings.analysis_provider === 'groq'
+                    ? $t('settings.saveAndUse')
+                    : $t('settings.useProvider')}
+                </button>
+              </div>
+            </section>
+                      {:else if p.key === 'cerebras'}
+            <section>
+              <div class="section-head">
+                <div>
+                  <h3>Cerebras</h3>
+                  <p>{$t('settings.cerebrasDesc')}</p>
+                </div>
+              </div>
+
+              {#if !cerebrasReal}
+                <div class="setup-banner">
+                  <div>
+                    <strong>{$t('settings.cerebrasKeyNeededTitle')}</strong>
+                    <span class="hint">{$t('settings.cerebrasKeyNeededDesc')}</span>
+                  </div>
+                  <button class="btn btn-primary" on:click={() => activeSection = 'keys'}>{$t('settings.apiKeys')}</button>
+                </div>
+              {/if}
+
+              <label class="eyebrow field-label" for="cerebras-analysis-model">{$t('settings.selectModel')}</label>
+              <div class="model-row">
+                <Dropdown
+                  id="cerebras-analysis-model"
+                  value={cerebrasModel}
+                  options={cerebrasModelOptions}
+                  disabled={cerebrasModelsLoading || !cerebrasModelsLoaded}
+                  ariaLabel={$t('settings.selectModel')}
+                  on:change={(e) => (cerebrasModel = e.detail)}
+                />
+              </div>
+              {#if cerebrasError}<div class="hint model-error">{cerebrasError}</div>{/if}
+              {#if selectedCerebrasModel?.strict_tpm}
+                <div class="notice warn">
+                  <strong>{$t('settings.cerebrasStrictLimitTitle')}</strong>
+                  <span>{$t('settings.cerebrasStrictLimit')}</span>
+                </div>
+              {/if}
+
+              <label class="eyebrow field-label" for="cerebras-reasoning-effort">{$t('settings.cerebrasReasoning')}</label>
+              <div class="model-row">
+                <Dropdown
+                  id="cerebras-reasoning-effort"
+                  value={cerebrasReasoningEffort}
+                  options={cerebrasEffortOptions}
+                  ariaLabel={$t('settings.cerebrasReasoning')}
+                  on:change={(e) => (cerebrasReasoningEffort = e.detail)}
+                />
+              </div>
+              {#if selectedCerebrasModel && selectedCerebrasModel.reasoning_off === false}
+                <span class="hint">{$t('settings.cerebrasReasoningOffUnsupported')}</span>
+              {:else}
+                <span class="hint">{$t('settings.cerebrasReasoningHint')}</span>
+              {/if}
+
+              <div class="actions">
+                <button
+                  class="btn btn-primary save"
+                  on:click={useCerebras}
+                  disabled={cerebrasModelsLoading || !cerebrasModelsLoaded || !cerebrasModel}
+                >
+                  <Check size={16} />
+                  {$settings.analysis_provider === 'cerebras'
+                    ? $t('settings.saveAndUse')
+                    : $t('settings.useProvider')}
+                </button>
+              </div>
+            </section>
                       {:else if p.key === 'custom'}
             <section>
               <div class="section-head">
@@ -1547,6 +1784,26 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
               <div class="key-card panel">
                 <div class="key-head">
+                  <div><strong>Cerebras</strong><span class="hint">{$t('settings.cerebrasDesc')}</span></div>
+                  <span class="status-pill" class:ok={Boolean(cerebrasReal)}>{cerebrasReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
+                </div>
+                <div class="row">
+                  <input id="cerebras" class="input" type={showCerebras ? 'text' : 'password'} bind:value={cerebras} placeholder={cerebrasReal ? mask(cerebrasReal) : 'csk-…'} />
+                  <button class="btn btn-icon reveal" on:click={revealCerebras} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                    {#if showCerebras}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
+                  </button>
+                  <button class="btn btn-icon danger" on:click={() => del('CEREBRAS_API_KEY')} disabled={!cerebrasReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                </div>
+                {#if cerebrasStatus || saving}
+                  <div class="status" class:ok={cerebrasStatus?.ok} class:bad={cerebrasStatus && !cerebrasStatus.ok}>
+                    {#if saving}<span class="spin"><Loader size={14} /></span>{:else if cerebrasStatus?.ok}<Check size={14} />{:else if cerebrasStatus}<X size={14} />{/if}
+                    {saving ? $t('settings.verifying') : $msg(cerebrasStatus.message)}
+                  </div>
+                {/if}
+              </div>
+
+              <div class="key-card panel">
+                <div class="key-head">
                   <div><strong>Hugging Face</strong><span class="hint">{$t('settings.huggingfaceDesc')}</span></div>
                   <span class="status-pill" class:ok={Boolean(hfReal)}>{hfReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
@@ -1598,32 +1855,33 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <strong>{$t('settings.glossaryGlobal')}</strong>
                     <span class="hint">{$t('settings.glossaryDesc')}</span>
                   </div>
-                  <VariantChipInput
-                    values={$settings.glossary || []}
-                    placeholder={$t('glossary.placeholder')}
-                    ariaLabel={$t('settings.glossaryGlobal')}
-                    disabled={modelsLocked}
-                    on:change={(e) => setGlossary(e.detail)}
-                  />
+                  <GlossaryCounter entries={$settings.glossary || []} />
+                  <div class="templates-manage-row">
+                    <button class="btn btn-ghost" on:click={() => (glossaryHubOpen = true)}>
+                      <Layers3 size={15} />{$t('glossary.manage')}
+                    </button>
+                    <span class="hint">
+                      {$glossaryTemplates.length
+                        ? $t('templates.templatesCount', { count: $glossaryTemplates.length })
+                        : $t('templates.empty')}
+                    </span>
+                  </div>
                   <span class="hint">{$t('settings.glossaryGlobalHint')}</span>
+                  <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
+                  <label class="check-row checkbox compact">
+                    <input
+                      type="checkbox"
+                      checked={$settings.glossary_auto_apply}
+                      on:change={setGlossaryAutoApply}
+                    />
+                    <span class="check-state">{$settings.glossary_auto_apply ? $t('common.yes') : $t('common.no')}</span>
+                  </label>
+                  <span class="hint">{$t('glossary.autoApplyDesc')}</span>
                 </div>
-
-                <div class="templates-manage-row">
-                  <button class="btn btn-ghost" on:click={() => (templateManagerOpen = true)}>
-                    <Layers3 size={15} />{$t('templates.manage')}
-                  </button>
-                  <span class="hint">
-                    {$glossaryTemplates.length
-                      ? $t('templates.templatesCount', { count: $glossaryTemplates.length })
-                      : $t('templates.empty')}
-                  </span>
-                </div>
-                <TemplateManagerDialog
-                  open={templateManagerOpen}
-                  onClose={() => (templateManagerOpen = false)}
+                <GlossaryHubDialog
+                  open={glossaryHubOpen}
+                  onClose={() => (glossaryHubOpen = false)}
                 />
-
-                <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
               </div>
 
             <div class="pref-group">
@@ -1720,6 +1978,19 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               </div>
 
               <div class="pref-group">
+                <span class="eyebrow strong pref-group-label">{$t('settings.sectionBrightness')}</span>
+                <div class="preference-card panel">
+                  <div>
+                    <strong>{$t('settings.theme')}</strong>
+                  </div>
+                  <div class="seg-control" aria-label={$t('settings.theme')}>
+                    <button class:active={$settings.theme === 'dark'} on:click={() => setTheme('dark')}>{$t('settings.dark')}</button>
+                    <button class:active={$settings.theme === 'light'} on:click={() => setTheme('light')}>{$t('settings.light')}</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="pref-group">
                 <span class="eyebrow strong pref-group-label">{$t('settings.sectionMotion')}</span>
                 <div class="preference-card panel horizontal">
                   <div>
@@ -1730,21 +2001,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <input type="checkbox" checked={$settings.animations !== false} on:change={setAnimations} />
                     <span class="check-state">{$settings.animations !== false ? $t('common.yes') : $t('common.no')}</span>
                   </label>
-                </div>
-              </div>
-
-
-              <div class="pref-group">
-                <span class="eyebrow strong pref-group-label">{$t('settings.sectionBrightness')}</span>
-                <div class="preference-card panel">
-                  <div>
-                    <strong>{$t('settings.theme')}</strong>
-                    <span class="hint">{$t('settings.themeDesc')}</span>
-                  </div>
-                  <div class="seg-control" aria-label={$t('settings.theme')}>
-                    <button class:active={$settings.theme === 'dark'} on:click={() => setTheme('dark')}>{$t('settings.dark')}</button>
-                    <button class:active={$settings.theme === 'light'} on:click={() => setTheme('light')}>{$t('settings.light')}</button>
-                  </div>
                 </div>
               </div>
             </div>

@@ -41,6 +41,9 @@ explicitly choose cloud transcription, summary, or Q&A.
 - **Reusable glossary templates.** Save canonical names and technical terms
   with alternate spellings, apply them before transcription, clean an existing
   transcript with preview and Undo, or re-transcribe while source audio exists.
+  One hub manages the global list and every template, the Recorder opens the
+  same editor for the current meeting, and a live terms/prompt-budget counter
+  warns before the 1024-character prompt budget starts dropping terms.
 - **15 interface languages.** English, Russian, German, Spanish, French,
   Portuguese, Chinese, Japanese, Korean, Turkish, Italian, Polish, Ukrainian,
   Indonesian, and Vietnamese are switchable at runtime.
@@ -290,15 +293,16 @@ Global recording shortcuts default to **Alt+R** (start) and **Alt+S** (stop).
 They work while the app is minimized to the tray and can be changed in
 **Settings → General → Hotkeys**; an empty value disables a shortcut.
 
-Cloud keys (Groq / Hugging Face / OpenRouter) are entered in **Settings → API
-keys** and stored in a private, git-ignored `.env`. A Custom API key is entered
-in its AI-model panel and stored as `CUSTOM_API_KEY` in the same private file;
-it is optional for local servers. Hugging Face is only needed to download the
-  gated Room/Online-room diarization bundle; later inference is offline. Groq is only
-needed for the Groq engine; OpenRouter and Custom API are only
-used for summaries and Q&A. A Custom base URL must point at the API root (for
-example `http://localhost:1234/v1`); the app calls `/models` and
-`/chat/completions` below it.
+Cloud keys (Groq / Hugging Face / OpenRouter / Cerebras) are entered in
+**Settings → API keys** and stored in a private, git-ignored `.env`. A Custom
+API key is entered in its AI-model panel and stored as `CUSTOM_API_KEY` in the
+same private file; it is optional for local servers. Hugging Face is only
+needed to download the gated Room/Online-room diarization bundle; later
+inference is offline. Groq is only needed for the Groq engine; OpenRouter,
+Cerebras, and Custom API are used for summaries and Q&A (Cerebras also powers
+glossary drafts, like the other analysis providers). A Custom base URL must
+point at the API root (for example `http://localhost:1234/v1`); the app calls
+`/models` and `/chat/completions` below it.
 
 With Periodic chunks plus Groq, each live chunk is uploaded. A later Groq Improve
 uploads the saved source tracks separately and uses additional API requests.
@@ -379,11 +383,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 993 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1174 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
-node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 19 frontend test files (407 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary, speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, and the compiled-cache lock (no venv needed)
+node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
+                     # 20 frontend test files (476 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), and the summary-generation phase reducer
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -404,7 +408,7 @@ tools/review.sh      # review the staged diff before committing
 app.py              entry point → gui.host.run()
 BuildRelease.cmd    lightweight app/Setup release
 BuildRuntime.cmd    rare full CUDA + CPU Local Runtime release
-gui/                pywebview host, localized Windows tray, and web bridge
+gui/                pywebview host, localized Windows tray, and web bridge (web_api.py composition root + webapi/ per-domain mixins)
 mcp/                read-only meeting queries, dependency-free stdio MCP server, registration for Claude/Cursor/ZCode/OpenCode/Codex
 hotkey.py           configurable Windows global recording hotkeys
 frontend/           Vite + Svelte 5 web UI (recorder + transcript/summary/Q&A workspace)
@@ -413,6 +417,7 @@ settings.py         per-user settings.json
 templates.py/json   reusable glossary-template store + bundled starter templates
 credentials.py      API tokens in private .env
 storage.py          frozen writable paths + legacy-state migration
+system_proxy.py     startup mirror of the Windows (WinINET) proxy into the environment
 updater.py          GitHub release selection, resumable download, SHA-256 verification
 model_manager.py    local model catalog, disk scan, download/delete
 runtime_manager.py  optional Local Runtime release/download/atomic installation
@@ -443,7 +448,99 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.200** — saved meetings gain a compact
+Current release: **v0.1.0-alpha.227** — a Cerebras 402 now reads as what it
+is: the provider requires active billing (there is no permanent free tier;
+the $5 trial credits are granted only after a payment method is attached).
+The key check and the summary/Q&A transport name the billing requirement
+instead of a bare "HTTP 402". The previous release mirrored the Windows
+system (WinINET / Internet Options) proxy into the process environment at
+startup, because Python ignores the registry fallback once `NO_PROXY` is set;
+VPN clients that configure Internet Options instead of proxy environment
+variables are therefore honored by every cloud client (urllib, httpx, the
+Groq SDK). That fixed Cerebras returning 403 behind such setups (Cloudflare
+blocks the direct IP), and the Cerebras key check now sends the app
+User-Agent for the same Cloudflare rule (error 1010) the transport already
+handled. The release before that added Cerebras as a first-class analysis
+provider for summary, Q&A, and glossary
+drafts: its own `CEREBRAS_API_KEY`, a curated two-model catalog (qwen-3.8-27b
+default, gpt-oss-120b) with per-model chunk ceilings and a strict-trial
+warning, a Reasoning-effort selector (low/medium/high; the Summary toggle
+still owns off — `"none"` on qwen, `"low"` on gpt-oss, which cannot disable
+reasoning), catalog-price estimates, and a visible retry status when the
+provider rate-limits a run. The release before that made Groq join OpenRouter and
+Custom API
+as a first-class analysis provider for summary, Q&A, and glossary drafts
+(the panel sits right under Open Router): it reuses the transcription Groq
+key, offers a curated catalog — groq/compound (default), compound-mini,
+gpt-oss-120b/20b, qwen3.8-27b — with per-model chunk ceilings that respect
+the free tier's tokens-per-minute windows (compound 70K → 24k-character
+parts; gpt-oss/qwen 8K → 12k) and a yellow selection warning on the
+strict-TPM models; qwen gets `reasoning_format: parsed` under JSON mode and
+the reasoning toggle maps to `reasoning_effort` (none/low), the transport
+sends an app User-Agent because Groq's Cloudflare 403s bare python-urllib,
+and every pass logs the real remaining budget from the X-RateLimit headers.
+The previous release made summary generation stream: the
+Summary tab's loading state is a live phase card read straight off the
+provider's response stream — a stepper (Sending · Reasoning · Writing ·
+Merging · Polishing; Merging only for multi-part runs), a crossfading phase
+icon that breathes while tokens flow, the tail of the model's live
+reasoning, an accepted-characters counter over a shimmer placeholder, and a
+parts meter with a flow stripe and an elapsed clock — a 90-second silence
+guard replaces a fixed HTTP timeout as the stream's liveness check, and
+Cancel stops the run between stream lines instantly. The release before that
+made the Summary tab
+honest before and
+after a run: the empty state is a title, a description, and one icon-free
+action row (the **Reasoning: on/off** toggle next to Create), and the result
+footer reports the real provider usage — tokens summed across every HTTP pass
+of the run, plus the dollar cost when the provider reports one for each
+counted pass. The analysis request also adapts to the model: the transcript
+chunk cap scales with the context window (24k characters by default and
+floor, up to 128k for models whose context allows it; Custom APIs and the
+random free router keep 24k) and the HTTP timeout grows with prompt size, so
+large chunks finish instead of dying mid-generation. The previous release
+added a
+**Reasoning: on/off** toggle (persisted as `analysis_reasoning`): off makes
+the summary request skip the model's hidden-reasoning pass
+(provider-specific switches with a strip-and-retry fallback), so
+hybrid-reasoning models answer in seconds. AI glossary drafting no longer stalls
+in the model's hidden reasoning: the request switches reasoning off the way
+each provider understands (OpenRouter's unified `reasoning` switch, GLM
+endpoints' `thinking` field), so hybrid-reasoning models answer in seconds.
+The glossary draft also gains two
+provider-agnostic paths: **Via external AI** shows the paste-ready prompt,
+you run it through any external AI and paste the JSON answer back (parsing
+is local and offline; a failed parse offers its raw error text to copy back
+into the AI together with the answer, so the AI fixes its own JSON), and
+**Generate more…** appends fresh terms to the existing draft — a mini-dialog
+asks how many (bounded by the 250-term maximum) and the prompt is steered
+away from the terms the draft already contains. The draft pane is also tuned by
+real use: a slider sets how many terms to generate (10–250), the template name
+prefills itself from the description, Save moved into the pane header, term
+rows reorder by dragging a grip handle (earlier terms get prompt priority —
+no more twin arrow buttons), and the eye icon now shows the state (open = in
+the prompt, crossed = excluded) instead of the action. AI glossary drafting
+also works with
+reasoning models (GLM flash and the like): requests set no output-token cap
+(a fixed cap only fed the model's hidden reasoning and returned empty text),
+the required JSON shape is stated in the prompt itself, and a truncated or
+malformed answer is retried adaptively — with the attempts logged — instead
+of failing with "the model returned invalid data". The glossary prompt budget
+is visible and manageable: rows carry a per-term
+"exclude from prompt" toggle, and the counter states exactly how many
+flattened terms reach the model (X/Y) plus how many are excluded. An excluded
+term spends no prompt budget, yet its spelling variants are still rewritten in
+every saved transcript; overflow at the 1024-character limit is shown, never
+silent. The glossary can also be applied
+automatically: a Settings → Transcription toggle makes every Quick, final, or
+Improved transcript silently rewrite spelling variants to canonical terms
+(using the same combined glossary the pass itself used, before the transcript
+is saved), with a transcript card showing what changed and a one-level Undo;
+recovery drafts and loaded saved meetings are never rewritten, and an explicit
+"no glossary" Improve choice skips the pass. The glossary hub can also draft a
+new template with AI from a short role/topic description — nothing but that
+description leaves the machine, and the draft is saved only by explicit action.
+Saved meetings also gain a compact
 source-audio player in the right sidebar (play/pause, clickable scrubber,
 clock) whose timeline seeks from any transcript timestamp with a double
 click; in Call mode the me and them tracks play in sync. Meeting history
@@ -457,6 +554,16 @@ decode through the same small native sidecar, whose livefix3 release adds the
 `offline_*` protocol and the `offline` capability; Call needs neither the
 Torch Local Runtime nor a Whisper model, Room/Online pair the native speech
 recognition with the existing pyannote merge, single-language models keep
-their language, and GigaAM audio is split at silence. (The single source of
-truth is `config.APP_VERSION` — keep this line in sync with it.) Authenticode
+their language, and GigaAM audio is split at silence. Glossaries now accept
+up to 250 terms, and every glossary editor — global, meeting, and template —
+shows a live `N/250 terms · M/1024 prompt characters` counter that switches
+to a warning when the 1024-character prompt budget truncates what reaches the
+model; the terms stay saved and are still applied to the transcript. The
+glossary was rebuilt around one hub and one shared editor: the global list and
+every template live in a single master-detail manager (Settings →
+Transcription → **Manage glossary**), the Recorder keeps a compact meeting row
+(quick add, Edit, counter) that opens the same editor, so all three surfaces
+store and edit the same structured term-plus-variants model. (The
+single source of truth is `config.APP_VERSION` — keep this line in sync with
+it.) Authenticode
 signing and clean-machine release certification are still pending.

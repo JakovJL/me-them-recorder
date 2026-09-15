@@ -152,23 +152,54 @@
   }
   $: gaugeColor = ratioColor($storage.ratio);
 
+  // Source-audio cleanup scope: how old a file must be before the sweep
+  // touches it. "all" keeps the historic delete-everything behavior; the
+  // day-based options delete only recordings older than the window.
+  const CLEANUP_SCOPES = [
+    { value: 'all', days: null },
+    { value: '7d', days: 7 },
+    { value: '30d', days: 30 },
+    { value: '90d', days: 90 },
+  ];
+  let cleanupScope = 'all';
+  $: cleanupDays = CLEANUP_SCOPES.find((s) => s.value === cleanupScope)?.days ?? null;
+  $: cleanupOptions = CLEANUP_SCOPES.map((s) => ({
+    value: s.value,
+    label: s.days === null ? $t('sidebar.cleanupScopeAll') : $t('sidebar.cleanupScopeDays', { days: s.days }),
+  }));
+  // A scoped sweep may still be a no-op when every recording is younger than
+  // the window; the backend then reports how many files it kept.
+  $: cleanupDisabled = locked || $transcriptDraft || $storage.count === 0;
+
   async function clearWavs() {
     const current = $storage;
+    const days = cleanupDays;
+    const message = $t(
+      days === null ? 'sidebar.confirmClear' : 'sidebar.confirmClearOlder',
+      { count: current.count, bytes: formatBytes(current.bytes, $t), path: current.path, days },
+    );
     const confirmed = await confirmDialog({
       title: $t('dialog.titleClearAudio'),
-      message: $t(
-        $transcriptQuality === 'quick' ? 'sidebar.confirmClearQuick' : 'sidebar.confirmClear',
-        { count: current.count, bytes: formatBytes(current.bytes, $t), path: current.path },
-      ),
+      message:
+        $transcriptQuality === 'quick'
+          ? message + '\n\n' + $t('sidebar.quickImproveLost')
+          : message,
       confirmLabel: $t('dialog.delete'),
       cancelLabel: $t('dialog.cancel'),
       danger: true,
     });
     if (!confirmed) return;
-    const result = await call('clear_recordings');
+    const result = await call('clear_recordings', days);
     if (result.storage) storage.set(result.storage);
     if (result.ok) {
-      showToast($t('sidebar.clearedWav', { deleted: result.deleted, freed: formatBytes(result.freed_bytes, $t) }), 'ok');
+      const skipped = Number(result.skipped) || 0;
+      const note = days !== null && skipped > 0
+        ? ` ${$t('sidebar.clearedSkipped', { skipped })}`
+        : '';
+      showToast(
+        $t('sidebar.clearedWav', { deleted: result.deleted, freed: formatBytes(result.freed_bytes, $t) }) + note,
+        'ok',
+      );
     } else {
       showToast($t('sidebar.clearFailed'), 'error');
     }
@@ -282,7 +313,7 @@
     {/if}
 
     <div class="field">
-      <span class="eyebrow">{m.engine === 'groq' ? $t('sidebar.typeCloud') : $t('sidebar.typeLocal')}</span>
+      <span class="eyebrow">{$t('sidebar.type')}</span>
       <div class="seg-control type-seg" role="group" aria-label={$t('sidebar.type')}>
         <button
           class:active={type === 'local'}
@@ -420,7 +451,15 @@
     {#if $storage.over_limit}
       <p class="hint danger storage-warning" role="alert">{$t('sidebar.storageWarning', { path: $storage.path })}</p>
     {/if}
-    <button class="btn btn-ghost btn-block cleanup" on:click={clearWavs} disabled={locked || $transcriptDraft || $storage.count === 0}>{$t('sidebar.cleanupWav')}</button>
+    <div class="cleanup-scope">
+      <Dropdown
+        value={cleanupScope}
+        options={cleanupOptions}
+        ariaLabel={$t('sidebar.cleanupScopeAria')}
+        on:change={(e) => (cleanupScope = e.detail)}
+      />
+    </div>
+    <button class="btn btn-ghost btn-block cleanup" on:click={clearWavs} disabled={cleanupDisabled}>{$t('sidebar.cleanupWav')}</button>
   </section>
 
 </aside>
@@ -511,6 +550,9 @@
   .storage-meta { color: var(--text-dim); font-size: var(--font-size-caption); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .storage-warning { margin: 2px 0; overflow-wrap: anywhere; }
   .cleanup { margin-top: 2px; }
+  .cleanup-scope { margin-top: 6px; }
+  .cleanup-scope :global(.dropdown) { width: 100%; }
+  .cleanup-scope :global(.trigger) { width: 100%; justify-content: space-between; }
   .storage.over .cleanup { background: var(--record-color); border-color: transparent; color: #fff; }
   @keyframes storagePulse {
     0%, 100% { box-shadow: 0 0 0 0 rgba(var(--record-rgb), 0); }

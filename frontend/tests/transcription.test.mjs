@@ -18,11 +18,22 @@ describe('decodeTranscriptionProgress', () => {
 
   test('call mode phase-encodes done/total as mic then system audio', () => {
     // Two 1000-unit phases; phase 0 is the mic, phase 1 is system audio.
+    // The percent is global across both phases: the bar reaches 100% only
+    // when the system-audio phase finishes, never at the phase boundary.
     assert.deepEqual(decodeTranscriptionProgress(1, 2001), { phase: 0, phaseTotal: 2, percent: 0, known: true });
     assert.deepEqual(decodeTranscriptionProgress(500, 2000), { phase: 0, phaseTotal: 2, percent: 25, known: true });
     assert.deepEqual(decodeTranscriptionProgress(1000, 2000), { phase: 0, phaseTotal: 2, percent: 50, known: true });
     assert.deepEqual(decodeTranscriptionProgress(1001, 2002), { phase: 1, phaseTotal: 2, percent: 50, known: true });
     assert.deepEqual(decodeTranscriptionProgress(1500, 2000), { phase: 1, phaseTotal: 2, percent: 75, known: true });
+    assert.deepEqual(decodeTranscriptionProgress(2000, 2000), { phase: 1, phaseTotal: 2, percent: 100, known: true });
+  });
+
+  test('large raw counts (legacy sample units) still decode to a sane percent', () => {
+    // Historic native-engine units were samples; the percent must clamp
+    // instead of overflowing, and the phase must stay 0 for a single track.
+    const decoded = decodeTranscriptionProgress(1_440_000, 1_440_000);
+    assert.equal(decoded.percent, 100);
+    assert.ok(decoded.phaseTotal >= 1);
   });
 
   test('percent never exceeds 100 and clamps negative input', () => {

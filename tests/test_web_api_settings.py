@@ -36,6 +36,50 @@ def test_set_auto_save_analysis(monkeypatch):
     assert events["settings"]["auto_save_analysis"] is False
 
 
+def test_set_glossary_auto_apply(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    api.set_glossary_auto_apply(True)
+
+    assert api.settings.glossary_auto_apply is True
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["settings"]["glossary_auto_apply"] is True
+
+    api.set_glossary_auto_apply(0)
+    assert api.settings.glossary_auto_apply is False
+
+
+def test_set_analysis_reasoning(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    api.set_analysis_reasoning(False)
+
+    assert api.settings.analysis_reasoning is False
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["settings"]["analysis_reasoning"] is False
+
+    api.set_analysis_reasoning(1)
+    assert api.settings.analysis_reasoning is True
+
+
+def test_set_glossary_auto_apply_refused_while_locked(monkeypatch):
+    from gui.web_api import _msg
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    monkeypatch.setattr(api, "_reject_locked_configuration", lambda: True)
+
+    result = api.set_glossary_auto_apply(True)
+
+    assert result["ok"] is False
+    assert api.settings.glossary_auto_apply is False
+
+
 def test_set_engine_updates_model_values(monkeypatch):
     from config import ENGINES, GROQ_MODELS, WHISPER_MODELS
 
@@ -628,6 +672,7 @@ def test_local_setup_plan_nemotron_room_also_lists_torch_runtime(monkeypatch):
         },
     )
     monkeypatch.setattr("model_manager.is_pyannote_downloaded", lambda *args: True)
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: True)
 
     plan = api.get_local_setup_plan("nemotron", "room")
 
@@ -1206,22 +1251,24 @@ def test_save_credentials_keeps_existing_when_empty(monkeypatch, tmp_path):
     monkeypatch.setenv("HF_TOKEN", "hfval")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("CUSTOM_API_KEY", raising=False)
+    monkeypatch.delenv("CEREBRAS_API_KEY", raising=False)
     saved = {}
     monkeypatch.setattr(
         credmod,
         "save_tokens",
-        lambda g, h, path=None, openrouter_api_key="", custom_api_key="": saved.update(
-            g=g, h=h, o=openrouter_api_key, c=custom_api_key
+        lambda g, h, path=None, openrouter_api_key="", custom_api_key="", cerebras_api_key="": saved.update(
+            g=g, h=h, o=openrouter_api_key, c=custom_api_key, cb=cerebras_api_key
         ),
     )
     monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "Groq подключён"})
     monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "HF-токен валиден"})
     monkeypatch.setattr(credmod, "verify_openrouter", lambda t: {"ok": True, "message": "ok"})
+    monkeypatch.setattr(credmod, "verify_cerebras", lambda t: {"ok": True, "message": "ok"})
     api = WebApi.__new__(WebApi)
     res = api.save_credentials("", "")
     assert res["ok"] is True
     assert saved == {
-        "g": "groqval", "h": "hfval", "o": "", "c": ""
+        "g": "groqval", "h": "hfval", "o": "", "c": "", "cb": ""
     }, "empty fields must keep existing tokens"
 
 
@@ -1232,6 +1279,7 @@ def test_verify_credentials_no_disk_write(monkeypatch):
     monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "ok"})
     monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "ok"})
     monkeypatch.setattr(credmod, "verify_openrouter", lambda t: {"ok": True, "message": "ok"})
+    monkeypatch.setattr(credmod, "verify_cerebras", lambda t: {"ok": True, "message": "ok"})
     monkeypatch.setattr(
         credmod,
         "save_tokens",
@@ -1267,7 +1315,7 @@ def test_save_credentials_surfaces_save_failure(monkeypatch, tmp_path):
     monkeypatch.setattr(config_mod, "ENV_FILE", tmp_path / ".env")
     monkeypatch.setattr(credmod, "ENV_FILE", tmp_path / ".env")
 
-    def _boom(g, h, path=None, openrouter_api_key="", custom_api_key=""):
+    def _boom(g, h, path=None, openrouter_api_key="", custom_api_key="", cerebras_api_key=""):
         raise OSError("disk full")
     monkeypatch.setattr(credmod, "save_tokens", _boom)
     api = WebApi.__new__(WebApi)

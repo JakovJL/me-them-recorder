@@ -15,6 +15,11 @@ export function decodeTranscriptionProgress(done, total) {
   // the first unit of phase 1 (floor would flip the label one unit early).
   const phase = d > 0 ? Math.ceil(d / 1000) - 1 : 0;
   const phaseTotal = Math.max(1, Math.floor(t / 1000));
+  // One bar for the whole pipeline. Phases share the 0-100 range
+  // proportionally to their unit counts, so the bar reaches 100% exactly
+  // once — at the end of the last phase — instead of spiking to 100% at
+  // every phase boundary. (Sample-count units once made each track's end
+  // read as ~100%; engines now report small span/chunk/segment counts.)
   const percent = t > 0 ? Math.min(100, Math.round((d / t) * 100)) : 0;
   return { phase, phaseTotal, percent, known: t > 0 };
 }

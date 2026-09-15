@@ -4,10 +4,10 @@ import {
   recState, hasWav, hasTranscript, transcriptDraft, transcriptQuality, transcriptSaveState, transcriptionState,
   transcriptionError, transcriptionWarning, transcriptionProgress, transcriptionStage, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
-  meetings, currentMeeting, meetingGlossary, glossaryTemplates, themName, liveThemName, meetingTitle,
+  meetings, currentMeeting, meetingGlossary, glossaryTemplates, glossaryAutoApplied, themName, liveThemName, meetingTitle,
   meetingMetaLoaded, meetingMetaMode,
   importChoice, batchChoice, batch,
-  analysis, analysisState, analysisError, analysisProgress, analysisFocus,
+  analysis, analysisState, analysisError, analysisProgress, analysisFocus, analysisPhase,
   questionState, questionError, questionProgress, questionHistory,
   liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   meetingTab, transcriptFocus,
@@ -20,7 +20,7 @@ import {
 } from './store.js';
 
 import { tNow, initLocale } from './i18n.svelte.js';
-import { decodeTranscriptionProgress } from './transcription.js';
+import { applyPhaseEvent } from './analysisPhases.js';
 import { motionReduced } from './motion.js';
 
 const POLL_MS = 120;
@@ -105,12 +105,16 @@ function installDevApi() {
     delete_wav_after: false,
     auto_save_transcript: true,
     auto_save_analysis: true,
+    glossary_auto_apply: false,
+    analysis_reasoning: true,
     theme: 'dark',
     theme_style: 'studio',
     animations: true,
     openrouter_model: 'openrouter/free',
     openrouter_allow_data_collection: false,
     analysis_provider: 'openrouter',
+    cerebras_model: 'qwen-3.8-27b',
+    cerebras_reasoning_effort: 'medium',
     custom_api_base_url: '',
     custom_api_model: '',
     live_transcription: false,
@@ -249,6 +253,71 @@ function installDevApi() {
         state.auto_save_analysis = Boolean(value);
         return { ok: true, value: state.auto_save_analysis };
       },
+      set_glossary_auto_apply: async (value) => {
+        state.glossary_auto_apply = Boolean(value);
+        return { ok: true, value: state.glossary_auto_apply };
+      },
+      set_analysis_reasoning: async (value) => {
+        state.analysis_reasoning = Boolean(value);
+        return { ok: true, value: state.analysis_reasoning };
+      },
+      set_cerebras_analysis_model: async (model) => {
+        state.cerebras_model = model;
+        return { ok: true, model };
+      },
+      list_cerebras_analysis_models: async () => ({
+        ok: true,
+        models: [
+          {
+            id: 'qwen-3.8-27b', name: 'Qwen 3.8 27B', context_length: 131072,
+            strict_tpm: false, max_chunk_chars: 24000, reasoning_off: true,
+          },
+          {
+            id: 'gpt-oss-120b', name: 'GPT-OSS 120B', context_length: 131072,
+            strict_tpm: true, max_chunk_chars: 12000, reasoning_off: false,
+          },
+        ],
+      }),
+      set_cerebras_reasoning_effort: async (value) => {
+        state.cerebras_reasoning_effort = value;
+        return { ok: true, reasoning_effort: value };
+      },
+      get_glossary_draft_state: async () => ({
+        ok: true,
+        ready: true,
+        provider: state.analysis_provider || 'openrouter',
+      }),
+      get_glossary_draft_prompt: async (description, _target) => ({
+        ok: true,
+        prompt: `Role or meeting topic: ${String(description || '').trim()}\n\nReturn one JSON object matching this schema exactly: {"entries": [{"term": "…", "variants": ["…"]}]}`,
+      }),
+      import_glossary_draft: async (text) => {
+        const raw = String(text || '');
+        try {
+          const value = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+          if (!value || !Array.isArray(value.entries)) throw new Error('entries array missing');
+          return { ok: true, entries: value.entries };
+        } catch (error) {
+          return {
+            ok: false,
+            error: { key: 'error.draftImportFailed', params: {} },
+            detail: String(error?.message || error),
+          };
+        }
+      },
+      generate_glossary_draft: async (description, _target, _existing) => {
+        const topic = String(description || '').trim();
+        if (!topic) {
+          return { ok: false, error: { key: 'error.draftDescriptionRequired', params: {} } };
+        }
+        return {
+          ok: true,
+          entries: [
+            { term: 'Acme Corp', variants: ['Acme', 'Akme Corp'] },
+            { term: 'митап', variants: ['митинг'] },
+          ],
+        };
+      },
       set_live_transcription: async (value) => ({ ok: true, value }),
       set_live_transcription_method: async (value) => ({ ok: true, value }),
       set_live_streaming_model: async (value) => ({ ok: true, value }),
@@ -350,17 +419,20 @@ function installDevApi() {
       set_devices: ok,
       get_credentials: async () => ({
         GROQ_API_KEY: '', HF_TOKEN: '', OPENROUTER_API_KEY: '', CUSTOM_API_KEY: '',
+        CEREBRAS_API_KEY: '',
       }),
       save_credentials: async () => ({
         ok: true,
         groq: { ok: true, message: 'dev' },
         hf: { ok: true, message: 'dev' },
         openrouter: { ok: true, message: 'dev' },
+        cerebras: { ok: true, message: 'dev' },
       }),
       verify_credentials: async () => ({
         groq: { ok: true, message: 'dev' },
         hf: { ok: true, message: 'dev' },
         openrouter: { ok: true, message: 'dev' },
+        cerebras: { ok: true, message: 'dev' },
       }),
       delete_credential: ok,
       start_recording: async (maxSpeakers) => ({ ok: true, max_speakers: maxSpeakers }),
@@ -415,7 +487,8 @@ function installDevApi() {
         );
         return { ok: true, meeting };
       },
-      clear_recordings: ok,
+      clear_recordings: async (maxAgeDays) =>
+        maxAgeDays == null ? ok() : { ok: true, deleted: 0, skipped: 0, freed_bytes: 0 },
       copy_transcript: ok,
       copy_saved_meeting: ok,
       remap_speakers: ok,
@@ -556,7 +629,16 @@ export function applyFirstRunOffer(offer) {
 
 export function applyEvent(ev) {
   switch (ev.kind) {
-    case 'status': status.set(ev.payload || ''); break;
+    case 'status': {
+      // The right sidebar stage card owns transcription progress end to end;
+      // backend status strings that narrate a running transcription (and the
+      // now backend-only diarizing note) must not reach the titlebar and
+      // freeze there for the whole pass.
+      const key = ev.payload && typeof ev.payload === 'object' ? ev.payload.key : '';
+      if (key === 'status.transcribing') break;
+      status.set(ev.payload || '');
+      break;
+    }
     case 'level': level.set(ev.payload); break;
     case 'mic_test_level': micTestLevel.set(Number(ev.payload) || 0); break;
     case 'channel_health': channelHealth.set(ev.payload); break;
@@ -611,6 +693,10 @@ export function applyEvent(ev) {
         });
         transcriptDraft.set(false);
         transcriptQuality.set('');
+        // A fresh recording replaces the previous meeting entirely: the
+        // auto-apply card belonged to the old transcript and must not leak
+        // into the new one.
+        glossaryAutoApplied.set(null);
       }
       break;
     case 'timer': recordingElapsed.set(ev.payload); break;
@@ -619,23 +705,14 @@ export function applyEvent(ev) {
       // A stage transition marks the beginning of work whose completion
       // cannot be measured yet (model load, diarization, or a long cloud
       // chunk). Clear the previous numeric value so it cannot look frozen.
+      // The titlebar line deliberately stays out of transcription: the
+      // stage card in the right sidebar owns this progress (single-spinner
+      // / single-progress rule), and a repeating percent at the very top
+      // only duplicated it.
       transcriptionProgress.set([0, 0]);
-      status.set({
-        key: ev.payload === 'diarizing'
-          ? 'status.diarizing'
-          : get(transcriptDraft) ? 'status.finalizingTranscript' : 'status.transcribing',
-        params: {},
-        indeterminate: true,
-      });
       break;
     case 'progress':
       transcriptionProgress.set(ev.payload);
-      // The titlebar line shows an overall percent, never the raw phase-encoded
-      // chunk counts (which read as noise like "1/1000").
-      status.set({
-        key: 'status.transcribingProgress',
-        params: { percent: decodeTranscriptionProgress(ev.payload[0], ev.payload[1]).percent },
-      });
       break;
     case 'warn': showToast(ev.payload, 'warn'); break;
     case 'error': {
@@ -675,14 +752,11 @@ export function applyEvent(ev) {
         // ``timer`` 0.0); the readout and the sidebar both report the displayed
         // meeting's own duration (``displayDuration``), so neither a
         // re-transcription nor a post-Stop final pass can surface a stale
-        // capture time.
-        status.set({
-          key: get(transcriptDraft)
-            ? 'status.finalizingTranscript'
-            : 'status.transcribing',
-          params: {},
-          indeterminate: true,
-        });
+        // capture time. The titlebar line deliberately stays out of
+        // transcription — the sidebar stage card owns it end to end — and any
+        // stale line (an error or cancel from the previous attempt) is
+        // cleared here so it cannot stay pinned over the whole new run.
+        status.set('');
         transcriptionProgress.set([0, 0]);
         transcriptionStage.set('transcribing');
         transcriptSaveState.set('idle');
@@ -704,6 +778,10 @@ export function applyEvent(ev) {
         questionError.set('');
         meetingTab.set('transcript');
         transcriptFocus.set(null);
+        // A new pass replaces the transcript the card described: hide it for
+        // the duration and never resurrect it afterwards (a no-op pass
+        // re-emits nothing, so the card would otherwise survive forever).
+        glossaryAutoApplied.set(null);
       }
       if (ev.payload === 'idle') transcriptionProgress.set([0, 0]);
       break;
@@ -727,6 +805,9 @@ export function applyEvent(ev) {
     case 'analysis_state':
       analysisState.set(ev.payload);
       if (ev.payload === 'running') meetingTab.set('summary');
+      // Leaving the running state (success, error, cancel) ends the live
+      // phase stream — the card must not survive its run.
+      else analysisPhase.set(null);
       break;
     case 'analysis_progress': {
       analysisProgress.set(ev.payload);
@@ -745,6 +826,14 @@ export function applyEvent(ev) {
       }
       break;
     }
+    case 'analysis_phase':
+      // Live summary-generation phase stream. The reducer enforces the
+      // consumer rules: `reset` discards the accumulated tail and written
+      // counter, unknown event types are ignored, and `reasoning` replaces
+      // (never appends to) the tail — the bridge sends the full window each
+      // time. `idle` clears the state outright.
+      analysisPhase.update((state) => applyPhaseEvent(state, ev.payload));
+      break;
     case 'analysis_error': {
       analysisError.set(ev.payload || '');
       if (ev.payload) showToast(ev.payload, 'error');
@@ -752,6 +841,7 @@ export function applyEvent(ev) {
     }
     case 'analysis_done':
       analysis.set(ev.payload || null);
+      analysisPhase.set(null);
       if (ev.payload) {
         analysisError.set('');
         meetingTab.set('summary');
@@ -844,6 +934,20 @@ export function applyEvent(ev) {
         Array.isArray(ev.payload?.templates) ? ev.payload.templates : [],
       );
       break;
+    case 'glossary_auto_applied':
+      // A successful deterministic post pass (backend applies BEFORE the
+      // disk write, so workspace, saved files, and this card always agree).
+      // A no-op never emits, so no card appears. The backend ``stats`` is a
+      // {term: count} dict; the card renders it as "term" ×count pairs.
+      glossaryAutoApplied.set({
+        stem: ev.payload?.stem || '',
+        applied: Number(ev.payload?.applied) || 0,
+        stats: Object.entries(ev.payload?.stats || {}).map(([term, count]) => ({
+          term,
+          count: Number(count) || 0,
+        })),
+      });
+      break;
     case 'update': {
       const previous = get(updateStatus);
       updateStatus.set(ev.payload);
@@ -873,9 +977,9 @@ export function applyEvent(ev) {
       transcriptionError.set('');
       hasTranscript.set(ev.payload[1].length > 0);
       transcriptionState.set(finalizing ? 'running' : 'ready');
-      status.set(finalizing
-        ? { key: 'status.finalizingTranscript', params: {} }
-        : { key: 'status.savedSegments', params: { count: ev.payload[1].length } });
+      if (!finalizing) {
+        status.set({ key: 'status.savedSegments', params: { count: ev.payload[1].length } });
+      }
       meetingTab.set('transcript'); transcriptFocus.set(null);
       const previousMeeting = get(currentMeeting);
       const nextMeeting = {
@@ -1041,6 +1145,9 @@ export async function init() {
   });
   analysis.set(s.analysis || null);
   analysisState.set(s.analysis_state || 'idle');
+  // A fresh connect can never resume a live phase stream (the backend starts
+  // idle); clear any stale state so a leftover card cannot survive a reload.
+  if ((s.analysis_state || 'idle') !== 'running') analysisPhase.set(null);
   analysisError.set(s.analysis_error || '');
   if (s.analysis_focus) {
     analysisFocus.set({

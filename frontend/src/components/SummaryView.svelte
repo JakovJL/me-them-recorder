@@ -1,14 +1,16 @@
 <script>
-  import { Clock3, Coins, Layers3, RefreshCw, Save, Settings2, Sparkles, X } from 'lucide-svelte';
+  import { Brain, GitMerge, ListChecks, PenLine, RefreshCw, Save, SendHorizontal, Settings2, X } from 'lucide-svelte';
+  import { onDestroy } from 'svelte';
   import { get } from 'svelte/store';
   import {
-    analysis, analysisState, analysisError, analysisProgress,
+    analysis, analysisState, analysisError, analysisProgress, analysisPhase,
     questionState, settingsOpen, settings, transcript, transcriptDraft,
     analysisFocus, ALL_ANALYSIS_SECTIONS,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { analyze, cancelAnalysis, saveAnalysis } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
+  import { visiblePhases } from '../lib/analysisPhases.js';
   import EmptyState from './EmptyState.svelte';
   import Expandable from './Expandable.svelte';
   import { t, nt, msg } from '../lib/i18n.svelte.js';
@@ -16,6 +18,80 @@
 
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
+
+  // ---- Live phase card (mirrors mockups/summary-phases.html) ----
+  // The stepper mirrors the reducer's PHASES order via visiblePhases();
+  // `merge` is only a real step when the summary runs in more than one part.
+  const PHASE_STEP_KEYS = {
+    send: 'summary.phaseSend',
+    reason: 'summary.phaseReason',
+    write: 'summary.phaseWrite',
+    merge: 'summary.phaseMerge',
+    finalize: 'summary.phaseFinalize',
+  };
+  $: phaseState = $analysisPhase;
+  $: livePhase = phaseState?.phase || null;
+  $: liveParts = phaseState?.parts || 1;
+  $: livePart = phaseState?.part || 1;
+  $: reasoningTail = phaseState?.tail || '';
+  $: writtenChars = phaseState?.written || 0;
+  $: visibleSteps = visiblePhases(liveParts).map((id) => ({ id, key: PHASE_STEP_KEYS[id] }));
+  $: currentIdx = visibleSteps.findIndex((step) => step.id === livePhase);
+  function stepDone(id) {
+    const idx = visibleSteps.findIndex((step) => step.id === id);
+    return currentIdx >= 0 && idx >= 0 && idx < currentIdx;
+  }
+  $: phaseTitle = !livePhase
+    ? $t('summary.phaseIdle')
+    : livePhase === 'send'
+      ? (liveParts > 1
+        ? $t('summary.phaseSendTitle', { part: livePart, parts: liveParts })
+        : $t('summary.phaseSendSingleTitle'))
+      : livePhase === 'reason' ? $t('summary.phaseReasonTitle')
+      : livePhase === 'write' ? $t('summary.phaseWriteTitle')
+      : livePhase === 'merge' ? $t('summary.phaseMergeTitle')
+      : $t('summary.phaseFinalizeTitle');
+  $: iconBusy = livePhase === null
+    || livePhase === 'send' || livePhase === 'reason' || livePhase === 'write';
+  $: meterLabel = !livePhase || livePhase === 'send' || livePhase === 'reason' || livePhase === 'write'
+    ? $t('summary.phaseParts', { part: livePart, parts: liveParts })
+    : livePhase === 'merge' ? $t('summary.phaseMerge')
+    : $t('summary.phaseFinalize');
+  // The parts bar keeps the old loading branch's behavior: an indeterminate
+  // single-request run holds a quiet 18% instead of a stuck 0%.
+  $: meterPercent = $analysisProgress[1]
+    ? Math.min(100, ($analysisProgress[0] / $analysisProgress[1]) * 100)
+    : 18;
+
+  // Elapsed clock: a component-local 100 ms interval that runs only while
+  // the analysis is live (same pattern as LivePanel's clock).
+  let elapsedMs = 0;
+  let elapsedTimer = null;
+  $: if (analyzing) startElapsed(); else stopElapsed();
+  function startElapsed() {
+    if (elapsedTimer) return;
+    elapsedMs = 0;
+    const startedAt = Date.now();
+    elapsedTimer = setInterval(() => { elapsedMs = Date.now() - startedAt; }, 100);
+  }
+  function stopElapsed() {
+    if (elapsedTimer) {
+      clearInterval(elapsedTimer);
+      elapsedTimer = null;
+    }
+  }
+  onDestroy(stopElapsed);
+  function clockLabel(ms) {
+    const s = Math.max(0, ms) / 1000;
+    const mm = String(Math.floor(s / 60)).padStart(2, '0');
+    const ss = String(Math.floor(s % 60)).padStart(2, '0');
+    return `${mm}:${ss}.${Math.floor((s % 1) * 10)}`;
+  }
+
+  // The bridge's settings event keeps the store in sync after the call.
+  function toggleReasoning() {
+    call('set_analysis_reasoning', !$settings.analysis_reasoning);
+  }
   // The displayed result carries the focus it was generated with (old saved
   // analyses have none and default to showing every section).
   $: resultSections = Array.isArray($analysis?.focus?.sections)
@@ -65,55 +141,25 @@
     'error.customApiAuth',
     'error.customApiConnection',
   ].includes($analysisError.key || '');
-  let estimate = null;
-  let estimating = false;
-  let estimateSignature = '';
-  let estimateRequest = 0;
-  $: signature = $transcriptDraft ? '' : `${$settings.analysis_provider}:${$settings.openrouter_model}:${$settings.custom_api_model}:${$transcript.length}:${$transcript.reduce((total, item) => total + (item.text || '').length, 0)}`;
-  $: if (signature && signature !== estimateSignature) {
-    estimateSignature = signature;
-    refreshEstimate();
-  }
-
-  async function refreshEstimate() {
-    const request = ++estimateRequest;
-    estimating = true;
-    try {
-      const result = await call('get_analysis_estimate');
-      if (request === estimateRequest) estimate = result.ok ? result.estimate : null;
-    } catch (_) {
-      if (request === estimateRequest) estimate = null;
-    } finally {
-      if (request === estimateRequest) estimating = false;
-    }
-  }
-
-  function compactNumber(value) {
+  // Real provider usage, when the analysis pipeline reported it (see
+  // analysis/core.py `_sum_usage`): token totals plus an optional cost that is
+  // only present when every counted pass reported one. Old saved analyses have
+  // no `usage` and the footer renders exactly as before.
+  function formatTokens(value) {
     const number = Math.max(0, Number(value) || 0);
     if (number >= 1000) return $t('number.thousand', { value: (number / 1000).toFixed(number >= 10000 ? 0 : 1) });
     return `${Math.round(number)}`;
   }
 
-  function timeValue(seconds) {
-    const value = Math.max(0, Number(seconds) || 0);
-    return value < 60 ? $t('summary.sec', { value: Math.round(value) }) : $t('summary.min', { value: Math.ceil(value / 60) });
-  }
-
-  function timeRange(value) {
-    return `${timeValue(value.low)}–${timeValue(value.high)}`;
-  }
-
-  function tokenRange() {
-    const low = estimate.input_tokens.low + estimate.output_tokens.low;
-    const high = estimate.input_tokens.high + estimate.output_tokens.high;
-    return `${compactNumber(low)}–${compactNumber(high)}`;
-  }
-
-  function costRange(cost) {
-    if (cost.free) return $t('summary.free');
-    if (!cost.known) return $t('summary.costUnknown');
-    if (cost.high < 0.01) return '< $0.01';
-    return `$${cost.low.toFixed(2)}–$${cost.high.toFixed(2)}`;
+  function usageLabel(usage) {
+    if (!usage || !usage.total_tokens) return '';
+    const tokens = formatTokens(usage.total_tokens);
+    let label = $nt('summary.token', usage.total_tokens, { tokens });
+    const cost = usage.cost_usd;
+    if (typeof cost === 'number' && cost > 0) {
+      label += ' · $' + (cost < 0.01 ? cost.toFixed(3) : cost.toFixed(2));
+    }
+    return label;
   }
 </script>
 
@@ -156,29 +202,62 @@
 
   {#if $analysis}
     <div class="actions">
+      <button
+        class="btn btn-ghost reasoning-toggle"
+        class:off={!$settings.analysis_reasoning}
+        on:click={toggleReasoning}
+        aria-pressed={$settings.analysis_reasoning}
+        title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}
+        disabled={analyzing}
+      ><Brain size={15} />{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
       <button class="btn btn-ghost" on:click={analyze} disabled={analyzing || asking || $transcriptDraft}><RefreshCw size={15} />{$t('summary.refresh')}</button>
       <button class="btn btn-primary" on:click={saveAnalysis} disabled={analyzing || asking}><Save size={15} />{$t('summary.save')}</button>
     </div>
   {/if}
 
   {#if analyzing}
-    <div class="loading-state">
-      <div class="loading-copy">
-        <span class="spark"><Sparkles size={21} /></span>
-        <div>
-          <strong>{$t('summary.creating')}</strong>
-          <span>{$t('summary.creatingDesc')}</span>
-          {#if estimate}<small class="hint">{$t('summary.usual')} {timeRange(estimate.seconds)} · {$nt('summary.request', estimate.requests)}</small>{/if}
-        </div>
-        {#if $analysisProgress[1]}<b>{$analysisProgress[0]}/{$analysisProgress[1]}</b>{/if}
-        <button class="btn btn-danger cancel" on:click={cancelAnalysis} title={$t('summary.cancel')}><X size={15} />{$t('summary.cancel')}</button>
+    <div class="phase-card">
+      <div class="stepper">
+        {#each visibleSteps as step, i}
+          {#if i > 0}<span class="step-sep" aria-hidden="true">·</span>{/if}
+          <span class="step" class:current={step.id === livePhase} class:done={stepDone(step.id)}>
+            <span class="dot" aria-hidden="true"></span><span class="tick" aria-hidden="true">✓</span>{$t(step.key)}
+          </span>
+        {/each}
       </div>
-      <div class="progress progress-sm"><span class="progress-fill" style={`width: ${$analysisProgress[1] ? ($analysisProgress[0] / $analysisProgress[1]) * 100 : 18}%`}></span></div>
-      <div class="skeleton-lines" aria-hidden="true">
-        <div></div>
-        <div></div>
-        <div></div>
-        <div></div>
+
+      <div class="hero">
+        <div class="phase-icon" class:busy={iconBusy} aria-hidden="true">
+          <SendHorizontal size={24} class={livePhase === 'send' ? 'on' : ''} />
+          <Brain size={24} class={livePhase === null || livePhase === 'reason' ? 'on' : ''} />
+          <PenLine size={24} class={livePhase === 'write' ? 'on' : ''} />
+          <GitMerge size={24} class={livePhase === 'merge' ? 'on' : ''} />
+          <ListChecks size={24} class={livePhase === 'finalize' ? 'on' : ''} />
+        </div>
+        <div class="status">
+          <h2>{phaseTitle}</h2>
+          {#if livePhase === 'write'}
+            <div class="live">{$nt('summary.phaseWritten', writtenChars, { written: writtenChars })}</div>
+          {/if}
+        </div>
+      </div>
+
+      {#if reasoningTail}
+        <div class="tail"><span class="tail-text">{reasoningTail}<span class="caret" aria-hidden="true"></span></span></div>
+      {/if}
+
+      {#if livePhase === null || livePhase === 'write'}
+        <div class="writing" aria-hidden="true"><div></div><div></div><div></div></div>
+      {/if}
+
+      <div class="meter">
+        <span class="label">{meterLabel}</span>
+        <div class="track"><div class="fill" style={`width: ${meterPercent}%`}><div class="flow"></div></div></div>
+        <span class="clock">{clockLabel(elapsedMs)}</span>
+      </div>
+
+      <div class="cardfoot">
+        <button class="btn btn-danger cancel" on:click={cancelAnalysis} title={$t('summary.cancel')}><X size={15} />{$t('summary.cancel')}</button>
       </div>
     </div>
   {:else if $analysisError}
@@ -191,29 +270,10 @@
     </EmptyState>
   {:else if !$analysis}
     <EmptyState width="min(560px, 94%)" title={$t($transcriptDraft ? 'summary.draftTitle' : 'summary.emptyTitle')} description={$t($transcriptDraft ? 'summary.draftDesc' : 'summary.emptyDesc')}>
-      {#if !$transcriptDraft}<div class="estimate-card panel" aria-busy={estimating}>
-        {#if estimating && !estimate}
-          <span class="estimate-loading"><RefreshCw class="spin" size={15} />{$t('summary.estimating')}</span>
-        {:else if estimate}
-          <div>
-            <span class="hint"><Layers3 size={15} />{$t('summary.volume')}</span>
-            <strong>{estimate.parts === 1 ? $t('summary.shortTranscript') : $nt('summary.part', estimate.parts)} · {$nt('summary.request', estimate.requests)}</strong>
-          </div>
-          <div>
-            <span class="hint"><Clock3 size={15} />{$t('summary.usual')}</span>
-            <strong>{timeRange(estimate.seconds)}</strong>
-          </div>
-          <div>
-            <span class="hint"><Coins size={15} />{$t('summary.cost')}</span>
-            <strong>{costRange(estimate.cost_usd)}</strong>
-          </div>
-          <small class="hint">{$t('summary.tokensApprox', { tokens: tokenRange() })}</small>
-        {:else}
-          <span class="estimate-loading">{$t('summary.estimateUnavailable')}</span>
-        {/if}
-      </div>{/if}
-      <button class="btn btn-primary create" on:click={analyze} disabled={asking || $transcriptDraft}><Sparkles size={16} />{$t('summary.createSummary')}</button>
-      <small class="hint sent-note">{$t('summary.sentToCloud')}</small>
+      <div class="start-row">
+        <button class="btn btn-ghost reasoning-toggle" class:off={!$settings.analysis_reasoning} on:click={toggleReasoning} aria-pressed={$settings.analysis_reasoning} title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')} disabled={asking}>{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
+        <button class="btn btn-primary create" on:click={analyze} disabled={asking || $transcriptDraft}>{$t('summary.createSummary')}</button>
+      </div>
     </EmptyState>
   {:else}
     <div class="summary-content">
@@ -300,6 +360,7 @@
         <footer class="hint model">{$t('summary.model', {
           model: displayModel($analysis.model_name, $analysis.model, $t),
           parts: $analysis.parts,
+          usage: usageLabel($analysis.usage),
         })}</footer>
       </article>
     </div>
@@ -307,6 +368,8 @@
 </section>
 
 <style>
+  .reasoning-toggle.off { opacity: 0.55; }
+  .reasoning-toggle:disabled { opacity: 0.55; }
   /* The hosting pane clips its children (overflow: hidden), so this section
      is the single scroll container: when the focus panel pushes content past
      the fold, the whole view scrolls and nothing becomes unreachable. The
@@ -339,32 +402,110 @@
   .actions, .empty-actions { display: flex; gap: 7px; }
   .actions { justify-self: end; }
   .empty-actions { margin-top: 17px; }
-  .spark { width: 54px; height: 54px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-lg); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); }
-  .create { margin-top: 18px; min-height: 38px; padding: 0 15px; }
-  .sent-note { margin-top: 10px; }
-  .estimate-card { width: 100%; min-height: 88px; margin-top: 18px; padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: left; }
-  .estimate-card > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .estimate-card > div > span { display: flex; align-items: center; gap: 5px; }
-  .estimate-card strong { font-size: var(--font-size-control); line-height: var(--line-height-tight); }
-  .estimate-card > small { grid-column: 1 / -1; margin: 0; }
-  .estimate-loading { grid-column: 1 / -1; align-self: center; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--text-dim); font-size: var(--font-size-control); }
-  .loading-state { margin-top: 18px; overflow: hidden; }
-  .loading-copy { display: flex; align-items: center; gap: 12px; }
-  .loading-copy .spark { width: 42px; height: 42px; border-radius: var(--radius-md); }
-  .loading-copy div { display: flex; flex-direction: column; gap: 3px; }
-  .loading-copy strong { font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
-  .loading-copy span { color: var(--text-dim); font-size: var(--font-size-control); }
-  .loading-copy small { margin-top: 2px; }
-  .loading-copy b { margin-left: auto; color: var(--text-dim); font-size: var(--font-size-control); }
-  .loading-copy .cancel { margin-left: auto; align-self: center; }
-  .progress { margin: 14px 0 16px; }
-  .progress span { display: block; height: 100%; min-width: 12%; border-radius: inherit; background: var(--accent); transition: width 0.25s; }
-  .skeleton-lines { display: flex; flex-direction: column; gap: 11px; }
-  .skeleton-lines div { height: 13px; border-radius: var(--radius-full); background: linear-gradient(100deg, var(--bg-elev-2) 25%, rgba(var(--accent-rgb), 0.09) 42%, var(--bg-elev-2) 58%); background-size: 220% 100%; animation: shimmer 1.4s infinite; }
-  .skeleton-lines div:nth-child(1) { width: 42%; }
-  .skeleton-lines div:nth-child(2) { width: 94%; }
-  .skeleton-lines div:nth-child(3) { width: 86%; }
-  .skeleton-lines div:nth-child(4) { width: 68%; }
+  .create { min-height: 38px; padding: 0 15px; }
+  .start-row { margin-top: 18px; display: flex; gap: 7px; align-items: center; }
+  /* Live phase card — mirrors mockups/summary-phases.html: a console-style
+     stepper, a crossfading phase icon with a breathing glow while tokens
+     flow, the live reasoning tail, a shimmer placeholder while the model
+     writes, and the parts meter with the elapsed clock. */
+  .phase-card {
+    width: min(760px, 100%);
+    margin: 18px auto 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--panel-bg);
+    padding: 18px 18px 14px;
+  }
+  .stepper { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 16px; }
+  .step {
+    display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono);
+    font-size: var(--font-size-micro); letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-dim);
+    opacity: 0.45; transition: opacity 0.3s, color 0.3s;
+  }
+  .step .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--text-dim); }
+  .step.current { opacity: 1; color: var(--accent-ink); }
+  .step.current .dot { background: var(--accent-ink); animation: dotpulse 1.2s ease-in-out infinite; }
+  .step.done { opacity: 0.8; color: var(--success-text); }
+  .step.done .dot { display: none; }
+  .step .tick { display: none; }
+  .step.done .tick { display: inline; }
+  .step-sep { color: var(--border); font-size: var(--font-size-micro); }
+  @keyframes dotpulse { 50% { transform: scale(1.7); opacity: 0.55; } }
+  .hero { display: flex; gap: 14px; align-items: flex-start; min-height: 58px; }
+  .phase-icon {
+    position: relative; flex: 0 0 56px; height: 56px; border-radius: var(--radius-md);
+    background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink);
+    display: grid; place-items: center;
+  }
+  .phase-icon.busy { animation: breathe 2.6s ease-in-out infinite; }
+  @keyframes breathe {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0); }
+    50% { box-shadow: 0 0 0 9px rgba(var(--accent-rgb), 0.07); }
+  }
+  /* The icons come from the lucide-svelte child components, so the scoped
+     selectors must go global — every icon is mounted once and the active
+     phase's `.on` class fades it in (crossfade with a slight unscale). */
+  .phase-icon :global(svg) {
+    position: absolute; width: 24px; height: 24px; opacity: 0;
+    transform: scale(0.7) rotate(-12deg); transition: opacity 0.35s, transform 0.35s;
+  }
+  .phase-icon :global(svg.on) { opacity: 1; transform: scale(1) rotate(0); }
+  .status { min-width: 0; padding-top: 3px; }
+  .status h2 { margin: 0 0 4px; font-size: var(--font-size-subheading); font-weight: var(--font-weight-semibold); line-height: var(--line-height-tight); }
+  .status .live {
+    font-family: var(--font-mono); font-size: var(--font-size-control); color: var(--accent-ink);
+    font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  /* Reasoning tail: a terminal-style ribbon showing the tail of the live
+     reasoning window. Flex + justify-flex-end pins the newest lines to the
+     bottom while overflow clips the old ones under the top fade. */
+  .tail {
+    position: relative; margin: 12px 0 0 70px; padding: 9px 12px 8px; overflow: hidden;
+    border-left: 2px solid rgba(var(--accent-rgb), 0.5); border-radius: 4px;
+    background: rgba(var(--accent-rgb), 0.055);
+    font-family: var(--font-mono); font-size: var(--font-size-caption); line-height: 1.55; color: var(--text-dim);
+    max-height: 56px;
+    display: flex; flex-direction: column; justify-content: flex-end;
+  }
+  .tail::before {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 18px;
+    background: linear-gradient(180deg, var(--bg-elev), transparent); pointer-events: none;
+  }
+  .tail .tail-text { white-space: pre-wrap; word-break: break-word; }
+  .tail .caret {
+    display: inline-block; width: 7px; height: 12px; margin-left: 2px; vertical-align: -2px;
+    background: var(--accent-ink); opacity: 0.8; animation: caretblink 1s steps(1) infinite;
+  }
+  @keyframes caretblink { 50% { opacity: 0; } }
+  .writing { margin: 14px 0 2px 70px; display: flex; flex-direction: column; gap: 11px; }
+  .writing div {
+    height: 12px; border-radius: var(--radius-full);
+    background: linear-gradient(100deg, var(--bg-elev-2) 25%, rgba(var(--accent-rgb), 0.13) 42%, var(--bg-elev-2) 58%);
+    background-size: 220% 100%; animation: shimmer 1.4s infinite linear;
+  }
+  @keyframes shimmer { to { background-position-x: -220%; } }
+  .writing div:nth-child(1) { width: 42%; }
+  .writing div:nth-child(2) { width: 88%; }
+  .writing div:nth-child(3) { width: 74%; }
+  .meter { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+  .meter .label {
+    font-family: var(--font-mono); font-size: var(--font-size-micro); letter-spacing: 0.1em;
+    color: var(--text-dim); text-transform: uppercase; white-space: nowrap;
+  }
+  .track { flex: 1; height: 4px; border-radius: var(--radius-full); background: rgba(200, 205, 212, 0.14); position: relative; overflow: hidden; }
+  .fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); transition: width 0.5s; }
+  .fill .flow {
+    position: absolute; inset: 0 auto 0 0; width: 60px; border-radius: inherit;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+    animation: flow 1.1s linear infinite;
+  }
+  @keyframes flow { from { left: -60px; } to { left: 100%; } }
+  .clock { font-family: var(--font-mono); font-size: var(--font-size-caption); color: var(--text-dim); font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; }
+  .cardfoot { display: flex; align-items: center; gap: 10px; margin-top: 13px; }
+  .cardfoot .cancel { margin-left: auto; }
+  @media (prefers-reduced-motion: reduce) {
+    .phase-icon.busy, .step.current .dot, .fill .flow, .writing div, .tail .caret { animation: none; }
+  }
   .summary-content { flex: 1; min-height: 120px; margin-top: 16px; padding-right: 6px; user-select: text; }
   .summary-document { width: min(760px, 100%); margin: 0 auto; }
   .summary-section { padding: 18px 2px; border-top: 1px solid var(--border); }
@@ -382,5 +523,4 @@
   .chapters p { margin-top: 2px; color: var(--text-dim); }
   .nothing { color: var(--text-dim); font-size: var(--font-size-control); }
   .model { padding: 12px 2px 2px; border-top: 1px solid var(--border); }
-  @keyframes shimmer { to { background-position-x: -220%; } }
 </style>

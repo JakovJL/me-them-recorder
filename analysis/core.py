@@ -20,15 +20,199 @@ from transcribe.types import Segment, segment_speaker_label
 log = logging.getLogger(__name__)
 
 MAX_CHUNK_CHARS = 24_000
+# Transcript-chunk ceiling for models whose context window allows more than
+# the conservative default (context//2 chars, bounded — see
+# ``chunk_cap_for_context`` below).
+MAX_CHUNK_CEILING = 128_000
+# Streaming idle guard: a stream that stays silent for this many seconds is
+# dead. Applied as the per-read socket timeout on the OpenRouter streaming
+# branch, so a stalled provider raises and the shared retry path answers it
+# instead of the request hanging forever (no total cap — a healthy stream
+# pauses between tokens all the time).
+IDLE_TIMEOUT_S = 90.0
 MAX_RETRIES = 3
 MAX_RESULT_RETRIES = 3
-# Upper bound for the adaptive "length" retry. Realistic analysis output is
-# ~1k-6k tokens (the schema caps each field and the prompt keeps items compact);
-# a fully-loaded merge of a long, dense meeting can approach ~7k. The ceiling
-# sits comfortably above that without reaching the high max_tokens values that
-# make OpenRouter refuse to route (HTTP 404 "no endpoints") for capped models.
+# Upper bound for the adaptive "length" retry, kept only as a defensive
+# ceiling for payloads that still carry an explicit ``max_tokens``. App
+# payloads set none: reasoning models spend a fixed output budget on hidden
+# reasoning before any content appears, so an app-set cap starves the answer,
+# and explicit high values make OpenRouter refuse to route (HTTP 404 "no
+# endpoints") for capped models.
 MAX_RESULT_TOKENS = 12_000
 _TRUNCATION_REASONS = {"length", "max_tokens", "max_output_tokens"}
+# Per-provider reasoning-off switch (``_payload`` branches on the value).
+# Unknown providers map to None — no switch is sent.
+REASONING_DISABLE_FIELDS = {
+    "openrouter": "reasoning",
+    "custom": "thinking",
+    "groq": "reasoning_effort",
+    "cerebras": "reasoning_effort",
+}
+
+
+def chunk_cap_for_context(context_length: int | None) -> int:
+    """Transcript-chunk ceiling for a model context: context//2 chars, bounded
+    to [24k, 128k]. Unknown contexts keep the conservative 24k default."""
+    if not context_length or int(context_length) <= 0:
+        return MAX_CHUNK_CHARS
+    return min(MAX_CHUNK_CEILING, max(MAX_CHUNK_CHARS, int(context_length) // 2))
+
+
+def request_timeout_for(payload: dict[str, Any]) -> float:
+    """HTTP timeout scaled to prompt size (interim until streaming).
+
+    The 120 s baseline covers the typical ≤24k-char chunk request; every
+    additional 24k prompt chars buys +30 s, so the largest requests the 128k
+    chunk ceiling allows still finish instead of dying mid-generation.
+    Malformed ``messages`` (non-dict entries, non-string content) count as
+    zero chars and never raise.
+    """
+    messages = payload.get("messages") if isinstance(payload, dict) else None
+    chars = 0
+    if isinstance(messages, list):
+        for message in messages:
+            if isinstance(message, dict) and isinstance(message.get("content"), str):
+                chars += len(message["content"])
+    extra = 30.0 * math.ceil((chars - 24_000) / 24_000)
+    return 120.0 + max(0.0, extra)
+
+
+def parse_sse_line(line: str) -> dict[str, Any] | None:
+    """Decode one server-sent-event line from a streaming chat completion.
+
+    Returns ``None`` for everything a caller must skip: empty lines (event
+    separators), keep-alive comments (``: ping``), and every non-``data``
+    field (``event:``, ``id:``, ``retry:``). The ``[DONE]`` terminator maps
+    to the ``{"_done": True}`` sentinel so callers never string-compare
+    against the wire format. A ``data:`` payload that is not valid JSON
+    raises ``AnalysisError`` — a split/truncated frame is a broken stream,
+    not a line to ignore silently. Handles both ``data: x`` and ``data:x``
+    (the spec allows the missing space) and strips CRLF endings.
+    """
+    text = line.strip()
+    if not text.startswith("data:"):
+        return None
+    data = text[5:].strip()
+    if not data:
+        return None
+    if data == "[DONE]":
+        return {"_done": True}
+    try:
+        return json.loads(data)
+    except json.JSONDecodeError as exc:
+        raise AnalysisError("Провайдер вернул некорректный потоковый ответ") from exc
+
+
+def _streaming_body(payload: dict[str, Any]) -> dict[str, Any]:
+    """The streaming-branch request body (never mutates the input payload)."""
+    return {
+        **payload,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+    }
+
+
+def _decode_stream_line(raw: Any) -> str:
+    if isinstance(raw, bytes):
+        return raw.decode("utf-8", errors="replace")
+    return raw
+
+
+def _read_stream(
+    response: Any,
+    on_delta: Callable[[str, str], None] | None,
+    cancel: threading.Event | None,
+    provider_name: str = "Analysis provider",
+) -> dict[str, Any]:
+    """Consume one SSE chat-completion stream into the blocking response shape.
+
+    Reasoning and content delta texts are forwarded through ``on_delta`` as
+    they arrive; the returned dict keeps the exact blocking-path shape so
+    ``_usage_of``, ``_content_from_response``, and the adaptive retries in
+    ``_request_validated`` work unchanged. The cancel flag is observed
+    between lines; ``[DONE]`` ends the stream; a non-dict JSON event (the
+    parser tolerates any JSON value) is skipped. Provider-neutral: shared by
+    the OpenRouter and Groq transports; SSE error events surface as
+    ``AnalysisError`` prefixed with ``provider_name``.
+    """
+    content_parts: list[str] = []
+    last_model = ""
+    usage: dict[str, Any] | None = None
+    finish_reason = "stop"
+    if cancel is not None and cancel.is_set():
+        raise AnalysisCancelled()
+    for raw_line in response:
+        line = _decode_stream_line(raw_line)
+        # Between-lines cancel checkpoint, ahead of every skip branch: the
+        # silent phase of a reasoning model (blank lines, keep-alive
+        # comments, non-dict events) must honor a cancel too, not only lines
+        # that carry a delta. A line whose read observed the cancel is
+        # dropped — its text would be discarded by the consumer anyway.
+        if cancel is not None and cancel.is_set():
+            raise AnalysisCancelled()
+        if not line.strip():
+            continue
+        if line.lstrip().startswith("{"):
+            # The server ignored ``stream`` and answered a plain JSON body
+            # (SSE keep-alive comments may have preceded it): degrade
+            # gracefully to the blocking parse.
+            rest = "".join(_decode_stream_line(part) for part in response)
+            return json.loads(line + rest)
+        event = parse_sse_line(line)
+        if event is None or not isinstance(event, dict):
+            continue
+        if event.get("_done"):
+            break
+        if event.get("error") is not None:
+            # Providers report routing/server failures as SSE error events;
+            # surface the real message instead of assembling an empty
+            # completion that would burn adaptive retries.
+            detail = event["error"]
+            message = (
+                str(detail.get("message") or "").strip()
+                if isinstance(detail, dict)
+                else ""
+            )
+            raise AnalysisError(
+                f"{provider_name}: {message}" if message
+                else f"{provider_name} вернул ошибку в потоковом ответе"
+            )
+        model = event.get("model")
+        if isinstance(model, str) and model:
+            last_model = model
+        if isinstance(event.get("usage"), dict):
+            usage = event["usage"]
+        choices = event.get("choices")
+        if not isinstance(choices, list) or not choices:
+            continue
+        choice = choices[0] if isinstance(choices[0], dict) else None
+        if isinstance(choice, dict):
+            # OpenAI-compatible servers report the finish reason on the
+            # choice, not the event; the event-level fallback tolerates
+            # servers that flatten it. The blocking shape (and with it the
+            # adaptive length/truncation handling in core) depends on this.
+            reason = choice.get("finish_reason") or event.get("finish_reason")
+            if isinstance(reason, str) and reason:
+                finish_reason = reason
+        delta = choice.get("delta") if isinstance(choice, dict) else None
+        if not isinstance(delta, dict):
+            continue
+        reasoning = delta.get("reasoning")
+        if isinstance(reasoning, str) and reasoning and on_delta is not None:
+            on_delta("reasoning", reasoning)
+        text = delta.get("content")
+        if isinstance(text, str) and text:
+            content_parts.append(text)
+            if on_delta is not None:
+                on_delta("content", text)
+    return {
+        "choices": [
+            {"message": {"content": "".join(content_parts)},
+             "finish_reason": finish_reason}
+        ],
+        "model": last_model,
+        **({"usage": usage} if usage is not None else {}),
+    }
 
 
 class AnalysisError(RuntimeError):
@@ -417,13 +601,9 @@ def _payload(
     system_prompt: str = _SYSTEM_PROMPT,
     schema: dict[str, Any] = _ANALYSIS_SCHEMA,
     schema_name: str = "meeting_analysis",
-    # Default output budget for one analysis part / the merge. 2_500 truncated
-    # dense parts (finish_reason=length -> invalid JSON -> a wasted retry), so it
-    # is raised to cover realistic parts (up to ~6k tokens) outright; the adaptive
-    # retry escalates to MAX_RESULT_TOKENS for an occasional very dense merge.
-    max_tokens: int = 6_000,
     provider_options: dict[str, Any] | None = None,
     structured_output: bool = True,
+    reasoning_field: str | None = None,
 ) -> dict[str, Any]:
     if not structured_output:
         system_prompt = (
@@ -437,8 +617,34 @@ def _payload(
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.1,
-        "max_tokens": max_tokens,
+        # No ``max_tokens``: reasoning models spend a fixed output budget on
+        # hidden reasoning first, so an app-set cap starves the answer, and
+        # explicit high values make OpenRouter refuse to route for capped
+        # models. The provider's own ceiling bounds runaway output; a
+        # truncated result is answered by the adaptive retry (compact
+        # instruction) or an honest truncation error.
     }
+    if reasoning_field == "reasoning":
+        # OpenRouter's unified reasoning switch: hybrid-reasoning models skip
+        # the hidden-reasoning pass. Providers that do not support it ignore
+        # the field; a mandatory-reasoning model's 400 is answered by the
+        # transport's strip-and-retry.
+        payload["reasoning"] = {"enabled": False}
+    elif reasoning_field == "thinking":
+        # GLM endpoints control the same thing with their own field; the
+        # Custom transport strips it and retries when an endpoint rejects it.
+        payload["thinking"] = {"type": "disabled"}
+    elif reasoning_field == "reasoning_effort":
+        # Groq and Cerebras: qwen accepts "none" (a true disable); the
+        # gpt-oss family (Groq's openai/gpt-oss-* and Cerebras's
+        # gpt-oss-120b) only exposes low/medium/high, so "low" minimizes the
+        # hidden pass; groq/compound has no reasoning switch at all and
+        # stays untouched. A 400 on the field is answered by the transport's
+        # strip-and-retry.
+        if model.startswith("qwen"):
+            payload["reasoning_effort"] = "none"
+        elif not model.startswith("groq/compound"):
+            payload["reasoning_effort"] = "low"
     if provider_options is not None:
         payload["provider"] = copy.deepcopy(provider_options)
     if structured_output:
@@ -529,6 +735,56 @@ def _json_from_response(response: dict[str, Any]) -> tuple[Any, str]:
 def _content_from_response(response: dict[str, Any]) -> tuple[dict[str, Any], str]:
     value, model = _json_from_response(response)
     return _normalize_analysis(value), model
+
+
+def _usage_of(response: dict[str, Any]) -> dict[str, Any] | None:
+    """Normalize one provider response's ``usage`` block, or ``None``.
+
+    Token fields are coerced to non-negative ints; a missing or zero
+    ``total_tokens`` is derived from the prompt and completion sums because
+    some OpenAI-compatible servers omit it (a zero sum would hide real usage
+    in the footer). ``cost`` keeps only a numeric value (as ``cost_usd``)
+    because a missing cost must stay distinguishable from a zero cost
+    downstream.
+    """
+    usage = response.get("usage")
+    if not isinstance(usage, dict):
+        return None
+
+    def _int(key: str) -> int:
+        try:
+            return max(0, int(usage.get(key) or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    cost = usage.get("cost")
+    prompt = _int("prompt_tokens")
+    completion = _int("completion_tokens")
+    total = _int("total_tokens")
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total if total > 0 else prompt + completion,
+        "cost_usd": float(cost) if isinstance(cost, (int, float)) else None,
+    }
+
+
+def _sum_usage(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """Sum per-request usage snapshots into one honest total.
+
+    ``cost_usd`` survives only when every captured request reported one — a
+    partial cost would understate the real spend, so it is dropped instead.
+    """
+    total: dict[str, Any] = {
+        "prompt_tokens": sum(e["prompt_tokens"] for e in events),
+        "completion_tokens": sum(e["completion_tokens"] for e in events),
+        "total_tokens": sum(e["total_tokens"] for e in events),
+        "requests": len(events),
+    }
+    costs = [e["cost_usd"] for e in events if e.get("cost_usd") is not None]
+    if len(costs) == len(events):
+        total["cost_usd"] = round(sum(costs), 6)
+    return total
 
 
 def _normalize_analysis(value: Any) -> dict[str, Any]:
@@ -647,12 +903,44 @@ def _append_system_instruction(payload: dict[str, Any], instruction: str) -> Non
             return
 
 
+def structured_output_rejected(message: str) -> bool:
+    """Whether a provider 400 message says structured output was rejected.
+
+    Shared rejection-shape detector: the transports raise
+    ``StructuredOutputUnsupported`` when this fires, and the core answers
+    with the plain-JSON downgrade.
+    """
+    lowered = message.lower()
+    return any(
+        marker in lowered
+        for marker in (
+            "response_format",
+            "json_schema",
+            "json schema",
+            "structured output",
+            "structured response",
+        )
+    ) and any(
+        marker in lowered
+        for marker in ("unsupported", "not support", "unknown", "invalid")
+    )
+
+
+# Historical private name kept for the Custom transport's imports/tests.
+_structured_output_rejected = structured_output_rejected
+
+
 def _length_retry_payload(payload: dict[str, Any]) -> dict[str, Any] | None:
     retry = copy.deepcopy(payload)
     try:
         current_tokens = int(retry.get("max_tokens") or 0)
     except (TypeError, ValueError):
         current_tokens = 0
+    if current_tokens <= 0:
+        # No app-set cap: the provider's own ceiling truncated the result.
+        # Raising "the limit" would invent one the app never set; the caller
+        # falls back to the compact strategy instead.
+        return None
     next_tokens = min(
         MAX_RESULT_TOKENS,
         max(current_tokens * 2, current_tokens + 1_500),
@@ -761,9 +1049,12 @@ def _request_validated(
                     next_payload = _plain_json_retry_payload(current_payload)
                     if next_payload is not None:
                         strategy = "plain_json"
-                if next_payload is None and "compact" not in used_strategies:
-                    strategy = "compact"
-                    next_payload = _compact_retry_payload(current_payload)
+            # Shared compact fallback: the length strategy returns None when
+            # the app set no cap (the provider's own ceiling truncated us),
+            # and a non-truncation failure with no plain-JSON downgrade left.
+            if next_payload is None and "compact" not in used_strategies:
+                strategy = "compact"
+                next_payload = _compact_retry_payload(current_payload)
 
             if next_payload is None or attempt == MAX_RESULT_RETRIES - 1:
                 if finish_reason in _TRUNCATION_REASONS:
@@ -802,7 +1093,6 @@ def _question_payload(
         system_prompt=_QUESTION_SYSTEM_PROMPT,
         schema=_QUESTION_SCHEMA,
         schema_name="transcript_question_answer",
-        max_tokens=1_500,
         provider_options=provider_options,
         structured_output=structured_output,
     )
@@ -820,7 +1110,6 @@ def _question_merge_payload(
         system_prompt=_QUESTION_MERGE_SYSTEM_PROMPT,
         schema=_QUESTION_SCHEMA,
         schema_name="transcript_question_answer",
-        max_tokens=1_500,
         provider_options=provider_options,
         structured_output=structured_output,
     )
@@ -922,6 +1211,7 @@ def _analyze_part(
     request_json: Callable[[dict[str, Any], str], dict[str, Any]],
     provider_name: str,
     system_prompt: str = _SYSTEM_PROMPT,
+    reasoning_field: str | None = None,
 ) -> tuple[dict[str, Any], str]:
     prompt = (
         f"Analyze transcript part {index} of {total}. Extract a concise summary, "
@@ -936,6 +1226,7 @@ def _analyze_part(
             system_prompt=system_prompt,
             provider_options=provider_options,
             structured_output=structured_output,
+            reasoning_field=reasoning_field,
         ),
         key,
         _content_from_response,
@@ -960,6 +1251,9 @@ def analyze_transcript(
     cancel: threading.Event | None = None,
     output_language: str | None = None,
     focus: dict[str, Any] | None = None,
+    disable_reasoning: bool = False,
+    max_chunk_chars: int = MAX_CHUNK_CHARS,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Analyze a completed transcript and return the stable UI/output shape.
 
@@ -969,12 +1263,34 @@ def analyze_transcript(
     pinning it explicitly is the reliable fallback some models need (they may
     otherwise pick an unrelated language).
 
+    ``max_chunk_chars`` bounds each transcript part sent to the model. The
+    conservative default keeps the historical 24k split; the bridge passes a
+    larger cap for OpenRouter models whose context window allows it (see
+    ``chunk_cap_for_context``).
+
+    ``disable_reasoning`` switches off the model's hidden-reasoning pass
+    (``reasoning: {"enabled": false}`` on OpenRouter, ``thinking:
+    {"type": "disabled"}`` on GLM endpoints) for faster, cheaper summaries.
+
     ``focus`` is the user's customization: which sections to include
     (``sections``), the detail level (``emphasis``: concise/standard/detailed),
     and optional free-text instructions. The schema stays fixed, the prompt is
     steered toward the selection, and deselected sections are zeroed in the
     returned result (which also carries the applied ``focus`` so the UI can
     render exactly what was generated).
+
+    ``on_event`` receives coarse phase events for live UI feedback:
+    ``{"phase": "send", "part": i, "parts": n}`` before each transcript part
+    is requested and ``{"phase": "merge"}`` before the merge request. Token
+    deltas are not forwarded here — the OpenRouter adapter wraps the
+    transport for that.
+
+    When the provider reported usage on at least one successful HTTP pass of
+    the run (parts, merge, adaptive retries), the result carries a ``usage``
+    total: ``{"prompt_tokens", "completion_tokens", "total_tokens",
+    "requests", "cost_usd"?}``. The sums and ``requests`` cover the passes
+    that reported usage; ``cost_usd`` appears only when every counted pass
+    reported one.
     """
     if require_api_key and (not api_key or not api_key.strip()):
         raise AnalysisError(f"Не указан ключ {provider_name}")
@@ -987,13 +1303,30 @@ def analyze_transcript(
         if provider == "openrouter"
         else None
     )
-    chunks = _chunk_transcript(segments)
+    chunks = _chunk_transcript(segments, max_chars=max_chunk_chars)
     total_requests = len(chunks) + (1 if len(chunks) > 1 else 0)
     part_results: list[dict[str, Any]] = []
     actual_models: list[str] = []
     system_prompt = _analysis_system_prompt(output_language, focus)
+    reasoning_field = (
+        REASONING_DISABLE_FIELDS.get(provider) if disable_reasoning else None
+    )
+    usage_events: list[dict[str, Any]] = []
+
+    def request_json_with_usage(payload: dict[str, Any], key: str) -> dict[str, Any]:
+        # Every summary HTTP pass funnels through here — per-part requests,
+        # the merge, and each adaptive retry inside _request_validated — so
+        # the accumulator sees every token the run actually spent.
+        response = request_json(payload, key)
+        captured = _usage_of(response)
+        if captured:
+            usage_events.append(captured)
+        return response
+
     for index, chunk in enumerate(chunks, start=1):
         _raise_if_cancelled(cancel)
+        if on_event:
+            on_event({"phase": "send", "part": index, "parts": len(chunks)})
         part, actual_model = _analyze_part(
             chunk,
             index,
@@ -1002,9 +1335,10 @@ def analyze_transcript(
             api_key,
             provider_options,
             structured_output,
-            request_json,
+            request_json_with_usage,
             provider_name,
             system_prompt=system_prompt,
+            reasoning_field=reasoning_field,
         )
         part_results.append(part)
         if actual_model:
@@ -1015,6 +1349,8 @@ def analyze_transcript(
     if len(part_results) == 1:
         result = part_results[0]
     else:
+        if on_event:
+            on_event({"phase": "merge"})
         prompt = (
             "Merge these partial meeting analyses into one concise result. "
             "Remove duplicates, preserve only supported facts, order chapters by "
@@ -1030,10 +1366,11 @@ def analyze_transcript(
                 system_prompt=system_prompt,
                 provider_options=provider_options,
                 structured_output=structured_output,
+                reasoning_field=reasoning_field,
             ),
             api_key,
             _content_from_response,
-            request_json=request_json,
+            request_json=request_json_with_usage,
             provider_name=provider_name,
             cancel=cancel,
         )
@@ -1064,6 +1401,8 @@ def analyze_transcript(
             "sections": focus["sections"],
             "emphasis": focus["emphasis"],
         }
+    if usage_events:
+        result["usage"] = _sum_usage(usage_events)
     return result
 
 
@@ -1083,6 +1422,7 @@ def answer_question(
     model_validator: Callable[[str], str],
     provider_name: str = "Analysis provider",
     cancel: threading.Event | None = None,
+    max_chunk_chars: int = MAX_CHUNK_CHARS,
 ) -> dict[str, Any]:
     """Answer a user question using only timestamped transcript evidence."""
     if require_api_key and (not api_key or not api_key.strip()):
@@ -1101,7 +1441,7 @@ def answer_question(
         if provider == "openrouter"
         else None
     )
-    chunks = _chunk_transcript(segments)
+    chunks = _chunk_transcript(segments, max_chars=max_chunk_chars)
     total_requests = len(chunks) + (1 if len(chunks) > 1 else 0)
     conversation = _question_context(history)
     partials: list[dict[str, Any]] = []

@@ -36,6 +36,8 @@ export const settings = writable({
   openrouter_model: 'openrouter/free',
   openrouter_allow_data_collection: false,
   analysis_provider: 'openrouter',
+  cerebras_model: 'qwen-3.8-27b',
+  cerebras_reasoning_effort: 'medium',
   custom_api_base_url: '',
   custom_api_model: '',
   ui_language: 'en',
@@ -97,6 +99,11 @@ export const analysis = writable(null);
 export const analysisState = writable('idle');
 export const analysisError = writable('');
 export const analysisProgress = writable([0, 0]);
+// Live summary-generation phase, folded by lib/analysisPhases.js from the
+// bridge's `analysis_phase` events: { parts, phase, part, tail, written } or
+// null when no run is live. Cleared by the bridge on `idle`, on any
+// `analysis_state` transition away from 'running', and on `analysis_done`.
+export const analysisPhase = writable(null);
 // Per-meeting summary customization sent with the next analysis request:
 // which sections to include (summary is always produced), the detail level
 // (concise/standard/detailed), and optional free-text instructions. Initialized
@@ -142,6 +149,12 @@ export const meetingGlossary = writable([]);
 // Settings → Transcription. Seeded from initial state and kept in sync by the
 // ``glossary_templates`` event emitted after every create/rename/delete.
 export const glossaryTemplates = writable([]);
+// Glossary auto-apply card state: the backend emits ``glossary_auto_applied``
+// after a Quick/final/Improved commit actually rewrote variants; the payload
+// carries { applied, stats, stem } and the card renders in the transcript
+// workspace until the meeting changes or a new pass starts. One-level undo
+// reuses the existing template-apply undo bridge call.
+export const glossaryAutoApplied = writable(null);
 // Per-meeting display name for the "them" speaker; always starts blank and is
 // reset on New recording. Mirrored to the bridge via set_them_name.
 export const themName = writable('');
@@ -386,6 +399,7 @@ export function resetRecordingUi() {
   liveQuestionProgress.set([0, 0]);
   liveQuestionHistory.set([]);
   meetingGlossary.set([]);
+  glossaryAutoApplied.set(null);
   meetingTitle.set('');
   themName.set('');
   meetingMetaLoaded.set(false);

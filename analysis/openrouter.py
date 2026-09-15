@@ -1,6 +1,7 @@
 """OpenRouter adapter for the provider-neutral analysis core."""
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import threading
@@ -137,23 +138,84 @@ def _read_error(exc: urllib.error.HTTPError) -> str:
         return ""
 
 
-def _request_json(payload: dict[str, Any], api_key: str) -> dict[str, Any]:
-    """POST once with bounded retries for rate limits and server failures."""
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    request = urllib.request.Request(
-        OPENROUTER_URL,
-        data=body,
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {api_key.strip()}",
-            "Content-Type": "application/json",
-            "X-Title": "Me/Them Recorder",
-        },
+# Streaming helpers moved to the provider-neutral core (the Groq transport
+# shares them); the wrapper pins the OpenRouter error prefix so focused tests
+# and existing importers keep their exact behavior.
+_streaming_body = core._streaming_body
+
+
+def _read_stream(response: Any, on_delta, cancel) -> dict[str, Any]:
+    return core._read_stream(
+        response, on_delta, cancel, provider_name="OpenRouter"
     )
+
+
+def _request_json(
+    payload: dict[str, Any],
+    api_key: str,
+    *,
+    on_delta: Callable[[str, str], None] | None = None,
+    cancel: threading.Event | None = None,
+) -> dict[str, Any]:
+    """POST once with bounded retries for rate limits and server failures.
+
+    The keyword-only ``on_delta``/``cancel`` pair selects the streaming
+    branch: SSE chunks are consumed incrementally, reasoning/content deltas
+    travel through ``on_delta(kind, text)``, the cancel flag is checked
+    between lines, and a read that fails mid-stream (silence past
+    ``core.IDLE_TIMEOUT_S``, dropped connection, cut-short body) re-enters
+    the same bounded retry path as a connection failure. Every attempt
+    begins with ``on_delta("reset", "")`` so a consumer can discard partial
+    text from earlier attempts. With both keyword arguments absent the
+    historical blocking request runs unchanged.
+    """
+    streaming = on_delta is not None or cancel is not None
     for attempt in range(core.MAX_RETRIES):
+        # The body is rebuilt per attempt: a retry may carry a modified
+        # payload (e.g. the reasoning switch stripped after a 400).
+        body_payload = _streaming_body(payload) if streaming else payload
+        body = json.dumps(body_payload, ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request(
+            OPENROUTER_URL,
+            data=body,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {api_key.strip()}",
+                "Content-Type": "application/json",
+                "X-Title": "Me/Them Recorder",
+            },
+        )
         try:
-            with urllib.request.urlopen(request, timeout=120) as response:
-                return json.loads(response.read().decode("utf-8"))
+            if not streaming:
+                with urllib.request.urlopen(
+                    request, timeout=core.request_timeout_for(payload)
+                ) as response:
+                    return json.loads(response.read().decode("utf-8"))
+            try:
+                if on_delta is not None:
+                    # Every attempt re-streams from scratch; the reset lets a
+                    # consumer discard partial text from earlier attempts
+                    # instead of appending onto it.
+                    on_delta("reset", "")
+                with urllib.request.urlopen(
+                    request, timeout=core.IDLE_TIMEOUT_S
+                ) as response:
+                    return _read_stream(response, on_delta, cancel)
+            except (
+                TimeoutError,
+                ConnectionError,
+                http.client.HTTPException,
+            ) as exc:
+                # Streaming read failures: the silence guard (TimeoutError),
+                # a dropped TLS/TCP connection (ConnectionResetError and
+                # friends), or a body cut short (IncompleteRead). Re-surface
+                # them as connection failures so the shared bounded retry
+                # path below handles them exactly like a dead socket.
+                # (Deliberately not OSError: HTTPError must reach the status
+                # handling above untouched.)
+                raise urllib.error.URLError(
+                    f"stream failed: {exc}"
+                ) from exc
         except urllib.error.HTTPError as exc:
             message = _read_error(exc)
             if exc.code == 401:
@@ -169,6 +231,20 @@ def _request_json(payload: dict[str, Any], api_key: str) -> dict[str, Any]:
                     "Включите разрешение на обработку данных в настройках приложения "
                     "и Free model training в Privacy Settings OpenRouter."
                 ) from exc
+            if (
+                exc.code == 400
+                and "reasoning" in payload
+                and "reasoning" in message.lower()
+                and attempt < core.MAX_RETRIES - 1
+            ):
+                # A mandatory-reasoning model rejects the disable switch:
+                # strip it and retry with reasoning left on. On the last
+                # attempt fall through so the real error message surfaces.
+                payload = {
+                    key: value for key, value in payload.items()
+                    if key != "reasoning"
+                }
+                continue
             if exc.code not in {429, 500, 502, 503, 504} or attempt == core.MAX_RETRIES - 1:
                 suffix = f": {message}" if message else ""
                 raise AnalysisError(f"OpenRouter: HTTP {exc.code}{suffix}") from exc
@@ -224,7 +300,22 @@ def analyze_transcript(
     cancel: threading.Event | None = None,
     output_language: str | None = None,
     focus: dict[str, Any] | None = None,
+    disable_reasoning: bool = False,
+    max_chunk_chars: int = core.MAX_CHUNK_CHARS,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
+    request_json: Callable[[dict[str, Any], str], dict[str, Any]] = _request_json
+    if on_event is not None:
+        def request_json(
+            payload: dict[str, Any], key: str
+        ) -> dict[str, Any]:
+            return _request_json(
+                payload,
+                key,
+                on_delta=lambda kind, text: on_event({"type": kind, "text": text}),
+                cancel=cancel,
+            )
+
     return core.analyze_transcript(
         segments,
         api_key,
@@ -233,12 +324,15 @@ def analyze_transcript(
         allow_data_collection=allow_data_collection,
         structured_output=structured_output,
         provider="openrouter",
-        request_json=_request_json,
+        request_json=request_json,
         model_validator=_selected_model,
         provider_name="OpenRouter",
         cancel=cancel,
         output_language=output_language,
         focus=focus,
+        disable_reasoning=disable_reasoning,
+        max_chunk_chars=max_chunk_chars,
+        on_event=on_event,
     )
 
 
@@ -253,6 +347,7 @@ def answer_question(
     structured_output: bool = True,
     *,
     cancel: threading.Event | None = None,
+    max_chunk_chars: int = core.MAX_CHUNK_CHARS,
 ) -> dict[str, Any]:
     return core.answer_question(
         segments,
@@ -268,6 +363,7 @@ def answer_question(
         model_validator=_selected_model,
         provider_name="OpenRouter",
         cancel=cancel,
+        max_chunk_chars=max_chunk_chars,
     )
 
 

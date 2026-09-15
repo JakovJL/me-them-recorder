@@ -142,6 +142,104 @@ def test_engine_prefers_runtime_language_for_segments_on_auto(tmp_path, monkeypa
     assert [s.language for s in segments] == ["en"]
 
 
+def test_engine_quiet_track_still_decodes_when_scoped(tmp_path, monkeypatch):
+    """A recording that never clears the silence floor must still reach the
+    model (hard-split at the cap), not silently save an empty transcript."""
+    from live_model_manager import find_live_model
+
+    info = find_live_model("parakeet-tdt-0.6b-v3-Q5_K_M")
+    monkeypatch.setattr(
+        "transcribe.native_engine.validate_model",
+        lambda model_id: tmp_path / info.filename,
+    )
+    samples = np.ones(16000 * 200, dtype=np.float32) * 0.0001
+    monkeypatch.setattr(
+        "transcribe.native_engine.load_audio_mono", lambda path: samples
+    )
+
+    class _SpanClient(_FakeClient):
+        def __init__(self):
+            super().__init__([])
+            self.begins = 0
+
+        def offline_begin(self, language=""):
+            self.begins += 1
+            return {}
+
+        def offline_run(self, *, duration_seconds):
+            self.durations.append(duration_seconds)
+            return {
+                "language": "en",
+                "segments": [{"t0_ms": 0, "t1_ms": 500, "text": "hush"}],
+            }
+
+    client = _SpanClient()
+    engine = NativeOfflineEngine(info.id, client=client)
+    segments = engine.transcribe("x.wav", TranscribeParams(language="en"))
+
+    assert client.begins == 2
+    assert client.durations == [120.0, 80.0]
+    assert [s.text for s in segments] == ["hush", "hush"]
+    assert segments[1].start == 120.0
+
+
+def test_engine_caps_unchunked_model_spans(tmp_path, monkeypatch):
+    """A final-only Parakeet (chunk_seconds=0) must not decode a whole
+    meeting in one offline span: the runtime's Vulkan buffers scale with the
+    span length and a multi-minute span exhausts 4 GiB GPUs (worker exit)."""
+    from live_model_manager import find_live_model
+
+    info = find_live_model("parakeet-tdt-0.6b-v3-Q5_K_M")
+    assert info.chunk_seconds == 0
+    monkeypatch.setattr(
+        "transcribe.native_engine.validate_model",
+        lambda model_id: tmp_path / info.filename,
+    )
+    minutes = 10
+    samples = np.ones(16000 * 60 * minutes, dtype=np.float32) * 0.2
+    monkeypatch.setattr(
+        "transcribe.native_engine.load_audio_mono", lambda path: samples
+    )
+
+    class _SpanClient(_FakeClient):
+        def __init__(self):
+            super().__init__([])
+            self.begins = 0
+
+        def offline_begin(self, language=""):
+            self.begins += 1
+            self.language = language
+            return {}
+
+        def offline_run(self, *, duration_seconds):
+            self.durations.append(duration_seconds)
+            return {
+                "language": "en",
+                "segments": [
+                    {"t0_ms": 0, "t1_ms": 1000, "text": "chunk"}
+                ],
+            }
+
+    client = _SpanClient()
+    engine = NativeOfflineEngine(info.id, client=client)
+    seen = []
+    segments = engine.transcribe(
+        "x.wav", TranscribeParams(language="en"),
+        progress=lambda done, total: seen.append((done, total)),
+    )
+
+    assert client.begins > 1
+    assert max(client.durations) <= 120.0
+    assert len(segments) == client.begins
+    assert segments[0].start == 0.0
+    assert segments[-1].start >= minutes * 60 - 120
+    # Progress units are spans, not samples: small counts that survive the
+    # frontend's phase encoding, ending at (spans, spans).
+    assert seen[0] == (1, client.begins)
+    assert seen[-1] == (client.begins, client.begins)
+    assert max(done for done, _ in seen) <= client.begins
+
+
 def test_engine_unknown_model_raises():
     with pytest.raises(NativeOfflineError):
         NativeOfflineEngine("nope").transcribe("x.wav", TranscribeParams(language="ru"))

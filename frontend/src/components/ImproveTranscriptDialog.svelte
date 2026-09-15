@@ -1,5 +1,5 @@
 <script>
-  import { Sparkles } from 'lucide-svelte';
+  import { Wand2 } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
   import { t } from '../lib/i18n.svelte.js';
@@ -19,6 +19,10 @@
   export let improveChoices = [];
   export let onImprove = null;
   export let onClose = null;
+  // The workspace transcript is an offline decode (quality "final"): the
+  // dialog carries the one-line provenance hint the removed persistent card
+  // used to show, so the explanation lives at the moment of decision.
+  export let finalQuality = false;
 
   let glossaryMode = 'meeting';
   let templateName = '';
@@ -94,6 +98,7 @@
     closeAriaLabel={$t('dialog.cancel')}
   >
     <div class="improve-body">
+      {#if finalQuality}<p class="hint">{$t('improve.finalDraftHint')}</p>{/if}
       <div class="engine-card panel">
         <strong>{$t('improve.finalEngine')}</strong>
         <span class="hint">{cardEngineLabel}{nativeChoice ? '' : ` · ${cardModel || '—'}`} · {language}</span>
@@ -158,7 +163,7 @@
     <svelte:fragment slot="footer">
       <button class="btn btn-ghost" on:click={onClose}>{$t('dialog.cancel')}</button>
       <button class="btn btn-primary" on:click={submit} disabled={!canSubmit}>
-        <Sparkles size={15} />{$t('improve.start')}
+        <Wand2 size={15} />{$t('improve.start')}
       </button>
     </svelte:fragment>
   </Dialog>

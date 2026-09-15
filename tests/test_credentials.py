@@ -22,6 +22,7 @@ def test_save_tokens_persists_and_activates(tmp_path, monkeypatch):
         path=env,
         openrouter_api_key=' sk-or-value ',
         custom_api_key=' local-secret ',
+        cerebras_api_key=' csk-value ',
     )
 
     assert current_tokens() == {
@@ -29,12 +30,14 @@ def test_save_tokens_persists_and_activates(tmp_path, monkeypatch):
         'HF_TOKEN': 'hf_value',
         'OPENROUTER_API_KEY': 'sk-or-value',
         'CUSTOM_API_KEY': 'local-secret',
+        'CEREBRAS_API_KEY': 'csk-value',
     }
     content = env.read_text(encoding='utf-8')
     assert 'GROQ_API_KEY=' in content
     assert 'HF_TOKEN=' in content
     assert 'OPENROUTER_API_KEY=' in content
     assert 'CUSTOM_API_KEY=' in content
+    assert 'CEREBRAS_API_KEY=' in content
 
 
 def test_activate_tokens_rolls_back_on_failure(monkeypatch):
