@@ -1,0 +1,1441 @@
+"""Analysis domain of the WebApi bridge: summary/Q&A providers, generation
+jobs with cancellation and autosave, live questions, and estimates.
+
+All methods were moved verbatim from ``gui/web_api.py``; the composition root
+inherits ``AnalysisMixin`` so the public js_api contract is unchanged.
+"""
+from __future__ import annotations
+
+import copy
+import logging
+import threading
+from typing import Optional
+
+from config import (
+    ANALYSIS_PROVIDERS,
+    DEFAULT_GROQ_ANALYSIS_MODEL,
+    DEFAULT_OPENROUTER_MODEL,
+    GROQ_ANALYSIS_MODELS,
+    groq_analysis_model,
+    valid_openrouter_model_id,
+)
+
+from analysis.core import MAX_CHUNK_CHARS
+
+from gui.webapi._common import (
+    _ANALYSIS_PHASE_EMIT_INTERVAL as analysis_phase_emit_interval,
+    _ANALYSIS_REASONING_WINDOW_CHARS as analysis_reasoning_window_chars,
+    msg,
+)
+
+
+def _root():
+    """The root bridge module: home of the patchable seams this mixin reads.
+
+    Tests monkeypatch names like ``gui.web_api.current_tokens`` or
+    ``gui.web_api.APP_VERSION``; the mixin must read them at call time through
+    the root module instead of binding stale imports at import time.
+    """
+    import gui.web_api as root
+
+    return root
+
+
+def _exception_msg(exc: Exception) -> dict:
+    """Map known provider failures to stable keys, preserving unknown detail."""
+    message_key = getattr(exc, "message_key", None)
+    if isinstance(message_key, str) and message_key:
+        return msg(message_key)
+    message = str(exc) or type(exc).__name__
+    if "Free model training" in message or "data policy" in message.lower():
+        return msg("error.openrouterPrivacyPolicy")
+    return msg("error.unexpected", message=message)
+
+log = logging.getLogger(__name__)
+
+
+class AnalysisMixin:
+    """Summary and Q&A generation plus their provider/model configuration."""
+
+    def set_openrouter_model(self, value: str) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        model = (value or DEFAULT_OPENROUTER_MODEL).strip()
+        if not valid_openrouter_model_id(model):
+            return {
+                "ok": False,
+                "error": msg("error.invalidOpenrouterModel"),
+            }
+        self.settings.openrouter_model = model
+        self._persist_settings()
+        return {"ok": True, "model": model}
+
+    def set_groq_analysis_model(self, value: str) -> dict:
+        """Pin the Groq analysis model (catalog ids only; no free-form ids)."""
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        model = (value or DEFAULT_GROQ_ANALYSIS_MODEL).strip()
+        if groq_analysis_model(model) is None:
+            return {"ok": False, "error": msg("error.invalidGroqModel")}
+        self.settings.groq_analysis_model = model
+        self._persist_settings()
+        self._put("settings", {"groq_analysis_model": model})
+        return {"ok": True, "model": model}
+
+    def list_groq_analysis_models(self) -> dict:
+        """The curated Groq analysis catalog for the settings dropdown.
+
+        Static by design: Groq's /models endpoint mixes in transcription and
+        enterprise models with no free/paid metadata, while this catalog is
+        the honest, verified subset — each entry carries the selection-warning
+        flag and the chunk ceiling the run will actually use.
+        """
+        models = [
+            {
+                "id": model["id"],
+                "name": model["name"],
+                "context_length": model["context_length"],
+                "strict_tpm": model["strict_tpm"],
+                "max_chunk_chars": model["max_chunk_chars"],
+            }
+            for model in GROQ_ANALYSIS_MODELS
+        ]
+        return {"ok": True, "models": models}
+
+    def set_analysis_provider(self, value: str) -> dict:
+        """Select the provider used by both summary generation and Q&A."""
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        provider = str(value or "").strip().lower()
+        if provider not in ANALYSIS_PROVIDERS:
+            return {
+                "ok": False,
+                "error": msg("error.unknownAnalysisProvider", value=provider),
+            }
+        if provider == "custom" and (
+            not self.settings.custom_api_base_url
+            or not self.settings.custom_api_model
+        ):
+            return {"ok": False, "error": msg("error.customApiNotConfigured")}
+        self.settings.analysis_provider = provider
+        self._persist_settings()
+        self._put("settings", {"analysis_provider": provider})
+        return {"ok": True, "provider": provider}
+
+    def set_analysis_focus_default(self, sections=None, emphasis=None) -> dict:
+        """Persist the default summary focus for future analyses.
+
+        Only the section list and detail level are stored; the free-text
+        instructions are ephemeral per-meeting input and never persisted.
+        """
+        from analysis.core import normalize_focus
+
+        normalized = normalize_focus({
+            "sections": sections if isinstance(sections, list) else [],
+            "emphasis": emphasis if isinstance(emphasis, str) else "",
+            "instructions": "",
+        })
+        self.settings.analysis_focus = {
+            "sections": normalized["sections"],
+            "emphasis": normalized["emphasis"],
+        }
+        self._persist_settings()
+        self._put("settings", {"analysis_focus": self.settings.analysis_focus})
+        return {"ok": True, "analysis_focus": self.settings.analysis_focus}
+
+    def list_custom_models(
+        self,
+        base_url: str,
+        api_key: str = "",
+        force_refresh: bool = False,
+    ) -> dict:
+        """Fetch and cache one OpenAI-compatible ``GET /models`` catalogue."""
+        try:
+            from analysis.custom_api import list_models, normalize_base_url
+
+            normalized_url = normalize_base_url(base_url)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": _exception_msg(exc), "models": []}
+        key = str(api_key or "").strip() or self._custom_api_key
+        identity = (normalized_url, key)
+        cached = getattr(self, "_custom_models_cache", None)
+        cached_at = getattr(self, "_custom_models_cache_at", 0.0)
+        cache_ttl = getattr(self, "_custom_models_cache_ttl", 300.0)
+        if (
+            cached is not None
+            and getattr(self, "_custom_models_cache_identity", None) == identity
+            and not force_refresh
+            and _root().time.monotonic() - cached_at < cache_ttl
+        ):
+            return {"ok": True, "base_url": normalized_url, "models": cached}
+        try:
+            models = list_models(normalized_url, key)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Custom API model list failed: %s", exc)
+            return {"ok": False, "error": _exception_msg(exc), "models": []}
+        self._custom_models_cache = models
+        self._custom_models_cache_at = _root().time.monotonic()
+        self._custom_models_cache_identity = identity
+        return {"ok": True, "base_url": normalized_url, "models": models}
+
+    def save_custom_api(self, base_url: str, model: str, api_key: str = "") -> dict:
+        """Validate, persist, and activate the Custom API provider."""
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        existing = _root().current_tokens()
+        key = str(api_key or "").strip() or (existing.get("CUSTOM_API_KEY") or "")
+        catalogue = self.list_custom_models(base_url, key)
+        if not catalogue.get("ok"):
+            return catalogue
+        selected = str(model or "").strip()
+        known_ids = {
+            str(item.get("id") or "")
+            for item in catalogue.get("models", [])
+            if isinstance(item, dict)
+        }
+        if not selected or selected not in known_ids:
+            return {"ok": False, "error": msg("error.customApiModelUnavailable")}
+        try:
+            from credentials import save_tokens
+
+            save_tokens(
+                existing.get("GROQ_API_KEY") or "",
+                existing.get("HF_TOKEN") or "",
+                openrouter_api_key=existing.get("OPENROUTER_API_KEY") or "",
+                custom_api_key=key,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        self._custom_api_key = key
+        self.settings.custom_api_base_url = str(catalogue["base_url"])
+        self.settings.custom_api_model = selected
+        self.settings.analysis_provider = "custom"
+        self._persist_settings()
+        self._put("settings", {
+            "analysis_provider": "custom",
+            "custom_api_base_url": self.settings.custom_api_base_url,
+            "custom_api_model": selected,
+        })
+        return {
+            "ok": True,
+            "provider": "custom",
+            "base_url": self.settings.custom_api_base_url,
+            "model": selected,
+            "credential_saved": bool(key),
+        }
+
+    def list_openrouter_models(self, force_refresh: bool = False) -> dict:
+        """Return current compatible models plus the random free router."""
+        random_model = {
+            "id": DEFAULT_OPENROUTER_MODEL,
+            "name": DEFAULT_OPENROUTER_MODEL,
+            "context_length": None,
+            "expiration_date": None,
+            "is_free": True,
+            "prompt_price": 0.0,
+            "completion_price": 0.0,
+            "supports_structured_output": True,
+        }
+        cached = getattr(self, "_openrouter_models_cache", None)
+        cached_at = getattr(self, "_openrouter_models_cache_at", 0.0)
+        cache_ttl = getattr(self, "_openrouter_models_cache_ttl", 300.0)
+        cache_age = _root().time.monotonic() - cached_at
+        cache_fresh = (
+            cached is not None
+            and not force_refresh
+            and cache_age < cache_ttl
+        )
+        if cache_fresh:
+            return {"ok": True, "models": [random_model, *cached]}
+        try:
+            from analysis import list_models
+
+            models = list_models()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("OpenRouter model list failed: %s", exc)
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc)), "models": [random_model]}
+        self._openrouter_models_cache = models
+        self._openrouter_models_cache_at = _root().time.monotonic()
+        return {"ok": True, "models": [random_model, *models]}
+
+    def _openrouter_supports_structured_output(self, model_id: str) -> bool:
+        """Use relaxed JSON prompting for catalog models without schema support."""
+        if model_id == DEFAULT_OPENROUTER_MODEL:
+            return True
+        cached = getattr(self, "_openrouter_models_cache", None)
+        if cached is None:
+            try:
+                from analysis import list_models
+
+                cached = list_models()
+                self._openrouter_models_cache = cached
+                self._openrouter_models_cache_at = _root().time.monotonic()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("OpenRouter model capability lookup failed: %s", exc)
+                return False
+        for model in cached:
+            if model.get("id") == model_id:
+                return bool(model.get("supports_structured_output", True))
+        return False
+
+    def _resolve_chunk_cap(self, provider: str, model: str) -> int:
+        """Transcript-chunk cap for the analysis model (24k floor, 128k ceiling).
+
+        Only OpenRouter models with a known catalogue context window get a
+        larger cap than the conservative 24k default; Custom APIs and the
+        random free router keep it. Groq models carry their own catalog
+        ceiling: the strict-TPM family must fit a request plus its answer
+        inside 8K tokens/minute, so it is capped below 24k regardless of its
+        context window. May fetch the model catalogue on a cold cache — call
+        it from a worker thread, never the UI thread.
+        """
+        if provider == "groq":
+            entry = groq_analysis_model(model)
+            if entry:
+                return int(entry["max_chunk_chars"])
+            return MAX_CHUNK_CHARS
+        if provider != "openrouter" or model == DEFAULT_OPENROUTER_MODEL:
+            return MAX_CHUNK_CHARS
+        context_length = None
+        for entry in self.list_openrouter_models().get("models", []):
+            if entry.get("id") == model:
+                context_length = entry.get("context_length")
+                break
+        from analysis.core import chunk_cap_for_context
+
+        return chunk_cap_for_context(context_length)
+
+    def _resolve_model_name(self, model_id: str) -> str:
+        """Return a human-friendly model name if the catalogue is already loaded.
+
+        Deliberately never triggers a network fetch: if the cache is empty we
+        fall back to the raw id rather than block the worker thread on an HTTP
+        call. The catalogue is normally warm by the time an analysis completes
+        because the user picked the model from the settings dialog.
+        """
+        if not model_id:
+            return ""
+        if model_id == DEFAULT_OPENROUTER_MODEL:
+            return DEFAULT_OPENROUTER_MODEL
+        cached = getattr(self, "_openrouter_models_cache", None)
+        if not cached:
+            return model_id
+        for model in cached:
+            if model.get("id") == model_id:
+                name = model.get("name")
+                return str(name) if isinstance(name, str) and name.strip() else model_id
+        return model_id
+
+    def _analysis_output_language(self, segments: list) -> Optional[str]:
+        """The language analysis results must be written in: the transcript's
+        own language (forced by the user's recognition setting, else the
+        language the recognizer detected). ``None`` falls back to the base
+        prompt, which asks for the transcript's predominant language."""
+        setting = (self.settings.language or "").strip().lower()
+        if setting and setting != "auto":
+            return setting
+        for seg in segments:
+            lang = getattr(seg, "language", None)
+            if lang:
+                return str(lang)
+        return None
+
+    def _resolve_analysis_model_name(self, provider: str, model_id: str) -> str:
+        if provider == "openrouter":
+            return self._resolve_model_name(model_id)
+        if provider == "groq":
+            entry = groq_analysis_model(model_id)
+            if entry:
+                return str(entry["name"])
+            return model_id
+        cached = getattr(self, "_custom_models_cache", None) or []
+        for model in cached:
+            if model.get("id") == model_id:
+                name = model.get("name")
+                return str(name) if isinstance(name, str) and name.strip() else model_id
+        return model_id
+
+    def set_openrouter_data_collection(self, value: bool) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        enabled = bool(value)
+        self.settings.openrouter_allow_data_collection = enabled
+        self._persist_settings()
+        return {"ok": True, "enabled": enabled}
+
+    def _current_model_value(self) -> str:
+        return self._current_model_for(self.settings.engine)
+
+    def _current_model_for(self, engine_key: str) -> str:
+        if engine_key == "groq":
+            return self.settings.groq_model
+        if engine_key == "nemotron":
+            return self.settings.live_streaming_model
+        if engine_key == "native":
+            return self.settings.native_model
+        return self.settings.whisper_model
+
+    # ---------------------------------------------------------- analysis
+    def _clear_analysis(self) -> None:
+        self._last_analysis = None
+        self._analysis_state = "idle"
+        self._analysis_error = ""
+        self._put("analysis_done", None)
+        self._put("analysis_state", "idle")
+        self._put("analysis_error", "")
+
+    def _clear_questions(self) -> None:
+        self._question_state = "idle"
+        self._question_error = ""
+        self._question_history = []
+        self._put("question_reset", None)
+        self._put("question_state", "idle")
+        self._put("question_error", "")
+
+    def _begin_analysis(self) -> Optional[tuple[int, int, str, list]]:
+        """Atomically claim the analysis slot and snapshot the workspace.
+
+        Returns ``(job_gen, content_gen, stem, segments)`` on success, ``None``
+        when another job is running or the transcript disappeared. ``job_gen``
+        is the generation of this analysis slot; a worker whose result returns
+        after the slot was freed or reused (cancel / newer job) sees a mismatched
+        gen and discards. ``content_gen``+``stem`` let the worker decide whether
+        to publish live or persist for its meeting (``_autosave_stale_analysis``).
+        """
+        with self._transcribe_state_lock:
+            if (
+                getattr(self, "_transcribing", False)
+                or getattr(self, "_analyzing", False)
+                or getattr(self, "_asking_question", False)
+            ):
+                return None
+            if not self._last_segments or getattr(
+                self, "_last_transcript_is_draft", False
+            ):
+                return None
+            self._analyzing = True
+            self._analysis_state = "running"
+            self._analysis_error = ""
+            self._last_analysis = None
+            self._analysis_job_stem = self._last_stem
+            self._analysis_job_gen += 1
+            return (
+                self._analysis_job_gen,
+                self._content_gen,
+                self._last_stem,
+                copy.deepcopy(self._last_segments),
+            )
+
+    def _finish_analysis(
+        self, state: str, error: str | dict = "", emit=None
+    ) -> None:
+        with self._transcribe_state_lock:
+            self._analyzing = False
+            self._analysis_job_stem = None
+            self._analysis_state = state
+            self._analysis_error = error
+        send = emit or self._put
+        send("analysis_error", error)
+        send("analysis_state", state)
+
+    def _job_still_current(self, job_gen: int, job_stem: str) -> bool:
+        """Whether the workspace still shows the transcript a job belongs to.
+
+        Caller must hold ``_transcribe_state_lock``. Used both to decide where a
+        completed job publishes its result and to suppress progress events for a
+        meeting the user has already left (so a background summary cannot leak
+        its progress bar into another meeting's panel).
+        """
+        return (
+            self._last_stem == job_stem
+            and self._content_gen == job_gen
+            and self.session is None
+            and not self._transcribing
+            and not getattr(self, "_last_transcript_is_draft", False)
+        )
+
+    def _autosave_stale_analysis(self, result: dict, stem: str) -> None:
+        """Persist a completed analysis whose meeting the user has left.
+
+        The result is attached to the original meeting's saved transcript so it
+        is not lost when a new recording was started or another meeting was
+        opened while the request was in flight. When the transcript was never
+        saved there is nothing to attach to and the result is dropped.
+        """
+        if not stem:
+            return
+        from config import OUTPUT_DIR
+        from output import write_analysis
+
+        with self._output_lock:
+            if not (OUTPUT_DIR / f"{stem}.json").is_file():
+                log.info("stale analysis for %s dropped (transcript not saved)", stem)
+                return
+            try:
+                write_analysis(result, stem=stem, out_dir=OUTPUT_DIR)
+            except Exception:  # noqa: BLE001
+                log.exception("could not autosave analysis for %s", stem)
+                return
+        self._put("status", msg("status.analysisAutosaved", stem=stem))
+        self._emit_meeting_history()
+
+    def _persist_fresh_analysis(self, result: dict, stem: str) -> bool:
+        """Auto-save a just-completed summary the user is looking at.
+
+        Called on the live-publish path when ``auto_save_analysis`` is on.
+        Same on-disk rules as ``_autosave_stale_analysis`` (attach only to a
+        saved transcript, one output lock), but the status announces the
+        auto-save itself. A failed write keeps the ``ready`` result so the
+        manual Save still works — it must never fail the job.
+        """
+        if not stem:
+            return False
+        from config import OUTPUT_DIR
+        from output import write_analysis
+
+        summary_name = ""
+        with self._output_lock:
+            if not (OUTPUT_DIR / f"{stem}.json").is_file():
+                log.info(
+                    "fresh analysis for %s not autosaved (transcript not saved)", stem
+                )
+                return False
+            try:
+                paths = write_analysis(result, stem=stem, out_dir=OUTPUT_DIR)
+                summary_name = paths["summary"].name
+            except Exception:  # noqa: BLE001
+                log.exception("could not autosave analysis for %s", stem)
+                return False
+        self._put("status", msg("status.analysisSaved", name=summary_name))
+        self._emit_meeting_history()
+        return True
+
+    def analyze_transcript(self, focus=None) -> dict:
+        """Generate the meeting summary for the current transcript.
+
+        ``focus`` (optional) is the user's per-meeting summary customization:
+        ``{sections, emphasis, instructions}``. It is normalized here and
+        passed to the provider; see analysis.core.analyze_transcript.
+        """
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": msg("error.stopRecordingFirst")}
+        if not self._last_segments:
+            return {"ok": False, "error": msg("error.noTranscript")}
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": msg("error.draftNotFinal")}
+        provider = self.settings.analysis_provider
+        if provider == "openrouter" and not self._openrouter_key:
+            return {"ok": False, "error": msg("error.noOpenrouterKey")}
+        if provider == "groq" and not self._groq_key:
+            return {"ok": False, "error": msg("error.noGroqAnalysisKey")}
+        if provider == "custom" and (
+            not self.settings.custom_api_base_url
+            or not self.settings.custom_api_model
+        ):
+            return {"ok": False, "error": msg("error.customApiNotConfigured")}
+        from analysis.core import normalize_focus
+
+        focus = normalize_focus(focus)
+        snapshot = self._begin_analysis()
+        if snapshot is None:
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        job_gen, content_gen, job_stem, segments = snapshot
+        key = (
+            self._openrouter_key
+            if provider == "openrouter"
+            else (self._groq_key if provider == "groq" else self._custom_api_key)
+        )
+        model = (
+            self.settings.openrouter_model
+            if provider == "openrouter"
+            else (
+                self.settings.groq_analysis_model
+                if provider == "groq"
+                else self.settings.custom_api_model
+            )
+        )
+        custom_base_url = self.settings.custom_api_base_url
+
+        # Fresh cancel token per job so a stale set() from a previous run cannot
+        # immediately abort this one (mirrors _local_setup_cancel / _download_cancel).
+        self._analysis_cancel = threading.Event()
+        cancel = self._analysis_cancel
+
+        def worker():
+            try:
+                def progress(done, total):
+                    if cancel.is_set():
+                        raise _root()._AnalysisCancelled()
+                    with self._transcribe_state_lock:
+                        if self._job_still_current(content_gen, job_stem):
+                            self._put("analysis_progress", (done, total))
+
+                # Live summary-phase state for the `analysis_phase` event. The
+                # transports invoke this callback synchronously on their caller
+                # — this very worker thread — so the mutable closure state
+                # below needs no lock.
+                phase_state = {
+                    "reasoning": "",
+                    "written": 0,
+                    # Characters accepted by completed passes (parts, merge);
+                    # the live attempt adds on top so the UI counter is
+                    # cumulative across the run.
+                    "written_base": 0,
+                    # A send/merge boundary was seen since the last reset: the
+                    # next reset starts a NEW attempt (carry the counter), not
+                    # a retry of the current one (discard it).
+                    "boundary": False,
+                    "last_emit": 0.0,
+                    "part": 1,
+                    "parts": 1,
+                }
+
+                def on_event(event):
+                    # Must never raise into the transport: a callback
+                    # exception is fatal there by design, and the UI must
+                    # not be able to kill a paid generation.
+                    try:
+                        if cancel.is_set() or not isinstance(event, dict):
+                            return
+                        kind = event.get("type")
+                        if kind == "reset":
+                            if phase_state["boundary"]:
+                                # New pass after completed ones: carry the
+                                # counter into the base; the new attempt's
+                                # characters add on top.
+                                phase_state["written_base"] += phase_state[
+                                    "written"
+                                ]
+                                phase_state["boundary"] = False
+                            # A retry within the same pass keeps the base and
+                            # restarts the attempt: its discarded partial
+                            # characters never reach the result.
+                            phase_state["reasoning"] = ""
+                            phase_state["written"] = 0
+                            return
+                        if kind == "reasoning":
+                            window = (
+                                phase_state["reasoning"]
+                                + str(event.get("text") or "")
+                            )[-analysis_reasoning_window_chars:]
+                            phase_state["reasoning"] = window
+                            now = _root().time.monotonic()
+                            if now - phase_state["last_emit"] < (
+                                analysis_phase_emit_interval
+                            ):
+                                return
+                            phase_state["last_emit"] = now
+                            payload = {"type": "reasoning", "text": window}
+                        elif kind == "content":
+                            phase_state["written"] += len(
+                                str(event.get("text") or "")
+                            )
+                            now = _root().time.monotonic()
+                            if now - phase_state["last_emit"] < (
+                                analysis_phase_emit_interval
+                            ):
+                                return
+                            phase_state["last_emit"] = now
+                            payload = {
+                                "type": "content",
+                                "written": phase_state["written_base"]
+                                + phase_state["written"],
+                                "part": phase_state["part"],
+                                "parts": phase_state["parts"],
+                            }
+                        elif kind is not None:
+                            # Unknown delta kinds are ignored silently
+                            # (forward compatibility with newer runtimes).
+                            return
+                        else:
+                            # Coarse core phases (`{"phase": "send"|"merge",
+                            # ...}`) pass through immediately, unthrottled.
+                            if event.get("phase") == "send":
+                                phase_state["part"] = int(
+                                    event.get("part") or 1
+                                )
+                                phase_state["parts"] = int(
+                                    event.get("parts") or 1
+                                )
+                            if event.get("phase") in ("send", "merge"):
+                                phase_state["boundary"] = True
+                            payload = event
+                        # Same gate as progress(): a summary for a meeting the
+                        # user already left must not leak its live phases into
+                        # another meeting's panel.
+                        with self._transcribe_state_lock:
+                            if self._job_still_current(content_gen, job_stem):
+                                self._put("analysis_phase", payload)
+                    except Exception:  # noqa: BLE001
+                        log.exception("analysis_phase event handling failed")
+
+                if provider == "custom":
+                    from analysis.custom_api import analyze_transcript as run_analysis
+
+                    result = run_analysis(
+                        segments,
+                        key,
+                        base_url=custom_base_url,
+                        model=model,
+                        progress=progress,
+                        cancel=cancel,
+                        output_language=self._analysis_output_language(segments),
+                        focus=focus,
+                        disable_reasoning=not self.settings.analysis_reasoning,
+                        on_event=on_event,
+                    )
+                elif provider == "groq":
+                    from analysis.groq import analyze_transcript as run_analysis
+
+                    result = run_analysis(
+                        segments,
+                        key,
+                        model=model,
+                        progress=progress,
+                        cancel=cancel,
+                        output_language=self._analysis_output_language(segments),
+                        focus=focus,
+                        disable_reasoning=not self.settings.analysis_reasoning,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                        on_event=on_event,
+                    )
+                else:
+                    from analysis import analyze_transcript as run_analysis
+
+                    result = run_analysis(
+                        segments,
+                        key,
+                        model=model,
+                        progress=progress,
+                        allow_data_collection=(
+                            self.settings.openrouter_allow_data_collection
+                        ),
+                        structured_output=(
+                            self._openrouter_supports_structured_output(model)
+                        ),
+                        cancel=cancel,
+                        output_language=self._analysis_output_language(segments),
+                        focus=focus,
+                        disable_reasoning=not self.settings.analysis_reasoning,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                        on_event=on_event,
+                    )
+                # Decorate with a human-friendly model name so the UI can show
+                # "Cohere: North Mini Code (free)" instead of the raw id. The
+                # catalogue is consulted without any network call (see helper).
+                result["model_name"] = self._resolve_analysis_model_name(
+                    provider,
+                    str(result.get("model") or model)
+                )
+                # Honest usage line: what the run actually spent (missing
+                # fields stay None — the provider simply did not report them).
+                usage = result.get("usage") or {}
+                log.info(
+                    "analysis usage: provider=%s model=%s parts=%s requests=%s "
+                    "prompt_tokens=%s completion_tokens=%s cost_usd=%s",
+                    provider,
+                    result.get("model") or model,
+                    result.get("parts"),
+                    usage.get("requests"),
+                    usage.get("prompt_tokens"),
+                    usage.get("completion_tokens"),
+                    usage.get("cost_usd"),
+                )
+                with self._transcribe_state_lock:
+                    # Still the slot's active worker? A cancel or a newer job
+                    # bumps _analysis_job_gen past ours; if so, the slot is
+                    # already idle/reused and we must not touch it (no publish,
+                    # no autosave, no _finish_analysis).
+                    active = (
+                        self._analysis_job_gen == job_gen
+                        and getattr(self, "_analyzing", False)
+                    )
+                    if not active:
+                        return
+                    # The final phase step only when the user still watches
+                    # this meeting — never after a cancel's idle reset.
+                    if self._job_still_current(content_gen, job_stem):
+                        self._put("analysis_phase", {"phase": "finalize"})
+                    # On shutdown the UI is going away, so persist to disk even
+                    # when the user is still on this meeting (publishing would
+                    # be lost with the window).
+                    publish = (
+                        not getattr(self, "_closing", False)
+                        and self._job_still_current(content_gen, job_stem)
+                    )
+                    if not publish:
+                        # Release the admission slot atomically with the
+                        # decision. A concurrent ``load_meeting`` then either
+                        # still sees ``_analyzing`` (and, having restored this
+                        # stem, makes the check above publish) or already sees
+                        # it released — never a stuck "running" workspace.
+                        self._analyzing = False
+                        self._analysis_job_stem = None
+                # If the user cancelled while the last in-flight request was
+                # finishing, drop the result rather than surprising them with a
+                # freshly published summary (or a silent autosave) after they
+                # pressed Cancel. This check precedes the close/stale autosave
+                # branch so an explicit cancel never persists the result.
+                if cancel.is_set():
+                    self._finish_analysis("idle")
+                    self._put("analysis_phase", {"phase": "idle"})
+                    self._put("status", msg("status.analysisCancelled"))
+                    return
+                if not publish:
+                    # The user left this transcript (new recording, another
+                    # meeting, a fresh transcription/remap) or the app is
+                    # closing. Persist for the original meeting instead of the
+                    # current workspace. Merely browsing away and back keeps
+                    # stem+content unchanged, so the result still publishes live.
+                    self._autosave_stale_analysis(result, job_stem)
+                    return
+                self._last_analysis = result
+                self._put("analysis_done", result)
+                # The auto-save status replaces "Резюме готово" — the summary
+                # is already on disk. A skipped or failed write (setting off,
+                # unsaved transcript, I/O error) falls back to the ordinary
+                # ready status and the manual Save.
+                if not (
+                    self.settings.auto_save_analysis
+                    and self._persist_fresh_analysis(result, job_stem)
+                ):
+                    self._put("status", msg("status.analysisReady"))
+                self._finish_analysis("ready")
+            except _root()._AnalysisCancelled:
+                # Explicit user cancel observed at a checkpoint: the cancel
+                # handler may have already released the slot and bumped the gen
+                # (cancel_analysis runs from the UI thread). If we are still the
+                # active worker, finish as idle; otherwise the slot is already
+                # handled and we just drop the result.
+                with self._transcribe_state_lock:
+                    if self._analysis_job_gen != job_gen or not getattr(
+                        self, "_analyzing", False
+                    ):
+                        return
+                self._finish_analysis("idle")
+                self._put("analysis_phase", {"phase": "idle"})
+                self._put("status", msg("status.analysisCancelled"))
+            except Exception as exc:  # noqa: BLE001
+                log.exception("meeting analysis failed")
+                with self._transcribe_state_lock:
+                    # Not the active worker anymore (cancel / newer job)? Drop
+                    # silently — the slot is already idle/reused.
+                    if self._analysis_job_gen != job_gen or not getattr(
+                        self, "_analyzing", False
+                    ):
+                        return
+                    publish = (
+                        not getattr(self, "_closing", False)
+                        and self._job_still_current(content_gen, job_stem)
+                    )
+                    if not publish:
+                        self._analyzing = False
+                        self._analysis_job_stem = None
+                if not publish:
+                    return
+                self._put("status", msg("status.analysisError"))
+                self._put("analysis_phase", {"phase": "idle"})
+                self._finish_analysis("error", _exception_msg(exc))
+
+        self._put("analysis_done", None)
+        self._put("analysis_error", "")
+        self._put("analysis_progress", (0, 0))
+        self._put("analysis_phase", {"phase": "idle"})
+        self._put("analysis_state", "running")
+        self._put("status", msg("status.analyzing"))
+        thread = threading.Thread(target=worker, name="analysis", daemon=True)
+        self._analysis_thread = thread
+        thread.start()
+        return {"ok": True}
+
+    def get_analysis_estimate(self) -> dict:
+        """Return a deliberately broad preflight estimate for current analysis."""
+        if not self._last_segments:
+            return {"ok": False, "error": msg("error.noTranscript")}
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": msg("error.draftNotFinal")}
+        provider = self.settings.analysis_provider
+        model_id = (
+            self.settings.openrouter_model
+            if provider == "openrouter"
+            else (
+                self.settings.groq_analysis_model
+                if provider == "groq"
+                else self.settings.custom_api_model
+            )
+        )
+        prompt_price = None
+        completion_price = None
+        catalogue = {"ok": True, "models": []}
+        if provider == "custom":
+            catalogue = {
+                "ok": bool(getattr(self, "_custom_models_cache", None)),
+                "models": getattr(self, "_custom_models_cache", None) or [],
+            }
+        elif provider == "groq":
+            # Groq reports no per-token prices; the estimate stays honest
+            # with token counts only.
+            pass
+        elif model_id == DEFAULT_OPENROUTER_MODEL:
+            prompt_price = 0.0
+            completion_price = 0.0
+        else:
+            catalogue = self.list_openrouter_models()
+            for model in catalogue.get("models", []):
+                if model.get("id") == model_id:
+                    prompt_price = model.get("prompt_price")
+                    completion_price = model.get("completion_price")
+                    break
+        from analysis import estimate_analysis
+
+        estimate = estimate_analysis(
+            self._last_segments,
+            prompt_price=prompt_price,
+            completion_price=completion_price,
+        )
+        estimate["model"] = model_id
+        estimate["provider"] = provider
+        estimate["catalogue_available"] = bool(catalogue.get("ok"))
+        return {"ok": True, "estimate": estimate}
+
+    def save_analysis(self) -> dict:
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        if not self._last_analysis:
+            return {"ok": False, "error": msg("error.noAnalysis")}
+        try:
+            from output import write_analysis
+
+            with self._output_guard():
+                paths = write_analysis(
+                    self._last_analysis,
+                    stem=self._last_stem or "meeting",
+                )
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        self._put("status", msg("status.savedFile", name=paths["summary"].name))
+        self._emit_meeting_history()
+        return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
+
+    def _begin_question(self) -> Optional[tuple[int, int, str, list, list]]:
+        """Atomically claim the question slot and snapshot the workspace.
+
+        Returns ``(job_gen, content_gen, stem, segments, history)`` on success,
+        ``None`` when another job is running or the transcript disappeared.
+        ``job_gen`` is the generation of this question slot; a worker whose
+        result returns after the slot was freed or reused sees a mismatched gen
+        and discards. A question whose transcript the user has left is dropped
+        on completion; if the user browsed away and back to the same meeting it
+        is published live.
+        """
+        with self._transcribe_state_lock:
+            if (
+                getattr(self, "_transcribing", False)
+                or getattr(self, "_analyzing", False)
+                or getattr(self, "_asking_question", False)
+            ):
+                return None
+            if not self._last_segments or getattr(
+                self, "_last_transcript_is_draft", False
+            ):
+                return None
+            self._asking_question = True
+            self._question_state = "running"
+            self._question_error = ""
+            self._question_job_stem = self._last_stem
+            self._question_job_gen += 1
+            return (
+                self._question_job_gen,
+                self._content_gen,
+                self._last_stem,
+                copy.deepcopy(self._last_segments),
+                copy.deepcopy(self._question_history[-6:]),
+            )
+
+    def _finish_question(self, state: str, error: str | dict = "") -> None:
+        with self._transcribe_state_lock:
+            self._asking_question = False
+            self._question_job_stem = None
+            self._question_thread = None
+            self._question_state = state
+            self._question_error = error
+        self._put("question_error", error)
+        self._put("question_state", state)
+
+    def _adopt_live_questions(self) -> None:
+        """Move questions asked during the just-ended recording into the workspace.
+
+        Called from ``_start_transcription`` after ``_begin_transcription`` has
+        reset the workspace history. Entries keep their ``draft: True`` mark so
+        the UI can label them as answered against the live draft. A copy is also
+        emitted as ``question_restore`` so the Questions tab shows the thread
+        even before the final transcript finishes.
+        """
+        live_questions = list(getattr(self, "_live_question_history", []))
+        if not live_questions:
+            return
+        with self._transcribe_state_lock:
+            self._question_history = list(live_questions)
+            self._put("question_restore", list(live_questions))
+        self._live_question_history = []
+
+    def ask_transcript(self, question: str) -> dict:
+        if getattr(self, "session", None) is not None:
+            return {"ok": False, "error": msg("error.stopRecordingFirst")}
+        if not self._last_segments:
+            return {"ok": False, "error": msg("error.noTranscriptForQuestion")}
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": msg("error.draftNotFinal")}
+        provider = self.settings.analysis_provider
+        if provider == "openrouter" and not self._openrouter_key:
+            return {"ok": False, "error": msg("error.noOpenrouterKey")}
+        if provider == "groq" and not self._groq_key:
+            return {"ok": False, "error": msg("error.noGroqAnalysisKey")}
+        if provider == "custom" and (
+            not self.settings.custom_api_base_url
+            or not self.settings.custom_api_model
+        ):
+            return {"ok": False, "error": msg("error.customApiNotConfigured")}
+        clean_question = str(question or "").strip()
+        if not clean_question:
+            return {"ok": False, "error": msg("error.emptyQuestion")}
+        if len(clean_question) > 2_000:
+            return {"ok": False, "error": msg("error.questionTooLong")}
+        snapshot = self._begin_question()
+        if snapshot is None:
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        job_gen, content_gen, job_stem, segments, history = snapshot
+        key = (
+            self._openrouter_key
+            if provider == "openrouter"
+            else (self._groq_key if provider == "groq" else self._custom_api_key)
+        )
+        model = (
+            self.settings.openrouter_model
+            if provider == "openrouter"
+            else (
+                self.settings.groq_analysis_model
+                if provider == "groq"
+                else self.settings.custom_api_model
+            )
+        )
+        custom_base_url = self.settings.custom_api_base_url
+
+        # Fresh cancel token per job (see analyze_transcript for rationale).
+        self._question_cancel = threading.Event()
+        cancel = self._question_cancel
+
+        def worker():
+            try:
+                def progress(done, total):
+                    if cancel.is_set():
+                        raise _root()._AnalysisCancelled()
+                    with self._transcribe_state_lock:
+                        if self._job_still_current(content_gen, job_stem):
+                            self._put("question_progress", (done, total))
+                if provider == "custom":
+                    from analysis.custom_api import answer_question
+
+                    answer = answer_question(
+                        segments,
+                        key,
+                        clean_question,
+                        base_url=custom_base_url,
+                        model=model,
+                        history=history,
+                        progress=progress,
+                        cancel=cancel,
+                    )
+                elif provider == "groq":
+                    from analysis.groq import answer_question
+
+                    answer = answer_question(
+                        segments,
+                        key,
+                        clean_question,
+                        model=model,
+                        history=history,
+                        progress=progress,
+                        cancel=cancel,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                    )
+                else:
+                    from analysis import answer_question
+
+                    answer = answer_question(
+                        segments,
+                        key,
+                        clean_question,
+                        model=model,
+                        history=history,
+                        progress=progress,
+                        allow_data_collection=(
+                            self.settings.openrouter_allow_data_collection
+                        ),
+                        structured_output=(
+                            self._openrouter_supports_structured_output(model)
+                        ),
+                        cancel=cancel,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                    )
+                answer["model_name"] = self._resolve_analysis_model_name(
+                    provider,
+                    str(answer.get("model") or model)
+                )
+                entry = {"question": clean_question, "answer": answer}
+                with self._transcribe_state_lock:
+                    # Still the slot's active worker? A cancel or a newer job
+                    # bumps _question_job_gen past ours; if so, the slot is
+                    # already idle/reused and we must not touch it.
+                    active = (
+                        self._question_job_gen == job_gen
+                        and getattr(self, "_asking_question", False)
+                    )
+                    if not active:
+                        return
+                    publish = (
+                        not getattr(self, "_closing", False)
+                        and self._job_still_current(content_gen, job_stem)
+                    )
+                    if not publish:
+                        self._asking_question = False
+                        self._question_job_stem = None
+                        self._question_thread = None
+                if not publish:
+                    # The user left this transcript while the request was in
+                    # flight; the answer belongs to a meeting that is no longer
+                    # current (browsing back to the same meeting still publishes).
+                    return
+                # Drop the answer if the user cancelled while the last in-flight
+                # request was finishing (no history append, no UI update).
+                if cancel.is_set():
+                    self._finish_question("idle")
+                    self._put("status", msg("status.questionCancelled"))
+                    return
+                self._question_history.append(entry)
+                self._question_history = self._question_history[-50:]
+                self._put("question_done", entry)
+                self._put("status", msg("status.questionReady"))
+                self._finish_question("ready")
+            except _root()._AnalysisCancelled:
+                # Explicit user cancel observed at a checkpoint: the cancel
+                # handler may have already released the slot and bumped the gen
+                # (cancel_question runs from the UI thread). If we are still the
+                # active worker, finish as idle; otherwise drop silently.
+                with self._transcribe_state_lock:
+                    if self._question_job_gen != job_gen or not getattr(
+                        self, "_asking_question", False
+                    ):
+                        return
+                self._finish_question("idle")
+                self._put("status", msg("status.questionCancelled"))
+            except Exception as exc:  # noqa: BLE001
+                log.exception("transcript question failed")
+                with self._transcribe_state_lock:
+                    if self._question_job_gen != job_gen or not getattr(
+                        self, "_asking_question", False
+                    ):
+                        return
+                    publish = (
+                        not getattr(self, "_closing", False)
+                        and self._job_still_current(content_gen, job_stem)
+                    )
+                    if not publish:
+                        self._asking_question = False
+                        self._question_job_stem = None
+                        self._question_thread = None
+                if not publish:
+                    return
+                self._put("status", msg("status.questionError"))
+                self._finish_question("error", _exception_msg(exc))
+
+        self._put("question_error", "")
+        self._put("question_progress", (0, 0))
+        self._put("question_state", "running")
+        self._put("status", msg("status.searchingAnswer"))
+        thread = threading.Thread(target=worker, name="question", daemon=True)
+        self._question_thread = thread
+        thread.start()
+        return {"ok": True}
+
+    def ask_live_question(self, question: str) -> dict:
+        """Ask the configured provider a question about the live draft.
+
+        The answer is grounded in a snapshot of ``_live_segments`` taken at
+        ask time and published to the live drawer. The request shares the
+        single question slot with the workspace Q&A (``_asking_question``).
+        When the recording ends the answer is dropped: entries already
+        answered before Stop survive via ``_adopt_live_questions``.
+        """
+        if self.session is None or not getattr(self, "_live_attempted", False):
+            return {"ok": False, "error": msg("error.liveNotRecording")}
+        provider = self.settings.analysis_provider
+        if provider == "openrouter" and not self._openrouter_key:
+            return {"ok": False, "error": msg("error.noOpenrouterKey")}
+        if provider == "groq" and not self._groq_key:
+            return {"ok": False, "error": msg("error.noGroqAnalysisKey")}
+        if provider == "custom" and (
+            not self.settings.custom_api_base_url
+            or not self.settings.custom_api_model
+        ):
+            return {"ok": False, "error": msg("error.customApiNotConfigured")}
+        clean_question = str(question or "").strip()
+        if not clean_question:
+            return {"ok": False, "error": msg("error.emptyQuestion")}
+        if len(clean_question) > 2_000:
+            return {"ok": False, "error": msg("error.questionTooLong")}
+        with self._live_segments_lock:
+            segments = copy.deepcopy(list(self._live_segments))
+        if not segments:
+            return {"ok": False, "error": msg("error.noTranscriptForQuestion")}
+        with self._transcribe_state_lock:
+            if (
+                getattr(self, "_asking_question", False)
+                or getattr(self, "_analyzing", False)
+                or self._live_question_state == "running"
+            ):
+                return {"ok": False, "error": msg("error.waitCurrentOp")}
+            self._asking_question = True
+            self._live_question_state = "running"
+            self._live_question_error = ""
+            live_gen = self._live_gen
+            history = copy.deepcopy(self._live_question_history[-6:])
+        key = (
+            self._openrouter_key
+            if provider == "openrouter"
+            else (self._groq_key if provider == "groq" else self._custom_api_key)
+        )
+        model = (
+            self.settings.openrouter_model
+            if provider == "openrouter"
+            else (
+                self.settings.groq_analysis_model
+                if provider == "groq"
+                else self.settings.custom_api_model
+            )
+        )
+        custom_base_url = self.settings.custom_api_base_url
+
+        self._live_question_cancel = threading.Event()
+        cancel = self._live_question_cancel
+
+        def worker():
+            try:
+                def progress(done, total):
+                    if cancel.is_set():
+                        raise _root()._AnalysisCancelled()
+                    with self._transcribe_state_lock:
+                        if self.session is not None and self._live_gen == live_gen:
+                            self._put("live_question_progress", (done, total))
+                if provider == "custom":
+                    from analysis.custom_api import answer_question
+
+                    answer = answer_question(
+                        segments, key, clean_question,
+                        base_url=custom_base_url, model=model, history=history,
+                        progress=progress, cancel=cancel,
+                    )
+                elif provider == "groq":
+                    from analysis.groq import answer_question
+
+                    answer = answer_question(
+                        segments, key, clean_question, model=model,
+                        history=history, progress=progress, cancel=cancel,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                    )
+                else:
+                    from analysis import answer_question
+
+                    answer = answer_question(
+                        segments, key, clean_question, model=model,
+                        history=history, progress=progress,
+                        allow_data_collection=(
+                            self.settings.openrouter_allow_data_collection
+                        ),
+                        structured_output=(
+                            self._openrouter_supports_structured_output(model)
+                        ),
+                        cancel=cancel,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                    )
+                answer["model_name"] = self._resolve_analysis_model_name(
+                    provider, str(answer.get("model") or model)
+                )
+                entry = {"question": clean_question, "answer": answer, "draft": True}
+                with self._transcribe_state_lock:
+                    if self.session is None or self._live_gen != live_gen:
+                        # The recording ended (or a new one started) while the
+                        # request was in flight: drop the answer but free the slot.
+                        self._asking_question = False
+                        self._live_question_state = "idle"
+                        return
+                    if cancel.is_set():
+                        self._asking_question = False
+                        self._live_question_state = "idle"
+                        return
+                    self._live_question_history.append(entry)
+                    self._live_question_history = self._live_question_history[-50:]
+                    self._put("live_question_done", entry)
+                    self._asking_question = False
+                    self._live_question_state = "ready"
+            except _root()._AnalysisCancelled:
+                with self._transcribe_state_lock:
+                    self._asking_question = False
+                    self._live_question_state = "idle"
+            except Exception as exc:  # noqa: BLE001
+                log.exception("live transcript question failed")
+                with self._transcribe_state_lock:
+                    self._asking_question = False
+                    self._live_question_state = "error"
+                    self._live_question_error = _exception_msg(exc)
+                    self._put("live_question_state", "error")
+                    self._put("live_question_error", self._live_question_error)
+            finally:
+                with self._transcribe_state_lock:
+                    self._live_question_thread = None
+
+        self._put("live_question_error", "")
+        self._put("live_question_progress", (0, 0))
+        self._put("live_question_state", "running")
+        thread = threading.Thread(target=worker, name="live-question", daemon=True)
+        self._live_question_thread = thread
+        thread.start()
+        return {"ok": True}
+
+    def cancel_live_question(self) -> dict:
+        """Cancel an in-flight live-draft question; the drawer resets at once."""
+        with self._transcribe_state_lock:
+            active = self._live_question_state == "running"
+            if active:
+                self._asking_question = False
+                self._live_question_state = "idle"
+                self._live_question_error = ""
+                self._live_question_thread = None
+            self._live_question_cancel.set()
+        if active:
+            self._put("live_question_state", "idle")
+            self._put("live_question_reset", None)
+        return {"ok": True}
+
+    def cancel_transcription(self) -> dict:
+        """Stop the active transcription and restore the prior workspace.
+
+        The inference call itself may be inside a model/runtime operation or a
+        cloud request that cannot be interrupted safely. The generation bump
+        makes its eventual result stale immediately; the per-operation event
+        lets cooperative pipeline checkpoints leave early. The previous
+        transcript is restored synchronously, so pressing Stop never leaves a
+        saved meeting replaced by a partial re-transcription.
+        """
+        with self._transcribe_state_lock:
+            if not getattr(self, "_transcribing", False):
+                return {"ok": True, "cancelled": False}
+            cancel_event = getattr(self, "_transcription_cancel", None)
+            if cancel_event is not None:
+                cancel_event.set()
+            snapshot = getattr(self, "_transcription_cancel_snapshot", None)
+            with self._gen_lock:
+                self._gen += 1
+            self._transcribing = False
+            has_transcript = bool(
+                snapshot and snapshot.get("has_transcript", False)
+            )
+            self._transcription_state = "ready" if has_transcript else "idle"
+            self._has_transcript = has_transcript
+            self._transcription_cancel = None
+            self._transcription_cancel_snapshot = None
+
+        # Discard already queued progress/stage/done events from the stale
+        # worker. Control events unrelated to this transcription (recording
+        # state, storage, devices, etc.) remain intact; the restored workspace
+        # below republishes the state-bearing events in a deterministic order.
+        stale_control = {
+            "status",
+            "error",
+            "has_transcript",
+            "transcription_state",
+            "analysis_state",
+            "analysis_error",
+            "analysis_done",
+            "question_state",
+            "question_error",
+            "question_done",
+            "question_reset",
+            "question_restore",
+        }
+        with self._events.mutex:
+            kept = [
+                event
+                for event in self._events.queue
+                if event[0] in _root().transcription_control_events
+                and event[0] not in stale_control
+            ]
+            self._events.queue.clear()
+            self._events.queue.extend(kept)
+        if snapshot is not None:
+            self._restore_transcription_snapshot(snapshot)
+        else:
+            self._put("has_transcript", has_transcript)
+        self._put("transcription_state", self._transcription_state)
+        self._put("status", msg("status.transcriptionCancelled"))
+        self._update_tray_tooltip(f"Me/Them Recorder {_root().APP_VERSION}")
+        return {"ok": True, "cancelled": True}
+
+    def cancel_analysis(self) -> dict:
+        """Cancel an in-flight summary (analysis) generation immediately.
+
+        Releases the admission slot right away (so the user can start a new
+        summary without waiting for the old worker) and emits ``analysis_state
+        = idle`` so the UI returns to its input-ready state at once. The cancel
+        ``Event`` and the ``_analysis_job_gen`` bump tell the still-running
+        worker — which may be blocked inside a single ``urlopen`` (up to the
+        transport's 120 s timeout) — to discard its result at the next
+        checkpoint and, even if it returns afterwards, the gen guard prevents
+        it from clobbering the now-idle/newer slot.
+
+        The cancel event is set INSIDE the same lock that frees the slot and
+        bumps the gen. A worker that already passed its own lock block (it saw
+        ``active`` and computed ``publish``) but has not yet reached its
+        ``cancel.is_set()`` checkpoint must observe the set event when it does,
+        so it cannot slip through that window and publish a 'ready' result that
+        clobbers the 'idle' state emitted here.
+        """
+        with self._transcribe_state_lock:
+            active = getattr(self, "_analyzing", False)
+            if active:
+                self._analyzing = False
+                self._analysis_job_stem = None
+                self._analysis_state = "idle"
+                self._analysis_job_gen += 1
+            self._analysis_cancel.set()
+        if active:
+            self._put("analysis_state", "idle")
+            self._put("analysis_phase", {"phase": "idle"})
+            self._put("status", msg("status.analysisCancelled"))
+        return {"ok": True}
+
+    def cancel_question(self) -> dict:
+        """Cancel an in-flight transcript Q&A request immediately.
+
+        See ``cancel_analysis`` for the semantics. The pending answer is
+        discarded; no history entry is appended, and the slot frees at once.
+
+        The cancel event is set inside the same lock that frees the slot and
+        bumps the gen, so a worker that passed its own lock block but has not
+        yet reached its ``cancel.is_set()`` checkpoint observes the set event
+        and cannot publish a 'ready' answer that clobbers the emitted 'idle'.
+        """
+        with self._transcribe_state_lock:
+            active = getattr(self, "_asking_question", False)
+            if active:
+                self._asking_question = False
+                self._question_job_stem = None
+                self._question_thread = None
+                self._question_state = "idle"
+                self._question_job_gen += 1
+            self._question_cancel.set()
+        if active:
+            self._put("question_state", "idle")
+            self._put("status", msg("status.questionCancelled"))
+        return {"ok": True}
+

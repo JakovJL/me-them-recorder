@@ -25,7 +25,14 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
 
 - **`gui/web_api.py`** — a `pywebview` `js_api` object. It ports the former
   `App` GUI logic (device pickers, recording, transcription/analysis/Q&A workers,
-  generation token, credentials, remap, settings persistence). Every successful
+  generation token, credentials, remap, settings persistence). Since the
+  bridge was split by domain, the module is the composition root: it keeps
+  `__init__`, the event pump, and cross-domain plumbing, and inherits the
+  domain mixins from `gui/webapi/` (`HistoryMixin`, `UpdatesMixin`,
+  `ModelsMixin`, `GlossaryMixin`, `SettingsMixin`, `AnalysisMixin`; shared
+  helpers live in `gui/webapi/_common.py`). The public js_api contract is
+  unchanged — every method stays reachable on the same `WebApi` object, so the
+  frontend, the tray, and the tests are unaffected. Every successful
   preference setter writes `settings.json` immediately, while an actual app exit
   from the tray is a final persistence checkpoint. A write failure is logged and
   shown as a warning without interrupting the in-session UI update. No tkinter. State/events are

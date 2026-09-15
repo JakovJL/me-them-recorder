@@ -1206,6 +1206,17 @@ def _cleanup_api(monkeypatch, tmp_path):
     return api
 
 
+def test_clear_recordings_uses_root_patchable_storage_state(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    api = _cleanup_api(monkeypatch, tmp_path)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {"sentinel": True})
+
+    result = api.clear_recordings()
+
+    assert result["storage"] == {"sentinel": True}
+
+
 def test_clear_recordings_age_filter_deletes_only_old_files(monkeypatch, tmp_path):
     import os
     import time as time_mod

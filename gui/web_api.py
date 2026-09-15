@@ -82,49 +82,74 @@ from audio.mic_test import MicTest
 
 log = logging.getLogger(__name__)
 
-POLL_MS = 200
-MISSING_CALLBACK_GRACE_SECONDS = 3.0
-QUIET_SIGNAL_GRACE_SECONDS = 15.0
-QUIET_SIGNAL_DBFS = -50.0
-# A channel whose captured timeline is this far shorter than the session
-# stalled during recording (e.g. a WASAPI loopback that stopped feeding).
-# Capture timestamps are compact, so a later recovery cannot locate the exact
-# gap; the writer pads the missing duration with silence at the end. Surface
-# the amount of lost audio instead of claiming a complete transcript.
-CAPTURE_STALL_WARNING_SECONDS = 60.0
-EMPTY_SIGNAL_DBFS = -80.0
-MAX_SPEAKER_NAME_CHARS = 60
-# Matches the frontend meeting-name input maxlength.
-MAX_MEETING_TITLE_CHARS = 120
-MIN_SPEAKER_LIMIT = 2
-MAX_SPEAKER_LIMIT = 10
-# Audio extensions accepted by the "transcribe a chosen audio file" importer.
-# Decoding stays engine-owned: WhisperX/Groq load the path themselves, so the
-# list is the dialog filter rather than a soundfile capability claim. A file
-# that fails to decode surfaces through the normal transcription-error stage.
-_IMPORT_AUDIO_EXTS = (
-    ".wav", ".flac", ".ogg", ".opus", ".mp3", ".m4a", ".aac", ".wma", ".aiff",
+# --- shared helpers moved to gui/webapi/_common.py (re-exported verbatim) ----
+# Helper aliases and constants stay reachable as module globals (patched names
+# included) so tests can keep importing and patching them on the root module;
+# method bodies read those globals at call time, so a patch takes effect.
+from gui.webapi._common import (  # noqa: E402
+    DeviceChoice,
+    TranscriptionCancelled,
+    BatchFileError,
+    dbfs,
+    device_identity,
+    draft_language_hint,
+    key_for_label,
+    label_for,
+    level_from_rms,
+    model_values,
+    sanitize_batch_stem,
+    stream_health,
 )
-_IMPORT_DIALOG_FILTER = (
-    "Audio files (*.wav;*.flac;*.ogg;*.opus;*.mp3;*.m4a;*.aac;*.wma;*.aiff)",
-    "All files (*.*)",
+from gui.webapi._common import (  # noqa: E402,F401
+    CAPTURE_STALL_WARNING_SECONDS as capture_stall_warning_seconds,
+    CF_UNICODETEXT,
+    EMPTY_SIGNAL_DBFS as empty_signal_dbfs,
+    EXIT_ANALYSIS_WAIT_SECONDS as exit_analysis_wait_seconds,
+    GMEM_MOVEABLE,
+    MAX_BATCH_FILES as max_batch_files,
+    MAX_MEETING_TITLE_CHARS as max_meeting_title_chars,
+    MAX_SPEAKER_LIMIT as max_speaker_limit,
+    MAX_SPEAKER_NAME_CHARS as max_speaker_name_chars,
+    MIN_SPEAKER_LIMIT as min_speaker_limit,
+    MISSING_CALLBACK_GRACE_SECONDS as missing_callback_grace_seconds,
+    POLL_MS as poll_ms,
+    QUIET_SIGNAL_DBFS as quiet_signal_dbfs,
+    QUIET_SIGNAL_GRACE_SECONDS as quiet_signal_grace_seconds,
+    _ANALYSIS_PHASE_EMIT_INTERVAL as analysis_phase_emit_interval,
+    _ANALYSIS_REASONING_WINDOW_CHARS as analysis_reasoning_window_chars,
+    _IMPORT_AUDIO_EXTS as import_audio_exts,
+    _IMPORT_DIALOG_FILTER as import_dialog_filter,
 )
-# Upper bound on files accepted by one batch-transcription job. Keeps the
-# queue list usable and bounds the recordings/ copies created up front.
-MAX_BATCH_FILES = 200
-# How long "wait and save" on exit gives an in-flight analysis to finish and
-# persist before the app exits anyway. Bounds the shutdown so a wedged request
-# cannot hang the exit forever; one full provider request fits comfortably.
-EXIT_ANALYSIS_WAIT_SECONDS = 120.0
-# Live summary-phase emissions (`analysis_phase`) are throttled to at most
-# four per second: enough for a breathing UI, few enough to never flood the
-# bridge queue while a provider streams hundreds of deltas.
-_ANALYSIS_PHASE_EMIT_INTERVAL = 0.25
-# The reasoning tail shown while the model thinks keeps only the last N
-# characters — a rolling window, not the full (unknowable) stream.
-_ANALYSIS_REASONING_WINDOW_CHARS = 350
+from gui.webapi._common import msg as _msg  # noqa: E402,F401
+from gui.webapi._common import msg as msg  # noqa: E402,F401
+from gui.webapi._common import set_clipboard_text as set_clipboard  # noqa: E402,F401
+from gui.webapi._common import set_clipboard_text as _set_clipboard  # noqa: E402,F401
+from gui.webapi._common import draft_language_hint as _draft_language_hint  # noqa: E402,F401
+from gui.webapi._common import recordings_storage_state as _recordings_storage_state_impl  # noqa: E402,F401
 
-_TRANSCRIPTION_CONTROL_EVENTS = frozenset(
+
+def _recordings_storage_state() -> dict:
+    """Storage gauge over the root module's (patchable) config values."""
+    return _recordings_storage_state_impl(
+        recordings_dir=RECORDINGS_DIR,
+        storage_limit_bytes=RECORDINGS_STORAGE_LIMIT_BYTES,
+    )
+from gui.webapi._common import stream_health as _stream_health  # noqa: E402,F401
+from gui.webapi._common import label_for as _label_for  # noqa: E402,F401
+from gui.webapi._common import key_for_label as _key_for_label  # noqa: E402,F401
+from gui.webapi._common import device_identity as _device_identity  # noqa: E402,F401
+from gui.webapi._common import model_values as _model_values  # noqa: E402,F401
+from gui.webapi._common import sanitize_batch_stem as _sanitize_batch_stem  # noqa: E402,F401
+from gui.webapi._common import TranscriptionCancelled as _TranscriptionCancelled  # noqa: E402,F401
+from gui.webapi._common import BatchFileError as _BatchFileError  # noqa: E402,F401
+from gui.webapi.history import HistoryMixin  # noqa: E402,F401
+from gui.webapi.updates import UpdatesMixin  # noqa: E402,F401
+from gui.webapi.models import ModelsMixin  # noqa: E402,F401
+from gui.webapi.glossary import GlossaryMixin  # noqa: E402,F401
+from gui.webapi.settings import SettingsMixin  # noqa: E402,F401
+from gui.webapi.analysis import AnalysisMixin  # noqa: E402,F401
+
+transcription_control_events = frozenset(
     {
         "state",
         "status",
@@ -154,145 +179,7 @@ _TRANSCRIPTION_CONTROL_EVENTS = frozenset(
         "update",
     }
 )
-
-CF_UNICODETEXT = 13  # Standard clipboard format for UTF-16 text (Windows).
-GMEM_MOVEABLE = 0x0002
-
-_user32 = ctypes.windll.user32
-_kernel32 = ctypes.windll.kernel32
-
-_user32.OpenClipboard.argtypes = (wintypes.HWND,)
-_user32.OpenClipboard.restype = wintypes.BOOL
-_user32.EmptyClipboard.argtypes = ()
-_user32.EmptyClipboard.restype = wintypes.BOOL
-_user32.SetClipboardData.argtypes = (wintypes.UINT, wintypes.HANDLE)
-_user32.SetClipboardData.restype = wintypes.HANDLE
-_user32.CloseClipboard.argtypes = ()
-_user32.CloseClipboard.restype = wintypes.BOOL
-_kernel32.GlobalAlloc.argtypes = (wintypes.UINT, ctypes.c_size_t)
-_kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
-_kernel32.GlobalLock.argtypes = (wintypes.HGLOBAL,)
-_kernel32.GlobalLock.restype = wintypes.LPVOID
-_kernel32.GlobalUnlock.argtypes = (wintypes.HGLOBAL,)
-_kernel32.GlobalUnlock.restype = wintypes.BOOL
-
-
-def _set_clipboard(text: str) -> None:
-    """Copy text to the Windows clipboard via Win32 API (no extra deps).
-
-    Raises OSError/WindowsError if the clipboard is unavailable (e.g. held by
-    another app). The clipboard takes ownership of the allocated HGLOBAL.
-    """
-    size = (len(text) + 1) * ctypes.sizeof(ctypes.c_wchar)
-    hmem = _kernel32.GlobalAlloc(GMEM_MOVEABLE, size)
-    if not hmem:
-        raise ctypes.WinError()
-    ptr = _kernel32.GlobalLock(hmem)
-    try:
-        ctypes.memmove(ptr, ctypes.c_wchar_p(text), size)
-    finally:
-        _kernel32.GlobalUnlock(hmem)
-    if not _user32.OpenClipboard(0):
-        raise ctypes.WinError()
-    try:
-        _user32.EmptyClipboard()
-        if not _user32.SetClipboardData(CF_UNICODETEXT, hmem):
-            raise ctypes.WinError()
-    finally:
-        _user32.CloseClipboard()
-
-
-@dataclass
-class DeviceChoice:
-    label: str
-    info: Optional[object]
-    automatic: bool = False
-
-
-def _key_for_label(metas, label: str) -> str:
-    for m in metas:
-        if m.label == label:
-            return m.key
-    return metas[0].key
-
-
-def _label_for(metas, key: str) -> str:
-    for m in metas:
-        if m.key == key:
-            return m.label
-    return metas[0].label
-
-
-def _msg(key: str, **params) -> dict:
-    """Build a locale-agnostic message payload.
-
-    The backend never translates: it emits an i18n key plus substitution
-    parameters, and the frontend dictionaries (frontend/src/lib/i18n/) own
-    every human-readable string.
-    """
-    return {"key": key, "params": params}
-
-
-class _BatchFileError(Exception):
-    """Carry a locale-agnostic message payload for one failed batch file."""
-
-    def __init__(self, payload: dict) -> None:
-        super().__init__(payload.get("key", "error.unexpected"))
-        self.payload = payload
-
-
-class _TranscriptionCancelled(Exception):
-    """Internal cooperative stop signal for a transcription worker."""
-
-
-# Windows device names that are invalid as any filename component even with
-# an extension (CON, PRN, AUX, NUL, COM1-9, LPT1-9). Batch stems come from
-# user filenames, so unlike ``meeting_<timestamp>`` stems they can collide.
-_WINDOWS_RESERVED_STEMS = frozenset(
-    {"con", "prn", "aux", "nul"}
-    | {f"com{i}" for i in range(1, 10)}
-    | {f"lpt{i}" for i in range(1, 10)}
-)
-
-
-def _sanitize_batch_stem(name: str) -> str:
-    """Turn a source filename stem into a safe, readable output stem.
-
-    Keeps letters/digits/dash/underscore (Unicode-aware, so Cyrillic names
-    survive) and collapses everything else into dashes. The result must pass
-    ``output._safe_stem``: no path separators, not empty, not ``.``/``..``, and
-    must not be a Windows-reserved device name (``CON.wav`` would otherwise
-    fail to write ``CON.json`` with a cryptic error).
-    """
-    value = "".join(
-        ch if (ch.isalnum() or ch in "-_") else "-" for ch in str(name or "").strip()
-    )
-    value = "-".join(part for part in value.split("-") if part)
-    if not value or value.lower() in _WINDOWS_RESERVED_STEMS:
-        value = f"import_{int(time.time())}"
-    return value[:80].strip("-")
-
-
-_MODEL_ERROR_KEYS = {
-    "not_found": "error.modelNotFound",
-    "active": "error.modelDeleteActive",
-    "no_token": "error.modelNoToken",
-    "gated": "error.modelGated",
-    "network": "error.modelNetwork",
-    "disk_full": "error.modelDiskFull",
-    "cancelled": "error.modelDownloadCancelled",
-    "failed": "error.modelDownloadFailed",
-}
-
-
-def _models_error_msg(exc: "model_manager.ModelError") -> dict:
-    key = _MODEL_ERROR_KEYS.get(exc.reason, "error.modelDownloadFailed")
-    if key in ("error.modelDownloadFailed",):
-        return _msg(key, message=exc.detail or str(exc))
-    if key == "error.modelNotFound":
-        return _msg(key, value=exc.detail or "")
-    return _msg(key)
-
+_TRANSCRIPTION_CONTROL_EVENTS = transcription_control_events  # compat alias
 
 def _exception_msg(exc: Exception) -> dict:
     """Map known provider failures to stable keys, preserving unknown detail."""
@@ -305,181 +192,20 @@ def _exception_msg(exc: Exception) -> dict:
     return _msg("error.unexpected", message=message)
 
 
-def _model_values(engine_key: str) -> list[str]:
-    if engine_key == "nemotron":
-        import live_model_manager
-
-        return [
-            item.id for item in live_model_manager.LIVE_MODEL_CATALOG if item.streaming
-        ]
-    if engine_key == "native":
-        from live_model_manager import native_model_ids
-
-        return native_model_ids()
-    return list(GROQ_MODELS if engine_key == "groq" else WHISPER_MODELS)
+# --- patch seams: tests patch these names on the ROOT module -----------------
+# Method bodies call the module-level helper aliases (``msg``, ``poll_ms``,
+# ``MODELS_CACHE``, ``save``, ...) directly, so a monkeypatch on
+# ``gui.web_api.<name>`` is read at call time without touching the instance.
 
 
-def _device_identity(device) -> Optional[dict]:
-    if device is None:
-        return None
-    return {"name": device.name, "hostapi": device.hostapi}
-
-
-def _dbfs(rms: float) -> float:
-    """Convert linear RMS to dBFS while keeping JSON payloads finite."""
-    if rms <= 0.0:
-        return -120.0
-    return max(-120.0, 20.0 * math.log10(rms))
-
-
-def _level_from_rms(rms: float) -> float:
-    """Map -60..-10 dBFS logarithmically onto the UI's 0..1 meter."""
-    return min(1.0, max(0.0, (_dbfs(rms) + 60.0) / 50.0))
-
-
-def _recordings_storage_state() -> dict:
-    """Return storage usage for supported source audio in ``recordings/``."""
-    total = 0
-    count = 0
-    try:
-        from audio.io import source_audio_files
-
-        paths = source_audio_files(RECORDINGS_DIR)
-    except OSError as exc:
-        log.warning("recordings scan failed: %s", exc)
-        paths = []
-    for path in paths:
-        try:
-            if path.is_file():
-                total += path.stat().st_size
-                count += 1
-        except OSError as exc:
-            log.warning("recording stat failed for %s: %s", path, exc)
-    limit = RECORDINGS_STORAGE_LIMIT_BYTES
-    return {
-        "bytes": total,
-        "limit_bytes": limit,
-        "ratio": total / limit if limit else 0.0,
-        "over_limit": total > limit,
-        "count": count,
-        "path": str(RECORDINGS_DIR.resolve()),
-    }
-
-
-def _draft_language_hint(draft: list) -> str | None:
-    """Concrete language for the improve pass inferred from draft text.
-
-    Returns ``"ru"`` when segment metadata already says Russian or the text
-    is both Cyrillic-dominant and carries Russian-specific evidence, else None
-    to keep auto-detect. Cyrillic alone is insufficient because Ukrainian,
-    Belarusian, Serbian, Macedonian, and Bulgarian must not be forced through
-    the Russian tokenizer. Whisper's own auto language detection samples only
-    the first ~30 s and can pick the wrong language on code-mixed speech — a
-    Russian lecture with English terms ("stream", "accumulator") gets
-    detected as English with low confidence and is then forced through the
-    English tokenizer, producing garbled text and repetition hallucinations
-    while the draft (transcribed from the same audio) is clean. Script
-    dominance is a cheap, reliable signal for that case; every populated
-    speaker/channel must pass it so a bilingual call is not forced to Russian.
-    Latin scripts are left to auto because script cannot tell English, German
-    or French apart.
-    """
-    if not draft:
-        return None
-    text_segments = [
-        segment for segment in draft
-        if (getattr(segment, "text", None) or "").strip()
-    ]
-    languages = [
-        str(getattr(segment, "language", "") or "").strip().lower()
-        for segment in text_segments
-    ]
-    concrete_languages = [value for value in languages if value not in ("", "auto")]
-    if concrete_languages and len(concrete_languages) == len(text_segments):
-        return "ru" if set(concrete_languages) == {"ru"} else None
-    if any(value != "ru" for value in concrete_languages):
-        return None
-
-    text_by_speaker: dict[str, list[str]] = {}
-    for segment in text_segments:
-        text = (getattr(segment, "text", None) or "").strip()
-        speaker = str(getattr(segment, "speaker", None) or "__draft__")
-        text_by_speaker.setdefault(speaker, []).append(text)
-    text = " ".join(
-        part for parts in text_by_speaker.values() for part in parts
-    )
-    letters = [ch for ch in text if ch.isalpha()]
-    if not letters:
-        return None
-    cyrillic = sum(1 for ch in letters if "\u0400" <= ch <= "\u04ff")
-    lowered = text.lower()
-    other_cyrillic_markers = set("іїєґўјљњћџѓќѕ")
-    if any(ch in other_cyrillic_markers for ch in lowered):
-        return None
-    for parts in text_by_speaker.values():
-        speaker_letters = [
-            ch for ch in " ".join(parts) if ch.isalpha()
-        ]
-        if not speaker_letters:
-            continue
-        speaker_cyrillic = sum(
-            1 for ch in speaker_letters if "\u0400" <= ch <= "\u04ff"
-        )
-        if speaker_cyrillic / len(speaker_letters) < 0.6:
-            return None
-    russian_markers = set("ыэёъщ")
-    return (
-        "ru"
-        if cyrillic / len(letters) >= 0.6
-        and any(ch in russian_markers for ch in lowered)
-        else None
-    )
-
-
-def _stream_health(stream, elapsed: float) -> dict:
-    """Build a lightweight health snapshot from callback-time RMS metadata."""
-    with stream.lock:
-        chunks = stream.chunks
-        count = len(chunks)
-        latest_rms = float(chunks[-1].rms) if chunks else 0.0
-        last_chunk_end = float(chunks[-1].t_end) if chunks else 0.0
-        cutoff = max(0.0, elapsed - QUIET_SIGNAL_GRACE_SECONDS)
-        recent_peak = 0.0
-        for chunk in reversed(chunks):
-            if chunk.t_end < cutoff:
-                break
-            recent_peak = max(recent_peak, float(chunk.rms))
-        peak_rms = float(stream.peak_rms)
-        duration = float(stream.duration or elapsed)
-
-    if count == 0 and elapsed >= MISSING_CALLBACK_GRACE_SECONDS:
-        state = "missing"
-        message = _msg("recorder.noData")
-    elif elapsed >= QUIET_SIGNAL_GRACE_SECONDS and _dbfs(recent_peak) < QUIET_SIGNAL_DBFS:
-        state = "silent"
-        message = _msg("recorder.weakSignal")
-    else:
-        state = "ok"
-        message = (
-            _msg("recorder.recording")
-            if count
-            else _msg("recorder.pressToRecord")
-        )
-
-    return {
-        "level": _level_from_rms(latest_rms),
-        "state": state,
-        "message": message,
-        "chunks": count,
-        "rms_dbfs": round(_dbfs(latest_rms), 1),
-        "peak_dbfs": round(_dbfs(peak_rms), 1),
-        "duration": round(duration, 3),
-        "last_chunk_end": round(last_chunk_end, 3),
-        "device": stream.device.name,
-    }
-
-
-class WebApi:
+class WebApi(
+    HistoryMixin,
+    UpdatesMixin,
+    ModelsMixin,
+    GlossaryMixin,
+    SettingsMixin,
+    AnalysisMixin,
+):
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or load()
         # Seed the runtime device preference before any model prewarm so the
@@ -791,7 +517,7 @@ class WebApi:
             },
             "mode_values": [m.key for m in MODES],
             "engine_values": [e.key for e in ENGINES],
-            "model_values": _model_values(self.settings.engine),
+            "model_values": model_values(self.settings.engine),
             "groq_model_values": list(GROQ_MODELS),
             "ui_language": self.settings.ui_language,
             "language_values": list(SUPPORTED_LANGUAGES),
@@ -834,1540 +560,6 @@ class WebApi:
         }
 
     # ---------------------------------------------------------- updates
-    def _update_snapshot(self) -> dict:
-        if not hasattr(self, "_update_state_lock"):
-            return {
-                "state": "unsupported",
-                "current_version": APP_VERSION,
-                "available_version": "",
-                "notes": "",
-                "published_at": "",
-                "release_url": "",
-                "size": 0,
-                "downloaded_bytes": 0,
-                "total_bytes": 0,
-                "error": None,
-                "installing": False,
-            }
-        with self._update_state_lock:
-            return copy.deepcopy(self._update_state)
-
-    # --------------------------------------------------- local models
-    def _models_snapshot(self) -> dict:
-        try:
-            snapshot = model_manager.scan_models(MODELS_CACHE)
-        except OSError as exc:
-            log.warning("models scan failed: %s", exc)
-            snapshot = {"models": [], "total_bytes": 0, "cache_path": str(MODELS_CACHE)}
-        snapshot["active_whisper"] = self.settings.whisper_model
-        snapshot["has_hf_token"] = bool(getattr(self, "_hf_key", ""))
-        snapshot["runtime"] = runtime_manager.runtime_snapshot()
-        lock = getattr(self, "_models_lock", None)
-        if lock is not None:
-            with lock:
-                state = self._download_state
-                snapshot["download"] = dict(state) if state else None
-        else:
-            snapshot["download"] = None
-        try:
-            import live_model_manager
-            import live_runtime_manager
-
-            live = live_model_manager.snapshot()
-            live["runtime"] = live_runtime_manager.snapshot()
-        except Exception as exc:  # noqa: BLE001
-            log.warning("live model scan failed: %s", exc)
-            live = {
-                "models": [],
-                "total_bytes": 0,
-                "cache_path": "",
-                "runtime": {"ready": False, "error": "scan_failed"},
-            }
-        live_lock = getattr(self, "_live_download_lock", None)
-        if live_lock is not None:
-            with live_lock:
-                live["download"] = (
-                    dict(self._live_download_state)
-                    if self._live_download_state
-                    else None
-                )
-        else:
-            live["download"] = None
-        live["active_model"] = self.settings.live_streaming_model
-        snapshot["live_streaming"] = live
-        snapshot["diarization_available"] = self._import_diarization_available()
-        return snapshot
-
-    def get_live_streaming_setup(self, validate: bool = True) -> dict:
-        """Return the exact optional components required by streaming live.
-
-        ``validate=False`` skips the SHA-256 model verification (and leaves
-        the ``_live_validated_model`` cache untouched), giving callers on
-        latency-sensitive paths — e.g. the startup prewarm decision — a cheap
-        installed/not-installed answer. Recording start always runs the full
-        validation.
-        """
-        import live_model_manager
-        import live_runtime_manager
-
-        runtime = live_runtime_manager.snapshot()
-        models = live_model_manager.snapshot()
-        selected = next(
-            (
-                item
-                for item in models["models"]
-                if item["id"] == self.settings.live_streaming_model
-            ),
-            None,
-        )
-        if selected is not None and selected.get("downloaded"):
-            if validate:
-                try:
-                    validated = live_model_manager.validate_model(selected["id"])
-                    self._live_validated_model = (selected["id"], validated)
-                except live_model_manager.LiveModelError as exc:
-                    self._live_validated_model = None
-                    selected = dict(selected)
-                    selected["downloaded"] = False
-                    selected["error"] = exc.code
-            # Cheap mode is purely read-only: it never touches the validated
-            # cache, so a probe running beside a recording start cannot
-            # clobber the entry that start just validated.
-        elif validate:
-            self._live_validated_model = None
-        missing: list[str] = []
-        if not runtime.get("ready"):
-            missing.append("runtime")
-        if selected is None or not selected.get("downloaded"):
-            missing.append(self.settings.live_streaming_model)
-        return {
-            "ready": not missing,
-            "missing": missing,
-            "runtime": runtime,
-            "model": selected,
-            "language": self.settings.language,
-        }
-
-    def _start_live_download(self, component: str) -> dict:
-        # The nemotron local-setup worker drives these downloads from the
-        # setup thread itself; it is the configuration lock holder by
-        # definition, so only callers outside that worker are refused.
-        if self._configuration_locked() and threading.current_thread() is not getattr(
-            self, "_local_setup_thread", None
-        ):
-            return {"ok": False, "error": _msg("error.modelsBusy")}
-        import live_model_manager
-
-        if component != "runtime" and live_model_manager.find_live_model(component) is None:
-            return {
-                "ok": False,
-                "error": _msg("error.modelNotFound", value=repr(component)),
-            }
-        with self._live_download_lock:
-            thread = self._live_download_thread
-            if thread is not None and thread.is_alive():
-                return {"ok": False, "error": _msg("error.modelDownloadRunning")}
-            total = 0
-            if component != "runtime":
-                info = live_model_manager.find_live_model(component)
-                total = info.download_bytes if info is not None else 0
-            self._live_download_cancel = threading.Event()
-            cancel = self._live_download_cancel
-            self._live_download_state = {
-                "component": component,
-                "done_bytes": 0,
-                "total_bytes": total,
-                "state": "running",
-                "error": None,
-            }
-            thread = threading.Thread(
-                target=self._run_live_download,
-                args=(component, cancel),
-                name="live-runtime-download",
-                daemon=True,
-            )
-            self._live_download_thread = thread
-        self._put("models_state", self._models_snapshot())
-        thread.start()
-        return {"ok": True}
-
-    def download_live_runtime(self) -> dict:
-        return self._start_live_download("runtime")
-
-    def download_live_model(self, model_id: str) -> dict:
-        return self._start_live_download(str(model_id or ""))
-
-    def _run_live_download(
-        self, component: str, cancel: threading.Event
-    ) -> None:
-        import live_model_manager
-        import live_runtime_manager
-
-        last_emit = [0.0]
-
-        def progress(done: int, total: int) -> None:
-            now = time.monotonic()
-            if now - last_emit[0] < 0.25 and not (total and done >= total):
-                return
-            last_emit[0] = now
-            with self._live_download_lock:
-                if not self._live_download_state:
-                    return
-                self._live_download_state.update(
-                    done_bytes=done,
-                    total_bytes=total or done,
-                )
-                payload = dict(self._live_download_state)
-            # Avoid re-hashing an installed native runtime for every 250 ms
-            # progress tick. The complete snapshot is emitted once at the end.
-            self._put("live_download", payload)
-
-        error = None
-        cancelled = False
-        try:
-            if component == "runtime":
-                live_runtime_manager.download_and_install(
-                    progress=progress, cancel=cancel
-                )
-            else:
-                live_model_manager.download_model(
-                    component, progress=progress, cancel=cancel
-                )
-        except (live_model_manager.LiveModelError, live_runtime_manager.LiveRuntimeError) as exc:
-            cancelled = getattr(exc, "code", "") == "cancelled"
-            if not cancelled:
-                error = _msg("error.liveDownloadFailed", message=str(exc))
-        except Exception as exc:  # noqa: BLE001
-            log.exception("live component download failed")
-            error = _msg("error.liveDownloadFailed", message=str(exc))
-        with self._live_download_lock:
-            if error:
-                self._live_download_state.update(state="error", error=error)
-            else:
-                self._live_download_state = None
-            self._live_download_thread = None
-        if cancelled:
-            log.info("live component download cancelled: %s", component)
-        self._put("models_state", self._models_snapshot())
-
-    def cancel_live_download(self) -> dict:
-        self._live_download_cancel.set()
-        with self._live_download_lock:
-            if self._live_download_state and self._live_download_state["state"] == "error":
-                self._live_download_state = None
-        self._put("models_state", self._models_snapshot())
-        return {"ok": True}
-
-    def delete_live_model(self, model_id: str) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.modelsBusy")}
-        import live_model_manager
-
-        with self._live_download_lock:
-            thread = self._live_download_thread
-            if thread is not None and thread.is_alive():
-                return {"ok": False, "error": _msg("error.modelsBusy")}
-            try:
-                freed = live_model_manager.delete_model(model_id)
-            except live_model_manager.LiveModelError as exc:
-                return {
-                    "ok": False,
-                    "error": _msg("error.modelNotFound", value=str(exc)),
-                }
-        self._put("models_state", self._models_snapshot())
-        return {"ok": True, "freed_bytes": freed}
-
-    def get_models_state(self) -> dict:
-        return self._models_snapshot()
-
-    def get_local_setup_plan(
-        self,
-        engine: Optional[str] = None,
-        mode: Optional[str] = None,
-        whisper_model: Optional[str] = None,
-    ) -> dict:
-        """Describe only the missing downloads for a requested local flow.
-
-        ``whisper_model`` prices a specific Whisper size without persisting
-        it — the first-run guide's card promises whisper-small while the
-        settings default is large-v3-turbo, and the disclosure must match
-        what the consent will actually install.
-        """
-        engine_key = engine or self.settings.engine
-        mode_key = mode or self.settings.mode
-        requested_whisper = whisper_model or self.settings.whisper_model
-        external = runtime_manager.use_external_runtime()
-        components: list[dict] = []
-        download_bytes = 0
-        disk_bytes = 0
-
-        # Nemotron engine: readiness is gated by its live components — the
-        # native Live Runtime plus the selected GGUF quant — for BOTH Call
-        # and Online (the online final is the replay itself: mic = me,
-        # loopback = one combined them). Only Room mode additionally runs
-        # the local Whisper-pipeline fallback final, so ONLY its plan also
-        # carries the regular Torch local-runtime component (plus pyannote
-        # and the active Whisper model, which that fallback transcribes on)
-        # exactly as for any other engine — a "complete" Room plan without
-        # the Whisper model would be deceptive: Stop would later refuse on
-        # the missing model. Decision: this branch only PREPENDS the live
-        # components and falls through to the shared external branches below
-        # instead of returning early, so the Torch components reuse the
-        # existing external logic verbatim.
-        if engine_key == "nemotron":
-            import live_model_manager
-
-            setup = self.get_live_streaming_setup(validate=False)
-            if not setup["runtime"].get("ready"):
-                component = {
-                    "id": "live-runtime",
-                    "name_key": "localSetup.componentLiveRuntime",
-                    # Approximate archive size; download_live_runtime
-                    # reports the exact progress while installing.
-                    "download_bytes": 81_000_000,
-                    "disk_bytes": 81_000_000,
-                }
-                components.append(component)
-                download_bytes += component["download_bytes"]
-                disk_bytes += component["disk_bytes"]
-            selected_model = setup.get("model")
-            if selected_model is None or not selected_model.get("downloaded"):
-                info = live_model_manager.find_live_model(
-                    self.settings.live_streaming_model
-                )
-                component = {
-                    "id": self.settings.live_streaming_model,
-                    "name_key": "localSetup.componentNemotron",
-                    "name": f"Nemotron 3.5 0.6B {info.quant}" if info else "",
-                    "download_bytes": info.download_bytes if info else 0,
-                    "disk_bytes": info.download_bytes if info else 0,
-                }
-                components.append(component)
-                download_bytes += component["download_bytes"]
-                disk_bytes += component["disk_bytes"]
-
-        # Native offline engine: readiness is gated by the Live Runtime
-        # (which must advertise the offline capability) plus the selected
-        # GGUF quant. This branch only PREPENDS those components and falls
-        # through to the shared branches below, exactly like nemotron.
-        if engine_key == "native":
-            import live_model_manager
-            from live_runtime_manager import supports_offline
-
-            setup = self.get_live_streaming_setup(validate=False)
-            if not setup["runtime"].get("ready") or not supports_offline():
-                component = {
-                    "id": "live-runtime",
-                    "name_key": "localSetup.componentLiveRuntime",
-                    "download_bytes": 81_000_000,
-                    "disk_bytes": 81_000_000,
-                }
-                components.append(component)
-                download_bytes += component["download_bytes"]
-                disk_bytes += component["disk_bytes"]
-            if not live_model_manager.is_downloaded(self.settings.native_model):
-                info = live_model_manager.find_live_model(self.settings.native_model)
-                component = {
-                    "id": self.settings.native_model,
-                    "name_key": "localSetup.componentNativeModel",
-                    "name": info.display_name if info else "",
-                    "download_bytes": info.download_bytes if info else 0,
-                    "disk_bytes": info.download_bytes if info else 0,
-                }
-                components.append(component)
-                download_bytes += component["download_bytes"]
-                disk_bytes += component["disk_bytes"]
-
-        # Torch runtime requirement: Local always; Room/Online for every
-        # OTHER engine (their diarizing pipelines run through it). Nemotron
-        # scopes it to Room ONLY — its Call/Online final is the native
-        # replay and never touches Torch (a later Improve validates its own
-        # path). Native needs it for Room/Online too (pyannote still runs in
-        # the Local Runtime) but never for Call (the sidecar decodes it).
-        needs_torch_runtime = engine_key == "local" or mode_key in ("room", "online")
-        if engine_key == "nemotron":
-            needs_torch_runtime = mode_key == "room"
-        if engine_key == "native":
-            needs_torch_runtime = mode_key in ("room", "online")
-        if external and needs_torch_runtime:
-            runtime = runtime_manager.runtime_snapshot()
-            if not runtime["installed"]:
-                component = {
-                    "id": "runtime",
-                    "name_key": (
-                        "localSetup.componentRuntimeCpu"
-                        if runtime.get("device") == "cpu"
-                        else "localSetup.componentRuntime"
-                    ),
-                    "download_bytes": runtime["download_bytes"],
-                    "disk_bytes": runtime["disk_bytes"],
-                }
-                components.append(component)
-                download_bytes += component["download_bytes"]
-                disk_bytes += component["disk_bytes"]
-
-        # Whisper model: required by the local engine everywhere, and by
-        # nemotron in Room ONLY — its final falls back to this exact local
-        # Whisper pipeline (engine_override="local"), which refuses at Stop
-        # when the model is missing. Nemotron Call/Online never touch
-        # Whisper (the native replay is the final).
-        whisper_engine = engine_key == "local" or (
-            engine_key == "nemotron" and mode_key == "room"
-        )
-        if external and whisper_engine:
-            model_id = f"whisper-{requested_whisper}"
-            info = model_manager.find_model(model_id)
-            if (
-                info is not None
-                and not model_manager.is_whisper_downloaded(
-                    requested_whisper, MODELS_CACHE
-                )
-            ):
-                component = {
-                    "id": model_id,
-                    "name_key": "localSetup.componentWhisper",
-                    "name": info.name,
-                    "download_bytes": info.approx_bytes,
-                    "disk_bytes": info.approx_bytes,
-                }
-                components.append(component)
-                download_bytes += component["download_bytes"]
-                disk_bytes += component["disk_bytes"]
-
-        # pyannote requirement: Room/Online for every other engine, but
-        # Room ONLY under nemotron (the online replay never diarizes).
-        pyannote_modes = ("room",) if engine_key == "nemotron" else ("room", "online")
-        if (
-            external
-            and mode_key in pyannote_modes
-            and not model_manager.is_pyannote_downloaded(MODELS_CACHE)
-        ):
-            info = model_manager.find_model("pyannote-3.1")
-            if info is not None:
-                component = {
-                    "id": info.id,
-                    "name_key": "localSetup.componentPyannote",
-                    "name": info.name,
-                    "download_bytes": info.approx_bytes,
-                    "disk_bytes": info.approx_bytes,
-                    "needs_hf_token": not bool(getattr(self, "_hf_key", "")),
-                }
-                components.append(component)
-                download_bytes += component["download_bytes"]
-                disk_bytes += component["disk_bytes"]
-
-        ready = not components
-        # The nemotron and native engines bring their own native Live
-        # Runtime, so their setup stays supported even where the Torch
-        # runtime is not external (dev runs); every other engine still
-        # follows the runtime packaging.
-        supported = external or engine_key in ("nemotron", "native")
-        with getattr(self, "_local_setup_lock", threading.Lock()):
-            setup_state = copy.deepcopy(getattr(self, "_local_setup_state", {"state": "idle"}))
-        return {
-            "supported": supported,
-            "ready": ready,
-            "prompt_on_start": bool(
-                external
-                and not self.settings.local_runtime_prompt_seen
-                and not ready
-            ),
-            "engine": engine_key,
-            "mode": mode_key,
-            "components": components,
-            "download_bytes": download_bytes,
-            "disk_bytes": disk_bytes,
-            "has_groq_key": bool(getattr(self, "_groq_key", "")),
-            "has_hf_token": bool(getattr(self, "_hf_key", "")),
-            "job": setup_state,
-        }
-
-    def _initial_local_setup_plan(self) -> dict:
-        """Make the first installed-build choice explicitly Local or Groq.
-
-        While a first-run-guide offer is live the startup consent stays
-        suppressed (``prompt_on_start`` falsy): the guide owns launch 1, and
-        an X-dismissed guide resurfaces the consent on the NEXT launch instead
-        of stacking a second modal on top of it.
-        """
-        plan = (
-            self.get_local_setup_plan("local", self.settings.mode)
-            if (
-                runtime_manager.use_external_runtime()
-                and not self.settings.local_runtime_prompt_seen
-            )
-            else self.get_local_setup_plan()
-        )
-        if plan["prompt_on_start"] and self._first_run_offer() is not None:
-            plan["prompt_on_start"] = False
-        return plan
-
-    def _first_run_offer(self) -> str | None:
-        """Fresh install -> "fresh"; repeated empty launches -> "stuck" card."""
-        if self.settings.first_run_guide_done:
-            return None
-        from output import list_saved_meetings
-
-        try:
-            if list_saved_meetings():
-                return None
-        except OSError:
-            pass
-        if self.settings.launch_count <= 1:
-            return "fresh"
-        if self.settings.launch_count >= 3:
-            return "stuck"
-        return None
-
-    def _emit_local_setup(self, engine: str, mode: str) -> None:
-        self._put("local_setup", self.get_local_setup_plan(engine, mode))
-
-    def defer_local_setup(self) -> dict:
-        """Remember Later and explicitly choose the disclosed cloud flow."""
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        self.settings.local_runtime_prompt_seen = True
-        self.settings.mode = "call"
-        coupling = self._activate_engine_selection("groq")
-        if self.settings.groq_model not in GROQ_MODELS:
-            self.settings.groq_model = GROQ_MODELS[0]
-        self._persist_settings()
-        self._put("settings", {
-            "mode": "call",
-            "engine": "groq",
-            "model_values": list(GROQ_MODELS),
-            "model": self.settings.groq_model,
-            "local_engine": self.settings.local_engine,
-            "live_transcription": self.settings.live_transcription,
-            "live_transcription_method": self.settings.live_transcription_method,
-            **coupling,
-        })
-        self._put("warn", _msg("warn.cloudEngine"))
-        return {
-            "ok": True,
-            "engine": "groq",
-            "mode": "call",
-            "needs_groq_key": not bool(self._groq_key),
-        }
-
-    def complete_first_run_guide(self) -> dict:
-        """The guide (or its explicit dismissal) owns the cold-start prompts."""
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        self.settings.first_run_guide_done = True
-        self.settings.local_runtime_prompt_seen = True
-        self._persist_settings()
-        return {"ok": True}
-
-    def test_microphone_start(self, device=None) -> dict:
-        """Open a non-recording mic probe and stream levels to the UI."""
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        if self._mic_test is not None:
-            return {"ok": True}
-        test = MicTest()
-
-        def on_level(value: float) -> None:
-            self._put("mic_test_level", round(float(value), 3))
-
-        try:
-            test.start(None if device in (None, "") else int(device), on_level)
-        except Exception as exc:  # sounddevice raises OSError on missing/blocked devices
-            return {"ok": False, "error": {"key": "error.micTestFailed", "params": {"message": str(exc)}}}
-        self._mic_test = test
-        return {"ok": True}
-
-    def test_microphone_stop(self) -> dict:
-        """Close the mic probe (idempotent: no probe means success)."""
-        if self._mic_test is not None:
-            self._mic_test.stop()
-            self._mic_test = None
-        return {"ok": True}
-
-    def download_local_setup(self, engine: str = "local", mode: str = "call") -> dict:
-        if engine not in {item.key for item in ENGINES} or mode not in {
-            item.key for item in MODES
-        }:
-            return {"ok": False, "error": _msg("error.localSetupInvalidTarget")}
-        if mode in ("room", "online") and self._room_blocked_by_device():
-            return {"ok": False, "error": _msg("error.roomNeedsGpu")}
-        plan = self.get_local_setup_plan(engine, mode)
-        if any(item.get("needs_hf_token") for item in plan["components"]):
-            return {
-                "ok": False,
-                "needs_hf_token": True,
-                "error": _msg("error.modelNoToken"),
-            }
-        with self._models_lock:
-            if (
-                getattr(self, "_download_thread", None) is not None
-                and self._download_thread.is_alive()
-            ) or (
-                getattr(self, "_prewarm_thread", None) is not None
-                and self._prewarm_thread.is_alive()
-            ):
-                return {"ok": False, "error": _msg("error.modelsBusy")}
-        with self._local_setup_lock:
-            if self._local_setup_thread is not None and self._local_setup_thread.is_alive():
-                return {"ok": False, "error": _msg("error.localSetupRunning")}
-            if self._configuration_locked():
-                return {"ok": False, "error": _msg("error.waitCurrentOp")}
-            self._local_setup_cancel = threading.Event()
-            cancel = self._local_setup_cancel
-            self._local_setup_state = {
-                "state": "running",
-                "stage": "starting",
-                "component": "",
-                "done_bytes": 0,
-                "total_bytes": plan["download_bytes"],
-                "error": None,
-            }
-            # The nemotron and native engines install through the shared
-            # live-download slot (native runtime + GGUF) instead of the Torch
-            # runtime installer; they keep this exact job-state machine —
-            # state dict, guards, and thread slot — via their own worker
-            # below.
-            worker = (
-                self._run_nemotron_setup
-                if engine in ("nemotron", "native")
-                else self._run_local_setup
-            )
-            thread = threading.Thread(
-                target=worker,
-                args=(engine, mode, cancel),
-                name="local-runtime-setup",
-                daemon=True,
-            )
-            self._local_setup_thread = thread
-        self._emit_local_setup(engine, mode)
-        thread.start()
-        return {"ok": True}
-
-    def _run_local_setup(
-        self, engine: str, mode: str, cancel: threading.Event
-    ) -> None:
-        def update(stage: str, component: str, done: int, total: int) -> None:
-            with self._local_setup_lock:
-                self._local_setup_state.update({
-                    "state": "running",
-                    "stage": stage,
-                    "component": component,
-                    "done_bytes": done,
-                    "total_bytes": total,
-                    "error": None,
-                })
-            self._emit_local_setup(engine, mode)
-
-        error: Optional[dict] = None
-        cancelled = False
-        try:
-            plan = self.get_local_setup_plan(engine, mode)
-            for component in plan["components"]:
-                if cancel.is_set():
-                    cancelled = True
-                    break
-                component_id = component["id"]
-                if component_id == "runtime":
-                    runtime_manager.install_runtime(
-                        cancel,
-                        lambda stage, done, total: update(
-                            f"runtime_{stage}", component_id, done, total
-                        ),
-                        device=self.settings.local_device,
-                    )
-                else:
-                    model_manager.download_model(
-                        component_id,
-                        token=self._hf_key,
-                        cache=MODELS_CACHE,
-                        progress=lambda done, total, cid=component_id: update(
-                            "model_download", cid, done, total
-                        ),
-                        cancel=cancel,
-                    )
-        except runtime_manager.RuntimeCancelled:
-            cancelled = True
-        except model_manager.ModelError as exc:
-            cancelled = exc.reason == "cancelled"
-            if not cancelled:
-                error = _models_error_msg(exc)
-        except Exception as exc:  # noqa: BLE001
-            log.exception("local setup failed")
-            key = getattr(exc, "message_key", "error.localRuntimeUnexpected")
-            detail = getattr(exc, "detail", "") or str(exc)
-            error = _msg(key, message=detail)
-
-        coupling: dict = {}
-        with self._local_setup_lock:
-            if error:
-                self._local_setup_state.update(state="error", error=error)
-            elif cancelled:
-                self._local_setup_state.update(state="cancelled", error=None)
-            else:
-                previous = (
-                    self.settings.local_runtime_prompt_seen,
-                    self.settings.engine,
-                    self.settings.mode,
-                    self.settings.live_transcription_method,
-                    self.settings.local_engine,
-                )
-                self.settings.local_runtime_prompt_seen = True
-                coupling = self._activate_engine_selection(engine)
-                self.settings.mode = mode
-                if self._persist_settings():
-                    self._local_setup_state.update(
-                        state="complete", stage="complete", component="", error=None
-                    )
-                else:
-                    (
-                        self.settings.local_runtime_prompt_seen,
-                        self.settings.engine,
-                        self.settings.mode,
-                        self.settings.live_transcription_method,
-                        self.settings.local_engine,
-                    ) = previous
-                    error = _msg(
-                        "error.localRuntimeUnexpected",
-                        message="settings could not be saved",
-                    )
-                    self._local_setup_state.update(state="error", error=error)
-            self._local_setup_thread = None
-        if not error and not cancelled:
-            model = self.settings.groq_model if engine == "groq" else self.settings.whisper_model
-            settings_payload = {
-                "mode": mode,
-                "engine": engine,
-                "local_engine": self.settings.local_engine,
-                "model_values": _model_values(engine),
-                "model": model,
-            }
-            settings_payload.update(coupling)
-            self._put("settings", settings_payload)
-            self._put("models_state", self._models_snapshot())
-            if engine == "local":
-                self._prewarm_local_engine(self.settings.whisper_model)
-        self._emit_local_setup(engine, mode)
-
-    def _run_nemotron_setup(
-        self, engine: str, mode: str, cancel: threading.Event
-    ) -> None:
-        """Install the nemotron engine's missing components sequentially.
-
-        The live components (native Live Runtime and the selected GGUF quant)
-        go through the shared live-download slot — the same serialized worker
-        the Settings → Models page uses — joining it between components, with
-        every start result checked so a malformed quant id surfaces
-        ``error.modelNotFound`` instead of vanishing. A Room plan also carries
-        the regular Torch runtime, pyannote, and the active Whisper model
-        components (its fallback final); each installs exactly like the local
-        branch does — runtime via ``install_runtime``, models via the shared
-        ``model_manager.download_model`` call. Success
-        persists the target engine — applying set_engine's chunked→streaming
-        coercion, which the earlier ``needs_local_setup`` return had skipped —
-        with the same rollback-on-save-failure contract.
-        """
-
-        def update(stage: str, component: str, done: int, total: int) -> None:
-            with self._local_setup_lock:
-                self._local_setup_state.update({
-                    "state": "running",
-                    "stage": stage,
-                    "component": component,
-                    "done_bytes": done,
-                    "total_bytes": total,
-                    "error": None,
-                })
-            self._emit_local_setup(engine, mode)
-
-        error: Optional[dict] = None
-        cancelled = False
-        try:
-            plan = self.get_local_setup_plan(engine, mode)
-            for component in plan["components"]:
-                if cancel.is_set():
-                    cancelled = True
-                    break
-                component_id = component["id"]
-                # Route by plan identity, not a catalog lookup: a corrupted
-                # live_streaming_model value must go back through
-                # _start_live_download so its modelNotFound error surfaces.
-                is_live_component = (
-                    component_id == "live-runtime"
-                    or component_id == self.settings.live_streaming_model
-                    or component_id == self.settings.native_model
-                )
-                if is_live_component:
-                    live_id = (
-                        "runtime" if component_id == "live-runtime" else component_id
-                    )
-                    started = self._start_live_download(live_id)
-                    if not started.get("ok"):
-                        error = started.get("error") or _msg(
-                            "error.liveDownloadFailed", message=live_id
-                        )
-                        break
-                    while True:
-                        with self._live_download_lock:
-                            live_thread = self._live_download_thread
-                            live_state = (
-                                dict(self._live_download_state)
-                                if self._live_download_state
-                                else None
-                            )
-                        if live_thread is None or not live_thread.is_alive():
-                            break
-                        if cancel.is_set():
-                            # Propagate the setup cancel into the live slot
-                            # so this join cannot wait out a whole download.
-                            self._live_download_cancel.set()
-                        if live_state is not None:
-                            update(
-                                "live_download",
-                                component_id,
-                                live_state.get("done_bytes", 0),
-                                live_state.get("total_bytes", 0),
-                            )
-                        live_thread.join(timeout=0.2)
-                    with self._live_download_lock:
-                        failed = self._live_download_state or {}
-                    if failed.get("state") == "error":
-                        error = failed.get("error") or _msg(
-                            "error.liveDownloadFailed", message=live_id
-                        )
-                        break
-                    if cancel.is_set():
-                        cancelled = True
-                        break
-                elif component_id == "runtime":
-                    runtime_manager.install_runtime(
-                        cancel,
-                        lambda stage, done, total: update(
-                            f"runtime_{stage}", component_id, done, total
-                        ),
-                        device=self.settings.local_device,
-                    )
-                else:
-                    model_manager.download_model(
-                        component_id,
-                        token=self._hf_key,
-                        cache=MODELS_CACHE,
-                        progress=lambda done, total, cid=component_id: update(
-                            "model_download", cid, done, total
-                        ),
-                        cancel=cancel,
-                    )
-        except runtime_manager.RuntimeCancelled:
-            cancelled = True
-        except model_manager.ModelError as exc:
-            cancelled = exc.reason == "cancelled"
-            if not cancelled:
-                error = _models_error_msg(exc)
-        except Exception as exc:  # noqa: BLE001
-            log.exception("nemotron local setup failed")
-            key = getattr(exc, "message_key", "error.localRuntimeUnexpected")
-            detail = getattr(exc, "detail", "") or str(exc)
-            error = _msg(key, message=detail)
-
-        coupling: dict = {}
-        with self._local_setup_lock:
-            if error:
-                self._local_setup_state.update(state="error", error=error)
-            elif cancelled:
-                self._local_setup_state.update(state="cancelled", error=None)
-            else:
-                previous = (
-                    self.settings.local_runtime_prompt_seen,
-                    self.settings.engine,
-                    self.settings.mode,
-                    self.settings.live_transcription,
-                    self.settings.live_transcription_method,
-                    self.settings.local_engine,
-                )
-                self.settings.local_runtime_prompt_seen = True
-                coupling = self._activate_engine_selection(engine)
-                self.settings.mode = mode
-                if self._persist_settings():
-                    self._local_setup_state.update(
-                        state="complete", stage="complete", component="", error=None
-                    )
-                else:
-                    (
-                        self.settings.local_runtime_prompt_seen,
-                        self.settings.engine,
-                        self.settings.mode,
-                        self.settings.live_transcription,
-                        self.settings.live_transcription_method,
-                        self.settings.local_engine,
-                    ) = previous
-                    error = _msg(
-                        "error.localRuntimeUnexpected",
-                        message="settings could not be saved",
-                    )
-                    self._local_setup_state.update(state="error", error=error)
-            self._local_setup_thread = None
-        if not error and not cancelled:
-            settings_payload = {
-                "mode": mode,
-                "engine": engine,
-                "local_engine": self.settings.local_engine,
-                "model_values": _model_values(engine),
-                "model": self._current_model_for(engine),
-                "native_model": self.settings.native_model,
-            }
-            settings_payload.update(coupling)
-            self._put("settings", settings_payload)
-            self._put("models_state", self._models_snapshot())
-        self._emit_local_setup(engine, mode)
-
-    def cancel_local_setup(self) -> dict:
-        self._local_setup_cancel.set()
-        return {"ok": True}
-
-    def download_model(self, model_id: str) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.modelsBusy")}
-        info = model_manager.find_model(model_id)
-        if info is None:
-            return {"ok": False, "error": _msg("error.modelNotFound", value=repr(model_id))}
-        if info.kind == "pyannote" and not self._hf_key:
-            return {"ok": False, "error": _msg("error.modelNoToken")}
-        with self._models_lock:
-            if (
-                self._download_thread is not None
-                and self._download_thread.is_alive()
-            ) or (
-                getattr(self, "_prewarm_thread", None) is not None
-            ):
-                return {"ok": False, "error": _msg("error.modelDownloadRunning")}
-            self._download_cancel = threading.Event()
-            cancel = self._download_cancel
-            self._download_gen += 1
-            gen = self._download_gen
-            self._download_state = {
-                "model_id": model_id,
-                "done_bytes": 0,
-                "total_bytes": info.approx_bytes,
-                "speed_bps": 0.0,
-                "eta_seconds": 0.0,
-                "state": "running",
-                "error": None,
-            }
-            self._download_thread = threading.Thread(
-                target=self._run_download,
-                args=(model_id, cancel, gen),
-                name="model-download",
-                daemon=True,
-            )
-            self._download_thread.start()
-        self._put("models_state", self._models_snapshot())
-        return {"ok": True}
-
-    def _run_download(self, model_id: str, cancel: threading.Event, gen: int) -> None:
-        started = time.monotonic()
-        last_emit = [0.0]
-
-        def progress(done: int, total: int) -> None:
-            now = time.monotonic()
-            if now - last_emit[0] < 0.25 and not (total and done >= total):
-                return
-            last_emit[0] = now
-            elapsed = max(now - started, 0.001)
-            speed = done / elapsed
-            eta = (total - done) / speed if speed > 0 and total else 0.0
-            with self._models_lock:
-                if (
-                    not self._download_state
-                    or self._download_state["model_id"] != model_id
-                    or gen != self._download_gen
-                ):
-                    return
-                self._download_state.update(
-                    {
-                        "done_bytes": done,
-                        "total_bytes": total or done,
-                        "speed_bps": speed,
-                        "eta_seconds": eta,
-                    }
-                )
-                payload = dict(self._download_state)
-            self._put("model_download", payload)
-
-        error_payload: Optional[dict] = None
-        cancelled = False
-        try:
-            model_manager.download_model(
-                model_id,
-                token=self._hf_key,
-                cache=MODELS_CACHE,
-                progress=progress,
-                cancel=cancel,
-            )
-        except model_manager.ModelError as exc:
-            if exc.reason == "cancelled":
-                cancelled = True
-            else:
-                error_payload = _models_error_msg(exc)
-        except Exception as exc:  # noqa: BLE001
-            log.exception("model download failed")
-            error_payload = _msg(
-                "error.modelDownloadFailed", message=f"{type(exc).__name__}: {exc}"
-            )
-        with self._models_lock:
-            stale = gen != self._download_gen
-            if not stale and self._download_state and self._download_state["model_id"] == model_id:
-                if error_payload is not None:
-                    self._download_state["state"] = "error"
-                    self._download_state["error"] = error_payload
-                else:
-                    self._download_state = None
-        if not stale:
-            self._put("models_state", self._models_snapshot())
-            info = model_manager.find_model(model_id)
-            if (
-                error_payload is None
-                and not cancelled
-                and info is not None
-                and info.kind == "whisper"
-                and self.settings.engine == "local"
-                and self.settings.whisper_model == info.size_id
-            ):
-                self._prewarm_local_engine(info.size_id)
-        if cancelled:
-            log.info("model download cancelled: %s", model_id)
-
-    def cancel_model_download(self) -> dict:
-        self._download_cancel.set()
-        with self._models_lock:
-            if self._download_state and self._download_state["state"] == "error":
-                self._download_state = None
-        self._put("models_state", self._models_snapshot())
-        return {"ok": True}
-
-    def delete_model(self, model_id: str) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.modelsBusy")}
-        with self._models_lock:
-            if (
-                self._download_thread is not None
-                and self._download_thread.is_alive()
-            ) or (
-                getattr(self, "_prewarm_thread", None) is not None
-            ):
-                return {"ok": False, "error": _msg("error.modelsBusy")}
-            try:
-                freed = model_manager.delete_model(
-                    model_id,
-                    active_whisper=self.settings.whisper_model,
-                    cache=MODELS_CACHE,
-                )
-            except model_manager.ModelError as exc:
-                return {"ok": False, "error": _models_error_msg(exc)}
-        self._put("models_state", self._models_snapshot())
-        return {"ok": True, "freed_bytes": freed}
-
-    def clear_all_models(self) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.modelsBusy")}
-        with self._models_lock:
-            if (
-                self._download_thread is not None
-                and self._download_thread.is_alive()
-            ) or (
-                getattr(self, "_prewarm_thread", None) is not None
-            ):
-                return {"ok": False, "error": _msg("error.modelsBusy")}
-            try:
-                freed = model_manager.clear_all_models(cache=MODELS_CACHE)
-            except model_manager.ModelError as exc:
-                return {"ok": False, "error": _models_error_msg(exc)}
-        self._put("models_state", self._models_snapshot())
-        return {"ok": True, "freed_bytes": freed}
-
-    def activate_model(self, model_id: str) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.modelsBusy")}
-        info = model_manager.find_model(model_id)
-        if info is None or info.kind != "whisper":
-            return {"ok": False, "error": _msg("error.modelNotFound", value=repr(model_id))}
-        self.set_model(info.size_id)
-        return {"ok": True, "model": info.size_id}
-
-    def _local_engine_idle_at_startup(self) -> bool:
-        """True when this configuration provably never uses the local engine.
-
-        Call/Online + streaming live with a ready native setup and a
-        post-Stop action that keeps the quick transcript runs entirely on the
-        sidecar: no live chunks, no full-source pass. Loading gigabytes of
-        WhisperX into VRAM at startup would only compete with the Vulkan
-        sidecar for memory; a later explicit Improve loads the engine on
-        demand through the same pool. Anything less certain (chunked live,
-        ask/auto_improve, Room mode, missing streaming components) keeps the
-        warm.
-        """
-        if self.settings.engine == "nemotron":
-            # The Nemotron engine never runs WhisperX in this session; its
-            # final is the native replay. Room mode falls back to Whisper,
-            # but that path loads on demand exactly like a later Improve.
-            return True
-        if self.settings.mode not in ("call", "online"):
-            return False
-        if not self.settings.live_transcription:
-            return False
-        if self.settings.live_transcription_method != "streaming":
-            return False
-        if (
-            resolve_post_stop_action(
-                self.settings.post_stop_transcription,
-                self.settings.live_transcription_method,
-                engine=self.settings.engine,
-            )
-            != "keep_quick"
-        ):
-            return False
-        try:
-            # Cheap readiness probe: no SHA-256 model validation here — the
-            # full validate_model hash runs at recording start instead.
-            return bool(
-                self.get_live_streaming_setup(validate=False).get("ready")
-            )
-        except Exception:  # noqa: BLE001
-            log.debug("live setup probe failed during prewarm check", exc_info=True)
-            return False
-
-    def _prewarm_at_startup(self) -> None:
-        """Warm the active local model at app start — unless the current
-        configuration provably never uses it (see
-        ``_local_engine_idle_at_startup``). Explicit user actions
-        (``set_model`` / downloads) still warm unconditionally: picking a
-        model size is intent to use it.
-        """
-        if self._local_engine_idle_at_startup():
-            return
-        self._prewarm_local_engine(self.settings.whisper_model)
-
-    def _prewarm_if_engine_needed_again(self, idle_before: bool) -> None:
-        """Re-warm after a settings change exits the idle-at-startup config.
-
-        Startup skipped the warm because the engine was provably unused; a
-        later change (Keep Quick -> improve, streaming -> chunked, live off,
-        mode -> Room) makes it needed again, and nothing else would warm it.
-        """
-        if idle_before and not self._local_engine_idle_at_startup():
-            self._prewarm_local_engine(self.settings.whisper_model)
-
-    def _prewarm_local_engine(self, size: str) -> None:
-        """Spawn a daemon thread that loads the WhisperX engine for
-        ``(local, size)`` into VRAM ahead of the first transcription call,
-        so the first recording is hot instead of paying a 3-4 minute
-        ``whisperx.load_model`` inside the post-stop worker while the UI
-        shows nothing but a spinner. Skips when the model is not on disk
-        (the start_recording gate catches that case with a clear error).
-        Emits a ``models_state`` with a ``prewarming`` download entry so
-        the RightSidebar can show a "Loading model into memory..." stage.
-        """
-        from transcribe.engine_pool import get_engine
-        from transcribe.params import default_params
-
-        if (
-            runtime_manager.use_external_runtime()
-            and not runtime_manager.validate_runtime()
-        ):
-            return
-
-        def _warm():
-            next_size = None
-            try:
-                engine = get_engine("local", size)
-                engine._ensure_model(default_params(self.settings.language or "en"))
-            except Exception:  # noqa: BLE001
-                log.exception("model prewarm failed (%s)", size)
-            finally:
-                with self._models_lock:
-                    if (
-                        self._download_state
-                        and self._download_state.get("state") == "prewarming"
-                        and self._download_state.get("model_id") == f"whisper-{size}"
-                    ):
-                        self._download_state = None
-                    self._prewarm_thread = None
-                    current_size = self.settings.whisper_model
-                    if (
-                        self.settings.engine == "local"
-                        and current_size != size
-                        and model_manager.is_whisper_downloaded(
-                            current_size, MODELS_CACHE
-                        )
-                    ):
-                        next_size = current_size
-                self._put("models_state", self._models_snapshot())
-                # A prewarm that ran through an engine switch lands in the pool
-                # after the switch already released it; drop it here or the
-                # memory the switch gave back comes straight back. Report the
-                # drop like the switch does: the user was told the model was
-                # unloaded, and the next local pass pays the cold load.
-                if self.settings.engine != "local":
-                    from transcribe.engine_pool import release_local_engines
-
-                    if release_local_engines():
-                        self._put("warn", _msg("warn.localEngineReleased"))
-                if next_size is not None:
-                    self._prewarm_local_engine(next_size)
-
-        with self._models_lock:
-            if self.settings.engine != "local":
-                return
-            if not model_manager.is_whisper_downloaded(size, MODELS_CACHE):
-                return
-            if getattr(self, "_prewarm_thread", None) is not None:
-                return
-            download_thread = self._download_thread
-            if (
-                download_thread is not None
-                and download_thread.is_alive()
-                and download_thread is not threading.current_thread()
-            ):
-                return
-            self._download_state = {
-                "model_id": f"whisper-{size}",
-                "state": "prewarming",
-                "done_bytes": 0,
-                "total_bytes": 0,
-                "speed_bps": 0.0,
-                "eta_seconds": 0.0,
-                "error": None,
-            }
-            thread = threading.Thread(
-                target=_warm, name="model-prewarm", daemon=True,
-            )
-            self._prewarm_thread = thread
-        self._put("models_state", self._models_snapshot())
-        thread.start()
-
-    def _check_required_models_ready(
-        self,
-        engine_key: Optional[str] = None,
-        mode_key: Optional[str] = None,
-        with_diarization: bool = True,
-        engine_model: Optional[str] = None,
-    ) -> Optional[dict]:
-        """Return a localized error when the selected flow lacks a model.
-
-        Replaces the old ``_ensure_local_model`` silent-auto-download
-        contract. A missing model is surfaced as a clear error so the frontend
-        can offer an explicit download confirmation; Room mode may instead
-        guide the user to Local models when pyannote or credentials are needed.
-        Downloads never hide behind recording or transcription progress.
-
-        ``with_diarization=False`` (used by the imported-audio flow) relaxes the
-        Room-only checks: a single imported file transcribes as plain text on
-        any engine/device, so neither the GPU device nor a downloaded pyannote
-        model is required for it. The Whisper model (Local engine) and the
-        external runtime are still checked.
-
-        ``engine_model`` is the pass's effective model when it differs from the
-        persisted selection (the one-off Improve override), so a downloaded
-        override is not refused because the remembered selection is not
-        downloaded (the native ``native_model`` or the local Whisper size).
-        """
-        engine_key = engine_key or self.settings.engine
-        mode_key = mode_key or self.settings.mode
-        if (
-            with_diarization
-            and mode_key in ("room", "online")
-            and self._room_blocked_by_device()
-        ):
-            return _msg("error.roomNeedsGpu")
-        # Same scoping as get_local_setup_plan: nemotron needs the Torch
-        # runtime only in Room (its Whisper-pipeline fallback). The
-        # Call/Online final is the native replay, which never touches the
-        # Torch runtime; a later Improve pass validates its own path.
-        needs_torch_runtime = engine_key == "local" or mode_key in ("room", "online")
-        if engine_key == "nemotron":
-            needs_torch_runtime = mode_key == "room"
-        if engine_key == "native":
-            needs_torch_runtime = with_diarization and mode_key in ("room", "online")
-        if (
-            runtime_manager.use_external_runtime()
-            and needs_torch_runtime
-            and not runtime_manager.validate_runtime()
-        ):
-            return _msg("error.localRuntimeNotInstalled")
-        if engine_key == "nemotron":
-            if mode_key == "room":
-                engine_key = "local"  # Room falls back to the Whisper pipeline
-            else:
-                setup = self.get_live_streaming_setup(validate=True)
-                if not setup["ready"]:
-                    return _msg("error.liveStreamingNotReady")
-                return None
-        if engine_key == "native":
-            from live_model_manager import is_downloaded
-            from live_runtime_manager import supports_offline
-
-            selected_model = engine_model or self.settings.native_model
-            if not supports_offline() or not is_downloaded(selected_model):
-                return _msg("error.liveStreamingNotReady")
-            if (
-                with_diarization
-                and mode_key in ("room", "online")
-                and not model_manager.is_pyannote_downloaded(MODELS_CACHE)
-            ):
-                info = model_manager.find_model("pyannote-3.1")
-                name = info.name if info is not None else "pyannote 3.1"
-                return _msg("error.localModelNotDownloaded", name=name)
-            return None
-        if engine_key == "local":
-            size = engine_model or self.settings.whisper_model
-            if not model_manager.is_whisper_downloaded(size, MODELS_CACHE):
-                info = model_manager.find_model(f"whisper-{size}")
-                name = info.name if info is not None else size
-                return _msg("error.localModelNotDownloaded", name=name)
-        if (
-            with_diarization
-            and mode_key in ("room", "online")
-            and not model_manager.is_pyannote_downloaded(MODELS_CACHE)
-        ):
-            info = model_manager.find_model("pyannote-3.1")
-            name = info.name if info is not None else "pyannote 3.1"
-            return _msg("error.localModelNotDownloaded", name=name)
-        return None
-
-    def _set_update_state(self, state: str, *, emit: bool = True, **changes) -> None:
-        with self._update_state_lock:
-            self._update_state.update(changes)
-            self._update_state["state"] = state
-            payload = copy.deepcopy(self._update_state)
-        if emit:
-            self._put("update", payload)
-
-    def _update_error(self, exc: Exception) -> dict:
-        key = getattr(exc, "message_key", "error.updateUnexpected")
-        detail = getattr(exc, "detail", "") or str(exc)
-        return _msg(key, message=detail)
-
-    def _claim_update_job(self) -> bool:
-        with self._update_job_lock:
-            if self._update_job_running:
-                return False
-            self._update_job_running = True
-            return True
-
-    def _release_update_job(self) -> None:
-        with self._update_job_lock:
-            self._update_job_running = False
-
-    def _start_update_check(self, *, manual: bool) -> bool:
-        if not updater.updates_supported() or not self._claim_update_job():
-            return False
-        self._set_update_state(
-            "checking",
-            error=None,
-            installing=False,
-            downloaded_bytes=0,
-        )
-
-        def worker() -> None:
-            try:
-                release = updater.fetch_latest_release(APP_VERSION)
-                self.settings.last_update_check_at = time.time()
-                self._persist_settings()
-                self._update_info = release
-                self._update_path = None
-                if release is None:
-                    self._set_update_state(
-                        "up_to_date",
-                        available_version="",
-                        notes="",
-                        published_at="",
-                        release_url="",
-                        size=0,
-                        downloaded_bytes=0,
-                        total_bytes=0,
-                        error=None,
-                    )
-                    return
-                payload = release.public_payload()
-                candidate = updater.UPDATES_DIR / release.filename
-                if updater.verify_download(candidate, release):
-                    self._update_path = candidate
-                    self._set_update_state(
-                        "ready",
-                        **payload,
-                        downloaded_bytes=release.size,
-                        error=None,
-                    )
-                else:
-                    self._set_update_state(
-                        "available", **payload, downloaded_bytes=0, error=None
-                    )
-            except Exception as exc:  # noqa: BLE001
-                if manual:
-                    self._set_update_state("error", error=self._update_error(exc))
-                else:
-                    log.info("automatic update check failed: %s", exc)
-                    # Return the UI to idle without surfacing an automatic
-                    # network failure as an error/toast.
-                    self._set_update_state("idle", error=None)
-            finally:
-                self._release_update_job()
-
-        self._update_thread = threading.Thread(
-            target=worker, name="update-check", daemon=True
-        )
-        self._update_thread.start()
-        return True
-
-    def check_for_updates(self) -> dict:
-        if not updater.updates_supported():
-            return {"ok": False, "error": _msg("error.updateUnsupported")}
-        if not self._start_update_check(manual=True):
-            return {"ok": False, "error": _msg("error.updateAlreadyRunning")}
-        return {"ok": True}
-
-    def set_automatic_update_checks(self, enabled: bool) -> dict:
-        if not isinstance(enabled, bool):
-            return {"ok": False, "error": _msg("error.updateInvalidSetting")}
-        self.settings.automatic_update_checks = enabled
-        self._persist_settings()
-        self._put("settings", {"automatic_update_checks": enabled})
-        return {"ok": True, "enabled": enabled}
-
-    def download_update(self) -> dict:
-        release = self._update_info
-        if release is None:
-            return {"ok": False, "error": _msg("error.updateNotAvailable")}
-        if not self._claim_update_job():
-            return {"ok": False, "error": _msg("error.updateAlreadyRunning")}
-        self._update_cancel = threading.Event()
-        payload = release.public_payload()
-        self._set_update_state(
-            "downloading", **payload, downloaded_bytes=0, error=None
-        )
-
-        def worker() -> None:
-            last_emit = 0.0
-
-            def progress(done: int, total: int) -> None:
-                nonlocal last_emit
-                now = time.monotonic()
-                if done != total and now - last_emit < 0.25:
-                    return
-                last_emit = now
-                self._set_update_state(
-                    "downloading",
-                    downloaded_bytes=done,
-                    total_bytes=total,
-                    error=None,
-                )
-
-            try:
-                path = updater.download_release(
-                    release, self._update_cancel, progress=progress
-                )
-                self._update_path = path
-                self._set_update_state(
-                    "ready",
-                    **payload,
-                    downloaded_bytes=release.size,
-                    error=None,
-                )
-            except updater.DownloadCancelled:
-                self._set_update_state(
-                    "available", **payload, downloaded_bytes=0, error=None
-                )
-            except Exception as exc:  # noqa: BLE001
-                log.warning("update download failed: %s", exc)
-                self._set_update_state(
-                    "error", **payload, error=self._update_error(exc)
-                )
-            finally:
-                self._release_update_job()
-
-        self._update_thread = threading.Thread(
-            target=worker, name="update-download", daemon=True
-        )
-        self._update_thread.start()
-        return {"ok": True}
-
-    def cancel_update_download(self) -> dict:
-        if self._update_snapshot()["state"] != "downloading":
-            return {"ok": False, "error": _msg("error.updateNotDownloading")}
-        self._update_cancel.set()
-        return {"ok": True}
-
-    def install_update(self) -> dict:
-        release = self._update_info
-        path = self._update_path
-        if release is None or path is None:
-            return {"ok": False, "error": _msg("error.updateNotDownloaded")}
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.updateBusy")}
-        if not self._claim_update_job():
-            return {"ok": False, "error": _msg("error.updateAlreadyRunning")}
-        self._set_update_state("ready", installing=True, error=None)
-
-        def worker() -> None:
-            try:
-                if not updater.verify_download(path, release):
-                    raise updater.UpdateError("error.updateChecksumMismatch")
-                # Hand the Setup launch to a detached waiter that first waits
-                # for this process to exit, so Windows has released the lock
-                # on MeThemRecorder.exe before Inno Setup tries to replace it.
-                # The PID is captured here, before any shutdown begins, so the
-                # waiter observes the real lifetime of the running app.
-                app_pid = os.getpid()
-                cmd = updater.build_update_launcher(path, app_pid)
-                # DETACHED_PROCESS + CREATE_NEW_PROCESS_GROUP + CREATE_BREAKAWAY_FROM_JOB
-                # keep the waiter alive after this process exits even when the
-                # app was launched from a job/shortcut that would otherwise pull
-                # children down with it.
-                creationflags = 0x00000008 | 0x00000200 | 0x01000000
-                subprocess.Popen(
-                    cmd,
-                    cwd=str(path.parent),
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    close_fds=True,
-                    creationflags=creationflags,
-                )
-            except Exception as exc:  # noqa: BLE001
-                log.exception("could not launch update installer")
-                self._set_update_state(
-                    "error", installing=False, error=self._update_error(exc)
-                )
-                self._release_update_job()
-                return
-            self._release_update_job()
-            # Full shutdown: stop the tray + hotkeys, persist settings, destroy
-            # the window, and exit the event loop so the process dies promptly
-            # and the detached waiter can proceed to the Setup.
-            try:
-                self._finish_exit()
-            except Exception:  # noqa: BLE001
-                log.exception("exit after update launch failed")
-                # Fall back to destroying the window so the process still dies
-                # and the detached Setup can run.
-                try:
-                    webview.windows[0].destroy()
-                except Exception:  # noqa: BLE001
-                    log.exception("window destroy after update launch failed")
-
-        self._update_thread = threading.Thread(
-            target=worker, name="update-install", daemon=True
-        )
-        self._update_thread.start()
-        return {"ok": True}
-
-    @staticmethod
-    def _meeting_history() -> list[dict]:
-        from output import list_saved_meetings
-
-        return list_saved_meetings()
-
-    def _emit_meeting_history(self) -> None:
-        self._put("meeting_history", self._meeting_history())
-
     def _current_device_label(self, which: str) -> str:
         choices = self._input_choices if which == "mic" else self._loopback_choices
         saved = (
@@ -2392,750 +584,6 @@ class WebApi:
             elif isinstance(saved, str) and saved in (c.label, info.name):
                 return c.label
         return choices[0].label
-
-    # ---------------------------------------------------------- settings
-    def _configuration_locked(self) -> bool:
-        local_setup_thread = getattr(self, "_local_setup_thread", None)
-        return bool(getattr(self, "_saving_recording", False)) or getattr(
-            self, "session", None
-        ) is not None or bool(
-            getattr(self, "_transcribing", False)
-        ) or bool(
-            getattr(self, "_batch_running", False)
-        ) or bool(getattr(self, "_analyzing", False)) or bool(
-            getattr(self, "_asking_question", False)
-        ) or bool(local_setup_thread is not None and local_setup_thread.is_alive())
-
-    def _effective_runtime_device(self) -> str:
-        """Return the device used by the active runtime or its preference."""
-        if not runtime_manager.use_external_runtime():
-            return "cuda"
-        return runtime_manager.active_runtime_device() or runtime_manager.resolve_device()
-
-    def _room_blocked_by_device(self) -> bool:
-        return (
-            runtime_manager.use_external_runtime()
-            and self._effective_runtime_device() == "cpu"
-        )
-
-    def _reject_locked_configuration(self) -> bool:
-        if not self._configuration_locked():
-            return False
-        self._put(
-            "warn",
-            _msg("warn.settingsLocked"),
-        )
-        return True
-
-    def _persist_settings(self) -> bool:
-        """Write preferences without letting an I/O failure break the bridge."""
-        lock = getattr(self, "_settings_save_lock", None)
-        if lock is None:
-            lock = threading.Lock()
-            self._settings_save_lock = lock
-        try:
-            with lock:
-                save(self.settings)
-        except Exception:  # noqa: BLE001
-            log.exception("settings save failed")
-            if getattr(self, "_events", None) is not None:
-                self._put(
-                    "warn",
-                    _msg("warn.settingsSaveFailed"),
-                )
-            return False
-        return True
-
-    def _output_guard(self):
-        """Serialize transcript, analysis, export, and cleanup file access."""
-        return getattr(self, "_output_lock", nullcontext())
-
-    def set_mode(self, value: str) -> dict:
-        if self._reject_locked_configuration():
-            return {"ok": False, "error": _msg("warn.settingsLocked")}
-        if value not in {m.key for m in MODES}:
-            self._put("error", _msg("error.unknownMode", value=repr(value)))
-            return {"ok": False, "error": _msg("error.unknownMode", value=repr(value))}
-        if value in ("room", "online") and self._room_blocked_by_device():
-            return {"ok": False, "error": _msg("error.roomNeedsGpu")}
-        plan = self.get_local_setup_plan(self.settings.engine, value)
-        if plan["supported"] and not plan["ready"]:
-            return {"ok": False, "needs_local_setup": True, "local_setup": plan}
-        idle_before = self._local_engine_idle_at_startup()
-        self.settings.mode = value
-        self._persist_settings()
-        self._prewarm_if_engine_needed_again(idle_before)
-        return {"ok": True, "mode": value}
-
-    def set_local_device(self, value: str) -> dict:
-        """Persist the Local Runtime device preference and refresh its state."""
-        if self._reject_locked_configuration():
-            return {"ok": False, "error": _msg("warn.settingsLocked")}
-        if value not in LOCAL_DEVICES:
-            return {
-                "ok": False,
-                "error": _msg("error.unknownDevice", value=repr(value)),
-            }
-
-        previous = self.settings.local_device
-        previous_mode = self.settings.mode
-        self.settings.local_device = value
-        runtime_manager.set_preferred_device(value)
-        mode = self.settings.mode
-        if mode in ("room", "online") and self._room_blocked_by_device():
-            mode = "call"
-            self.settings.mode = mode
-        if not self._persist_settings():
-            self.settings.local_device = previous
-            runtime_manager.set_preferred_device(previous)
-            self.settings.mode = previous_mode
-            return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
-
-        resolved = self._effective_runtime_device()
-        if previous_mode in ("room", "online") and mode == "call":
-            self._put("warn", _msg("warn.roomDisabledOnCpu"))
-        self._put("settings", {
-            "local_device": value,
-            "mode": self.settings.mode,
-        })
-        self._put("models_state", self._models_snapshot())
-        self._emit_local_setup(self.settings.engine, self.settings.mode)
-        return {
-            "ok": True,
-            "local_device": value,
-            "resolved_device": resolved,
-            "mode": self.settings.mode,
-        }
-
-    def _activate_engine_selection(self, engine: str) -> dict:
-        """Apply the engine's model-responsibility coupling to settings.
-
-        Shared by ``set_engine`` and the local-setup completion paths so the
-        ``local_engine`` memory and the Nemotron live coupling cannot drift when
-        an engine becomes active outside the ordinary selector. Returns the
-        changed live-coupling fields for the caller's settings event.
-        """
-        self.settings.engine = engine
-        payload: dict = {}
-        if engine in LOCAL_ENGINE_KEYS:
-            self.settings.local_engine = engine
-        if engine == "nemotron":
-            if not self.settings.live_transcription:
-                self.settings.live_transcription = True
-                payload["live_transcription"] = True
-            if self.settings.live_transcription_method != "streaming":
-                self.settings.live_transcription_method = "streaming"
-                payload["live_transcription_method"] = "streaming"
-        elif engine == "native":
-            if self.settings.live_transcription:
-                self.settings.live_transcription = False
-                payload["live_transcription"] = False
-            if self.settings.live_transcription_method != "chunked":
-                self.settings.live_transcription_method = "chunked"
-                payload["live_transcription_method"] = "chunked"
-        elif self.settings.live_transcription_method == "streaming":
-            self.settings.live_transcription_method = "chunked"
-            payload["live_transcription_method"] = "chunked"
-        return payload
-
-    def set_engine(self, value: str, model: Optional[str] = None) -> dict:
-        if self._reject_locked_configuration():
-            return {"ok": False, "error": _msg("warn.settingsLocked")}
-        if value not in {e.key for e in ENGINES}:
-            self._put("error", _msg("error.unknownEngine", value=repr(value)))
-            return {"ok": False, "error": _msg("error.unknownEngine", value=repr(value))}
-        key = value
-        previous_engine = self.settings.engine
-        # Optional explicit model for the target engine (the first-run
-        # guide's Whisper card promises whisper-small). It must be selected
-        # BEFORE the readiness plan is built, so the returned LocalSetupDialog
-        # disclosure and its installer price and download the promised model
-        # instead of the previous selection. The model is part of the engine
-        # intent: a user who cancels the setup dialog keeps the promised
-        # local size, which no other engine reads. Invalid values are
-        # ignored and the historical selection logic applies unchanged.
-        requested = model if (model is not None and model in _model_values(key)) else None
-        if requested is not None:
-            if key == "groq":
-                self.settings.groq_model = requested
-            elif key == "nemotron":
-                self.settings.live_streaming_model = requested
-            elif key == "native":
-                self.settings.native_model = requested
-            else:
-                self.settings.whisper_model = requested
-            self._persist_settings()
-        plan = self.get_local_setup_plan(key, self.settings.mode)
-        if plan["supported"] and not plan["ready"]:
-            return {"ok": False, "needs_local_setup": True, "local_setup": plan}
-        coupling = self._activate_engine_selection(key)
-        if coupling:
-            self._put("settings", coupling)
-        if previous_engine == "local" and key != "local":
-            # The pooled WhisperX engine holds device memory for the rest of the
-            # session, and the engine we just switched to resolves its own
-            # backend — the Nemotron live runtime can be pushed onto the CPU by
-            # memory it never asked for. Leaving the local engine is the one
-            # moment we know that residency is unwanted, so hand it back.
-            from transcribe.engine_pool import release_local_engines
-
-            released = release_local_engines()
-            if released:
-                log.info(
-                    "engine_pool: released %d local engine(s) on switch %s -> %s",
-                    released,
-                    previous_engine,
-                    key,
-                )
-                # Unloading a resident model is a real, user-visible consequence:
-                # the next local transcription pays a cold load. Say so instead
-                # of letting it look like the app got slower on its own.
-                self._put("warn", _msg("warn.localEngineReleased"))
-        # Pick a valid model for the new engine; the old model label does not
-        # exist in the other engine's list (e.g. "medium" is not a Groq model).
-        model_values = _model_values(key)
-        new_model = self._current_model_for(key)
-        if not new_model or new_model not in model_values:
-            new_model = model_values[0]
-            if key == "groq":
-                self.settings.groq_model = new_model
-            elif key == "nemotron":
-                self.settings.live_streaming_model = new_model
-            elif key == "native":
-                self.settings.native_model = new_model
-            else:
-                self.settings.whisper_model = new_model
-        self._persist_settings()
-        self._put("settings", {
-            "engine": key,
-            "local_engine": self.settings.local_engine,
-            "model_values": model_values,
-            "model": new_model,
-            "live_transcription": self.settings.live_transcription,
-            "live_transcription_method": self.settings.live_transcription_method,
-        })
-        if key == "groq":
-            self._put("warn", _msg("warn.cloudEngine"))
-        if key != "local":
-            # Leaving the local engine makes an in-flight Whisper prewarm
-            # irrelevant to the UI. The daemon thread cannot be cancelled (the
-            # CUDA load has no checkpoint) and still finishes into the pooled
-            # cache, but we drop the "prewarming" state now so the frontend
-            # stops showing "Loading …" and unlocks recording/model controls
-            # for the engine that no longer needs that model.
-            lock = getattr(self, "_models_lock", None)
-            cleared = False
-            if lock is not None:
-                with lock:
-                    if (
-                        getattr(self, "_download_state", None)
-                        and self._download_state.get("state") == "prewarming"
-                    ):
-                        self._download_state = None
-                        cleared = True
-            elif (
-                getattr(self, "_download_state", None)
-                and self._download_state.get("state") == "prewarming"
-            ):
-                self._download_state = None
-                cleared = True
-            if cleared:
-                self._put("models_state", self._models_snapshot())
-        return {
-            "ok": True,
-            "engine": key,
-            "model": new_model,
-            "local_engine": self.settings.local_engine,
-            "live_transcription": self.settings.live_transcription,
-            "live_transcription_method": self.settings.live_transcription_method,
-        }
-
-    def set_ui_language(self, value: str) -> dict | None:
-        if value not in UI_LANGUAGES:
-            return
-        self.settings.ui_language = value
-        self._persist_settings()
-        return {"ok": True, "value": value}
-
-    def set_model(self, value: str) -> None:
-        if self._reject_locked_configuration():
-            return
-        if self.settings.engine == "groq":
-            self.settings.groq_model = value
-        else:
-            self.settings.whisper_model = value
-        self._persist_settings()
-        self._put("models_state", self._models_snapshot())
-        if self.settings.engine == "local":
-            self._prewarm_local_engine(value)
-
-    def _glossary_prompt(self) -> str:
-        from transcribe.glossary import build_glossary_prompt
-
-        return build_glossary_prompt(
-            self.settings.glossary,
-            getattr(self, "_meeting_glossary", []),
-        )
-
-    def set_glossary(self, value: object) -> dict:
-        if self._reject_locked_configuration():
-            return {"ok": False, "error": _msg("warn.settingsLocked")}
-        from templates import serialize_entries
-        from transcribe.glossary import normalize_entries
-
-        # Structured storage: keep {term, variants} entries as-is (collapsed
-        # to plain strings when there are no variants); flattening happens
-        # only at the prompt boundary, so the panel never degrades the data.
-        terms = serialize_entries(normalize_entries(value))
-        self.settings.glossary = terms
-        if not self._persist_settings():
-            return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
-        self._put("settings", {"glossary": list(terms)})
-        return {"ok": True, "glossary": list(terms)}
-
-    # --------------------------------------------------- glossary templates
-    def _templates_snapshot(self) -> list:
-        """Deep-copied template list for events and initial state."""
-        store = getattr(self, "_templates", None)
-        if store is None:
-            return []
-        lock = getattr(self, "_templates_lock", None)
-        if lock is None:
-            return copy.deepcopy(store.get("templates", []))
-        with lock:
-            return copy.deepcopy(store.get("templates", []))
-
-    def _ensure_template_backing_stores(self) -> None:
-        """Recover separate shared/local stores for lightweight test objects.
-
-        Production instances initialize both stores before the effective
-        overlay. Tests that construct ``WebApi`` with ``__new__`` historically
-        set only ``_templates``; deriving the backing stores keeps those tests
-        and defensive partial instances compatible.
-        """
-        if hasattr(self, "_shared_templates") and hasattr(self, "_local_templates"):
-            return
-        effective = getattr(self, "_templates", {"version": STORE_VERSION, "templates": []})
-        local_names = set(getattr(self, "_local_template_names", set()))
-        templates = effective.get("templates", []) if isinstance(effective, dict) else []
-        self._shared_templates = {
-            "version": effective.get("version", STORE_VERSION),
-            "templates": copy.deepcopy([
-                template
-                for template in templates
-                if not (
-                    isinstance(template, dict)
-                    and template.get("name")
-                    and template["name"].casefold() in local_names
-                )
-            ]),
-        }
-        self._local_templates = {
-            "version": STORE_VERSION,
-            "templates": copy.deepcopy([
-                template
-                for template in templates
-                if (
-                    isinstance(template, dict)
-                    and template.get("name")
-                    and template["name"].casefold() in local_names
-                )
-            ]),
-        }
-
-    def _rebuild_template_overlay(self) -> None:
-        """Recreate the visible store with local templates over shared ones."""
-        self._ensure_template_backing_stores()
-        effective = copy.deepcopy(self._shared_templates)
-        self._templates, self._local_template_names = merge_local_templates(
-            effective,
-            self._local_templates,
-        )
-
-    def _save_template_store(self) -> bool:
-        """Persist the shared template store; local-only templates never reach disk.
-
-        The shared and local stores remain separate in memory, so a local
-        template that shadows the same shared name cannot delete that shared
-        entry and can never leak into ``templates.json``. Callers hold
-        ``_templates_lock``, so disk writes cannot interleave.
-        """
-        self._ensure_template_backing_stores()
-        try:
-            save_templates(self._shared_templates)
-        except Exception:  # noqa: BLE001
-            log.exception("template store save failed")
-            self._put("warn", _msg("error.templateSaveFailed"))
-            return False
-        return True
-
-    def _save_local_template_store(self) -> bool:
-        """Persist personal templates only to the gitignored local store."""
-        self._ensure_template_backing_stores()
-        try:
-            save_templates(self._local_templates, LOCAL_TEMPLATES_FILE)
-        except Exception:  # noqa: BLE001
-            log.exception("local template store save failed")
-            self._put("warn", _msg("error.templateSaveFailed"))
-            return False
-        return True
-
-    def list_glossary_templates(self) -> dict:
-        """Return all stored templates for the manager UI."""
-        return {"ok": True, "templates": self._templates_snapshot()}
-
-    def save_glossary_template(self, name: object, terms: object) -> dict:
-        """Create or replace a template by name (casefold-unique).
-
-        Terms are normalized and serialized (plain strings collapse); an
-        existing template with the same name keeps its position. Emits a
-        ``glossary_templates`` event so the manager and the Recorder picker
-        stay in sync.
-        """
-        if self._reject_locked_configuration():
-            return {"ok": False, "error": _msg("warn.settingsLocked")}
-        raw_name = str(name or "").strip()
-        if not raw_name:
-            return {"ok": False, "error": _msg("error.templateNameEmpty")}
-        if len(" ".join(raw_name.split())) > MAX_TEMPLATE_NAME_CHARS:
-            return {"ok": False, "error": _msg("error.templateNameTooLong")}
-        with self._templates_lock:
-            self._ensure_template_backing_stores()
-            local = find_template(self._local_templates, raw_name) is not None
-            target_store = self._local_templates if local else self._shared_templates
-            try:
-                template = upsert_template(target_store, raw_name, terms)
-            except ValueError:
-                return {"ok": False, "error": _msg("error.templateNameEmpty")}
-            self._rebuild_template_overlay()
-            saved = (
-                self._save_local_template_store()
-                if local
-                else self._save_template_store()
-            )
-            if not saved:
-                return {"ok": False, "error": _msg("error.templateSaveFailed")}
-        self._put("glossary_templates", {"templates": self._templates_snapshot()})
-        return {"ok": True, "template": template}
-
-    def rename_glossary_template(self, old_name: object, new_name: object) -> dict:
-        """Rename a template, rejecting collisions with an existing name.
-
-        Renaming to a case-variant of the same name ("Acme" → "acme") is
-        allowed and replaces the name in place.
-        """
-        if self._reject_locked_configuration():
-            return {"ok": False, "error": _msg("warn.settingsLocked")}
-        raw_new = str(new_name or "").strip()
-        if not raw_new:
-            return {"ok": False, "error": _msg("error.templateNameEmpty")}
-        if len(" ".join(raw_new.split())) > MAX_TEMPLATE_NAME_CHARS:
-            return {"ok": False, "error": _msg("error.templateNameTooLong")}
-        with self._templates_lock:
-            self._ensure_template_backing_stores()
-            template = find_template(self._templates, str(old_name or ""))
-            if template is None:
-                return {"ok": False, "error": _msg("error.templateNotFound")}
-            target = find_template(self._templates, raw_new)
-            if target is not None and target is not template:
-                return {"ok": False, "error": _msg("error.templateNameExists")}
-            local = find_template(self._local_templates, str(old_name or "")) is not None
-            target_store = self._local_templates if local else self._shared_templates
-            backing = find_template(target_store, str(old_name or ""))
-            if backing is None:
-                return {"ok": False, "error": _msg("error.templateNotFound")}
-            renamed = dict(backing)
-            renamed["name"] = clean_template_name(raw_new)
-            index = target_store["templates"].index(backing)
-            target_store["templates"][index] = renamed
-            self._rebuild_template_overlay()
-            saved = (
-                self._save_local_template_store()
-                if local
-                else self._save_template_store()
-            )
-            if not saved:
-                return {"ok": False, "error": _msg("error.templateSaveFailed")}
-        self._put("glossary_templates", {"templates": self._templates_snapshot()})
-        return {"ok": True, "template": renamed}
-
-    def delete_glossary_template(self, name: object) -> dict:
-        """Delete a template by name; idempotent.
-
-        Applied templates are copies in the per-meeting glossary, so deleting
-        the template never breaks a meeting. Emits ``glossary_templates``.
-        """
-        if self._reject_locked_configuration():
-            return {"ok": False, "error": _msg("warn.settingsLocked")}
-        with self._templates_lock:
-            self._ensure_template_backing_stores()
-            local = find_template(self._local_templates, str(name or "")) is not None
-            target_store = self._local_templates if local else self._shared_templates
-            removed = delete_template(target_store, str(name or ""))
-            if removed:
-                self._rebuild_template_overlay()
-            saved = True
-            if removed:
-                saved = (
-                    self._save_local_template_store()
-                    if local
-                    else self._save_template_store()
-                )
-            if removed and not saved:
-                return {"ok": False, "error": _msg("error.templateSaveFailed")}
-        if removed:
-            self._put("glossary_templates", {"templates": self._templates_snapshot()})
-        return {"ok": True, "deleted": removed}
-
-    def apply_glossary_template(self, name: object) -> dict:
-        """Seed the per-meeting glossary from a stored template (apply before).
-
-        Copies the template's terms (canonical + variants, collapsed to plain
-        strings when an entry has no variants) into the ephemeral meeting
-        glossary (the Recorder chips), so recording, import, batch, and live
-        all pick them up through ``_glossary_prompt()`` with no pipeline
-        change and the variants stay editable in the panel. Also records the
-        applied template as ``_meeting_template`` provenance (name + entries)
-        for the post-transcription pass. Accepted while recording, like
-        ``set_meeting_glossary``; applied terms are copies, so deleting the
-        template later never breaks a meeting.
-        """
-        from templates import serialize_entries
-        from transcribe.glossary import normalize_entries
-
-        template = find_template(self._templates, str(name or ""))
-        if template is None:
-            return {"ok": False, "error": _msg("error.templateNotFound")}
-        terms = serialize_entries(normalize_entries(template.get("terms")))
-        self._meeting_glossary = terms
-        self._meeting_template = {
-            "name": template["name"],
-            "entries": list(template.get("terms", [])),
-        }
-        return {
-            "ok": True,
-            "meeting_glossary": list(terms),
-            "template": dict(self._meeting_template),
-        }
-
-    def apply_template_to_transcript(
-        self, name: object, preview_only: bool = False
-    ) -> dict:
-        """Apply a glossary template's post pass to the current workspace.
-
-        Deterministic rewrite (design §6): every occurrence of a term's
-        variants (and of the canonical spelling itself) is replaced with the
-        canonical form — case-insensitive, whole-word, offline, engine-free.
-
-        With ``preview_only=True`` nothing is mutated: per-segment changes
-        (index, old, new, replacement count) are returned for the UI to show
-        before committing. Otherwise copied workspace segments replace the
-        current display/raw snapshots and a ``done`` event is emitted, which marks the transcript
-        unsaved (the user re-saves explicitly — post-apply never auto-saves)
-        and refreshes the transcript view.
-        """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
-        if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": _msg("error.waitTranscription")}
-        if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": _msg("error.waitSavePrevious")}
-        if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": _msg("error.batchRunning")}
-        if getattr(self, "_analyzing", False) or getattr(
-            self, "_asking_question", False
-        ):
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        store = getattr(self, "_templates", None)
-        template = find_template(store, str(name or "")) if store is not None else None
-        if template is None:
-            return {"ok": False, "error": _msg("error.templateNotFound")}
-        segments = copy.deepcopy(list(getattr(self, "_last_segments", []) or []))
-        if not segments:
-            return {"ok": False, "error": _msg("error.noDataToSave")}
-        from transcribe.glossary import apply_entries
-
-        if preview_only:
-            changes: list[dict] = []
-            applied = 0
-            for index, segment in enumerate(segments):
-                old = (
-                    segment.get("text")
-                    if isinstance(segment, dict)
-                    else getattr(segment, "text", "")
-                )
-                clone = copy.deepcopy([segment])
-                _, seg_stats = apply_entries(clone, template.get("terms"))
-                new = (
-                    clone[0].get("text")
-                    if isinstance(clone[0], dict)
-                    else getattr(clone[0], "text", "")
-                )
-                count = sum(seg_stats.values())
-                if new != old:
-                    changes.append(
-                        {"index": index, "old": old, "new": new, "count": count}
-                    )
-                    applied += count
-            return {"ok": True, "applied": applied, "changes": changes, "preview": True}
-
-        # Keep the pre-apply snapshot for the one-level undo; a re-apply
-        # replaces the buffer so undo always restores the state before the
-        # most recent application.
-        undo = {
-            "segments": copy.deepcopy(getattr(self, "_last_segments", []) or []),
-            "raw_segments": copy.deepcopy(
-                getattr(self, "_last_segments_raw", []) or []
-            ),
-            "analysis": copy.deepcopy(getattr(self, "_last_analysis", None)),
-            "analysis_state": getattr(self, "_analysis_state", "idle"),
-            "analysis_error": copy.deepcopy(getattr(self, "_analysis_error", "")),
-            "content_dirty": bool(
-                getattr(self, "_transcript_content_dirty", False)
-            ),
-            "saved_after_apply": False,
-        }
-        segments, stats = apply_entries(segments, template.get("terms"))
-        if not stats:
-            self._template_apply_undo = None
-            return {"ok": True, "applied": 0, "changes": [], "preview": False}
-        raw_segments = copy.deepcopy(undo["raw_segments"])
-        if raw_segments:
-            apply_entries(raw_segments, template.get("terms"))
-        with self._transcribe_state_lock:
-            self._template_apply_undo = undo
-            self._last_segments = segments
-            if raw_segments:
-                self._last_segments_raw = raw_segments
-            self._content_gen += 1
-            self._transcript_content_dirty = True
-        self._clear_analysis()
-        self._clear_questions()
-        self._put(
-            "done",
-            (
-                self._last_stem,
-                self._segment_payload(segments),
-                self._last_mode,
-                {"draft": False, "finalizing": False},
-            ),
-        )
-        return {
-            "ok": True,
-            "applied": sum(stats.values()),
-            "stats": stats,
-            "changes": [],
-            "preview": False,
-        }
-
-    def undo_template_apply(self) -> dict:
-        """Revert the most recent ``apply_template_to_transcript`` (one level).
-
-        Restores the pre-apply segment snapshot and emits a ``done`` event so
-        the workspace and the save flow reflect the original text again. The
-        buffer is cleared on any fresh transcription or loaded meeting, so a
-        stale call returns ``undone: False`` instead of corrupting newer
-        content.
-        """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
-        if (
-            getattr(self, "_transcribing", False)
-            or getattr(self, "_saving_recording", False)
-            or getattr(self, "_batch_running", False)
-            or getattr(self, "_analyzing", False)
-            or getattr(self, "_asking_question", False)
-        ):
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        snapshot = getattr(self, "_template_apply_undo", None)
-        if not snapshot:
-            return {"ok": True, "undone": False}
-        restored = copy.deepcopy(snapshot["segments"])
-        with self._transcribe_state_lock:
-            self._last_segments = restored
-            self._last_segments_raw = copy.deepcopy(snapshot["raw_segments"])
-            self._template_apply_undo = None
-            self._content_gen += 1
-            self._transcript_content_dirty = bool(
-                snapshot["content_dirty"] or snapshot["saved_after_apply"]
-            )
-            self._last_analysis = copy.deepcopy(snapshot["analysis"])
-            self._analysis_state = snapshot["analysis_state"]
-            self._analysis_error = copy.deepcopy(snapshot["analysis_error"])
-        self._put("analysis_done", self._last_analysis)
-        self._put("analysis_state", self._analysis_state)
-        self._put("analysis_error", self._analysis_error)
-        self._clear_questions()
-        self._put(
-            "done",
-            (
-                self._last_stem,
-                self._segment_payload(restored),
-                self._last_mode,
-                {"draft": False, "finalizing": False},
-            ),
-        )
-        return {"ok": True, "undone": True}
-
-    def re_transcribe_with_template(self, name: object) -> dict:
-        """Re-transcribe the current/loaded meeting with a glossary template.
-
-        Reuses the normal transcription pipeline on the existing source audio
-        (the ``recordings/`` copies that ``load_meeting`` restores into
-        ``_last_wavs``, or the current workspace's tracks): the template's
-        terms seed the per-meeting glossary before the pass starts, and the
-        meeting's own mode / diarization / speaker limit are restored, so a
-        saved Call, Room, or Online meeting comes back the way it was.
-
-        The engine/model come from the current settings (the same behavior as
-        ``transcribe_last``). When the source audio is gone the API refuses
-        with ``error.retranscribeNoAudio`` and the UI should fall back to the
-        deterministic post pass (``apply_template_to_transcript``).
-        """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
-        if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": _msg("error.waitTranscription")}
-        if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": _msg("error.waitSavePrevious")}
-        if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": _msg("error.batchRunning")}
-        if getattr(self, "_analyzing", False) or getattr(
-            self, "_asking_question", False
-        ):
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        store = getattr(self, "_templates", None)
-        template = find_template(store, str(name or "")) if store is not None else None
-        if template is None:
-            return {"ok": False, "error": _msg("error.templateNotFound")}
-        existing = {
-            key: value
-            for key, value in (getattr(self, "_last_wavs", {}) or {}).items()
-            if value and Path(value).exists()
-        }
-        if not existing:
-            return {"ok": False, "error": _msg("error.retranscribeNoAudio")}
-        from templates import serialize_entries
-        from transcribe.glossary import normalize_entries
-
-        self._meeting_glossary = serialize_entries(
-            normalize_entries(template.get("terms"))
-        )
-        self._meeting_template = {
-            "name": template["name"],
-            "entries": list(template.get("terms", [])),
-        }
-        started = self._start_transcription(
-            existing,
-            self._last_stem or Path(next(iter(existing.values()))).stem,
-            mode_key=self._last_mode,
-            with_diarization=getattr(self, "_last_with_diarization", True),
-            max_speakers=getattr(self, "_last_max_speakers", None),
-            invalidate_saved_analysis=True,
-        )
-        if not started:
-            return {"ok": False, "error": _msg("error.transcriptionStartFailed")}
-        return {"ok": True}
 
     def improve_transcript(
         self,
@@ -3162,17 +610,17 @@ class WebApi:
         ``error.nemotronNoDiarization`` before starting.
         """
         if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+            return {"ok": False, "error": msg("error.stopRecordingFirst")}
         if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": _msg("error.waitTranscription")}
+            return {"ok": False, "error": msg("error.waitTranscription")}
         if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+            return {"ok": False, "error": msg("error.waitSavePrevious")}
         if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": _msg("error.batchRunning")}
+            return {"ok": False, "error": msg("error.batchRunning")}
         if getattr(self, "_analyzing", False) or getattr(
             self, "_asking_question", False
         ):
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
 
         engine_key_requested = (
             str(engine).strip() if engine is not None else ""
@@ -3184,21 +632,21 @@ class WebApi:
             "nemotron",
             "native",
         ):
-            return {"ok": False, "error": _msg("error.invalidImproveEngine")}
+            return {"ok": False, "error": msg("error.invalidImproveEngine")}
         effective_engine = engine_override or self.settings.engine
         if effective_engine == "nemotron" and with_diarization:
             # The offline replay cannot split one mixed track: refuse before
             # starting instead of claiming a speaker-separated improvement.
-            return {"ok": False, "error": _msg("error.nemotronNoDiarization")}
+            return {"ok": False, "error": msg("error.nemotronNoDiarization")}
         model_override = (
             str(model).strip() if model is not None else ""
         ) or None
         if model_override is not None or engine_override is not None:
             chosen = engine_override or self.settings.engine
-            values = _model_values(chosen)
+            values = model_values(chosen)
             candidate = model_override or self._current_model_for(chosen)
             if candidate not in values:
-                return {"ok": False, "error": _msg("error.unknownModel")}
+                return {"ok": False, "error": msg("error.unknownModel")}
             model_override = candidate
         if (engine_override or self.settings.engine) == "groq" and not getattr(
             self, "_groq_key", ""
@@ -3207,11 +655,11 @@ class WebApi:
             # engine path only fails asynchronously via probe_cloud with a
             # raw reason string), so this refuses synchronously with its own
             # key instead of starting a pass that is guaranteed to error.
-            return {"ok": False, "error": _msg("error.groqKeyMissing")}
+            return {"ok": False, "error": msg("error.groqKeyMissing")}
 
         mode = str(glossary_mode or "meeting")
         if mode not in {"none", "meeting", "template"}:
-            return {"ok": False, "error": _msg("error.invalidGlossaryMode")}
+            return {"ok": False, "error": msg("error.invalidGlossaryMode")}
         if mode == "none":
             glossary_prompt = ""
             # The explicit "no glossary" choice governs the deterministic
@@ -3241,7 +689,7 @@ class WebApi:
                 else None
             )
             if template is None:
-                return {"ok": False, "error": _msg("error.templateNotFound")}
+                return {"ok": False, "error": msg("error.templateNotFound")}
             from transcribe.glossary import build_glossary_prompt
 
             glossary_prompt = build_glossary_prompt(
@@ -3258,7 +706,7 @@ class WebApi:
             if value and Path(value).exists()
         }
         if not existing:
-            return {"ok": False, "error": _msg("error.retranscribeNoAudio")}
+            return {"ok": False, "error": msg("error.retranscribeNoAudio")}
         visible = list(getattr(self, "_last_segments", []) or [])
         quality = getattr(self, "_last_transcript_quality", "") or "improved"
         started = self._start_transcription(
@@ -3279,7 +727,7 @@ class WebApi:
             ),
         )
         if not started:
-            return {"ok": False, "error": _msg("error.transcriptionStartFailed")}
+            return {"ok": False, "error": msg("error.transcriptionStartFailed")}
         return {"ok": True}
 
     def set_them_name(self, name: object) -> dict:
@@ -3297,8 +745,8 @@ class WebApi:
         change survives and shows up in meeting history.
         """
         clean_name = str(name or "").strip()
-        if len(clean_name) > MAX_SPEAKER_NAME_CHARS:
-            return {"ok": False, "error": _msg("error.themNameTooLong")}
+        if len(clean_name) > max_speaker_name_chars:
+            return {"ok": False, "error": msg("error.themNameTooLong")}
         if self._loaded_meeting_active():
             return self._apply_loaded_them_name(self._loaded_stem, clean_name)
         self._them_name = clean_name
@@ -3317,8 +765,8 @@ class WebApi:
         edit both title and speaker name for the open meeting.
         """
         title = str(value or "").strip()
-        if len(title) > MAX_MEETING_TITLE_CHARS:
-            return {"ok": False, "error": _msg("error.meetingTitleTooLong")}
+        if len(title) > max_meeting_title_chars:
+            return {"ok": False, "error": msg("error.meetingTitleTooLong")}
         if self._loaded_meeting_active():
             return self._save_loaded_meeting_title(self._loaded_stem, title)
         self._meeting_title = title
@@ -3366,7 +814,7 @@ class WebApi:
         with self._transcribe_state_lock:
             segments = getattr(self, "_last_segments", None)
             if not segments:
-                return {"ok": False, "error": _msg("error.noDataToSave")}
+                return {"ok": False, "error": msg("error.noDataToSave")}
             them_segments = [
                 segment for segment in segments
                 if getattr(segment, "speaker", None) == "them"
@@ -3396,7 +844,7 @@ class WebApi:
                     segment.speaker_name = current or None
                 return {
                     "ok": False,
-                    "error": _msg("error.unexpected", message=str(exc)),
+                    "error": msg("error.unexpected", message=str(exc)),
                     "them_name": current,
                 }
             self._content_gen += 1
@@ -3421,7 +869,7 @@ class WebApi:
         except (OSError, ValueError) as exc:
             return {
                 "ok": False,
-                "error": _msg("error.unexpected", message=str(exc)),
+                "error": msg("error.unexpected", message=str(exc)),
                 "meeting_title": current,
             }
         self._emit_meeting_history()
@@ -3515,14 +963,14 @@ class WebApi:
     def set_speaker_names(self, names: object) -> dict:
         """Apply one custom name per detected Room/import speaker identity."""
         if self._configuration_locked():
-            return {"ok": False, "error": _msg("warn.settingsLocked")}
+            return {"ok": False, "error": msg("warn.settingsLocked")}
         if getattr(self, "_last_transcript_is_draft", False):
-            return {"ok": False, "error": _msg("error.draftNotFinal")}
+            return {"ok": False, "error": msg("error.draftNotFinal")}
         if not getattr(self, "_last_segments", None):
-            return {"ok": False, "error": _msg("error.noDataToSave")}
+            return {"ok": False, "error": msg("error.noDataToSave")}
 
         if not isinstance(names, dict):
-            return {"ok": False, "error": _msg("error.invalidSpeakerNames")}
+            return {"ok": False, "error": msg("error.invalidSpeakerNames")}
 
         # The transcription worker swaps ``_last_segments`` under this same
         # lock; hold it for the whole read-modify-write so a save landing on a
@@ -3532,15 +980,15 @@ class WebApi:
             self._ensure_speaker_ids(self._last_segments)
             speaker_ids = list(self._speaker_name_map(self._last_segments))
             if not speaker_ids:
-                return {"ok": False, "error": _msg("error.noSegmentsRemap")}
+                return {"ok": False, "error": msg("error.noSegmentsRemap")}
             clean_names = {
                 speaker_id: str(names.get(speaker_id) or "").strip()
                 for speaker_id in speaker_ids
             }
             if any(
-                len(name) > MAX_SPEAKER_NAME_CHARS for name in clean_names.values()
+                len(name) > max_speaker_name_chars for name in clean_names.values()
             ):
-                return {"ok": False, "error": _msg("error.speakerNameTooLong")}
+                return {"ok": False, "error": msg("error.speakerNameTooLong")}
 
             stem = self._last_stem or "meeting"
             previous_names = [segment.speaker_name for segment in self._last_segments]
@@ -3564,7 +1012,7 @@ class WebApi:
                     self._meeting_speaker_names.pop(stem, None)
                 else:
                     self._meeting_speaker_names[stem] = previous_override
-                return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+                return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
 
             self._content_gen += 1
         self._emit_meeting_history()
@@ -3579,802 +1027,9 @@ class WebApi:
         name = str(value or "").strip()
         self.settings.me_name = name
         if not self._persist_settings():
-            return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
+            return {"ok": False, "error": msg("warn.settingsSaveFailed")}
         self._put("settings", {"me_name": name})
         return {"ok": True, "me_name": name}
-
-    def set_meeting_glossary(self, value: object) -> dict:
-        from templates import serialize_entries
-        from transcribe.glossary import normalize_entries
-
-        terms = serialize_entries(normalize_entries(value))
-        self._meeting_glossary = terms
-        return {"ok": True, "meeting_glossary": list(terms)}
-
-    def set_openrouter_model(self, value: str) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        model = (value or DEFAULT_OPENROUTER_MODEL).strip()
-        if not valid_openrouter_model_id(model):
-            return {
-                "ok": False,
-                "error": _msg("error.invalidOpenrouterModel"),
-            }
-        self.settings.openrouter_model = model
-        self._persist_settings()
-        return {"ok": True, "model": model}
-
-    def set_groq_analysis_model(self, value: str) -> dict:
-        """Pin the Groq analysis model (catalog ids only; no free-form ids)."""
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        model = (value or DEFAULT_GROQ_ANALYSIS_MODEL).strip()
-        if groq_analysis_model(model) is None:
-            return {"ok": False, "error": _msg("error.invalidGroqModel")}
-        self.settings.groq_analysis_model = model
-        self._persist_settings()
-        self._put("settings", {"groq_analysis_model": model})
-        return {"ok": True, "model": model}
-
-    def list_groq_analysis_models(self) -> dict:
-        """The curated Groq analysis catalog for the settings dropdown.
-
-        Static by design: Groq's /models endpoint mixes in transcription and
-        enterprise models with no free/paid metadata, while this catalog is
-        the honest, verified subset — each entry carries the selection-warning
-        flag and the chunk ceiling the run will actually use.
-        """
-        models = [
-            {
-                "id": model["id"],
-                "name": model["name"],
-                "context_length": model["context_length"],
-                "strict_tpm": model["strict_tpm"],
-                "max_chunk_chars": model["max_chunk_chars"],
-            }
-            for model in GROQ_ANALYSIS_MODELS
-        ]
-        return {"ok": True, "models": models}
-
-    def set_analysis_provider(self, value: str) -> dict:
-        """Select the provider used by both summary generation and Q&A."""
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        provider = str(value or "").strip().lower()
-        if provider not in ANALYSIS_PROVIDERS:
-            return {
-                "ok": False,
-                "error": _msg("error.unknownAnalysisProvider", value=provider),
-            }
-        if provider == "custom" and (
-            not self.settings.custom_api_base_url
-            or not self.settings.custom_api_model
-        ):
-            return {"ok": False, "error": _msg("error.customApiNotConfigured")}
-        self.settings.analysis_provider = provider
-        self._persist_settings()
-        self._put("settings", {"analysis_provider": provider})
-        return {"ok": True, "provider": provider}
-
-    def set_analysis_focus_default(self, sections=None, emphasis=None) -> dict:
-        """Persist the default summary focus for future analyses.
-
-        Only the section list and detail level are stored; the free-text
-        instructions are ephemeral per-meeting input and never persisted.
-        """
-        from analysis.core import normalize_focus
-
-        normalized = normalize_focus({
-            "sections": sections if isinstance(sections, list) else [],
-            "emphasis": emphasis if isinstance(emphasis, str) else "",
-            "instructions": "",
-        })
-        self.settings.analysis_focus = {
-            "sections": normalized["sections"],
-            "emphasis": normalized["emphasis"],
-        }
-        self._persist_settings()
-        self._put("settings", {"analysis_focus": self.settings.analysis_focus})
-        return {"ok": True, "analysis_focus": self.settings.analysis_focus}
-
-    def list_custom_models(
-        self,
-        base_url: str,
-        api_key: str = "",
-        force_refresh: bool = False,
-    ) -> dict:
-        """Fetch and cache one OpenAI-compatible ``GET /models`` catalogue."""
-        try:
-            from analysis.custom_api import list_models, normalize_base_url
-
-            normalized_url = normalize_base_url(base_url)
-        except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": _exception_msg(exc), "models": []}
-        key = str(api_key or "").strip() or self._custom_api_key
-        identity = (normalized_url, key)
-        cached = getattr(self, "_custom_models_cache", None)
-        cached_at = getattr(self, "_custom_models_cache_at", 0.0)
-        cache_ttl = getattr(self, "_custom_models_cache_ttl", 300.0)
-        if (
-            cached is not None
-            and getattr(self, "_custom_models_cache_identity", None) == identity
-            and not force_refresh
-            and time.monotonic() - cached_at < cache_ttl
-        ):
-            return {"ok": True, "base_url": normalized_url, "models": cached}
-        try:
-            models = list_models(normalized_url, key)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("Custom API model list failed: %s", exc)
-            return {"ok": False, "error": _exception_msg(exc), "models": []}
-        self._custom_models_cache = models
-        self._custom_models_cache_at = time.monotonic()
-        self._custom_models_cache_identity = identity
-        return {"ok": True, "base_url": normalized_url, "models": models}
-
-    def save_custom_api(self, base_url: str, model: str, api_key: str = "") -> dict:
-        """Validate, persist, and activate the Custom API provider."""
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        existing = current_tokens()
-        key = str(api_key or "").strip() or (existing.get("CUSTOM_API_KEY") or "")
-        catalogue = self.list_custom_models(base_url, key)
-        if not catalogue.get("ok"):
-            return catalogue
-        selected = str(model or "").strip()
-        known_ids = {
-            str(item.get("id") or "")
-            for item in catalogue.get("models", [])
-            if isinstance(item, dict)
-        }
-        if not selected or selected not in known_ids:
-            return {"ok": False, "error": _msg("error.customApiModelUnavailable")}
-        try:
-            from credentials import save_tokens
-
-            save_tokens(
-                existing.get("GROQ_API_KEY") or "",
-                existing.get("HF_TOKEN") or "",
-                openrouter_api_key=existing.get("OPENROUTER_API_KEY") or "",
-                custom_api_key=key,
-            )
-        except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
-        self._custom_api_key = key
-        self.settings.custom_api_base_url = str(catalogue["base_url"])
-        self.settings.custom_api_model = selected
-        self.settings.analysis_provider = "custom"
-        self._persist_settings()
-        self._put("settings", {
-            "analysis_provider": "custom",
-            "custom_api_base_url": self.settings.custom_api_base_url,
-            "custom_api_model": selected,
-        })
-        return {
-            "ok": True,
-            "provider": "custom",
-            "base_url": self.settings.custom_api_base_url,
-            "model": selected,
-            "credential_saved": bool(key),
-        }
-
-    def list_openrouter_models(self, force_refresh: bool = False) -> dict:
-        """Return current compatible models plus the random free router."""
-        random_model = {
-            "id": DEFAULT_OPENROUTER_MODEL,
-            "name": DEFAULT_OPENROUTER_MODEL,
-            "context_length": None,
-            "expiration_date": None,
-            "is_free": True,
-            "prompt_price": 0.0,
-            "completion_price": 0.0,
-            "supports_structured_output": True,
-        }
-        cached = getattr(self, "_openrouter_models_cache", None)
-        cached_at = getattr(self, "_openrouter_models_cache_at", 0.0)
-        cache_ttl = getattr(self, "_openrouter_models_cache_ttl", 300.0)
-        cache_age = time.monotonic() - cached_at
-        cache_fresh = (
-            cached is not None
-            and not force_refresh
-            and cache_age < cache_ttl
-        )
-        if cache_fresh:
-            return {"ok": True, "models": [random_model, *cached]}
-        try:
-            from analysis import list_models
-
-            models = list_models()
-        except Exception as exc:  # noqa: BLE001
-            log.warning("OpenRouter model list failed: %s", exc)
-            return {"ok": False, "error": _msg("error.unexpected", message=str(exc)), "models": [random_model]}
-        self._openrouter_models_cache = models
-        self._openrouter_models_cache_at = time.monotonic()
-        return {"ok": True, "models": [random_model, *models]}
-
-    def _openrouter_supports_structured_output(self, model_id: str) -> bool:
-        """Use relaxed JSON prompting for catalog models without schema support."""
-        if model_id == DEFAULT_OPENROUTER_MODEL:
-            return True
-        cached = getattr(self, "_openrouter_models_cache", None)
-        if cached is None:
-            try:
-                from analysis import list_models
-
-                cached = list_models()
-                self._openrouter_models_cache = cached
-                self._openrouter_models_cache_at = time.monotonic()
-            except Exception as exc:  # noqa: BLE001
-                log.warning("OpenRouter model capability lookup failed: %s", exc)
-                return False
-        for model in cached:
-            if model.get("id") == model_id:
-                return bool(model.get("supports_structured_output", True))
-        return False
-
-    def _resolve_chunk_cap(self, provider: str, model: str) -> int:
-        """Transcript-chunk cap for the analysis model (24k floor, 128k ceiling).
-
-        Only OpenRouter models with a known catalogue context window get a
-        larger cap than the conservative 24k default; Custom APIs and the
-        random free router keep it. Groq models carry their own catalog
-        ceiling: the strict-TPM family must fit a request plus its answer
-        inside 8K tokens/minute, so it is capped below 24k regardless of its
-        context window. May fetch the model catalogue on a cold cache — call
-        it from a worker thread, never the UI thread.
-        """
-        if provider == "groq":
-            entry = groq_analysis_model(model)
-            if entry:
-                return int(entry["max_chunk_chars"])
-            return MAX_CHUNK_CHARS
-        if provider != "openrouter" or model == DEFAULT_OPENROUTER_MODEL:
-            return MAX_CHUNK_CHARS
-        context_length = None
-        for entry in self.list_openrouter_models().get("models", []):
-            if entry.get("id") == model:
-                context_length = entry.get("context_length")
-                break
-        from analysis.core import chunk_cap_for_context
-
-        return chunk_cap_for_context(context_length)
-
-    def _resolve_model_name(self, model_id: str) -> str:
-        """Return a human-friendly model name if the catalogue is already loaded.
-
-        Deliberately never triggers a network fetch: if the cache is empty we
-        fall back to the raw id rather than block the worker thread on an HTTP
-        call. The catalogue is normally warm by the time an analysis completes
-        because the user picked the model from the settings dialog.
-        """
-        if not model_id:
-            return ""
-        if model_id == DEFAULT_OPENROUTER_MODEL:
-            return DEFAULT_OPENROUTER_MODEL
-        cached = getattr(self, "_openrouter_models_cache", None)
-        if not cached:
-            return model_id
-        for model in cached:
-            if model.get("id") == model_id:
-                name = model.get("name")
-                return str(name) if isinstance(name, str) and name.strip() else model_id
-        return model_id
-
-    def _analysis_output_language(self, segments: list) -> Optional[str]:
-        """The language analysis results must be written in: the transcript's
-        own language (forced by the user's recognition setting, else the
-        language the recognizer detected). ``None`` falls back to the base
-        prompt, which asks for the transcript's predominant language."""
-        setting = (self.settings.language or "").strip().lower()
-        if setting and setting != "auto":
-            return setting
-        for seg in segments:
-            lang = getattr(seg, "language", None)
-            if lang:
-                return str(lang)
-        return None
-
-    def _resolve_analysis_model_name(self, provider: str, model_id: str) -> str:
-        if provider == "openrouter":
-            return self._resolve_model_name(model_id)
-        if provider == "groq":
-            entry = groq_analysis_model(model_id)
-            if entry:
-                return str(entry["name"])
-            return model_id
-        cached = getattr(self, "_custom_models_cache", None) or []
-        for model in cached:
-            if model.get("id") == model_id:
-                name = model.get("name")
-                return str(name) if isinstance(name, str) and name.strip() else model_id
-        return model_id
-
-    def set_openrouter_data_collection(self, value: bool) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        enabled = bool(value)
-        self.settings.openrouter_allow_data_collection = enabled
-        self._persist_settings()
-        return {"ok": True, "enabled": enabled}
-
-    def _current_model_value(self) -> str:
-        return self._current_model_for(self.settings.engine)
-
-    def _current_model_for(self, engine_key: str) -> str:
-        if engine_key == "groq":
-            return self.settings.groq_model
-        if engine_key == "nemotron":
-            return self.settings.live_streaming_model
-        if engine_key == "native":
-            return self.settings.native_model
-        return self.settings.whisper_model
-
-    def set_language(self, value: str) -> None:
-        if self._reject_locked_configuration():
-            return
-        self.settings.language = value
-        self._persist_settings()
-
-    def set_theme(self, theme: str) -> None:
-        if theme not in {"dark", "light"}:
-            theme = "dark"
-        self.settings.theme = theme
-        self._persist_settings()
-        self._put("theme", theme)
-
-    def set_theme_style(self, style: str) -> None:
-        if style not in {"studio", "indigo"}:
-            style = "studio"
-        self.settings.theme_style = style
-        self._persist_settings()
-        self._put("theme_style", style)
-
-    def set_animations(self, enabled: bool) -> None:
-        self.settings.animations = bool(enabled)
-        self._persist_settings()
-        self._put("settings", {"animations": bool(enabled)})
-
-    def set_delete_wav(self, value: bool) -> None:
-        if self._reject_locked_configuration():
-            return
-        self.settings.delete_wav_after = bool(value)
-        self._persist_settings()
-
-    def set_recording_audio_format(self, value: str) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        if value not in RECORDING_AUDIO_FORMATS:
-            return {
-                "ok": False,
-                "error": _msg("error.invalidAudioFormat", value=value),
-            }
-        self.settings.recording_audio_format = value
-        self._persist_settings()
-        self._put("settings", {"recording_audio_format": value})
-        return {"ok": True, "value": value}
-
-    def set_auto_save_transcript(self, value: bool) -> None:
-        if self._reject_locked_configuration():
-            return
-        self.settings.auto_save_transcript = bool(value)
-        self._persist_settings()
-        self._put("settings", {"auto_save_transcript": self.settings.auto_save_transcript})
-
-    def set_auto_save_analysis(self, value: bool) -> None:
-        if self._reject_locked_configuration():
-            return
-        self.settings.auto_save_analysis = bool(value)
-        self._persist_settings()
-        self._put("settings", {"auto_save_analysis": self.settings.auto_save_analysis})
-
-    def set_analysis_reasoning(self, value: object) -> dict:
-        """Toggle the analysis model's hidden-reasoning pass for summaries.
-
-        On by default (reasoning improves factual grounding of the summary);
-        off makes hybrid-reasoning models answer in seconds. Persists
-        immediately and mirrors the value through a ``settings`` event, like
-        every sibling preference setter.
-        """
-        if self._reject_locked_configuration():
-            return {"ok": False, "error": _msg("warn.settingsLocked")}
-        self.settings.analysis_reasoning = bool(value)
-        self._persist_settings()
-        self._put(
-            "settings",
-            {"analysis_reasoning": self.settings.analysis_reasoning},
-        )
-        return {"ok": True, "value": self.settings.analysis_reasoning}
-
-    def set_glossary_auto_apply(self, value: object) -> dict:
-        """Toggle the deterministic post-transcript glossary rewrite.
-
-        Persists immediately like every other preference setter and mirrors
-        the value through a ``settings`` event, so a restarted frontend keeps
-        the toggle in sync. Refused while the configuration is locked
-        (recording/transcription/analysis in flight), like the sibling
-        toggles.
-        """
-        if self._reject_locked_configuration():
-            return {"ok": False, "error": _msg("warn.settingsLocked")}
-        self.settings.glossary_auto_apply = bool(value)
-        self._persist_settings()
-        self._put(
-            "settings",
-            {"glossary_auto_apply": self.settings.glossary_auto_apply},
-        )
-        return {"ok": True, "value": self.settings.glossary_auto_apply}
-
-    def _glossary_draft_readiness(self) -> tuple[str, bool]:
-        """Which analysis provider can draft a template right now.
-
-        OpenRouter is ready when its key is saved (the model has a default);
-        Custom API is ready when a model is selected on a valid base URL —
-        the key stays optional because localhost servers rarely need one;
-        Groq is ready when the shared transcription key is saved (the model
-        has a default).
-        """
-        provider = self.settings.analysis_provider
-        if provider == "custom":
-            base_url = str(self.settings.custom_api_base_url or "").strip()
-            model = str(self.settings.custom_api_model or "").strip()
-            return ("custom", bool(base_url and model))
-        if provider == "groq":
-            return ("groq", bool(getattr(self, "_groq_key", "")))
-        return ("openrouter", bool(getattr(self, "_openrouter_key", "")))
-
-    def get_glossary_draft_state(self) -> dict:
-        """Readiness for the hub's AI "Generate" button (no caching)."""
-        provider, ready = self._glossary_draft_readiness()
-        return {"ok": True, "ready": ready, "provider": provider}
-
-    def get_glossary_draft_prompt(self, description: object, target: object = None) -> dict:
-        """The paste-ready prompt text for the manual external-AI draft flow.
-
-        Purely local text assembly — no provider readiness required and
-        nothing leaves the machine until the user pastes it somewhere.
-        """
-        from analysis.glossary_draft import (
-            DraftDescriptionError,
-            build_glossary_draft_prompt,
-        )
-
-        try:
-            prompt = build_glossary_draft_prompt(
-                description,
-                target=target,
-                output_language=self.settings.ui_language or None,
-            )
-        except DraftDescriptionError:
-            return {"ok": False, "error": _msg("error.draftDescriptionRequired")}
-        return {"ok": True, "prompt": prompt}
-
-    def import_glossary_draft(self, text: object) -> dict:
-        """Parse a manually pasted external-AI answer into draft entries.
-
-        Local parsing only. On failure the payload carries ``detail`` — the
-        raw parse error text the UI offers to copy back into the external AI
-        together with its JSON, so the AI can fix its own answer.
-        """
-        from analysis.core import AnalysisError
-        from analysis.glossary_draft import parse_glossary_draft_text
-
-        try:
-            entries = parse_glossary_draft_text(text)
-        except AnalysisError as exc:
-            return {
-                "ok": False,
-                "error": _msg("error.draftImportFailed"),
-                "detail": str(exc),
-            }
-        return {"ok": True, "entries": entries}
-
-    def generate_glossary_draft(self, description: object, target: object = None, existing: object = None) -> dict:
-        """Draft glossary entries from a role/topic description.
-
-        Calls the configured analysis provider with the description only —
-        never a transcript, meeting, or glossary content — and returns the
-        normalized entry list. ``target`` is the requested entry count (the
-        core clamps it to 10..250; junk falls back to 100). Nothing is saved:
-        the draft lands in the frontend editor and persists only through the
-        existing manual save.
-        """
-        from analysis.core import AnalysisError
-        from analysis.glossary_draft import (
-            DraftDescriptionError,
-            DraftProviderError,
-            clean_description,
-            generate_glossary_draft as _generate,
-        )
-
-        provider, ready = self._glossary_draft_readiness()
-        if not ready:
-            return {"ok": False, "error": _msg("error.draftProviderNotReady")}
-        if not clean_description(description):
-            return {"ok": False, "error": _msg("error.draftDescriptionRequired")}
-        model = (
-            self.settings.openrouter_model
-            if provider == "openrouter"
-            else (
-                self.settings.groq_analysis_model
-                if provider == "groq"
-                else self.settings.custom_api_model
-            )
-        )
-        try:
-            if provider == "openrouter":
-                from analysis import openrouter as transport_module
-
-                request_json = transport_module._request_json
-                # Inside the guarded block: a catalogue hiccup (or any
-                # unexpected failure in the capability lookup) must surface
-                # as a localized payload, not a rejected JS promise.
-                structured = self._openrouter_supports_structured_output(model)
-            elif provider == "groq":
-                from analysis import groq as transport_module
-
-                request_json = transport_module._request_json
-                structured = True
-            else:
-                from analysis import custom_api as transport_module
-
-                def request_json(
-                    payload, api_key, _base=self.settings.custom_api_base_url
-                ):
-                    return transport_module._request_json(
-                        payload, api_key, base_url=_base
-                    )
-
-                structured = True
-            entries = _generate(
-                description,
-                provider=provider,
-                transport=request_json,
-                model=model,
-                api_key=(
-                    self._openrouter_key
-                    if provider == "openrouter"
-                    else (
-                        self._groq_key
-                        if provider == "groq"
-                        else self._custom_api_key
-                    )
-                ),
-                base_url=self.settings.custom_api_base_url or "",
-                output_language=self.settings.ui_language or None,
-                structured_output=structured,
-                target=target,
-                existing=existing,
-                # Drafting a term list is a divergent task; hybrid-reasoning
-                # models skip their hidden-reasoning pass so generation does
-                # not stall for minutes before the JSON appears.
-                disable_reasoning=(provider == "openrouter"),
-                disable_thinking=(provider == "custom"),
-                disable_reasoning_effort=(provider == "groq"),
-                # The same privacy contract as summary/Q&A: the user's
-                # data-collection choice travels with every OpenRouter
-                # request ("deny" unless explicitly allowed).
-                provider_options=(
-                    {
-                        "data_collection": (
-                            "allow"
-                            if self.settings.openrouter_allow_data_collection
-                            else "deny"
-                        )
-                    }
-                    if provider == "openrouter"
-                    else None
-                ),
-            )
-        except (DraftDescriptionError, DraftProviderError) as exc:
-            return {"ok": False, "error": _exception_msg(exc)}
-        except AnalysisError as exc:
-            return {"ok": False, "error": _exception_msg(exc)}
-        except Exception as exc:  # noqa: BLE001
-            # A raw transport failure (dropped connection, timeout) must
-            # still surface as a localized payload, not a rejected promise.
-            return {"ok": False, "error": _exception_msg(exc)}
-        return {"ok": True, "entries": entries}
-
-    def set_live_transcription(self, value: bool) -> None:
-        if self._reject_locked_configuration():
-            return
-        if self.settings.engine in ("nemotron", "native"):
-            # Nemotron is a streaming engine: live is inherent, never
-            # configurable. The native offline engine has no live path at
-            # all. A stale caller cannot change either.
-            return
-        idle_before = self._local_engine_idle_at_startup()
-        self.settings.live_transcription = bool(value)
-        if (
-            self.settings.live_transcription
-            and self.settings.live_transcription_method == "streaming"
-        ):
-            self.settings.live_transcription_method = "chunked"
-        self._persist_settings()
-        self._put("settings", {
-            "live_transcription": self.settings.live_transcription,
-            "live_transcription_method": self.settings.live_transcription_method,
-        })
-        self._prewarm_if_engine_needed_again(idle_before)
-
-    def set_live_transcription_method(self, value: str) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        if value not in LIVE_TRANSCRIPTION_METHODS:
-            return {
-                "ok": False,
-                "error": _msg("error.invalidLiveSetting", value=value),
-            }
-        if self.settings.engine == "nemotron":
-            # Always streaming on this engine; other methods are a no-op.
-            return {"ok": True, "value": self.settings.live_transcription_method}
-        if value == "streaming" and self.settings.engine in (
-            "local",
-            "groq",
-            "native",
-        ):
-            # Streaming is the Nemotron model's responsibility: WhisperX,
-            # Groq, and the native offline engine can only run chunked live.
-            # The UI does not offer this call.
-            return {"ok": False, "error": _msg("error.streamingNotSupported")}
-        idle_before = self._local_engine_idle_at_startup()
-        self.settings.live_transcription_method = value
-        self._persist_settings()
-        self._put("settings", {"live_transcription_method": value})
-        self._prewarm_if_engine_needed_again(idle_before)
-        return {"ok": True, "value": value}
-
-    def set_live_streaming_model(self, value: str) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        if value not in LIVE_STREAMING_MODELS:
-            return {
-                "ok": False,
-                "error": _msg("error.invalidLiveSetting", value=value),
-            }
-        self.settings.live_streaming_model = value
-        self._persist_settings()
-        self._put("settings", {"live_streaming_model": value})
-        return {"ok": True, "value": value}
-
-    def set_post_stop_transcription(self, value: str) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        if value not in POST_STOP_TRANSCRIPTION_ACTIONS:
-            return {
-                "ok": False,
-                "error": _msg("error.invalidLiveSetting", value=value),
-            }
-        idle_before = self._local_engine_idle_at_startup()
-        self.settings.post_stop_transcription = value
-        self._persist_settings()
-        self._put("settings", {"post_stop_transcription": value})
-        self._prewarm_if_engine_needed_again(idle_before)
-        return {"ok": True, "value": value}
-
-    def set_live_chunk_seconds(self, value: float) -> None:
-        if self._reject_locked_configuration():
-            return
-        try:
-            seconds = float(value)
-        except (TypeError, ValueError):
-            self._put(
-                "warn",
-                _msg("warn.liveIntervalInvalid"),
-            )
-            return
-        if not math.isfinite(seconds):
-            self._put(
-                "warn",
-                _msg("warn.liveIntervalInvalid"),
-            )
-            return
-        if seconds < 1.0:
-            seconds = 1.0
-        if seconds > 600.0:
-            seconds = 600.0
-        self.settings.live_chunk_seconds = seconds
-        self._persist_settings()
-        self._put("settings", {"live_chunk_seconds": self.settings.live_chunk_seconds})
-
-    def _reregister_hotkeys(self) -> None:
-        manager = getattr(self, "_hotkey_mgr", None)
-        if manager is not None:
-            manager.reregister({
-                "start": self.settings.global_hotkey_start,
-                "stop": self.settings.global_hotkey_stop,
-            })
-
-    def set_global_hotkey_start(self, value: str) -> dict:
-        if self._reject_locked_configuration():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        previous = self.settings.global_hotkey_start
-        self.settings.global_hotkey_start = str(value or "").strip().lower()
-        if not self._persist_settings():
-            self.settings.global_hotkey_start = previous
-            self._put("settings", {"global_hotkey_start": previous})
-            return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
-        self._put("settings", {"global_hotkey_start": self.settings.global_hotkey_start})
-        self._reregister_hotkeys()
-        return {"ok": True, "value": self.settings.global_hotkey_start}
-
-    def set_global_hotkey_stop(self, value: str) -> dict:
-        if self._reject_locked_configuration():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        previous = self.settings.global_hotkey_stop
-        self.settings.global_hotkey_stop = str(value or "").strip().lower()
-        if not self._persist_settings():
-            self.settings.global_hotkey_stop = previous
-            self._put("settings", {"global_hotkey_stop": previous})
-            return {"ok": False, "error": _msg("warn.settingsSaveFailed")}
-        self._put("settings", {"global_hotkey_stop": self.settings.global_hotkey_stop})
-        self._reregister_hotkeys()
-        return {"ok": True, "value": self.settings.global_hotkey_stop}
-
-    # ---------------------------------------------------------- devices
-    def _populate_devices(self) -> None:
-        from audio import devices as devmod
-        try:
-            inputs = devmod.list_input_devices()
-        except devmod.DeviceError:
-            inputs = []
-        try:
-            loopbacks = devmod.list_loopback_devices()
-        except devmod.DeviceError:
-            loopbacks = []
-        self._input_choices = [DeviceChoice(label=d.label, info=d) for d in inputs] or [
-            DeviceChoice("—", None)
-        ]
-        if loopbacks:
-            current = loopbacks[0]
-            self._loopback_choices = [
-                DeviceChoice(label=current.label, info=current, automatic=True),
-                *[DeviceChoice(label=d.label, info=d) for d in loopbacks],
-            ]
-        else:
-            self._loopback_choices = [DeviceChoice("—", None)]
-
-    def _device_state(self) -> dict:
-        return {
-            "mic_values": [
-                {"name": c.label, "automatic": c.automatic}
-                for c in self._input_choices
-            ],
-            "loopback_values": [
-                {"name": c.label, "automatic": c.automatic}
-                for c in self._loopback_choices
-            ],
-            "mic": self._current_device_label("mic"),
-            "loopback": self._current_device_label("loopback"),
-            "loopback_auto": self.settings.loopback_auto,
-        }
-
-    def list_devices(self) -> dict:
-        if self._configuration_locked():
-            return self._device_state()
-        self._populate_devices()
-        return self._device_state()
-
-    def set_devices(self, mic_label: str, lb_label: str) -> None:
-        if self._reject_locked_configuration():
-            return
-        self.settings.input_device = _device_identity(self._choice_info("mic", mic_label))
-        choice = self._choice("loopback", lb_label)
-        self.settings.loopback_auto = bool(choice and choice.automatic)
-        if choice is not None and not choice.automatic:
-            self.settings.loopback_device = _device_identity(choice.info)
-        self._persist_settings()
-
-    def _choice(self, which: str, label: str) -> Optional[DeviceChoice]:
-        choices = self._input_choices if which == "mic" else self._loopback_choices
-        for choice in choices:
-            if choice.label == label:
-                return choice
-        return None
-
-    def _choice_info(self, which: str, label: str):
-        choice = self._choice(which, label)
-        return choice.info if choice is not None else None
 
     def _restore_last_recording(self) -> None:
         from audio.io import find_recording_audio, source_audio_files
@@ -4406,104 +1061,6 @@ class WebApi:
             self._last_mode = "room"
         self._last_stem = stem
 
-    def get_meeting_audio(self) -> dict:
-        """Playable source-audio URLs for the current workspace meeting.
-
-        Read-only: reports only tracks that still exist on disk, so a deleted
-        source file simply disappears from the player instead of breaking it.
-        URLs point at the loopback media server because WebView2 refuses
-        ``file://`` media on the page's HTTP origin.
-        """
-        from audio.media_server import url_for as media_url_for
-
-        tracks = []
-        for label, value in (getattr(self, "_last_wavs", {}) or {}).items():
-            path = Path(value)
-            if path.is_file():
-                tracks.append({"label": label, "url": media_url_for(path)})
-        tracks.sort(key=lambda track: (track["label"] != "me", track["label"]))
-        return {"ok": True, "tracks": tracks}
-
-    # ---------------------------------------------------------- credentials
-    def save_credentials(self, groq: str, hf: str, openrouter: str = "") -> dict:
-        from credentials import (
-            current_tokens,
-            save_tokens,
-            verify_groq,
-            verify_hf,
-            verify_openrouter,
-        )
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        existing = current_tokens()
-        g = groq.strip() if groq and groq.strip() else (existing.get("GROQ_API_KEY") or "")
-        h = hf.strip() if hf and hf.strip() else (existing.get("HF_TOKEN") or "")
-        o = (
-            openrouter.strip()
-            if openrouter and openrouter.strip()
-            else (existing.get("OPENROUTER_API_KEY") or "")
-        )
-        c = existing.get("CUSTOM_API_KEY") or ""
-        try:
-            save_tokens(g, h, openrouter_api_key=o, custom_api_key=c)
-        except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
-        self._groq_key = g
-        self._hf_key = h
-        self._openrouter_key = o
-        return {
-            "ok": True,
-            "groq": verify_groq(g),
-            "hf": verify_hf(h),
-            "openrouter": verify_openrouter(o),
-        }
-
-    def verify_credentials(self, groq: str, hf: str, openrouter: str = "") -> dict:
-        from credentials import current_tokens, verify_groq, verify_hf, verify_openrouter
-        # Mirror save_credentials: an empty field means "the stored key is kept",
-        # so resolve it before verifying — otherwise the UI would always report a
-        # saved key as "not provided" right after opening Settings.
-        existing = current_tokens()
-        g = groq.strip() if groq and groq.strip() else (existing.get("GROQ_API_KEY") or "")
-        h = hf.strip() if hf and hf.strip() else (existing.get("HF_TOKEN") or "")
-        o = (
-            openrouter.strip()
-            if openrouter and openrouter.strip()
-            else (existing.get("OPENROUTER_API_KEY") or "")
-        )
-        return {
-            "groq": verify_groq(g),
-            "hf": verify_hf(h),
-            "openrouter": verify_openrouter(o),
-        }
-
-    def get_credentials(self) -> dict:
-        return current_tokens()
-
-    def delete_credential(self, name: str) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        if name not in TOKEN_NAMES:
-            return {
-                "ok": False,
-                "error": _msg("error.unknownToken", name=name),
-            }
-        try:
-            delete_token(name)
-        except Exception as e:  # noqa: BLE001
-            return {"ok": False, "error": _msg("error.unexpected", message=str(e))}
-        if name == "GROQ_API_KEY":
-            self._groq_key = ""
-        elif name == "HF_TOKEN":
-            self._hf_key = ""
-        elif name == "OPENROUTER_API_KEY":
-            self._openrouter_key = ""
-        elif name == "CUSTOM_API_KEY":
-            self._custom_api_key = ""
-            self._custom_models_cache = None
-            self._custom_models_cache_identity = None
-        return {"ok": True}
-
     # ---------------------------------------------------------- recording
     @staticmethod
     def _normalize_max_speakers(value: object) -> Optional[int]:
@@ -4518,7 +1075,7 @@ class WebApi:
             limit = int(value)
         except (TypeError, ValueError) as exc:
             raise ValueError("speaker limit is not an integer") from exc
-        if not MIN_SPEAKER_LIMIT <= limit <= MAX_SPEAKER_LIMIT:
+        if not min_speaker_limit <= limit <= max_speaker_limit:
             raise ValueError("speaker limit is outside the supported range")
         return limit
 
@@ -4529,7 +1086,7 @@ class WebApi:
             # ``__new__`` instead of running the full initializer.
             start_lock = self._recording_start_lock = threading.Lock()
         if not start_lock.acquire(blocking=False):
-            return {"ok": False, "error": _msg("error.recordingInProgress")}
+            return {"ok": False, "error": msg("error.recordingInProgress")}
         try:
             return self._start_recording(max_speakers)
         finally:
@@ -4537,13 +1094,13 @@ class WebApi:
 
     def _start_recording(self, max_speakers: object = None) -> dict:
         if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+            return {"ok": False, "error": msg("error.waitSavePrevious")}
         if self.session is not None:
-            return {"ok": False, "error": _msg("error.recordingInProgress")}
+            return {"ok": False, "error": msg("error.recordingInProgress")}
         if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": _msg("error.waitTranscription")}
+            return {"ok": False, "error": msg("error.waitTranscription")}
         if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": _msg("error.batchRunning")}
+            return {"ok": False, "error": msg("error.batchRunning")}
         mode_key = self.settings.mode
         # Analysis and Q&A no longer block a new recording: they continue in the
         # background and persist their result for the meeting they belong to
@@ -4558,7 +1115,7 @@ class WebApi:
                 "ok": False,
                 "needs_local_setup": True,
                 "local_setup": setup_plan,
-                "error": _msg("error.localRuntimeNotInstalled"),
+                "error": msg("error.localRuntimeNotInstalled"),
             }
         model_error = self._check_required_models_ready()
         if model_error is not None:
@@ -4574,12 +1131,12 @@ class WebApi:
                     "ok": False,
                     "needs_live_setup": True,
                     "live_setup": live_setup,
-                    "error": _msg("error.liveSetupRequired"),
+                    "error": msg("error.liveSetupRequired"),
                 }
         try:
             normalized_max_speakers = self._normalize_max_speakers(max_speakers)
         except ValueError:
-            return {"ok": False, "error": _msg("error.invalidSpeakerLimit")}
+            return {"ok": False, "error": msg("error.invalidSpeakerLimit")}
         from audio.capture import CaptureError, RecordingSession
 
         if mode_key not in ("room", "online"):
@@ -4592,12 +1149,12 @@ class WebApi:
 
         mic = self._choice_info("mic", self._current_device_label("mic"))
         if mic is None:
-            return {"ok": False, "error": _msg("error.selectMic")}
+            return {"ok": False, "error": msg("error.selectMic")}
         loopback = None
         if mode_key in ("call", "online"):
             loopback = self._choice_info("loopback", self._current_device_label("loopback"))
             if loopback is None:
-                return {"ok": False, "error": _msg("error.needLoopback")}
+                return {"ok": False, "error": msg("error.needLoopback")}
         # A live first-run mic probe holds the input device: close it before
         # capture opens so a global-hotkey start cannot contend with the probe.
         if getattr(self, "_mic_test", None) is not None:
@@ -4607,7 +1164,7 @@ class WebApi:
             self.session.start()
         except CaptureError as exc:
             self.session = None
-            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
         with self._transcribe_state_lock:
             # Replace the workspace atomically so an in-flight analysis/Q&A
             # snapshot never mixes the old transcript with the new generation.
@@ -4651,7 +1208,7 @@ class WebApi:
                 "mode": mode_key,
             },
         )
-        self._put("status", _msg("status.recording"))
+        self._put("status", msg("status.recording"))
         self._set_capture_warning("")
         self._put("channel_health", self._channel_health(self.session))
         self._recording_stem = time.strftime(
@@ -4690,17 +1247,17 @@ class WebApi:
             self._set_capture_warning(self._warning_from_health(health))
             if getattr(session, "state", None) is not None and session.state.name == "STOPPED":
                 break
-            time.sleep(POLL_MS / 1000.0)
+            time.sleep(poll_ms / 1000.0)
 
     def _channel_health(self, session, elapsed: Optional[float] = None) -> dict:
         elapsed = session.elapsed() if elapsed is None else elapsed
         payload = {
             "mode": "call" if session.loopback is not None else "room",
-            "me": _stream_health(session.mic.stream, elapsed),
+            "me": stream_health(session.mic.stream, elapsed),
             "them": None,
         }
         if session.loopback is not None:
-            payload["them"] = _stream_health(session.loopback.stream, elapsed)
+            payload["them"] = stream_health(session.loopback.stream, elapsed)
         return payload
 
     @staticmethod
@@ -4709,15 +1266,15 @@ class WebApi:
         me = health.get("me")
         them = health.get("them")
         me_empty = bool(me) and (
-            me["state"] == "missing" or (final and me["peak_dbfs"] <= EMPTY_SIGNAL_DBFS)
+            me["state"] == "missing" or (final and me["peak_dbfs"] <= empty_signal_dbfs)
         )
         them_empty = bool(them) and (
-            them["state"] == "missing" or (final and them["peak_dbfs"] <= EMPTY_SIGNAL_DBFS)
+            them["state"] == "missing" or (final and them["peak_dbfs"] <= empty_signal_dbfs)
         )
         if me_empty:
-            warnings.append(_msg("warn.micNotRecorded"))
+            warnings.append(msg("warn.micNotRecorded"))
         if them_empty:
-            warnings.append(_msg("warn.themNotRecorded"))
+            warnings.append(msg("warn.themNotRecorded"))
         if final:
             # A channel whose compact captured timeline is shorter than the
             # session lost audio. The exact gap may be in the middle if the
@@ -4729,9 +1286,9 @@ class WebApi:
                 missing = float(channel.get("duration", 0.0)) - float(
                     channel.get("last_chunk_end", 0.0)
                 )
-                if missing > CAPTURE_STALL_WARNING_SECONDS:
+                if missing > capture_stall_warning_seconds:
                     warnings.append(
-                        _msg(
+                        msg(
                             "warn.micCaptureStopped"
                             if label == "me"
                             else "warn.themCaptureStopped",
@@ -4775,11 +1332,11 @@ class WebApi:
         if self.session.state == SessionState.RECORDING:
             self.session.pause()
             self._put("state", "paused")
-            self._put("status", _msg("status.paused"))
+            self._put("status", msg("status.paused"))
         elif self.session.state == SessionState.PAUSED:
             self.session.resume()
             self._put("state", "recording")
-            self._put("status", _msg("status.recording"))
+            self._put("status", msg("status.recording"))
         # IDLE / STOPPED: emit nothing.
 
     def stop_recording(self) -> dict:
@@ -4790,7 +1347,7 @@ class WebApi:
             if getattr(self, "_saving_recording", False):
                 return {"ok": True, "saving": True}
             if self.session is None:
-                return {"ok": False, "error": _msg("error.noActiveRecording")}
+                return {"ok": False, "error": msg("error.noActiveRecording")}
             session = self.session
             stem = getattr(self, "_recording_stem", "") or time.strftime(
                 "meeting_%Y-%m-%d_%H-%M-%S", time.localtime()
@@ -4817,7 +1374,7 @@ class WebApi:
             # click time.
             self._put("state", "saving")
             self._update_tray_tooltip("Me/Them Recorder — Saving...")
-            self._put("status", _msg("status.savingWav"))
+            self._put("status", msg("status.savingWav"))
 
         paths: dict[str, str] = {}
         save_error = ""
@@ -4860,7 +1417,7 @@ class WebApi:
                 str(label)
                 for label in getattr(exc, "completed_paths", {}).keys()
             )
-            self._put("error", _msg("error.saveFailed", message=save_error))
+            self._put("error", msg("error.saveFailed", message=save_error))
         finally:
             if not live_worker_stopped:
                 self._stop_live_worker()
@@ -4877,7 +1434,7 @@ class WebApi:
                     if not session_was_stopped:
                         self._live_gen = getattr(self, "_live_gen", 0) + 1
                 self._put("state", "save_error")
-                self._put("status", _msg("status.saveError"))
+                self._put("status", msg("status.saveError"))
                 self._put("has_wav", False)
                 self._update_tray_tooltip("Me/Them Recorder — Save error")
             else:
@@ -4891,15 +1448,15 @@ class WebApi:
                         # belongs to a recording that no longer exists.
                         self._live_gen = getattr(self, "_live_gen", 0) + 1
                 self._put("state", "idle")
-                self._put("status", _msg("status.savedRecording"))
+                self._put("status", msg("status.savedRecording"))
                 self._put("has_wav", True)
                 self._update_tray_tooltip(f"Me/Them Recorder {APP_VERSION}")
             self._put("storage", _recordings_storage_state())
         if save_error or not paths:
             error = (
-                _msg("error.saveFailed", message=save_error)
+                msg("error.saveFailed", message=save_error)
                 if save_error
-                else _msg("error.audioNotSaved")
+                else msg("error.audioNotSaved")
             )
             return {
                 "ok": False,
@@ -4973,7 +1530,7 @@ class WebApi:
                             + list(getattr(self, "_last_meeting_glossary", []) or [])
                         ),
                         engine_override="local",
-                        persistent_warning=_msg("warn.nemotronRoomFallback"),
+                        persistent_warning=msg("warn.nemotronRoomFallback"),
                     )
                     if started:
                         # After the call: ``_start_transcription`` resets the
@@ -4981,7 +1538,7 @@ class WebApi:
                         # banner must outlive that reset.
                         self._put(
                             "transcription_warning",
-                            _msg("warn.nemotronRoomFallback"),
+                            msg("warn.nemotronRoomFallback"),
                         )
                 elif action == "auto_improve":
                     from transcribe.glossary import build_glossary_prompt
@@ -5051,12 +1608,12 @@ class WebApi:
                         draft_segments=live_draft or None,
                         max_speakers=max_speakers,
                         engine_override="local",
-                        persistent_warning=_msg("warn.nemotronRoomFallback"),
+                        persistent_warning=msg("warn.nemotronRoomFallback"),
                     )
                     if started:
                         self._put(
                             "transcription_warning",
-                            _msg("warn.nemotronRoomFallback"),
+                            msg("warn.nemotronRoomFallback"),
                         )
                 elif self.settings.engine == "nemotron":
                     self._start_transcription(
@@ -5257,7 +1814,7 @@ class WebApi:
                 log.warning("quick transcript save failed: %s", exc)
                 self._put(
                     "error",
-                    _msg("error.unexpected", message=str(exc)),
+                    msg("error.unexpected", message=str(exc)),
                 )
 
         if auto_applied:
@@ -5471,7 +2028,7 @@ class WebApi:
                 # post-Stop pipeline. If useful text already exists, retain it only
                 # as a recovery draft while the full-source pass replaces it.
                 self._live_attempted = has_text
-                self._put("warn", _msg("warn.liveStreamingError"))
+                self._put("warn", msg("warn.liveStreamingError"))
         finally:
             if self._streaming_coordinator is coordinator:
                 self._streaming_coordinator = None
@@ -5626,7 +2183,7 @@ class WebApi:
         except Exception:  # noqa: BLE001
             log.exception("live: engine warmup failed")
             self._live_failed = True
-            self._put("warn", _msg("warn.liveEngineFailed"))
+            self._put("warn", msg("warn.liveEngineFailed"))
             # Fall back to the normal post-stop pipeline on stop.
             self._live_attempted = False
             self._live_running = False
@@ -5682,7 +2239,7 @@ class WebApi:
                         self._live_failed = True
                         self._put(
                             "warn",
-                            _msg("warn.liveError"),
+                            msg("warn.liveError"),
                         )
                         self._live_running = False
                     return
@@ -5855,10 +2412,10 @@ class WebApi:
     # ---------------------------------------------------------- transcription
     def transcribe_last(self) -> dict:
         if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+            return {"ok": False, "error": msg("error.stopRecordingFirst")}
         existing = {k: v for k, v in self._last_wavs.items() if Path(v).exists()}
         if not existing:
-            return {"ok": False, "error": _msg("error.noDataToSave")}
+            return {"ok": False, "error": msg("error.noDataToSave")}
         draft_segments = (
             list(self._last_segments)
             if getattr(self, "_last_transcript_is_draft", False)
@@ -5882,20 +2439,20 @@ class WebApi:
             max_speakers=getattr(self, "_last_max_speakers", None),
             engine_override="local" if nemotron_room_retry else None,
             persistent_warning=(
-                _msg("warn.nemotronRoomFallback") if nemotron_room_retry else None
+                msg("warn.nemotronRoomFallback") if nemotron_room_retry else None
             ),
         )
         if not started:
             return {
                 "ok": False,
-                "error": _msg("error.transcriptionStartFailed"),
+                "error": msg("error.transcriptionStartFailed"),
             }
         if nemotron_room_retry:
             # Same placement as the stop-flow Room fallback: after the
             # start, so the banner outlives the warning-channel reset.
             self._put(
                 "transcription_warning",
-                _msg("warn.nemotronRoomFallback"),
+                msg("warn.nemotronRoomFallback"),
             )
         return {"ok": True}
 
@@ -5911,20 +2468,20 @@ class WebApi:
         normal transcription error.
         """
         if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+            return {"ok": False, "error": msg("error.stopRecordingFirst")}
         if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": _msg("error.waitTranscription")}
+            return {"ok": False, "error": msg("error.waitTranscription")}
         if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+            return {"ok": False, "error": msg("error.waitSavePrevious")}
         if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": _msg("error.batchRunning")}
+            return {"ok": False, "error": msg("error.batchRunning")}
         try:
             selected = webview.windows[0].create_file_dialog(
-                webview.OPEN_DIALOG, "", False, "", _IMPORT_DIALOG_FILTER
+                webview.OPEN_DIALOG, "", False, "", import_dialog_filter
             )
         except Exception as exc:  # noqa: BLE001
             log.warning("audio file picker failed: %s", exc)
-            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
         if not selected:
             return {"ok": True, "cancelled": True, "path": "", "name": ""}
         path_str = selected[0] if isinstance(selected, (list, tuple)) else selected
@@ -5962,20 +2519,20 @@ class WebApi:
         for the one-file card flow.
         """
         if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+            return {"ok": False, "error": msg("error.stopRecordingFirst")}
         if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": _msg("error.waitTranscription")}
+            return {"ok": False, "error": msg("error.waitTranscription")}
         if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+            return {"ok": False, "error": msg("error.waitSavePrevious")}
         if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": _msg("error.batchRunning")}
+            return {"ok": False, "error": msg("error.batchRunning")}
         try:
             selected = webview.windows[0].create_file_dialog(
-                webview.OPEN_DIALOG, "", True, "", _IMPORT_DIALOG_FILTER
+                webview.OPEN_DIALOG, "", True, "", import_dialog_filter
             )
         except Exception as exc:  # noqa: BLE001
             log.warning("audio files picker failed: %s", exc)
-            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
         if not selected:
             return {"ok": True, "cancelled": True, "files": []}
         if isinstance(selected, str):
@@ -6007,30 +2564,30 @@ class WebApi:
         engine/device, including a Groq/Call setup without local models.
         """
         if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+            return {"ok": False, "error": msg("error.stopRecordingFirst")}
         if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": _msg("error.waitTranscription")}
+            return {"ok": False, "error": msg("error.waitTranscription")}
         if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+            return {"ok": False, "error": msg("error.waitSavePrevious")}
         if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": _msg("error.batchRunning")}
+            return {"ok": False, "error": msg("error.batchRunning")}
         if not path:
-            return {"ok": False, "error": _msg("error.noDataToSave")}
+            return {"ok": False, "error": msg("error.noDataToSave")}
         src = Path(path)
         if not src.exists() or not src.is_file():
-            return {"ok": False, "error": _msg("error.importMissingFile")}
-        if src.suffix.lower() not in _IMPORT_AUDIO_EXTS:
-            return {"ok": False, "error": _msg("error.importUnsupportedFormat")}
+            return {"ok": False, "error": msg("error.importMissingFile")}
+        if src.suffix.lower() not in import_audio_exts:
+            return {"ok": False, "error": msg("error.importUnsupportedFormat")}
         try:
             normalized_max_speakers = self._normalize_max_speakers(max_speakers)
         except ValueError:
-            return {"ok": False, "error": _msg("error.invalidSpeakerLimit")}
+            return {"ok": False, "error": msg("error.invalidSpeakerLimit")}
         if self.settings.engine == "nemotron" and with_diarization:
             # The Nemotron replay never diarizes an imported file. Refuse
             # before any copy or workspace mutation (Task 6 review rule: a
             # Nemotron final is never routed into a diarizing pipeline), so
             # no orphaned import copy or clobbered retryable source remains.
-            return {"ok": False, "error": _msg("error.nemotronNoDiarization")}
+            return {"ok": False, "error": msg("error.nemotronNoDiarization")}
         if not with_diarization:
             normalized_max_speakers = None
         ext = src.suffix.lower()
@@ -6051,7 +2608,7 @@ class WebApi:
             except OSError:
                 pass
             log.warning("audio import copy failed: %s", exc)
-            return {"ok": False, "error": _msg("error.importCopyFailed", message=str(exc))}
+            return {"ok": False, "error": msg("error.importCopyFailed", message=str(exc))}
         # Snapshot the prior retryable-source and meeting identity so a
         # synchronous ``_start_transcription`` refusal (e.g. a transcription
         # that started between the guard above and here) restores them instead
@@ -6122,7 +2679,7 @@ class WebApi:
                 dest.unlink()
             except OSError:
                 pass
-            return {"ok": False, "error": _msg("error.transcriptionStartFailed")}
+            return {"ok": False, "error": msg("error.transcriptionStartFailed")}
         return {"ok": True}
 
     # ---------------------------------------------------------- batch import
@@ -6144,19 +2701,19 @@ class WebApi:
         drained by the same ``poll()`` loop.
         """
         if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+            return {"ok": False, "error": msg("error.stopRecordingFirst")}
         if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": _msg("error.waitTranscription")}
+            return {"ok": False, "error": msg("error.waitTranscription")}
         if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": _msg("error.waitSavePrevious")}
+            return {"ok": False, "error": msg("error.waitSavePrevious")}
         if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": _msg("error.batchRunning")}
+            return {"ok": False, "error": msg("error.batchRunning")}
         if not isinstance(paths, (list, tuple)) or not paths:
-            return {"ok": False, "error": _msg("error.noDataToSave")}
+            return {"ok": False, "error": msg("error.noDataToSave")}
         try:
             normalized_max_speakers = self._normalize_max_speakers(max_speakers)
         except ValueError:
-            return {"ok": False, "error": _msg("error.invalidSpeakerLimit")}
+            return {"ok": False, "error": msg("error.invalidSpeakerLimit")}
         if not with_diarization:
             normalized_max_speakers = None
         jobs: list[dict] = []
@@ -6165,7 +2722,7 @@ class WebApi:
             src = Path(str(raw))
             if not src.exists() or not src.is_file():
                 continue
-            if src.suffix.lower() not in _IMPORT_AUDIO_EXTS:
+            if src.suffix.lower() not in import_audio_exts:
                 continue
             stem = self._next_batch_stem(src.stem, used_stems)
             used_stems.add(stem)
@@ -6180,9 +2737,9 @@ class WebApi:
                 "progress": None,
             })
         if not jobs:
-            return {"ok": False, "error": _msg("error.importUnsupportedFormat")}
-        if len(jobs) > MAX_BATCH_FILES:
-            return {"ok": False, "error": _msg("error.batchTooLarge", count=MAX_BATCH_FILES)}
+            return {"ok": False, "error": msg("error.importUnsupportedFormat")}
+        if len(jobs) > max_batch_files:
+            return {"ok": False, "error": msg("error.batchTooLarge", count=max_batch_files)}
         # Preflight the whole batch like the single-file flow preflights its
         # one file: refuse before starting when the engine/model cannot run at
         # all, so the user gets one clear error instead of N per-file failures.
@@ -6195,7 +2752,7 @@ class WebApi:
             # batch driver refuses it per file so the queue keeps draining.
             setup = self.get_live_streaming_setup(validate=True)
             model_error = (
-                None if setup["ready"] else _msg("error.liveStreamingNotReady")
+                None if setup["ready"] else msg("error.liveStreamingNotReady")
             )
         else:
             from transcribe.fallback import probe_cloud
@@ -6204,7 +2761,7 @@ class WebApi:
             if not probe.ok:
                 return {
                     "ok": False,
-                    "error": _msg("error.unexpected", message=probe.reason),
+                    "error": msg("error.unexpected", message=probe.reason),
                 }
             model_error = self._check_required_models_ready(
                 engine_key=self.settings.engine,
@@ -6231,7 +2788,7 @@ class WebApi:
                 except OSError:
                     pass
             log.warning("batch import copy failed: %s", exc)
-            return {"ok": False, "error": _msg("error.importCopyFailed", message=str(exc))}
+            return {"ok": False, "error": msg("error.importCopyFailed", message=str(exc))}
         with self._batch_lock:
             self._batch_jobs = jobs
             self._batch_current = None
@@ -6266,7 +2823,7 @@ class WebApi:
         until it collides neither with an existing saved meeting (``output/*.json``
         is the history source of truth) nor with an earlier file in this batch.
         """
-        sanitized = _sanitize_batch_stem(base_name)
+        sanitized = sanitize_batch_stem(base_name)
         stem = sanitized
         suffix = 2
         while (OUTPUT_DIR / f"{stem}.json").exists() or stem in used:
@@ -6351,8 +2908,8 @@ class WebApi:
                             # isolated to this file: the replay never
                             # diarizes, but one bad request must not kill
                             # the queue.
-                            raise _BatchFileError(
-                                _msg("error.nemotronNoDiarization")
+                            raise BatchFileError(
+                                msg("error.nemotronNoDiarization")
                             )
                         # Plain import on Nemotron: replay the copied file
                         # through the live runtime as one "me" stream. The
@@ -6378,20 +2935,20 @@ class WebApi:
                                 progress_cb=self._batch_progress_cb(pending),
                             )
                         )
-                except _BatchFileError as exc:
+                except BatchFileError as exc:
                     job["status"] = "failed"
                     job["error"] = exc.payload
                 except Exception as exc:  # noqa: BLE001
                     log.exception("batch transcription failed for %s", job["name"])
                     job["status"] = "failed"
-                    job["error"] = _msg(
+                    job["error"] = msg(
                         "error.unexpected",
                         message=f"{type(exc).__name__}: {exc}",
                     )
                 else:
                     if not segments:
                         job["status"] = "failed"
-                        job["error"] = _msg("error.noDataToSave")
+                        job["error"] = msg("error.noDataToSave")
                     else:
                         try:
                             if with_diarization:
@@ -6435,7 +2992,7 @@ class WebApi:
                         except Exception as exc:  # noqa: BLE001
                             log.exception("batch save failed for %s", job["name"])
                             job["status"] = "failed"
-                            job["error"] = _msg(
+                            job["error"] = msg(
                                 "error.unexpected",
                                 message=f"{type(exc).__name__}: {exc}",
                             )
@@ -6471,7 +3028,7 @@ class WebApi:
                 for job in self._batch_jobs:
                     if job["status"] == "running":
                         job["status"] = "failed"
-                        job["error"] = _msg(
+                        job["error"] = msg(
                             "error.unexpected",
                             message=f"{type(exc).__name__}: {exc}",
                         )
@@ -6511,7 +3068,7 @@ class WebApi:
         worker so the two flows cannot drift: credential activation, cloud
         probe, engine-readiness checks, glossary params, the pooled local
         engine, and the pyannote-failure fallback are identical. Returns
-        ``(segments, diarization_warning)`` and raises ``_BatchFileError``
+        ``(segments, diarization_warning)`` and raises ``BatchFileError``
         (carrying a locale-agnostic payload) when the engine cannot be reached
         or a required model is missing, letting the batch driver isolate the
         failure to one file.
@@ -6528,17 +3085,17 @@ class WebApi:
             activate_tokens(self._groq_key, self._hf_key, self._openrouter_key)
         except Exception as exc:  # noqa: BLE001
             log.exception("credential activation failed")
-            raise _BatchFileError(_msg("error.keysFailed", message=str(exc))) from exc
+            raise BatchFileError(msg("error.keysFailed", message=str(exc))) from exc
         probe = probe_cloud(engine_key)
         if not probe.ok:
-            raise _BatchFileError(_msg("error.unexpected", message=probe.reason))
+            raise BatchFileError(msg("error.unexpected", message=probe.reason))
         model_error = self._check_required_models_ready(
             engine_key=engine_key,
             mode_key="room",
             with_diarization=with_diarization,
         )
         if model_error is not None:
-            raise _BatchFileError(model_error)
+            raise BatchFileError(model_error)
         params = default_params(language, self._glossary_prompt())
         cached_engine = None
         if engine_key == "local":
@@ -6560,7 +3117,7 @@ class WebApi:
             )
         except pipeline.DiarizationFailure as exc:
             segments = list(exc.segments)
-            diarization_warning = _msg("warn.diarizationFailed", message=str(exc))
+            diarization_warning = msg("warn.diarizationFailed", message=str(exc))
         return segments, diarization_warning
 
     def _begin_transcription(
@@ -6867,7 +3424,7 @@ class WebApi:
                 cancel=cancel_event,
             )
         except OfflineDecodeCancelled:
-            raise _TranscriptionCancelled()
+            raise TranscriptionCancelled()
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError(str(exc)) from exc
 
@@ -6892,7 +3449,7 @@ class WebApi:
         if result_quality is not None and result_quality != "improved":
             raise ValueError(f"unsupported result_quality: {result_quality!r}")
         if getattr(self, "_batch_running", False):
-            self._put("error", _msg("error.batchRunning"))
+            self._put("error", msg("error.batchRunning"))
             return False
         from credentials import activate_tokens
         # The stop flow and the improve entry points can pin the engine of a
@@ -6908,7 +3465,7 @@ class WebApi:
         mode_key = mode_key or self.settings.mode
         if mode_key in ("call", "online"):
             if "me" not in wavs or "them" not in wavs:
-                self._put("error", _msg("error.noChannelsCall"))
+                self._put("error", msg("error.noChannelsCall"))
                 return False
             args = (wavs["me"], wavs["them"], engine_key)
         else:
@@ -6933,7 +3490,7 @@ class WebApi:
         # pass a concrete language instead of trusting that guess. Other
         # Cyrillic and Latin/mixed drafts keep auto.
         if language == "auto" and mode_key in ("call", "online"):
-            draft_hint = _draft_language_hint(draft_snapshot)
+            draft_hint = draft_language_hint(draft_snapshot)
             if draft_hint:
                 language = draft_hint
                 log.info(
@@ -6995,7 +3552,7 @@ class WebApi:
             cancel_event=cancel_event,
             cancel_snapshot=cancel_snapshot,
         ):
-            self._put("error", _msg("error.transcriptionRunning"))
+            self._put("error", msg("error.transcriptionRunning"))
             return False
         # Any fresh transcription replaces the workspace, so it also closes the
         # loaded-meeting edit mode (covers ``transcribe_last`` retries, where
@@ -7012,7 +3569,7 @@ class WebApi:
                 kept = [
                     event
                     for event in self._events.queue
-                    if event[0] in _TRANSCRIPTION_CONTROL_EVENTS
+                    if event[0] in transcription_control_events
                 ]
                 self._events.queue.clear()
                 self._events.queue.extend(kept)
@@ -7058,8 +3615,8 @@ class WebApi:
                 activate_tokens(self._groq_key, self._hf_key, self._openrouter_key)
             except Exception as exc:  # noqa: BLE001
                 log.exception("credential activation failed")
-                put("error", _msg("error.keysFailed", message=str(exc)))
-                put("status", _msg("status.transcriptionError"))
+                put("error", msg("error.keysFailed", message=str(exc)))
+                put("status", msg("status.transcriptionError"))
                 self._finish_transcription(
                     "error", has_draft, put,
                     generation=gen,
@@ -7086,11 +3643,11 @@ class WebApi:
                         engine_model or self.settings.native_model, requested
                     )
                     if fell_back:
-                        put("warn", _msg("warn.nativeLanguageFallback"))
+                        put("warn", msg("warn.nativeLanguageFallback"))
 
                 def progress(done, total):
                     if cancel_event.is_set():
-                        raise _TranscriptionCancelled()
+                        raise TranscriptionCancelled()
                     if total:
                         put("progress", (done, total))
 
@@ -7112,9 +3669,9 @@ class WebApi:
                     if not probe.ok:
                         put(
                             "error",
-                            _msg("error.unexpected", message=probe.reason),
+                            msg("error.unexpected", message=probe.reason),
                         )
-                        put("status", _msg("status.transcriptionError"))
+                        put("status", msg("status.transcriptionError"))
                         self._finish_transcription(
                             "error", has_draft, put,
                             generation=gen,
@@ -7131,7 +3688,7 @@ class WebApi:
                     )
                     if model_error is not None:
                         put("error", model_error)
-                        put("status", _msg("status.transcriptionError"))
+                        put("status", msg("status.transcriptionError"))
                         self._finish_transcription(
                             "error", has_draft, put,
                             generation=gen,
@@ -7157,7 +3714,7 @@ class WebApi:
                     # truthful.
                     def stage(key: str) -> None:
                         if cancel_event.is_set():
-                            raise _TranscriptionCancelled()
+                            raise TranscriptionCancelled()
                         put("transcription_stage", key)
 
                     if mode_key == "call":
@@ -7190,7 +3747,7 @@ class WebApi:
                             )
                         except pipeline.DiarizationFailure as exc:
                             segments = list(exc.segments)
-                            diarization_warning = _msg(
+                            diarization_warning = msg(
                                 "warn.diarizationFailed",
                                 message=str(exc),
                             )
@@ -7212,7 +3769,7 @@ class WebApi:
                             )
                         except pipeline.DiarizationFailure as exc:
                             segments = list(exc.segments)
-                            diarization_warning = _msg(
+                            diarization_warning = msg(
                                 "warn.diarizationFailed",
                                 message=str(exc),
                             )
@@ -7231,7 +3788,7 @@ class WebApi:
                         )
                         and diarization_warning is None
                     ):
-                        diarization_warning = _msg("warn.diarizationNoSpeakers")
+                        diarization_warning = msg("warn.diarizationNoSpeakers")
                 if mode_key in ("room", "online"):
                     from diarize.assign import assign_speaker_ids
 
@@ -7422,12 +3979,12 @@ class WebApi:
                     stem=stem,
                     wavs=wav_snapshot,
                 )
-            except _TranscriptionCancelled:
+            except TranscriptionCancelled:
                 return
             except Exception as exc:  # noqa: BLE001
                 log.exception("transcription failed")
-                put("error", _msg("error.unexpected", message=f"{type(exc).__name__}: {exc}"))
-                put("status", _msg("status.transcriptionError"))
+                put("error", msg("error.unexpected", message=f"{type(exc).__name__}: {exc}"))
+                put("status", msg("status.transcriptionError"))
                 keep_draft = bool(has_draft and draft_snapshot)
                 self._finish_transcription(
                     "error", keep_draft, put,
@@ -7455,13 +4012,13 @@ class WebApi:
     def save_outputs(self, delete_wav: bool, title: str = "") -> dict:
         from output import save_transcription_metadata, write_both
         if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
+            return {"ok": False, "error": msg("error.stopRecordingFirst")}
         if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": _msg("error.waitTranscription")}
+            return {"ok": False, "error": msg("error.waitTranscription")}
         if getattr(self, "_last_transcript_is_draft", False):
-            return {"ok": False, "error": _msg("error.draftNotFinal")}
+            return {"ok": False, "error": msg("error.draftNotFinal")}
         if not self._last_segments:
-            return {"ok": False, "error": _msg("error.noDataToSave")}
+            return {"ok": False, "error": msg("error.noDataToSave")}
         # Analysis and Q&A use deep-copied transcript snapshots, so persisting
         # the completed transcript is independent of either background worker.
         self._apply_role_display_names(
@@ -7509,14 +4066,14 @@ class WebApi:
                     except (OSError, ValueError):
                         pass
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
         # The pending title is consumed by this save (auto-save consumed it at
         # final completion otherwise); the next meeting starts fresh.
         self._meeting_title = ""
         undo = getattr(self, "_template_apply_undo", None)
         if isinstance(undo, dict):
             undo["saved_after_apply"] = True
-        self._put("status", _msg("status.savedFile", name=paths["txt"].name))
+        self._put("status", msg("status.savedFile", name=paths["txt"].name))
         if delete_source:
             self._last_wavs = {
                 key: value for key, value in self._last_wavs.items()
@@ -7593,7 +4150,7 @@ class WebApi:
                         list(getattr(self, "_question_history", [])),
                         stem,
                     )
-            put("status", _msg("status.savedFile", name=paths["txt"].name))
+            put("status", msg("status.savedFile", name=paths["txt"].name))
             if delete_wav:
                 self._last_wavs = {
                     key: value for key, value in self._last_wavs.items()
@@ -7655,1431 +4212,11 @@ class WebApi:
                     list(getattr(self, "_question_history", [])),
                     stem,
                 )
-            put("status", _msg("status.draftSaved", name=paths["txt"].name))
+            put("status", msg("status.draftSaved", name=paths["txt"].name))
             put("draft_saved", True)
             self._emit_meeting_history()
         except Exception as exc:  # noqa: BLE001
             log.warning("auto-save draft failed: %s", exc)
-
-    def list_meetings(self) -> dict:
-        """Return saved transcripts that can be reopened in the workspace."""
-        return {"ok": True, "meetings": self._meeting_history()}
-
-    def load_meeting(self, stem: str) -> dict:
-        """Replace the current workspace with one saved transcript.
-
-        Browsing stays available while an analysis or question runs in the
-        background: the in-flight job detects the workspace change on completion
-        and persists its result for the meeting it belongs to. Recording, saving,
-        and transcription still block loading (they mutate the workspace live).
-        """
-        if (
-            getattr(self, "_saving_recording", False)
-            or getattr(self, "session", None) is not None
-            or getattr(self, "_transcribing", False)
-        ):
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        try:
-            from output import load_saved_meeting
-
-            loaded = load_saved_meeting(stem)
-        except (OSError, ValueError) as exc:
-            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
-
-        segments = loaded["segments"]
-        loaded_stem = str(loaded["stem"])
-        transcription = dict(loaded.get("transcription", {}))
-        # Resolve the saved analysis (and its display model name) before taking
-        # the state lock so the lock is held only briefly.
-        saved_analysis = loaded["analysis"]
-        saved_qa = list(loaded.get("qa_history", []))
-        if isinstance(saved_analysis, dict):
-            # Analyses saved before provider selection were necessarily OpenRouter.
-            saved_analysis.setdefault("provider", "openrouter")
-            if saved_analysis.get("model") and not saved_analysis.get("model_name"):
-                saved_analysis["model_name"] = self._resolve_analysis_model_name(
-                    str(saved_analysis["provider"]),
-                    str(saved_analysis["model"]),
-                )
-        with self._transcribe_state_lock:
-            # Opening a meeting deliberately does NOT bump ``_content_gen``: a
-            # background job that belongs to this very meeting stays live and
-            # publishes its result here on completion, so returning to a meeting
-            # whose summary is still generating shows it finish instead of an
-            # idle "create summary" button.
-            self._last_segments = segments
-            self._last_segments_raw = []
-            self._last_transcript_is_draft = bool(loaded.get("draft", False))
-            self._last_transcript_quality = str(
-                transcription.get("quality", "improved")
-            )
-            self._last_transcription_engine = str(
-                transcription.get("engine", "")
-            )
-            self._last_transcription_method = str(
-                transcription.get("method", "")
-            )
-            self._last_transcription_model_id = str(
-                transcription.get("model_id", "")
-            )
-            self._last_transcription_language = str(
-                transcription.get("language", "")
-            )
-            self._last_remote_speakers_combined = bool(
-                transcription.get("remote_speakers_combined", False)
-            )
-            self._last_meeting_glossary = copy.deepcopy(
-                transcription.get("meeting_glossary", [])
-            )
-            self._last_stem = loaded_stem
-            self._loaded_stem = loaded_stem
-            self._them_name = ""
-            self._meeting_title = ""
-            self._last_max_speakers = None
-            self._transcription_warning = ""
-            self._meeting_speaker_names = {
-                loaded_stem: self._speaker_name_map(segments)
-            }
-            self._meeting_glossary = []
-            self._meeting_template = None
-            self._template_apply_undo = None
-            self._transcript_content_dirty = False
-            analysis_running_here = (
-                self._analyzing and self._analysis_job_stem == loaded_stem
-            )
-            question_running_here = (
-                self._asking_question and self._question_job_stem == loaded_stem
-            )
-            if analysis_running_here:
-                self._last_analysis = None
-                self._analysis_state = "running"
-            else:
-                self._last_analysis = saved_analysis
-                self._analysis_state = "ready" if saved_analysis else "idle"
-            self._analysis_error = ""
-            self._question_state = "running" if question_running_here else "idle"
-            self._question_error = ""
-            self._question_history = list(saved_qa)
-            # Publish the analysis/question state under the lock so it is queued
-            # before any concurrent background job — which must read
-            # ``_last_stem`` under this same lock to decide where its result
-            # goes — can emit its completion. That ordering is what guarantees a
-            # "running" workspace is always resolved by the job that owns it.
-            self._put("analysis_done", self._last_analysis)
-            self._put("analysis_state", self._analysis_state)
-            self._put("analysis_error", "")
-            self._put("question_restore", list(self._question_history))
-            self._put("question_state", self._question_state)
-        self._last_mode = "saved"
-        self._has_transcript = bool(segments)
-        self._transcription_state = "ready" if segments else "idle"
-        self._capture_warning = ""
-
-        from audio.io import find_recording_audio
-
-        me_path = find_recording_audio(RECORDINGS_DIR, self._last_stem, "me")
-        them_path = find_recording_audio(
-            RECORDINGS_DIR,
-            self._last_stem,
-            "them",
-            me_path.suffix if me_path is not None else "",
-        )
-        self._last_wavs = {}
-        if me_path is not None:
-            self._last_wavs["me"] = str(me_path)
-        if them_path is not None:
-            self._last_wavs["them"] = str(them_path)
-        if "me" in self._last_wavs and "them" in self._last_wavs:
-            # Online meetings have the same two source tracks as Call, but
-            # their remote turns retain speaker_id values. Use that persisted
-            # shape when reopening a meeting because mode itself is not stored
-            # in the transcript JSON schema.
-            self._last_mode = (
-                "online"
-                if any(getattr(segment, "speaker_id", None) for segment in segments)
-                else "call"
-            )
-        elif "me" in self._last_wavs:
-            self._last_mode = "room"
-        if self._last_mode == "room" or any(
-            getattr(segment, "speaker_id", None) for segment in segments
-        ):
-            self._ensure_speaker_ids(segments)
-            self._meeting_speaker_names = {
-                loaded_stem: self._speaker_name_map(segments)
-            }        # Reloaded meetings default to diarization-on retry; the imported-audio
-        # no-split choice is not persisted to the transcript schema.
-        self._last_with_diarization = True
-        # The sidebar's Meeting details fields now edit the *saved* meeting:
-        # prefill them with the persisted title and (Call mode only) the frozen
-        # "them" display name, and mark the context as loaded so the frontend
-        # routes changes straight back into this meeting.
-        from output import load_meeting_title
-
-        self._put(
-            "meeting_context",
-            {
-                "meeting_glossary": [],
-                "them_name": self._call_them_name(segments),
-                "meeting_title": load_meeting_title(loaded_stem),
-                "loaded": True,
-                "mode": self._last_mode,
-            },
-        )
-
-        meeting = next(
-            (
-                item for item in self._meeting_history()
-                if item.get("stem") == self._last_stem
-            ),
-            {
-                "stem": self._last_stem,
-                "saved_at": loaded["saved_at"],
-                "segment_count": len(segments),
-                "duration": max((segment.end for segment in segments), default=0),
-                "excerpt": "",
-                "has_analysis": self._last_analysis is not None,
-            },
-        )
-        # Send the real capture mode (call/room/online), inferred just above
-        # from the saved source tracks, so the right-sidebar meta never renders
-        # a literal "mode.saved" i18n key.
-        self._put("done", (
-            self._last_stem,
-            self._segment_payload(segments),
-            self._last_mode,
-            {
-                "draft": bool(loaded.get("draft", False)),
-                "finalizing": False,
-                "quality": self._last_transcript_quality,
-                "remote_speakers_combined": (
-                    self._last_remote_speakers_combined
-                ),
-            },
-        ))
-        self._put("transcript_quality", self._last_transcript_quality)
-        self._put("transcript_draft", bool(loaded.get("draft", False)))
-        self._put("has_wav", bool(self._last_wavs))
-        self._put("capture_warning", "")
-        self._put("transcription_warning", "")
-        self._put("meeting_loaded", meeting)
-        self._put("status", _msg("status.openedMeeting", stem=self._last_stem))
-        return {"ok": True, "meeting": meeting}
-
-    def delete_meeting(self, stem: str) -> dict:
-        """Delete all saved output files for a meeting."""
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        try:
-            from output import delete_saved_meeting
-
-            with self._transcribe_state_lock:
-                with self._output_guard():
-                    deleted = delete_saved_meeting(stem)
-                current = self._last_stem == stem
-                if current:
-                    self._content_gen += 1
-                    with self._gen_lock:
-                        self._gen += 1
-                    self._last_segments = []
-                    self._last_segments_raw = []
-                    self._meeting_speaker_names = {}
-                    self._loaded_stem = None
-                    self._last_transcript_is_draft = False
-                    self._transcript_content_dirty = False
-        except (OSError, ValueError) as exc:
-            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
-        if current:
-            self._has_transcript = False
-            self._last_analysis = None
-            self._analysis_state = "idle"
-            self._analysis_error = ""
-            self._question_state = "idle"
-            self._question_error = ""
-            self._question_history = []
-            self._put("done", (stem, [], "saved"))
-            self._put("has_transcript", False)
-            self._put("analysis_done", None)
-            self._put("analysis_state", "idle")
-            self._put("question_reset", None)
-        self._emit_meeting_history()
-        return {"ok": True, "deleted": deleted}
-
-    def rename_meeting(self, stem: str, title: str) -> dict:
-        """Set or clear a user-friendly title for a saved meeting."""
-        try:
-            from output import save_meeting_title
-
-            save_meeting_title(stem, title)
-        except (OSError, ValueError) as exc:
-            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
-        self._emit_meeting_history()
-        return {"ok": True, "title": title.strip()}
-
-    def export_meeting(self, stem: str) -> dict:
-        """Export a saved meeting as a single Markdown file."""
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        try:
-            from output import export_markdown
-
-            analysis_override = (
-                copy.deepcopy(self._last_analysis)
-                if stem == getattr(self, "_last_stem", "")
-                and isinstance(getattr(self, "_last_analysis", None), dict)
-                else None
-            )
-            with self._output_guard():
-                path = export_markdown(
-                    stem,
-                    analysis_override=analysis_override,
-                )
-        except (OSError, ValueError) as exc:
-            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
-        return {"ok": True, "path": str(path)}
-
-    # ---------------------------------------------------------- analysis
-    def _clear_analysis(self) -> None:
-        self._last_analysis = None
-        self._analysis_state = "idle"
-        self._analysis_error = ""
-        self._put("analysis_done", None)
-        self._put("analysis_state", "idle")
-        self._put("analysis_error", "")
-
-    def _clear_questions(self) -> None:
-        self._question_state = "idle"
-        self._question_error = ""
-        self._question_history = []
-        self._put("question_reset", None)
-        self._put("question_state", "idle")
-        self._put("question_error", "")
-
-    def _begin_analysis(self) -> Optional[tuple[int, int, str, list]]:
-        """Atomically claim the analysis slot and snapshot the workspace.
-
-        Returns ``(job_gen, content_gen, stem, segments)`` on success, ``None``
-        when another job is running or the transcript disappeared. ``job_gen``
-        is the generation of this analysis slot; a worker whose result returns
-        after the slot was freed or reused (cancel / newer job) sees a mismatched
-        gen and discards. ``content_gen``+``stem`` let the worker decide whether
-        to publish live or persist for its meeting (``_autosave_stale_analysis``).
-        """
-        with self._transcribe_state_lock:
-            if (
-                getattr(self, "_transcribing", False)
-                or getattr(self, "_analyzing", False)
-                or getattr(self, "_asking_question", False)
-            ):
-                return None
-            if not self._last_segments or getattr(
-                self, "_last_transcript_is_draft", False
-            ):
-                return None
-            self._analyzing = True
-            self._analysis_state = "running"
-            self._analysis_error = ""
-            self._last_analysis = None
-            self._analysis_job_stem = self._last_stem
-            self._analysis_job_gen += 1
-            return (
-                self._analysis_job_gen,
-                self._content_gen,
-                self._last_stem,
-                copy.deepcopy(self._last_segments),
-            )
-
-    def _finish_analysis(
-        self, state: str, error: str | dict = "", emit=None
-    ) -> None:
-        with self._transcribe_state_lock:
-            self._analyzing = False
-            self._analysis_job_stem = None
-            self._analysis_state = state
-            self._analysis_error = error
-        send = emit or self._put
-        send("analysis_error", error)
-        send("analysis_state", state)
-
-    def _job_still_current(self, job_gen: int, job_stem: str) -> bool:
-        """Whether the workspace still shows the transcript a job belongs to.
-
-        Caller must hold ``_transcribe_state_lock``. Used both to decide where a
-        completed job publishes its result and to suppress progress events for a
-        meeting the user has already left (so a background summary cannot leak
-        its progress bar into another meeting's panel).
-        """
-        return (
-            self._last_stem == job_stem
-            and self._content_gen == job_gen
-            and self.session is None
-            and not self._transcribing
-            and not getattr(self, "_last_transcript_is_draft", False)
-        )
-
-    def _autosave_stale_analysis(self, result: dict, stem: str) -> None:
-        """Persist a completed analysis whose meeting the user has left.
-
-        The result is attached to the original meeting's saved transcript so it
-        is not lost when a new recording was started or another meeting was
-        opened while the request was in flight. When the transcript was never
-        saved there is nothing to attach to and the result is dropped.
-        """
-        if not stem:
-            return
-        from config import OUTPUT_DIR
-        from output import write_analysis
-
-        with self._output_lock:
-            if not (OUTPUT_DIR / f"{stem}.json").is_file():
-                log.info("stale analysis for %s dropped (transcript not saved)", stem)
-                return
-            try:
-                write_analysis(result, stem=stem, out_dir=OUTPUT_DIR)
-            except Exception:  # noqa: BLE001
-                log.exception("could not autosave analysis for %s", stem)
-                return
-        self._put("status", _msg("status.analysisAutosaved", stem=stem))
-        self._emit_meeting_history()
-
-    def _persist_fresh_analysis(self, result: dict, stem: str) -> bool:
-        """Auto-save a just-completed summary the user is looking at.
-
-        Called on the live-publish path when ``auto_save_analysis`` is on.
-        Same on-disk rules as ``_autosave_stale_analysis`` (attach only to a
-        saved transcript, one output lock), but the status announces the
-        auto-save itself. A failed write keeps the ``ready`` result so the
-        manual Save still works — it must never fail the job.
-        """
-        if not stem:
-            return False
-        from config import OUTPUT_DIR
-        from output import write_analysis
-
-        summary_name = ""
-        with self._output_lock:
-            if not (OUTPUT_DIR / f"{stem}.json").is_file():
-                log.info(
-                    "fresh analysis for %s not autosaved (transcript not saved)", stem
-                )
-                return False
-            try:
-                paths = write_analysis(result, stem=stem, out_dir=OUTPUT_DIR)
-                summary_name = paths["summary"].name
-            except Exception:  # noqa: BLE001
-                log.exception("could not autosave analysis for %s", stem)
-                return False
-        self._put("status", _msg("status.analysisSaved", name=summary_name))
-        self._emit_meeting_history()
-        return True
-
-    def analyze_transcript(self, focus=None) -> dict:
-        """Generate the meeting summary for the current transcript.
-
-        ``focus`` (optional) is the user's per-meeting summary customization:
-        ``{sections, emphasis, instructions}``. It is normalized here and
-        passed to the provider; see analysis.core.analyze_transcript.
-        """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
-        if not self._last_segments:
-            return {"ok": False, "error": _msg("error.noTranscript")}
-        if getattr(self, "_last_transcript_is_draft", False):
-            return {"ok": False, "error": _msg("error.draftNotFinal")}
-        provider = self.settings.analysis_provider
-        if provider == "openrouter" and not self._openrouter_key:
-            return {"ok": False, "error": _msg("error.noOpenrouterKey")}
-        if provider == "groq" and not self._groq_key:
-            return {"ok": False, "error": _msg("error.noGroqAnalysisKey")}
-        if provider == "custom" and (
-            not self.settings.custom_api_base_url
-            or not self.settings.custom_api_model
-        ):
-            return {"ok": False, "error": _msg("error.customApiNotConfigured")}
-        from analysis.core import normalize_focus
-
-        focus = normalize_focus(focus)
-        snapshot = self._begin_analysis()
-        if snapshot is None:
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        job_gen, content_gen, job_stem, segments = snapshot
-        key = (
-            self._openrouter_key
-            if provider == "openrouter"
-            else (self._groq_key if provider == "groq" else self._custom_api_key)
-        )
-        model = (
-            self.settings.openrouter_model
-            if provider == "openrouter"
-            else (
-                self.settings.groq_analysis_model
-                if provider == "groq"
-                else self.settings.custom_api_model
-            )
-        )
-        custom_base_url = self.settings.custom_api_base_url
-
-        # Fresh cancel token per job so a stale set() from a previous run cannot
-        # immediately abort this one (mirrors _local_setup_cancel / _download_cancel).
-        self._analysis_cancel = threading.Event()
-        cancel = self._analysis_cancel
-
-        def worker():
-            try:
-                def progress(done, total):
-                    if cancel.is_set():
-                        raise _AnalysisCancelled()
-                    with self._transcribe_state_lock:
-                        if self._job_still_current(content_gen, job_stem):
-                            self._put("analysis_progress", (done, total))
-
-                # Live summary-phase state for the `analysis_phase` event. The
-                # transports invoke this callback synchronously on their caller
-                # — this very worker thread — so the mutable closure state
-                # below needs no lock.
-                phase_state = {
-                    "reasoning": "",
-                    "written": 0,
-                    # Characters accepted by completed passes (parts, merge);
-                    # the live attempt adds on top so the UI counter is
-                    # cumulative across the run.
-                    "written_base": 0,
-                    # A send/merge boundary was seen since the last reset: the
-                    # next reset starts a NEW attempt (carry the counter), not
-                    # a retry of the current one (discard it).
-                    "boundary": False,
-                    "last_emit": 0.0,
-                    "part": 1,
-                    "parts": 1,
-                }
-
-                def on_event(event):
-                    # Must never raise into the transport: a callback
-                    # exception is fatal there by design, and the UI must
-                    # not be able to kill a paid generation.
-                    try:
-                        if cancel.is_set() or not isinstance(event, dict):
-                            return
-                        kind = event.get("type")
-                        if kind == "reset":
-                            if phase_state["boundary"]:
-                                # New pass after completed ones: carry the
-                                # counter into the base; the new attempt's
-                                # characters add on top.
-                                phase_state["written_base"] += phase_state[
-                                    "written"
-                                ]
-                                phase_state["boundary"] = False
-                            # A retry within the same pass keeps the base and
-                            # restarts the attempt: its discarded partial
-                            # characters never reach the result.
-                            phase_state["reasoning"] = ""
-                            phase_state["written"] = 0
-                            return
-                        if kind == "reasoning":
-                            window = (
-                                phase_state["reasoning"]
-                                + str(event.get("text") or "")
-                            )[-_ANALYSIS_REASONING_WINDOW_CHARS:]
-                            phase_state["reasoning"] = window
-                            now = time.monotonic()
-                            if now - phase_state["last_emit"] < (
-                                _ANALYSIS_PHASE_EMIT_INTERVAL
-                            ):
-                                return
-                            phase_state["last_emit"] = now
-                            payload = {"type": "reasoning", "text": window}
-                        elif kind == "content":
-                            phase_state["written"] += len(
-                                str(event.get("text") or "")
-                            )
-                            now = time.monotonic()
-                            if now - phase_state["last_emit"] < (
-                                _ANALYSIS_PHASE_EMIT_INTERVAL
-                            ):
-                                return
-                            phase_state["last_emit"] = now
-                            payload = {
-                                "type": "content",
-                                "written": phase_state["written_base"]
-                                + phase_state["written"],
-                                "part": phase_state["part"],
-                                "parts": phase_state["parts"],
-                            }
-                        elif kind is not None:
-                            # Unknown delta kinds are ignored silently
-                            # (forward compatibility with newer runtimes).
-                            return
-                        else:
-                            # Coarse core phases (`{"phase": "send"|"merge",
-                            # ...}`) pass through immediately, unthrottled.
-                            if event.get("phase") == "send":
-                                phase_state["part"] = int(
-                                    event.get("part") or 1
-                                )
-                                phase_state["parts"] = int(
-                                    event.get("parts") or 1
-                                )
-                            if event.get("phase") in ("send", "merge"):
-                                phase_state["boundary"] = True
-                            payload = event
-                        # Same gate as progress(): a summary for a meeting the
-                        # user already left must not leak its live phases into
-                        # another meeting's panel.
-                        with self._transcribe_state_lock:
-                            if self._job_still_current(content_gen, job_stem):
-                                self._put("analysis_phase", payload)
-                    except Exception:  # noqa: BLE001
-                        log.exception("analysis_phase event handling failed")
-
-                if provider == "custom":
-                    from analysis.custom_api import analyze_transcript as run_analysis
-
-                    result = run_analysis(
-                        segments,
-                        key,
-                        base_url=custom_base_url,
-                        model=model,
-                        progress=progress,
-                        cancel=cancel,
-                        output_language=self._analysis_output_language(segments),
-                        focus=focus,
-                        disable_reasoning=not self.settings.analysis_reasoning,
-                        on_event=on_event,
-                    )
-                elif provider == "groq":
-                    from analysis.groq import analyze_transcript as run_analysis
-
-                    result = run_analysis(
-                        segments,
-                        key,
-                        model=model,
-                        progress=progress,
-                        cancel=cancel,
-                        output_language=self._analysis_output_language(segments),
-                        focus=focus,
-                        disable_reasoning=not self.settings.analysis_reasoning,
-                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
-                        on_event=on_event,
-                    )
-                else:
-                    from analysis import analyze_transcript as run_analysis
-
-                    result = run_analysis(
-                        segments,
-                        key,
-                        model=model,
-                        progress=progress,
-                        allow_data_collection=(
-                            self.settings.openrouter_allow_data_collection
-                        ),
-                        structured_output=(
-                            self._openrouter_supports_structured_output(model)
-                        ),
-                        cancel=cancel,
-                        output_language=self._analysis_output_language(segments),
-                        focus=focus,
-                        disable_reasoning=not self.settings.analysis_reasoning,
-                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
-                        on_event=on_event,
-                    )
-                # Decorate with a human-friendly model name so the UI can show
-                # "Cohere: North Mini Code (free)" instead of the raw id. The
-                # catalogue is consulted without any network call (see helper).
-                result["model_name"] = self._resolve_analysis_model_name(
-                    provider,
-                    str(result.get("model") or model)
-                )
-                # Honest usage line: what the run actually spent (missing
-                # fields stay None — the provider simply did not report them).
-                usage = result.get("usage") or {}
-                log.info(
-                    "analysis usage: provider=%s model=%s parts=%s requests=%s "
-                    "prompt_tokens=%s completion_tokens=%s cost_usd=%s",
-                    provider,
-                    result.get("model") or model,
-                    result.get("parts"),
-                    usage.get("requests"),
-                    usage.get("prompt_tokens"),
-                    usage.get("completion_tokens"),
-                    usage.get("cost_usd"),
-                )
-                with self._transcribe_state_lock:
-                    # Still the slot's active worker? A cancel or a newer job
-                    # bumps _analysis_job_gen past ours; if so, the slot is
-                    # already idle/reused and we must not touch it (no publish,
-                    # no autosave, no _finish_analysis).
-                    active = (
-                        self._analysis_job_gen == job_gen
-                        and getattr(self, "_analyzing", False)
-                    )
-                    if not active:
-                        return
-                    # The final phase step only when the user still watches
-                    # this meeting — never after a cancel's idle reset.
-                    if self._job_still_current(content_gen, job_stem):
-                        self._put("analysis_phase", {"phase": "finalize"})
-                    # On shutdown the UI is going away, so persist to disk even
-                    # when the user is still on this meeting (publishing would
-                    # be lost with the window).
-                    publish = (
-                        not getattr(self, "_closing", False)
-                        and self._job_still_current(content_gen, job_stem)
-                    )
-                    if not publish:
-                        # Release the admission slot atomically with the
-                        # decision. A concurrent ``load_meeting`` then either
-                        # still sees ``_analyzing`` (and, having restored this
-                        # stem, makes the check above publish) or already sees
-                        # it released — never a stuck "running" workspace.
-                        self._analyzing = False
-                        self._analysis_job_stem = None
-                # If the user cancelled while the last in-flight request was
-                # finishing, drop the result rather than surprising them with a
-                # freshly published summary (or a silent autosave) after they
-                # pressed Cancel. This check precedes the close/stale autosave
-                # branch so an explicit cancel never persists the result.
-                if cancel.is_set():
-                    self._finish_analysis("idle")
-                    self._put("analysis_phase", {"phase": "idle"})
-                    self._put("status", _msg("status.analysisCancelled"))
-                    return
-                if not publish:
-                    # The user left this transcript (new recording, another
-                    # meeting, a fresh transcription/remap) or the app is
-                    # closing. Persist for the original meeting instead of the
-                    # current workspace. Merely browsing away and back keeps
-                    # stem+content unchanged, so the result still publishes live.
-                    self._autosave_stale_analysis(result, job_stem)
-                    return
-                self._last_analysis = result
-                self._put("analysis_done", result)
-                # The auto-save status replaces "Резюме готово" — the summary
-                # is already on disk. A skipped or failed write (setting off,
-                # unsaved transcript, I/O error) falls back to the ordinary
-                # ready status and the manual Save.
-                if not (
-                    self.settings.auto_save_analysis
-                    and self._persist_fresh_analysis(result, job_stem)
-                ):
-                    self._put("status", _msg("status.analysisReady"))
-                self._finish_analysis("ready")
-            except _AnalysisCancelled:
-                # Explicit user cancel observed at a checkpoint: the cancel
-                # handler may have already released the slot and bumped the gen
-                # (cancel_analysis runs from the UI thread). If we are still the
-                # active worker, finish as idle; otherwise the slot is already
-                # handled and we just drop the result.
-                with self._transcribe_state_lock:
-                    if self._analysis_job_gen != job_gen or not getattr(
-                        self, "_analyzing", False
-                    ):
-                        return
-                self._finish_analysis("idle")
-                self._put("analysis_phase", {"phase": "idle"})
-                self._put("status", _msg("status.analysisCancelled"))
-            except Exception as exc:  # noqa: BLE001
-                log.exception("meeting analysis failed")
-                with self._transcribe_state_lock:
-                    # Not the active worker anymore (cancel / newer job)? Drop
-                    # silently — the slot is already idle/reused.
-                    if self._analysis_job_gen != job_gen or not getattr(
-                        self, "_analyzing", False
-                    ):
-                        return
-                    publish = (
-                        not getattr(self, "_closing", False)
-                        and self._job_still_current(content_gen, job_stem)
-                    )
-                    if not publish:
-                        self._analyzing = False
-                        self._analysis_job_stem = None
-                if not publish:
-                    return
-                self._put("status", _msg("status.analysisError"))
-                self._put("analysis_phase", {"phase": "idle"})
-                self._finish_analysis("error", _exception_msg(exc))
-
-        self._put("analysis_done", None)
-        self._put("analysis_error", "")
-        self._put("analysis_progress", (0, 0))
-        self._put("analysis_phase", {"phase": "idle"})
-        self._put("analysis_state", "running")
-        self._put("status", _msg("status.analyzing"))
-        thread = threading.Thread(target=worker, name="analysis", daemon=True)
-        self._analysis_thread = thread
-        thread.start()
-        return {"ok": True}
-
-    def get_analysis_estimate(self) -> dict:
-        """Return a deliberately broad preflight estimate for current analysis."""
-        if not self._last_segments:
-            return {"ok": False, "error": _msg("error.noTranscript")}
-        if getattr(self, "_last_transcript_is_draft", False):
-            return {"ok": False, "error": _msg("error.draftNotFinal")}
-        provider = self.settings.analysis_provider
-        model_id = (
-            self.settings.openrouter_model
-            if provider == "openrouter"
-            else (
-                self.settings.groq_analysis_model
-                if provider == "groq"
-                else self.settings.custom_api_model
-            )
-        )
-        prompt_price = None
-        completion_price = None
-        catalogue = {"ok": True, "models": []}
-        if provider == "custom":
-            catalogue = {
-                "ok": bool(getattr(self, "_custom_models_cache", None)),
-                "models": getattr(self, "_custom_models_cache", None) or [],
-            }
-        elif provider == "groq":
-            # Groq reports no per-token prices; the estimate stays honest
-            # with token counts only.
-            pass
-        elif model_id == DEFAULT_OPENROUTER_MODEL:
-            prompt_price = 0.0
-            completion_price = 0.0
-        else:
-            catalogue = self.list_openrouter_models()
-            for model in catalogue.get("models", []):
-                if model.get("id") == model_id:
-                    prompt_price = model.get("prompt_price")
-                    completion_price = model.get("completion_price")
-                    break
-        from analysis import estimate_analysis
-
-        estimate = estimate_analysis(
-            self._last_segments,
-            prompt_price=prompt_price,
-            completion_price=completion_price,
-        )
-        estimate["model"] = model_id
-        estimate["provider"] = provider
-        estimate["catalogue_available"] = bool(catalogue.get("ok"))
-        return {"ok": True, "estimate": estimate}
-
-    def save_analysis(self) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        if not self._last_analysis:
-            return {"ok": False, "error": _msg("error.noAnalysis")}
-        try:
-            from output import write_analysis
-
-            with self._output_guard():
-                paths = write_analysis(
-                    self._last_analysis,
-                    stem=self._last_stem or "meeting",
-                )
-        except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": _msg("error.unexpected", message=str(exc))}
-        self._put("status", _msg("status.savedFile", name=paths["summary"].name))
-        self._emit_meeting_history()
-        return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
-
-    def _begin_question(self) -> Optional[tuple[int, int, str, list, list]]:
-        """Atomically claim the question slot and snapshot the workspace.
-
-        Returns ``(job_gen, content_gen, stem, segments, history)`` on success,
-        ``None`` when another job is running or the transcript disappeared.
-        ``job_gen`` is the generation of this question slot; a worker whose
-        result returns after the slot was freed or reused sees a mismatched gen
-        and discards. A question whose transcript the user has left is dropped
-        on completion; if the user browsed away and back to the same meeting it
-        is published live.
-        """
-        with self._transcribe_state_lock:
-            if (
-                getattr(self, "_transcribing", False)
-                or getattr(self, "_analyzing", False)
-                or getattr(self, "_asking_question", False)
-            ):
-                return None
-            if not self._last_segments or getattr(
-                self, "_last_transcript_is_draft", False
-            ):
-                return None
-            self._asking_question = True
-            self._question_state = "running"
-            self._question_error = ""
-            self._question_job_stem = self._last_stem
-            self._question_job_gen += 1
-            return (
-                self._question_job_gen,
-                self._content_gen,
-                self._last_stem,
-                copy.deepcopy(self._last_segments),
-                copy.deepcopy(self._question_history[-6:]),
-            )
-
-    def _finish_question(self, state: str, error: str | dict = "") -> None:
-        with self._transcribe_state_lock:
-            self._asking_question = False
-            self._question_job_stem = None
-            self._question_thread = None
-            self._question_state = state
-            self._question_error = error
-        self._put("question_error", error)
-        self._put("question_state", state)
-
-    def _adopt_live_questions(self) -> None:
-        """Move questions asked during the just-ended recording into the workspace.
-
-        Called from ``_start_transcription`` after ``_begin_transcription`` has
-        reset the workspace history. Entries keep their ``draft: True`` mark so
-        the UI can label them as answered against the live draft. A copy is also
-        emitted as ``question_restore`` so the Questions tab shows the thread
-        even before the final transcript finishes.
-        """
-        live_questions = list(getattr(self, "_live_question_history", []))
-        if not live_questions:
-            return
-        with self._transcribe_state_lock:
-            self._question_history = list(live_questions)
-            self._put("question_restore", list(live_questions))
-        self._live_question_history = []
-
-    def ask_transcript(self, question: str) -> dict:
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": _msg("error.stopRecordingFirst")}
-        if not self._last_segments:
-            return {"ok": False, "error": _msg("error.noTranscriptForQuestion")}
-        if getattr(self, "_last_transcript_is_draft", False):
-            return {"ok": False, "error": _msg("error.draftNotFinal")}
-        provider = self.settings.analysis_provider
-        if provider == "openrouter" and not self._openrouter_key:
-            return {"ok": False, "error": _msg("error.noOpenrouterKey")}
-        if provider == "groq" and not self._groq_key:
-            return {"ok": False, "error": _msg("error.noGroqAnalysisKey")}
-        if provider == "custom" and (
-            not self.settings.custom_api_base_url
-            or not self.settings.custom_api_model
-        ):
-            return {"ok": False, "error": _msg("error.customApiNotConfigured")}
-        clean_question = str(question or "").strip()
-        if not clean_question:
-            return {"ok": False, "error": _msg("error.emptyQuestion")}
-        if len(clean_question) > 2_000:
-            return {"ok": False, "error": _msg("error.questionTooLong")}
-        snapshot = self._begin_question()
-        if snapshot is None:
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
-        job_gen, content_gen, job_stem, segments, history = snapshot
-        key = (
-            self._openrouter_key
-            if provider == "openrouter"
-            else (self._groq_key if provider == "groq" else self._custom_api_key)
-        )
-        model = (
-            self.settings.openrouter_model
-            if provider == "openrouter"
-            else (
-                self.settings.groq_analysis_model
-                if provider == "groq"
-                else self.settings.custom_api_model
-            )
-        )
-        custom_base_url = self.settings.custom_api_base_url
-
-        # Fresh cancel token per job (see analyze_transcript for rationale).
-        self._question_cancel = threading.Event()
-        cancel = self._question_cancel
-
-        def worker():
-            try:
-                def progress(done, total):
-                    if cancel.is_set():
-                        raise _AnalysisCancelled()
-                    with self._transcribe_state_lock:
-                        if self._job_still_current(content_gen, job_stem):
-                            self._put("question_progress", (done, total))
-                if provider == "custom":
-                    from analysis.custom_api import answer_question
-
-                    answer = answer_question(
-                        segments,
-                        key,
-                        clean_question,
-                        base_url=custom_base_url,
-                        model=model,
-                        history=history,
-                        progress=progress,
-                        cancel=cancel,
-                    )
-                elif provider == "groq":
-                    from analysis.groq import answer_question
-
-                    answer = answer_question(
-                        segments,
-                        key,
-                        clean_question,
-                        model=model,
-                        history=history,
-                        progress=progress,
-                        cancel=cancel,
-                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
-                    )
-                else:
-                    from analysis import answer_question
-
-                    answer = answer_question(
-                        segments,
-                        key,
-                        clean_question,
-                        model=model,
-                        history=history,
-                        progress=progress,
-                        allow_data_collection=(
-                            self.settings.openrouter_allow_data_collection
-                        ),
-                        structured_output=(
-                            self._openrouter_supports_structured_output(model)
-                        ),
-                        cancel=cancel,
-                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
-                    )
-                answer["model_name"] = self._resolve_analysis_model_name(
-                    provider,
-                    str(answer.get("model") or model)
-                )
-                entry = {"question": clean_question, "answer": answer}
-                with self._transcribe_state_lock:
-                    # Still the slot's active worker? A cancel or a newer job
-                    # bumps _question_job_gen past ours; if so, the slot is
-                    # already idle/reused and we must not touch it.
-                    active = (
-                        self._question_job_gen == job_gen
-                        and getattr(self, "_asking_question", False)
-                    )
-                    if not active:
-                        return
-                    publish = (
-                        not getattr(self, "_closing", False)
-                        and self._job_still_current(content_gen, job_stem)
-                    )
-                    if not publish:
-                        self._asking_question = False
-                        self._question_job_stem = None
-                        self._question_thread = None
-                if not publish:
-                    # The user left this transcript while the request was in
-                    # flight; the answer belongs to a meeting that is no longer
-                    # current (browsing back to the same meeting still publishes).
-                    return
-                # Drop the answer if the user cancelled while the last in-flight
-                # request was finishing (no history append, no UI update).
-                if cancel.is_set():
-                    self._finish_question("idle")
-                    self._put("status", _msg("status.questionCancelled"))
-                    return
-                self._question_history.append(entry)
-                self._question_history = self._question_history[-50:]
-                self._put("question_done", entry)
-                self._put("status", _msg("status.questionReady"))
-                self._finish_question("ready")
-            except _AnalysisCancelled:
-                # Explicit user cancel observed at a checkpoint: the cancel
-                # handler may have already released the slot and bumped the gen
-                # (cancel_question runs from the UI thread). If we are still the
-                # active worker, finish as idle; otherwise drop silently.
-                with self._transcribe_state_lock:
-                    if self._question_job_gen != job_gen or not getattr(
-                        self, "_asking_question", False
-                    ):
-                        return
-                self._finish_question("idle")
-                self._put("status", _msg("status.questionCancelled"))
-            except Exception as exc:  # noqa: BLE001
-                log.exception("transcript question failed")
-                with self._transcribe_state_lock:
-                    if self._question_job_gen != job_gen or not getattr(
-                        self, "_asking_question", False
-                    ):
-                        return
-                    publish = (
-                        not getattr(self, "_closing", False)
-                        and self._job_still_current(content_gen, job_stem)
-                    )
-                    if not publish:
-                        self._asking_question = False
-                        self._question_job_stem = None
-                        self._question_thread = None
-                if not publish:
-                    return
-                self._put("status", _msg("status.questionError"))
-                self._finish_question("error", _exception_msg(exc))
-
-        self._put("question_error", "")
-        self._put("question_progress", (0, 0))
-        self._put("question_state", "running")
-        self._put("status", _msg("status.searchingAnswer"))
-        thread = threading.Thread(target=worker, name="question", daemon=True)
-        self._question_thread = thread
-        thread.start()
-        return {"ok": True}
-
-    def ask_live_question(self, question: str) -> dict:
-        """Ask the configured provider a question about the live draft.
-
-        The answer is grounded in a snapshot of ``_live_segments`` taken at
-        ask time and published to the live drawer. The request shares the
-        single question slot with the workspace Q&A (``_asking_question``).
-        When the recording ends the answer is dropped: entries already
-        answered before Stop survive via ``_adopt_live_questions``.
-        """
-        if self.session is None or not getattr(self, "_live_attempted", False):
-            return {"ok": False, "error": _msg("error.liveNotRecording")}
-        provider = self.settings.analysis_provider
-        if provider == "openrouter" and not self._openrouter_key:
-            return {"ok": False, "error": _msg("error.noOpenrouterKey")}
-        if provider == "groq" and not self._groq_key:
-            return {"ok": False, "error": _msg("error.noGroqAnalysisKey")}
-        if provider == "custom" and (
-            not self.settings.custom_api_base_url
-            or not self.settings.custom_api_model
-        ):
-            return {"ok": False, "error": _msg("error.customApiNotConfigured")}
-        clean_question = str(question or "").strip()
-        if not clean_question:
-            return {"ok": False, "error": _msg("error.emptyQuestion")}
-        if len(clean_question) > 2_000:
-            return {"ok": False, "error": _msg("error.questionTooLong")}
-        with self._live_segments_lock:
-            segments = copy.deepcopy(list(self._live_segments))
-        if not segments:
-            return {"ok": False, "error": _msg("error.noTranscriptForQuestion")}
-        with self._transcribe_state_lock:
-            if (
-                getattr(self, "_asking_question", False)
-                or getattr(self, "_analyzing", False)
-                or self._live_question_state == "running"
-            ):
-                return {"ok": False, "error": _msg("error.waitCurrentOp")}
-            self._asking_question = True
-            self._live_question_state = "running"
-            self._live_question_error = ""
-            live_gen = self._live_gen
-            history = copy.deepcopy(self._live_question_history[-6:])
-        key = (
-            self._openrouter_key
-            if provider == "openrouter"
-            else (self._groq_key if provider == "groq" else self._custom_api_key)
-        )
-        model = (
-            self.settings.openrouter_model
-            if provider == "openrouter"
-            else (
-                self.settings.groq_analysis_model
-                if provider == "groq"
-                else self.settings.custom_api_model
-            )
-        )
-        custom_base_url = self.settings.custom_api_base_url
-
-        self._live_question_cancel = threading.Event()
-        cancel = self._live_question_cancel
-
-        def worker():
-            try:
-                def progress(done, total):
-                    if cancel.is_set():
-                        raise _AnalysisCancelled()
-                    with self._transcribe_state_lock:
-                        if self.session is not None and self._live_gen == live_gen:
-                            self._put("live_question_progress", (done, total))
-                if provider == "custom":
-                    from analysis.custom_api import answer_question
-
-                    answer = answer_question(
-                        segments, key, clean_question,
-                        base_url=custom_base_url, model=model, history=history,
-                        progress=progress, cancel=cancel,
-                    )
-                elif provider == "groq":
-                    from analysis.groq import answer_question
-
-                    answer = answer_question(
-                        segments, key, clean_question, model=model,
-                        history=history, progress=progress, cancel=cancel,
-                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
-                    )
-                else:
-                    from analysis import answer_question
-
-                    answer = answer_question(
-                        segments, key, clean_question, model=model,
-                        history=history, progress=progress,
-                        allow_data_collection=(
-                            self.settings.openrouter_allow_data_collection
-                        ),
-                        structured_output=(
-                            self._openrouter_supports_structured_output(model)
-                        ),
-                        cancel=cancel,
-                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
-                    )
-                answer["model_name"] = self._resolve_analysis_model_name(
-                    provider, str(answer.get("model") or model)
-                )
-                entry = {"question": clean_question, "answer": answer, "draft": True}
-                with self._transcribe_state_lock:
-                    if self.session is None or self._live_gen != live_gen:
-                        # The recording ended (or a new one started) while the
-                        # request was in flight: drop the answer but free the slot.
-                        self._asking_question = False
-                        self._live_question_state = "idle"
-                        return
-                    if cancel.is_set():
-                        self._asking_question = False
-                        self._live_question_state = "idle"
-                        return
-                    self._live_question_history.append(entry)
-                    self._live_question_history = self._live_question_history[-50:]
-                    self._put("live_question_done", entry)
-                    self._asking_question = False
-                    self._live_question_state = "ready"
-            except _AnalysisCancelled:
-                with self._transcribe_state_lock:
-                    self._asking_question = False
-                    self._live_question_state = "idle"
-            except Exception as exc:  # noqa: BLE001
-                log.exception("live transcript question failed")
-                with self._transcribe_state_lock:
-                    self._asking_question = False
-                    self._live_question_state = "error"
-                    self._live_question_error = _exception_msg(exc)
-                    self._put("live_question_state", "error")
-                    self._put("live_question_error", self._live_question_error)
-            finally:
-                with self._transcribe_state_lock:
-                    self._live_question_thread = None
-
-        self._put("live_question_error", "")
-        self._put("live_question_progress", (0, 0))
-        self._put("live_question_state", "running")
-        thread = threading.Thread(target=worker, name="live-question", daemon=True)
-        self._live_question_thread = thread
-        thread.start()
-        return {"ok": True}
-
-    def cancel_live_question(self) -> dict:
-        """Cancel an in-flight live-draft question; the drawer resets at once."""
-        with self._transcribe_state_lock:
-            active = self._live_question_state == "running"
-            if active:
-                self._asking_question = False
-                self._live_question_state = "idle"
-                self._live_question_error = ""
-                self._live_question_thread = None
-            self._live_question_cancel.set()
-        if active:
-            self._put("live_question_state", "idle")
-            self._put("live_question_reset", None)
-        return {"ok": True}
-
-    def cancel_transcription(self) -> dict:
-        """Stop the active transcription and restore the prior workspace.
-
-        The inference call itself may be inside a model/runtime operation or a
-        cloud request that cannot be interrupted safely. The generation bump
-        makes its eventual result stale immediately; the per-operation event
-        lets cooperative pipeline checkpoints leave early. The previous
-        transcript is restored synchronously, so pressing Stop never leaves a
-        saved meeting replaced by a partial re-transcription.
-        """
-        with self._transcribe_state_lock:
-            if not getattr(self, "_transcribing", False):
-                return {"ok": True, "cancelled": False}
-            cancel_event = getattr(self, "_transcription_cancel", None)
-            if cancel_event is not None:
-                cancel_event.set()
-            snapshot = getattr(self, "_transcription_cancel_snapshot", None)
-            with self._gen_lock:
-                self._gen += 1
-            self._transcribing = False
-            has_transcript = bool(
-                snapshot and snapshot.get("has_transcript", False)
-            )
-            self._transcription_state = "ready" if has_transcript else "idle"
-            self._has_transcript = has_transcript
-            self._transcription_cancel = None
-            self._transcription_cancel_snapshot = None
-
-        # Discard already queued progress/stage/done events from the stale
-        # worker. Control events unrelated to this transcription (recording
-        # state, storage, devices, etc.) remain intact; the restored workspace
-        # below republishes the state-bearing events in a deterministic order.
-        stale_control = {
-            "status",
-            "error",
-            "has_transcript",
-            "transcription_state",
-            "analysis_state",
-            "analysis_error",
-            "analysis_done",
-            "question_state",
-            "question_error",
-            "question_done",
-            "question_reset",
-            "question_restore",
-        }
-        with self._events.mutex:
-            kept = [
-                event
-                for event in self._events.queue
-                if event[0] in _TRANSCRIPTION_CONTROL_EVENTS
-                and event[0] not in stale_control
-            ]
-            self._events.queue.clear()
-            self._events.queue.extend(kept)
-        if snapshot is not None:
-            self._restore_transcription_snapshot(snapshot)
-        else:
-            self._put("has_transcript", has_transcript)
-        self._put("transcription_state", self._transcription_state)
-        self._put("status", _msg("status.transcriptionCancelled"))
-        self._update_tray_tooltip(f"Me/Them Recorder {APP_VERSION}")
-        return {"ok": True, "cancelled": True}
-
-    def cancel_analysis(self) -> dict:
-        """Cancel an in-flight summary (analysis) generation immediately.
-
-        Releases the admission slot right away (so the user can start a new
-        summary without waiting for the old worker) and emits ``analysis_state
-        = idle`` so the UI returns to its input-ready state at once. The cancel
-        ``Event`` and the ``_analysis_job_gen`` bump tell the still-running
-        worker — which may be blocked inside a single ``urlopen`` (up to the
-        transport's 120 s timeout) — to discard its result at the next
-        checkpoint and, even if it returns afterwards, the gen guard prevents
-        it from clobbering the now-idle/newer slot.
-
-        The cancel event is set INSIDE the same lock that frees the slot and
-        bumps the gen. A worker that already passed its own lock block (it saw
-        ``active`` and computed ``publish``) but has not yet reached its
-        ``cancel.is_set()`` checkpoint must observe the set event when it does,
-        so it cannot slip through that window and publish a 'ready' result that
-        clobbers the 'idle' state emitted here.
-        """
-        with self._transcribe_state_lock:
-            active = getattr(self, "_analyzing", False)
-            if active:
-                self._analyzing = False
-                self._analysis_job_stem = None
-                self._analysis_state = "idle"
-                self._analysis_job_gen += 1
-            self._analysis_cancel.set()
-        if active:
-            self._put("analysis_state", "idle")
-            self._put("analysis_phase", {"phase": "idle"})
-            self._put("status", _msg("status.analysisCancelled"))
-        return {"ok": True}
-
-    def cancel_question(self) -> dict:
-        """Cancel an in-flight transcript Q&A request immediately.
-
-        See ``cancel_analysis`` for the semantics. The pending answer is
-        discarded; no history entry is appended, and the slot frees at once.
-
-        The cancel event is set inside the same lock that frees the slot and
-        bumps the gen, so a worker that passed its own lock block but has not
-        yet reached its ``cancel.is_set()`` checkpoint observes the set event
-        and cannot publish a 'ready' answer that clobbers the emitted 'idle'.
-        """
-        with self._transcribe_state_lock:
-            active = getattr(self, "_asking_question", False)
-            if active:
-                self._asking_question = False
-                self._question_job_stem = None
-                self._question_thread = None
-                self._question_state = "idle"
-                self._question_job_gen += 1
-            self._question_cancel.set()
-        if active:
-            self._put("question_state", "idle")
-            self._put("status", _msg("status.questionCancelled"))
-        return {"ok": True}
-
-    def clear_recordings(self, max_age_days: Optional[int] = None) -> dict:
-        """Delete source audio only; completed transcript files are untouched.
-
-        ``max_age_days`` narrows the sweep to files whose modification time
-        (the moment the recording finished writing) is at least that many days
-        old; ``None`` keeps the historic behavior of deleting every
-        source-audio file. Invalid ages are rejected outright — falling back
-        to "delete everything" on bad input would be dangerous.
-        """
-        if getattr(self, "_last_transcript_is_draft", False):
-            return {"ok": False, "error": _msg("error.draftNotFinal")}
-        if self._configuration_locked():
-            return {
-                "ok": False,
-                "error": _msg("warn.clearUnavailable"),
-            }
-        cutoff: Optional[float] = None
-        if max_age_days is not None:
-            try:
-                days = int(max_age_days)
-            except (TypeError, ValueError):
-                return {"ok": False, "error": _msg("error.invalidCleanupAge")}
-            if days <= 0:
-                return {"ok": False, "error": _msg("error.invalidCleanupAge")}
-            cutoff = time.time() - days * 86400.0
-        deleted = 0
-        skipped = 0
-        freed_bytes = 0
-        errors = []
-        try:
-            from audio.io import source_audio_files
-
-            paths = source_audio_files(RECORDINGS_DIR)
-        except OSError as exc:
-            log.warning("recordings cleanup scan failed: %s", exc)
-            return {
-                "ok": False,
-                "error": _msg("error.folderReadFailed", message=str(exc)),
-            }
-        for path in paths:
-            try:
-                stat = path.stat()
-                size = stat.st_size
-                mtime = stat.st_mtime
-            except OSError:
-                if cutoff is not None:
-                    # Unknown age: never guess with a scoped deletion.
-                    skipped += 1
-                    continue
-                size = 0
-                mtime = 0.0
-            if cutoff is not None and mtime >= cutoff:
-                skipped += 1
-                continue
-            try:
-                path.unlink()
-                deleted += 1
-                freed_bytes += size
-            except OSError as exc:
-                log.warning("recording cleanup failed for %s: %s", path, exc)
-                errors.append(path.name)
-        self._last_wavs = {
-            key: value for key, value in self._last_wavs.items()
-            if Path(value).exists()
-        }
-        storage = _recordings_storage_state()
-        self._put("has_wav", bool(self._last_wavs))
-        self._put("storage", storage)
-        result = {
-            "ok": not errors,
-            "deleted": deleted,
-            "skipped": skipped,
-            "freed_bytes": freed_bytes,
-            "storage": storage,
-        }
-        if errors:
-            result["error"] = _msg("error.deleteFailed", names=", ".join(errors))
-        return result
 
     def open_folder(self) -> None:
         from config import OUTPUT_DIR
@@ -9111,7 +4248,7 @@ class WebApi:
             log.warning("copy %s contact failed: %s", label, exc)
             return {
                 "ok": False,
-                "error": _msg("error.copyFailed", message=str(exc)),
+                "error": msg("error.copyFailed", message=str(exc)),
             }
         return {"ok": True}
 
@@ -9127,14 +4264,14 @@ class WebApi:
         try:
             mcp_registration.register_client(client)
         except mcp_registration.McpRegistrationError as exc:
-            return {"ok": False, "error": _msg(exc.key, **exc.params)}
+            return {"ok": False, "error": msg(exc.key, **exc.params)}
         return {"ok": True, "clients": mcp_registration.clients_state()}
 
     def disconnect_mcp_client(self, client: str) -> dict:
         try:
             mcp_registration.disconnect_client(client)
         except mcp_registration.McpRegistrationError as exc:
-            return {"ok": False, "error": _msg(exc.key, **exc.params)}
+            return {"ok": False, "error": msg(exc.key, **exc.params)}
         return {"ok": True, "clients": mcp_registration.clients_state()}
 
     def copy_telegram_contact(self) -> dict:
@@ -9156,38 +4293,15 @@ class WebApi:
             _set_clipboard(text)
         except Exception as exc:  # noqa: BLE001
             log.warning("copy to clipboard failed: %s", exc)
-            return {"ok": False, "error": _msg("error.copyFailed", message=str(exc))}
-        return {"ok": True}
-
-    def copy_saved_meeting(self, stem: str) -> dict:
-        """Copy a saved transcript without sending its full text over the bridge."""
-        try:
-            from output import load_saved_meeting
-            from transcribe.types import segment_speaker_label
-
-            segments = load_saved_meeting(stem)["segments"]
-            lines = []
-            for segment in segments:
-                seconds = max(0, int(segment.start))
-                hours, remainder = divmod(seconds, 3600)
-                minutes, seconds = divmod(remainder, 60)
-                label = segment_speaker_label(segment)
-                lines.append(
-                    f"[{hours:02d}:{minutes:02d}:{seconds:02d}] "
-                    f"{label}: {segment.text}"
-                )
-            _set_clipboard("\n".join(lines))
-        except Exception as exc:  # noqa: BLE001
-            log.warning("copy saved meeting failed: %s", exc)
-            return {"ok": False, "error": _msg("error.copyFailed", message=str(exc))}
+            return {"ok": False, "error": msg("error.copyFailed", message=str(exc))}
         return {"ok": True}
 
     # ---------------------------------------------------------- remap
     def remap_speakers(self, mapping: dict) -> dict:
         if self._configuration_locked():
-            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
         if not self._last_segments_raw:
-            return {"ok": False, "error": _msg("error.noSegmentsRemap")}
+            return {"ok": False, "error": msg("error.noSegmentsRemap")}
         from diarize.assign import apply_mapping
         fresh = copy.deepcopy(self._last_segments_raw)
         apply_mapping(fresh, mapping)
@@ -9206,7 +4320,7 @@ class WebApi:
             self._segment_payload(fresh),
             self._last_mode,
         ))
-        self._put("status", _msg("status.remapDone"))
+        self._put("status", msg("status.remapDone"))
         return {"ok": True}
 
     # ---------------------------------------------------------- window control
@@ -9300,7 +4414,7 @@ class WebApi:
                 )
                 if thread is not None and thread.is_alive()
             ]
-        deadline = time.monotonic() + EXIT_ANALYSIS_WAIT_SECONDS
+        deadline = time.monotonic() + exit_analysis_wait_seconds
         for thread in threads:
             remaining = max(0.0, deadline - time.monotonic())
             thread.join(timeout=remaining)
@@ -9367,9 +4481,9 @@ class WebApi:
             shutdown_live_runtime_client()
         except Exception:  # noqa: BLE001
             log.exception("live runtime shutdown failed")
-        self.settings.input_device = _device_identity(self._choice_info("mic", self._current_device_label("mic")))
+        self.settings.input_device = device_identity(self._choice_info("mic", self._current_device_label("mic")))
         if not self.settings.loopback_auto:
-            self.settings.loopback_device = _device_identity(
+            self.settings.loopback_device = device_identity(
                 self._choice_info("loopback", self._current_device_label("loopback"))
             )
         self._persist_settings()
