@@ -2,17 +2,19 @@
   import { settingsOpen, settings, updateDialogOpen, updateStatus, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState, desiredSettingsSection, glossaryTemplates, guideState } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
-  import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
+import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask, formatBytes } from '../lib/format.js';
-  import VariantChipInput from './VariantChipInput.svelte';
+  import GlossaryCounter from './GlossaryCounter.svelte';
+  import GlossaryHubDialog from './GlossaryHubDialog.svelte';
   import Dialog from './Dialog.svelte';
+  import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
-  import TemplateManagerDialog from './TemplateManagerDialog.svelte';
-  import { normalizeTemplateEntries } from '../lib/glossary.js';
-  import { modelCapabilityReadiness } from '../lib/local-models.js';
+  import { modelCapabilityReadiness, nativeModelLabel } from '../lib/local-models.js';
   import { effectivePostStopChoice } from '../lib/transcription.js';
+  import { SETTINGS_NAV, settingsNavIndex } from '../lib/settings-nav.js';
   import {
     AlertTriangle,
+    Braces,
     Check,
     CheckCircle2,
     ChevronDown,
@@ -24,9 +26,11 @@
     Loader,
     Mail,
     MessageCircle,
+    Plug2,
     RefreshCw,
     Save,
     Trash2,
+    Unplug,
     X,
   } from 'lucide-svelte';
 
@@ -50,18 +54,61 @@
   ];
 
   let activeSection = 'models';
+  // Row index of the active section for the left menu's sliding tonal plate.
+  $: navIndex = settingsNavIndex(activeSection);
   // The dialog header shows the active section as a console path
   // (SETTINGS → MODELS) so you always know which bay you are in.
-  const sectionLabels = {
-    models: 'settings.models',
-    ai: 'settings.aiModels',
-    transcription: 'settings.transcription',
-    appearance: 'settings.appearance',
-    keys: 'settings.keys',
-    general: 'settings.general',
-  };
-  $: sectionLabel = $t(sectionLabels[activeSection] || 'settings.models');
+  $: sectionLabel = $t(SETTINGS_NAV[navIndex].labelKey);
   let activeProvider = null;
+  let mcpClients = [];
+  let mcpManualJson = '';
+  let manualJsonOpen = false;
+  let mcpJsonCopied = false;
+  let mcpJsonCopiedTimer;
+  let mcpBusy = ''; // client id while its connect/disconnect call is in flight
+
+  async function refreshMcp() {
+    const state = await call('get_mcp_state');
+    mcpClients = state?.clients || [];
+    mcpManualJson = state?.manual_json || '';
+  }
+
+  async function connectMcp(client) {
+    mcpBusy = client;
+    try {
+      const result = await call('connect_mcp_client', client);
+      if (result?.ok === false) {
+        showToast($msg(result.error), 'error');
+        return;
+      }
+      showToast($t('assistants.registered'), 'ok');
+      await refreshMcp();
+    } finally {
+      mcpBusy = '';
+    }
+  }
+
+  async function disconnectMcp(client) {
+    mcpBusy = client;
+    try {
+      const result = await call('disconnect_mcp_client', client);
+      if (result?.ok === false) {
+        showToast($msg(result.error), 'error');
+        return;
+      }
+      await refreshMcp();
+    } finally {
+      mcpBusy = '';
+    }
+  }
+
+  async function copyMcpJson() {
+    await copyText(mcpManualJson);
+    mcpJsonCopied = true;
+    clearTimeout(mcpJsonCopiedTimer);
+    mcpJsonCopiedTimer = setTimeout(() => (mcpJsonCopied = false), 2000);
+    showToast($t('assistants.manualJsonCopied'), 'ok');
+  }
   // Accordion: clicking a provider button expands its settings panel and
   // collapses any other; clicking the open one again collapses it (null).
   // Starts collapsed so the AI-models section shows only the button column.
@@ -75,6 +122,8 @@
   // its settings panel unfolds directly beneath the button (scales to many).
   const providers = [
     { key: 'openrouter', label: 'Open Router' },
+    { key: 'groq', label: 'Groq' },
+    { key: 'cerebras', label: 'Cerebras' },
     { key: 'openai', label: 'OpenAI' },
     { key: 'deepseek', label: 'DeepSeek API' },
     { key: 'ollama', label: 'Ollama' },
@@ -83,16 +132,20 @@
   let groq = '';
   let hf = '';
   let openrouter = '';
+  let cerebras = '';
   let groqReal = '';
   let hfReal = '';
   let openrouterReal = '';
+  let cerebrasReal = '';
   let showGroq = false;
   let showHf = false;
   let showOpenrouter = false;
+  let showCerebras = false;
   let saving = false;
   let groqStatus = null;
   let hfStatus = null;
   let openrouterStatus = null;
+  let cerebrasStatus = null;
   let customApiBaseUrl = '';
   let customApiKey = '';
   let customApiKeyReal = '';
@@ -103,6 +156,17 @@
   let customSaving = false;
   let customError = '';
   let showCustomApiKey = false;
+  let groqAnalysisModel = '';
+  let groqModels = [];
+  let groqModelsLoaded = false;
+  let groqModelsLoading = false;
+  let groqError = '';
+  let cerebrasModel = '';
+  let cerebrasModels = [];
+  let cerebrasModelsLoaded = false;
+  let cerebrasModelsLoading = false;
+  let cerebrasError = '';
+  let cerebrasReasoningEffort = 'medium';
   let openrouterModel = RANDOM_MODEL;
   let openrouterModelChoice = RANDOM_MODEL;
   let openrouterModels = [{
@@ -159,6 +223,30 @@
       && openrouterModel !== RANDOM_MODEL
       && !openrouterModel.endsWith(':free');
 
+  $: openrouterModelOptions = [
+    { value: RANDOM_MODEL, label: $t('openrouter.randomModel') },
+    ...(selectedModelOutsideFilter
+      ? [{ label: $t('settings.outsideFilter'), options: [{ value: selectedOpenrouterModel.id, label: modelLabel(selectedOpenrouterModel, $t) }] }]
+      : []),
+    ...(freeModels.length
+      ? [{ label: $t('settings.freeModels'), options: freeModels.map((model) => ({ value: model.id, label: modelLabel(model, $t) })) }]
+      : []),
+    ...(paidModels.length
+      ? [{ label: $t('settings.paidModels'), options: paidModels.map((model) => ({ value: model.id, label: modelLabel(model, $t) })) }]
+      : []),
+    { value: CUSTOM_MODEL, label: $t('settings.customModelId') },
+  ];
+  $: customModelOptions = [
+    ...(!customModelsLoaded && customApiModel
+      ? [{ value: customApiModel, label: customApiModel }]
+      : !customModelsLoaded
+        ? [{ value: '', label: $t('settings.loadModelsFirst') }]
+        : []),
+    ...customModels.map((model) => ({
+      value: model.id,
+      label: model.name === model.id ? model.id : `${model.name} — ${model.id}`,
+    })),
+  ];
   $: whisperModels = ($modelsState.models || []).filter((m) => m.kind === 'whisper');
   $: pyannoteModels = ($modelsState.models || []).filter((m) => m.kind === 'pyannote');
   $: activeDownload = $modelDownload && $modelDownload.state === 'running' ? $modelDownload : null;
@@ -173,6 +261,11 @@
   };
   $: liveDownload = liveStreaming.download || null;
   $: liveModels = liveStreaming.models || [];
+  // The catalog snapshot mixes streaming Nemotron quants and offline native
+  // GGUFs; each list is rendered in its own group with its own active id.
+  $: nativeEngine = $settings.engine === 'native';
+  $: streamingLiveModels = liveModels.filter((model) => model.streaming !== false);
+  $: nativeLiveModels = liveModels.filter((model) => model.streaming === false);
 
   // Models-tab status strip: one glance at the state of each capability
   // group (recognition, live, speakers, AI). Each item links to its block
@@ -190,6 +283,7 @@
       groq: Boolean(groqReal),
       openrouter: Boolean(openrouterReal),
       custom: Boolean(customApiKeyReal),
+      cerebras: Boolean(cerebrasReal),
     },
   );
   $: recognitionOk = capabilityReadiness.recognition;
@@ -206,6 +300,21 @@
   $: aiProvider = providers.find((p) => p.key === $settings.analysis_provider) || null;
   $: aiLabel = aiProvider ? aiProvider.label : $settings.analysis_provider;
   $: aiOk = capabilityReadiness.ai;
+  $: groqModelOptions = groqModels.map((model) => ({
+    value: model.id,
+    label: `${model.name || model.id} · ${Math.round(Number(model.context_length || 0) / 1000)}K`,
+  }));
+  $: selectedGroqModel = groqModels.find((model) => model.id === groqAnalysisModel) || null;
+  $: cerebrasModelOptions = cerebrasModels.map((model) => ({
+    value: model.id,
+    label: `${model.name || model.id} · ${Math.round(Number(model.context_length || 0) / 1000)}K`,
+  }));
+  $: selectedCerebrasModel = cerebrasModels.find((model) => model.id === cerebrasModel) || null;
+  $: cerebrasEffortOptions = [
+    { value: 'low', label: $t('settings.cerebrasEffortLow') },
+    { value: 'medium', label: $t('settings.cerebrasEffortMedium') },
+    { value: 'high', label: $t('settings.cerebrasEffortHigh') },
+  ];
 
   function scrollToGroup(id) {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -281,15 +390,6 @@
     if (result?.ok === false) showToast($msg(result.error), 'error');
   }
 
-  async function activateLocalModel(m) {
-    const r = await call('activate_model', m.id);
-    if (r.ok) {
-      settings.update((s) => ({ ...s, model: r.model }));
-    } else {
-      showToast($msg(r.error), 'error');
-    }
-  }
-
   async function deleteLocalModel(m) {
     const confirmed = await confirmDialog({
       title: $t('dialog.titleDeleteModel'),
@@ -343,13 +443,16 @@
     hfReal = (c && c.HF_TOKEN) || '';
     openrouterReal = (c && c.OPENROUTER_API_KEY) || '';
     customApiKeyReal = (c && c.CUSTOM_API_KEY) || '';
+    cerebrasReal = (c && c.CEREBRAS_API_KEY) || '';
     groq = '';
     hf = '';
     openrouter = '';
+    cerebras = '';
     customApiKey = '';
     showGroq = false;
     showHf = false;
     showOpenrouter = false;
+    showCerebras = false;
     showCustomApiKey = false;
     activeSection = pendingSection || 'models';
     activeProvider = null;
@@ -357,6 +460,9 @@
     modelKind = 'all';
     modelSort = 'name';
     openrouterModel = $settings.openrouter_model || RANDOM_MODEL;
+    groqAnalysisModel = $settings.groq_analysis_model || '';
+    cerebrasModel = $settings.cerebras_model || '';
+    cerebrasReasoningEffort = $settings.cerebras_reasoning_effort || 'medium';
     customApiBaseUrl = $settings.custom_api_base_url || '';
     customApiModel = $settings.custom_api_model || '';
     customModels = [];
@@ -364,6 +470,8 @@
     customError = '';
     syncOpenrouterModelChoice();
     await loadOpenrouterModels(false);
+    await loadGroqModels();
+    await loadCerebrasModels();
   }
   $: if ($settingsOpen) load();
 
@@ -372,13 +480,15 @@
     hfStatus = (hf || hfReal) && payload?.hf ? payload.hf : null;
     openrouterStatus = (openrouter || openrouterReal) && payload?.openrouter
       ? payload.openrouter : null;
+    cerebrasStatus = (cerebras || cerebrasReal) && payload?.cerebras
+      ? payload.cerebras : null;
   }
 
   async function saveKeys() {
     if (saving) return;
     saving = true;
-    groqStatus = hfStatus = openrouterStatus = null;
-    const r = await call('save_credentials', groq, hf, openrouter);
+    groqStatus = hfStatus = openrouterStatus = cerebrasStatus = null;
+    const r = await call('save_credentials', groq, hf, openrouter, cerebras);
     saving = false;
     if (!r.ok) {
       showToast($t('settings.saveError', { error: $msg(r.error) }), 'error');
@@ -390,16 +500,18 @@
     if (groq) groqReal = groq;
     if (hf) hfReal = hf;
     if (openrouter) openrouterReal = openrouter;
+    if (cerebras) cerebrasReal = cerebras;
     const okAll = (!groqReal || r.groq.ok)
       && (!hfReal || r.hf.ok)
-      && (!openrouterReal || r.openrouter.ok);
+      && (!openrouterReal || r.openrouter.ok)
+      && (!cerebrasReal || r.cerebras.ok);
     showToast(okAll ? $t('settings.keysSaved') : $t('settings.keysSavedIssues'), okAll ? 'ok' : 'warn');
   }
 
   async function checkOnly() {
     if (saving) return;
     saving = true;
-    const r = await call('verify_credentials', groq, hf, openrouter);
+    const r = await call('verify_credentials', groq, hf, openrouter, cerebras);
     saving = false;
     setStatus(r);
     showToast($t('settings.verifyDone'), 'info');
@@ -411,6 +523,7 @@
       if (name === 'GROQ_API_KEY') { groq = ''; groqReal = ''; groqStatus = null; }
       else if (name === 'HF_TOKEN') { hf = ''; hfReal = ''; hfStatus = null; }
       else if (name === 'OPENROUTER_API_KEY') { openrouter = ''; openrouterReal = ''; openrouterStatus = null; }
+      else if (name === 'CEREBRAS_API_KEY') { cerebras = ''; cerebrasReal = ''; cerebrasStatus = null; }
       else { customApiKey = ''; customApiKeyReal = ''; customModels = []; customModelsLoaded = false; }
       showToast($t('settings.keyDeleted'), 'info');
     } else {
@@ -429,6 +542,10 @@
   function revealOpenrouter() {
     showOpenrouter = !showOpenrouter;
     if (showOpenrouter && !openrouter && openrouterReal) openrouter = openrouterReal;
+  }
+  function revealCerebras() {
+    showCerebras = !showCerebras;
+    if (showCerebras && !cerebras && cerebrasReal) cerebras = cerebrasReal;
   }
   function revealCustomApiKey() {
     showCustomApiKey = !showCustomApiKey;
@@ -496,6 +613,82 @@
     }
     settings.update((s) => ({ ...s, analysis_provider: 'openrouter' }));
     showToast($t('settings.openrouterSelected'), 'ok');
+  }
+
+  async function loadGroqModels() {
+    if (groqModelsLoading) return;
+    groqModelsLoading = true;
+    groqError = '';
+    const r = await call('list_groq_analysis_models');
+    groqModelsLoading = false;
+    groqModels = Array.isArray(r?.models) ? r.models : [];
+    groqModelsLoaded = Boolean(r?.ok) && groqModels.length > 0;
+    groqError = r?.ok
+      ? ''
+      : (r?.error ? $msg(r.error) : $t('settings.catalogError'));
+    if (!groqModels.some((model) => model.id === groqAnalysisModel)) {
+      groqAnalysisModel = groqModels[0]?.id || groqAnalysisModel;
+    }
+  }
+
+  async function useGroq() {
+    const save = await call('set_groq_analysis_model', groqAnalysisModel);
+    if (!save?.ok) {
+      showToast(save?.error ? $msg(save.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    const r = await call('set_analysis_provider', 'groq');
+    if (!r?.ok) {
+      showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    settings.update((s) => ({
+      ...s,
+      analysis_provider: 'groq',
+      groq_analysis_model: groqAnalysisModel,
+    }));
+    showToast($t('settings.groqSelected'), 'ok');
+  }
+
+  async function loadCerebrasModels() {
+    if (cerebrasModelsLoading) return;
+    cerebrasModelsLoading = true;
+    cerebrasError = '';
+    const r = await call('list_cerebras_analysis_models');
+    cerebrasModelsLoading = false;
+    cerebrasModels = Array.isArray(r?.models) ? r.models : [];
+    cerebrasModelsLoaded = Boolean(r?.ok) && cerebrasModels.length > 0;
+    cerebrasError = r?.ok
+      ? ''
+      : (r?.error ? $msg(r.error) : $t('settings.catalogError'));
+    if (!cerebrasModels.some((model) => model.id === cerebrasModel)) {
+      cerebrasModel = cerebrasModels[0]?.id || cerebrasModel;
+    }
+  }
+
+  async function useCerebras() {
+    const save = await call('set_cerebras_analysis_model', cerebrasModel);
+    if (!save?.ok) {
+      showToast(save?.error ? $msg(save.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    const effort = await call('set_cerebras_reasoning_effort', cerebrasReasoningEffort);
+    if (!effort?.ok) {
+      showToast(effort?.error ? $msg(effort.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    const r = await call('set_analysis_provider', 'cerebras');
+    if (!r?.ok) {
+      showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    settings.update((s) => ({
+      ...s,
+      analysis_provider: 'cerebras',
+      cerebras_model: cerebrasModel,
+      cerebras_reasoning_effort: cerebrasReasoningEffort,
+    }));
+    showToast($t('settings.cerebrasSelected'), 'ok');
   }
 
   function syncOpenrouterModelChoice() {
@@ -714,6 +907,18 @@
     call('set_auto_save_transcript', checked);
   }
 
+  function setAutoSaveSummary(e) {
+    const checked = e.target.checked;
+    settings.update((s) => ({ ...s, auto_save_analysis: checked }));
+    call('set_auto_save_analysis', checked);
+  }
+
+  function setGlossaryAutoApply(e) {
+    const checked = e.target.checked;
+    settings.update((s) => ({ ...s, glossary_auto_apply: checked }));
+    call('set_glossary_auto_apply', checked);
+  }
+
   async function setGlobalHotkey(field, method, event) {
     const previous = $settings[field] || '';
     const value = event.currentTarget.value.trim().toLowerCase();
@@ -735,24 +940,10 @@
     return setGlobalHotkey('global_hotkey_stop', 'set_global_hotkey_stop', event);
   }
 
-  async function setGlossary(values) {
-    const previous = $settings.glossary || [];
-    const normalized = normalizeTemplateEntries(values);
-    settings.update((s) => ({ ...s, glossary: normalized }));
-    const result = await call('set_glossary', normalized);
-    if (!result.ok) {
-      settings.update((s) => ({ ...s, glossary: previous }));
-      showToast($msg(result.error), 'error');
-      return;
-    }
-    settings.update((s) => ({ ...s, glossary: result.glossary }));
-  }
-
-  // ---- glossary templates --------------------------------------------------
-  // The template manager lives in its own modal (TemplateManagerDialog); the
-  // Transcription panel only shows a "Manage templates…" button, so the
-  // settings screen never sprawls into an open book of template cards.
-  let templateManagerOpen = false;
+  // ---- glossary ------------------------------------------------------------
+  // Editing lives in the shared hub (GlossaryHubDialog); the Transcription
+  // panel keeps only a summary card and the entry point.
+  let glossaryHubOpen = false;
 
   async function setMeName(value) {
     const name = (value || '').trim();
@@ -788,29 +979,6 @@
 
   let liveChunkInput = 30;
   $: liveChunkInput = Number($settings.live_chunk_seconds) || 30;
-  $: isRoom = $settings.mode === 'room';
-
-  function setLiveTranscription(event) {
-    const checked = event.currentTarget.checked;
-    settings.update((s) => ({ ...s, live_transcription: checked }));
-    call('set_live_transcription', checked);
-  }
-
-  function setLiveMethod(value) {
-    settings.update((s) => ({ ...s, live_transcription_method: value }));
-    call('set_live_transcription_method', value);
-  }
-
-  function setLiveStreamingModel(event) {
-    const value = typeof event === 'string' ? event : event.currentTarget.value;
-    settings.update((s) => ({ ...s, live_streaming_model: value }));
-    call('set_live_streaming_model', value);
-  }
-
-  function activateLiveModel(modelId) {
-    setLiveMethod('streaming');
-    setLiveStreamingModel(modelId);
-  }
 
   // The post-Stop choice has a method-aware default ("auto"): until the user
   // picks one explicitly, the highlighted radio follows the active live
@@ -848,55 +1016,20 @@
     closeAriaLabel={$t('settings.close')}
   >
     <div class="settings-layout">
-        <nav class="settings-nav" aria-label={$t('sidebar.nav')}>
-          <button
-            class:active={activeSection === 'models'}
-            on:click={() => activeSection = 'models'}
-            aria-current={activeSection === 'models' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.models')}</span>
-          </button>
-          <button
-            class:active={activeSection === 'ai'}
-            on:click={() => activeSection = 'ai'}
-            aria-current={activeSection === 'ai' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.aiModels')}</span>
-          </button>
-          <button
-            class:active={activeSection === 'transcription'}
-            on:click={() => activeSection = 'transcription'}
-            aria-current={activeSection === 'transcription' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.transcription')}</span>
-          </button>
-          <button
-            class:active={activeSection === 'appearance'}
-            on:click={() => activeSection = 'appearance'}
-            aria-current={activeSection === 'appearance' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.appearance')}</span>
-          </button>
-          <button
-            class:active={activeSection === 'keys'}
-            on:click={() => activeSection = 'keys'}
-            aria-current={activeSection === 'keys' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.keys')}</span>
-          </button>
-          <button
-            class:active={activeSection === 'general'}
-            on:click={() => activeSection = 'general'}
-            aria-current={activeSection === 'general' ? 'page' : undefined}
-          >
-            <i class="led" aria-hidden="true"></i>
-            <span class="nav-label">{$t('settings.general')}</span>
-          </button>
+        <nav class="settings-nav" style="--nav-active: {navIndex}" aria-label={$t('sidebar.nav')}>
+          {#each SETTINGS_NAV as section (section.key)}
+            <button
+              class:active={activeSection === section.key}
+              on:click={() => {
+                activeSection = section.key;
+                if (section.key === 'assistants') refreshMcp();
+              }}
+              aria-current={activeSection === section.key ? 'page' : undefined}
+            >
+              <i class="lamp" aria-hidden="true"></i>
+              <span class="eyebrow">{$t(section.labelKey)}</span>
+            </button>
+          {/each}
         </nav>
 
         <div class="settings-content">
@@ -904,58 +1037,58 @@
           {#if activeSection === 'models' || activeSection === 'ai'}
             <div class="tab-body mount-fade">
             <div class="status-strip" hidden={activeSection === 'ai'}>
-              <button class="status-item" on:click={() => scrollToGroup('models-recognition')}>
+              <button class="status-item panel" on:click={() => scrollToGroup('models-recognition')}>
                 {#if recognitionOk}<CheckCircle2 size={15} class="ok" />{:else}<AlertTriangle size={15} class="warn" />{/if}
                 <span class="status-copy">
                   <strong>{$t('settings.statusRecognition')}</strong>
-                  <small>{recognitionLabel}</small>
+                  <small class="hint">{recognitionLabel}</small>
                 </span>
               </button>
-              <button class="status-item" on:click={() => scrollToGroup('models-live')}>
+              <button class="status-item panel" on:click={() => scrollToGroup('models-live')}>
                 {#if liveOk}<CheckCircle2 size={15} class="ok" />{:else}<AlertTriangle size={15} class="warn" />{/if}
                 <span class="status-copy">
                   <strong>{$t('settings.statusLive')}</strong>
-                  <small>{liveLabel}</small>
+                  <small class="hint">{liveLabel}</small>
                 </span>
               </button>
-              <button class="status-item" on:click={() => scrollToGroup('models-speakers')}>
+              <button class="status-item panel" on:click={() => scrollToGroup('models-speakers')}>
                 {#if speakersOk}<CheckCircle2 size={15} class="ok" />{:else}<AlertTriangle size={15} class="warn" />{/if}
                 <span class="status-copy">
                   <strong>{$t('settings.statusSpeakers')}</strong>
-                  <small>{speakersLabel}</small>
+                  <small class="hint">{speakersLabel}</small>
                 </span>
               </button>
-              <button class="status-item" on:click={() => activeSection = 'ai'}>
+              <button class="status-item panel" on:click={() => activeSection = 'ai'}>
                 {#if aiOk}<CheckCircle2 size={15} class="ok" />{:else}<AlertTriangle size={15} class="warn" />{/if}
                 <span class="status-copy">
                   <strong>{$t('settings.statusAI')}</strong>
-                  <small>{aiLabel}</small>
+                  <small class="hint">{aiLabel}</small>
                 </span>
               </button>
             </div>
             <div class="pref-group" id="models-live" hidden={activeSection === 'ai'}>
-              <span class="pref-group-label local-label">
+              <span class="eyebrow strong pref-group-label local-label">
                 {$t('settings.liveResources')}
                 <span class="models-total">{$t('settings.localModelsTotal', { bytes: formatBytes(liveStreaming.total_bytes || 0, $t) })}</span>
               </span>
               <span class="hint">{$t('settings.liveResourcesDesc')}</span>
               {#if liveStreaming.cache_path}<p class="hint">{liveStreaming.cache_path}</p>{/if}
 
-              {#if $settings.live_transcription}
+              {#if $settings.live_transcription || nativeEngine}
               <div class="model-group">
-                <span class="model-group-label">{$t('settings.liveRuntime')}</span>
-                <div class="model-card" class:active={liveStreaming.runtime?.ready}>
+                <span class="eyebrow strong model-group-label">{$t('settings.liveRuntime')}</span>
+                <div class="model-card panel" class:active={liveStreaming.runtime?.ready}>
                   <div class="model-line">
                     <span class="model-name-wrap">
                       <span class="model-name">transcribe.cpp · {liveStreaming.runtime?.version || 'protocol 1'}</span>
                       {#if liveStreaming.runtime?.ready}
-                        <span class="model-active"><i class="led"></i>{$t('settings.localModelsOnDisk')}</span>
+                        <span class="eyebrow model-active"><i class="lamp accent"></i>{$t('settings.localModelsOnDisk')}</span>
                       {:else}
                         <small>{$t('settings.localModelsNotDownloaded')}</small>
                       {/if}
                     </span>
                     {#if liveDownload?.component === 'runtime' && liveDownload.state === 'running'}
-                      <button class="linkish" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
+                      <button class="btn-link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
                     {:else if !liveStreaming.runtime?.ready}
                       <button class="btn btn-primary save" on:click={downloadLiveRuntime} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
                     {/if}
@@ -975,20 +1108,21 @@
                 </div>
               </div>
 
+              {#if $settings.live_transcription}
               <div class="model-group">
-                <span class="model-group-label">{$t('settings.liveModelsGroup')}<em>{$t('settings.liveModelsHint')}</em></span>
-                {#each liveModels as model (model.id)}
+                <span class="eyebrow strong model-group-label">{$t('settings.liveModelsGroup')}<em>{$t('settings.liveModelsHint')}</em></span>
+                {#each streamingLiveModels as model (model.id)}
                   {@const active = model.id === $settings.live_streaming_model}
                   {@const currentDownload = liveDownload?.component === model.id ? liveDownload : null}
-                  <div class="model-card" class:active>
+                  <div class="model-card panel" class:active>
                     <div class="model-line">
                       <span class="model-name-wrap">
                         <span class="model-name">Nemotron 3.5 Streaming · {model.quant.replace('_K_M', '').replace('_0', '')}</span>
-                        {#if active}<span class="model-active model-badge-live"><i class="led"></i>{$t('settings.badgeLive')}</span>{/if}
+                        {#if active}<span class="eyebrow model-active model-badge-live"><i class="lamp accent"></i>{$t('settings.badgeLive')}</span>{/if}
                         <small>{model.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')} · {formatBytes(model.download_bytes, $t)} · {model.license}</small>
                       </span>
                     </div>
-                    <div class="model-meters">
+                    <div class="eyebrow model-meters">
                       <span>{$t('settings.localModelsMeterSpeed')}<span class="dots">{#each meterDots(model.speed) as filled}<i class:filled></i>{/each}</span></span>
                       <span>{$t('settings.localModelsMeterAccuracy')}<span class="dots">{#each meterDots(model.accuracy) as filled}<i class:filled></i>{/each}</span></span>
                     </div>
@@ -1002,12 +1136,52 @@
                             total: formatBytes(currentDownload.total_bytes, $t),
                             speed: '',
                           })}</span>
-                        {#if currentDownload.state === 'running'}<button class="linkish" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>{/if}
+                        {#if currentDownload.state === 'running'}<button class="btn-link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>{/if}
                       </div>
                     {/if}
                     <div class="model-actions">
                       {#if model.downloaded}
-                        <button class="btn btn-ghost check" on:click={() => activateLiveModel(model.id)} disabled={modelsLocked || active}>{active ? $t('settings.localModelsActive') : $t('settings.localModelsActivate')}</button>
+                        <button class="btn btn-danger" on:click={() => deleteLiveModel(model)} disabled={modelsLocked}><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
+                      {:else}
+                        <button class="btn btn-primary save" on:click={() => downloadLiveModel(model.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+              {/if}
+
+              <div class="model-group">
+                <span class="eyebrow strong model-group-label">{$t('sidebar.modelGroupNative')}<em>{$t('settings.liveModelsHint')}</em></span>
+                {#each nativeLiveModels as model (model.id)}
+                  {@const active = model.id === $settings.native_model}
+                  {@const currentDownload = liveDownload?.component === model.id ? liveDownload : null}
+                  <div class="model-card panel" class:active>
+                    <div class="model-line">
+                      <span class="model-name-wrap">
+                        <span class="model-name">{nativeModelLabel(model)}</span>
+                        <small>{model.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')} · {formatBytes(model.download_bytes, $t)} · {model.license}</small>
+                      </span>
+                    </div>
+                    <div class="eyebrow model-meters">
+                      <span>{$t('settings.localModelsMeterSpeed')}<span class="dots">{#each meterDots(model.speed) as filled}<i class:filled></i>{/each}</span></span>
+                      <span>{$t('settings.localModelsMeterAccuracy')}<span class="dots">{#each meterDots(model.accuracy) as filled}<i class:filled></i>{/each}</span></span>
+                    </div>
+                    {#if currentDownload}
+                      <div class="download-row" class:error={currentDownload.state === 'error'}>
+                        <span>{currentDownload.state === 'error'
+                          ? $msg(currentDownload.error)
+                          : $t('settings.localModelsProgress', {
+                            percent: currentDownload.total_bytes ? Math.min(100, Math.round(currentDownload.done_bytes / currentDownload.total_bytes * 100)) : 0,
+                            done: formatBytes(currentDownload.done_bytes, $t),
+                            total: formatBytes(currentDownload.total_bytes, $t),
+                            speed: '',
+                          })}</span>
+                        {#if currentDownload.state === 'running'}<button class="btn-link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>{/if}
+                      </div>
+                    {/if}
+                    <div class="model-actions">
+                      {#if model.downloaded}
                         <button class="btn btn-danger" on:click={() => deleteLiveModel(model)} disabled={modelsLocked}><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
                       {:else}
                         <button class="btn btn-primary save" on:click={() => downloadLiveModel(model.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
@@ -1022,7 +1196,7 @@
             </div>
 
             <div class="pref-group" hidden={activeSection === 'models'}>
-              <span class="pref-group-label">{$t('settings.aiModels')}</span>
+              <span class="eyebrow strong pref-group-label">{$t('settings.aiModels')}</span>
               <div class="provider-list" aria-label={$t('settings.aiModels')}>
               {#each providers as p (p.key)}
                 <div class="provider-item">
@@ -1036,7 +1210,7 @@
                     <span class="provider-label">{p.label}</span>
                     <span class="provider-trailing">
                       {#if $settings.analysis_provider === p.key}
-                        <span class="active-provider">{$t('settings.activeProvider')}</span>
+                        <span class="status-pill ok active-provider">{$t('settings.activeProvider')}</span>
                       {/if}
                       <ChevronDown size={15} class="chev" aria-hidden="true" />
                     </span>
@@ -1056,54 +1230,59 @@
                 <div class="setup-banner">
                   <div>
                     <strong>{$t('settings.addOpenrouterFirst')}</strong>
-                    <span>{$t('settings.modelForSummary')}</span>
+                    <span class="hint">{$t('settings.modelForSummary')}</span>
                   </div>
-                  <button on:click={() => activeSection = 'keys'}>{$t('settings.apiKeys')}</button>
+                  <button class="btn btn-primary" on:click={() => activeSection = 'keys'}>{$t('settings.apiKeys')}</button>
                 </div>
               {/if}
 
               <div class="current-model">
                 <div>
-                  <span>{$t('settings.currentModel')}</span>
+                  <span class="eyebrow">{$t('settings.currentModel')}</span>
                   <strong>{selectedOpenrouterModel?.id === RANDOM_MODEL
                     ? $t('openrouter.randomModel')
                     : selectedOpenrouterModel?.name || openrouterModel}</strong>
                   {#if selectedOpenrouterModel && selectedOpenrouterModel.id !== RANDOM_MODEL}
-                    <small>{selectedOpenrouterModel.id}</small>
+                    <small class="hint">{selectedOpenrouterModel.id}</small>
                   {/if}
                 </div>
-                <span class="model-type" class:paid={selectedModelIsPaid}>
+                <span class="status-pill" class:ok={!selectedModelIsPaid} class:warn={selectedModelIsPaid}>
                   {selectedModelIsPaid ? $t('settings.modelTypePaid') : $t('settings.modelTypeFree')}
                 </span>
               </div>
 
               <div class="model-toolbar">
-                <div class="kind-filter" aria-label={$t('settings.aiModels')}>
+                <div class="seg-control" aria-label={$t('settings.aiModels')}>
                   <button class:active={modelKind === 'all'} aria-pressed={modelKind === 'all'} on:click={() => modelKind = 'all'}>{$t('settings.all')}</button>
                   <button class:active={modelKind === 'free'} aria-pressed={modelKind === 'free'} on:click={() => modelKind = 'free'}>{$t('settings.free')}</button>
                   <button class:active={modelKind === 'paid'} aria-pressed={modelKind === 'paid'} on:click={() => modelKind = 'paid'}>{$t('settings.paid')}</button>
                 </div>
                 <label class="sort-control">
-                  <span>{$t('settings.sortLabel')}</span>
-                  <select bind:value={modelSort} aria-label={$t('settings.sortLabel')}>
-                    <option value="name">{$t('settings.sortName')}</option>
-                    <option value="reliability">{$t('settings.sortReliability')}</option>
-                    <option value="context">{$t('settings.sortContext')}</option>
-                    <option value="price">{$t('settings.sortPrice')}</option>
-                  </select>
+                  <span class="eyebrow">{$t('settings.sortLabel')}</span>
+                  <Dropdown
+                    value={modelSort}
+                    options={[
+                      { value: 'name', label: $t('settings.sortName') },
+                      { value: 'reliability', label: $t('settings.sortReliability') },
+                      { value: 'context', label: $t('settings.sortContext') },
+                      { value: 'price', label: $t('settings.sortPrice') },
+                    ]}
+                    ariaLabel={$t('settings.sortLabel')}
+                    on:change={(e) => (modelSort = e.detail)}
+                  />
                 </label>
               </div>
 
               <div class="search-row">
                 <input
                   id="openrouter-model-search"
-                  class="model-search"
+                  class="input model-search"
                   bind:value={modelSearch}
                   placeholder={$t('settings.searchPlaceholder')}
                   aria-label={$t('settings.searchPlaceholder')}
                 />
                 <button
-                  class="icon refresh"
+                  class="btn btn-icon refresh"
                   on:click={() => loadOpenrouterModels(true)}
                   disabled={modelListLoading}
                   aria-label={$t('settings.refreshModels')}
@@ -1113,41 +1292,20 @@
                 </button>
               </div>
 
-              <label class="field-label" for="openrouter-model">{$t('settings.selectModel')}</label>
+              <label class="eyebrow field-label" for="openrouter-model">{$t('settings.selectModel')}</label>
               <div class="model-row">
-                <select
+                <Dropdown
                   id="openrouter-model"
-                  aria-label={$t('settings.selectModel')}
-                  bind:value={openrouterModelChoice}
-                  on:change={chooseOpenrouterModel}
+                  ariaLabel={$t('settings.selectModel')}
+                  value={openrouterModelChoice}
+                  options={openrouterModelOptions}
                   disabled={modelListLoading}
-                >
-                  <option value={RANDOM_MODEL}>{$t('openrouter.randomModel')}</option>
-                  {#if selectedModelOutsideFilter}
-                    <optgroup label={$t('settings.outsideFilter')}>
-                      <option value={selectedOpenrouterModel.id}>{modelLabel(selectedOpenrouterModel, $t)}</option>
-                    </optgroup>
-                  {/if}
-                  {#if freeModels.length}
-                    <optgroup label={$t('settings.freeModels')}>
-                      {#each freeModels as model (model.id)}
-                        <option value={model.id}>{modelLabel(model, $t)}</option>
-                      {/each}
-                    </optgroup>
-                  {/if}
-                  {#if paidModels.length}
-                    <optgroup label={$t('settings.paidModels')}>
-                      {#each paidModels as model (model.id)}
-                        <option value={model.id}>{modelLabel(model, $t)}</option>
-                      {/each}
-                    </optgroup>
-                  {/if}
-                  <option value={CUSTOM_MODEL}>{$t('settings.customModelId')}</option>
-                </select>
+                  on:change={(e) => { openrouterModelChoice = e.detail; chooseOpenrouterModel(); }}
+                />
               </div>
               {#if openrouterModelChoice === CUSTOM_MODEL}
                 <input
-                  class="model-input"
+                  class="input model-input"
                   bind:value={openrouterModel}
                   on:change={() => saveOpenrouterModel(true)}
                   placeholder="provider/model"
@@ -1158,15 +1316,15 @@
               {#if modelListError}
                 <div class="hint model-error">{modelListError}</div>
               {:else}
-                <div class="catalog-hint">
-                  <span>{catalogFreeCount} {$t('settings.free')}</span>
-                  <span>{catalogPaidCount} {$t('settings.paid')}</span>
-                  <span>{$t('settings.underFilter', { count: freeModels.length + paidModels.length })}</span>
+                <div class="hint catalog-hint">
+                  <span class="status-pill">{catalogFreeCount} {$t('settings.free')}</span>
+                  <span class="status-pill">{catalogPaidCount} {$t('settings.paid')}</span>
+                  <span class="status-pill">{$t('settings.underFilter', { count: freeModels.length + paidModels.length })}</span>
                 </div>
               {/if}
 
               {#if selectedModelIsPaid}
-                <div class="notice warning">
+                <div class="notice warn">
                   <strong>{$t('settings.paidModelWarning')}</strong>
                   {#if selectedOpenrouterModel}
                     <span>{$t('settings.paidModelNotice', {
@@ -1185,16 +1343,16 @@
                 </div>
               {/if}
 
-              <div class="privacy-card">
+              <div class="privacy-card panel">
                 <div>
                   <strong>{$t('settings.privacyTitle')}</strong>
-                  <span>
+                  <span class="hint">
                     {$settings.openrouter_allow_data_collection
                       ? $t('settings.privacyAllowed')
                       : $t('settings.privacyDenied')}
                   </span>
                 </div>
-                <label class="checkbox privacy-consent">
+                <label class="check-row checkbox privacy-consent">
                   <input
                     type="checkbox"
                     checked={$settings.openrouter_allow_data_collection}
@@ -1202,7 +1360,7 @@
                   />
                   {$t('settings.allowStorageTraining')}
                 </label>
-                <button class="privacy-link" on:click={() => call('open_openrouter_privacy')}>
+                <button class="btn-link privacy-link" on:click={() => call('open_openrouter_privacy')}>
                   {$t('settings.privacyLink')}
                 </button>
               </div>
@@ -1215,6 +1373,126 @@
                   <Check size={16} />
                   {$settings.analysis_provider === 'openrouter'
                     ? $t('settings.providerActive')
+                    : $t('settings.useProvider')}
+                </button>
+              </div>
+            </section>
+                      {:else if p.key === 'groq'}
+            <section>
+              <div class="section-head">
+                <div>
+                  <h3>Groq</h3>
+                  <p>{$t('settings.groqAnalysisDesc')}</p>
+                </div>
+              </div>
+
+              {#if !groqReal}
+                <div class="setup-banner">
+                  <div>
+                    <strong>{$t('settings.groqKeyNeededTitle')}</strong>
+                    <span class="hint">{$t('settings.groqKeyNeededDesc')}</span>
+                  </div>
+                  <button class="btn btn-primary" on:click={() => activeSection = 'keys'}>{$t('settings.apiKeys')}</button>
+                </div>
+              {:else}
+                <span class="hint">{$t('settings.groqKeyShared')}</span>
+              {/if}
+
+              <label class="eyebrow field-label" for="groq-analysis-model">{$t('settings.selectModel')}</label>
+              <div class="model-row">
+                <Dropdown
+                  id="groq-analysis-model"
+                  value={groqAnalysisModel}
+                  options={groqModelOptions}
+                  disabled={groqModelsLoading || !groqModelsLoaded}
+                  ariaLabel={$t('settings.selectModel')}
+                  on:change={(e) => (groqAnalysisModel = e.detail)}
+                />
+              </div>
+              {#if groqError}<div class="hint model-error">{groqError}</div>{/if}
+              {#if selectedGroqModel?.strict_tpm}
+                <div class="notice warn">
+                  <strong>{$t('settings.groqStrictLimitTitle')}</strong>
+                  <span>{$t('settings.groqStrictLimit')}</span>
+                </div>
+              {/if}
+
+              <div class="actions">
+                <button
+                  class="btn btn-primary save"
+                  on:click={useGroq}
+                  disabled={groqModelsLoading || !groqModelsLoaded || !groqAnalysisModel}
+                >
+                  <Check size={16} />
+                  {$settings.analysis_provider === 'groq'
+                    ? $t('settings.saveAndUse')
+                    : $t('settings.useProvider')}
+                </button>
+              </div>
+            </section>
+                      {:else if p.key === 'cerebras'}
+            <section>
+              <div class="section-head">
+                <div>
+                  <h3>Cerebras</h3>
+                  <p>{$t('settings.cerebrasDesc')}</p>
+                </div>
+              </div>
+
+              {#if !cerebrasReal}
+                <div class="setup-banner">
+                  <div>
+                    <strong>{$t('settings.cerebrasKeyNeededTitle')}</strong>
+                    <span class="hint">{$t('settings.cerebrasKeyNeededDesc')}</span>
+                  </div>
+                  <button class="btn btn-primary" on:click={() => activeSection = 'keys'}>{$t('settings.apiKeys')}</button>
+                </div>
+              {/if}
+
+              <label class="eyebrow field-label" for="cerebras-analysis-model">{$t('settings.selectModel')}</label>
+              <div class="model-row">
+                <Dropdown
+                  id="cerebras-analysis-model"
+                  value={cerebrasModel}
+                  options={cerebrasModelOptions}
+                  disabled={cerebrasModelsLoading || !cerebrasModelsLoaded}
+                  ariaLabel={$t('settings.selectModel')}
+                  on:change={(e) => (cerebrasModel = e.detail)}
+                />
+              </div>
+              {#if cerebrasError}<div class="hint model-error">{cerebrasError}</div>{/if}
+              {#if selectedCerebrasModel?.strict_tpm}
+                <div class="notice warn">
+                  <strong>{$t('settings.cerebrasStrictLimitTitle')}</strong>
+                  <span>{$t('settings.cerebrasStrictLimit')}</span>
+                </div>
+              {/if}
+
+              <label class="eyebrow field-label" for="cerebras-reasoning-effort">{$t('settings.cerebrasReasoning')}</label>
+              <div class="model-row">
+                <Dropdown
+                  id="cerebras-reasoning-effort"
+                  value={cerebrasReasoningEffort}
+                  options={cerebrasEffortOptions}
+                  ariaLabel={$t('settings.cerebrasReasoning')}
+                  on:change={(e) => (cerebrasReasoningEffort = e.detail)}
+                />
+              </div>
+              {#if selectedCerebrasModel && selectedCerebrasModel.reasoning_off === false}
+                <span class="hint">{$t('settings.cerebrasReasoningOffUnsupported')}</span>
+              {:else}
+                <span class="hint">{$t('settings.cerebrasReasoningHint')}</span>
+              {/if}
+
+              <div class="actions">
+                <button
+                  class="btn btn-primary save"
+                  on:click={useCerebras}
+                  disabled={cerebrasModelsLoading || !cerebrasModelsLoaded || !cerebrasModel}
+                >
+                  <Check size={16} />
+                  {$settings.analysis_provider === 'cerebras'
+                    ? $t('settings.saveAndUse')
                     : $t('settings.useProvider')}
                 </button>
               </div>
@@ -1233,30 +1511,31 @@
                 <span>{$t('settings.customApiPrivacyDesc')}</span>
               </div>
 
-              <label class="field-label" for="custom-api-url">{$t('settings.customApiBaseUrl')}</label>
+              <label class="eyebrow field-label" for="custom-api-url">{$t('settings.customApiBaseUrl')}</label>
               <input
                 id="custom-api-url"
-                class="model-input"
+                class="input model-input"
                 bind:value={customApiBaseUrl}
                 on:input={() => { customModelsLoaded = false; customError = ''; }}
                 placeholder="http://127.0.0.1:11434/v1"
               />
               <span class="hint">{$t('settings.customApiBaseUrlHint')}</span>
 
-              <label class="field-label" for="custom-api-key">{$t('settings.customApiKey')}</label>
+              <label class="eyebrow field-label" for="custom-api-key">{$t('settings.customApiKey')}</label>
               <div class="row">
                 <input
                   id="custom-api-key"
+                  class="input"
                   type={showCustomApiKey ? 'text' : 'password'}
                   bind:value={customApiKey}
                   on:input={() => { customModelsLoaded = false; customError = ''; }}
                   placeholder={customApiKeyReal ? mask(customApiKeyReal) : $t('settings.customApiKeyOptional')}
                 />
-                <button class="icon" on:click={revealCustomApiKey} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                <button class="btn btn-icon reveal" on:click={revealCustomApiKey} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                   {#if showCustomApiKey}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                 </button>
                 <button
-                  class="icon danger"
+                  class="btn btn-icon danger"
                   on:click={() => del('CUSTOM_API_KEY')}
                   disabled={!customApiKeyReal}
                   aria-label={$t('settings.keyDeleted')}
@@ -1275,22 +1554,16 @@
                 </button>
               </div>
 
-              <label class="field-label" for="custom-api-model">{$t('settings.selectModel')}</label>
+              <label class="eyebrow field-label" for="custom-api-model">{$t('settings.selectModel')}</label>
               <div class="model-row">
-                <select
+                <Dropdown
                   id="custom-api-model"
-                  bind:value={customApiModel}
+                  value={customApiModel}
+                  options={customModelOptions}
                   disabled={!customModelsLoaded || customModelsLoading}
-                >
-                  {#if !customModelsLoaded && customApiModel}
-                    <option value={customApiModel}>{customApiModel}</option>
-                  {:else if !customModelsLoaded}
-                    <option value="">{$t('settings.loadModelsFirst')}</option>
-                  {/if}
-                  {#each customModels as model (model.id)}
-                    <option value={model.id}>{model.name === model.id ? model.id : `${model.name} — ${model.id}`}</option>
-                  {/each}
-                </select>
+                  ariaLabel={$t('settings.selectModel')}
+                  on:change={(e) => (customApiModel = e.detail)}
+                />
               </div>
 
               {#if customError}<div class="hint model-error">{customError}</div>{/if}
@@ -1312,7 +1585,7 @@
               </div>
             </section>
                       {:else}
-                        <section class="coming-soon">
+                        <section class="coming-soon panel">
                           <p>{$t('settings.providerSoon')}</p>
                         </section>
                       {/if}
@@ -1324,15 +1597,15 @@
             </div>
 
             <div class="pref-group" id="models-local" hidden={activeSection === 'ai'}>
-              <span class="pref-group-label local-label">{$t('settings.localModels')}<span class="models-total">{$t('settings.localModelsTotal', { bytes: formatBytes($modelsState.total_bytes, $t) })}</span></span>
+              <span class="eyebrow strong pref-group-label local-label">{$t('settings.localModels')}<span class="models-total">{$t('settings.localModelsTotal', { bytes: formatBytes($modelsState.total_bytes, $t) })}</span></span>
               <span class="hint">{$t('settings.localModelsDesc')}</span>
               <p class="hint">{$modelsState.cache_path}</p>
 
-              <div class="device-card">
+              <div class="device-card panel">
                 <div class="device-copy">
                   <strong>{$t('settings.localDevice')}</strong>
-                  <span>{$t('settings.localDeviceDesc')}</span>
-                  <span>{$t('settings.localDeviceDetected', {
+                  <span class="hint">{$t('settings.localDeviceDesc')}</span>
+                  <span class="hint">{$t('settings.localDeviceDetected', {
                     device: runtimeInfo.nvidia_gpu
                       ? $t('settings.localDeviceCuda')
                       : $t('settings.localDeviceCpu'),
@@ -1340,35 +1613,35 @@
                 </div>
                 <div class="device-control">
                   <Cpu size={17} aria-hidden="true" />
-                  <select
-                    class="input text-input"
+                  <Dropdown
                     value={$settings.local_device || 'auto'}
-                    on:change={(event) => setLocalDevice(event.currentTarget.value)}
+                    options={[
+                      { value: 'auto', label: $t('settings.localDeviceAuto') },
+                      { value: 'cuda', label: $t('settings.localDeviceCuda') },
+                      { value: 'cpu', label: $t('settings.localDeviceCpu') },
+                    ]}
                     disabled={modelsLocked}
-                    aria-label={$t('settings.localDevice')}
-                  >
-                    <option value="auto">{$t('settings.localDeviceAuto')}</option>
-                    <option value="cuda">{$t('settings.localDeviceCuda')}</option>
-                    <option value="cpu">{$t('settings.localDeviceCpu')}</option>
-                  </select>
+                    ariaLabel={$t('settings.localDevice')}
+                    on:change={(e) => setLocalDevice(e.detail)}
+                  />
                 </div>
                 {#if ($settings.local_device || 'auto') === 'cpu'}
-                  <span class="device-warning">{$t('settings.localDeviceCpuWarning')}</span>
+                  <span class="hint warn device-warning">{$t('settings.localDeviceCpuWarning')}</span>
                 {/if}
               </div>
 
               <div class="model-group" id="models-recognition">
-                <span class="model-group-label">{$t('settings.localModelsWhisperGroup')}<em>{$t('settings.localModelsWhisperHint')}</em></span>
+                <span class="eyebrow strong model-group-label">{$t('settings.localModelsWhisperGroup')}<em>{$t('settings.localModelsWhisperHint')}</em></span>
                 {#each whisperModels as m (m.id)}
                   {@const isActive = m.size_id === $modelsState.active_whisper}
                   {@const dl = activeDownload && activeDownload.model_id === m.id ? activeDownload : null}
                   {@const failed = downloadError && downloadError.model_id === m.id ? downloadError : null}
-                  <div class="model-card" class:active={isActive}>
+                  <div class="model-card panel" class:active={isActive}>
                     <div class="model-line">
                       <span class="model-name-wrap">
                         <span class="model-name">{m.name}</span>
                         {#if isActive && m.downloaded}
-                          <span class="model-active model-badge-recognition"><i class="led"></i>{$t('settings.badgeRecognition')}</span>
+                          <span class="eyebrow model-active model-badge-recognition"><i class="lamp accent"></i>{$t('settings.badgeRecognition')}</span>
                         {/if}
                       </span>
                       <span class="model-size">
@@ -1376,31 +1649,26 @@
                         <small>{m.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')}</small>
                       </span>
                     </div>
-                    <p class="model-desc">{$t(m.desc_key)}</p>
-                    <div class="model-meters">
+                    <p class="hint model-desc">{$t(m.desc_key)}</p>
+                    <div class="eyebrow model-meters">
                       <span>{$t('settings.localModelsMeterSpeed')}<span class="dots">{#each meterDots(m.speed) as filled}<i class:filled></i>{/each}</span></span>
                       <span>{$t('settings.localModelsMeterAccuracy')}<span class="dots">{#each meterDots(m.accuracy) as filled}<i class:filled></i>{/each}</span></span>
                     </div>
                     {#if dl}
                       <div class="model-progress">
-                        <div class="meter"><span style="width: {dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0}%"></span></div>
+                        <div class="progress"><span class="progress-fill" style="width: {dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0}%"></span></div>
                         <div class="model-progress-meta">
                           <span>{$t('settings.localModelsProgress', { percent: dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0, done: formatBytes(dl.done_bytes, $t), total: formatBytes(dl.total_bytes, $t), speed: downloadSpeedText(dl) })}</span>
-                          <button class="linkish" on:click={cancelLocalModelDownload}>{$t('settings.localModelsCancel')}</button>
+                          <button class="btn-link" on:click={cancelLocalModelDownload}>{$t('settings.localModelsCancel')}</button>
                         </div>
                       </div>
                     {:else if failed}
-                      <div class="notice warning">
+                      <div class="notice warn">
                         <strong>{$msg(failed.error, 'error.modelDownloadFailed')}</strong>
-                        <span><button class="linkish" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsRetry')}</button></span>
+                        <span><button class="btn-link" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsRetry')}</button></span>
                       </div>
                     {:else}
                       <div class="model-actions">
-                        {#if m.downloaded && !isActive}
-                          <button class="btn btn-ghost check" on:click={() => activateLocalModel(m)} disabled={modelsLocked}>{$t('settings.localModelsActivate')}</button>
-                        {:else if !m.downloaded}
-                          <button class="btn btn-primary save" on:click={() => downloadLocalModel(m.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
-                        {/if}
                         {#if m.downloaded}
                           <button
                             class="btn btn-danger"
@@ -1408,6 +1676,8 @@
                             disabled={isActive || modelsLocked}
                             title={isActive ? $t('settings.localModelsDeleteActiveTip') : undefined}
                           ><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
+                        {:else}
+                          <button class="btn btn-primary save" on:click={() => downloadLocalModel(m.id)} disabled={modelsLocked}>{$t('settings.localModelsDownload')}</button>
                         {/if}
                       </div>
                     {/if}
@@ -1416,12 +1686,12 @@
               </div>
 
               <div class="model-group" id="models-speakers">
-                <span class="model-group-label">{$t('settings.localModelsPyannoteGroup')}<em>{$t('settings.localModelsPyannoteHint')}</em></span>
+                <span class="eyebrow strong model-group-label">{$t('settings.localModelsPyannoteGroup')}<em>{$t('settings.localModelsPyannoteHint')}</em></span>
                 {#each pyannoteModels as m (m.id)}
                   {@const dl = activeDownload && activeDownload.model_id === m.id ? activeDownload : null}
                   {@const failed = downloadError && downloadError.model_id === m.id ? downloadError : null}
                   {@const gated = !m.downloaded && !$modelsState.has_hf_token}
-                  <div class="model-card">
+                  <div class="model-card panel">
                     <div class="model-line">
                       <span class="model-name">{m.name}</span>
                       <span class="model-size">
@@ -1429,24 +1699,24 @@
                         <small>{m.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')}</small>
                       </span>
                     </div>
-                    <p class="model-desc">{$t(m.desc_key)}</p>
+                    <p class="hint model-desc">{$t(m.desc_key)}</p>
                     {#if gated}
-                      <div class="notice warning">
+                      <div class="notice warn">
                         <strong>{$t('settings.localModelsHfGate')}</strong>
-                        <span><button class="linkish" on:click={goToKeys}>{$t('settings.localModelsHfGateAction')}</button></span>
+                        <span><button class="btn-link" on:click={goToKeys}>{$t('settings.localModelsHfGateAction')}</button></span>
                       </div>
                     {:else if dl}
                       <div class="model-progress">
-                        <div class="meter"><span style="width: {dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0}%"></span></div>
+                        <div class="progress"><span class="progress-fill" style="width: {dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0}%"></span></div>
                         <div class="model-progress-meta">
                           <span>{$t('settings.localModelsProgress', { percent: dl.total_bytes ? Math.min(100, Math.round(dl.done_bytes / dl.total_bytes * 100)) : 0, done: formatBytes(dl.done_bytes, $t), total: formatBytes(dl.total_bytes, $t), speed: downloadSpeedText(dl) })}</span>
-                          <button class="linkish" on:click={cancelLocalModelDownload}>{$t('settings.localModelsCancel')}</button>
+                          <button class="btn-link" on:click={cancelLocalModelDownload}>{$t('settings.localModelsCancel')}</button>
                         </div>
                       </div>
                     {:else if failed}
-                      <div class="notice warning">
+                      <div class="notice warn">
                         <strong>{$msg(failed.error, 'error.modelDownloadFailed')}</strong>
-                        <span><button class="linkish" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsRetry')}</button></span>
+                        <span><button class="btn-link" on:click={() => downloadLocalModel(m.id)}>{$t('settings.localModelsRetry')}</button></span>
                       </div>
                     {:else}
                       <div class="model-actions">
@@ -1472,17 +1742,17 @@
             <div class="pref-group">
               <span class="hint">{$t('settings.apiKeysIntro')}</span>
 
-              <div class="key-card">
+              <div class="key-card panel">
                 <div class="key-head">
-                  <div><strong>OpenRouter</strong><span>{$t('settings.openrouterDesc')}</span></div>
-                  <span class="saved-badge" class:ready={Boolean(openrouterReal)}>{openrouterReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
+                  <div><strong>OpenRouter</strong><span class="hint">{$t('settings.openrouterDesc')}</span></div>
+                  <span class="status-pill" class:ok={Boolean(openrouterReal)}>{openrouterReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
                   <input id="openrouter" class="input" type={showOpenrouter ? 'text' : 'password'} bind:value={openrouter} placeholder={openrouterReal ? mask(openrouterReal) : 'sk-or-v1-…'} />
-                  <button class="icon" on:click={revealOpenrouter} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                  <button class="btn btn-icon reveal" on:click={revealOpenrouter} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showOpenrouter}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="icon danger" on:click={() => del('OPENROUTER_API_KEY')} disabled={!openrouterReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                  <button class="btn btn-icon danger" on:click={() => del('OPENROUTER_API_KEY')} disabled={!openrouterReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
                 </div>
                 {#if openrouterStatus || saving}
                   <div class="status" class:ok={openrouterStatus?.ok} class:bad={openrouterStatus && !openrouterStatus.ok}>
@@ -1492,17 +1762,17 @@
                 {/if}
               </div>
 
-              <div class="key-card">
+              <div class="key-card panel">
                 <div class="key-head">
-                  <div><strong>Groq</strong><span>{$t('settings.groqDesc')}</span></div>
-                  <span class="saved-badge" class:ready={Boolean(groqReal)}>{groqReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
+                  <div><strong>Groq</strong><span class="hint">{$t('settings.groqDesc')}</span></div>
+                  <span class="status-pill" class:ok={Boolean(groqReal)}>{groqReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
                   <input id="groq" class="input" type={showGroq ? 'text' : 'password'} bind:value={groq} placeholder={groqReal ? mask(groqReal) : 'gsk_…'} />
-                  <button class="icon" on:click={revealGroq} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                  <button class="btn btn-icon reveal" on:click={revealGroq} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showGroq}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="icon danger" on:click={() => del('GROQ_API_KEY')} disabled={!groqReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                  <button class="btn btn-icon danger" on:click={() => del('GROQ_API_KEY')} disabled={!groqReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
                 </div>
                 {#if groqStatus || saving}
                   <div class="status" class:ok={groqStatus?.ok} class:bad={groqStatus && !groqStatus.ok}>
@@ -1512,17 +1782,37 @@
                 {/if}
               </div>
 
-              <div class="key-card">
+              <div class="key-card panel">
                 <div class="key-head">
-                  <div><strong>Hugging Face</strong><span>{$t('settings.huggingfaceDesc')}</span></div>
-                  <span class="saved-badge" class:ready={Boolean(hfReal)}>{hfReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
+                  <div><strong>Cerebras</strong><span class="hint">{$t('settings.cerebrasDesc')}</span></div>
+                  <span class="status-pill" class:ok={Boolean(cerebrasReal)}>{cerebrasReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
+                </div>
+                <div class="row">
+                  <input id="cerebras" class="input" type={showCerebras ? 'text' : 'password'} bind:value={cerebras} placeholder={cerebrasReal ? mask(cerebrasReal) : 'csk-…'} />
+                  <button class="btn btn-icon reveal" on:click={revealCerebras} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                    {#if showCerebras}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
+                  </button>
+                  <button class="btn btn-icon danger" on:click={() => del('CEREBRAS_API_KEY')} disabled={!cerebrasReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                </div>
+                {#if cerebrasStatus || saving}
+                  <div class="status" class:ok={cerebrasStatus?.ok} class:bad={cerebrasStatus && !cerebrasStatus.ok}>
+                    {#if saving}<span class="spin"><Loader size={14} /></span>{:else if cerebrasStatus?.ok}<Check size={14} />{:else if cerebrasStatus}<X size={14} />{/if}
+                    {saving ? $t('settings.verifying') : $msg(cerebrasStatus.message)}
+                  </div>
+                {/if}
+              </div>
+
+              <div class="key-card panel">
+                <div class="key-head">
+                  <div><strong>Hugging Face</strong><span class="hint">{$t('settings.huggingfaceDesc')}</span></div>
+                  <span class="status-pill" class:ok={Boolean(hfReal)}>{hfReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
                   <input id="hf" class="input" type={showHf ? 'text' : 'password'} bind:value={hf} placeholder={hfReal ? mask(hfReal) : 'hf_…'} />
-                  <button class="icon" on:click={revealHf} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+                  <button class="btn btn-icon reveal" on:click={revealHf} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showHf}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="icon danger" on:click={() => del('HF_TOKEN')} disabled={!hfReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                  <button class="btn btn-icon danger" on:click={() => del('HF_TOKEN')} disabled={!hfReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
                 </div>
                 {#if hfStatus || saving}
                   <div class="status" class:ok={hfStatus?.ok} class:bad={hfStatus && !hfStatus.ok}>
@@ -1541,11 +1831,11 @@
           {:else if activeSection === 'transcription'}
             <div class="tab-body mount-fade">
             <div class="pref-group">
-              <span class="pref-group-label">{$t('settings.sectionSpeakers')}</span>
-                <div class="preference-card">
+              <span class="eyebrow strong pref-group-label">{$t('settings.sectionSpeakers')}</span>
+                <div class="preference-card panel">
                   <div>
                     <strong>{$t('settings.meNameLabel')}</strong>
-                    <span>{$t('settings.meNameDesc')}</span>
+                    <span class="hint">{$t('settings.meNameDesc')}</span>
                   </div>
                   <input
                     class="input text-input"
@@ -1559,86 +1849,48 @@
               </div>
 
               <div class="pref-group">
-                <span class="pref-group-label">{$t('settings.sectionGlossary')}</span>
-                <div class="preference-card">
+                <span class="eyebrow strong pref-group-label">{$t('settings.sectionGlossary')}</span>
+                <div class="preference-card panel">
                   <div>
                     <strong>{$t('settings.glossaryGlobal')}</strong>
-                    <span>{$t('settings.glossaryDesc')}</span>
+                    <span class="hint">{$t('settings.glossaryDesc')}</span>
                   </div>
-                  <VariantChipInput
-                    values={$settings.glossary || []}
-                    placeholder={$t('glossary.placeholder')}
-                    ariaLabel={$t('settings.glossaryGlobal')}
-                    disabled={modelsLocked}
-                    on:change={(e) => setGlossary(e.detail)}
-                  />
+                  <GlossaryCounter entries={$settings.glossary || []} />
+                  <div class="templates-manage-row">
+                    <button class="btn btn-ghost" on:click={() => (glossaryHubOpen = true)}>
+                      <Layers3 size={15} />{$t('glossary.manage')}
+                    </button>
+                    <span class="hint">
+                      {$glossaryTemplates.length
+                        ? $t('templates.templatesCount', { count: $glossaryTemplates.length })
+                        : $t('templates.empty')}
+                    </span>
+                  </div>
                   <span class="hint">{$t('settings.glossaryGlobalHint')}</span>
+                  <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
+                  <label class="check-row checkbox compact">
+                    <input
+                      type="checkbox"
+                      checked={$settings.glossary_auto_apply}
+                      on:change={setGlossaryAutoApply}
+                    />
+                    <span class="check-state">{$settings.glossary_auto_apply ? $t('common.yes') : $t('common.no')}</span>
+                  </label>
+                  <span class="hint">{$t('glossary.autoApplyDesc')}</span>
                 </div>
-
-                <div class="templates-manage-row">
-                  <button class="btn btn-ghost" on:click={() => (templateManagerOpen = true)}>
-                    <Layers3 size={15} />{$t('templates.manage')}
-                  </button>
-                  <span class="hint">
-                    {$glossaryTemplates.length
-                      ? $t('templates.templatesCount', { count: $glossaryTemplates.length })
-                      : $t('templates.empty')}
-                  </span>
-                </div>
-                <TemplateManagerDialog
-                  open={templateManagerOpen}
-                  onClose={() => (templateManagerOpen = false)}
+                <GlossaryHubDialog
+                  open={glossaryHubOpen}
+                  onClose={() => (glossaryHubOpen = false)}
                 />
-
-                <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
               </div>
 
             <div class="pref-group">
-              <span class="pref-group-label">{$t('settings.sectionLive')}</span>
-              <div class="preference-card horizontal">
-                <div>
-                  <strong>{$t('settings.liveTranscription')}</strong>
-                  <span>{$t('settings.liveTranscriptionDesc')}</span>
-                </div>
-                <label class="checkbox compact">
-                  <input
-                    type="checkbox"
-                    checked={$settings.live_transcription}
-                    on:change={setLiveTranscription}
-                    disabled={isRoom || modelsLocked}
-                  />
-                  {$settings.live_transcription ? $t('common.yes') : $t('common.no')}
-                </label>
-              </div>
-              {#if isRoom}
-                <div class="hint live-hint">{$t('settings.liveOnlyCall')}</div>
-              {/if}
-              {#if $settings.live_transcription && !isRoom}
-                <div class="choice-card" role="radiogroup" aria-label={$t('settings.liveMethod')}>
-                  <strong>{$t('settings.liveMethod')}</strong>
-                  {#if $settings.engine !== 'nemotron'}
-                    <label>
-                      <input type="radio" checked={$settings.live_transcription_method === 'chunked'} on:change={() => setLiveMethod('chunked')} disabled={modelsLocked} />
-                      <span><b>{$t('settings.liveMethodChunked')}</b><small>{$t('settings.liveMethodChunkedDesc')}</small></span>
-                    </label>
-                  {/if}
-                  <label>
-                    <input type="radio" checked={$settings.live_transcription_method === 'streaming'} on:change={() => setLiveMethod('streaming')} disabled={modelsLocked} />
-                    <span><b>{$t('settings.liveMethodStreaming')}</b><small>{$t('settings.liveMethodStreamingDesc')}</small></span>
-                  </label>
-                </div>
-              {/if}
-              {#if $settings.live_transcription && $settings.live_transcription_method === 'chunked' && $settings.engine === 'groq'}
-                <div class="notice warning live-quality-warning" role="note">
-                  <strong>{$t('settings.liveGroqRequestsTitle')}</strong>
-                  <span>{$t('settings.liveGroqRequestsDesc')}</span>
-                </div>
-              {/if}
-              {#if $settings.live_transcription_method === 'chunked'}
-              <div class="preference-card">
+              <span class="eyebrow strong pref-group-label">{$t('settings.sectionLive')}</span>
+              <div class="notice" role="note">{$t('settings.livePerModelNote')}</div>
+              <div class="preference-card panel">
                 <div>
                   <strong>{$t('settings.liveInterval')}</strong>
-                  <span>{$t('settings.liveIntervalDesc')}</span>
+                  <span class="hint">{$t('settings.liveIntervalDesc')}</span>
                 </div>
                 <div class="live-interval">
                   <input
@@ -1652,46 +1904,32 @@
                     type="number" min="1" max="600" step="1"
                     bind:value={liveChunkInput}
                     on:change={setLiveChunkSeconds}
-                    class="live-interval-num"
+                    class="input live-interval-num"
                     aria-label={$t('settings.liveInterval')}
                     disabled={modelsLocked}
                   />
                   <span class="live-interval-unit">{$t('summary.sec', { value: '' })}</span>
                 </div>
                 {#if Number(liveChunkInput) < 30}
-                  <div class="notice warning live-quality-warning" role="note">
+                  <div class="notice warn live-quality-warning" role="note">
                     <strong>{$t('settings.liveIntervalQualityTitle')}</strong>
                     <span>{$t('settings.liveIntervalQualityWarning')}</span>
                   </div>
                 {/if}
               </div>
-              {:else}
-                <div class="preference-card">
-                  <div>
-                    <strong>{$t('settings.liveModel')}</strong>
-                    <span>{$t('settings.liveModelDesc')}</span>
-                  </div>
-                  <select class="input" value={$settings.live_streaming_model} on:change={setLiveStreamingModel} disabled={modelsLocked}>
-                    <option value="nemotron-3.5-asr-streaming-0.6b-Q4_K_M">Nemotron 3.5 Streaming · Q4</option>
-                    <option value="nemotron-3.5-asr-streaming-0.6b-Q5_K_M">Nemotron 3.5 Streaming · Q5</option>
-                    <option value="nemotron-3.5-asr-streaming-0.6b-Q8_0">Nemotron 3.5 Streaming · Q8</option>
-                  </select>
-                </div>
-              {/if}
-
-              <div class="choice-card" role="radiogroup" aria-label={$t('settings.postStop')}>
+              <div class="choice-card panel" role="radiogroup" aria-label={$t('settings.postStop')}>
                 <strong>{$t('settings.postStop')}</strong>
-                <label>
+                <label class="check-row multi">
                   <input type="radio" checked={effectivePostStop === 'ask'} on:change={() => setPostStopTranscription('ask')} disabled={modelsLocked} />
-                  <span><b>{$t('settings.postStopAsk')}</b><small>{$t('settings.postStopAskDesc')}</small></span>
+                  <span><b>{$t('settings.postStopAsk')}</b><small class="hint">{$t('settings.postStopAskDesc')}</small></span>
                 </label>
-                <label>
+                <label class="check-row multi">
                   <input type="radio" checked={effectivePostStop === 'auto_improve'} on:change={() => setPostStopTranscription('auto_improve')} disabled={modelsLocked} />
-                  <span><b>{$t('settings.postStopAuto')}</b><small>{$t('settings.postStopAutoDesc')}</small></span>
+                  <span><b>{$t('settings.postStopAuto')}</b><small class="hint">{$t('settings.postStopAutoDesc')}</small></span>
                 </label>
-                <label>
+                <label class="check-row multi">
                   <input type="radio" checked={effectivePostStop === 'keep_quick'} on:change={() => setPostStopTranscription('keep_quick')} disabled={modelsLocked} />
-                  <span><b>{$t('settings.postStopKeep')}</b><small>{$t('settings.postStopKeepDesc')}</small></span>
+                  <span><b>{$t('settings.postStopKeep')}</b><small class="hint">{$t('settings.postStopKeepDesc')}</small></span>
                 </label>
               </div>
             </div>
@@ -1699,12 +1937,12 @@
           {:else if activeSection === 'appearance'}
             <div class="tab-body mount-fade">
             <div class="pref-group">
-              <span class="pref-group-label">{$t('settings.language')}</span>
+              <span class="eyebrow strong pref-group-label">{$t('settings.language')}</span>
               <div class="lang-grid" role="radiogroup" aria-label={$t('settings.interfaceLanguage')}>
                 {#each UI_LANGUAGES as lang (lang.key)}
                   {@const active = $settings.ui_language === lang.key}
                   <button
-                    class="lang-chip"
+                    class="lang-chip choice-chip"
                     class:active
                     role="radio"
                     aria-checked={active}
@@ -1717,12 +1955,12 @@
             </div>
 
             <div class="pref-group">
-              <span class="pref-group-label">{$t('settings.themeStyle')}</span>
+              <span class="eyebrow strong pref-group-label">{$t('settings.themeStyle')}</span>
                 <div class="style-grid" role="radiogroup" aria-label={$t('settings.themeStyle')}>
                   {#each themeStyles as style (style.key)}
                     {@const active = $settings.theme_style === style.key}
                     <button
-                      class="style-card"
+                      class="style-card panel"
                       class:active
                       role="radio"
                       aria-checked={active}
@@ -1731,7 +1969,7 @@
                       <span class="style-swatch" class:studio={style.key === 'studio'} class:indigo={style.key === 'indigo'} aria-hidden="true"></span>
                       <span class="style-copy">
                         <strong>{$t(style.labelKey)}</strong>
-                        <small>{$t(style.descKey)}</small>
+                        <small class="hint">{$t(style.descKey)}</small>
                       </span>
                       <span class="style-check" class:show={active} aria-hidden="true"><Check size={15} strokeWidth={2.5} /></span>
                     </button>
@@ -1740,44 +1978,92 @@
               </div>
 
               <div class="pref-group">
-                <span class="pref-group-label">{$t('settings.sectionMotion')}</span>
-                <div class="preference-card horizontal">
-                  <div>
-                    <strong>{$t('settings.animations')}</strong>
-                    <span>{$t('settings.animationsDesc')}</span>
-                  </div>
-                  <label class="checkbox compact">
-                    <input type="checkbox" checked={$settings.animations !== false} on:change={setAnimations} />
-                    {$settings.animations !== false ? $t('common.yes') : $t('common.no')}
-                  </label>
-                </div>
-              </div>
-
-
-              <div class="pref-group">
-                <span class="pref-group-label">{$t('settings.sectionBrightness')}</span>
-                <div class="preference-card">
+                <span class="eyebrow strong pref-group-label">{$t('settings.sectionBrightness')}</span>
+                <div class="preference-card panel">
                   <div>
                     <strong>{$t('settings.theme')}</strong>
-                    <span>{$t('settings.themeDesc')}</span>
                   </div>
-                  <div class="seg" aria-label={$t('settings.theme')}>
+                  <div class="seg-control" aria-label={$t('settings.theme')}>
                     <button class:active={$settings.theme === 'dark'} on:click={() => setTheme('dark')}>{$t('settings.dark')}</button>
                     <button class:active={$settings.theme === 'light'} on:click={() => setTheme('light')}>{$t('settings.light')}</button>
                   </div>
                 </div>
               </div>
+
+              <div class="pref-group">
+                <span class="eyebrow strong pref-group-label">{$t('settings.sectionMotion')}</span>
+                <div class="preference-card panel horizontal">
+                  <div>
+                    <strong>{$t('settings.animations')}</strong>
+                    <span class="hint">{$t('settings.animationsDesc')}</span>
+                  </div>
+                  <label class="check-row checkbox compact">
+                    <input type="checkbox" checked={$settings.animations !== false} on:change={setAnimations} />
+                    <span class="check-state">{$settings.animations !== false ? $t('common.yes') : $t('common.no')}</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          {:else if activeSection === 'assistants'}
+            <div class="pref-group">
+              <p class="hint assistants-desc">{$t('assistants.desc')}</p>
+              {#each mcpClients as client (client.id)}
+                <div class="assistants-row" class:connected={client.registered}>
+                  <span class="lamp" class:ok={client.registered} aria-hidden="true"></span>
+                  <div class="assistants-copy">
+                    <strong>{$t(`assistants.${client.id}`)}</strong>
+                    <small class="hint">{client.registered ? $t('assistants.registered') : $t('assistants.notRegistered')}</small>
+                  </div>
+                  {#if client.registered}
+                    <button class="btn btn-ghost btn-sm" disabled={mcpBusy === client.id} on:click={() => disconnectMcp(client.id)}>
+                      {#if mcpBusy === client.id}<span class="spin"><Loader size={12} /></span>{:else}<Unplug size={13} />{/if}
+                      {$t('assistants.disconnect')}
+                    </button>
+                  {:else}
+                    <button class="btn btn-primary btn-sm" disabled={mcpBusy === client.id} on:click={() => connectMcp(client.id)}>
+                      {#if mcpBusy === client.id}<span class="spin"><Loader size={12} /></span>{:else}<Plug2 size={13} />{/if}
+                      {$t('assistants.connect')}
+                    </button>
+                  {/if}
+                </div>
+              {/each}
+              <div class="assistants-row manual">
+                <button
+                  class="manual-toggle"
+                  aria-expanded={manualJsonOpen}
+                  aria-controls="manual-json-panel"
+                  on:click={() => manualJsonOpen = !manualJsonOpen}
+                >
+                  <Braces size={13} aria-hidden="true" />
+                  <span class="manual-copy">{$t('assistants.manualJson')}</span>
+                  <small class="hint manual-hint">{manualJsonOpen ? $t('assistants.manualJsonHide') : $t('assistants.manualJsonShow')}</small>
+                  <ChevronDown size={14} class="chev" aria-hidden="true" />
+                </button>
+                <Expandable open={manualJsonOpen}>
+                  <div class="manual-json-panel" id="manual-json-panel">
+                    {#if mcpManualJson}
+                      <pre>{mcpManualJson}</pre>
+                      <button class="btn btn-ghost btn-sm" on:click={copyMcpJson}>
+                        {#if mcpJsonCopied}<Check size={13} />{:else}<Copy size={13} />{/if}
+                        {mcpJsonCopied ? $t('assistants.manualJsonCopied') : $t('assistants.manualJsonCopy')}
+                      </button>
+                    {:else}
+                      <span class="hint manual-empty">{$t('assistants.manualJsonEmpty')}</span>
+                    {/if}
+                  </div>
+                </Expandable>
+              </div>
             </div>
           {:else}
             <div class="tab-body mount-fade">
             <div class="pref-group">
-              <span class="pref-group-label">{$t('settings.sectionRecording')}</span>
-                <div class="preference-card">
+              <span class="eyebrow strong pref-group-label">{$t('settings.sectionRecording')}</span>
+                <div class="preference-card panel">
                   <div>
                     <strong>{$t('settings.recordingFormat')}</strong>
-                    <span>{$t('settings.recordingFormatDesc')}</span>
+                    <span class="hint">{$t('settings.recordingFormatDesc')}</span>
                   </div>
-                  <div class="seg recording-format" aria-label={$t('settings.recordingFormat')}>
+                  <div class="seg-control recording-format" aria-label={$t('settings.recordingFormat')}>
                     {#each recordingFormats as format}
                       <button
                         class:active={$settings.recording_audio_format === format.key}
@@ -1786,40 +2072,50 @@
                       >{$t(format.labelKey)}</button>
                     {/each}
                   </div>
-                  <small class="format-detail">
+                  <small class="hint format-detail">
                     {$t(recordingFormatDetailKeys[$settings.recording_audio_format] || recordingFormatDetailKeys.opus)}
                   </small>
                 </div>
-                <div class="preference-card horizontal">
+                <div class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.deleteWav')}</strong>
-                    <span>{$t('settings.deleteWavDesc')}</span>
+                    <span class="hint">{$t('settings.deleteWavDesc')}</span>
                   </div>
-                  <label class="checkbox compact">
+                  <label class="check-row checkbox compact">
                     <input type="checkbox" checked={$settings.delete_wav_after} on:change={setDeleteWav} />
-                    {$settings.delete_wav_after ? $t('common.yes') : $t('common.no')}
+                    <span class="check-state">{$settings.delete_wav_after ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
-                <div class="preference-card horizontal">
+                <div class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.autoSaveTranscript')}</strong>
-                    <span>{$t('settings.autoSaveTranscriptDesc')}</span>
+                    <span class="hint">{$t('settings.autoSaveTranscriptDesc')}</span>
                   </div>
-                  <label class="checkbox compact">
+                  <label class="check-row checkbox compact">
                     <input type="checkbox" checked={$settings.auto_save_transcript} on:change={setAutoSaveTranscript} />
-                    {$settings.auto_save_transcript ? $t('common.yes') : $t('common.no')}
+                    <span class="check-state">{$settings.auto_save_transcript ? $t('common.yes') : $t('common.no')}</span>
+                  </label>
+                </div>
+                <div class="preference-card panel horizontal">
+                  <div>
+                    <strong>{$t('settings.autoSaveSummary')}</strong>
+                    <span class="hint">{$t('settings.autoSaveSummaryDesc')}</span>
+                  </div>
+                  <label class="check-row checkbox compact">
+                    <input type="checkbox" checked={$settings.auto_save_analysis} on:change={setAutoSaveSummary} />
+                    <span class="check-state">{$settings.auto_save_analysis ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
               </div>
 
               <div class="pref-group">
-                <span class="pref-group-label">{$t('settings.sectionHotkeys')}</span>
-                <label class="preference-card horizontal">
+                <span class="eyebrow strong pref-group-label">{$t('settings.sectionHotkeys')}</span>
+                <label class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.hotkeyStart')}</strong>
                   </div>
                   <input
-                    class="text-input hotkey-input"
+                    class="input text-input hotkey-input"
                     type="text"
                     value={$settings.global_hotkey_start}
                     placeholder="alt+r"
@@ -1827,12 +2123,12 @@
                     on:change={setGlobalHotkeyStart}
                   />
                 </label>
-                <label class="preference-card horizontal">
+                <label class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.hotkeyStop')}</strong>
                   </div>
                   <input
-                    class="text-input hotkey-input"
+                    class="input text-input hotkey-input"
                     type="text"
                     value={$settings.global_hotkey_stop}
                     placeholder="alt+s"
@@ -1843,23 +2139,23 @@
               </div>
 
               <div class="pref-group">
-                <span class="pref-group-label">{$t('settings.sectionUpdates')}</span>
-                <div class="preference-card update-card">
+                <span class="eyebrow strong pref-group-label">{$t('settings.sectionUpdates')}</span>
+                <div class="preference-card panel update-card">
                   <div>
                     <strong>{$t('settings.updates')}</strong>
-                    <span>{$t('settings.updatesDesc')}</span>
+                    <span class="hint">{$t('settings.updatesDesc')}</span>
                     {#if $updateStatus.state === 'up_to_date'}
-                      <small class="update-result ok">{$t('update.upToDate')}</small>
+                      <small class="hint update-result ok">{$t('update.upToDate')}</small>
                     {:else if $updateStatus.state === 'error'}
-                      <small class="update-result bad">{$msg($updateStatus.error)}</small>
+                      <small class="hint update-result bad">{$msg($updateStatus.error)}</small>
                     {:else if ['available', 'downloading', 'ready'].includes($updateStatus.state)}
-                      <button class="update-link" on:click={openAvailableUpdate}>{$t('update.available', { version: $updateStatus.available_version })}</button>
+                      <button class="btn-link update-link" on:click={openAvailableUpdate}>{$t('update.available', { version: $updateStatus.available_version })}</button>
                     {:else if $updateStatus.state === 'unsupported'}
-                      <small class="update-result">{$t('update.installedOnly')}</small>
+                      <small class="hint update-result">{$t('update.installedOnly')}</small>
                     {/if}
                   </div>
                   <div class="update-actions">
-                    <label class="checkbox compact">
+                <label class="check-row checkbox compact">
                       <input type="checkbox" checked={$settings.automatic_update_checks} on:change={setAutomaticUpdateChecks} />
                       {$t('settings.updateAutomatically')}
                     </label>
@@ -1872,11 +2168,11 @@
               </div>
 
               <div class="pref-group">
-                <span class="pref-group-label">{$t('settings.sectionSupport')}</span>
-                <div class="preference-card contact-card">
+                <span class="eyebrow strong pref-group-label">{$t('settings.sectionSupport')}</span>
+                <div class="preference-card panel contact-card">
                   <div>
                     <strong>{$t('settings.contactTitle')}</strong>
-                    <span>{$t('settings.contactDesc', { name: $settings.contact?.name || '' })}</span>
+                    <span class="hint">{$t('settings.contactDesc', { name: $settings.contact?.name || '' })}</span>
                   </div>
                   <div class="contact-actions">
                     <button
@@ -1885,7 +2181,7 @@
                       title={$t('settings.contactCopyTelegram')}
                     >
                       <MessageCircle size={18} />
-                      <span><strong>Telegram</strong><small>{$settings.contact?.telegram || ''}</small></span>
+                      <span><strong>Telegram</strong><small class="hint">{$settings.contact?.telegram || ''}</small></span>
                       <Copy class="copy-glyph" size={14} />
                     </button>
                     <button
@@ -1894,7 +2190,7 @@
                       title={$t('settings.contactCopyEmail')}
                     >
                       <Mail size={18} />
-                      <span><strong>Email</strong><small>{$settings.contact?.email || ''}</small></span>
+                      <span><strong>Email</strong><small class="hint">{$settings.contact?.email || ''}</small></span>
                       <Copy class="copy-glyph" size={14} />
                     </button>
                   </div>
@@ -1902,7 +2198,7 @@
               </div>
 
               <div class="pref-group">
-                <div class="preference-card horizontal run-setup-card">
+                <div class="preference-card panel horizontal run-setup-card">
                   <button class="btn run-setup" on:click={runSetupAgain}>{$t('settings.runSetupAgain')}</button>
                 </div>
               </div>
@@ -1915,52 +2211,60 @@
 {/if}
 
 <style>
-  .icon {
-    display: inline-flex; align-items: center; justify-content: center;
-    background: transparent; color: var(--text-dim); padding: 6px; border-radius: var(--radius-sm);
-  }
-  .icon:hover { background: var(--bg-elev-2); color: var(--text); }
-  .icon:disabled { opacity: 0.35; cursor: default; }
-  .icon.danger:hover { color: var(--record-deep); }
+  /* Settings key icons compose the shared .btn btn-icon recipe; only the
+     dim-at-rest tone, the hover shade and the disabled weight stay local. */
+  .btn-icon.refresh, .btn-icon.reveal, .btn-icon.danger { color: var(--text-dim); }
+  .btn-icon.refresh:hover:not(:disabled), .btn-icon.reveal:hover:not(:disabled) { color: var(--text); background: var(--bg-elev-2); }
+  .btn-icon.danger:hover:not(:disabled) { color: var(--record-deep); background: var(--bg-elev-2); }
+  .btn-icon:disabled { opacity: 0.35; cursor: default; }
 
   .settings-layout { display: grid; grid-template-columns: 208px minmax(0, 1fr); flex: 1; min-height: 0; }
-  /* The nav is the patch-bay strip of the console: every section is a
-     channel strip — silk-screened label plus a lamp that lights amber when
-     the section is patched (active). Same voice as the CAPTURE / MODE /
-     ENGINE fields on the recorder desk. */
+  /* The nav is the patch-bay strip of the console: every section is a channel
+     strip — silk-screened label plus a lamp that lights when the section is
+     patched (active). The patched row is one sliding accent plate (the
+     language-chip treatment: accent fill, on-accent ink, soft lamp shadow) —
+     same rect as a row (38px + 4px gap = 42px stride), no side strip — so the
+     selection travels between bays instead of being stamped per button. */
   .settings-nav {
+    position: relative;
     display: flex; flex-direction: column; gap: 4px; padding: 12px;
     background: var(--bg-elev-2); border-right: 1px solid var(--border);
     box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08);
   }
+  .settings-nav::before {
+    content: ''; position: absolute; left: 12px; right: 12px; top: 12px; height: 38px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.32);
+    transform: translateY(calc(var(--nav-active, 0) * 42px));
+    transition: transform 0.28s cubic-bezier(0.22, 0.8, 0.24, 1);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .settings-nav::before { transition: none; }
+  }
+  :global([data-theme="light"]) .settings-nav::before { box-shadow: none; }
   .settings-nav button {
+    position: relative; z-index: 1;
     display: flex; align-items: center; gap: 10px; width: 100%;
     min-height: 38px; padding: 0 12px;
     color: var(--text-dim); background: transparent; text-align: left; border-radius: var(--radius-sm);
     transition: background 0.15s ease, color 0.15s ease;
   }
   .settings-nav button:hover { background: var(--surface-chip); color: var(--text); }
-  .settings-nav button.active {
-    color: var(--text); background: var(--bg-elev);
-    box-shadow: inset 2px 0 0 var(--accent);
-  }
-  .settings-nav .led {
-    width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%;
-    background: var(--border);
+  .settings-nav button.active,
+  .settings-nav button.active:hover { color: var(--on-accent); background: transparent; }
+  /* The shared label recipe owns the typography; the row's state owns the ink,
+     so the label inherits hover/active colors instead of freezing grey. */
+  .settings-nav .eyebrow { color: inherit; }
+  .settings-nav .lamp {
     transition: background 0.15s ease, box-shadow 0.15s ease;
   }
-  .settings-nav button:hover .led { background: var(--text-dim); }
-  .settings-nav button.active .led {
-    background: var(--accent);
-    box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.9);
-  }
-  .settings-nav .nav-label {
-    font-family: var(--font-mono);
-    font-size: var(--font-size-micro);
-    font-weight: var(--font-weight-medium);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-label);
-    line-height: 1.2;
+  .settings-nav button:hover .lamp { background: var(--text-dim); }
+  .settings-nav button.active .lamp {
+    background: var(--on-accent);
+    opacity: 0.75;
+    box-shadow: none;
   }
   /* Layout role only; the quiet entrance comes from the shared .mount-fade
      utility in theme.css (replayed via {#key activeSection}, killed by
@@ -1975,8 +2279,7 @@
   }
   .status-item {
     display: flex; align-items: center; gap: 8px; min-width: 0;
-    padding: 9px 10px; border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--card-bg); color: var(--text); text-align: left; cursor: pointer;
+    padding: 9px 10px; color: var(--text); text-align: left; cursor: pointer;
   }
   .status-item:hover { border-color: var(--accent); }
   .status-item :global(svg.ok) { color: var(--success-text); flex: 0 0 auto; }
@@ -1984,7 +2287,6 @@
   .status-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .status-copy strong { font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); }
   .status-copy small {
-    color: var(--text-dim); font-size: var(--font-size-caption);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .pref-group[hidden], .status-strip[hidden] { display: none; }
@@ -2010,29 +2312,17 @@
   }
   .provider-btn:hover .chev { color: var(--text); }
   .provider-btn.open .chev { color: var(--on-accent); transform: rotate(180deg); }
-  .active-provider {
-    flex: 0 0 auto; padding: 3px 7px; border-radius: var(--radius-full);
-    color: var(--success-text); background: var(--surface-chip);
-    font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold);
-  }
   .provider-btn.open .active-provider { color: var(--on-accent); background: rgba(38, 34, 27, 0.14); }
   .provider-panel {
     margin: 8px 0 4px; padding-left: 14px; border-left: 2px solid var(--border);
   }
   .coming-soon {
-    padding: 14px 16px; border: 1px dashed var(--border); border-radius: var(--radius-md);
-    background: var(--surface-subtle); color: var(--text-dim);
+    padding: 14px 16px; border-style: dashed; color: var(--text-dim);
     font-size: var(--font-size-body); line-height: 1.5;
   }
   section { display: flex; flex-direction: column; gap: 13px; max-width: 540px; }
   .pref-group { display: flex; flex-direction: column; gap: 10px; }
   .pref-group + .pref-group { margin-top: 8px; }
-  .pref-group-label {
-    color: var(--text-dim); font-size: var(--font-size-micro);
-    font-weight: var(--font-weight-semibold);
-    font-family: var(--font-mono);
-    text-transform: uppercase; letter-spacing: 0.07em;
-  }
   .pref-group-label.local-label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .section-head { display: flex; justify-content: space-between; align-items: flex-start; }
   .section-head h3 { margin: 0; font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
@@ -2046,8 +2336,6 @@
   }
   .setup-banner div { display: flex; flex-direction: column; gap: 2px; }
   .setup-banner strong { font-size: var(--font-size-body); }
-  .setup-banner span { color: var(--text-dim); font-size: var(--font-size-caption); }
-  .setup-banner button { flex: 0 0 auto; padding: 7px 10px; color: var(--on-accent); background: var(--accent); border-radius: var(--radius-sm); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
 
   .current-model {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -2055,61 +2343,38 @@
     background: var(--surface-subtle);
   }
   .current-model > div { display: flex; flex-direction: column; min-width: 0; }
-  .current-model div > span { color: var(--text-dim); font-size: var(--font-size-micro); text-transform: uppercase; letter-spacing: 0.06em; }
   .current-model strong { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-body); }
-  .current-model small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font-size: var(--font-size-micro); }
-  .model-type { flex: 0 0 auto; padding: 4px 7px; border-radius: var(--radius-full); color: var(--success-text); background: var(--surface-chip); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); }
-  .model-type.paid { color: var(--warning-text); }
+  .current-model small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .model-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-  .kind-filter { display: flex; padding: 3px; border-radius: var(--radius-sm); background: var(--bg-elev-2); }
-  .kind-filter button { padding: 6px 9px; color: var(--text-dim); background: transparent; border-radius: var(--radius-sm); font-size: var(--font-size-control); }
-  .kind-filter button:hover { color: var(--text); }
-  .kind-filter button.active { color: var(--on-accent); background: var(--accent); font-weight: var(--font-weight-semibold); }
   .sort-control { display: flex; flex-direction: column; gap: 3px; min-width: 150px; }
-  .sort-control select { width: 100%; }
 
   .search-row, .model-row, .row { display: flex; gap: 7px; align-items: center; }
-  .search-row input, .model-row select, .row input, .model-input, .sort-control select {
-    min-width: 0; height: 36px; padding: 7px 9px; color: var(--text);
-    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
-    outline: none;
-  }
-  .search-row input:focus, .model-row select:focus, .row input:focus, .model-input:focus, .sort-control select:focus { border-color: var(--accent); }
-  .search-row input, .model-row select, .row input { flex: 1; }
+  .search-row input, .row input { flex: 1; }
+  .model-row :global(.dropdown) { flex: 1; min-width: 0; }
   .search-row .refresh { flex: 0 0 36px; height: 36px; border: 1px solid var(--border); background: var(--bg-elev-2); }
   .field-label { margin-bottom: -8px; }
   .model-input { width: 100%; }
   .model-error { color: var(--warning-text); }
-  .catalog-hint { display: flex; flex-wrap: wrap; gap: 6px; color: var(--text-dim); font-size: var(--font-size-caption); }
-  .catalog-hint span { padding: 3px 7px; border-radius: var(--radius-full); background: var(--surface-chip); }
+  .catalog-hint { display: flex; flex-wrap: wrap; gap: 6px; }
 
   .notice {
     display: flex; flex-direction: column; gap: 2px; padding: 9px 10px;
-    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-subtle);
-    color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4;
+    font-size: var(--font-size-caption); line-height: 1.4;
   }
-  .notice strong { color: var(--text); }
-  .notice.warning { border-color: rgba(224, 164, 88, 0.45); background: rgba(224, 164, 88, 0.09); color: var(--warning-text); }
-  .notice.warning strong { color: var(--warning-text); }
 
-  .privacy-card, .key-card, .preference-card { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+  .privacy-card, .key-card, .preference-card { padding: 12px; }
   .privacy-card { display: grid; grid-template-columns: 1fr auto; gap: 9px 14px; align-items: center; }
   .privacy-card > div, .preference-card > div:first-child { display: flex; flex-direction: column; gap: 2px; }
   .privacy-card strong, .preference-card strong { font-size: var(--font-size-body); }
-  .privacy-card span, .preference-card span { color: var(--text-dim); font-size: var(--font-size-caption); }
   .privacy-consent { justify-self: end; white-space: nowrap; }
-  .privacy-link { grid-column: 1 / -1; justify-self: start; padding: 0; color: var(--info-text); background: transparent; border-radius: 0; font-size: var(--font-size-control); }
-  .privacy-link:hover { text-decoration: underline; }
+  .privacy-link { grid-column: 1 / -1; justify-self: start; color: var(--info-text); }
 
   .key-card { display: flex; flex-direction: column; gap: 9px; }
   .key-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .key-head > div { display: flex; flex-direction: column; gap: 1px; }
   .key-head strong { font-size: var(--font-size-body); }
-  .key-head div span { color: var(--text-dim); font-size: var(--font-size-caption); }
-  .saved-badge { flex: 0 0 auto; padding: 3px 7px; color: var(--text-dim); background: var(--surface-chip); border-radius: var(--radius-full); font-size: var(--font-size-micro); }
-  .saved-badge.ready { color: var(--success-text); }
-  .row .icon { flex: 0 0 34px; height: 34px; border: 1px solid var(--border); background: var(--bg-elev-2); }
+  .row .btn-icon { flex: 0 0 34px; height: 34px; border: 1px solid var(--border); background: var(--bg-elev-2); }
 
   .preference-card { display: flex; flex-direction: column; gap: 12px; }
   .preference-card.horizontal { flex-direction: row; align-items: center; justify-content: space-between; gap: 20px; }
@@ -2128,14 +2393,10 @@
   }
   .update-actions .checkbox { white-space: nowrap; }
   .update-actions .check { margin-left: auto; }
-  .update-link { align-self: flex-start; margin-top: 5px; padding: 0; color: var(--accent-ink); background: transparent; font-size: var(--font-size-control); }
-  .update-link:hover { text-decoration: underline; }
-  .update-result { display: block; margin-top: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .update-link { align-self: flex-start; margin-top: 5px; }
+  .update-result { display: block; margin-top: 5px; }
   .update-result.ok { color: var(--success-text); }
   .update-result.bad { color: var(--danger-text); }
-  .seg { display: flex; gap: 5px; padding: 3px; border-radius: var(--radius-sm); background: var(--bg-elev-2); }
-  .seg button { flex: 1; padding: 7px 12px; color: var(--text-dim); background: transparent; border-radius: var(--radius-sm); }
-  .seg button.active { color: var(--on-accent); background: var(--accent); font-weight: var(--font-weight-semibold); }
   .lang-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
@@ -2148,28 +2409,9 @@
     gap: 8px;
     min-height: 46px;
     padding: 10px 13px;
-    border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    background: var(--surface-subtle);
-    color: var(--text-dim);
     text-align: left;
-    transition: border-color .18s ease, background .18s ease, color .18s ease, transform .12s ease, box-shadow .2s ease;
   }
-  .lang-chip:hover {
-    color: var(--text);
-    background: var(--surface-chip);
-    border-color: var(--accent);
-    transform: translateY(-1px);
-    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
-  }
-  .lang-chip:active { transform: translateY(0); }
-  .lang-chip.active {
-    color: var(--on-accent);
-    background: var(--accent);
-    border-color: var(--accent);
-    box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.32);
-  }
-  .lang-chip.active:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
   .lang-native { font-size: var(--font-size-body); font-weight: var(--font-weight-medium); line-height: 1.2; }
   .lang-chip.active .lang-native { font-weight: var(--font-weight-semibold); }
   .lang-check { display: inline-flex; opacity: 0; transform: scale(0.5); transition: opacity .18s ease, transform .2s cubic-bezier(0.34, 1.56, 0.64, 1); }
@@ -2185,9 +2427,6 @@
     gap: 10px;
     min-width: 0;
     padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface-subtle);
     color: var(--text);
     text-align: left;
     transition: border-color .18s ease, background .18s ease, transform .12s ease, box-shadow .2s ease;
@@ -2197,7 +2436,6 @@
   .style-card.active {
     border-color: var(--accent);
     background: rgba(var(--accent-rgb), 0.07);
-    box-shadow: inset 3px 0 0 var(--accent);
   }
   /* Swatch preview: a fixed surface chip with the style's accent lamp. The
      colors are hardcoded brand previews, so they must not use the live CSS
@@ -2223,11 +2461,9 @@
   .style-swatch.indigo::after { background: #1a1d24; }
   .style-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
   .style-copy strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); line-height: 1.2; }
-  .style-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.35; }
   .style-check { display: inline-flex; opacity: 0; transform: scale(0.5); transition: opacity .18s ease, transform .2s cubic-bezier(0.34, 1.56, 0.64, 1); color: var(--accent-ink); }
   .style-check.show { opacity: 1; transform: scale(1); }
   .recording-format button { min-width: 0; }
-  .format-detail { color: var(--text-dim); font-size: var(--font-size-caption); }
   .contact-card { margin-top: 2px; }
   .contact-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .contact-link {
@@ -2238,30 +2474,51 @@
   .contact-link:hover { color: var(--accent-ink); border-color: var(--accent); }
   .contact-link > span { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
   .contact-link :global(.copy-glyph) { flex: 0 0 auto; color: var(--text-dim); }
+  .assistants-desc { margin: 0 0 10px; }
+  .assistants-row {
+    display: flex; align-items: center; gap: 10px; min-width: 0;
+    padding: 10px 12px; margin-bottom: 8px;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--surface-subtle);
+  }
+  .assistants-row:last-child { margin-bottom: 0; }
+  .assistants-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .assistants-copy strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
+  /* Manual-JSON card: a toggle header (provider-accordion style) that expands
+     into a JSON panel with a labeled copy action, so the action is discoverable
+     and the raw JSON stays tucked away until needed. */
+  .assistants-row.manual { flex-direction: column; align-items: stretch; gap: 0; padding: 6px; }
+  .manual-toggle {
+    display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 9px;
+    background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer;
+    color: var(--text); font-size: var(--font-size-control); text-align: left;
+  }
+  .manual-toggle:hover { background: var(--bg-elev-2); }
+  .manual-toggle :global(svg) { flex: 0 0 auto; color: var(--text-dim); }
+  .manual-toggle .chev { margin-left: auto; transition: transform 0.18s ease; }
+  .manual-toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  .manual-copy { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .manual-hint { flex: 0 0 auto; }
+  .manual-json-panel { display: flex; flex-direction: column; gap: 9px; padding: 9px; }
+  .manual-json-panel pre {
+    margin: 0; padding: 9px 11px; overflow-x: auto;
+    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    color: var(--text); font-family: var(--font-mono); font-size: var(--font-size-caption); line-height: 1.5;
+  }
+  .manual-json-panel .btn { align-self: flex-end; }
   .contact-link strong { font-size: var(--font-size-control); }
-  .contact-link small { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-micro); text-overflow: ellipsis; white-space: nowrap; }
+  .contact-link small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .hint { font-size: var(--font-size-caption); color: var(--text-dim); }
   .device-card {
     display: flex; flex-direction: column; gap: 8px; padding: 11px 13px;
-    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle);
   }
   .device-copy { display: flex; flex-direction: column; gap: 2px; }
-  .device-copy span { color: var(--text-dim); font-size: var(--font-size-caption); }
   .device-control { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); }
-  .device-control .text-input { color: var(--text); }
-  .device-warning { color: var(--warning-text); font-size: var(--font-size-caption); }
-  .checkbox { display: flex; gap: 7px; align-items: center; color: var(--text); font-size: var(--font-size-control); }
-  .checkbox input { accent-color: var(--accent); }
+  .device-control :global(.dropdown) { flex: 1; min-width: 0; }
   .checkbox.compact { flex: 0 0 auto; }
-  .live-hint { color: var(--warning-text); }
   .live-interval { display: flex; align-items: center; gap: 10px; }
   .live-interval input[type="range"] { flex: 1; accent-color: var(--accent); }
-  .live-interval-num {
-    width: 72px; height: 36px; padding: 7px 9px; color: var(--text);
-    background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm); outline: none;
-  }
-  .live-interval-num:focus { border-color: var(--accent); }
+  .live-interval-num { width: 72px; height: 36px; }
   .live-interval-unit { color: var(--text-dim); font-size: var(--font-size-control); }
   .live-quality-warning { margin-top: -2px; }
   .actions { display: flex; gap: 8px; padding-top: 2px; }
@@ -2279,10 +2536,11 @@
     .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
     .settings-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
     .settings-nav button { justify-content: center; min-height: 36px; padding: 0 12px; flex: 0 0 auto; }
-    .settings-nav button.active { box-shadow: inset 0 -2px 0 var(--accent); }
+    .settings-nav::before { display: none; }
+    .settings-nav button.active,
+    .settings-nav button.active:hover { background: var(--accent); color: var(--on-accent); }
     .settings-content { padding: 16px; }
     .model-toolbar { align-items: stretch; flex-direction: column; }
-    .kind-filter button { flex: 1; }
     .preference-card.horizontal { align-items: flex-start; flex-direction: column; }
     .contact-actions { grid-template-columns: 1fr; }
   }
@@ -2295,55 +2553,39 @@
   .model-group { display: flex; flex-direction: column; gap: 8px; }
   .model-group-label {
     display: flex; align-items: baseline; gap: 8px;
-    font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold);
-    font-family: var(--font-mono);
-    letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim);
   }
   .model-group-label em { font-style: normal; font-weight: var(--font-weight-medium); letter-spacing: 0; text-transform: none; color: var(--text-dim); opacity: 0.75; }
   .model-card {
     display: flex; flex-direction: column; gap: 6px;
-    border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--surface-subtle); padding: 11px 13px;
+    padding: 11px 13px;
     transition: border-color 0.15s ease, transform 0.15s ease;
   }
   .model-card:hover { border-color: var(--accent); transform: translateY(-1px); }
-  .model-card.active { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.07); box-shadow: inset 3px 0 0 var(--accent); }
+  .model-card.active {
+    border-color: var(--accent);
+    background: rgba(var(--accent-rgb), 0.07);
+  }
   .model-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
   .model-name-wrap { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
   .model-name { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
   .model-active {
     display: inline-flex; align-items: center; gap: 5px;
-    color: var(--text-dim); font-size: var(--font-size-micro);
-    font-weight: var(--font-weight-medium); letter-spacing: 0.05em; text-transform: uppercase;
-  }
-  .model-active .led {
-    width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto;
-    background: var(--accent); box-shadow: 0 0 5px rgba(var(--accent-rgb), 0.8);
   }
   .model-size { font-size: var(--font-size-control); color: var(--text-dim); font-variant-numeric: tabular-nums; text-align: right; }
   .model-size small { display: block; font-size: var(--font-size-micro); opacity: 0.7; }
-  .model-desc { margin: 0; font-size: var(--font-size-caption); color: var(--text-dim); line-height: var(--line-height-body); }
-  .model-meters { display: flex; gap: 16px; font-size: var(--font-size-micro); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+  .model-desc { margin: 0; }
+  .model-meters { display: flex; gap: 16px; }
   .model-meters span { display: inline-flex; align-items: center; gap: 6px; }
   .dots { display: inline-flex; gap: 3px; }
   .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
   .dots i.filled { background: var(--accent); }
   .model-actions { display: flex; align-items: center; gap: 8px; }
   .model-progress { display: flex; flex-direction: column; gap: 5px; }
-  .meter { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: rgba(var(--track-rgb), 0.16); }
-  .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.2s linear; }
   .model-progress-meta { display: flex; justify-content: space-between; font-size: var(--font-size-caption); color: var(--text-dim); font-variant-numeric: tabular-nums; }
-  button.linkish { background: none; border: 0; padding: 0; color: var(--accent-ink); font-size: var(--font-size-caption); cursor: pointer; text-decoration: underline dotted; }
-  button.linkish:hover { color: var(--accent); }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
 
   .templates-manage-row {
     display: flex; align-items: center; gap: 10px; margin-top: 6px;
   }
-  .templates-manage-row .hint { font-size: var(--font-size-caption); }
-  .choice-card { padding: 12px; display: flex; flex-direction: column; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card-bg); }
-  .choice-card > label { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
-  .choice-card > label span { display: flex; flex-direction: column; gap: 2px; }
-  .choice-card b { font-size: var(--font-size-control); }
-  .choice-card small { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .choice-card { padding: 12px; display: flex; flex-direction: column; gap: 9px; }
 </style>

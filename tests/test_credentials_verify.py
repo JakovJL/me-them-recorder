@@ -182,3 +182,57 @@ def test_verify_openrouter_empty_is_optional():
         "ok": True,
         "message": {"key": "credentials.optionalNotProvided", "params": {}},
     }
+
+
+def test_verify_cerebras_ok(monkeypatch):
+    import urllib.request
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=10: _fake_urlopen(200),
+    )
+    res = credentials.verify_cerebras("csk-valid")
+    assert res == {
+        "ok": True,
+        "message": {
+            "key": "credentials.connected",
+            "params": {"provider": "Cerebras"},
+        },
+    }
+
+
+def test_verify_cerebras_401(monkeypatch):
+    import urllib.request
+    err = urllib.error.HTTPError("u", 401, "no", {}, io.BytesIO(b"{}"))
+    monkeypatch.setattr(urllib.request, "urlopen", _raise(err))
+    res = credentials.verify_cerebras("csk-bad")
+    assert res["ok"] is False
+    assert res["message"]["key"] == "credentials.invalid"
+
+
+def test_verify_cerebras_402_names_billing(monkeypatch):
+    import urllib.request
+    err = urllib.error.HTTPError("u", 402, "payment required", {}, io.BytesIO(b"{}"))
+    monkeypatch.setattr(urllib.request, "urlopen", _raise(err))
+    res = credentials.verify_cerebras("csk-nocredit")
+    assert res["ok"] is False
+    assert res["message"]["key"] == "credentials.billing"
+
+
+def test_verify_cerebras_connection_error(monkeypatch):
+    import urllib.request
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        _raise(urllib.error.URLError("down")),
+    )
+    res = credentials.verify_cerebras("csk-valid")
+    assert res["ok"] is False
+    assert res["message"]["key"] == "credentials.connection"
+
+
+def test_verify_cerebras_empty_is_optional():
+    assert credentials.verify_cerebras("") == {
+        "ok": True,
+        "message": {"key": "credentials.optionalNotProvided", "params": {}},
+    }

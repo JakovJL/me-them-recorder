@@ -40,7 +40,10 @@ release, and **P2** is useful but can be deferred.
 | TRN-004 | P0 | The app never silently downloads a missing multi-gigabyte local runtime or model. It asks for explicit consent and shows component and size information. |
 | TRN-005 | P1 | The user can select Opus, FLAC, or WAV for new source recordings. Existing recordings remain readable and are not converted automatically. |
 | TRN-006 | P1 | The user can configure a global glossary and a per-meeting glossary. Terms are normalized, bounded, and used only for transcription prompts. |
-| TRN-007 | P1 | After live Stop, the user can keep a complete Quick transcript, ask before further work, or improve automatically. While source audio exists, Improve can re-run the selected WhisperX/Groq engine with no glossary, current terms, or a template and supported diarization without erasing Quick on failure/cancel. |
+| TRN-007 | P1 | After live Stop, the user can keep a complete Quick transcript, ask before further work, or improve automatically. While source audio exists, Improve can re-run the selected engine with no glossary, current terms, or a template and supported diarization without erasing Quick on failure/cancel. |
+| TRN-010 | P1 | The user can transcribe a chosen external audio file through the Room pipeline, with an optional `me`/`them` split when local components allow it and plain text otherwise. |
+| TRN-011 | P1 | The user can pick several audio files for batch transcription; each file runs as its own job with per-file progress, failure isolation, and auto-save, without touching the current workspace. |
+| TRN-012 | P1 | The user can choose among four local/cloud transcription engines (WhisperX, native streaming Nemotron, offline native Parakeet/GigaAM, Groq) through one sidebar Type/Model flow; each engine states its live behavior honestly, and missing models are never downloaded without explicit consent. |
 | TRN-008 | P1 | Native streaming runtime and selectable Q4/Q5/Q8 GGUF models are independent, explicit, size/SHA-256-verified downloads. An absent component blocks Streaming Start with setup guidance, not a silent fallback. |
 | TRN-009 | P1 | A final Call/Online pass does not invent transcript lines for a raw silent channel, does not discard quiet or short closing speech, and may reuse only an unambiguous Quick-draft language hint when Auto detection is unreliable. |
 | OUT-001 | P0 | Saving a completed transcript writes both a human-readable `.txt` file and a machine-readable `.json` file. |
@@ -48,17 +51,24 @@ release, and **P2** is useful but can be deferred.
 | OUT-005 | P2 | In history, the user can browse saved meetings on a per-day calendar. Days with meetings show a heat intensity, and choosing a day filters the list to that day. |
 | OUT-003 | P1 | Source-audio cleanup requires confirmation, is blocked during active work, and never deletes transcript files. |
 | OUT-004 | P1 | A one-file Markdown export includes the transcript and all current non-empty analysis sections, including a generated summary that has not been saved separately yet. |
+| OUT-006 | P1 | Every saved meeting exposes a transcription provenance (engine, model, quality, method) persisted in its metadata and shown in history when present. |
+| OUT-007 | P1 | The user can keep reusable glossary templates with canonical terms and alternative spellings: seed a recording/import, rewrite a completed transcript with preview and undo, or re-transcribe retained source audio. Bundled starter templates exist; user overrides stay separate and private. |
 | ANA-001 | P1 | The user can request a summary with overview, decisions, tasks, questions, and timestamped chapters. |
 | ANA-002 | P1 | The user can ask questions about a completed transcript and receive timestamped evidence, or a clear not-found result when the transcript does not support an answer. |
 | ANA-003 | P1 | Before analysis, the app shows an estimate based on the real transcript chunk plan. The estimate is clearly not a billing guarantee. |
 | ANA-005 | P2 | The user can customize summary generation: choose which sections to include, set an emphasis level, and add free-form instructions. The choice can be saved as the default for later analyses. |
 | ANA-004 | P0 | Analysis privacy settings are explicit. The app does not automatically switch providers or paid models after a failure. |
+| ANA-006 | P1 | The user can cancel in-flight summary and Q&A generation; cancellation is cooperative, frees the slot immediately, and never erases a previously saved analysis. |
+| ANA-007 | P1 | The user can use an OpenAI-compatible Custom API provider for summary and Q&A with honest auth-error messaging. |
+| ANA-008 | P1 | In-flight generation can be aborted by app exit at the next checkpoint, and a completed-but-unsaved analysis survives a closed window via the exit-confirm path. |
 | SET-001 | P1 | Accepted settings changes persist across restart, while invalid or partial settings safely fall back to validated defaults. |
 | SET-002 | P1 | All user-facing UI text and backend message payloads work in each supported interface language. Settings exposes a Language group (Appearance tab) listing all supported locales; changing the language updates visible messages immediately. |
 | SET-003 | P2 | Settings separates local recording/live resources from AI providers and shows honest readiness for recognition, live, speaker separation, and the selected AI provider. |
 | APP-001 | P1 | Closing the window hides it to the Windows tray without stopping recording or background work; an explicit Exit performs a safe shutdown. |
 | APP-002 | P1 | Updates require user approval and a size/hash verification before installation. Installation is blocked while recording or processing is active. |
 | APP-003 | P1 | A CPU local runtime supports Call mode and prevents an unsupported Room configuration. |
+| APP-004 | P1 | The user can configure global start/stop recording hotkeys that work while any other application has focus. |
+| APP-005 | P2 | A local read-only MCP server lets installed AI assistants (Claude Desktop, Cursor, and others) list, search, and read saved meetings; registration is explicit, one-click, with a config backup. |
 
 ## Non-functional requirements
 

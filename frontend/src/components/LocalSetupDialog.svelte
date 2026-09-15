@@ -95,7 +95,7 @@
 
       <section class="components" aria-label={$t('localSetup.components')}>
         {#each $localSetup.components as component}
-          <div class="component">
+          <div class="component panel">
             <div class="component-icon">
               {#if component.id === 'runtime'}<Cpu size={18} />{:else}<HardDrive size={18} />{/if}
             </div>
@@ -108,26 +108,26 @@
       </section>
 
       <div class="totals">
-        <span><Download size={16} /> {$t('localSetup.downloadTotal', { size: formatBytes($localSetup.download_bytes, $t) })}</span>
-        <span><HardDrive size={16} /> {$t('localSetup.diskTotal', { size: formatBytes($localSetup.disk_bytes, $t) })}</span>
+        <span class="status-pill"><Download size={16} /> {$t('localSetup.downloadTotal', { size: formatBytes($localSetup.download_bytes, $t) })}</span>
+        <span class="status-pill"><HardDrive size={16} /> {$t('localSetup.diskTotal', { size: formatBytes($localSetup.disk_bytes, $t) })}</span>
       </div>
 
-      <div class="privacy" role="note">
+      <div class="privacy notice success" role="note">
         <ShieldCheck size={18} />
         <span>{$t('localSetup.localPrivacy')}</span>
       </div>
-      <div class="cloud" role="note">
+      <div class="cloud notice" role="note">
         <Cloud size={18} />
         <span>{$t('localSetup.groqDisclosure')}</span>
       </div>
       {#if $localSetup.components.some((component) => component.needs_hf_token)}
-        <div class="warning" role="note">
+        <div class="warning notice warn" role="note">
           <AlertTriangle size={18} />
           <span>{$t('localSetup.hfTokenNeeded')}</span>
         </div>
       {/if}
       {#if ['room', 'online'].includes($localSetupDialog.targetMode)}
-        <div class="warning" role="note">
+        <div class="warning notice warn" role="note">
           <AlertTriangle size={18} />
           <span>{$t('localSetup.roomNotice')}</span>
         </div>
@@ -136,7 +136,7 @@
       {#if running}
         <div class="download-progress">
           <div><span>{stageLabel(job.stage)}</span><strong>{Math.round(progress)}%</strong></div>
-          <div class="track"><div class="fill" style={`width:${progress}%`}></div></div>
+          <div class="progress progress-lg track"><div class="progress-fill" style={`width:${progress}%`}></div></div>
           {#if total > 0}<small>{formatBytes(done, $t)} / {formatBytes(total, $t)}</small>{/if}
         </div>
       {/if}
@@ -165,20 +165,15 @@
 
 <style>
   .components { display: grid; gap: 8px; margin-top: 18px; }
-  .component { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+  .component { display: flex; align-items: center; gap: 10px; padding: 11px 12px; }
   .component-icon { display: grid; place-items: center; color: var(--accent-ink); }
   .component > div:last-child { flex: 1; display: flex; justify-content: space-between; gap: 12px; }
   .component span { color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .totals { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-  .totals span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: var(--radius-full); color: var(--text-dim); background: var(--surface-chip); font-size: var(--font-size-caption); }
-  .privacy, .cloud, .warning { display: flex; align-items: flex-start; gap: 9px; margin-top: 9px; padding: 10px 12px; border-radius: var(--radius-md); font-size: var(--font-size-control); }
-  .privacy { color: var(--success-text); background: color-mix(in srgb, var(--success-text) 10%, transparent); }
-  .cloud { color: var(--text-dim); background: var(--bg-elev-2); }
-  .warning { color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 10%, transparent); }
+  .privacy, .cloud, .warning { display: flex; align-items: flex-start; gap: 9px; margin-top: 9px; padding: 10px 12px; font-size: var(--font-size-control); }
   .download-progress { margin-top: 16px; }
   .download-progress > div:first-child { display: flex; justify-content: space-between; gap: 12px; }
-  .track { height: 7px; margin: 7px 0 5px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-elev-2); }
-  .fill { height: 100%; border-radius: inherit; background: var(--accent); transition: width .2s ease; }
+  .track { margin: 7px 0 5px; }
   .download-progress small { color: var(--text-dim); }
   .error { margin-top: 12px; padding: 10px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); color: var(--danger-text); }
 </style>

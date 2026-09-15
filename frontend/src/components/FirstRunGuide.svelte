@@ -1,14 +1,15 @@
 <script>
-  // First-run guide wizard: mic check -> transcription path, rendered on
-  // the shared Dialog shell. The pure step machine lives in lib/guide.js;
-  // durable wizard progress lives in the guideState store. This component
-  // owns only ephemeral per-open state (inline errors, the local-setup
-  // disclosure, the cloud key field) and the bridge calls that produce each
-  // step's one fact (mic seen, path ready).
+  // First-run guide wizard: mic check -> transcription path -> appearance &
+  // saving, rendered on the shared Dialog shell. The pure step machine lives
+  // in lib/guide.js; durable wizard progress lives in the guideState store.
+  // This component owns only ephemeral per-open state (inline errors, the
+  // local-setup disclosure, the cloud key field) and the bridge calls that
+  // produce each step's one fact (mic seen, path ready).
   import { get } from 'svelte/store';
   import { Cloud, Loader, ShieldCheck, Zap } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
-  import { call, showToast, setUiLanguage } from '../lib/bridge.js';
+  import Dropdown from './Dropdown.svelte';
+  import { applyTheme, call, showToast, setUiLanguage } from '../lib/bridge.js';
   import { canAdvance, nextStep, guideLocalCardKind, guideNemotronQuant } from '../lib/guide.js';
   import { formatBytes } from '../lib/format.js';
   import { applyLocale, locale, msg, t } from '../lib/i18n.svelte.js';
@@ -137,11 +138,11 @@
 
   // Same path as Settings → Appearance: optimistic store, reactive UI,
   // bridge persists and reconfigures the tray in the new language.
-  function changeLanguage(event) {
-    const value = event.target.value;
-    settings.update((s) => ({ ...s, ui_language: value }));
-    applyLocale(value);
-    setUiLanguage(value);
+  function changeLanguage(value) {
+    const next = typeof value === 'string' ? value : value.target.value;
+    settings.update((s) => ({ ...s, ui_language: next }));
+    applyLocale(next);
+    setUiLanguage(next);
   }
 
   async function declineStuck() {
@@ -172,7 +173,7 @@
     // Continue available so a machine without a working mic can still pass.
     const micSkipped = state.step === 'mic' && Boolean(micError);
     if (!micSkipped && !canAdvance(state.step, state)) return;
-    if (state.step === 'path') {
+    if (state.step === 'personalize') {
       await finish();
       return;
     }
@@ -372,6 +373,39 @@
     }
     guideState.update((s) => ({ ...s, pathKind: 'cloud', pathReady: true }));
   }
+
+  // ---- personalize step ---------------------------------------------------
+  // Every control applies immediately through its existing setter (same as
+  // Settings), so leaving the step via «Дальше» needs no extra commit and
+  // the defaults are always a complete answer.
+  function setGuideTheme(value) {
+    settings.update((s) => ({ ...s, theme: value }));
+    applyTheme(value);
+    call('set_theme', value);
+  }
+
+  function setGuideAutoSaveSummary(event) {
+    const checked = event.target.checked;
+    settings.update((s) => ({ ...s, auto_save_analysis: checked }));
+    call('set_auto_save_analysis', checked);
+  }
+
+  function setGuideDeleteWav(value) {
+    settings.update((s) => ({ ...s, delete_wav_after: value }));
+    call('set_delete_wav', value);
+  }
+
+  async function setGuideMeName(event) {
+    const name = (event.currentTarget.value || '').trim();
+    const previous = get(settings).me_name || '';
+    settings.update((s) => ({ ...s, me_name: name }));
+    const result = await call('set_me_name', name);
+    if (!result || result.ok === false) {
+      settings.update((s) => ({ ...s, me_name: previous }));
+      return;
+    }
+    settings.update((s) => ({ ...s, me_name: result.me_name }));
+  }
 </script>
 
 {#if $guideState.open}
@@ -397,21 +431,21 @@
         </div>
         <div class="mic-copy">
           <strong>{$devices.mic || $t('guide.micLead')}</strong>
-          <small>{$t('guide.micHint')}</small>
+          <small class="hint">{$t('guide.micHint')}</small>
           {#if micError}
-            <p class="card-error" role="alert">
+            <p class="card-error notice danger" role="alert">
               {$msg(micError, 'error.micTestFailed')}
               {' '}{$t('guide.micSilent')}
             </p>
           {:else if !$guideState.micSeen}
-            <small class="dim">{$t('guide.micSilent')}</small>
+            <small class="hint dim">{$t('guide.micSilent')}</small>
           {/if}
         </div>
       </div>
-    {:else}
+    {:else if $guideState.step === 'path'}
       <p class="lead">{$t('guide.pathLead')}</p>
       <div class="hw-verdict">
-        <span class="hw-text">{$t(nvidia ? 'guide.detectedGpu' : 'guide.detectedCpu')}</span>
+        <span class="hint hw-text">{$t(nvidia ? 'guide.detectedGpu' : 'guide.detectedCpu')}</span>
         <button class="hw-toggle" on:click={() => { showAltLocal = !showAltLocal; }}>
           {$t('guide.showOtherLocal')}
         </button>
@@ -420,7 +454,7 @@
         <div class="choice">
           {#if localCardKind === 'whisper'}
           <button
-            class="choice-card"
+            class="choice-card panel"
             class:selected={$guideState.pathKind === 'local' && selectedLocal === 'whisper'}
             on:click={pickLocal}
           >
@@ -428,11 +462,11 @@
             <span class="choice-copy"><strong>{$t('guide.pathLocal')}</strong></span>
           </button>
           {#if $guideState.pathKind === 'local' && selectedLocal === 'whisper'}
-            <p class="choice-note">{$t('guide.pathLocalQuality')}</p>
+            <p class="hint choice-note">{$t('guide.pathLocalQuality')}</p>
             {#if plan && plan.components && plan.components.length}
               <ul class="plan">
                 {#each plan.components as component}
-                  <li>
+                  <li class="hint">
                     <span>{$t(component.name_key, { name: component.name || '' })}</span>
                     <small>{formatBytes(component.download_bytes, $t)}</small>
                   </li>
@@ -442,7 +476,7 @@
             {#if localProgress}
               <div class="download">
                 <div class="download-head"><Loader size={14} /><span>{downloadPct}%</span></div>
-                <div class="track"><div class="fill" style={`width:${downloadPct}%`}></div></div>
+                <div class="progress progress-lg"><div class="progress-fill" style={`width:${downloadPct}%`}></div></div>
               </div>
             {:else if !$guideState.pathReady}
               <button
@@ -454,12 +488,12 @@
               </button>
             {/if}
             {#if localError}
-              <p class="card-error" role="alert">{$msg(localError, 'error.unexpected')}</p>
+              <p class="card-error notice danger" role="alert">{$msg(localError, 'error.unexpected')}</p>
             {/if}
           {/if}
           {:else}
             <button
-              class="choice-card"
+              class="choice-card panel"
               class:selected={$guideState.pathKind === 'local' && selectedLocal === 'nemotron'}
               on:click={pickNemotron}
             >
@@ -467,11 +501,11 @@
               <span class="choice-copy"><strong>{$t('guide.nemotronTitle')}</strong></span>
             </button>
             {#if $guideState.pathKind === 'local' && selectedLocal === 'nemotron'}
-              <p class="choice-note">{$t('guide.nemotronDesc')}</p>
+              <p class="hint choice-note">{$t('guide.nemotronDesc')}</p>
               {#if plan && plan.components && plan.components.length}
                 <ul class="plan">
                   {#each plan.components as component}
-                    <li>
+                    <li class="hint">
                       <span>{$t(component.name_key, { name: component.name || '' })}</span>
                       <small>{formatBytes(component.download_bytes, $t)}</small>
                     </li>
@@ -488,14 +522,14 @@
                 </button>
               {/if}
               {#if localError}
-                <p class="card-error" role="alert">{$msg(localError, 'error.unexpected')}</p>
+                <p class="card-error notice danger" role="alert">{$msg(localError, 'error.unexpected')}</p>
               {/if}
             {/if}
           {/if}
         </div>
         <div class="choice">
           <button
-            class="choice-card"
+            class="choice-card panel"
             class:selected={$guideState.pathKind === 'cloud'}
             on:click={pickCloud}
           >
@@ -505,6 +539,7 @@
           {#if $guideState.pathKind === 'cloud'}
             <div class="cloud-key">
               <input
+                class="input"
                 type="password"
                 placeholder={$t('guide.keyPlaceholder')}
                 aria-label={$t('guide.keyPlaceholder')}
@@ -521,30 +556,98 @@
               </button>
             </div>
             {#if cloudError}
-              <p class="card-error" role="alert">{$msg(cloudError, 'error.unexpected')}</p>
+              <p class="card-error notice danger" role="alert">{$msg(cloudError, 'error.unexpected')}</p>
             {/if}
           {/if}
         </div>
       </div>
+    {:else if $guideState.step === 'personalize'}
+      <p class="lead">{$t('guide.personalizeLead')}</p>
+      <div class="pers">
+        <div class="pers-row">
+          <div class="pers-copy">
+            <strong>{$t('guide.themeLabel')}</strong>
+          </div>
+          <div class="pers-pair">
+            <button
+              class="pers-opt choice-chip"
+              class:selected={$settings.theme !== 'light'}
+              aria-pressed={$settings.theme !== 'light'}
+              on:click={() => setGuideTheme('dark')}
+            >{$t('guide.themeDark')}</button>
+            <button
+              class="pers-opt choice-chip"
+              class:selected={$settings.theme === 'light'}
+              aria-pressed={$settings.theme === 'light'}
+              on:click={() => setGuideTheme('light')}
+            >{$t('guide.themeLight')}</button>
+          </div>
+        </div>
+        <div class="pers-row">
+          <div class="pers-copy">
+            <strong>{$t('guide.autoSaveSummary')}</strong>
+            <small class="hint">{$t('guide.autoSaveSummaryHint')}</small>
+          </div>
+          <label class="pers-toggle check-row">
+            <input
+              type="checkbox"
+              checked={$settings.auto_save_analysis}
+              on:change={setGuideAutoSaveSummary}
+            />
+            <span class="check-state">{$settings.auto_save_analysis ? $t('common.yes') : $t('common.no')}</span>
+          </label>
+        </div>
+        <div class="pers-row">
+          <div class="pers-copy">
+            <strong>{$t('guide.sourceAudioLabel')}</strong>
+            <small class="hint">{$t('guide.sourceAudioHint')}</small>
+          </div>
+          <div class="pers-pair">
+            <button
+              class="pers-opt choice-chip"
+              class:selected={!$settings.delete_wav_after}
+              aria-pressed={!$settings.delete_wav_after}
+              on:click={() => setGuideDeleteWav(false)}
+            >{$t('guide.sourceAudioKeep')}</button>
+            <button
+              class="pers-opt choice-chip"
+              class:selected={$settings.delete_wav_after}
+              aria-pressed={$settings.delete_wav_after}
+              on:click={() => setGuideDeleteWav(true)}
+            >{$t('guide.sourceAudioDelete')}</button>
+          </div>
+        </div>
+        <div class="pers-row">
+          <div class="pers-copy">
+            <strong>{$t('guide.meNameLabel')}</strong>
+          </div>
+          <input
+            class="input pers-name"
+            type="text"
+            value={$settings.me_name || ''}
+            placeholder={$t('guide.meNamePlaceholder')}
+            aria-label={$t('guide.meNameLabel')}
+            on:change={setGuideMeName}
+          />
+        </div>
+      </div>
     {/if}
     <svelte:fragment slot="footer">
-      <select
-        class="guide-lang"
-        value={$locale}
-        on:change={changeLanguage}
-        aria-label={$t('settings.interfaceLanguage')}
-      >
-        {#each UI_LANGUAGES as lang (lang.key)}
-          <option value={lang.key}>{lang.label}</option>
-        {/each}
-      </select>
+      <div class="guide-lang">
+        <Dropdown
+          value={$locale}
+          options={UI_LANGUAGES.map((lang) => ({ value: lang.key, label: lang.label }))}
+          ariaLabel={$t('settings.interfaceLanguage')}
+          on:change={(e) => changeLanguage(e.detail)}
+        />
+      </div>
       {#if !stuckCard}
         <button
           class="btn btn-primary"
           disabled={!micError && (localBusy || !canAdvance($guideState.step, $guideState))}
           on:click={advance}
         >
-          {$t($guideState.step === 'path' ? 'guide.finish' : 'guide.continue')}
+          {$t($guideState.step === 'personalize' ? 'guide.finish' : 'guide.continue')}
         </button>
       {/if}
     </svelte:fragment>
@@ -553,6 +656,25 @@
 
 <style>
   .lead { margin: 2px 0 12px; color: var(--text); }
+
+  /* Personalize step: label + control rows, everything preselected so the
+     step never blocks. Selection highlights with the action color like the
+     path cards above. */
+  .pers { display: grid; gap: 10px; }
+  .pers-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--bg-elev);
+    padding: 10px 12px;
+  }
+  .pers-copy { display: grid; gap: 2px; min-width: 0; }
+  .pers-copy strong { color: var(--text); font-size: var(--font-size-control); }
+  .pers-pair { display: flex; gap: 6px; flex: 0 0 auto; }
+  .pers-opt { border-radius: var(--radius); padding: 5px 10px; font-size: var(--font-size-control); cursor: pointer; }
+  .pers-toggle {
+    flex: 0 0 auto;
+  }
+  .pers-name { width: 140px; }
 
   .hw-verdict {
     display: flex;
@@ -565,7 +687,6 @@
     border-radius: var(--radius-sm);
     background: var(--bg-elev-2);
   }
-  .hw-text { color: var(--text-dim); font-size: var(--font-size-caption); }
   .hw-toggle {
     padding: 3px 8px;
     border: none;
@@ -578,21 +699,14 @@
   }
   .hw-toggle:hover { filter: brightness(1.1); }
 
-  .guide-lang {
-    margin-right: auto;
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-elev-2);
-    color: var(--text);
-  }
+  .guide-lang { margin-right: auto; }
 
   .stuck-actions { display: flex; flex-wrap: wrap; gap: 9px; }
   .stuck-actions button { padding: 9px 14px; }
 
   .choices { display: grid; gap: 12px; }
   .choice { display: flex; flex-direction: column; gap: 6px; }
-  .choice-note { margin: 0; padding: 0 12px; color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .choice-note { margin: 0; padding: 0 12px; }
   .dl-btn { align-self: flex-start; margin-left: 12px; padding: 9px 14px; }
 
   .choice-card {
@@ -603,16 +717,13 @@
     align-items: center;
     gap: 10px;
     text-align: left;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--bg-elev-2);
     color: var(--text);
     cursor: pointer;
   }
   .choice-card:hover { border-color: var(--accent); }
   .choice-card.selected {
     border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 8%, var(--bg-elev-2));
+    background: color-mix(in srgb, var(--accent) 8%, var(--card-bg));
   }
   .choice-icon {
     display: grid; place-items: center;
@@ -630,23 +741,14 @@
   }
 
   .plan { margin: 0; padding: 0 12px; list-style: none; display: grid; gap: 4px; }
-  .plan li { display: flex; justify-content: space-between; gap: 12px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .plan li { display: flex; justify-content: space-between; gap: 12px; }
   .plan small { font-variant-numeric: tabular-nums; }
 
   .download { display: flex; flex-direction: column; gap: 5px; padding: 0 12px; }
   .download-head { display: flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--font-size-caption); }
-  .track { height: 7px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-elev-2); }
-  .fill { height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.2s ease; }
 
   .cloud-key { display: flex; gap: 9px; }
-  .cloud-key input {
-    flex: 1; min-width: 0;
-    height: 44px; padding: 0 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-elev-2);
-    color: var(--text);
-  }
+  .cloud-key input { flex: 1; min-width: 0; height: 44px; }
   .cloud-key button { height: 44px; padding: 0 14px; flex: 0 0 auto; }
 
   .mic-row { display: flex; align-items: center; gap: 14px; }
@@ -662,15 +764,11 @@
   .meter-fill.active { background: var(--accent); }
   .mic-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
   .mic-copy strong { font-size: var(--font-size-body); color: var(--text); }
-  .mic-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
   .mic-copy small.dim { opacity: 0.85; }
 
   .card-error {
     margin: 0;
     padding: 8px 10px;
-    border: 1px solid var(--danger-border);
-    border-radius: var(--radius-sm);
-    color: var(--danger-text);
     font-size: var(--font-size-caption);
     line-height: 1.45;
   }

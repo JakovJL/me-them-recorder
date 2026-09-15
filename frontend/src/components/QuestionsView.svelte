@@ -62,9 +62,9 @@
         <div class="user-row"><div class="user-bubble">{item.question}</div></div>
         <div class="assistant-row">
           <div class="assistant-mark"><MessageCircle size={15} /></div>
-          <div class="answer-card" class:not-found={item.answer.not_found}>
+          <div class="answer-card panel" class:not-found={item.answer.not_found}>
             {#if item.draft}<span class="draft-badge">{$t('questions.draftBadge')}</span>{/if}
-            <div class="answer-label">{$t('questions.answerLabel')}</div>
+            <div class="eyebrow accent answer-label">{$t('questions.answerLabel')}</div>
             <div class="answer-text">{item.answer.answer}</div>
             {#if item.answer.evidence?.length}
               <div class="evidence">
@@ -77,7 +77,7 @@
                 {/each}
               </div>
             {/if}
-            <div class="model">{$t('questions.model', {
+            <div class="hint model">{$t('questions.model', {
               model: displayModel(item.answer.model_name, item.answer.model, $t, 'questions.notFound'),
               parts: item.answer.parts,
             })}</div>
@@ -89,8 +89,8 @@
     {#if asking}
       <div class="assistant-row loading-answer">
         <div class="assistant-mark"><MessageCircle size={15} /></div>
-        <div class="answer-card">
-          <div class="answer-label">{$t('questions.searching')}</div>
+        <div class="answer-card panel">
+          <div class="eyebrow accent answer-label">{$t('questions.searching')}</div>
           <div class="typing"><span></span><span></span><span></span></div>
           {#if $questionProgress[1]}<div class="question-progress">{$t('questions.processed', { done: $questionProgress[0], total: $questionProgress[1] })}</div>{/if}
           <button class="btn btn-danger btn-sm cancel-question" on:click={cancelQuestion} title={$t('questions.cancel')}><X size={13} />{$t('questions.cancel')}</button>
@@ -99,7 +99,7 @@
     {/if}
 
     <Expandable open={!!$questionError}>
-      <div class="question-error" role="alert">
+      <div class="question-error notice danger" role="alert">
         <div><strong>{$t('questions.failed')}</strong><span>{$msg($questionError)}</span></div>
         {#if lastSubmitted}<button class="btn btn-ghost btn-sm" on:click={() => submitQuestion(lastSubmitted)} disabled={asking}><RotateCcw size={14} />{$t('questions.retry')}</button>{/if}
       </div>
@@ -107,7 +107,7 @@
   </div>
 
   <footer class="composer-wrap">
-    <div class="composer">
+    <div class="composer focus-halo">
       <textarea
         bind:this={questionInput}
         bind:value={questionText}
@@ -119,7 +119,7 @@
       ></textarea>
       <button class="btn btn-primary send" on:click={() => submitQuestion()} disabled={asking || analyzing || $transcriptDraft || !questionText.trim()} aria-label={$t('questions.send')}><ArrowUp size={18} /></button>
     </div>
-    <div class="hint">{$t($transcriptDraft ? 'questions.draftHint' : 'questions.hint')}</div>
+    <div class="hint questions-hint">{$t($transcriptDraft ? 'questions.draftHint' : 'questions.hint')}</div>
   </footer>
 </section>
 
@@ -134,9 +134,8 @@
   .user-bubble { max-width: min(620px, 82%); padding: 9px 12px; border-radius: var(--radius-md) var(--radius-md) 3px var(--radius-md); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .assistant-row { max-width: min(720px, 92%); margin-top: 9px; display: flex; align-items: flex-start; gap: 8px; }
   .assistant-mark { width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center; border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); }
-  .answer-card { min-width: 0; flex: 1; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm) 12px 12px 12px; background: var(--bg-elev-2); }
+  .answer-card { min-width: 0; flex: 1; padding: 12px; border-radius: var(--radius-sm) 12px 12px 12px; }
   .answer-card.not-found .answer-text { color: var(--text-dim); }
-  .answer-label { color: var(--accent-ink); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: 0.04em; }
   .draft-badge { display: inline-block; margin-bottom: 6px; padding: 3px 8px; border: 1px solid rgba(var(--accent-rgb), 0.4); border-radius: 999px; color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); }
   .answer-text { margin-top: 6px; white-space: pre-wrap; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .evidence { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--border); }
@@ -146,22 +145,16 @@
   .source-time { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; color: var(--accent-ink); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
   .source-text { min-width: 0; color: var(--text-dim); font-size: var(--font-size-control); line-height: var(--line-height-body); }
   .source-text strong { color: var(--text); }
-  .model { margin-top: 9px; color: var(--text-dim); font-size: var(--font-size-micro); }
-  .typing { height: 25px; display: flex; align-items: center; gap: 4px; }
-  .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); animation: typing 1s infinite ease-in-out; }
-  .typing span:nth-child(2) { animation-delay: 0.15s; }
-  .typing span:nth-child(3) { animation-delay: 0.3s; }
+  .model { margin-top: 9px; }
   .question-progress { color: var(--text-dim); font-size: var(--font-size-caption); }
   .cancel-question { align-self: flex-start; margin-top: 8px; }
-  .question-error { margin: 10px 0; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger-border) 10%, transparent); color: var(--danger-text); font-size: var(--font-size-control); }
+  .question-error { margin: 10px 0; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--font-size-control); }
   .question-error div { display: flex; flex-direction: column; gap: 2px; }
   .question-error button { padding: 7px 9px; }
   .composer-wrap { flex: 0 0 auto; padding-top: 11px; border-top: 1px solid var(--border); }
   .composer { display: flex; align-items: flex-end; gap: 8px; padding: 7px 7px 7px 11px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev-2); }
-  .composer:focus-within { border-color: var(--accent); }
   .composer textarea { min-height: 38px; max-height: 110px; flex: 1; resize: none; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .send { width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center; }
   .send:disabled { opacity: 0.42; cursor: default; }
-  .hint { margin-top: 5px; color: var(--text-dim); font-size: var(--font-size-caption); text-align: right; }
-  @keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-3px); opacity: 1; } }
+  .questions-hint { margin-top: 5px; text-align: right; }
 </style>

@@ -52,6 +52,9 @@ class ModelInfo:
     accuracy: int
     desc_key: str
     name: str
+    # ISO 639-1 codes the model was trained on; None means all languages.
+    # The frontend badges a model only when it declares exactly one.
+    languages: tuple[str, ...] | None = None
 
 
 MODEL_CATALOG: tuple[ModelInfo, ...] = (
@@ -263,6 +266,8 @@ def _model_state(info: ModelInfo, cache: Path) -> dict:
         downloaded = is_pyannote_downloaded(cache)
         disk = sum(dir_bytes(path) for path in pyannote_dirs(cache))
     state = asdict(info)
+    if state.get("languages") is not None:
+        state["languages"] = list(state["languages"])
     state["downloaded"] = downloaded
     state["disk_bytes"] = disk
     return state

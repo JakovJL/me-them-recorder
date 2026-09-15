@@ -71,6 +71,16 @@ frontend/tests/.compiled/
 
 .zcode/
 
+# --- External agent tooling artifacts ---
+.agents/
+.openclaw/
+.openclaw-attachments/
+HEARTBEAT.md
+IDENTITY.md
+SOUL.md
+TOOLS.md
+USER.md
+
 # --- Transient runtime/screenshot artifacts (never tracked) ---
 .app.err
 .app.out

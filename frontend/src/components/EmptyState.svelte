@@ -15,7 +15,7 @@
 
 <div
   class="empty-state"
-  class:card={variant === 'card'}
+  class:panel={variant === 'card'}
   class:fill
   class:plain-icon={iconVariant === 'plain'}
   class:danger-icon={iconVariant === 'danger'}
@@ -30,13 +30,9 @@
 <style>
   .empty-state { margin: auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
   .empty-state.fill { min-height: 100%; margin: 0; justify-content: center; }
-  .empty-state.card {
+  .empty-state.panel {
     width: min(480px, 92%);
     padding: 30px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--bg-elev);
-    box-shadow: var(--shadow-soft);
   }
   .empty-icon {
     width: 54px; height: 54px;

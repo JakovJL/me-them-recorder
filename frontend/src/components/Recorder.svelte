@@ -1,17 +1,20 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, recState, recordingElapsed, transcriptionState, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState } from '../lib/store.js';
+  import { level, channelHealth, recState, displayDuration, transcriptionState, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { start, stop, retrySave, pause, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
-  import { _hhmmss } from '../lib/format.js';
+  import { recordingReadout } from '../lib/format.js';
   import { Loader2, Pause, Square, Play, FileAudio, Files, Check, X, Layers3, RotateCcw } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
+  import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
   import { motionReduced } from '../lib/motion.js';
-  import VariantChipInput from './VariantChipInput.svelte';
+  import GlossaryCounter from './GlossaryCounter.svelte';
+  import GlossaryHubDialog from './GlossaryHubDialog.svelte';
+  import { addGlossaryEntry } from '../lib/glossary.js';
   import TemplatePickerDialog from './TemplatePickerDialog.svelte';
 
   $: recording = $recState === 'recording';
@@ -48,6 +51,10 @@
   // the model is ready (see the Spark section below).
   $: prewarming = modelPreparing && $modelDownload?.state === 'prewarming';
 
+  // The counter reflects the prompt the next transcription will actually use:
+  // global terms first, then this meeting's terms.
+  $: glossaryCounterEntries = [...($settings.glossary || []), ...$meetingGlossary];
+
   // Imported-audio flow: after the native picker returns, an inline card shows
   // the chosen filename and, when speaker diarization is available, a "split
   // speakers" toggle. ``importSplit`` is local card state reset each time a
@@ -55,6 +62,10 @@
   let importSplit = true;
   let importMaxSpeakers = null;
   const speakerLimits = Array.from({ length: 9 }, (_, index) => index + 2);
+  $: speakerOptions = [
+    { value: null, label: $t('diarization.auto') },
+    ...speakerLimits.map((count) => ({ value: count, label: $t('diarization.atMost', { count }) })),
+  ];
   // The Nemotron engine cannot diarize an import (its replay is a plain
   // single-stream decode), so the split toggle is hidden and the request is
   // always sent without diarization — otherwise the backend's synchronous
@@ -63,10 +74,18 @@
   $: nemotronEngine = $settings.engine === 'nemotron';
 
   // Glossary template picker: the "Use template" button opens a modal listing
-  // the stored templates; choosing one seeds the per-meeting chips below
-  // (canonical terms + variants) through ``apply_glossary_template``. The
-  // chips stay fully editable afterwards.
+  // the stored templates; choosing one seeds the per-meeting list through
+  // ``apply_glossary_template``. The list stays fully editable in the hub.
   let templatePickerOpen = false;
+  let glossaryEditorOpen = false;
+  let glossaryQuickTerm = '';
+
+  function addQuickGlossaryTerm() {
+    const term = glossaryQuickTerm.trim();
+    if (!term) return;
+    glossaryQuickTerm = '';
+    meetingGlossary.set(addGlossaryEntry($meetingGlossary, term));
+  }
 
   async function pickTemplate(template) {
     templatePickerOpen = false;
@@ -420,7 +439,7 @@
   // The 60 engraved ticks are a real seconds scale: while capturing, the
   // head advances one tick per second (a full revolution is exactly one
   // minute) and drags a short phosphor afterglow behind it, in record red.
-  // Driven directly by recordingElapsed — the same store that feeds the
+  // Driven directly by displayDuration — the same store that feeds the
   // readout — so the hand and the timecode can never disagree, and a pause
   // freezes both mid-fade. The head ticks once per second; the previous
   // second's tick fades out as the current second runs, keeping the
@@ -533,7 +552,7 @@
   // discipline as the spark trail. Purely store-driven, so it stays in
   // lockstep with the readout by construction.
   function updateSecondsTicks() {
-    const elapsed = Math.max(0, $recordingElapsed || 0);
+    const elapsed = Math.max(0, $displayDuration || 0);
     const whole = Math.floor(elapsed);
     const frac = elapsed - whole; // 0..1 through the current second
     const head = whole % TICK_COUNT;
@@ -828,7 +847,7 @@
     {/if}
   </div>
 
-  <div class="timer">{_hhmmss($recordingElapsed)}</div>
+  <div class="timer">{recordingReadout($displayDuration, capturing)}</div>
 
   {#if saveError}
     <div class="save-recovery" role="alert">
@@ -896,14 +915,14 @@
 
   {#if idle}
     {#if ['room', 'online'].includes($settings.mode) && !$importChoice}
-      <label class="speaker-limit">
+      <label class="hint speaker-limit">
         <span>{$t('diarization.maxSpeakers')}</span>
-        <select bind:value={$roomMaxSpeakers} aria-label={$t('diarization.maxSpeakers')}>
-          <option value={null}>{$t('diarization.auto')}</option>
-          {#each speakerLimits as count}
-            <option value={count}>{$t('diarization.atMost', { count })}</option>
-          {/each}
-        </select>
+        <Dropdown
+          value={$roomMaxSpeakers}
+          options={speakerOptions}
+          ariaLabel={$t('diarization.maxSpeakers')}
+          on:change={(e) => roomMaxSpeakers.set(e.detail)}
+        />
         <small>{$t('diarization.limitHint')}</small>
       </label>
     {/if}
@@ -913,14 +932,28 @@
         type="button"
         on:click={() => (templatePickerOpen = true)}
       ><Layers3 size={15} />{$t('recorder.templateTitle')}</button>
-      <VariantChipInput
-        values={$meetingGlossary}
+      <input
+        class="input text-input glossary-quick-add focus-halo"
+        type="text"
+        bind:value={glossaryQuickTerm}
         placeholder={$t('glossary.placeholder')}
-        ariaLabel={$t('recorder.glossaryTitle')}
-        on:change={(e) => meetingGlossary.set(e.detail)}
+        aria-label={$t('recorder.glossaryTitle')}
+        on:keydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addQuickGlossaryTerm(); } }}
+        on:blur={addQuickGlossaryTerm}
       />
-      <span class="meeting-glossary-hint">{$t('recorder.glossaryHint')}</span>
+      <button
+        class="btn btn-ghost glossary-edit"
+        type="button"
+        on:click={() => (glossaryEditorOpen = true)}
+      >{$t('glossary.edit')}</button>
+      <GlossaryCounter entries={glossaryCounterEntries} />
+      <span class="hint meeting-glossary-hint">{$t('recorder.glossaryHint')}</span>
     </div>
+    <GlossaryHubDialog
+      mode="meeting"
+      open={glossaryEditorOpen}
+      onClose={() => (glossaryEditorOpen = false)}
+    />
 
     <div class="import-block">
       <Expandable open={!$importChoice && !$batchChoice && $batch.state === 'idle'}>
@@ -935,39 +968,39 @@
             <FileAudio size={16} />
             <span>{$t('recorder.transcribeFile')}</span>
           </button>
-          <span class="import-hint">{$t('recorder.importHint')}</span>
+          <span class="hint import-hint">{$t('recorder.importHint')}</span>
         </div>
       </Expandable>
       <Expandable open={!!$importChoice}>
-        <div class="import-card" role="group" aria-label={$t('import.title')}>
+        <div class="import-card panel" role="group" aria-label={$t('import.title')}>
           {#if $importChoice}
           <div class="import-head">
             <FileAudio size={16} />
             <strong>{$t('import.title')}</strong>
           </div>
-          <p class="import-file">{$t('import.selectedFile', { name: $importChoice.name })}</p>
+          <p class="import-file panel-well">{$t('import.selectedFile', { name: $importChoice.name })}</p>
           {#if $importChoice.diarization_available && !nemotronEngine}
-            <label class="import-split">
+            <label class="import-split check-row multi">
               <input type="checkbox" bind:checked={importSplit} />
               <span>
                 <span class="import-split-label">{$t('import.splitSpeakers')}</span>
-                <small>{$t('import.splitHint')}</small>
+                <small class="hint">{$t('import.splitHint')}</small>
               </span>
             </label>
             {#if importSplit}
-              <label class="speaker-limit import-speaker-limit">
+              <label class="hint speaker-limit import-speaker-limit">
                 <span>{$t('diarization.maxSpeakers')}</span>
-                <select bind:value={importMaxSpeakers} aria-label={$t('diarization.maxSpeakers')}>
-                  <option value={null}>{$t('diarization.auto')}</option>
-                  {#each speakerLimits as count}
-                    <option value={count}>{$t('diarization.atMost', { count })}</option>
-                  {/each}
-                </select>
+                <Dropdown
+                  value={importMaxSpeakers}
+                  options={speakerOptions}
+                  ariaLabel={$t('diarization.maxSpeakers')}
+                  on:change={(e) => (importMaxSpeakers = e.detail)}
+                />
                 <small>{$t('diarization.limitHint')}</small>
               </label>
             {/if}
           {:else}
-            <p class="import-nosplit">{$t('import.noSplitHint')}</p>
+            <p class="hint import-nosplit panel-well">{$t('import.noSplitHint')}</p>
           {/if}
           <div class="import-actions">
             <button class="btn btn-ghost import-cancel" type="button" on:click={cancelImport}>
@@ -981,7 +1014,7 @@
         </div>
       </Expandable>
       <Expandable open={!!$batchChoice}>
-        <div class="import-card" role="group" aria-label={$t('batch.title', { count: $batchChoice?.files?.length || 0 })}>
+        <div class="import-card panel" role="group" aria-label={$t('batch.title', { count: $batchChoice?.files?.length || 0 })}>
           {#if $batchChoice}
           <div class="import-head">
             <Files size={16} />
@@ -993,27 +1026,27 @@
             {/each}
           </ul>
           {#if $batchChoice.diarization_available && !nemotronEngine}
-            <label class="import-split">
+            <label class="import-split check-row multi">
               <input type="checkbox" bind:checked={importSplit} />
               <span>
                 <span class="import-split-label">{$t('import.splitSpeakers')}</span>
-                <small>{$t('import.splitHint')}</small>
+                <small class="hint">{$t('import.splitHint')}</small>
               </span>
             </label>
             {#if importSplit}
-              <label class="speaker-limit import-speaker-limit">
+              <label class="hint speaker-limit import-speaker-limit">
                 <span>{$t('diarization.maxSpeakers')}</span>
-                <select bind:value={importMaxSpeakers} aria-label={$t('diarization.maxSpeakers')}>
-                  <option value={null}>{$t('diarization.auto')}</option>
-                  {#each speakerLimits as count}
-                    <option value={count}>{$t('diarization.atMost', { count })}</option>
-                  {/each}
-                </select>
+                <Dropdown
+                  value={importMaxSpeakers}
+                  options={speakerOptions}
+                  ariaLabel={$t('diarization.maxSpeakers')}
+                  on:change={(e) => (importMaxSpeakers = e.detail)}
+                />
                 <small>{$t('diarization.limitHint')}</small>
               </label>
             {/if}
           {:else}
-            <p class="import-nosplit">{$t('import.noSplitHint')}</p>
+            <p class="hint import-nosplit panel-well">{$t('import.noSplitHint')}</p>
           {/if}
           <div class="import-actions">
             <button class="btn btn-ghost import-cancel" type="button" on:click={cancelBatchChoice}>
@@ -1027,7 +1060,7 @@
         </div>
       </Expandable>
       <Expandable open={!$importChoice && !$batchChoice && $batch.state !== 'idle'}>
-        <div class="import-card" role="group" aria-label={$t('batch.progressTitle')}>
+        <div class="import-card panel" role="group" aria-label={$t('batch.progressTitle')}>
           <div class="import-head">
             {#if $batch.state === 'running'}
               <Loader2 size={16} class="spin" />
@@ -1038,12 +1071,12 @@
             {/if}
           </div>
           {#if $batch.state === 'running'}
-            <div class="batch-bar" role="progressbar" aria-valuenow={batchPercent} aria-valuemin="0" aria-valuemax="100">
-              <div class="batch-bar-fill" style={`width: ${batchPercent}%`}></div>
+            <div class="progress" role="progressbar" aria-valuenow={batchPercent} aria-valuemin="0" aria-valuemax="100">
+              <div class="progress-fill" style={`width: ${batchPercent}%`}></div>
             </div>
-            <p class="batch-summary">{$t('batch.progress', { done: batchPosition, total: $batch.total })}</p>
+            <p class="hint batch-summary">{$t('batch.progress', { done: batchPosition, total: $batch.total })}</p>
           {:else}
-            <p class="batch-summary">{$t('batch.complete', { done: $batch.done, failed: $batch.failed })}</p>
+            <p class="hint batch-summary">{$t('batch.complete', { done: $batch.done, failed: $batch.failed })}</p>
           {/if}
           <ul class="batch-list batch-results">
             {#each $batch.jobs as job, i}
@@ -1061,7 +1094,7 @@
                 {#if job.status === 'running' && job.progress && job.progress[1]}
                   <span class="batch-pct">{Math.round((job.progress[0] / job.progress[1]) * 100)}%</span>
                 {:else if job.status === 'done' && job.stem}
-                  <button class="batch-open" type="button" on:click={() => openBatchResult(job.stem)}>
+                  <button class="btn-link batch-open" type="button" on:click={() => openBatchResult(job.stem)}>
                     {$t('batch.openResult')}
                   </button>
                 {:else if job.status === 'failed' && job.error}
@@ -1446,7 +1479,7 @@
   .live-channels { display: none; flex-direction: row; align-items: center; gap: 16px; }
   .recorder.live .live-channels { display: flex; }
   .mini-channel { display: flex; flex-direction: column; align-items: center; gap: 3px; }
-  .mini-label { font-size: 9px; }
+  .mini-label { font-size: var(--font-size-micro); }
   .mini-label.me { color: var(--me-color); }
   .mini-label.them { color: var(--them-color); }
   .mini-meter {
@@ -1474,41 +1507,31 @@
     transform: translateX(-50%);
   }
 
-  .speaker-limit { width: min(320px, 80%); display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); text-align: center; }
+  .speaker-limit { width: min(320px, 80%); display: flex; flex-direction: column; gap: 5px; text-align: center; }
   .speaker-limit > span { color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
-  .speaker-limit select { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); outline: none; background: var(--bg-elev-2); color: var(--text); font-size: var(--font-size-control); }
-  .speaker-limit select:focus { border-color: var(--accent); }
   .speaker-limit small { line-height: 1.35; }
   .import-speaker-limit { width: 100%; text-align: left; }
-  /* The glossary block flexes between two states. Empty field: input and the
-     Apply-glossary button share one row (input left, button right at the
-     input's height, hint below). Once terms are added the field wraps and
-     grows, so the button moves back above it as a small centered pill — it
-     never stretches alongside the chip stack. */
+  /* The glossary block: apply-template, quick add, Edit, and the budget
+     counter share one row while empty; the counter wraps to its own line once
+     terms exist. */
   .meeting-glossary {
-    width: min(360px, 86%);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: stretch;
-    gap: 8px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    /* Same column discipline as the import block below: a full-width row
+       reads as a separate form, not a sidebar block (review 2026-09-14). */
+    width: min(420px, 86%);
+    margin-inline: auto;
   }
-  .meeting-glossary :global(.variant-chip-input) { flex: 1 1 0%; min-width: 0; order: 1; }
-  .glossary-apply { flex: 0 0 auto; white-space: nowrap; order: 2; }
-  .meeting-glossary-hint { flex-basis: 100%; order: 3; font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }
-  .meeting-glossary.has-terms { flex-direction: column; flex-wrap: nowrap; }
-  .meeting-glossary.has-terms :global(.variant-chip-input) { flex: none; width: 100%; order: 0; }
-  .meeting-glossary.has-terms .glossary-apply { order: -1; align-self: center; }
-  /* In column mode ``flex-basis: 100%`` would mean 100% of the container
-     HEIGHT (vertical main axis), which wraps the hint sideways next to the
-     button. The hint is a full-width centered line at the bottom instead. */
-  .meeting-glossary.has-terms .meeting-glossary-hint { flex-basis: auto; width: 100%; }
+  .glossary-apply, .glossary-edit { flex: 0 0 auto; white-space: nowrap; }
+  .glossary-quick-add { flex: 1 1 12ch; min-width: 0; }
+  .meeting-glossary :global(.glossary-counter) { flex-basis: 100%; order: 4; }
+  .meeting-glossary-hint { flex-basis: 100%; order: 5; text-align: center; }
+  .meeting-glossary.has-terms :global(.glossary-counter) { flex-basis: auto; width: 100%; }
   .import-btn {
     min-height: 38px; padding: 0 16px; border-radius: var(--radius-full);
     color: var(--text); font-weight: var(--font-weight-semibold);
   }
   .import-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
-  .import-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .import-hint { font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; margin-top: -6px; }
+  .import-hint { text-align: center; margin-top: -6px; }
   /* The recorder column is centered with a flex gap, so the pick button and
      the import card live inside a single flex item: a collapsed Expandable
      would otherwise add phantom gap space around itself. The Expandables
@@ -1519,23 +1542,18 @@
   .import-card {
     width: 100%;
     display: flex; flex-direction: column; gap: 9px;
-    padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--card-bg); box-shadow: var(--shadow-soft);
+    padding: 14px;
   }
   .import-head { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); }
   .import-head strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); color: var(--text); }
   .import-file {
-    margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-elev-2);
+    margin: 0; padding: 8px 10px;
     color: var(--text); font-size: var(--font-size-control);
     font-family: var(--font-mono);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .import-split { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
-  .import-split input { margin-top: 3px; accent-color: var(--accent); }
-  .import-split span { display: flex; flex-direction: column; gap: 2px; }
   .import-split-label { font-size: var(--font-size-control); color: var(--text); font-weight: var(--font-weight-semibold); }
-  .import-split small { font-size: var(--font-size-caption); color: var(--text-dim); line-height: 1.4; }
-  .import-nosplit { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-elev-2); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .import-nosplit { margin: 0; padding: 8px 10px; }
   .import-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 2px; }
   .import-cancel {
     padding: 8px 14px; color: var(--text-dim); font-weight: var(--font-weight-semibold);
@@ -1566,26 +1584,13 @@
   .batch-status-bad { color: var(--danger-color, #f87171); flex-shrink: 0; }
   .batch-status-dim { color: var(--text-dim); flex-shrink: 0; }
   .batch-pct { color: var(--accent-ink); font-family: var(--font-mono); flex-shrink: 0; }
-  .batch-open {
-    border: none; background: none; padding: 0;
-    color: var(--accent-ink); font-size: var(--font-size-caption);
-    font-weight: var(--font-weight-semibold); cursor: pointer; flex-shrink: 0;
-  }
-  .batch-open:hover { text-decoration: underline; }
+  .batch-open { flex-shrink: 0; }
   .batch-error {
     flex-shrink: 0; max-width: 45%;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     color: var(--danger-color, #f87171);
   }
-  .batch-bar {
-    height: 6px; border-radius: var(--radius-full);
-    background: var(--bg-elev-2); overflow: hidden;
-  }
-  .batch-bar-fill {
-    height: 100%; border-radius: var(--radius-full);
-    background: var(--accent); transition: width 0.25s ease;
-  }
-  .batch-summary { margin: 0; font-size: var(--font-size-caption); color: var(--text-dim); text-align: center; }
+  .batch-summary { margin: 0; text-align: center; }
   .transport { display: flex; gap: 10px; margin-top: 2px; }
   .transport-pause {
     display: inline-flex; align-items: center; gap: 7px;

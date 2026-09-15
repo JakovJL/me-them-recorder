@@ -459,3 +459,26 @@ def test_online_skips_silent_system_track(monkeypatch, tmp_path):
     assert [(segment.speaker, segment.text) for segment in result] == [
         ("me", "me")
     ]
+
+
+def test_create_engine_native_returns_native_offline_engine():
+    from transcribe.native_engine import NativeOfflineEngine
+    from transcribe.pipeline import _create_engine
+
+    engine = _create_engine("native", "parakeet-tdt-0.6b-v2-Q8_0")
+    assert isinstance(engine, NativeOfflineEngine)
+    assert engine.model_id == "parakeet-tdt-0.6b-v2-Q8_0"
+
+
+def test_create_engine_native_defaults_to_the_catalog_default():
+    from live_model_manager import DEFAULT_NATIVE_MODEL
+    from transcribe.pipeline import _create_engine
+
+    engine = _create_engine("native")
+    assert engine.model_id == DEFAULT_NATIVE_MODEL
+
+
+def test_probe_cloud_accepts_native_engine():
+    from transcribe.fallback import probe_cloud
+
+    assert probe_cloud("native").ok is True

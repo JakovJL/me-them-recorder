@@ -53,13 +53,46 @@ def _small_catalog(monkeypatch, payload: bytes = b"gguf"):
 
 
 def test_catalog_has_pinned_q4_q5_q8_entries():
-    assert {item.quant for item in live_model_manager.LIVE_MODEL_CATALOG} == {
-        "Q4_K_M",
-        "Q5_K_M",
-        "Q8_0",
-    }
+    streaming = {item.quant for item in live_model_manager.LIVE_MODEL_CATALOG if item.streaming}
+    assert streaming == {"Q4_K_M", "Q5_K_M", "Q8_0"}
     assert all(len(item.sha256) == 64 for item in live_model_manager.LIVE_MODEL_CATALOG)
-    assert all(item.download_bytes > 400_000_000 for item in live_model_manager.LIVE_MODEL_CATALOG)
+    assert all(item.download_bytes > 100_000_000 for item in live_model_manager.LIVE_MODEL_CATALOG)
+
+
+def test_native_catalog_entries_are_offline_with_pinned_hashes():
+    native = [item for item in live_model_manager.LIVE_MODEL_CATALOG if not item.streaming]
+    ids = {item.id for item in native}
+    assert "parakeet-tdt-0.6b-v3-Q5_K_M" in ids
+    assert "parakeet-tdt-0.6b-v3-Q4_K_M" in ids
+    assert "parakeet-tdt-0.6b-v3-Q8_0" in ids
+    assert "parakeet-tdt-0.6b-v2-Q5_K_M" in ids
+    assert "parakeet-tdt-0.6b-v2-Q8_0" in ids
+    assert "parakeet-tdt_ctc-110m-Q8_0" in ids
+    assert "gigaam-v3-e2e-rnnt-Q8_0" in ids
+    for item in native:
+        assert len(item.sha256) == 64
+        assert item.download_bytes > 100_000_000
+        assert item.display_name
+        assert item.chunk_seconds >= 0
+    v3 = live_model_manager.find_live_model("parakeet-tdt-0.6b-v3-Q5_K_M")
+    assert v3.family == "parakeet"
+    assert len(v3.languages) == 25
+    gigaam = live_model_manager.find_live_model("gigaam-v3-e2e-rnnt-Q8_0")
+    assert gigaam.family == "gigaam"
+    assert gigaam.languages == ("ru",)
+    assert gigaam.chunk_seconds == 20
+
+
+def test_native_model_helpers():
+    ids = live_model_manager.native_model_ids()
+    assert live_model_manager.DEFAULT_NATIVE_MODEL in ids
+    assert all(
+        live_model_manager.find_live_model(model_id).streaming is False
+        for model_id in ids
+    )
+    assert live_model_manager.find_native_model(
+        "nemotron-3.5-asr-streaming-0.6b-Q4_K_M"
+    ) is None
 
 
 def test_snapshot_requires_complete_marker(monkeypatch, tmp_path):

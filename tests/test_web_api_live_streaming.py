@@ -12,7 +12,7 @@ def _api() -> WebApi:
     api = WebApi.__new__(WebApi)
     api.settings = Settings(
         mode="call",
-        engine="groq",
+        engine="nemotron",
         live_transcription=True,
         live_transcription_method="streaming",
     )

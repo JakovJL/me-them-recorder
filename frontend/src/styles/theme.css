@@ -70,9 +70,15 @@
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
   --tracking-label: 0.1em;   /* silk-screen letter spacing for mono labels */
+  /* Chrome surfaces. Dark themes keep the console relief (lighter panels on a
+     darker desk); light themes flatten everything to the desk tone so the
+     near-identical shades cannot read as smudges. */
+  --panel-bg: linear-gradient(180deg, var(--bg-elev), var(--panel-gradient-end));
+  --bar-bg: var(--bg-elev);
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #17140f;              /* desk surface */
   --bg-elev: #201c16;         /* instrument panel */
   --bg-elev-2: #29241c;       /* raised surface / recessed field */
@@ -104,14 +110,14 @@
   --them-rgb: 38, 99, 154;
   --decision-color: #8a5a10;
   --task-color: #1e6b41;
-  --bg: #e9e6df;              /* studio in daylight */
+  --bg: #efece5;              /* studio in daylight */
   --bg-elev: #f6f4ee;
   --bg-elev-2: #e2ded4;
   --text: #26221b;
   --text-dim: #6e665a;
   --border: #d3cdc0;
   --panel-gradient-end: #e6e2d8;
-  --card-bg: rgba(255, 255, 255, 0.92);
+  --card-bg: transparent;
   --surface-subtle: rgba(38, 34, 27, 0.05);
   --surface-chip: rgba(38, 34, 27, 0.07);
   --track-rgb: 38, 34, 27;
@@ -199,7 +205,7 @@
   --text-dim: #5b6472;
   --border: #d7dbe3;
   --panel-gradient-end: #eef1f5;
-  --card-bg: rgba(255, 255, 255, 0.92);
+  --card-bg: transparent;
   --surface-subtle: rgba(26, 29, 36, 0.045);
   --surface-chip: rgba(26, 29, 36, 0.06);
   --track-rgb: 26, 29, 36;
@@ -209,6 +215,29 @@
   --info-text: #23679f;
   --shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
   --shadow-soft: 0 8px 22px rgba(15, 23, 42, 0.08);
+}
+
+/* Daylight surfaces: panels, bars, and the desk share one tone. The recessed
+   wells and lamp glows were drawn for the dark console and read as grey
+   smudges in daylight, so light themes sit controls directly on the surface
+   and let the hairline border do the framing. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --panel-bg: var(--bg);
+  --bar-bg: var(--bg);
+}
+:root[data-theme="light"] .seg-control {
+  background: transparent;
+  border: 1px solid var(--border);
+}
+:root[data-theme="light"] .seg-control button.active,
+:root[data-theme="light"] .seg-control button.on,
+:root[data-theme="light"] .seg-control button[aria-pressed="true"],
+:root[data-theme="light"] .choice-chip.active,
+:root[data-theme="light"] .choice-chip.on,
+:root[data-theme="light"] .choice-chip.selected,
+:root[data-theme="light"] .choice-chip[aria-checked="true"] {
+  box-shadow: none;
 }
 
 * { box-sizing: border-box; }
@@ -245,8 +274,10 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 }
 
 /* --- Silk-screen utilities -------------------------------------------------
-   .eyebrow — mono, uppercase, tracked micro-label (section heads, row heads).
-   .silkscreen — mono uppercase label for console markings (ME/THEM/REC). */
+   .eyebrow — mono, uppercase, tracked micro-label (section heads, row heads,
+   field labels); .strong marks group heads, .accent the lit in-content labels
+   (ANSWER, Q&A). .silkscreen — mono uppercase label for console markings
+   (ME/THEM/REC). */
 .eyebrow {
   font-family: var(--font-mono);
   font-size: var(--font-size-micro);
@@ -255,12 +286,64 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   letter-spacing: var(--tracking-label);
   color: var(--text-dim);
 }
+.eyebrow.strong { font-weight: var(--font-weight-semibold); }
+.eyebrow.accent { color: var(--accent-ink); }
 .silkscreen {
   font-family: var(--font-mono);
   font-weight: var(--font-weight-semibold);
   text-transform: uppercase;
   letter-spacing: var(--tracking-label);
 }
+
+/* --- Hint prose: one caption voice -----------------------------------------
+   Grey explanations under fields and cards. Tone modifiers carry warnings and
+   errors; components keep only layout (margins, alignment, truncation). */
+.hint {
+  color: var(--text-dim);
+  font-size: var(--font-size-caption);
+  line-height: 1.4;
+}
+.hint.warn { color: var(--warning-text); }
+.hint.danger { color: var(--danger-text); }
+
+/* --- Container surfaces: one level model -----------------------------------
+   `.panel` is the Card level: a translucent film in dark themes, frame only
+   in light ones (--card-bg is transparent there). `.panel-well` is the
+   nested recessed level for boxes inside a card. Components keep layout. */
+.panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+}
+.panel-well {
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+}
+
+/* --- Notices: one tone formula ---------------------------------------------
+   A tone class sets --tone (frame and fill) and --tone-ink (text); the mix
+   percentages live here, so retuning happens once. Without a tone class the
+   notice keeps the neutral settings look. */
+.notice {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  color: var(--text-dim);
+}
+.notice strong { color: var(--text); }
+.notice.accent { --tone: var(--accent); --tone-ink: var(--text); }
+.notice.success { --tone: var(--success-text); --tone-ink: var(--text); }
+.notice.warn { --tone: var(--warning-text); --tone-ink: var(--warning-text); }
+.notice.danger { --tone: var(--danger-text); --tone-ink: var(--danger-text); }
+.notice.accent, .notice.success, .notice.warn, .notice.danger {
+  border-color: color-mix(in srgb, var(--tone) 45%, var(--border));
+  background: color-mix(in srgb, var(--tone) 5%, var(--card-bg));
+  color: var(--tone-ink);
+}
+.notice.accent strong,
+.notice.success strong,
+.notice.warn strong,
+.notice.danger strong { color: var(--tone-ink); }
 
 /* --- Base controls: unified button and input language --------------------
    Components combine these: .btn (base) + one variant (.btn-primary / .btn-ghost /
@@ -300,12 +383,173 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 }
 .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-border) 24%, var(--bg-elev-2)); }
 
-.btn-icon { width: 32px; height: 32px; flex: 0 0 32px; padding: 0; }
-.btn-sm { min-height: 26px; padding: 0 9px; font-size: var(--font-size-caption); }
-.btn-icon.btn-sm { width: 26px; height: 26px; flex-basis: 26px; }
-.btn-block { width: 100%; }
+  .btn-icon { width: 32px; height: 32px; flex: 0 0 32px; padding: 0; }
+  .btn-sm { min-height: 26px; padding: 0 9px; font-size: var(--font-size-caption); }
+  .btn-icon.btn-sm { width: 26px; height: 26px; flex-basis: 26px; }
+  .btn-block { width: 100%; }
 
-.input {
+  /* --- Selection controls: one lit-lamp language ----------------------------
+     .seg-control is a track of choose-one buttons (theme, recording format,
+     live method, model filter, analysis focus); .choice-chip is a standalone
+     toggle card (interface language, person presets). Both share the same
+     states: neutral at rest, accent hairline on hover, accent fill with
+     on-accent ink and a soft lamp shadow when selected. Components keep only
+     their layout (size, grid, spacing) locally. */
+  .seg-control {
+    display: inline-flex;
+    gap: 4px;
+    padding: 3px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-elev-2);
+  }
+  .seg-control button {
+    flex: 1;
+    min-height: 30px;
+    padding: 5px 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-dim);
+    font-size: var(--font-size-control);
+    white-space: nowrap;
+    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.2s ease;
+  }
+  .seg-control button:hover:not(:disabled) { color: var(--text); }
+  .seg-control button.active,
+  .seg-control button.on,
+  .seg-control button[aria-pressed="true"] {
+    color: var(--on-accent);
+    background: var(--accent);
+    font-weight: var(--font-weight-semibold);
+    box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.28);
+  }
+  .seg-control button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .choice-chip {
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    color: var(--text-dim);
+    transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease, transform 0.12s ease, box-shadow 0.2s ease;
+  }
+  .choice-chip:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--surface-chip);
+    border-color: var(--accent);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+  }
+  .choice-chip:active:not(:disabled) { transform: translateY(0); }
+  .choice-chip.active,
+  .choice-chip.on,
+  .choice-chip.selected,
+  .choice-chip[aria-checked="true"] {
+    color: var(--on-accent);
+    background: var(--accent);
+    border-color: var(--accent);
+    box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.32);
+  }
+  .choice-chip.active:hover:not(:disabled),
+  .choice-chip.selected:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+  .btn-link {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent-ink);
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-medium);
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+  }
+  .btn-link:hover:not(:disabled) { background: none; color: var(--accent); }
+  .btn-link:disabled { opacity: 0.45; cursor: default; }
+
+  /* --- Status pills: one badge recipe ---------------------------------------
+     Small rounded labels for state ("Saved", "Free", "on disk", counters).
+     The tone modifier carries the meaning: the ink is the tone and the plate
+     is the same tone at 14%, so tones read in both themes instead of relying
+     on the ink alone. Default is the neutral chip; --status-pill-sm is the
+     18px counter size used next to workspace tabs. */
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    padding: 3px 7px;
+    border-radius: var(--radius-full);
+    background: var(--surface-chip);
+    color: var(--text-dim);
+    font-size: var(--font-size-micro);
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+  }
+  .status-pill-sm { min-width: 18px; height: 18px; padding: 0 5px; justify-content: center; }
+  .status-pill.ok { color: var(--success-text); background: color-mix(in srgb, var(--success-text) 14%, transparent); }
+  .status-pill.warn { color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 14%, transparent); }
+  .status-pill.danger { color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 14%, transparent); }
+  .status-pill.accent { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+  /* --- Indicator lamps: one status dot ---------------------------------------
+     One 7px round lamp for every persistent state: off is the neutral border
+     grey, and the tone modifier carries the meaning — ok (connected/ready),
+     warn (notice), danger (recording/fault), accent (selected/active), pause.
+     Lit tones share one soft glow, and daylight themes drop the glow entirely
+     (the flat-surface rule). .lamp-lg is the 12px transport dot (recording /
+     pause) used by the right stage panel. */
+  .lamp {
+    display: inline-block;
+    width: 7px; height: 7px; flex: 0 0 7px;
+    border-radius: 50%;
+    background: var(--lamp-color, var(--border));
+    transition: background 0.15s ease, box-shadow 0.15s ease;
+  }
+  .lamp.ok { --lamp-color: var(--success-text); }
+  .lamp.warn { --lamp-color: var(--warning-text); }
+  .lamp.danger { --lamp-color: var(--record-color); }
+  .lamp.accent { --lamp-color: var(--accent); }
+  .lamp.pause { --lamp-color: var(--pause-color); }
+  .lamp.ok,
+  .lamp.warn,
+  .lamp.danger,
+  .lamp.accent,
+  .lamp.pause {
+    box-shadow: 0 0 5px color-mix(in srgb, var(--lamp-color) 70%, transparent);
+  }
+  .lamp-lg { width: 12px; height: 12px; flex-basis: 12px; }
+  :root[data-theme="light"] .lamp { box-shadow: none; }
+
+  /* --- Progress bars: one bar recipe ----------------------------------------
+     .progress is the track, .progress-fill the lit portion; size modifiers
+     cover the thin (analysis) and tall (download) cases. Live signal meters
+     (VU strips, mic level) are a different language and stay component-local. */
+  .progress {
+    display: block;
+    height: 6px;
+    overflow: hidden;
+    border-radius: var(--radius-full);
+    background: rgba(var(--track-rgb), 0.16);
+  }
+  .progress-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.2s ease;
+  }
+  .progress-sm { height: 4px; }
+  .progress-lg { height: 7px; }
+  
+  /* --- Typing dots: one waiting indicator -----------------------------------
+     Shared by the questions view and the live drawer; components keep only
+     the markup. */
+  .typing { display: flex; align-items: center; gap: 4px; height: 22px; }
+  .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); animation: typing 1s infinite ease-in-out; }
+  .typing span:nth-child(2) { animation-delay: 0.15s; }
+  .typing span:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-3px); opacity: 1; } }
+
+  .input {
   min-height: 32px;
   padding: 0 10px;
   border: 1px solid var(--border);
@@ -316,21 +560,82 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
-.input::placeholder { color: var(--text-dim); }
+  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .input::placeholder { color: var(--text-dim); }
+
+  /* Multi-line inputs need the vertical padding the single-line .input omits
+     (its 32px height centers one line); without it the caret hugs the top. */
+  textarea.input { padding: 8px 10px; }
+
+  /* --- Field focus: one accent halo -----------------------------------------
+     Text fields and the containers that wrap them (search, composers, chip
+     inputs, the dropdown trigger) show the same accent border and soft halo;
+     keyboard focus on plain controls keeps the single :focus-visible ring. */
+  .focus-halo:focus,
+  .focus-halo:focus-within {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  /* --- Checkboxes and radios: one drawn control -----------------------------
+     The native box is replaced by the console's own 16px control: a squared
+     box with a drawn check, or a ring with a lit center for radios. Both take
+     the accent when checked and the single keyboard ring on focus. Rows
+     compose .check-row (add .multi when the label carries a description). */
+  input[type="checkbox"],
+  input[type="radio"] {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    width: 16px; height: 16px; flex: 0 0 16px;
+    margin: 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg-elev-2);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  input[type="checkbox"]:hover:not(:disabled),
+  input[type="radio"]:hover:not(:disabled) { border-color: var(--accent); }
+  input[type="checkbox"]:checked,
+  input[type="radio"]:checked { border-color: var(--accent); background: var(--accent); }
+  input[type="checkbox"]:checked::after {
+    content: ''; position: absolute; left: 4px; top: 1px;
+    width: 4px; height: 8px;
+    border: solid var(--on-accent); border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  input[type="radio"] { border-radius: 50%; }
+  input[type="radio"]:checked { background: var(--bg-elev-2); }
+  input[type="radio"]:checked::after {
+    content: ''; position: absolute; left: 3px; top: 3px;
+    width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+  }
+  input[type="checkbox"]:disabled,
+  input[type="radio"]:disabled { opacity: 0.45; cursor: default; }
+  .check-row {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+    cursor: pointer; color: var(--text); font-size: var(--font-size-control);
+  }
+  .check-row.multi { align-items: flex-start; }
+  .check-row.multi input { margin-top: 1px; }
+  .check-row > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  /* The changing "yes/no" text keeps a fixed slot, so toggling cannot resize
+     the row and shift the box away from the pointer. */
+  .check-row .check-state { display: inline-block; min-width: 3.5em; }
+  .check-row b { font-size: var(--font-size-control); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 .spin { animation: spin 1s linear infinite; }
 
-.card {
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-}
-
-::-webkit-scrollbar { width: 10px; height: 10px; }
+/* One thin rail app-wide: the hairline gauge line the side panels used to
+   declare locally, with the thumb brightening under the pointer.
+   ::-webkit-scrollbar on purpose — scrollbar-color would flip Chromium to the
+   standard thin rendering and ignore these. */
+::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* --- Mount fade -----------------------------------------------------------

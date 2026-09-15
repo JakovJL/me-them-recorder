@@ -8,6 +8,10 @@ implementation details:
 - [`FRONTEND.md`](../FRONTEND.md) — UI components and bridge contract.
 - [`BACKEND.md`](../BACKEND.md) — processing, storage, and runtime behavior.
 - [`README.md`](../README.md) — user-facing overview and developer quickstart.
+- [`../PLANS.md`](../PLANS.md) — working roadmap: what is planned next, user
+  requests, and the per-feature process checklist. Step-by-step implementation
+  plans for features in development live under [`superpowers/plans/`](superpowers/plans/)
+  with design specs in [`superpowers/specs/`](superpowers/specs/).
 
 ## Directory structure
 

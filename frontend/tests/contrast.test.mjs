@@ -117,3 +117,24 @@ for (const style of Object.keys(styles)) {
     }
   }
 }
+
+// Notice text sits on a 5% tint of its own tone. The base is approximated
+// with --bg in light themes (cards are transparent) and --bg-elev in dark
+// themes (the card film over a panel); both are the worst realistic case.
+function mix(fg, bg, pct) {
+  return fg.map((c, i) => Math.round(c * pct + bg[i] * (1 - pct)));
+}
+
+for (const style of Object.keys(styles)) {
+  for (const theme of Object.keys(checks)) {
+    for (const tone of ['--success-text', '--warning-text', '--danger-text']) {
+      const f = resolve(style, theme, tone);
+      const b = resolve(style, theme, theme === 'light' ? '--bg' : '--bg-elev');
+      if (!f || !b) continue;
+      test(`${style} ${theme}: ${tone} on its 5% notice fill >= 4.5:1`, () => {
+        const ratio = contrast(f, mix(f, b, 0.05));
+        assert.ok(ratio >= 4.5, `${ratio.toFixed(2)}:1`);
+      });
+    }
+  }
+}

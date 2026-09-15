@@ -185,3 +185,19 @@ $RuntimeAssetNames = @('runtime-manifest.json', 'part001', 'part002')
     manifest = json.loads(result.stdout)
     assert manifest["asset"] is None
     assert manifest["assets"] == ["runtime-manifest.json", "part001", "part002"]
+
+
+def test_mcp_server_is_built_and_shipped_in_the_bundle():
+    spec = (PROJECT_ROOT / "packaging" / "McpServer.spec").read_text(
+        encoding="utf-8"
+    )
+    pipeline = (PROJECT_ROOT / "tools" / "build_release.ps1").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'name="MeThemRecorder-mcp"' in spec
+    assert "console=True" in spec
+    assert '"torch"' in spec.split("excludes=[", 1)[1]
+    assert "McpServer.spec" in pipeline
+    assert "MeThemRecorder-mcp.exe" in pipeline
+    assert "Copy-Item -Path $McpBundleExe -Destination $BundleDir" in pipeline

@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.164"
+APP_VERSION = "0.1.0-alpha.227"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
@@ -89,7 +89,7 @@ RUNTIME_DOWNLOADS_DIR = DATA_DIR / "runtime-downloads"
 LIVE_MODELS_DIR = MODELS_CACHE / "live"
 LIVE_RUNTIME_DIR = DATA_DIR / "live-runtimes"
 LIVE_DOWNLOADS_DIR = DATA_DIR / "live-downloads"
-LIVE_RUNTIME_VERSION = "transcribe-cpp-0.2.0-856d7c1-protocol-1-livefix2"
+LIVE_RUNTIME_VERSION = "transcribe-cpp-0.2.3-63a44d9-protocol-1-livefix3"
 
 # The optional local inference stack is shipped independently from the small
 # application installer.  Keeping these identifiers stable lets users reuse the
@@ -208,6 +208,8 @@ def resolve_post_stop_action(action: str, live_method: str, engine: str = "local
         return action
     if engine == "nemotron":
         return "nemotron_final"
+    if engine == "native":
+        return "native_final"
     return "keep_quick" if live_method == "streaming" else "ask"
 
 # --- Whisper / diarization defaults ---------------------------------------
@@ -237,7 +239,126 @@ GROQ_MAX_RETRIES = 5
 # The automatic free router is the safe default. A user may pin another
 # OpenRouter defaults to its random free router; settings may pin any model.
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
-ANALYSIS_PROVIDERS = ("openrouter", "custom")
+ANALYSIS_PROVIDERS = ("openrouter", "groq", "cerebras", "custom")
+
+# Curated Groq analysis catalog (free/Developer-tier facts from Groq's docs;
+# they float, the runtime truth lives in the X-RateLimit-* response headers,
+# which the transport logs). ``max_chunk_chars`` bounds one transcript part so
+# a request plus its answer fit the model's minute window: compound runs at
+# 70K tokens/min and keeps the standard 24k split, the gpt-oss/qwen family is
+# capped at 8K tokens/min where 24k characters of Russian text (~8-12K tokens)
+# would 429 on the very first request — 12k keeps the round trip inside the
+# window. ``strict_tpm`` drives the settings-UI selection warning.
+GROQ_ANALYSIS_MODELS = (
+    {
+        "id": "groq/compound",
+        "name": "Compound",
+        "family": "compound",
+        "context_length": 131072,
+        "max_chunk_chars": 24000,
+        "strict_tpm": False,
+    },
+    {
+        "id": "groq/compound-mini",
+        "name": "Compound Mini",
+        "family": "compound",
+        "context_length": 131072,
+        "max_chunk_chars": 24000,
+        "strict_tpm": False,
+    },
+    {
+        "id": "openai/gpt-oss-120b",
+        "name": "GPT-OSS 120B",
+        "family": "gpt-oss",
+        "context_length": 131072,
+        "max_chunk_chars": 12000,
+        "strict_tpm": True,
+    },
+    {
+        "id": "openai/gpt-oss-20b",
+        "name": "GPT-OSS 20B",
+        "family": "gpt-oss",
+        "context_length": 131072,
+        "max_chunk_chars": 12000,
+        "strict_tpm": True,
+    },
+    {
+        "id": "qwen/qwen3.8-27b",
+        "name": "Qwen3 8B×27B (preview)",
+        "family": "qwen",
+        "context_length": 131042,
+        "max_chunk_chars": 12000,
+        "strict_tpm": True,
+    },
+)
+DEFAULT_GROQ_ANALYSIS_MODEL = "groq/compound"
+
+
+def groq_analysis_model(model_id: object) -> dict | None:
+    """Return the catalog entry for ``model_id`` or ``None`` when unknown."""
+    if not isinstance(model_id, str):
+        return None
+    return next(
+        (model for model in GROQ_ANALYSIS_MODELS if model["id"] == model_id.strip()),
+        None,
+    )
+
+
+# Curated Cerebras analysis catalog (public model list + account-specific
+# limits; the truth lives in the x-ratelimit-* response headers, which the
+# transport logs). ``max_chunk_chars`` bounds one transcript part so the
+# request plus its answer fits the account's tokens-per-minute window:
+# gpt-oss-120b sits on the trial window (5 RPM / 30K uncached TPM) and keeps
+# the 12k strict split, qwen-3.8-27b has the wider Developer-grade window and
+# keeps the standard 24k split. ``strict_tpm`` drives the settings-UI
+# selection warning; prices feed the preflight cost estimate as USD per one
+# million tokens (the estimate's unit), while the result footer still shows
+# only real token counts — Cerebras reports no cost).
+CEREBRAS_ANALYSIS_MODELS = (
+    {
+        "id": "qwen-3.8-27b",
+        "name": "Qwen 3.8 27B",
+        "family": "qwen",
+        "context_length": 131072,
+        "max_chunk_chars": 24000,
+        "strict_tpm": False,
+        "reasoning_off": True,
+        "prompt_price": 0.99,
+        "completion_price": 1.49,
+    },
+    {
+        "id": "gpt-oss-120b",
+        "name": "GPT-OSS 120B",
+        "family": "gpt-oss",
+        "context_length": 131072,
+        "max_chunk_chars": 12000,
+        "strict_tpm": True,
+        "reasoning_off": False,
+        "prompt_price": 0.35,
+        "completion_price": 0.75,
+    },
+)
+DEFAULT_CEREBRAS_ANALYSIS_MODEL = "qwen-3.8-27b"
+# Reasoning effort sent to Cerebras models when the Summary reasoning toggle
+# is on. gpt-oss-120b accepts low/medium/high (medium is its default and it
+# cannot disable reasoning at all); qwen-3.8-27b additionally accepts "none",
+# which the reasoning-off toggle sends for it.
+CEREBRAS_REASONING_EFFORTS = ("low", "medium", "high")
+DEFAULT_CEREBRAS_REASONING_EFFORT = "medium"
+
+
+def cerebras_analysis_model(model_id: object) -> dict | None:
+    """Return the catalog entry for ``model_id`` or ``None`` when unknown."""
+    if not isinstance(model_id, str):
+        return None
+    return next(
+        (
+            model
+            for model in CEREBRAS_ANALYSIS_MODELS
+            if model["id"] == model_id.strip()
+        ),
+        None,
+    )
 
 
 def valid_openrouter_model_id(value: object) -> bool:
@@ -287,7 +408,14 @@ ENGINES = (
     ChoiceMeta("local", "Локально (WhisperX)"),
     ChoiceMeta("groq", "Groq API"),
     ChoiceMeta("nemotron", "Nemotron (локально)"),
+    ChoiceMeta("native", "Parakeet/GigaAM (офлайн-финал)"),
 )
+
+# Engines that run inference on this machine. Used by the sidebar Type
+# selector and the live-method coupling rules: ``local``/``groq`` can only
+# run chunked live (or stay off), ``nemotron`` is inherently a streaming
+# engine, and ``native`` has no live pass at all.
+LOCAL_ENGINE_KEYS = ("local", "nemotron", "native")
 
 
 MODES = (

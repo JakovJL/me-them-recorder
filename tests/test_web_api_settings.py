@@ -24,6 +24,62 @@ def test_set_delete_wav(monkeypatch):
     assert api.settings.delete_wav_after is False
 
 
+def test_set_auto_save_analysis(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    api.set_auto_save_analysis(False)
+
+    assert api.settings.auto_save_analysis is False
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["settings"]["auto_save_analysis"] is False
+
+
+def test_set_glossary_auto_apply(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    api.set_glossary_auto_apply(True)
+
+    assert api.settings.glossary_auto_apply is True
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["settings"]["glossary_auto_apply"] is True
+
+    api.set_glossary_auto_apply(0)
+    assert api.settings.glossary_auto_apply is False
+
+
+def test_set_analysis_reasoning(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    api.set_analysis_reasoning(False)
+
+    assert api.settings.analysis_reasoning is False
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["settings"]["analysis_reasoning"] is False
+
+    api.set_analysis_reasoning(1)
+    assert api.settings.analysis_reasoning is True
+
+
+def test_set_glossary_auto_apply_refused_while_locked(monkeypatch):
+    from gui.web_api import _msg
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    monkeypatch.setattr(api, "_reject_locked_configuration", lambda: True)
+
+    result = api.set_glossary_auto_apply(True)
+
+    assert result["ok"] is False
+    assert api.settings.glossary_auto_apply is False
+
+
 def test_set_engine_updates_model_values(monkeypatch):
     from config import ENGINES, GROQ_MODELS, WHISPER_MODELS
 
@@ -45,6 +101,121 @@ def test_set_engine_updates_model_values(monkeypatch):
     events = {ev["kind"]: ev["payload"] for ev in api.poll()}
     assert events["settings"]["model_values"] == list(WHISPER_MODELS)
     assert events["settings"]["model"] in WHISPER_MODELS
+
+
+def test_switching_away_from_local_releases_the_local_engine(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "local"
+    monkeypatch.setattr(
+        api,
+        "get_local_setup_plan",
+        lambda engine, mode: {"supported": True, "ready": True},
+    )
+    released = []
+    monkeypatch.setattr(
+        "transcribe.engine_pool.release_local_engines",
+        lambda: released.append(True) or 1,
+    )
+
+    api.set_engine("nemotron")
+
+    assert api.settings.engine == "nemotron"
+    assert released == [True], "a live engine must not inherit WhisperX's memory"
+    # Unloading a resident model is a consequence the user must be told about.
+    assert any(
+        ev["kind"] == "warn"
+        and ev["payload"] == {"key": "warn.localEngineReleased", "params": {}}
+        for ev in api.poll()
+    ), "releasing the engine must be reported"
+
+
+def test_switching_engines_without_a_warm_engine_says_nothing(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "local"
+    monkeypatch.setattr(
+        api,
+        "get_local_setup_plan",
+        lambda engine, mode: {"supported": True, "ready": True},
+    )
+    # Nothing was resident, so nothing was cleared and there is nothing to say.
+    monkeypatch.setattr(
+        "transcribe.engine_pool.release_local_engines", lambda: 0
+    )
+
+    api.set_engine("nemotron")
+
+    assert [ev for ev in api.poll() if ev["kind"] == "warn"] == []
+
+
+def test_staying_on_local_keeps_the_warmed_engine(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "local"
+    released = []
+    monkeypatch.setattr(
+        "transcribe.engine_pool.release_local_engines",
+        lambda: released.append(True) or 1,
+    )
+
+    api.set_engine("local", "medium")
+
+    assert api.settings.engine == "local"
+    assert released == [], "a local-to-local change still needs the warmed model"
+
+
+def test_prewarm_completing_after_an_engine_switch_reports_the_release(
+    monkeypatch,
+):
+    """A prewarm that outlives the switch drops its model and must say so.
+
+    The switch itself found nothing resident and stayed silent; the background
+    load lands afterwards, is dropped here, and the next local pass pays a cold
+    load — exactly the consequence the durable message log exists to surface.
+    """
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._models_lock = threading.Lock()
+    api._prewarm_thread = None
+    api._download_thread = None
+    api._download_state = None
+    api._models_snapshot = lambda: {}
+    api.settings.engine = "local"
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def warm(_params):
+        entered.set()
+        release.wait(timeout=5)
+
+    warm_engine = SimpleNamespace(_ensure_model=warm)
+    monkeypatch.setattr(
+        "transcribe.engine_pool.get_engine", lambda key, model=None: warm_engine
+    )
+    monkeypatch.setattr(
+        "model_manager.is_whisper_downloaded", lambda size, cache: True
+    )
+    monkeypatch.setattr(
+        "transcribe.engine_pool.release_local_engines", lambda: 1
+    )
+
+    api._prewarm_local_engine("small")
+    assert entered.wait(timeout=5), "the prewarm must reach the model load"
+    # The user leaves the local engine while the background load is in flight.
+    api.settings.engine = "nemotron"
+    release.set()
+    api._prewarm_thread.join(timeout=5)
+
+    assert any(
+        ev["kind"] == "warn"
+        and ev["payload"] == {"key": "warn.localEngineReleased", "params": {}}
+        for ev in api.poll()
+    ), "the prewarm release must be reported like the switch's release"
 
 
 def _prewarm_state() -> dict:
@@ -320,6 +491,37 @@ def test_defer_local_setup_explicitly_switches_to_call_groq(monkeypatch):
     assert api.settings.local_runtime_prompt_seen is True
 
 
+def test_defer_local_setup_coerces_streaming_and_emits_coupling(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._groq_key = ""
+    api.settings.engine = "nemotron"
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "streaming"
+    api.settings.local_engine = "nemotron"
+
+    result = api.defer_local_setup()
+
+    assert result == {
+        "ok": True,
+        "engine": "groq",
+        "mode": "call",
+        "needs_groq_key": True,
+    }
+    assert api.settings.engine == "groq"
+    # The remembered local engine survives the cloud switch, while the
+    # lingering streaming method is coerced through the shared coupling.
+    assert api.settings.local_engine == "nemotron"
+    assert api.settings.live_transcription_method == "chunked"
+    events = {event["kind"]: event["payload"] for event in api.poll()}
+    payload = events["settings"]
+    assert payload["engine"] == "groq"
+    assert payload["local_engine"] == "nemotron"
+    assert payload["live_transcription"] is True
+    assert payload["live_transcription_method"] == "chunked"
+
+
 def test_local_setup_rolls_back_selection_when_settings_cannot_be_saved(monkeypatch):
     api = _api_with_settings(monkeypatch)
     api._events = queue.Queue()
@@ -339,6 +541,72 @@ def test_local_setup_rolls_back_selection_when_settings_cannot_be_saved(monkeypa
     assert api.settings.local_runtime_prompt_seen is False
     assert api.settings.engine == "local"
     assert api.settings.mode == "call"
+    assert api._local_setup_state["state"] == "error"
+    assert api._local_setup_thread is None
+
+
+def test_local_setup_completion_updates_local_engine(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._local_setup_lock = threading.Lock()
+    api._local_setup_state = {"state": "running"}
+    api._local_setup_thread = threading.current_thread()
+    api.settings.engine = "groq"
+    api.settings.local_engine = "nemotron"
+    api.settings.live_transcription_method = "streaming"
+    monkeypatch.setattr(
+        api,
+        "get_local_setup_plan",
+        lambda *_args: {"components": [], "download_bytes": 0},
+    )
+    monkeypatch.setattr(api, "_persist_settings", lambda: True)
+    monkeypatch.setattr(api, "_emit_local_setup", lambda *_args: None)
+    monkeypatch.setattr(api, "_prewarm_local_engine", lambda *_args: None)
+    monkeypatch.setattr(api, "_models_snapshot", lambda: {})
+
+    api._run_local_setup("local", "call", threading.Event())
+
+    assert api.settings.engine == "local"
+    assert api.settings.local_engine == "local"
+    assert api.settings.live_transcription_method == "chunked"
+    assert api._local_setup_state["state"] == "complete"
+    payloads = [
+        event["payload"] for event in api.poll() if event["kind"] == "settings"
+    ]
+    assert any(
+        payload.get("local_engine") == "local"
+        and payload.get("live_transcription_method") == "chunked"
+        for payload in payloads
+    )
+
+
+def test_local_setup_save_failure_rolls_back_live_coupling(monkeypatch):
+    def fail_save(settings):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("gui.web_api.save", fail_save)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._local_setup_lock = threading.Lock()
+    api._local_setup_state = {"state": "running"}
+    api._local_setup_thread = threading.current_thread()
+    api.settings.engine = "nemotron"
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "streaming"
+    api.settings.local_engine = "nemotron"
+    monkeypatch.setattr(
+        api,
+        "get_local_setup_plan",
+        lambda *_args: {"components": [], "download_bytes": 0},
+    )
+    monkeypatch.setattr(api, "_emit_local_setup", lambda *_args: None)
+
+    api._run_local_setup("local", "call", threading.Event())
+
+    assert api.settings.engine == "nemotron"
+    assert api.settings.local_engine == "nemotron"
+    assert api.settings.live_transcription_method == "streaming"
     assert api._local_setup_state["state"] == "error"
     assert api._local_setup_thread is None
 
@@ -404,6 +672,7 @@ def test_local_setup_plan_nemotron_room_also_lists_torch_runtime(monkeypatch):
         },
     )
     monkeypatch.setattr("model_manager.is_pyannote_downloaded", lambda *args: True)
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: True)
 
     plan = api.get_local_setup_plan("nemotron", "room")
 
@@ -634,12 +903,49 @@ def test_download_local_setup_nemotron_coerces_chunked_to_streaming(monkeypatch)
     _wait_setup_job_settled(api)
     assert api._local_setup_state["state"] == "complete"
     assert api.settings.engine == "nemotron"
+    assert api.settings.local_engine == "nemotron"
     assert api.settings.live_transcription_method == "streaming"
     settings_events = [
         event for event in api.poll() if event["kind"] == "settings"
     ]
     assert any(
         event["payload"].get("live_transcription_method") == "streaming"
+        for event in settings_events
+    )
+    assert any(
+        event["payload"].get("local_engine") == "nemotron"
+        for event in settings_events
+    )
+
+
+def test_download_local_setup_native_reports_the_installed_model(monkeypatch):
+    """The completion payload must echo native_model.
+
+    ``selectTranscriptionModel`` returns on ``needs_local_setup`` before
+    ``mergeEngineSelection``, so the settings store only learns the installed
+    native model from this event.
+    """
+    api = _api_ready_for_nemotron_download(monkeypatch)
+    api.settings.engine = "local"
+    api.settings.native_model = "gigaam-v3-e2e-rnnt-Q8_0"
+    api.get_local_setup_plan = lambda engine, mode: {
+        "components": [{"id": api.settings.native_model}],
+        "download_bytes": 0,
+    }
+    monkeypatch.setattr(
+        api, "_start_live_download", lambda component: {"ok": True}
+    )
+
+    result = api.download_local_setup("native", "call")
+
+    assert result["ok"] is True
+    _wait_setup_job_settled(api)
+    assert api._local_setup_state["state"] == "complete"
+    settings_events = [
+        event for event in api.poll() if event["kind"] == "settings"
+    ]
+    assert any(
+        event["payload"].get("native_model") == "gigaam-v3-e2e-rnnt-Q8_0"
         for event in settings_events
     )
 
@@ -784,9 +1090,9 @@ def test_live_draft_setters_persist_and_emit_settings(monkeypatch):
     api._events = queue.Queue()
     api.session = None
 
-    assert api.set_live_transcription_method("streaming") == {
+    assert api.set_live_transcription_method("chunked") == {
         "ok": True,
-        "value": "streaming",
+        "value": "chunked",
     }
     assert api.set_live_streaming_model(
         "nemotron-3.5-asr-streaming-0.6b-Q8_0"
@@ -795,13 +1101,13 @@ def test_live_draft_setters_persist_and_emit_settings(monkeypatch):
         "ok": True,
         "value": "keep_quick",
     }
-    assert api.settings.live_transcription_method == "streaming"
+    assert api.settings.live_transcription_method == "chunked"
     assert api.settings.live_streaming_model.endswith("Q8_0")
     assert api.settings.post_stop_transcription == "keep_quick"
     payloads = [
         event["payload"] for event in api.poll() if event["kind"] == "settings"
     ]
-    assert {"live_transcription_method": "streaming"} in payloads
+    assert {"live_transcription_method": "chunked"} in payloads
     assert {
         "live_streaming_model": "nemotron-3.5-asr-streaming-0.6b-Q8_0"
     } in payloads
@@ -945,22 +1251,24 @@ def test_save_credentials_keeps_existing_when_empty(monkeypatch, tmp_path):
     monkeypatch.setenv("HF_TOKEN", "hfval")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("CUSTOM_API_KEY", raising=False)
+    monkeypatch.delenv("CEREBRAS_API_KEY", raising=False)
     saved = {}
     monkeypatch.setattr(
         credmod,
         "save_tokens",
-        lambda g, h, path=None, openrouter_api_key="", custom_api_key="": saved.update(
-            g=g, h=h, o=openrouter_api_key, c=custom_api_key
+        lambda g, h, path=None, openrouter_api_key="", custom_api_key="", cerebras_api_key="": saved.update(
+            g=g, h=h, o=openrouter_api_key, c=custom_api_key, cb=cerebras_api_key
         ),
     )
     monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "Groq подключён"})
     monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "HF-токен валиден"})
     monkeypatch.setattr(credmod, "verify_openrouter", lambda t: {"ok": True, "message": "ok"})
+    monkeypatch.setattr(credmod, "verify_cerebras", lambda t: {"ok": True, "message": "ok"})
     api = WebApi.__new__(WebApi)
     res = api.save_credentials("", "")
     assert res["ok"] is True
     assert saved == {
-        "g": "groqval", "h": "hfval", "o": "", "c": ""
+        "g": "groqval", "h": "hfval", "o": "", "c": "", "cb": ""
     }, "empty fields must keep existing tokens"
 
 
@@ -971,6 +1279,7 @@ def test_verify_credentials_no_disk_write(monkeypatch):
     monkeypatch.setattr(credmod, "verify_groq", lambda k: {"ok": True, "message": "ok"})
     monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "ok"})
     monkeypatch.setattr(credmod, "verify_openrouter", lambda t: {"ok": True, "message": "ok"})
+    monkeypatch.setattr(credmod, "verify_cerebras", lambda t: {"ok": True, "message": "ok"})
     monkeypatch.setattr(
         credmod,
         "save_tokens",
@@ -1006,7 +1315,7 @@ def test_save_credentials_surfaces_save_failure(monkeypatch, tmp_path):
     monkeypatch.setattr(config_mod, "ENV_FILE", tmp_path / ".env")
     monkeypatch.setattr(credmod, "ENV_FILE", tmp_path / ".env")
 
-    def _boom(g, h, path=None, openrouter_api_key="", custom_api_key=""):
+    def _boom(g, h, path=None, openrouter_api_key="", custom_api_key="", cerebras_api_key=""):
         raise OSError("disk full")
     monkeypatch.setattr(credmod, "save_tokens", _boom)
     api = WebApi.__new__(WebApi)
@@ -1014,3 +1323,156 @@ def test_save_credentials_surfaces_save_failure(monkeypatch, tmp_path):
     assert res["ok"] is False
     assert res["error"]["key"] == "error.unexpected"
     assert "disk full" in res["error"]["params"]["message"]
+
+
+def _ready_engine_api(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.session = None
+    monkeypatch.setattr(
+        api,
+        "get_local_setup_plan",
+        lambda engine, mode: {"supported": True, "ready": True},
+    )
+    monkeypatch.setattr("transcribe.engine_pool.release_local_engines", lambda: 0)
+    return api
+
+
+def test_set_engine_nemotron_forces_live_streaming(monkeypatch):
+    api = _ready_engine_api(monkeypatch)
+
+    result = api.set_engine("nemotron")
+
+    assert result["ok"] is True
+    assert api.settings.live_transcription is True
+    assert api.settings.live_transcription_method == "streaming"
+    assert api.settings.local_engine == "nemotron"
+    assert result["local_engine"] == "nemotron"
+    payloads = [
+        event["payload"] for event in api.poll() if event["kind"] == "settings"
+    ]
+    assert {
+        "live_transcription": True,
+        "live_transcription_method": "streaming",
+    } in payloads
+
+
+def test_set_engine_whisper_coerces_streaming_to_chunked(monkeypatch):
+    api = _ready_engine_api(monkeypatch)
+    api.settings.engine = "nemotron"
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "streaming"
+    api.settings.local_engine = "nemotron"
+
+    result = api.set_engine("local")
+
+    assert result["ok"] is True
+    assert api.settings.live_transcription is True
+    assert api.settings.live_transcription_method == "chunked"
+    assert api.settings.local_engine == "local"
+
+
+def test_set_engine_cloud_keeps_local_engine_memory(monkeypatch):
+    api = _ready_engine_api(monkeypatch)
+    api.settings.local_engine = "nemotron"
+
+    result = api.set_engine("groq")
+
+    assert result["ok"] is True
+    assert api.settings.local_engine == "nemotron"
+
+
+def test_streaming_method_refused_off_nemotron(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.session = None
+
+    result = api.set_live_transcription_method("streaming")
+
+    assert result == {
+        "ok": False,
+        "error": {"key": "error.streamingNotSupported", "params": {}},
+    }
+    assert api.settings.live_transcription_method == "chunked"
+
+
+def test_set_live_transcription_is_a_noop_on_nemotron(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.session = None
+    api.settings.engine = "nemotron"
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "streaming"
+
+    api.set_live_transcription(False)
+
+    assert api.settings.live_transcription is True
+    assert api.settings.live_transcription_method == "streaming"
+    assert [event for event in api.poll() if event["kind"] == "settings"] == []
+
+
+def test_activate_engine_selection_couples_state(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+
+    payload = api._activate_engine_selection("nemotron")
+    assert api.settings.engine == "nemotron"
+    assert api.settings.local_engine == "nemotron"
+    assert api.settings.live_transcription is True
+    assert api.settings.live_transcription_method == "streaming"
+    assert payload == {
+        "live_transcription": True,
+        "live_transcription_method": "streaming",
+    }
+
+    payload = api._activate_engine_selection("local")
+    assert api.settings.local_engine == "local"
+    assert api.settings.live_transcription_method == "chunked"
+    assert payload == {"live_transcription_method": "chunked"}
+
+    api.settings.engine = "nemotron"
+    api.settings.local_engine = "nemotron"
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "streaming"
+    payload = api._activate_engine_selection("groq")
+    assert api.settings.engine == "groq"
+    assert api.settings.local_engine == "nemotron", "cloud keeps the local memory"
+    assert api.settings.live_transcription_method == "chunked"
+    assert payload == {"live_transcription_method": "chunked"}
+
+
+def test_nemotron_model_values_exclude_offline_entries():
+    from config import LIVE_STREAMING_MODELS
+    from gui.web_api import _model_values
+
+    assert set(_model_values("nemotron")) == set(LIVE_STREAMING_MODELS)
+
+
+def test_activate_engine_selection_native_forces_live_off(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api.settings.live_transcription = True
+    api.settings.live_transcription_method = "streaming"
+
+    payload = api._activate_engine_selection("native")
+
+    assert api.settings.engine == "native"
+    assert api.settings.local_engine == "native"
+    assert api.settings.live_transcription is False
+    assert api.settings.live_transcription_method == "chunked"
+    assert payload == {
+        "live_transcription": False,
+        "live_transcription_method": "chunked",
+    }
+
+
+def test_set_live_transcription_is_a_noop_on_native(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "native"
+    api.set_live_transcription(True)
+    assert api.settings.live_transcription is False

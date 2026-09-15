@@ -1,4 +1,4 @@
-import { test, describe } from 'node:test';
+import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { get } from 'svelte/store';
 import { setupPywebviewMock } from './helpers.mjs';
@@ -7,7 +7,9 @@ setupPywebviewMock();
 
 const {
   transcriptionProgress, analysisProgress, questionProgress, status,
-  transcriptionStage, liveState, recordingElapsed, currentMeeting,
+  transcriptionStage, transcriptionState: transcriptionState_store, liveState,
+  recordingElapsed, currentMeeting, displayDuration,
+  liveLag, liveLagKnown, messages, clearMessages,
 } = await import('../src/lib/store.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 
@@ -29,14 +31,31 @@ describe('transcriptionProgress', () => {
     );
   });
 
-  test('transcription_state running clears the previous capture timer', () => {
+  test('transcription_state running preserves the frozen capture timer', () => {
     recordingElapsed.set(187);
     applyEvent({ kind: 'transcription_state', payload: 'running' });
     assert.equal(
-      get(recordingElapsed), 0,
-      're-transcription must not display the previous capture duration',
+      get(recordingElapsed), 187,
+      'a re-transcription must not reset the frozen capture timer',
     );
     applyEvent({ kind: 'transcription_state', payload: 'idle' });
+    recordingElapsed.set(0);
+  });
+
+  test('displayDuration reports the open meeting over the capture timer', () => {
+    recordingElapsed.set(187);
+    currentMeeting.set(null);
+    assert.equal(
+      get(displayDuration), 187,
+      'with no meeting open the capture timer is the displayed duration',
+    );
+    currentMeeting.set({ stem: 'meeting', duration: 42.5 });
+    assert.equal(
+      get(displayDuration), 42.5,
+      'an open meeting reports its own duration, not the stale capture timer',
+    );
+    currentMeeting.set(null);
+    recordingElapsed.set(0);
   });
 
   test('final done metadata updates the loaded meeting duration', () => {
@@ -72,22 +91,29 @@ describe('transcriptionStage', () => {
     applyEvent({ kind: 'transcription_stage', payload: 'loading_model' });
     assert.equal(get(transcriptionStage), 'loading_model');
     assert.deepEqual(get(transcriptionProgress), [0, 0]);
-    assert.deepEqual(get(status), {
-      key: 'status.transcribing', params: {}, indeterminate: true,
-    });
     applyEvent({ kind: 'transcription_stage', payload: 'diarizing' });
     assert.equal(get(transcriptionStage), 'diarizing');
-    assert.deepEqual(get(status), {
-      key: 'status.diarizing', params: {}, indeterminate: true,
-    });
+  });
+
+  test('transcription progress never publishes a titlebar status line', () => {
+    // The right sidebar stage card owns transcription progress end to end;
+    // the titlebar must not duplicate it (single-progress rule).
+    status.set('');
+    applyEvent({ kind: 'transcription_state', payload: 'running' });
+    applyEvent({ kind: 'transcription_stage', payload: 'transcribing' });
+    applyEvent({ kind: 'progress', payload: [500, 2000] });
+    assert.deepEqual(get(transcriptionProgress), [500, 2000]);
+    assert.equal(get(transcriptionStage), 'transcribing');
+    assert.equal(get(transcriptionState_store), 'running');
+    assert.deepEqual(get(status), '', 'no transcription status may reach the titlebar');
+    applyEvent({ kind: 'transcription_state', payload: 'idle' });
   });
 
   test('starting a transcription resets the stage to transcribing', () => {
     applyEvent({ kind: 'transcription_stage', payload: 'loading_model' });
     applyEvent({ kind: 'transcription_state', payload: 'running' });
     assert.equal(get(transcriptionStage), 'transcribing');
-    // Restore a quiet idle workspace so sibling tests see a clean state
-    // (the diarizing stage above also published a titlebar status line).
+    // Restore a quiet idle workspace so sibling tests see a clean state.
     applyEvent({ kind: 'transcription_state', payload: 'idle' });
     status.set('');
   });
@@ -107,6 +133,73 @@ describe('liveState', () => {
     applyEvent({ kind: 'state', payload: 'recording' });
     assert.equal(get(liveState).phase, 'streaming');
     applyEvent({ kind: 'state', payload: 'idle' });
+  });
+});
+
+describe('liveLag', () => {
+  // The warn path shows a toast, which schedules a 4-second removal timer the
+  // assertions do not need; park it so the suite does not hold the process.
+  // The lag stores are module-level, so reset them too and keep the cases
+  // order-independent.
+  let originalSetTimeout;
+  beforeEach(() => {
+    originalSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = () => 0;
+    liveLag.set(0);
+    liveLagKnown.set(false);
+  });
+  afterEach(() => {
+    globalThis.setTimeout = originalSetTimeout;
+  });
+
+  test('live_lag feeds the drawer lag store', () => {
+    applyEvent({ kind: 'live_lag', payload: 12.5 });
+    assert.equal(get(liveLag), 12.5);
+  });
+
+  test('a reading marks the lag as measured for this recording', () => {
+    // The chunked worker never sends live_lag, so the drawer needs to know the
+    // difference between "caught up" and "not measured".
+    assert.equal(get(liveLagKnown), false);
+    applyEvent({ kind: 'live_lag', payload: 0 });
+    assert.equal(get(liveLagKnown), true);
+  });
+
+  test('a negative or garbage payload never reads as caught up twice', () => {
+    applyEvent({ kind: 'live_lag', payload: -3 });
+    assert.equal(get(liveLag), 0);
+    applyEvent({ kind: 'live_lag', payload: null });
+    assert.equal(get(liveLag), 0);
+  });
+
+  test('starting a recording clears the previous lag', () => {
+    applyEvent({ kind: 'live_lag', payload: 30 });
+    applyEvent({ kind: 'state', payload: 'recording' });
+    assert.equal(get(liveLag), 0);
+    assert.equal(get(liveLagKnown), false);
+    applyEvent({ kind: 'state', payload: 'idle' });
+  });
+
+  test('a large lag warns once per recording and reaches the message log', () => {
+    clearMessages();
+    applyEvent({ kind: 'state', payload: 'recording' });
+    applyEvent({ kind: 'live_lag', payload: 15 });
+    applyEvent({ kind: 'live_lag', payload: 40 });
+
+    const warnings = get(messages).filter((m) => m.message?.key === 'live.behindHint');
+    assert.equal(warnings.length, 1, 'a persistent condition must not spam the log');
+    assert.equal(warnings[0].message.params.seconds, 15);
+    applyEvent({ kind: 'state', payload: 'idle' });
+
+    applyEvent({ kind: 'state', payload: 'recording' });
+    applyEvent({ kind: 'live_lag', payload: 20 });
+    assert.equal(
+      get(messages).filter((m) => m.message?.key === 'live.behindHint').length,
+      2,
+      'the next recording reports its own lag',
+    );
+    applyEvent({ kind: 'state', payload: 'idle' });
+    clearMessages();
   });
 });
 

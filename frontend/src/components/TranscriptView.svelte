@@ -1,15 +1,17 @@
 <script>
-  import { Copy, MoreHorizontal, Pencil, RotateCcw, Search, Sparkles, X } from 'lucide-svelte';
+  import { Copy, MoreHorizontal, Pencil, RotateCcw, Search, Sparkles, Wand2, X } from 'lucide-svelte';
   import { onDestroy, tick } from 'svelte';
   import {
     transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
     transcriptDraft, transcriptQuality, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
-    glossaryTemplates, hasWav, modelsState, localSetup,
+    glossaryTemplates, glossaryAutoApplied, hasWav, modelsState, localSetup,
   } from '../lib/store.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
+  import { glossaryAutoApplyVisible } from '../lib/glossary.js';
   import { _hhmmss } from '../lib/format.js';
   import { buildTranscriptText } from '../lib/clipboard.js';
   import { itemTimestamp } from '../lib/meeting.js';
+  import { requestAudioSeek, audioAvailable } from '../lib/audio.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
   import { transcribe, improveTranscript } from '../lib/recorder.js';
@@ -42,9 +44,6 @@
   // switches to progress + Cancel and never auto-hides.
   let quickDismissed = false;
   let quickTimer;
-  // The final (offline-decode) provenance card is a decision surface like the
-  // nemotron quick notice: dismissed only explicitly, never on a timer.
-  let finalDismissed = false;
   let moreOpen = false;
 
   $: quickReady = $transcriptQuality === 'quick' && $transcriptionState !== 'running';
@@ -54,7 +53,6 @@
   // through the settings engine), so the quick notice carries that action
   // and — being a decision, not just a notification — does not auto-dismiss.
   $: nemotronEngine = $settings.engine === 'nemotron';
-  $: finalReady = $transcriptQuality === 'final';
   $: {
     if (quickReady && !nemotronEngine) {
       clearTimeout(quickTimer);
@@ -65,9 +63,6 @@
     // Any non-quick quality (a fresh recording, an improved final transcript)
     // resets the dismissal so the next quick transcript notifies again.
     if ($transcriptQuality !== 'quick') quickDismissed = false;
-    // Likewise, leaving the final tier (a new recording or an Improve pass
-    // committing) re-arms the offline-decode provenance card.
-    if ($transcriptQuality !== 'final') finalDismissed = false;
   }
   $: transcriptBusy = $transcript.length === 0
     || $transcriptDraft
@@ -82,13 +77,25 @@
   // recordings/ copies load_meeting restores into ``has_wav``) — without it
   // only the deterministic post pass (Apply template) is offered.
   $: improveVisible = $hasWav && $transcript.length > 0;
+  // Glossary auto-apply card: a deterministic post pass rewrote variants
+  // after the last commit. Visible while the same meeting is open and no
+  // pass is running; Undo reuses the template-apply undo bridge call.
+  $: autoApplyCard = $glossaryAutoApplied;
+  $: autoApplyVisible = glossaryAutoApplyVisible(autoApplyCard, {
+    stem: $currentMeeting?.stem || '',
+    running: $transcriptionState === 'running',
+  });
   // Groq final ASR can still use the local pyannote pass, so availability comes
   // from the backend's exact runtime/device/model check rather than engine type.
   $: diarizationAvailable = Boolean($modelsState.diarization_available);
   // One-off improve engines for the Improve dialog: every downloaded Whisper
-  // model plus Groq when its key is saved (the localSetup plan reports the
-  // key). Nemotron is never offered — the backend refuses it for improve.
-  $: improveChoices = improveOptions($modelsState.models, Boolean($localSetup.has_groq_key));
+  // model, every downloaded Nemotron quant, and Groq when its key is saved
+  // (the localSetup plan reports the key).
+  $: improveChoices = improveOptions(
+    $modelsState.models,
+    $modelsState.live_streaming?.models || [],
+    Boolean($localSetup.has_groq_key),
+  );
 
   async function onImproveSubmit(options) {
     const result = await improveTranscript(options);
@@ -177,10 +184,14 @@
     }
     if (!result.undone) {
       templateUndo = false;
+      // A stale card (the backend buffer was already replaced) must not
+      // survive a failed undo: its count no longer describes the text.
+      glossaryAutoApplied.set(null);
       showToast($t('transcript.templateUndoNone'), 'info');
       return;
     }
     templateUndo = false;
+    glossaryAutoApplied.set(null);
     showToast($t('transcript.templateUndone'), 'ok');
   }
 
@@ -329,7 +340,7 @@
   <!-- One head row: search grows, the primary Copy + an overflow menu absorb
        the secondary actions, so nothing ever wraps into a ragged second line. -->
   <div class="head-row">
-    <label class="search">
+    <label class="search focus-halo">
       <Search size={15} />
       <input bind:value={search} placeholder={$t('transcript.searchPlaceholder')} aria-label={$t('transcript.searchAria')} />
       {#if query}<span>{$t('transcript.ofCount', { found: filtered.length, total: $transcript.length })}</span>{/if}
@@ -342,7 +353,10 @@
           disabled={transcriptBusy}
           title={transcriptBusy ? undefined : $t('improve.subtitle')}
         >
-          <Sparkles size={15} />{$t('quick.improve')}
+          <!-- Wand2, not Sparkles: the summary tab owns the sparkle identity
+               (tab icon, history has-summary chip) and the two actions sat
+               side by side looking like the same feature. -->
+          <Wand2 size={15} />{$t('quick.improve')}
         </button>
       {/if}
       <button class="btn btn-primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{$t('transcript.copy')}</button>
@@ -357,7 +371,7 @@
         ><MoreHorizontal size={17} /></button>
         {#if moreOpen}
           <button class="menu-backdrop" aria-hidden="true" tabindex="-1" on:click={() => (moreOpen = false)}></button>
-          <div class="more-menu" role="menu" aria-label={$t('transcript.more')}>
+          <div class="more-menu panel" role="menu" aria-label={$t('transcript.more')}>
             <button
               class="more-item"
               role="menuitem"
@@ -382,7 +396,7 @@
   </div>
 
   <Expandable open={namesOpen}>
-    <div class="speaker-names" role="group" aria-label={$t('transcript.speakerNames')}>
+    <div class="speaker-names panel" role="group" aria-label={$t('transcript.speakerNames')}>
       <div class="speaker-names-head">
         <strong>{$t('transcript.speakerNames')}</strong>
         <span>{$t('transcript.speakerNamesHint')}</span>
@@ -416,17 +430,17 @@
   </Expandable>
 
   <Expandable open={!!$captureWarning}>
-    {#if $captureWarning}<div class="capture-warning" role="alert">{$msg($captureWarning)}</div>{/if}
+    {#if $captureWarning}<div class="capture-warning notice danger" role="alert">{$msg($captureWarning)}</div>{/if}
   </Expandable>
   <Expandable open={!!$transcriptionWarning}>
-    {#if $transcriptionWarning}<div class="transcription-warning" role="alert">{$msg($transcriptionWarning)}</div>{/if}
+    {#if $transcriptionWarning}<div class="transcription-warning notice warn" role="alert">{$msg($transcriptionWarning)}</div>{/if}
   </Expandable>
   <Expandable open={!!$transcriptDraft}>
     <!-- One draft indicator only: the notice below already says the transcript
          is a draft and explains what is happening (finalizing vs. failed). The
          former separate "Draft" badge duplicated that message. -->
     {#if $transcriptDraft}
-    <div class="draft-notice" class:error={$transcriptionState === 'error'} role="status">
+    <div class="draft-notice notice" class:accent={$transcriptionState !== 'error'} class:danger={$transcriptionState === 'error'} role="status">
       <strong>{$t($transcriptionState === 'running' ? 'transcript.draftFinalizingTitle' : 'transcript.draftFailedTitle')}</strong>
       <span>{$t($transcriptionState === 'running' ? 'transcript.draftFinalizingDesc' : 'transcript.draftFailedDesc')}</span>
     </div>
@@ -440,7 +454,7 @@
        decision, so it never auto-dismisses (manual × only). -->
   <Expandable open={quickReady && !quickDismissed}>
     {#if quickReady && !quickDismissed}
-      <div class="quick-notice" role="status">
+      <div class="quick-notice notice accent" role="status">
         <div class="quick-copy">
           <strong>{$t('quick.title')}</strong>
           <span>{$t('quick.desc')}</span>
@@ -468,7 +482,7 @@
   </Expandable>
   <Expandable open={quickImproving}>
     {#if quickImproving}
-      <div class="quick-notice improving" role="status">
+      <div class="quick-notice notice accent" role="status">
         <div class="quick-copy">
           <strong>{$t('quick.improvingTitle')}</strong>
           <span>{$t('quick.improvingDesc')}</span>
@@ -478,32 +492,25 @@
     {/if}
   </Expandable>
 
-  <!-- The offline-decode provenance card: the Nemotron final is an honest
-       middle tier — a fast full-file decode, better than the live quick
-       draft, still short of a glossary Improve — so the copy names exactly
-       what produced the text and hands off to the same Improve flow. It sits
-       between the quick notice and the (head-row-only) improved state, and
-       dismisses only explicitly (×), like the decision cards above. -->
-  <Expandable open={finalReady && !finalDismissed}>
-    {#if finalReady && !finalDismissed}
-      <div class="quick-notice final-notice" role="status">
+  <!-- The glossary auto-apply card: the deterministic post pass rewrote
+       spelling variants after the last commit (the backend applies before
+       the disk write, so this card, the workspace, and the saved files
+       always agree). A no-op never emits, so nothing appears. The × just
+       hides the card locally; Undo restores the pre-apply text. -->
+  <Expandable open={autoApplyVisible}>
+    {#if autoApplyVisible && autoApplyCard}
+      <div class="quick-notice notice accent" role="status">
         <div class="quick-copy">
-          <strong>{$t('final.title')}</strong>
-          <span>{$t('final.desc')}</span>
+          <strong>{$t('glossary.autoAppliedTitle', { count: autoApplyCard.applied })}</strong>
+          <span>{autoApplyCard.stats.map((entry) => `“${entry.term}” ×${entry.count}`).join(', ')}</span>
+          <small>{$t('glossary.autoAppliedHint')}</small>
         </div>
-        {#if improveVisible}
-          <button
-            class="btn btn-ghost improve"
-            on:click={() => (improveOpen = true)}
-            disabled={transcriptBusy}
-            title={transcriptBusy ? undefined : $t('improve.subtitle')}
-          >
-            <Sparkles size={15} />{$t('quick.improve')}
-          </button>
-        {/if}
+        <button class="btn btn-ghost" on:click={undoTemplateApply}>
+          <RotateCcw size={15} />{$t('transcript.templateUndo')}
+        </button>
         <button
           class="btn btn-ghost btn-icon"
-          on:click={() => (finalDismissed = true)}
+          on:click={() => glossaryAutoApplied.set(null)}
           aria-label={$t('dialog.cancel')}
           title={$t('dialog.cancel')}
         ><X size={15} /></button>
@@ -520,7 +527,12 @@
         class:task={lineAnnotation(segment) === 'task'}
         data-transcript-timestamp={_hhmmss(segment.start)}
       >
-        <span class="timestamp">[{_hhmmss(segment.start)}]</span>
+        <span
+          class="timestamp"
+          class:seekable={$audioAvailable}
+          on:dblclick={() => { if ($audioAvailable) requestAudioSeek(segment.start); }}
+          title={$audioAvailable ? $t('transcript.playFromHere') : undefined}
+        >[{_hhmmss(segment.start)}]</span>
         <span class="speaker">{displaySpeaker(segment)}:</span>
         <span class="text">{segment.text}</span>
       </article>
@@ -545,8 +557,8 @@
     mode={$transcriptMode || $settings.mode}
     templates={$glossaryTemplates}
     {improveChoices}
-    activeWhisper={$modelsState.active_whisper || ''}
     {diarizationAvailable}
+    finalQuality={$transcriptQuality === 'final'}
     onImprove={onImproveSubmit}
     onClose={() => (improveOpen = false)}
   />
@@ -562,8 +574,7 @@
   .more-menu {
     position: absolute; top: calc(100% + 6px); right: 0; z-index: 61;
     min-width: 230px; padding: 5px; display: flex; flex-direction: column; gap: 2px;
-    border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--card-bg); box-shadow: var(--shadow), var(--shadow-soft);
+    box-shadow: var(--shadow);
   }
   .more-item {
     display: flex; align-items: center; gap: 9px; padding: 8px 10px;
@@ -572,7 +583,7 @@
   }
   .more-item:hover:not(:disabled) { background: var(--surface-subtle); }
   .more-item:disabled { opacity: 0.5; cursor: not-allowed; }
-  .speaker-names { margin-top: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card-bg); }
+  .speaker-names { margin-top: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   .speaker-names-head { display: flex; flex-direction: column; gap: 2px; }
   .speaker-names-head strong { font-size: var(--font-size-body); }
   .speaker-names-head span { color: var(--text-dim); font-size: var(--font-size-caption); }
@@ -581,21 +592,15 @@
   .speaker-name-fields label { display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .speaker-name-fields small { overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; white-space: nowrap; }
   .speaker-name-actions { display: flex; justify-content: flex-end; gap: 7px; }
-  .capture-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger-border) 12%, transparent); color: var(--danger-text); font-size: var(--font-size-control); }
-  .transcription-warning { margin-top: 12px; padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--warning-text) 45%, var(--border)); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--warning-text) 10%, transparent); color: var(--warning-text); font-size: var(--font-size-control); }
-  .draft-notice { margin-top: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: var(--font-size-control); }
+  .capture-warning { margin-top: 12px; padding: 9px 11px; font-size: var(--font-size-control); }
+  .transcription-warning { margin-top: 12px; padding: 9px 11px; font-size: var(--font-size-control); }
+  .draft-notice { margin-top: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; font-size: var(--font-size-control); }
   .draft-notice span { color: var(--text-dim); }
-  .draft-notice.error { border-color: var(--danger-border); background: color-mix(in srgb, var(--danger-border) 10%, transparent); }
-  .draft-notice.error strong { color: var(--danger-text); }
-  .quick-notice { margin-top: 12px; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid color-mix(in srgb, var(--accent) 48%, var(--border)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent) 9%, var(--card-bg)); }
-  /* The offline-decode tier reads calmer than the quick flash: the same card
-     geometry in a quieter green tint — settled output, still improvable. */
-  .final-notice { border-color: color-mix(in srgb, var(--vu-green) 40%, var(--border)); background: color-mix(in srgb, var(--vu-green) 8%, var(--card-bg)); }
+  .quick-notice { margin-top: 12px; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .quick-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .quick-copy span, .quick-copy small { color: var(--text-dim); font-size: var(--font-size-caption); }
   .quick-copy small { color: var(--warning-text); }
   .search { flex: 1; min-width: 0; max-width: 460px; height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev-2); color: var(--text-dim); }
-  .search:focus-within { border-color: var(--accent); }
   .search input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-control); }
   .search span { font-size: var(--font-size-caption); white-space: nowrap; }
 
@@ -606,6 +611,8 @@
   .line.decision { box-shadow: inset 3px 0 var(--decision-color); background: color-mix(in srgb, var(--decision-color) 7%, transparent); }
   .line.task { box-shadow: inset 3px 0 var(--task-color); background: color-mix(in srgb, var(--task-color) 7%, transparent); }
   .timestamp { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+  .timestamp.seekable { cursor: pointer; }
+  .timestamp.seekable:hover { color: var(--accent-ink); }
   .speaker { font-weight: var(--font-weight-semibold); }
   .me .speaker { color: var(--me-color); }
   .them .speaker { color: var(--them-color); }

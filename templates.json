@@ -569,6 +569,2490 @@
           ]
         }
       ]
+    },
+    {
+      "name": "JAVA программист",
+      "terms": []
+    },
+    {
+      "name": "Go программист",
+      "terms": [
+        {
+          "term": "канал",
+          "variants": [
+            "channel",
+            "ченел",
+            "ченнел",
+            "каналы"
+          ]
+        },
+        {
+          "term": "Go",
+          "variants": [
+            "Го",
+            "Golang",
+            "голанг"
+          ]
+        },
+        {
+          "term": "горутина",
+          "variants": [
+            "goroutine",
+            "гоурутина",
+            "го рутина",
+            "горутины"
+          ]
+        },
+        {
+          "term": "слайс",
+          "variants": [
+            "slice",
+            "срез",
+            "слис",
+            "слайсы"
+          ]
+        },
+        {
+          "term": "мапа",
+          "variants": [
+            "map",
+            "мэп",
+            "карта",
+            "мапы"
+          ]
+        },
+        {
+          "term": "интерфейс",
+          "variants": [
+            "interface",
+            "интерфейсы",
+            "интрефейс"
+          ]
+        },
+        {
+          "term": "структура",
+          "variants": [
+            "struct",
+            "структ",
+            "структуры",
+            "структа"
+          ]
+        },
+        {
+          "term": "дефер",
+          "variants": [
+            "defer",
+            "отложенный вызов",
+            "деферы"
+          ]
+        },
+        {
+          "term": "контекст",
+          "variants": [
+            "context",
+            "контексты"
+          ]
+        },
+        {
+          "term": "мьютекс",
+          "variants": [
+            "mutex",
+            "мутекс",
+            "мьютексы"
+          ]
+        },
+        {
+          "term": "вейтгруп",
+          "variants": [
+            "WaitGroup",
+            "wait group",
+            "вейт групп",
+            "ватгруп"
+          ]
+        },
+        {
+          "term": "гонка данных",
+          "variants": [
+            "race",
+            "рейс",
+            "data race",
+            "состояние гонки"
+          ]
+        },
+        {
+          "term": "go.mod",
+          "variants": [
+            "го мод",
+            "gomod",
+            "go mod",
+            "гоу мод"
+          ]
+        },
+        {
+          "term": "GoLand",
+          "variants": [
+            "голанд",
+            "гоуленд",
+            "Go land"
+          ]
+        },
+        {
+          "term": "gRPC",
+          "variants": [
+            "джирписи",
+            "джи-ар-пи-си"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Менеджер ии",
+      "terms": [
+        {
+          "term": "Стартап",
+          "variants": [
+            "старт-ап",
+            "старт ап",
+            "Startup"
+          ]
+        },
+        {
+          "term": "Менеджер",
+          "variants": [
+            "Manager"
+          ]
+        },
+        {
+          "term": "Продакт-менеджер",
+          "variants": [
+            "продакт менеджер",
+            "Product Manager",
+            "продактменеджер"
+          ]
+        },
+        {
+          "term": "Проджект-менеджер",
+          "variants": [
+            "проджект менеджер",
+            "Project Manager",
+            "проджектменеджер"
+          ]
+        },
+        {
+          "term": "Тимлид",
+          "variants": [
+            "тим-лид",
+            "Team Lead",
+            "тим лид"
+          ]
+        },
+        {
+          "term": "Техлид",
+          "variants": [
+            "тех-лид",
+            "Tech Lead",
+            "тех лид"
+          ]
+        },
+        {
+          "term": "Фаундер",
+          "variants": [
+            "Founder",
+            "фандер"
+          ]
+        },
+        {
+          "term": "Кофаундер",
+          "variants": [
+            "ко-фаундер",
+            "Co-founder",
+            "ко фаундер"
+          ]
+        },
+        {
+          "term": "Инвестор",
+          "variants": [
+            "Investor"
+          ]
+        },
+        {
+          "term": "Венчур",
+          "variants": [
+            "Venture",
+            "венчер"
+          ]
+        },
+        {
+          "term": "СЕО",
+          "variants": [
+            "CEO",
+            "си-и-о"
+          ]
+        },
+        {
+          "term": "СТО",
+          "variants": [
+            "CTO",
+            "си-ти-о"
+          ]
+        },
+        {
+          "term": "СПО",
+          "variants": [
+            "CPO",
+            "си-пи-о"
+          ]
+        },
+        {
+          "term": "СМО",
+          "variants": [
+            "CMO",
+            "си-эм-о"
+          ]
+        },
+        {
+          "term": "СФО",
+          "variants": [
+            "CFO",
+            "си-эф-о"
+          ]
+        },
+        {
+          "term": "СОО",
+          "variants": [
+            "COO",
+            "си-о-о"
+          ]
+        },
+        {
+          "term": "ЭйчАр",
+          "variants": [
+            "HR",
+            "эйч-ар",
+            "хр"
+          ]
+        },
+        {
+          "term": "Рекрутер",
+          "variants": [
+            "рекрутёр",
+            "Recruiter"
+          ]
+        },
+        {
+          "term": "Митинг",
+          "variants": [
+            "Meeting"
+          ]
+        },
+        {
+          "term": "Стендап",
+          "variants": [
+            "стенд-ап",
+            "стенд ап",
+            "Standup"
+          ]
+        },
+        {
+          "term": "Ретро",
+          "variants": [
+            "Retro"
+          ]
+        },
+        {
+          "term": "Спринт",
+          "variants": [
+            "Sprint"
+          ]
+        },
+        {
+          "term": "Скрам",
+          "variants": [
+            "скрум",
+            "Scrum"
+          ]
+        },
+        {
+          "term": "Аджайл",
+          "variants": [
+            "эджайл",
+            "Agile",
+            "агайл"
+          ]
+        },
+        {
+          "term": "Канбан",
+          "variants": [
+            "кан-бан",
+            "Kanban"
+          ]
+        },
+        {
+          "term": "Бэклог",
+          "variants": [
+            "беклог",
+            "бэк-лог",
+            "Backlog"
+          ]
+        },
+        {
+          "term": "Роадмап",
+          "variants": [
+            "роад-мап",
+            "Roadmap"
+          ]
+        },
+        {
+          "term": "Дедлайн",
+          "variants": [
+            "дед-лайн",
+            "Deadline"
+          ]
+        },
+        {
+          "term": "Метрика",
+          "variants": [
+            "Metric"
+          ]
+        },
+        {
+          "term": "КПИ",
+          "variants": [
+            "KPI",
+            "кей-пи-ай",
+            "кипиай"
+          ]
+        },
+        {
+          "term": "ОКР",
+          "variants": [
+            "OKR",
+            "о-кей-ар"
+          ]
+        },
+        {
+          "term": "МВП",
+          "variants": [
+            "MVP",
+            "эм-ви-пи"
+          ]
+        },
+        {
+          "term": "ПМФ",
+          "variants": [
+            "PMF",
+            "пи-эм-эф"
+          ]
+        },
+        {
+          "term": "ТАМ",
+          "variants": [
+            "TAM",
+            "ти-эй-эм"
+          ]
+        },
+        {
+          "term": "САМ",
+          "variants": [
+            "SAM",
+            "эс-эй-эм"
+          ]
+        },
+        {
+          "term": "СОМ",
+          "variants": [
+            "SOM",
+            "эс-о-эм"
+          ]
+        },
+        {
+          "term": "КАК",
+          "variants": [
+            "CAC",
+            "си-эй-си"
+          ]
+        },
+        {
+          "term": "ЛТВ",
+          "variants": [
+            "LTV",
+            "эл-ти-ви"
+          ]
+        },
+        {
+          "term": "АРР",
+          "variants": [
+            "ARR",
+            "эй-ар-ар"
+          ]
+        },
+        {
+          "term": "МРР",
+          "variants": [
+            "MRR",
+            "эм-ар-ар"
+          ]
+        },
+        {
+          "term": "Чурн",
+          "variants": [
+            "чёрн",
+            "чарн",
+            "Churn"
+          ]
+        },
+        {
+          "term": "Ретеншн",
+          "variants": [
+            "ретеншен",
+            "Retention"
+          ]
+        },
+        {
+          "term": "Онбординг",
+          "variants": [
+            "он-бординг",
+            "Onboarding"
+          ]
+        },
+        {
+          "term": "Фича",
+          "variants": [
+            "фитча",
+            "Feature"
+          ]
+        },
+        {
+          "term": "Баг",
+          "variants": [
+            "бак",
+            "Bug"
+          ]
+        },
+        {
+          "term": "Релиз",
+          "variants": [
+            "Release"
+          ]
+        },
+        {
+          "term": "Деплой",
+          "variants": [
+            "Deploy"
+          ]
+        },
+        {
+          "term": "Тикет",
+          "variants": [
+            "Ticket"
+          ]
+        },
+        {
+          "term": "Таск",
+          "variants": [
+            "Task"
+          ]
+        },
+        {
+          "term": "Стейкхолдер",
+          "variants": [
+            "стейк-холдер",
+            "Stakeholder"
+          ]
+        },
+        {
+          "term": "Фидбек",
+          "variants": [
+            "фидбэк",
+            "Feedback"
+          ]
+        },
+        {
+          "term": "Демо",
+          "variants": [
+            "Demo"
+          ]
+        },
+        {
+          "term": "Питч",
+          "variants": [
+            "пич",
+            "Pitch"
+          ]
+        },
+        {
+          "term": "Дек",
+          "variants": [
+            "дэк",
+            "Deck"
+          ]
+        },
+        {
+          "term": "Юзер Стори",
+          "variants": [
+            "юзер-стори",
+            "User Story"
+          ]
+        },
+        {
+          "term": "Юз Кейс",
+          "variants": [
+            "юз-кейс",
+            "Use Case"
+          ]
+        },
+        {
+          "term": "Вайрфрейм",
+          "variants": [
+            "ваерфрейм",
+            "Wireframe"
+          ]
+        },
+        {
+          "term": "Мокап",
+          "variants": [
+            "мок-ап",
+            "Mockup"
+          ]
+        },
+        {
+          "term": "Прототип",
+          "variants": [
+            "Prototype"
+          ]
+        },
+        {
+          "term": "Дашборд",
+          "variants": [
+            "дашбоард",
+            "Dashboard"
+          ]
+        },
+        {
+          "term": "Аналитика",
+          "variants": [
+            "Analytics"
+          ]
+        },
+        {
+          "term": "Репорт",
+          "variants": [
+            "Report"
+          ]
+        },
+        {
+          "term": "Презентация",
+          "variants": [
+            "Presentation"
+          ]
+        },
+        {
+          "term": "Джира",
+          "variants": [
+            "жира",
+            "Jira"
+          ]
+        },
+        {
+          "term": "Конфлюенс",
+          "variants": [
+            "конфлуенс",
+            "Confluence"
+          ]
+        },
+        {
+          "term": "Слак",
+          "variants": [
+            "слэк",
+            "Slack"
+          ]
+        },
+        {
+          "term": "Телеграм",
+          "variants": [
+            "телеграмм",
+            "Telegram"
+          ]
+        },
+        {
+          "term": "Зум",
+          "variants": [
+            "Zoom"
+          ]
+        },
+        {
+          "term": "Гугл Миит",
+          "variants": [
+            "гугл мит",
+            "Google Meet"
+          ]
+        },
+        {
+          "term": "Трелло",
+          "variants": [
+            "трело",
+            "Trello"
+          ]
+        },
+        {
+          "term": "Асана",
+          "variants": [
+            "Asana"
+          ]
+        },
+        {
+          "term": "Ноушн",
+          "variants": [
+            "нотион",
+            "ноушен",
+            "Notion"
+          ]
+        },
+        {
+          "term": "Фигма",
+          "variants": [
+            "Figma"
+          ]
+        },
+        {
+          "term": "Миро",
+          "variants": [
+            "Miro"
+          ]
+        },
+        {
+          "term": "ГитХаб",
+          "variants": [
+            "гит хаб",
+            "GitHub"
+          ]
+        },
+        {
+          "term": "ГитЛаб",
+          "variants": [
+            "гит лаб",
+            "GitLab"
+          ]
+        },
+        {
+          "term": "Докер",
+          "variants": [
+            "Docker"
+          ]
+        },
+        {
+          "term": "Кубернетес",
+          "variants": [
+            "кубернетис",
+            "Kubernetes"
+          ]
+        },
+        {
+          "term": "АПИ",
+          "variants": [
+            "API",
+            "эй-пи-ай"
+          ]
+        },
+        {
+          "term": "СДК",
+          "variants": [
+            "SDK",
+            "эс-ди-кей"
+          ]
+        },
+        {
+          "term": "Юай",
+          "variants": [
+            "UI",
+            "уи",
+            "ю-ай"
+          ]
+        },
+        {
+          "term": "Юикс",
+          "variants": [
+            "UX",
+            "ю-икс"
+          ]
+        },
+        {
+          "term": "КьюЭй",
+          "variants": [
+            "QA",
+            "куа",
+            "кью-эй"
+          ]
+        },
+        {
+          "term": "ДевОпс",
+          "variants": [
+            "дев-опс",
+            "DevOps"
+          ]
+        },
+        {
+          "term": "СиАйСиДи",
+          "variants": [
+            "CI/CD",
+            "си-ай-си-ди"
+          ]
+        },
+        {
+          "term": "ЭмЭл",
+          "variants": [
+            "ML",
+            "эм-эл",
+            "мл"
+          ]
+        },
+        {
+          "term": "ИИ",
+          "variants": [
+            "AI",
+            "аи",
+            "и-и"
+          ]
+        },
+        {
+          "term": "Дата Сайенс",
+          "variants": [
+            "дата сайнс",
+            "дейта саенс",
+            "Data Science"
+          ]
+        },
+        {
+          "term": "Клауд",
+          "variants": [
+            "Cloud"
+          ]
+        },
+        {
+          "term": "АВС",
+          "variants": [
+            "AWS",
+            "а в с",
+            "эй-дабл-ю-эс"
+          ]
+        },
+        {
+          "term": "Ажур",
+          "variants": [
+            "азур",
+            "Azure"
+          ]
+        },
+        {
+          "term": "Гугл Клауд",
+          "variants": [
+            "гугл-клауд",
+            "Google Cloud"
+          ]
+        },
+        {
+          "term": "Бэкенд",
+          "variants": [
+            "бэк-энд",
+            "Backend"
+          ]
+        },
+        {
+          "term": "Фронтенд",
+          "variants": [
+            "фронт-энд",
+            "Frontend"
+          ]
+        },
+        {
+          "term": "Фулстек",
+          "variants": [
+            "фуллстек",
+            "Fullstack"
+          ]
+        },
+        {
+          "term": "База данных",
+          "variants": [
+            "база-данных",
+            "Database"
+          ]
+        },
+        {
+          "term": "ЭсКьюЭл",
+          "variants": [
+            "SQL",
+            "сиквел",
+            "эс-кью-эл"
+          ]
+        },
+        {
+          "term": "НоуЭсКьюЭл",
+          "variants": [
+            "NoSQL",
+            "ноусиквел",
+            "ноу-эс-кью-эл"
+          ]
+        },
+        {
+          "term": "Постгрес",
+          "variants": [
+            "постгрес-кью-эл",
+            "PostgreSQL"
+          ]
+        },
+        {
+          "term": "МонгоДБ",
+          "variants": [
+            "монго дб",
+            "монго-дб",
+            "MongoDB"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Kafka",
+      "terms": [
+        {
+          "term": "Apache Kafka",
+          "variants": [
+            "Апач Кафка",
+            "Апаче Кафка",
+            "Кафка Апач"
+          ]
+        },
+        {
+          "term": "брокер",
+          "variants": [
+            "броккер",
+            "брокер сообщений"
+          ]
+        },
+        {
+          "term": "топик",
+          "variants": [
+            "тема",
+            "топик Kafka"
+          ]
+        },
+        {
+          "term": "партиция",
+          "variants": [
+            "partition",
+            "партишн"
+          ]
+        },
+        {
+          "term": "оффсет",
+          "variants": [
+            "офсет",
+            "offset"
+          ]
+        },
+        {
+          "term": "продюсер",
+          "variants": [
+            "производитель",
+            "producer"
+          ]
+        },
+        {
+          "term": "консьюмер",
+          "variants": [
+            "потребитель",
+            "consumer"
+          ]
+        },
+        {
+          "term": "консьюмер-группа",
+          "variants": [
+            "группа потребителей",
+            "consumer group",
+            "консьюмер группа"
+          ]
+        },
+        {
+          "term": "ZooKeeper",
+          "variants": [
+            "Зукипер",
+            "Зоукипер"
+          ]
+        },
+        {
+          "term": "KRaft",
+          "variants": [
+            "Крафт",
+            "KRaft mode"
+          ]
+        },
+        {
+          "term": "репликация",
+          "variants": [
+            "реплика"
+          ]
+        },
+        {
+          "term": "лидер",
+          "variants": [
+            "лидер партиции",
+            "leader"
+          ]
+        },
+        {
+          "term": "фолловер",
+          "variants": [
+            "последователь",
+            "follower"
+          ]
+        },
+        {
+          "term": "ISR",
+          "variants": [
+            "in-sync replicas",
+            "синхронные реплики",
+            "ай-эс-ар"
+          ]
+        },
+        {
+          "term": "контроллер",
+          "variants": [
+            "controller"
+          ]
+        },
+        {
+          "term": "лог",
+          "variants": [
+            "журнал"
+          ]
+        },
+        {
+          "term": "сегмент",
+          "variants": [
+            "сегмент лога"
+          ]
+        },
+        {
+          "term": "ретенция",
+          "variants": [
+            "хранение",
+            "retention"
+          ]
+        },
+        {
+          "term": "компакция",
+          "variants": [
+            "compact",
+            "сжатие"
+          ]
+        },
+        {
+          "term": "ключ сообщения",
+          "variants": [
+            "ключ",
+            "key"
+          ]
+        },
+        {
+          "term": "значение сообщения",
+          "variants": [
+            "значение",
+            "value"
+          ]
+        },
+        {
+          "term": "сериализация",
+          "variants": [
+            "serialization"
+          ]
+        },
+        {
+          "term": "десериализация",
+          "variants": [
+            "deserialization"
+          ]
+        },
+        {
+          "term": "Avro",
+          "variants": [
+            "Авро",
+            "Avro schema"
+          ]
+        },
+        {
+          "term": "Schema Registry",
+          "variants": [
+            "схема регистри",
+            "реестр схем"
+          ]
+        },
+        {
+          "term": "Confluent",
+          "variants": [
+            "Конфлюент",
+            "Confluent Platform"
+          ]
+        },
+        {
+          "term": "Kafka Connect",
+          "variants": [
+            "Кафка Коннект"
+          ]
+        },
+        {
+          "term": "Kafka Streams",
+          "variants": [
+            "Кафка Стримс"
+          ]
+        },
+        {
+          "term": "ksqlDB",
+          "variants": [
+            "ксклДБ",
+            "KSQL"
+          ]
+        },
+        {
+          "term": "MirrorMaker",
+          "variants": [
+            "МиррорМейкер",
+            "Mirror Maker"
+          ]
+        },
+        {
+          "term": "ребалансировка",
+          "variants": [
+            "rebalance",
+            "ребаланс"
+          ]
+        },
+        {
+          "term": "коммит",
+          "variants": [
+            "commit",
+            "подтверждение"
+          ]
+        },
+        {
+          "term": "poll",
+          "variants": [
+            "полл",
+            "polling",
+            "опрос"
+          ]
+        },
+        {
+          "term": "consumer lag",
+          "variants": [
+            "лаг консьюмера",
+            "отставание потребителя"
+          ]
+        },
+        {
+          "term": "throughput",
+          "variants": [
+            "пропускная способность",
+            "трупуть"
+          ]
+        },
+        {
+          "term": "latency",
+          "variants": [
+            "задержка",
+            "латентность"
+          ]
+        },
+        {
+          "term": "durability",
+          "variants": [
+            "долговечность",
+            "устойчивость"
+          ]
+        },
+        {
+          "term": "at-least-once",
+          "variants": [
+            "как минимум один раз",
+            "at least once"
+          ]
+        },
+        {
+          "term": "at-most-once",
+          "variants": [
+            "не более одного раза",
+            "at most once"
+          ]
+        },
+        {
+          "term": "exactly-once",
+          "variants": [
+            "ровно один раз",
+            "exactly once"
+          ]
+        },
+        {
+          "term": "idempotent producer",
+          "variants": [
+            "идемпотентный продюсер",
+            "idempotent"
+          ]
+        },
+        {
+          "term": "transaction",
+          "variants": [
+            "транзакция"
+          ]
+        },
+        {
+          "term": "acks",
+          "variants": [
+            "аккс",
+            "подтверждения"
+          ]
+        },
+        {
+          "term": "min.insync.replicas",
+          "variants": [
+            "мин инсинк репликас",
+            "минимум синхронных реплик"
+          ]
+        },
+        {
+          "term": "retention.ms",
+          "variants": [
+            "ретеншн мс",
+            "время хранения"
+          ]
+        },
+        {
+          "term": "segment.ms",
+          "variants": [
+            "сегмент мс",
+            "время сегмента"
+          ]
+        },
+        {
+          "term": "cleanup.policy",
+          "variants": [
+            "политика очистки",
+            "cleanup policy"
+          ]
+        },
+        {
+          "term": "compression",
+          "variants": [
+            "компрессия",
+            "сжатие"
+          ]
+        },
+        {
+          "term": "gzip",
+          "variants": [
+            "джип",
+            "гзип"
+          ]
+        },
+        {
+          "term": "snappy",
+          "variants": [
+            "снэппи",
+            "снаппи"
+          ]
+        },
+        {
+          "term": "lz4",
+          "variants": [
+            "эл-зед-4"
+          ]
+        },
+        {
+          "term": "zstd",
+          "variants": [
+            "зед-эс-ти-ди",
+            "zstandard"
+          ]
+        },
+        {
+          "term": "batch.size",
+          "variants": [
+            "размер батча",
+            "batch size"
+          ]
+        },
+        {
+          "term": "linger.ms",
+          "variants": [
+            "лингер мс",
+            "задержка"
+          ]
+        },
+        {
+          "term": "buffer.memory",
+          "variants": [
+            "буфер памяти",
+            "buffer memory"
+          ]
+        },
+        {
+          "term": "max.poll.records",
+          "variants": [
+            "макс полл рекордс",
+            "максимум записей за опрос"
+          ]
+        },
+        {
+          "term": "session.timeout.ms",
+          "variants": [
+            "таймаут сессии",
+            "session timeout"
+          ]
+        },
+        {
+          "term": "heartbeat",
+          "variants": [
+            "хартбит",
+            "сердцебиение"
+          ]
+        },
+        {
+          "term": "group coordinator",
+          "variants": [
+            "координатор группы"
+          ]
+        },
+        {
+          "term": "offset commit",
+          "variants": [
+            "коммит оффсета"
+          ]
+        },
+        {
+          "term": "auto.offset.reset",
+          "variants": [
+            "авто оффсет ресет",
+            "auto offset reset"
+          ]
+        },
+        {
+          "term": "earliest",
+          "variants": [
+            "эрлист",
+            "с самого начала"
+          ]
+        },
+        {
+          "term": "latest",
+          "variants": [
+            "лейтест",
+            "с последнего"
+          ]
+        },
+        {
+          "term": "none",
+          "variants": [
+            "ноун"
+          ]
+        },
+        {
+          "term": "partition key",
+          "variants": [
+            "ключ партиции"
+          ]
+        },
+        {
+          "term": "hash partitioning",
+          "variants": [
+            "хеш-партиционирование"
+          ]
+        },
+        {
+          "term": "round-robin",
+          "variants": [
+            "раунд-робин",
+            "круговой"
+          ]
+        },
+        {
+          "term": "sticky partitioning",
+          "variants": [
+            "липкое партиционирование",
+            "sticky"
+          ]
+        },
+        {
+          "term": "consumer rebalance",
+          "variants": [
+            "ребаланс консьюмера"
+          ]
+        },
+        {
+          "term": "static membership",
+          "variants": [
+            "статическое членство"
+          ]
+        },
+        {
+          "term": "cooperative rebalance",
+          "variants": [
+            "кооперативная ребалансировка",
+            "cooperative"
+          ]
+        },
+        {
+          "term": "eager rebalance",
+          "variants": [
+            "жадная ребалансировка",
+            "eager"
+          ]
+        },
+        {
+          "term": "KafkaAdminClient",
+          "variants": [
+            "админ клиент",
+            "Kafka admin client"
+          ]
+        },
+        {
+          "term": "KafkaConsumer",
+          "variants": [
+            "Кафка консьюмер",
+            "Kafka consumer"
+          ]
+        },
+        {
+          "term": "KafkaProducer",
+          "variants": [
+            "Кафка продюсер",
+            "Kafka producer"
+          ]
+        },
+        {
+          "term": "KafkaTemplate",
+          "variants": [
+            "Кафка темплейт",
+            "Kafka template"
+          ]
+        },
+        {
+          "term": "Spring Kafka",
+          "variants": [
+            "Спринг Кафка"
+          ]
+        },
+        {
+          "term": "Spring Boot",
+          "variants": [
+            "Спринг Бут"
+          ]
+        },
+        {
+          "term": "Streams DSL",
+          "variants": [
+            "стримс ДСЛ",
+            "DSL"
+          ]
+        },
+        {
+          "term": "Processor API",
+          "variants": [
+            "процессор API"
+          ]
+        },
+        {
+          "term": "KTable",
+          "variants": [
+            "Кей-Тейбл",
+            "K-Table"
+          ]
+        },
+        {
+          "term": "KStream",
+          "variants": [
+            "Кей-Стрим",
+            "K-Stream"
+          ]
+        },
+        {
+          "term": "GlobalKTable",
+          "variants": [
+            "Глобал Кей-Тейбл",
+            "Global KTable"
+          ]
+        },
+        {
+          "term": "window",
+          "variants": [
+            "окно",
+            "windowing"
+          ]
+        },
+        {
+          "term": "tumbling window",
+          "variants": [
+            "тумбл-окно",
+            "tumbling"
+          ]
+        },
+        {
+          "term": "hopping window",
+          "variants": [
+            "хоппинг окно",
+            "hopping"
+          ]
+        },
+        {
+          "term": "sliding window",
+          "variants": [
+            "слайдинг окно",
+            "sliding"
+          ]
+        },
+        {
+          "term": "session window",
+          "variants": [
+            "сессионное окно",
+            "session"
+          ]
+        },
+        {
+          "term": "state store",
+          "variants": [
+            "стор состояния"
+          ]
+        },
+        {
+          "term": "changelog",
+          "variants": [
+            "ченджлог",
+            "журнал изменений"
+          ]
+        },
+        {
+          "term": "repartition",
+          "variants": [
+            "репартиция",
+            "репартиционирование"
+          ]
+        },
+        {
+          "term": "through",
+          "variants": [
+            "тру",
+            "сквозной"
+          ]
+        },
+        {
+          "term": "join",
+          "variants": [
+            "джойн",
+            "соединение"
+          ]
+        },
+        {
+          "term": "aggregation",
+          "variants": [
+            "агрегация"
+          ]
+        },
+        {
+          "term": "reduce",
+          "variants": [
+            "редьюс",
+            "свертка"
+          ]
+        },
+        {
+          "term": "map",
+          "variants": [
+            "мэп",
+            "отображение"
+          ]
+        },
+        {
+          "term": "flatMap",
+          "variants": [
+            "флэтмэп",
+            "flat map"
+          ]
+        },
+        {
+          "term": "filter",
+          "variants": [
+            "фильтр"
+          ]
+        },
+        {
+          "term": "peek",
+          "variants": [
+            "пик",
+            "подглядывание"
+          ]
+        },
+        {
+          "term": "foreach",
+          "variants": [
+            "фор-ич",
+            "для каждого"
+          ]
+        },
+        {
+          "term": "to",
+          "variants": [
+            "ту"
+          ]
+        },
+        {
+          "term": "branch",
+          "variants": [
+            "бранч",
+            "ветвление"
+          ]
+        },
+        {
+          "term": "merge",
+          "variants": [
+            "мердж",
+            "слияние"
+          ]
+        },
+        {
+          "term": "cogroup",
+          "variants": [
+            "когруп",
+            "co-group"
+          ]
+        },
+        {
+          "term": "Kafka Connect source",
+          "variants": [
+            "источник",
+            "source connector"
+          ]
+        },
+        {
+          "term": "Kafka Connect sink",
+          "variants": [
+            "приемник",
+            "sink connector"
+          ]
+        },
+        {
+          "term": "JDBC source",
+          "variants": [
+            "джейдибиси источник"
+          ]
+        },
+        {
+          "term": "JDBC sink",
+          "variants": [
+            "джейдибиси приемник"
+          ]
+        },
+        {
+          "term": "Debezium",
+          "variants": [
+            "Дебезиум"
+          ]
+        },
+        {
+          "term": "CDC",
+          "variants": [
+            "си-ди-си",
+            "change data capture"
+          ]
+        },
+        {
+          "term": "Elasticsearch sink",
+          "variants": [
+            "эластиксерч",
+            "Elasticsearch connector"
+          ]
+        },
+        {
+          "term": "S3 sink",
+          "variants": [
+            "эс-три",
+            "S3 connector"
+          ]
+        },
+        {
+          "term": "Kafka REST Proxy",
+          "variants": [
+            "рест прокси",
+            "REST proxy"
+          ]
+        },
+        {
+          "term": "Kafka Schema Registry",
+          "variants": [
+            "схема регистри",
+            "schema registry"
+          ]
+        },
+        {
+          "term": "Confluent Control Center",
+          "variants": [
+            "контрол центр",
+            "control center"
+          ]
+        },
+        {
+          "term": "Confluent Cloud",
+          "variants": [
+            "конфлюент клауд"
+          ]
+        },
+        {
+          "term": "MSK",
+          "variants": [
+            "эм-эс-кей",
+            "Amazon MSK"
+          ]
+        },
+        {
+          "term": "Amazon MSK",
+          "variants": [
+            "Амазон МСК"
+          ]
+        },
+        {
+          "term": "Event Hubs",
+          "variants": [
+            "ивент хабс",
+            "Azure Event Hubs"
+          ]
+        },
+        {
+          "term": "Azure Event Hubs",
+          "variants": [
+            "Ажур ивент хабс"
+          ]
+        },
+        {
+          "term": "GCP Pub/Sub",
+          "variants": [
+            "джи-си-пи паб/саб",
+            "Google Pub/Sub"
+          ]
+        },
+        {
+          "term": "Redpanda",
+          "variants": [
+            "Редпанда",
+            "Red Panda"
+          ]
+        },
+        {
+          "term": "Pulsar",
+          "variants": [
+            "Пульсар",
+            "Apache Pulsar"
+          ]
+        },
+        {
+          "term": "RabbitMQ",
+          "variants": [
+            "Раббит Эм-Кью",
+            "Rabbit MQ"
+          ]
+        },
+        {
+          "term": "ActiveMQ",
+          "variants": [
+            "Актив Эм-Кью",
+            "Active MQ"
+          ]
+        },
+        {
+          "term": "NATS",
+          "variants": [
+            "Натс"
+          ]
+        },
+        {
+          "term": "Kafka protocol",
+          "variants": [
+            "протокол Кафки"
+          ]
+        },
+        {
+          "term": "wire format",
+          "variants": [
+            "вайр формат",
+            "формат провода"
+          ]
+        },
+        {
+          "term": "binary protocol",
+          "variants": [
+            "бинарный протокол"
+          ]
+        },
+        {
+          "term": "metadata",
+          "variants": [
+            "метаданные"
+          ]
+        },
+        {
+          "term": "controller epoch",
+          "variants": [
+            "эпоха контроллера"
+          ]
+        },
+        {
+          "term": "leader epoch",
+          "variants": [
+            "эпоха лидера"
+          ]
+        },
+        {
+          "term": "high watermark",
+          "variants": [
+            "хай ватермарк",
+            "верхняя отметка"
+          ]
+        },
+        {
+          "term": "log end offset",
+          "variants": [
+            "лог энд оффсет",
+            "конец лога"
+          ]
+        },
+        {
+          "term": "replica lag",
+          "variants": [
+            "лаг реплики"
+          ]
+        },
+        {
+          "term": "unclean leader election",
+          "variants": [
+            "нечистые выборы лидера",
+            "unclean leader"
+          ]
+        },
+        {
+          "term": "preferred leader",
+          "variants": [
+            "предпочтительный лидер"
+          ]
+        },
+        {
+          "term": "rack awareness",
+          "variants": [
+            "осведомленность о стойках"
+          ]
+        },
+        {
+          "term": "acks=all",
+          "variants": [
+            "аккс=ол",
+            "acks all"
+          ]
+        },
+        {
+          "term": "acks=0",
+          "variants": [
+            "аккс=зеро",
+            "acks zero"
+          ]
+        },
+        {
+          "term": "acks=1",
+          "variants": [
+            "аккс=ван",
+            "acks one"
+          ]
+        },
+        {
+          "term": "delivery semantics",
+          "variants": [
+            "семантика доставки"
+          ]
+        },
+        {
+          "term": "message ordering",
+          "variants": [
+            "порядок сообщений"
+          ]
+        },
+        {
+          "term": "key-based ordering",
+          "variants": [
+            "упорядочивание по ключу"
+          ]
+        },
+        {
+          "term": "global ordering",
+          "variants": [
+            "глобальный порядок"
+          ]
+        },
+        {
+          "term": "partition count",
+          "variants": [
+            "количество партиций"
+          ]
+        },
+        {
+          "term": "replication factor",
+          "variants": [
+            "фактор репликации"
+          ]
+        },
+        {
+          "term": "topic configuration",
+          "variants": [
+            "конфигурация топика",
+            "topic config"
+          ]
+        },
+        {
+          "term": "log retention",
+          "variants": [
+            "хранение логов"
+          ]
+        },
+        {
+          "term": "log compaction",
+          "variants": [
+            "компакция логов"
+          ]
+        },
+        {
+          "term": "delete policy",
+          "variants": [
+            "политика удаления"
+          ]
+        },
+        {
+          "term": "compact policy",
+          "variants": [
+            "политика компакции"
+          ]
+        },
+        {
+          "term": "time-based retention",
+          "variants": [
+            "хранение по времени"
+          ]
+        },
+        {
+          "term": "size-based retention",
+          "variants": [
+            "хранение по размеру"
+          ]
+        },
+        {
+          "term": "Kafka CLI",
+          "variants": [
+            "кафка кли",
+            "kafka command line"
+          ]
+        },
+        {
+          "term": "kafka-topics.sh",
+          "variants": [
+            "кафка топикс",
+            "kafka-topics"
+          ]
+        },
+        {
+          "term": "kafka-console-producer.sh",
+          "variants": [
+            "кафка консоль продюсер",
+            "console producer"
+          ]
+        },
+        {
+          "term": "kafka-console-consumer.sh",
+          "variants": [
+            "кафка консоль консьюмер",
+            "console consumer"
+          ]
+        },
+        {
+          "term": "kafka-configs.sh",
+          "variants": [
+            "кафка конфигс",
+            "kafka-configs"
+          ]
+        },
+        {
+          "term": "kafka-reassign-partitions.sh",
+          "variants": [
+            "кафка реассайн",
+            "reassign partitions"
+          ]
+        },
+        {
+          "term": "kafka-dump-log.sh",
+          "variants": [
+            "кафка дамп лог",
+            "dump log"
+          ]
+        },
+        {
+          "term": "kafka-consumer-groups.sh",
+          "variants": [
+            "кафка консьюмер группы",
+            "consumer groups"
+          ]
+        },
+        {
+          "term": "kafka-producer-perf-test.sh",
+          "variants": [
+            "кафка перф тест",
+            "producer perf"
+          ]
+        },
+        {
+          "term": "kafka-consumer-perf-test.sh",
+          "variants": [
+            "кафка консьюмер перф",
+            "consumer perf"
+          ]
+        },
+        {
+          "term": "JMX",
+          "variants": [
+            "джей-эм-икс",
+            "Java Management Extensions"
+          ]
+        },
+        {
+          "term": "metrics",
+          "variants": [
+            "метрики"
+          ]
+        },
+        {
+          "term": "monitoring",
+          "variants": [
+            "мониторинг"
+          ]
+        },
+        {
+          "term": "Grafana",
+          "variants": [
+            "Графана"
+          ]
+        },
+        {
+          "term": "Prometheus",
+          "variants": [
+            "Прометей"
+          ]
+        },
+        {
+          "term": "Datadog",
+          "variants": [
+            "Датадог"
+          ]
+        },
+        {
+          "term": "New Relic",
+          "variants": [
+            "Нью Релик",
+            "NewRelic"
+          ]
+        },
+        {
+          "term": "Splunk",
+          "variants": [
+            "Спланк"
+          ]
+        },
+        {
+          "term": "ELK",
+          "variants": [
+            "эл-кей",
+            "Elasticsearch Logstash Kibana"
+          ]
+        },
+        {
+          "term": "Logstash",
+          "variants": [
+            "Логсташ"
+          ]
+        },
+        {
+          "term": "Kibana",
+          "variants": [
+            "Кибана"
+          ]
+        },
+        {
+          "term": "Elasticsearch",
+          "variants": [
+            "Эластиксерч",
+            "Elastic Search"
+          ]
+        },
+        {
+          "term": "Kafka lag monitoring",
+          "variants": [
+            "мониторинг лага",
+            "lag monitoring"
+          ]
+        },
+        {
+          "term": "Burrow",
+          "variants": [
+            "Барроу"
+          ]
+        },
+        {
+          "term": "Kafka Manager",
+          "variants": [
+            "кафка менеджер"
+          ]
+        },
+        {
+          "term": "Cruise Control",
+          "variants": [
+            "круиз контроль"
+          ]
+        },
+        {
+          "term": "Kafka MirrorMaker 2",
+          "variants": [
+            "миррор мейкер 2",
+            "MirrorMaker 2"
+          ]
+        },
+        {
+          "term": "active-active replication",
+          "variants": [
+            "активная-активная репликация",
+            "active-active"
+          ]
+        },
+        {
+          "term": "active-passive replication",
+          "variants": [
+            "активная-пассивная репликация",
+            "active-passive"
+          ]
+        },
+        {
+          "term": "disaster recovery",
+          "variants": [
+            "восстановление после сбоев",
+            "DR"
+          ]
+        },
+        {
+          "term": "failover",
+          "variants": [
+            "фейловер",
+            "переключение"
+          ]
+        },
+        {
+          "term": "high availability",
+          "variants": [
+            "высокая доступность",
+            "HA"
+          ]
+        },
+        {
+          "term": "scalability",
+          "variants": [
+            "масштабируемость"
+          ]
+        },
+        {
+          "term": "elasticity",
+          "variants": [
+            "эластичность"
+          ]
+        },
+        {
+          "term": "partitioning strategy",
+          "variants": [
+            "стратегия партиционирования"
+          ]
+        },
+        {
+          "term": "key hashing",
+          "variants": [
+            "хеширование ключа"
+          ]
+        },
+        {
+          "term": "murmur2",
+          "variants": [
+            "мурмур 2",
+            "murmur2 hash"
+          ]
+        },
+        {
+          "term": "consistent hashing",
+          "variants": [
+            "консистентное хеширование"
+          ]
+        },
+        {
+          "term": "custom partitioner",
+          "variants": [
+            "пользовательский партиционер"
+          ]
+        },
+        {
+          "term": "interceptor",
+          "variants": [
+            "интерцептор"
+          ]
+        },
+        {
+          "term": "serializer",
+          "variants": [
+            "сериализатор"
+          ]
+        },
+        {
+          "term": "deserializer",
+          "variants": [
+            "десериализатор"
+          ]
+        },
+        {
+          "term": "StringSerializer",
+          "variants": [
+            "стринг сериализатор",
+            "string serializer"
+          ]
+        },
+        {
+          "term": "ByteArraySerializer",
+          "variants": [
+            "байт-массив сериализатор",
+            "byte array serializer"
+          ]
+        },
+        {
+          "term": "KafkaAvroSerializer",
+          "variants": [
+            "кафка авро сериализатор",
+            "avro serializer"
+          ]
+        },
+        {
+          "term": "KafkaJsonSerializer",
+          "variants": [
+            "кафка джейсон сериализатор",
+            "json serializer"
+          ]
+        },
+        {
+          "term": "KafkaProtobufSerializer",
+          "variants": [
+            "кафка протобуф сериализатор",
+            "protobuf serializer"
+          ]
+        },
+        {
+          "term": "Protobuf",
+          "variants": [
+            "Протобуф",
+            "Protocol Buffers"
+          ]
+        },
+        {
+          "term": "Thrift",
+          "variants": [
+            "Трифт",
+            "Apache Thrift"
+          ]
+        },
+        {
+          "term": "JSON Schema",
+          "variants": [
+            "джейсон схема"
+          ]
+        },
+        {
+          "term": "schema evolution",
+          "variants": [
+            "эволюция схемы"
+          ]
+        },
+        {
+          "term": "backward compatibility",
+          "variants": [
+            "обратная совместимость"
+          ]
+        },
+        {
+          "term": "forward compatibility",
+          "variants": [
+            "прямая совместимость"
+          ]
+        },
+        {
+          "term": "full compatibility",
+          "variants": [
+            "полная совместимость"
+          ]
+        },
+        {
+          "term": "schema registry compatibility",
+          "variants": [
+            "совместимость схем",
+            "compatibility"
+          ]
+        },
+        {
+          "term": "Confluent Schema Registry",
+          "variants": [
+            "конфлюент схема регистри"
+          ]
+        },
+        {
+          "term": "Avro schema",
+          "variants": [
+            "авро схема"
+          ]
+        },
+        {
+          "term": "record",
+          "variants": [
+            "рекорд",
+            "запись"
+          ]
+        },
+        {
+          "term": "field",
+          "variants": [
+            "филд",
+            "поле"
+          ]
+        },
+        {
+          "term": "namespace",
+          "variants": [
+            "неймспейс",
+            "пространство имен"
+          ]
+        },
+        {
+          "term": "topic naming convention",
+          "variants": [
+            "соглашение об именах",
+            "naming convention"
+          ]
+        },
+        {
+          "term": "event sourcing",
+          "variants": [
+            "событийный источник"
+          ]
+        },
+        {
+          "term": "CQRS",
+          "variants": [
+            "си-кью-ар-эс",
+            "Command Query Responsibility Segregation"
+          ]
+        },
+        {
+          "term": "event-driven architecture",
+          "variants": [
+            "событийно-ориентированная архитектура",
+            "EDA"
+          ]
+        },
+        {
+          "term": "microservices",
+          "variants": [
+            "микросервисы",
+            "micro services"
+          ]
+        },
+        {
+          "term": "message bus",
+          "variants": [
+            "шина сообщений"
+          ]
+        },
+        {
+          "term": "pub/sub",
+          "variants": [
+            "паб/саб",
+            "publish/subscribe"
+          ]
+        },
+        {
+          "term": "point-to-point",
+          "variants": [
+            "точка-точка",
+            "point to point"
+          ]
+        },
+        {
+          "term": "queue",
+          "variants": [
+            "очередь"
+          ]
+        },
+        {
+          "term": "topic",
+          "variants": [
+            "топик",
+            "тема"
+          ]
+        },
+        {
+          "term": "partition",
+          "variants": [
+            "партиция",
+            "раздел"
+          ]
+        },
+        {
+          "term": "offset",
+          "variants": [
+            "оффсет",
+            "смещение"
+          ]
+        },
+        {
+          "term": "consumer",
+          "variants": [
+            "консьюмер",
+            "потребитель"
+          ]
+        },
+        {
+          "term": "producer",
+          "variants": [
+            "продюсер",
+            "производитель"
+          ]
+        },
+        {
+          "term": "broker",
+          "variants": [
+            "брокер",
+            "броккер"
+          ]
+        },
+        {
+          "term": "cluster",
+          "variants": [
+            "кластер"
+          ]
+        },
+        {
+          "term": "node",
+          "variants": [
+            "нода",
+            "узел"
+          ]
+        },
+        {
+          "term": "controller",
+          "variants": [
+            "контроллер",
+            "контролер"
+          ]
+        },
+        {
+          "term": "leader",
+          "variants": [
+            "лидер"
+          ]
+        },
+        {
+          "term": "follower",
+          "variants": [
+            "фолловер",
+            "последователь"
+          ]
+        },
+        {
+          "term": "replica",
+          "variants": [
+            "реплика"
+          ]
+        },
+        {
+          "term": "log",
+          "variants": [
+            "лог",
+            "журнал"
+          ]
+        },
+        {
+          "term": "segment",
+          "variants": [
+            "сегмент"
+          ]
+        },
+        {
+          "term": "retention",
+          "variants": [
+            "ретенция",
+            "хранение"
+          ]
+        },
+        {
+          "term": "compaction",
+          "variants": [
+            "компакция",
+            "сжатие"
+          ]
+        },
+        {
+          "term": "cleanup",
+          "variants": [
+            "клинап",
+            "очистка"
+          ]
+        },
+        {
+          "term": "policy",
+          "variants": [
+            "полиси",
+            "политика"
+          ]
+        },
+        {
+          "term": "config",
+          "variants": [
+            "конфиг",
+            "конфигурация"
+          ]
+        },
+        {
+          "term": "property",
+          "variants": [
+            "проперти",
+            "свойство"
+          ]
+        },
+        {
+          "term": "parameter",
+          "variants": [
+            "параметр"
+          ]
+        },
+        {
+          "term": "option",
+          "variants": [
+            "опция"
+          ]
+        },
+        {
+          "term": "flag",
+          "variants": [
+            "флаг"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -11,6 +11,12 @@ import sys
 def main() -> None:
     from logger import setup
     setup()
+    # VPN clients often configure WinINET (Internet Options) rather than
+    # proxy environment variables; Python ignores that path when NO_PROXY is
+    # set, so mirror the system proxy into the environment before any cloud
+    # client (Groq SDK, urllib, httpx) is created.
+    from system_proxy import apply_system_proxy
+    apply_system_proxy()
     from storage import migrate_legacy_state
     migrate_legacy_state()
     from credentials import load_tokens

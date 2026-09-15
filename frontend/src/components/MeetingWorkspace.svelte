@@ -1,8 +1,8 @@
 <script>
-  import { FileText, FolderOpen, MessageCircle, Sparkles } from 'lucide-svelte';
+  import { BarChart3, FileText, FolderOpen, MessageCircle, Sparkles } from 'lucide-svelte';
   import {
-    meetingTab, transcript, analysis, analysisState,
-    questionHistory, questionState, currentMeeting, meetings, meetingTitle,
+    meetingTab, transcript, analysis,
+    questionHistory, currentMeeting, meetings, meetingTitle,
   } from '../lib/store.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
   import { formatDateTime } from '../lib/format.js';
@@ -11,6 +11,7 @@
   import TranscriptView from './TranscriptView.svelte';
   import SummaryView from './SummaryView.svelte';
   import QuestionsView from './QuestionsView.svelte';
+  import ParticipationView from './ParticipationView.svelte';
 
   $: questionCount = $questionHistory.length;
 
@@ -87,10 +88,8 @@
     >
       <Sparkles size={16} />
       {$t('workspace.summary')}
-      {#if $analysisState === 'running'}
-        <span class="activity" title={$t('workspace.summaryCreating')}></span>
-      {:else if $analysis}
-        <span class="ready" title={$t('workspace.summaryReady')}>✓</span>
+      {#if $analysis}
+        <span class="status-pill status-pill-sm ok" title={$t('workspace.summaryReady')}>✓</span>
       {/if}
     </button>
     <button
@@ -101,12 +100,20 @@
     >
       <MessageCircle size={16} />
       {$t('workspace.questions')}
-      {#if questionCount > 0}<span class="count">{questionCount}</span>{/if}
-      {#if $questionState === 'running'}<span class="activity" title={$t('workspace.searchingAnswer')}></span>{/if}
+      {#if questionCount > 0}<span class="status-pill status-pill-sm">{questionCount}</span>{/if}
+    </button>
+    <button
+      class:active={$meetingTab === 'participation'}
+      aria-selected={$meetingTab === 'participation'}
+      role="tab"
+      on:click={() => meetingTab.set('participation')}
+    >
+      <BarChart3 size={16} />
+      {$t('workspace.participation')}
     </button>
   </div>
 
-  <div class="panel card">
+  <div class="panel">
     <div class="pane" class:active={$meetingTab === 'transcript'} role="tabpanel">
       <TranscriptView />
     </div>
@@ -115,6 +122,9 @@
     </div>
     <div class="pane" class:active={$meetingTab === 'questions'} role="tabpanel">
       <QuestionsView />
+    </div>
+    <div class="pane" class:active={$meetingTab === 'participation'} role="tabpanel">
+      <ParticipationView />
     </div>
   </div>
 </section>
@@ -151,22 +161,7 @@
   }
   .tabs button:hover { color: var(--text); background: rgba(var(--accent-rgb), 0.07); }
   .tabs button.active { color: var(--text); background: var(--bg-elev); border-color: var(--border); }
-  .count, .ready {
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-full);
-    background: var(--bg-elev-2);
-    color: var(--text-dim);
-    font-size: var(--font-size-micro);
-  }
-  .ready { color: var(--success-text); }
-  .activity { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1.15s ease-in-out infinite; }
   .panel { flex: 1; min-height: 0; overflow: hidden; }
   .pane { display: none; width: 100%; height: 100%; min-height: 0; }
   .pane.active { display: flex; }
-  @keyframes pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
 </style>

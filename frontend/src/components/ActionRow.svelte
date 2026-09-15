@@ -18,7 +18,7 @@
   {#if $$slots.icon}<span class="action-icon" class:success={iconClass === 'success'}><slot name="icon" /></span>{/if}
   <span class="button-copy">
     <strong><slot name="title" /></strong>
-    {#if $$slots.subtitle}<small><slot name="subtitle" /></small>{/if}
+    {#if $$slots.subtitle}<small class="hint"><slot name="subtitle" /></small>{/if}
   </span>
 </button>
 
@@ -40,7 +40,6 @@
   .action-row.primary:hover:not(:disabled) { border-color: var(--accent); }
   .action-row.wav-ready { border-color: transparent; background: transparent; }
   .action-row.wav-ready:hover:not(:disabled) { border-color: transparent; background: var(--surface-subtle); }
-  .action-row.wav-ready:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .action-row.secondary { min-height: 38px; color: var(--text-dim); }
   .action-row.secondary:hover:not(:disabled) { color: var(--text); background: var(--surface-subtle); }
   .action-row:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -56,5 +55,4 @@
 
   .button-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
   .button-copy strong { font-size: var(--font-size-body); line-height: var(--line-height-tight); font-weight: var(--font-weight-semibold); color: var(--text); }
-  .button-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
 </style>

@@ -68,6 +68,13 @@ describe('translate', () => {
       messages.ru['common.yes'] = saved;
     }
   });
+  test('plain {{#if}} block hides for an empty param and shows for a filled one', () => {
+    assert.equal(translate('en', 'summary.model', { model: 'm1', parts: 1, usage: '' }), 'Model: m1');
+    assert.equal(
+      translate('en', 'summary.model', { model: 'm1', parts: 1, usage: '18.4k tokens · $0.01' }),
+      'Model: m1 · 18.4k tokens · $0.01',
+    );
+  });
   test('ui_language round-trip: en yields en strings', () => {
     const lang = 'en';
     assert.equal(translate(lang, 'settings.interfaceLanguage'), 'Interface language');
@@ -88,30 +95,30 @@ describe('translate', () => {
 
 describe('translatePlural', () => {
   test('translatePlural ru: count=1 -> .one', () => {
-    assert.equal(translatePlural('ru', 'summary.part', 1, { value: 1 }), '1 часть');
+    assert.equal(translatePlural('ru', 'summary.token', 1, { tokens: 1 }), '1 токен');
   });
   test('translatePlural ru: count=2-4 -> .few', () => {
-    assert.equal(translatePlural('ru', 'summary.part', 2, { value: 2 }), '2 части');
-    assert.equal(translatePlural('ru', 'summary.part', 3, { value: 3 }), '3 части');
-    assert.equal(translatePlural('ru', 'summary.part', 4, { value: 4 }), '4 части');
+    assert.equal(translatePlural('ru', 'summary.token', 2, { tokens: 2 }), '2 токена');
+    assert.equal(translatePlural('ru', 'summary.token', 3, { tokens: 3 }), '3 токена');
+    assert.equal(translatePlural('ru', 'summary.token', 4, { tokens: 4 }), '4 токена');
   });
   test('translatePlural ru: count=5+ -> .many', () => {
-    assert.equal(translatePlural('ru', 'summary.part', 5, { value: 5 }), '5 частей');
-    assert.equal(translatePlural('ru', 'summary.part', 11, { value: 11 }), '11 частей');
-    assert.equal(translatePlural('ru', 'summary.part', 21, { value: 21 }), '21 часть');
-    assert.equal(translatePlural('ru', 'summary.part', 22, { value: 22 }), '22 части');
+    assert.equal(translatePlural('ru', 'summary.token', 5, { tokens: 5 }), '5 токенов');
+    assert.equal(translatePlural('ru', 'summary.token', 11, { tokens: 11 }), '11 токенов');
+    assert.equal(translatePlural('ru', 'summary.token', 21, { tokens: 21 }), '21 токен');
+    assert.equal(translatePlural('ru', 'summary.token', 22, { tokens: 22 }), '22 токена');
   });
   test('translatePlural en: count=1 -> .one', () => {
-    assert.equal(translatePlural('en', 'summary.part', 1, { value: 1 }), '1 part');
+    assert.equal(translatePlural('en', 'summary.token', 1, { tokens: 1 }), '1 token');
   });
   test('translatePlural en: count=3 -> .other', () => {
-    assert.equal(translatePlural('en', 'summary.part', 3, { value: 3 }), '3 parts');
+    assert.equal(translatePlural('en', 'summary.token', 3, { tokens: 3 }), '3 tokens');
   });
   test('translatePlural de: count=1 -> .one', () => {
-    assert.equal(translatePlural('de', 'summary.part', 1, { value: 1 }), '1 Teil');
+    assert.equal(translatePlural('de', 'summary.token', 1, { tokens: 1 }), '1 Token');
   });
   test('translatePlural de: count=3 -> .other', () => {
-    assert.equal(translatePlural('de', 'summary.part', 3, { value: 3 }), '3 Teile');
+    assert.equal(translatePlural('de', 'summary.token', 3, { tokens: 3 }), '3 Tokens');
   });
 });
 
@@ -162,6 +169,80 @@ describe('dictionary completeness', () => {
         for (const loc of Object.keys(messages)) {
           assert.ok(messages[loc][match[1]], `${loc} missing backend key: ${match[1]}`);
         }
+      }
+    }
+  });
+  test('native-feature keys exist in all 15 locales', () => {
+    const locales = ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi'];
+    const keys = [
+      'engine.native',
+      'sidebar.modelGroupNative',
+      'sidebar.nativeEngineHint',
+      'sidebar.nativeFinalOnly',
+      'localSetup.componentNativeModel',
+      'warn.nativeLanguageFallback',
+      'improve.nativeGlossaryNote',
+    ];
+    for (const locale of locales) {
+      for (const key of keys) {
+        const out = translate(locale, key);
+        assert.notEqual(out, key, `${locale}: ${key} must be defined`);
+        assert.notEqual(out, '', `${locale}: ${key} must not be empty`);
+      }
+    }
+  });
+  test('glossary-feature keys exist in all 15 locales', () => {
+    const locales = ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi'];
+    const keys = [
+      'glossary.counterTerms',
+      'glossary.counterPrompt',
+      'glossary.counterTruncated',
+      'glossary.counterBudget',
+      'glossary.counterExcluded',
+      'glossary.dragToReorder',
+      'glossary.draftTarget',
+      'glossary.draftExternal',
+      'glossary.externalHint',
+      'glossary.externalPromptLabel',
+      'glossary.externalCopy',
+      'glossary.externalCopied',
+      'glossary.externalCopyFailed',
+      'glossary.externalPaste',
+      'glossary.externalImport',
+      'glossary.externalErrorHint',
+      'glossary.generateMore',
+      'glossary.generateMoreCount',
+      'error.draftImportFailed',
+      'glossary.excludeFromPrompt',
+      'glossary.includeInPrompt',
+      'glossary.excludedHint',
+      'glossary.manage',
+      'glossary.search',
+      'glossary.addTerm',
+      'glossary.edit',
+      'glossary.empty',
+      'glossary.autoApply',
+      'glossary.autoApplyDesc',
+      'glossary.autoAppliedTitle',
+      'glossary.autoAppliedHint',
+      'glossary.generate',
+      'glossary.generateHint',
+      'glossary.draftName',
+      'glossary.draftDescription',
+      'glossary.draftSave',
+      'glossary.draftDirty',
+      'glossary.draftTitle',
+      'glossary.draftGenerated',
+      'glossary.draftNotReady',
+      'glossary.draftManual',
+      'error.draftDescriptionRequired',
+      'error.draftProviderNotReady',
+    ];
+    for (const locale of locales) {
+      for (const key of keys) {
+        const out = translate(locale, key);
+        assert.notEqual(out, key, `${locale}: ${key} must be defined`);
+        assert.notEqual(out, '', `${locale}: ${key} must not be empty`);
       }
     }
   });

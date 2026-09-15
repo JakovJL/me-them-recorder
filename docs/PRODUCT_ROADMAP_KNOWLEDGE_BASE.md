@@ -3,6 +3,27 @@
 Status: proposed roadmap. This document records product direction; it does not
 change the current implementation contract.
 
+> **Revision note (2026-09-12).** Written early in the alpha; since then the
+> project shipped several of this roadmap's Stage 1/Stage 2 items in a different
+> shape. Current status, per section:
+>
+> - Stage 1 «make history useful»: automatic saving, full-text history search,
+>   Markdown export, global hotkeys, and source-audio retention/re-transcribe
+>   are **shipped**. A derived SQLite/FTS index is **not** built — history is
+>   still an O(N) JSON scan (see PLANS.md «Технические заметки»); the local MCP
+>   server (Stage 2 item 4) shipped first, in stdio form.
+> - Stage 2 «knowledge layer»: the read-only MCP server is **shipped**
+>   (`mcp/`, registered from Settings). Cross-meeting Q&A, the actions board,
+>   project digests, and persistent people/glossary remain **open ideas** in
+>   this document; root `PLANS.md` holds the newer user-request list (history
+>   age filter, meeting tags, recent Q&A questions, glossary UX rework +
+>   AI-draft, timecode→audio seek, auto-send research) and the cross-meeting
+>   index note from «Технические заметки».
+> - Stage 3 (sync/teams/monetization): unchanged, still deferred.
+>
+> This file stays as the long-term product-direction record; working priorities
+> live in root `PLANS.md`. Update this note when another item ships.
+
 ## Product direction
 
 Move Me/Them Recorder from a recorder with transcription into a local,

@@ -9,13 +9,14 @@
   import {
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
-    transcriptionStage, channelHealth, recordingElapsed, currentMeeting, analysisState,
+    transcriptionStage, channelHealth, displayDuration, analysisState,
     analysisProgress, questionState, questionProgress, modelsState, modelDownload, settings,
-    meetingTitle, themName, meetingMetaLoaded, meetingMetaMode,
+    meetingTitle, themName, meetingMetaLoaded, meetingMetaMode, view,
   } from '../lib/store.js';
   import { transcribe, retrySave, save, openFolder } from '../lib/recorder.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
+  import AudioPlayer from './AudioPlayer.svelte';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -148,10 +149,10 @@
   $: resultMeta = $t('rightbar.resultMeta', {
     count: $transcript.length,
     mode: $t('mode.' + resultMode),
-    // While re-transcribing, an opened saved meeting still carries the old
-    // duration. Do not present it as the duration of the in-flight operation;
-    // the final done event supplies the duration of the new segments.
-    duration: formatDuration(transcribing ? 0 : ($currentMeeting?.duration ?? $recordingElapsed)),
+    // The duration of the meeting this line describes, from the same store the
+    // recorder readout uses. This line only renders in the ``ready`` stage, so
+    // an in-flight transcription never reaches here.
+    duration: formatDuration($displayDuration),
   });
   // The backend phase-encodes (done, total) — raw counts read as noise like
   // "1/1000" — so decode the phase and show an overall percent instead.
@@ -183,8 +184,8 @@
 
 <aside class="right">
   {#if !metaLocked}
-    <section class="meeting-meta">
-      <span class="meta-label">{$t('rightbar.meetingDetails')}</span>
+    <section class="meeting-meta panel">
+      <span class="eyebrow strong meta-label">{$t('rightbar.meetingDetails')}</span>
       <input
         class="input meta-input"
         bind:value={$meetingTitle}
@@ -203,11 +204,11 @@
       {/if}
     </section>
   {/if}
-  <section class="stage-card" aria-live="polite">
+  <section class="stage-card panel" aria-live="polite">
     {#key stage}
       <div class="stage-body">
         {#if recording || paused}
-          <span class="action-icon live"><span class="dot" class:paused></span></span>
+          <span class="action-icon live"><span class="lamp lamp-lg" class:danger={!paused} class:pause={paused}></span></span>
           <span class="button-copy">
             <strong>{$t(paused ? 'rightbar.recordingPaused' : 'rightbar.recordingOn')}</strong>
           </span>
@@ -224,15 +225,15 @@
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
           <span class="button-copy grow">
             <strong>{$t('rightbar.modelDownloading', { name: modelDlName })}</strong>
-            <div class="meter"><span style="width: {modelDlPct}%"></span></div>
-            <small>{$t('rightbar.modelDownloadProgress', { percent: modelDlPct, done: formatBytes(modelDl.done_bytes, $t), total: formatBytes(modelDl.total_bytes, $t), speed: `${formatBytes(Math.round(modelDl.speed_bps), $t)}${$t('unit.perSecond')}` })}</small>
+            <div class="progress"><span class="progress-fill" style="width: {modelDlPct}%"></span></div>
+            <small class="hint">{$t('rightbar.modelDownloadProgress', { percent: modelDlPct, done: formatBytes(modelDl.done_bytes, $t), total: formatBytes(modelDl.total_bytes, $t), speed: `${formatBytes(Math.round(modelDl.speed_bps), $t)}${$t('unit.perSecond')}` })}</small>
             <button class="btn btn-danger btn-sm retry" on:click={cancelModelDownload}>{$t('settings.localModelsCancel')}</button>
           </span>
         {:else if modelDlError}
           <span class="action-icon danger"><AlertTriangle size={18} /></span>
           <span class="button-copy grow">
             <strong>{$t('rightbar.modelDownloadError', { name: modelDlName })}</strong>
-            <small>{$msg(modelDl.error, 'error.modelDownloadFailed')}</small>
+            <small class="hint danger">{$msg(modelDl.error, 'error.modelDownloadFailed')}</small>
             <button class="btn btn-danger btn-sm retry" on:click={() => retryModelDownload(modelDl.model_id)}>{$t('recorder.retry')}</button>
           </span>
         {:else if prewarmingModel}
@@ -240,11 +241,22 @@
           <span class="button-copy grow">
             <strong>{$t('rightbar.modelPrewarming', { name: modelDlName })}</strong>
           </span>
+        {:else if transcribing && $view === 'recorder'}
+          <!-- Single-spinner rule: on the recorder screen the central lens
+               already spins; the sidebar card carries no icon at all (an
+               idle square with a dot reads as a broken state) — copy,
+               bar, and cancel take the full width. -->
+          <span class="button-copy grow">
+            <strong>{$t('rightbar.' + transcribingLabel)}</strong>
+            <div class="progress" class:indeterminate={transcribingIndeterminate}><span class="progress-fill" style="width: {decoded.percent}%"></span></div>
+            {#if !transcribingIndeterminate}<small>{decoded.percent}%</small>{/if}
+            <button class="btn btn-danger btn-sm retry" on:click={cancelTranscription}>{$t('rightbar.cancelTranscription')}</button>
+          </span>
         {:else if transcribing}
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
           <span class="button-copy grow">
             <strong>{$t('rightbar.' + transcribingLabel)}</strong>
-            <div class="meter" class:indeterminate={transcribingIndeterminate}><span style="width: {decoded.percent}%"></span></div>
+            <div class="progress" class:indeterminate={transcribingIndeterminate}><span class="progress-fill" style="width: {decoded.percent}%"></span></div>
             {#if !transcribingIndeterminate}<small>{decoded.percent}%</small>{/if}
             <button class="btn btn-danger btn-sm retry" on:click={cancelTranscription}>{$t('rightbar.cancelTranscription')}</button>
           </span>
@@ -252,8 +264,8 @@
           <span class="action-icon danger"><AlertTriangle size={18} /></span>
           <span class="button-copy grow">
             <strong>{$t('status.transcriptionError')}</strong>
-            <small>{$msg($transcriptionError, 'recorder.unknownError')}</small>
-            <button class="retry" on:click={transcribe}>{$t('recorder.retry')}</button>
+            <small class="hint danger">{$msg($transcriptionError, 'recorder.unknownError')}</small>
+            <button class="btn btn-primary btn-sm retry" on:click={transcribe}>{$t('recorder.retry')}</button>
           </span>
         {:else if ready}
           <div class="result-meta">{resultMeta}</div>
@@ -268,13 +280,13 @@
             </span>
             <span class="button-copy">
               <strong>{$t(savingTranscript ? 'rightbar.savingTranscript' : transcriptSaved ? 'rightbar.transcriptSaved' : 'rightbar.saveTranscript')}</strong>
-              <small>{$t($transcriptDraft ? 'rightbar.draftSaveBlocked' : transcriptSaved ? 'rightbar.resaveHint' : 'rightbar.saveFormatHintAlt')}</small>
+              <small class="hint">{$t($transcriptDraft ? 'rightbar.draftSaveBlocked' : transcriptSaved ? 'rightbar.resaveHint' : 'rightbar.saveFormatHintAlt')}</small>
             </span>
           </button>
           <button class="action-row secondary" on:click={transcribe} disabled={!$hasWav}>
             <span class="button-copy">
               <strong>{$t('rightbar.transcribeAgain')}</strong>
-              <small>{$t('rightbar.transcribeAgainHint')}</small>
+              <small class="hint">{$t('rightbar.transcribeAgainHint')}</small>
             </span>
           </button>
           <button class="btn btn-ghost folder" on:click={openFolder}>
@@ -285,22 +297,24 @@
             <span class="action-icon"><FileAudio size={18} /></span>
             <span class="button-copy">
               <strong>{$t('rightbar.transcribe')}</strong>
-              <small>{$t('rightbar.wavReady')}</small>
+              <small class="hint">{$t('rightbar.wavReady')}</small>
             </span>
           </button>
         {:else}
           <span class="action-icon idle"><Mic size={18} /></span>
           <span class="button-copy">
             <strong>{$t('rightbar.idleTitle')}</strong>
-            <small>{$t('rightbar.idleHint')} · {$t('mode.' + ($channelHealth?.mode || 'call'))}</small>
+            <small class="hint">{$t('rightbar.idleHint')} · {$t('mode.' + ($channelHealth?.mode || 'call'))}</small>
           </span>
         {/if}
       </div>
     {/key}
   </section>
 
+  <AudioPlayer />
+
   {#if analyzing || asking}
-    <div class="background-job">
+    <div class="hint background-job">
       <Loader2 class="spin" size={15} />
       <span class="bg-copy">
         <span class="bg-text">{$t(analyzing ? 'rightbar.analysisInSummary' : 'rightbar.answerInQuestions')} {#if bgPct !== null}· {bgPct}%{/if}</span>
@@ -308,7 +322,7 @@
           <!-- A single-request job (total <= 1) has no meaningful percent; the
                same indeterminate shimmer as the transcription card keeps it
                visibly working instead of reading as a stuck 0%. -->
-          <span class="meter indeterminate bg-meter"><span></span></span>
+          <span class="progress indeterminate bg-meter"><span class="progress-fill"></span></span>
         {/if}
       </span>
     </div>
@@ -320,18 +334,15 @@
     width: 258px; flex: 0 0 258px; padding: 14px;
     display: flex; flex-direction: column; gap: 11px; overflow-y: auto;
     border-left: 1px solid var(--border);
-    background: linear-gradient(180deg, var(--bg-elev), var(--panel-gradient-end));
+    background: var(--panel-bg);
   }
   .stage-card {
-    padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--card-bg); box-shadow: var(--shadow-soft);
+    padding: 12px;
   }
   .meeting-meta {
     display: flex; flex-direction: column; gap: 6px;
-    padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
-    background: var(--card-bg); box-shadow: var(--shadow-soft);
+    padding: 10px 12px;
   }
-  .meta-label { font-size: var(--font-size-caption); color: var(--text-dim); font-weight: var(--font-weight-semibold); }
   .meta-input { width: 100%; box-sizing: border-box; }
   .stage-body { display: flex; align-items: center; gap: 9px; animation: stageIn 0.16s ease; }
   .stage-body:has(.result-meta) { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -345,17 +356,12 @@
   .action-icon.danger { background: color-mix(in srgb, var(--danger-border) 22%, transparent); color: var(--danger-text); }
   .action-icon.success { background: color-mix(in srgb, var(--success-text) 14%, transparent); color: var(--success-text); }
   .action-icon.live { background: rgba(var(--record-rgb), 0.16); }
-  .action-icon.live .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--record-color); }
-  .action-icon.live .dot.paused { background: var(--pause-color); }
 
   .button-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
   .button-copy.grow { gap: 5px; }
   .button-copy strong { font-size: var(--font-size-body); line-height: var(--line-height-tight); font-weight: var(--font-weight-semibold); color: var(--text); }
-  .button-copy small { color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
 
-  .meter { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: rgba(var(--track-rgb), 0.16); }
-  .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.12s linear; }
-  .meter.indeterminate > span {
+  .progress.indeterminate > span {
     width: 40% !important;
     animation: indeterminate 1.1s ease-in-out infinite;
   }
@@ -364,7 +370,7 @@
     to { transform: translateX(330%); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .meter.indeterminate > span { animation: none; width: 35% !important; }
+    .progress.indeterminate > span { animation: none; width: 35% !important; }
   }
 
   .result-meta { color: var(--text-dim); font-size: var(--font-size-caption); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
@@ -388,7 +394,7 @@
   .folder { width: 100%; min-height: 36px; padding: 0 9px; justify-content: flex-start; color: var(--text-dim); text-align: left; }
   .folder:hover { border-color: var(--accent); color: var(--text); }
 
-  .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(var(--accent-rgb), 0.25); border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.08); color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4; }
+  .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(var(--accent-rgb), 0.25); border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.08); }
   .background-job .bg-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
   .background-job .bg-meter { width: 100%; }
   @media (max-height: 700px) { .right { gap: 8px; padding-top: 12px; } .stage-card { padding: 9px; } }

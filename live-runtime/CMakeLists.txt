@@ -7,7 +7,7 @@ option(ME_THEM_LIVE_VULKAN "Build the Vulkan backend in addition to CPU" ON)
 
 # One audited upstream revision defines the ABI and model support of this
 # runtime artifact. Updating it requires a new LIVE_RUNTIME_VERSION.
-set(TRANSCRIBE_CPP_COMMIT "856d7c10a1a864b900e066b7c9801edf373f5148")
+set(TRANSCRIBE_CPP_COMMIT "63a44d9239d610b3908e8a66b384924cd4a77217")
 set(TRANSCRIBE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(TRANSCRIBE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(TRANSCRIBE_BUILD_TOOLS OFF CACHE BOOL "" FORCE)

@@ -1,12 +1,12 @@
 <script>
   import { onMount } from 'svelte';
   import {
-    AudioLines, BookOpen, Briefcase, Calendar as CalendarIcon, ChevronRight, Clock3, Coffee, Copy, FileText, MessageCircle, Mic, NotebookText, Pencil, RefreshCw, Search, Sparkles, Trash2, Users,
+    AudioLines, BookOpen, Briefcase, Calendar as CalendarIcon, ChevronRight, Clock3, Coffee, Copy, Cpu, FileText, MessageCircle, Mic, NotebookText, Pencil, RefreshCw, Search, Sparkles, Trash2, Users,
   } from 'lucide-svelte';
   import MeetingsCalendar from './MeetingsCalendar.svelte';
   import EmptyState from './EmptyState.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { meetingDay, dateLabel } from '../lib/calendar.js';
+  import { meetingDay, meetingInPeriod, dateLabel } from '../lib/calendar.js';
 
   // The summary model's icon ids (analysis "icon" field, mirroring
   // analysis.core.ICON_IDS) map onto glyphs for the meeting chip. A meeting
@@ -21,6 +21,7 @@
   import { call, showToast } from '../lib/bridge.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
   import { formatDateTime, formatDuration } from '../lib/format.js';
+  import { transcriptionModelLabel } from '../lib/transcription.js';
 
   let search = '';
   let refreshing = false;
@@ -34,6 +35,15 @@
   // YYYY-MM-DD chosen in the calendar panel; null shows all meetings. Combined
   // with the text search as AND (search runs inside the selected day).
   let selectedDate = null;
+  // Rolling recency window ("all" | "week" | "month" | "quarter"). Composes
+  // with the calendar day and the search as AND; session-only by design.
+  let selectedPeriod = 'all';
+  const PERIOD_OPTIONS = [
+    { value: 'all', labelKey: 'history.periodAll' },
+    { value: 'week', labelKey: 'history.periodWeek' },
+    { value: 'month', labelKey: 'history.periodMonth' },
+    { value: 'quarter', labelKey: 'history.period3Months' },
+  ];
 
   // Opening a meeting stays available while an analysis/Q&A runs in the
   // background (the job saves its result for the meeting it belongs to);
@@ -42,9 +52,12 @@
     || $transcriptionState === 'running';
   $: locked = busy || $analysisState === 'running' || $questionState === 'running';
   $: query = search.trim().toLocaleLowerCase();
+  $: periodMeetings = selectedPeriod === 'all'
+    ? $meetings
+    : $meetings.filter((meeting) => meetingInPeriod(meeting, selectedPeriod));
   $: dayMeetings = selectedDate
-    ? $meetings.filter((meeting) => meetingDay(meeting) === selectedDate)
-    : $meetings;
+    ? periodMeetings.filter((meeting) => meetingDay(meeting) === selectedDate)
+    : periodMeetings;
   $: filtered = dayMeetings.filter((meeting) => {
     if (!query) return true;
     const haystack = [
@@ -53,6 +66,9 @@
       meeting.excerpt || '',
       meeting.saved_at || '',
       formatDateTime(meeting.saved_at, $locale),
+      // The engine/model that produced the transcript is searchable too, so
+      // "which meetings did Nemotron transcribe" is answerable.
+      transcriptionModelLabel(meeting.transcription),
       ...(meeting.speakers || []),
     ].join(' ').toLocaleLowerCase();
     return haystack.includes(query);
@@ -172,16 +188,31 @@
     </button>
   </header>
 
-  <MeetingsCalendar {selectedDate} on:select={(e) => onSelectDay(e.detail)} />
+  <MeetingsCalendar {selectedDate} on:select={(e) => onSelectDay(e.detail)}>
+    <div
+      slot="filters"
+      class="seg-control period-seg"
+      role="group"
+      aria-label={$t('history.periodFilter')}
+    >
+      {#each PERIOD_OPTIONS as option (option.value)}
+        <button
+          class:active={selectedPeriod === option.value}
+          aria-pressed={selectedPeriod === option.value}
+          on:click={() => (selectedPeriod = option.value)}
+        >{$t(option.labelKey)}</button>
+      {/each}
+    </div>
+  </MeetingsCalendar>
 
-  <div class="toolbar">
+  <div class="toolbar panel">
     <Search size={16} />
     <input bind:value={search} placeholder={$t('history.searchPlaceholder')} aria-label={$t('history.searchPlaceholder')} />
     <span>{$t('history.savedCount', { count: $meetings.length })}</span>
   </div>
 
   {#if selectedDate}
-    <div class="date-filter">
+    <div class="date-filter panel">
       <span class="date-filter-label"><CalendarIcon size={13} />{$t('history.calendarFilter', { date: dateLabel(selectedDate, $locale) })}</span>
       <button class="btn btn-ghost btn-sm date-filter-clear" on:click={() => (selectedDate = null)}>{$t('history.calendarClear')}</button>
     </div>
@@ -191,8 +222,12 @@
     <EmptyState variant="card" title={$t('history.emptyTitle')} description={$t('history.emptyDesc')}>
       <span slot="icon"><FileText size={28} /></span>
     </EmptyState>
-  {:else if selectedDate && !dayMeetings.length}
+  {:else if selectedDate && selectedPeriod === 'all' && !dayMeetings.length}
     <EmptyState variant="card" title={$t('history.calendarNoMeetingsDay')}>
+      <span slot="icon"><CalendarIcon size={26} /></span>
+    </EmptyState>
+  {:else if selectedPeriod !== 'all' && !dayMeetings.length}
+    <EmptyState variant="card" title={$t('history.periodNoMeetings')}>
       <span slot="icon"><CalendarIcon size={26} /></span>
     </EmptyState>
   {:else if !filtered.length}
@@ -203,8 +238,9 @@
     <div class="meeting-list">
       {#each filtered as meeting (meeting.stem)}
         {@const glyph = GLYPH_BY_ID[meeting.analysis_icon] || FileText}
+        {@const modelLabel = transcriptionModelLabel(meeting.transcription)}
         <div
-          class="meeting card"
+          class="meeting panel"
           role="button"
           tabindex="0"
           on:click={() => openMeeting(meeting)}
@@ -220,9 +256,14 @@
           <span class="file-icon"><svelte:component this={glyph} size={20} /></span>
           <span class="meeting-copy">
             <strong>{meeting.title || formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate')}</strong>
-            <span class="meta">
+            <span class="hint meta">
               <span><Clock3 size={13} />{formatDuration(meeting.duration)}</span>
               <span>{$t('history.segments', { count: meeting.segment_count })}</span>
+              {#if modelLabel}
+                <span class="model" title={$t('sidebar.model')} aria-label={$t('sidebar.model')}>
+                  <Cpu size={13} />{modelLabel}
+                </span>
+              {/if}
               {#if meeting.has_analysis}<span class="summary"><Sparkles size={12} />{$t('history.hasSummary')}</span>{/if}
               {#if meeting.has_qa}<span class="summary"><MessageCircle size={12} />{$t('history.hasQa')}</span>{/if}
             </span>
@@ -289,26 +330,28 @@
   header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
   h2 { margin: 0; font-size: var(--font-size-page-title); }
 
-  .toolbar { height: 42px; margin: 18px 0 12px; padding: 0 12px; display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev); color: var(--text-dim); }
+  .toolbar { height: 42px; margin: 18px 0 12px; padding: 0 12px; display: flex; align-items: center; gap: 9px; color: var(--text-dim); }
   .toolbar input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); }
   .toolbar > span { font-size: var(--font-size-caption); white-space: nowrap; }
   .date-filter {
     height: 36px; margin: -4px 0 12px; padding: 0 6px 0 12px;
     display: flex; align-items: center; justify-content: space-between; gap: 9px;
-    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev);
   }
   .date-filter-label { display: inline-flex; align-items: center; gap: 7px; color: var(--text); font-size: var(--font-size-control); }
   .date-filter-clear { color: var(--text-dim); }
   .date-filter-clear:hover { color: var(--text); }
   .meeting-list { min-height: 0; padding: 2px 5px 6px 2px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; }
-  .meeting { width: 100%; padding: 14px; display: flex; align-items: center; gap: 13px; color: var(--text); text-align: left; box-shadow: var(--shadow-soft); }
+  .meeting { width: 100%; padding: 14px; display: flex; align-items: center; gap: 13px; color: var(--text); text-align: left; }
   .meeting:hover:not(:disabled) { border-color: rgba(var(--accent-rgb), 0.55); transform: translateY(-1px); }
   .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(var(--accent-rgb), 0.13); color: var(--accent-ink); }
   .meeting-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
   .meeting-copy strong { font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
-  .meta { display: flex; align-items: center; gap: 11px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .meta { display: flex; align-items: center; gap: 11px; }
   .meta span { display: inline-flex; align-items: center; gap: 4px; }
   .meta .summary { color: var(--accent-ink); }
+  /* Which engine/model produced this transcript. Quieter than the summary/QA
+     chips: it is reference information, not a call to action. */
+  .meta .model { color: var(--text-dim); font-family: var(--font-mono); }
   .excerpt { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-control); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
   .open-state { color: var(--text-dim); }
   .copy-btn, .rename-btn, .delete-btn { color: var(--text-dim); transition: opacity 0.15s, color 0.15s, background 0.15s; }

@@ -192,14 +192,63 @@ def test_improvement_uses_frozen_quick_meeting_glossary(tmp_path):
     assert "Nemotron" in started[0][1]["glossary_prompt_override"]
 
 
-def test_improve_rejects_nemotron_engine():
-    """Nemotron cannot run an improve pass: its offline replay already
-    produced the final text the pass would rebuild, so the engine is
-    refused up front instead of silently re-replaying the audio."""
+def test_improve_accepts_nemotron_quant_override(tmp_path):
     api = _api()
-    result = api.improve_transcript(engine="nemotron")
+    source = tmp_path / "source.wav"
+    source.write_bytes(b"audio")
+    api._last_wavs = {"me": str(source)}
+    api._last_mode = "call"
+    started = []
+    api._start_transcription = lambda *args, **kwargs: started.append(
+        (args, kwargs)
+    ) or True
+
+    result = api.improve_transcript(
+        engine="nemotron",
+        model="nemotron-3.5-asr-streaming-0.6b-Q8_0",
+        with_diarization=False,
+    )
+
+    assert result == {"ok": True}
+    assert started[0][1]["engine_override"] == "nemotron"
+    assert started[0][1]["model_override"].endswith("Q8_0")
+    assert started[0][1]["result_quality"] == "improved"
+    # One-off overrides never rewrite the persisted settings.
+    assert api.settings.engine == "local"
+    assert api.settings.live_streaming_model.endswith("Q4_K_M")
+
+
+def test_improve_without_engine_on_nemotron_settings_replays_current_quant(
+    tmp_path,
+):
+    api = _api()
+    api.settings.engine = "nemotron"
+    source = tmp_path / "source.wav"
+    source.write_bytes(b"audio")
+    api._last_wavs = {"me": str(source)}
+    api._last_mode = "call"
+    started = []
+    api._start_transcription = lambda *args, **kwargs: started.append(
+        (args, kwargs)
+    ) or True
+
+    result = api.improve_transcript(with_diarization=False)
+
+    assert result == {"ok": True}
+    # No explicit override: the effective engine is the settings engine, and
+    # the model resolves through _current_model_for("nemotron").
+    assert started[0][1]["engine_override"] is None
+    assert started[0][1]["model_override"] is None
+    assert started[0][1]["result_quality"] == "improved"
+
+
+def test_improve_nemotron_refuses_diarization():
+    api = _api()
+
+    result = api.improve_transcript(engine="nemotron", with_diarization=True)
+
     assert result["ok"] is False
-    assert result["error"]["key"] == "error.invalidImproveEngine"
+    assert result["error"]["key"] == "error.nemotronNoDiarization"
 
 
 def test_improve_rejects_unknown_engine():
@@ -229,28 +278,6 @@ def test_improve_local_model_override(tmp_path):
     # One-off overrides must never rewrite the settings engine/model.
     assert api.settings.engine == "local"
     assert api.settings.whisper_model == "large-v3-turbo"
-
-
-def test_improve_without_engine_on_nemotron_settings_defaults_to_local(tmp_path):
-    """No-args improve under a nemotron settings engine must not replay the
-    offline final again: the effective engine defaults to local Whisper."""
-    api = _api()
-    api.settings.engine = "nemotron"
-    source = tmp_path / "source.wav"
-    source.write_bytes(b"audio")
-    api._last_wavs = {"me": str(source)}
-    started = []
-    api._start_transcription = lambda *args, **kwargs: started.append(
-        (args, kwargs)
-    ) or True
-
-    result = api.improve_transcript()
-
-    assert result == {"ok": True}
-    assert started[0][1]["engine_override"] == "local"
-    assert started[0][1]["model_override"] == api.settings.whisper_model
-    # The settings engine itself is untouched.
-    assert api.settings.engine == "nemotron"
 
 
 def test_improve_rejects_unknown_model():

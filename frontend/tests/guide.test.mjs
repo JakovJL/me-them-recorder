@@ -5,10 +5,11 @@ import { GUIDE_STEPS, nextStep, canAdvance, guideLocalCardKind, guideNemotronQua
 import { guideState, micTestLevel } from '../src/lib/store.js';
 import { applyEvent, applyFirstRunOffer } from '../src/lib/bridge.js';
 
-test('steps flow mic -> path -> null', () => {
-  assert.deepEqual(GUIDE_STEPS, ['mic', 'path']);
+test('steps flow mic -> path -> personalize -> null', () => {
+  assert.deepEqual(GUIDE_STEPS, ['mic', 'path', 'personalize']);
   assert.equal(nextStep('mic'), 'path');
-  assert.equal(nextStep('path'), null);
+  assert.equal(nextStep('path'), 'personalize');
+  assert.equal(nextStep('personalize'), null);
 });
 
 test('guideLocalCardKind follows detected hardware', () => {
@@ -50,6 +51,9 @@ test('canAdvance gates each step on its own fact', () => {
   assert.equal(canAdvance('mic', { micSeen: false }), false);
   assert.equal(canAdvance('path', { pathReady: true }), true);
   assert.equal(canAdvance('path', { pathReady: false }), false);
+  // The personalize step carries only preselected optional choices: it is
+  // always passable, «Дальше» is a complete answer.
+  assert.equal(canAdvance('personalize', {}), true);
   assert.equal(canAdvance('unknown', {}), false);
 });
 

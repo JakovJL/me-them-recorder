@@ -52,21 +52,24 @@
 </script>
 
 <section class="calendar-section">
-  <button
-    class="btn btn-ghost calendar-toggle"
-    class:open={open}
-    class:has-filter={selectedDate}
-    on:click={toggle}
-    aria-expanded={open}
-    aria-controls="meetings-calendar-panel"
-  >
-    <Calendar size={15} />
-    <span>{$t('history.calendar')}</span>
-    {#if selectedDate}<span class="filter-dot" aria-hidden="true"></span>{/if}
-  </button>
+  <div class="calendar-controls">
+    <button
+      class="btn btn-ghost calendar-toggle"
+      class:open={open}
+      class:has-filter={selectedDate}
+      on:click={toggle}
+      aria-expanded={open}
+      aria-controls="meetings-calendar-panel"
+    >
+      <Calendar size={15} />
+      <span>{$t('history.calendar')}</span>
+      {#if selectedDate}<span class="lamp accent" aria-hidden="true"></span>{/if}
+    </button>
+    <slot name="filters" />
+  </div>
 
   <Expandable open={open}>
-    <div id="meetings-calendar-panel" class="calendar-panel">
+    <div id="meetings-calendar-panel" class="calendar-panel panel">
       <header class="cal-head">
         <button
           class="btn btn-icon btn-sm nav"
@@ -81,12 +84,12 @@
           aria-label={$t('history.calendarNextMonth')}
           title={$t('history.calendarNextMonth')}
         ><ChevronRight size={15} /></button>
-        <button class="btn btn-sm btn-ghost today" on:click={goToday}>{$t('history.calendarToday')}</button>
+        <button class="btn btn-sm btn-ghost today eyebrow" on:click={goToday}>{$t('history.calendarToday')}</button>
       </header>
       {#key monthKey}
         <div class="cal-mount mount-fade">
           <div class="cal-weekdays" aria-hidden="true">
-            {#each weekdays as label}<span>{label}</span>{/each}
+            {#each weekdays as label}<span class="eyebrow">{label}</span>{/each}
           </div>
           <div class="cal-grid" role="grid" aria-label={monthLabel(cursor.year, cursor.month, $locale)}>
             {#each grid as cell, i (cell.key || `blank-${i}`)}
@@ -126,13 +129,13 @@
 <style>
   .calendar-section { margin: 16px 0 0; display: flex; flex-direction: column; }
 
+  /* The calendar toggle and the History recency filter share one row; the
+     filter wraps under the toggle on narrow panes. */
+  .calendar-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
   .calendar-toggle { align-self: flex-start; }
   .calendar-toggle:hover:not(:disabled), .calendar-toggle.open { border-color: var(--accent); }
   .calendar-toggle.has-filter { color: var(--accent-ink); border-color: rgba(var(--accent-rgb), 0.55); }
-  .filter-dot {
-    width: 7px; height: 7px; border-radius: 50%;
-    background: var(--accent);
-  }
 
   .calendar-panel {
     /* Heat digits follow the ACTIVE style's accent-as-text ink — indigo in
@@ -149,13 +152,6 @@
        the left edge and strands ~400px of empty space to its right. */
     margin: 10px auto 0;
     padding: 12px;
-    /* The same engraved module face as the sidebar racks: card fill, hairline
-       top highlight, soft shadow — the calendar reads as a desk plate rather
-       than a floating web picker. */
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(var(--track-rgb), 0.05);
   }
   .cal-head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
   .cal-head strong {
@@ -169,14 +165,6 @@
   }
   .nav { color: var(--text-dim); }
   .nav:hover { color: var(--text); }
-  .today {
-    color: var(--text-dim);
-    font-family: var(--font-mono);
-    font-size: var(--font-size-micro);
-    font-weight: var(--font-weight-medium);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-  }
   .today:hover { color: var(--accent-ink); }
 
   .cal-weekdays, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
@@ -185,12 +173,6 @@
      of the desk. */
   .cal-weekdays span {
     text-align: center;
-    font-family: var(--font-mono);
-    font-size: var(--font-size-micro);
-    font-weight: var(--font-weight-medium);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-    color: var(--text-dim);
   }
 
   .day {

@@ -5,10 +5,12 @@ export const settings = writable({
   mode: 'call',
   engine: 'local',
   model: 'medium',
+  local_engine: 'local',
   language: 'auto',
   recording_audio_format: 'opus',
   delete_wav_after: false,
   auto_save_transcript: true,
+  auto_save_analysis: true,
   theme: 'dark',
   theme_style: 'studio',
   animations: true,
@@ -24,6 +26,7 @@ export const settings = writable({
   mode_values: ['call', 'room', 'online'],
   engine_values: ['local', 'groq'],
   model_values: [],
+  groq_model_values: [],
   language_values: ['auto', 'en', 'ru', 'es', 'de', 'fr', 'pt', 'ja', 'zh'],
   mic_values: [{ name: '—', automatic: false }],
   loopback_values: [{ name: '—', automatic: true }],
@@ -33,6 +36,8 @@ export const settings = writable({
   openrouter_model: 'openrouter/free',
   openrouter_allow_data_collection: false,
   analysis_provider: 'openrouter',
+  cerebras_model: 'qwen-3.8-27b',
+  cerebras_reasoning_effort: 'medium',
   custom_api_base_url: '',
   custom_api_model: '',
   ui_language: 'en',
@@ -55,6 +60,15 @@ export const liveUnstable = writable({ me: null, them: null });
 // inference is in flight. ``at`` is the epoch-ms the phase was received, so
 // the drawer can show a live elapsed counter on a slow CPU.
 export const liveState = writable({ phase: 'streaming', at: 0 });
+// Seconds of speech the live text has no words for yet (0 = caught up), driven
+// by the ``live_lag`` event from the streaming worker. Measured on speech only,
+// so a quiet channel never reads as behind.
+export const liveLag = writable(0);
+// Whether the streaming worker has reported a lag reading for this recording.
+// Only that worker measures lag; the chunked one never sends the event, so
+// without this flag the drawer could not tell "caught up" from "not measured"
+// and would either show a permanent 0 or nothing at all.
+export const liveLagKnown = writable(false);
 // Live-draft Q&A: asking Ишка a question about the transcript while recording.
 // Backend mirrors the workspace question contract but scoped to the drawer.
 export const liveQuestionState = writable('idle');
@@ -85,6 +99,11 @@ export const analysis = writable(null);
 export const analysisState = writable('idle');
 export const analysisError = writable('');
 export const analysisProgress = writable([0, 0]);
+// Live summary-generation phase, folded by lib/analysisPhases.js from the
+// bridge's `analysis_phase` events: { parts, phase, part, tail, written } or
+// null when no run is live. Cleared by the bridge on `idle`, on any
+// `analysis_state` transition away from 'running', and on `analysis_done`.
+export const analysisPhase = writable(null);
 // Per-meeting summary customization sent with the next analysis request:
 // which sections to include (summary is always produced), the detail level
 // (concise/standard/detailed), and optional free-text instructions. Initialized
@@ -130,6 +149,12 @@ export const meetingGlossary = writable([]);
 // Settings → Transcription. Seeded from initial state and kept in sync by the
 // ``glossary_templates`` event emitted after every create/rename/delete.
 export const glossaryTemplates = writable([]);
+// Glossary auto-apply card state: the backend emits ``glossary_auto_applied``
+// after a Quick/final/Improved commit actually rewrote variants; the payload
+// carries { applied, stats, stem } and the card renders in the transcript
+// workspace until the meeting changes or a new pass starts. One-level undo
+// reuses the existing template-apply undo bridge call.
+export const glossaryAutoApplied = writable(null);
 // Per-meeting display name for the "them" speaker; always starts blank and is
 // reset on New recording. Mirrored to the bridge via set_them_name.
 export const themName = writable('');
@@ -187,6 +212,20 @@ export const batchChoice = writable(null);
 // visible).
 export const roomMaxSpeakers = writable(null);
 export const toasts = writable([]);
+// Durable log of user-facing problems (warnings and errors) for the session.
+// A toast lives 4 seconds and is then gone; this list is append-only so a
+// message the user looked away from is still recoverable, and it is reachable
+// from every view (unlike the right sidebar, which the history view does not
+// render). Newest first.
+export const messages = writable([]);
+// Unread count for the titlebar badge. Only counts messages that arrived while
+// the log was closed, so reading the log resets it and a later arrival raises
+// it again.
+export const messagesUnread = writable(0);
+export const messagesOpen = writable(false);
+// Cap the log so a long session with a flapping device cannot grow it without
+// bound. Older entries fall off the end.
+export const MESSAGE_LIMIT = 200;
 export const view = writable('recorder');
 export const settingsOpen = writable(false);
 // Section to navigate to when Settings opens (null = default 'models').
@@ -264,6 +303,47 @@ export function showLocalSetup(plan, context = 'selection') {
   });
 }
 
+// Collapse two payloads that would render identically, so a channel that keeps
+// reporting the same problem does not fill the log with copies. Object payloads
+// compare by key and params, arrays member-wise (the capture/transcription
+// warnings arrive as a list), plain strings by value.
+function messageSignature(message) {
+  if (Array.isArray(message)) {
+    return `[${message.map(messageSignature).join(';')}]`;
+  }
+  if (message && typeof message === 'object') {
+    return `${message.key || ''}|${JSON.stringify(message.params || {})}`;
+  }
+  return String(message ?? '');
+}
+
+// Record one problem for the session log. Empty payloads are dropped (the
+// backend uses "" as its absence sentinel for capture/transcription warnings),
+// and a payload identical to the newest entry is deduplicated so a repeating
+// condition does not stack. ``target`` is an optional {view, meetingTab} the
+// dialog uses to jump back to where the problem lives.
+export function pushMessage({ kind = 'warn', message, target = null } = {}) {
+  const signature = messageSignature(message);
+  if (!signature) return false;
+  const current = get(messages);
+  if (current.length && messageSignature(current[0].message) === signature) {
+    return false;
+  }
+  const entry = { id: `${Date.now()}-${Math.random()}`, at: Date.now(), kind, message, target };
+  messages.set([entry, ...current].slice(0, MESSAGE_LIMIT));
+  if (!get(messagesOpen)) messagesUnread.update((n) => n + 1);
+  return true;
+}
+
+export function markMessagesRead() {
+  messagesUnread.set(0);
+}
+
+export function clearMessages() {
+  messages.set([]);
+  messagesUnread.set(0);
+}
+
 // Start a visually clean recording draft without touching persisted history
 // or settings. The backend performs the matching authoritative reset only
 // after a new capture stream starts successfully, so a failed Start attempt
@@ -312,11 +392,14 @@ export function resetRecordingUi() {
   transcriptMode.set(null);
   recordingElapsed.set(0);
   liveState.set({ phase: 'streaming', at: 0 });
+  liveLag.set(0);
+  liveLagKnown.set(false);
   liveQuestionState.set('idle');
   liveQuestionError.set('');
   liveQuestionProgress.set([0, 0]);
   liveQuestionHistory.set([]);
   meetingGlossary.set([]);
+  glossaryAutoApplied.set(null);
   meetingTitle.set('');
   themName.set('');
   meetingMetaLoaded.set(false);
@@ -339,4 +422,17 @@ export const liveActive = derived(
       && $recState === 'recording'
       && capturesTwoChannels;
   }
+);
+
+// The single source of the duration the workspace presents: the open meeting's
+// own duration once one exists, otherwise the backend capture timer (live while
+// recording, frozen at its final value after Stop — the backend stops emitting
+// ``timer`` events once capture closes). The recorder readout and the right
+// sidebar both read this, so the two can never disagree about the meeting they
+// describe — a loaded meeting and a just-finished recording both report their
+// own duration instead of whatever the capture timer last held.
+export const displayDuration = derived(
+  [currentMeeting, recordingElapsed],
+  ([$currentMeeting, $recordingElapsed]) =>
+    $currentMeeting?.duration ?? $recordingElapsed ?? 0,
 );

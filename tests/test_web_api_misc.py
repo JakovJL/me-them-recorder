@@ -1,3 +1,4 @@
+import json
 import queue
 import threading
 from types import SimpleNamespace
@@ -89,6 +90,40 @@ def test_auto_save_transcript_defaults_true():
     from settings import Settings
 
     assert Settings().auto_save_transcript is True
+
+
+def test_auto_save_analysis_defaults_true_and_validates_bool():
+    from settings import Settings
+
+    settings = Settings()
+    assert settings.auto_save_analysis is True
+    settings.auto_save_analysis = "yes"
+    assert any(
+        "auto_save_analysis" in problem for problem in settings.validate()
+    )
+
+
+def test_glossary_auto_apply_defaults_false_and_validates_bool():
+    from settings import Settings
+
+    settings = Settings()
+    assert settings.glossary_auto_apply is False
+    settings.glossary_auto_apply = "yes"
+    assert any(
+        "glossary_auto_apply" in problem for problem in settings.validate()
+    )
+
+
+def test_glossary_auto_apply_stored_non_bool_loads_as_false(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"glossary_auto_apply": "yes"}),
+        encoding="utf-8",
+    )
+
+    from settings import load
+
+    assert load(path).glossary_auto_apply is False
 
 
 def test_global_hotkey_setters_persist_and_reregister(monkeypatch):
@@ -558,6 +593,9 @@ def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path)
     # The done event must carry the real capture mode (not a literal "saved")
     # so the right-sidebar meta never renders an untranslated i18n key.
     assert done_event["payload"][2] == "call"
+    # Talk-time ("Participation") skips segments without a numeric end, so the
+    # published segments must carry the end timestamp they already hold.
+    assert [segment["end"] for segment in done_event["payload"][1]] == [5]
     assert any(
         event["kind"] == "meeting_loaded" and event["payload"] == meeting
         for event in events
@@ -1273,6 +1311,8 @@ def test_tray_exit_confirmation_does_not_destroy_window(tmp_path):
 
 
 def test_get_initial_state_exposes_keys_not_labels():
+    from config import GROQ_MODELS
+
     api = _api_with_initial_state(None)
 
     state = api.get_initial_state()
@@ -1282,7 +1322,39 @@ def test_get_initial_state_exposes_keys_not_labels():
     assert state["recording_audio_format"] == "opus"
     assert set(state["mode_values"]) == {m.key for m in MODES}
     assert set(state["engine_values"]) == {e.key for e in ENGINES}
+    assert state["groq_model_values"] == list(GROQ_MODELS)
     assert state["ui_language"] in UI_LANGUAGES
+
+
+def test_get_initial_state_exposes_every_user_preference():
+    api = _api_with_initial_state(None)
+
+    state = api.get_initial_state()
+
+    # Every user-facing persisted preference must come back at startup: the
+    # live ``settings`` event only merges keys changed during the session, so
+    # a key missing here silently resets its control on the next launch.
+    for key in [
+        "mode", "engine", "language", "recording_audio_format",
+        "delete_wav_after", "auto_save_transcript", "auto_save_analysis",
+        "theme", "theme_style", "animations", "live_transcription",
+        "live_transcription_method", "live_streaming_model", "native_model",
+        "live_chunk_seconds", "post_stop_transcription",
+        "global_hotkey_start", "global_hotkey_stop",
+        "automatic_update_checks", "local_device", "loopback_auto",
+        "openrouter_model", "analysis_provider", "custom_api_base_url",
+        "custom_api_model", "openrouter_allow_data_collection",
+        "ui_language", "glossary", "me_name", "local_engine",
+        "glossary_auto_apply",
+    ]:
+        assert key in state, f"{key} is missing from get_initial_state()"
+
+
+def test_get_initial_state_returns_saved_auto_save_analysis():
+    api = _api_with_initial_state(None)
+    api.settings.auto_save_analysis = False
+
+    assert api.get_initial_state()["auto_save_analysis"] is False
 
 
 def test_get_initial_state_device_lists_are_name_automatic_pairs():
@@ -1401,3 +1473,43 @@ def test_update_install_is_blocked_during_processing(monkeypatch, tmp_path):
 
     assert result["ok"] is False
     assert result["error"]["key"] == "error.updateBusy"
+
+
+def test_get_meeting_audio_returns_existing_tracks(tmp_path, monkeypatch):
+    api = _api_with_initial_state(monkeypatch)
+    me = tmp_path / "meeting_me.wav"
+    me.write_bytes(b"RIFF")
+    them = tmp_path / "meeting_them.wav"
+    them.write_bytes(b"RIFF")
+    api._last_wavs = {
+        "me": str(me),
+        "them": str(them),
+        "missing": str(tmp_path / "deleted.wav"),
+    }
+
+    result = api.get_meeting_audio()
+
+    assert result["ok"] is True
+    assert [track["label"] for track in result["tracks"]] == ["me", "them"]
+    for track, path in zip(result["tracks"], [me, them]):
+        assert track["url"].startswith("http://127.0.0.1:")
+        assert track["url"].endswith(f"/{path.name}")
+
+
+def test_get_meeting_audio_orders_me_first(tmp_path, monkeypatch):
+    api = _api_with_initial_state(monkeypatch)
+    me = tmp_path / "a_me.opus"
+    me.write_bytes(b"OggS")
+    them = tmp_path / "a_them.opus"
+    them.write_bytes(b"OggS")
+    api._last_wavs = {"them": str(them), "me": str(me)}
+
+    labels = [track["label"] for track in api.get_meeting_audio()["tracks"]]
+
+    assert labels == ["me", "them"]
+
+
+def test_get_meeting_audio_is_empty_without_source_audio(monkeypatch):
+    api = _api_with_initial_state(monkeypatch)
+
+    assert api.get_meeting_audio() == {"ok": True, "tracks": []}

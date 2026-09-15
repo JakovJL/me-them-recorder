@@ -17,6 +17,7 @@ $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 $FrontendDir = Join-Path $ProjectRoot "frontend"
 $SpecPath = Join-Path $ProjectRoot "packaging\MeThemRecorder.spec"
 $RuntimeSpecPath = Join-Path $ProjectRoot "packaging\LocalRuntime.spec"
+$McpSpecPath = Join-Path $ProjectRoot "packaging\McpServer.spec"
 $InstallerScript = Join-Path $ProjectRoot "packaging\installer.iss"
 $BuildRequirements = Join-Path $ProjectRoot "requirements-build.txt"
 $BuildDir = Join-Path $ProjectRoot "build"
@@ -462,6 +463,15 @@ try {
         }
         Invoke-Checked "Собираем лёгкое самостоятельное приложение" $Python $PyInstallerArguments
 
+        $McpWorkDir = Join-Path $BuildDir "pyinstaller-work-mcp"
+        $McpPyInstallerArguments = @(
+            "-m", "PyInstaller", "--noconfirm", "--clean",
+            "--distpath", $DistDir,
+            "--workpath", $McpWorkDir,
+            $McpSpecPath
+        )
+        Invoke-Checked "Собираем MCP-сервер" $Python $McpPyInstallerArguments
+
         if (-not $SkipRuntime) {
             $RuntimePyInstallerArguments = @(
                 "-m", "PyInstaller",
@@ -564,6 +574,11 @@ $BundleExe = Join-Path $BundleDir "MeThemRecorder.exe"
 if (-not (Test-Path -LiteralPath $BundleExe)) {
     throw "PyInstaller не создал ожидаемый файл: $BundleExe"
 }
+$McpBundleExe = Join-Path $DistDir "MeThemRecorder-mcp.exe"
+if (-not (Test-Path -LiteralPath $McpBundleExe)) {
+    throw "PyInstaller не создал ожидаемый файл: $McpBundleExe"
+}
+Copy-Item -Path $McpBundleExe -Destination $BundleDir -Force
 $RuntimeGpuBundleDir = Join-Path $RuntimeGpuDistDir "MeThemLocalRuntime"
 $RuntimeGpuBundleExe = Join-Path $RuntimeGpuBundleDir "MeThemLocalRuntime.exe"
 $RuntimeCpuBundleDir = Join-Path $RuntimeCpuDistDir "MeThemLocalRuntime"

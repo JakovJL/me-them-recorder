@@ -16,6 +16,10 @@ from typing import Any
 
 from config import (
     ANALYSIS_PROVIDERS,
+    CEREBRAS_REASONING_EFFORTS,
+    DEFAULT_CEREBRAS_ANALYSIS_MODEL,
+    DEFAULT_CEREBRAS_REASONING_EFFORT,
+    DEFAULT_GROQ_ANALYSIS_MODEL,
     DEFAULT_RECORDING_AUDIO_FORMAT,
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
@@ -24,15 +28,19 @@ from config import (
     LIVE_STREAMING_MODELS,
     LIVE_TRANSCRIPTION_METHODS,
     LOCAL_DEVICES,
+    LOCAL_ENGINE_KEYS,
     MODES,
     POST_STOP_TRANSCRIPTION_ACTIONS,
     RECORDING_AUDIO_FORMATS,
     SETTINGS_FILE,
     SUPPORTED_LANGUAGES,
     UI_LANGUAGES,
+    cerebras_analysis_model,
+    groq_analysis_model,
     WHISPER_MODELS,
     valid_openrouter_model_id,
 )
+from live_model_manager import DEFAULT_NATIVE_MODEL, find_live_model
 
 log = logging.getLogger(__name__)
 
@@ -73,7 +81,8 @@ class Settings:
 
     # Recording mode: "call" | "room" | "online" (see config.MODES)
     mode: str = "call"
-    # Transcription engine: "local" | "groq" | "nemotron" (see config.ENGINES)
+    # Transcription engine: "local" | "groq" | "nemotron" | "native"
+    # (see config.ENGINES)
     engine: str = "local"
     # Local Whisper model size.
     whisper_model: str = "large-v3-turbo"
@@ -81,6 +90,14 @@ class Settings:
     groq_model: str = "whisper-large-v3-turbo"
     # OpenRouter random free router or an explicitly selected model.
     openrouter_model: str = DEFAULT_OPENROUTER_MODEL
+    # Groq analysis model id (config.GROQ_ANALYSIS_MODELS). Distinct from the
+    # transcription ``groq_model``; reuses the same GROQ_API_KEY credential.
+    groq_analysis_model: str = DEFAULT_GROQ_ANALYSIS_MODEL
+    # Cerebras analysis model id (config.CEREBRAS_ANALYSIS_MODELS).
+    # Distinct key (CEREBRAS_API_KEY) and reasoning-effort level; the Summary
+    # reasoning toggle still owns on/off.
+    cerebras_model: str = DEFAULT_CEREBRAS_ANALYSIS_MODEL
+    cerebras_reasoning_effort: str = DEFAULT_CEREBRAS_REASONING_EFFORT
     # Provider used for explicit summary and transcript Q&A actions.
     analysis_provider: str = "openrouter"
     # Default "summary focus": which sections a meeting analysis includes
@@ -121,6 +138,17 @@ class Settings:
     # Automatically save the transcript (TXT + JSON) after transcription
     # completes without requiring a manual Save click.
     auto_save_transcript: bool = True
+    # Automatically write a generated summary (analysis sidecars) to the
+    # meeting as soon as it completes, without a manual Save click.
+    auto_save_analysis: bool = True
+    # Deterministically rewrite glossary variants to their canonical spellings
+    # on a committed transcript (Quick/final/improve). Off by default; the
+    # one-level Undo snapshot still lets the user revert any pass.
+    glossary_auto_apply: bool = False
+    # Let the analysis model use its hidden-reasoning pass for the meeting
+    # summary. On by default (reasoning improves factual grounding); the
+    # Summary tab toggle turns it off for faster, cheaper generations.
+    analysis_reasoning: bool = True
     # UI color theme: "dark" | "light".
     theme: str = "dark"
     # Visual style of the UI, independent of the dark/light theme:
@@ -141,6 +169,11 @@ class Settings:
     live_transcription_method: str = "chunked"
     # Verified catalog model id used by the native streaming runtime.
     live_streaming_model: str = LIVE_STREAMING_MODELS[0]
+    # Selected offline native model (Parakeet/GigaAM catalog id).
+    native_model: str = DEFAULT_NATIVE_MODEL
+    # Which local engine the sidebar Type selector restores when the user
+    # comes back from Cloud: "local" | "nemotron" | "native".
+    local_engine: str = "local"
     # Window length / cadence (seconds) for the live worker. Each pass
     # drains the audio captured since the previous pass.
     live_chunk_seconds: float = LIVE_CHUNK_SECONDS
@@ -194,6 +227,12 @@ class Settings:
             problems.append("me_name должно быть строкой")
         if not isinstance(self.live_transcription, bool):
             problems.append("live_transcription должно быть true или false")
+        if not isinstance(self.auto_save_analysis, bool):
+            problems.append("auto_save_analysis должно быть true или false")
+        if not isinstance(self.glossary_auto_apply, bool):
+            problems.append("glossary_auto_apply должно быть true или false")
+        if not isinstance(self.analysis_reasoning, bool):
+            problems.append("analysis_reasoning должно быть true или false")
         if self.live_transcription_method not in LIVE_TRANSCRIPTION_METHODS:
             problems.append(
                 "Неизвестный метод живой транскрипции: "
@@ -204,6 +243,9 @@ class Settings:
                 "Неизвестная потоковая модель: "
                 f"{self.live_streaming_model!r}"
             )
+        native = find_live_model(self.native_model)
+        if native is None or native.streaming:
+            problems.append(f"Неизвестная офлайн-модель: {self.native_model!r}")
         if not isinstance(self.live_chunk_seconds, (int, float)) or self.live_chunk_seconds <= 0:
             problems.append("live_chunk_seconds должно быть положительным числом")
         if self.post_stop_transcription not in POST_STOP_TRANSCRIPTION_ACTIONS:
@@ -235,6 +277,10 @@ class Settings:
             problems.append(f"Неизвестный режим: {self.mode!r}")
         if self.engine not in {e.key for e in ENGINES}:
             problems.append(f"Неизвестный движок: {self.engine!r}")
+        if self.local_engine not in LOCAL_ENGINE_KEYS:
+            problems.append(
+                f"Неизвестный локальный движок: {self.local_engine!r}"
+            )
         if self.language not in SUPPORTED_LANGUAGES:
             problems.append(f"Неизвестный язык: {self.language!r}")
         if self.whisper_model not in WHISPER_MODELS:
@@ -245,6 +291,15 @@ class Settings:
             )
         if self.groq_model not in GROQ_MODELS:
             problems.append(f"Неизвестная Groq-модель: {self.groq_model!r}")
+        if cerebras_analysis_model(self.cerebras_model) is None:
+            problems.append(
+                f"Неизвестная Cerebras-модель: {self.cerebras_model!r}"
+            )
+        if self.cerebras_reasoning_effort not in CEREBRAS_REASONING_EFFORTS:
+            problems.append(
+                "Неизвестный уровень reasoning Cerebras: "
+                f"{self.cerebras_reasoning_effort!r}"
+            )
         if not valid_openrouter_model_id(self.openrouter_model):
             problems.append("Некорректный идентификатор OpenRouter-модели")
         if self.analysis_provider not in ANALYSIS_PROVIDERS:
@@ -344,6 +399,14 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["openrouter_allow_data_collection"] = False
     if merged.get("analysis_provider") not in ANALYSIS_PROVIDERS:
         merged["analysis_provider"] = "openrouter"
+    # A stale or hand-edited Groq analysis model falls back to the catalog
+    # default so the provider stays usable without a settings edit.
+    if groq_analysis_model(merged.get("groq_analysis_model")) is None:
+        merged["groq_analysis_model"] = DEFAULT_GROQ_ANALYSIS_MODEL
+    if cerebras_analysis_model(merged.get("cerebras_model")) is None:
+        merged["cerebras_model"] = DEFAULT_CEREBRAS_ANALYSIS_MODEL
+    if merged.get("cerebras_reasoning_effort") not in CEREBRAS_REASONING_EFFORTS:
+        merged["cerebras_reasoning_effort"] = DEFAULT_CEREBRAS_REASONING_EFFORT
     if not isinstance(merged.get("custom_api_base_url"), str):
         merged["custom_api_base_url"] = ""
     else:
@@ -369,12 +432,37 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["theme_style"] = "studio"
     if not isinstance(merged.get("animations"), bool):
         merged["animations"] = True
+    if not isinstance(merged.get("glossary_auto_apply"), bool):
+        merged["glossary_auto_apply"] = False
     if not isinstance(merged.get("live_transcription"), bool):
         merged["live_transcription"] = False
     if merged.get("live_transcription_method") not in LIVE_TRANSCRIPTION_METHODS:
         merged["live_transcription_method"] = "chunked"
     if merged.get("live_streaming_model") not in LIVE_STREAMING_MODELS:
         merged["live_streaming_model"] = LIVE_STREAMING_MODELS[0]
+    native = find_live_model(merged.get("native_model", ""))
+    if native is None or native.streaming:
+        merged["native_model"] = DEFAULT_NATIVE_MODEL
+    if merged.get("local_engine") not in LOCAL_ENGINE_KEYS:
+        merged["local_engine"] = "local"
+    # Model-responsibility coupling: Whisper/Groq can only run chunked live,
+    # the Nemotron model is inherently a streaming engine, and the native
+    # offline engine has no live pass at all. Normalizing here means an old
+    # ``local + streaming`` file loads as ``local + chunked`` and never
+    # reaches the UI as a combination the backend refuses.
+    if merged.get("engine") == "nemotron":
+        merged["live_transcription"] = True
+        merged["live_transcription_method"] = "streaming"
+        merged["local_engine"] = "nemotron"
+    elif merged.get("engine") == "native":
+        merged["live_transcription"] = False
+        merged["live_transcription_method"] = "chunked"
+        merged["local_engine"] = "native"
+    else:
+        if merged.get("engine") == "local":
+            merged["local_engine"] = "local"
+        if merged.get("live_transcription_method") == "streaming":
+            merged["live_transcription_method"] = "chunked"
     if "post_stop_transcription" not in raw:
         # Every file reaching this branch belongs to an existing installation;
         # preserve its historical automatic full pass. A missing file returned

@@ -450,10 +450,18 @@ def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_pa
         def __init__(self, _client, _emit, *, generation):
             self.generation = generation
             self._segments = []
+            self.backend_info = {}
 
         @property
         def segments(self):
             return list(self._segments)
+
+        @property
+        def model_backend(self):
+            return ""
+
+        def lag_seconds(self):
+            return 0.0
 
         def start(self, _path, *, backend, language):
             pass
@@ -475,6 +483,161 @@ def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_pa
 
     assert drains == [(0, 0), (1, 1)]
     assert signal.waits == [0.01]
+
+
+def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_path, caplog):
+    """A Nemotron session must report how far behind it is and what it ran on."""
+    api = _make_api(monkeypatch)
+    api.settings.live_transcription_method = "streaming"
+    api.settings.live_streaming_model = "nemotron-3.5-asr-streaming-0.6b-Q4_K_M"
+    api._live_gen = 1
+    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object())
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"model")
+    api._live_validated_model = (api.settings.live_streaming_model, model_path)
+
+    class StopSignal:
+        def wait(self, _timeout):
+            api._live_running = False
+            return False
+
+    api._live_stop_event = StopSignal()
+    api._streaming_drain_once = lambda session, coordinator, me, them: (me, them)
+    monkeypatch.setattr(api, "_power_plugged", staticmethod(lambda: True))
+
+    class FakeCoordinator:
+        def __init__(self, _client, _emit, *, generation):
+            self.generation = generation
+            self._segments = []
+            self.backend_info = {"backend": "cpu", "architecture": "parakeet"}
+
+        @property
+        def segments(self):
+            return list(self._segments)
+
+        @property
+        def model_backend(self):
+            return "cpu"
+
+        def lag_seconds(self):
+            return 12.5
+
+        def start(self, _path, *, backend, language):
+            pass
+
+        def finalize(self):
+            return []
+
+        def abort(self):
+            pass
+
+    monkeypatch.setattr("transcribe.streaming.StreamingCoordinator", FakeCoordinator)
+    monkeypatch.setattr("live_runtime_client.get_live_runtime_client", lambda: object())
+
+    api._live_running = True
+    with caplog.at_level("INFO", logger="gui.web_api"):
+        api._run_streaming_live("meeting_live")
+
+    events = api.poll()
+    lag = [ev["payload"] for ev in events if ev["kind"] == "live_lag"]
+    # The worker reports the lag while running and clears it on the way out, so
+    # a stale value cannot greet the next recording.
+    assert 12.5 in lag
+    assert lag[-1] == 0.0
+    # The backend facts are a log line, not a bridge event: no frontend
+    # consumer exists, so the JSON queue must not carry a dead payload.
+    assert not any(ev["kind"] == "live_backend" for ev in events)
+    loaded = [
+        record.message
+        for record in caplog.records
+        if "streaming model loaded" in record.message
+    ]
+    assert loaded and "backend=cpu" in loaded[0]
+    assert "local_engine_resident=False" in loaded[0]
+    # One number per recording, so a session's lag can be checked against what
+    # the user actually saw in the drawer.
+    assert any(
+        "streaming lag peak=12.5s final=12.5s" in record.message
+        for record in caplog.records
+    ), "the session must log its measured lag"
+
+
+def test_streaming_failure_before_first_sample_publishes_no_lag(
+    monkeypatch, tmp_path
+):
+    """A worker that never measured lag must not publish 0.0 as a reading.
+
+    ``live_lag`` drives an always-visible drawer strip; a failed start used to
+    emit 0.0 from the finally block, claiming "caught up" behind the error.
+    """
+    api = _make_api(monkeypatch)
+    api.settings.live_transcription_method = "streaming"
+    api._live_gen = 1
+    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object())
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"model")
+    api._live_validated_model = (api.settings.live_streaming_model, model_path)
+
+    class FailingCoordinator:
+        def __init__(self, _client, _emit, *, generation):
+            self.generation = generation
+            self.backend_info = {}
+
+        @property
+        def segments(self):
+            return []
+
+        def start(self, *_args, **_kwargs):
+            raise RuntimeError("runtime missing")
+
+        def finalize(self):
+            return []
+
+        def abort(self):
+            pass
+
+    monkeypatch.setattr(
+        "transcribe.streaming.StreamingCoordinator", FailingCoordinator
+    )
+    monkeypatch.setattr(
+        "live_runtime_client.get_live_runtime_client", lambda: object()
+    )
+
+    api._live_running = True
+    api._run_streaming_live("meeting_live")
+
+    events = api.poll()
+    assert any(ev["kind"] == "warn" for ev in events), "the failure is reported"
+    assert not any(ev["kind"] == "live_lag" for ev in events), (
+        "no reading may be published before the first sample"
+    )
+
+
+def test_power_plugged_maps_the_os_status(monkeypatch):
+    """The frozen app ships no psutil; the OS API is the only source left.
+
+    A silently missing dependency made this diagnostic report ``None`` on
+    every recording. Patch the OS call itself so the mapping (AC / battery /
+    unknown) is pinned without depending on the host's actual power state.
+    """
+    import ctypes
+
+    class FakeKernel32:
+        def __init__(self, ac_line_status):
+            self.ac_line_status = ac_line_status
+
+        def GetSystemPowerStatus(self, status_ref):
+            status_ref._obj.ACLineStatus = self.ac_line_status
+            return 1
+
+    for raw, expected in ((1, True), (0, False), (255, None)):
+        monkeypatch.setattr(
+            ctypes,
+            "windll",
+            SimpleNamespace(kernel32=FakeKernel32(raw)),
+            raising=False,
+        )
+        assert web_api.WebApi._power_plugged() is expected
 
 
 def test_run_live_exits_when_session_gone(monkeypatch):
@@ -874,21 +1037,31 @@ def test_stale_streaming_worker_cannot_touch_new_recording(monkeypatch, tmp_path
     model_path.write_bytes(b"m")
     api._live_validated_model = (api.settings.live_streaming_model, model_path)
     new_event = threading.Event()
+    finalize_calls: list[bool] = []
 
     class ZombieCoordinator:
         def __init__(self, _client, emit, *, generation):
             self.emit = emit
             self.generation = generation
             self._segments = [Segment(9.0, 10.0, "старая запись", speaker="me")]
+            self.backend_info = {}
 
         @property
         def segments(self):
             return list(self._segments)
 
+        @property
+        def model_backend(self):
+            return ""
+
+        def lag_seconds(self):
+            return 0.0
+
         def start(self, *_args, **_kwargs):
             pass
 
         def finalize(self):
+            finalize_calls.append(True)
             # A late native event lands after the new recording started.
             self.emit({
                 "generation": self.generation,
@@ -927,6 +1100,7 @@ def test_stale_streaming_worker_cannot_touch_new_recording(monkeypatch, tmp_path
     api._live_running = True
     api._run_streaming_live("old_stem")
 
+    assert finalize_calls == [True], "the zombie must reach its late finalize"
     assert api._live_segments == []
     assert api._live_failed is False
     assert api._live_running is True
@@ -948,18 +1122,29 @@ def test_stale_streaming_worker_failure_does_not_flag_new_recording(
     api._live_validated_model = (api.settings.live_streaming_model, model_path)
     new_event = threading.Event()
 
+    exploded: list[bool] = []
+
     class ExplodingCoordinator:
         def __init__(self, _client, _emit, *, generation):
             self.generation = generation
+            self.backend_info = {}
 
         @property
         def segments(self):
             return []
 
+        @property
+        def model_backend(self):
+            return ""
+
+        def lag_seconds(self):
+            return 0.0
+
         def start(self, *_args, **_kwargs):
             pass
 
         def finalize(self):
+            exploded.append(True)
             raise RuntimeError("worker was force-closed")
 
         def abort(self):
@@ -990,6 +1175,7 @@ def test_stale_streaming_worker_failure_does_not_flag_new_recording(
     api._live_running = True
     api._run_streaming_live("old_stem")
 
+    assert exploded == [True], "the exploded finalize must actually run"
     assert api._live_failed is False
     assert api._live_running is True
     assert api._live_stop_event is new_event

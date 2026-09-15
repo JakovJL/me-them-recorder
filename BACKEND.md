@@ -29,11 +29,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 ## Settings (`settings.py`)
 - `Settings` is the stable schema for `settings.json`: recording mode,
-    transcription engine (`local` | `groq` | `nemotron`; the allowlist in
-    `settings.py` and `config.ENGINES` gained `nemotron`, old files keep
-    local/groq unchanged and `get_initial_state()["engine_values"]` follows)
-    and Whisper/Groq models, `analysis_provider`, selected
-    OpenRouter model/privacy policy, Custom API base URL/model, language,
+    transcription engine (`local` | `groq` | `nemotron` | `native`; the
+    allowlist in `settings.py` and `config.ENGINES`, old files keep their
+    stored engine and `get_initial_state()["engine_values"]` follows)
+    and Whisper/Groq models, `native_model` (the selected offline
+    Parakeet/GigaAM catalog id, default `DEFAULT_NATIVE_MODEL`),
+    `local_engine` (`local` | `nemotron` | `native`;
+    `config.LOCAL_ENGINE_KEYS`) — the remembered local engine the sidebar Type
+    toggle restores across a Cloud session — `analysis_provider`, selected
+    OpenRouter model/privacy policy, Groq analysis model, Cerebras model and
+    reasoning effort, Custom API base URL/model, language,
     microphone/loopback identity and Auto mode,
     source-audio format/deletion behavior, automatic transcript saving, theme,
     theme,
@@ -55,15 +60,42 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `"keep_quick"`. `"auto"` is the fresh-install default and resolves per live
   method and engine (`config.resolve_post_stop_action(action, live_method,
   engine="local")`): streaming keeps the native quick transcript
-  (`"keep_quick"`, no second pass), chunked keeps the historical `"ask"`, and
-  the `nemotron` engine instead resolves to the internal `"nemotron_final"`
-  action (the offline replay — measurably better than the live draft). On the
-  nemotron engine the sidebar Model field edits `live_streaming_model`
-  directly (the quant is the engine's model; the live section's separate
-  picker is hidden and Periodic chunks is unavailable). Existing files without
+  (`"keep_quick"`, no second pass), chunked keeps the historical `"ask"`, the
+  `nemotron` engine instead resolves to the internal `"nemotron_final"` action
+  (the offline replay — measurably better than the live draft), and the
+  `native` offline engine to `"native_final"` (its offline pass is the only
+  full transcript it has; it never streams). On the
+  nemotron engine the sidebar's unified Model dropdown picks a quant through
+  the atomic `set_engine('nemotron', model)` call, which stores it in
+  `live_streaming_model` (the quant is the engine's model); no engine has a
+  separate live-model picker, Nemotron shows an always-on note instead of the
+  Off/By-chunks segment, and Periodic chunks is unavailable there. Existing
+  files without
   the action migrate to `auto_improve` to
   preserve the pre-streaming full pass; the sentinel itself is never written
   back by the UI. Existing installations without a method remain `chunked`.
+- Load-time normalization enforces the model-responsibility coupling: an
+  `engine="nemotron"` file is forced to `live_transcription=True` +
+  `live_transcription_method="streaming"` and records
+  `local_engine="nemotron"`; an `engine="native"` file is forced to
+  `live_transcription=False` + `live_transcription_method="chunked"` and
+  records `local_engine="native"`; a `local` file records
+  `local_engine="local"`, and any `local`/`groq` file that stored
+  `"streaming"` loads as `"chunked"`.
+  An absent or invalid `local_engine` migrates to `"local"`; a `groq` file
+  otherwise keeps its remembered local engine. The bridge mirrors the same rules:
+  `_activate_engine_selection` (shared by `set_engine`, `defer_local_setup`,
+  and both local-setup completion paths) updates `local_engine` only for a
+  local engine and applies the live coupling (native is forced to
+  `live_transcription=False` + `"chunked"`); `set_live_transcription` is
+  a no-op while the engine is
+  `nemotron` or `native`; and `set_live_transcription_method("streaming")` on
+  `local`/`groq`/`native` returns the locale-agnostic
+  `error.streamingNotSupported` payload. `set_engine(engine, model=None)` is
+  the one atomic model-selection call: it persists the optional target model
+  before the readiness plan, applies the coupling, and returns and emits
+  `local_engine`, `live_transcription`, and `live_transcription_method`
+  alongside `engine`/`model`.
 - Every `WebApi` launch increments `launch_count` at the end of `__init__` and
   persists it immediately through the same atomic save as every preference
   change. `get_initial_state()["first_run_offer"]` is computed by
@@ -74,6 +106,77 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   checks instead of failing the initial state.
 - `auto_save_transcript` defaults to `true` for new settings. Existing settings
   files keep their explicit value when merged over the new defaults.
+- `auto_save_analysis` (default `true`) writes a completed summary to the
+  meeting's `.summary.md`/`.analysis.json` sidecars the moment it completes on
+  the live-publish path — under the output lock, and only when the transcript
+  pair is already on disk (the same rule as the stale autosave). A failed or
+  skipped write keeps the `ready` state for a manual Save; the stale/shutdown
+  persist stays unconditional (it is loss prevention, not convenience), and a
+  cancelled job still persists nothing. `set_auto_save_analysis` mirrors the
+  transcript toggle's persist-and-emit contract.
+- `analysis_reasoning` (default `true`) lets the analysis model use its
+  hidden-reasoning pass for the meeting summary. When off, summary requests
+  carry the provider's reasoning-off switch — `reasoning: {"enabled": false}`
+  on OpenRouter, `thinking: {"type": "disabled"}` on GLM endpoints,
+  `reasoning_effort: "none"` on qwen models (Groq and Cerebras) / `"low"` on
+  the gpt-oss family (compound exposes no switch and stays untouched), all
+  with a strip-and-retry fallback for endpoints that reject the field. When
+  on, Cerebras additionally sends the persisted `cerebras_reasoning_effort`
+  (`low`/`medium`/`high`). The
+  Summary tab toggle persists via `set_analysis_reasoning` (same
+  persist-and-emit contract); Q&A always keeps reasoning.
+- `glossary_auto_apply` (default `false`) runs the deterministic glossary post
+  pass (`apply_entries` over the combined entries the pass itself used) right
+  after a Quick/final/Improved transcript commits — BEFORE the auto-save disk
+  write, so the workspace, the saved `.txt`/`.json`, and the history always
+  carry the applied text. The event `glossary_auto_applied` (`{applied, stats,
+  stem}`) fires only when at least one replacement was made and feeds the
+  transcript card; a no-op emits nothing. Recovery drafts and loaded saved
+  meetings are never rewritten. An explicit Improve "no glossary" choice
+  skips the pass (empty entry list). One-level Undo reuses
+  `undo_template_apply`; `saved_after_apply` records whether the applied text
+  reached disk so Undo marks the workspace dirty exactly when a manual save
+  is needed. `set_glossary_auto_apply` persists and emits the setting.
+- `generate_glossary_draft(description, target=None)` drafts glossary entries
+  from a short
+  role/topic description over the configured analysis provider (see
+  `analysis/glossary_draft.py`): only the cleaned description plus the UI
+  language name and the user's data-collection policy leave the machine; the
+  strict `{entries: [{term, variants}]}` schema response is normalized and
+  returned without persisting anything. `target` (the draft pane's slider)
+  is the requested entry count, clamped to 10..250 with 100 as the fallback
+  for junk, and travels in the prompt ("Return approximately N high-value
+  entries") in place of the former 5-15 advice. Requests set no `max_tokens`
+  (a fixed
+  cap starves reasoning models that spend the output budget on hidden
+  reasoning before writing any JSON) and the `{entries: [...]}` envelope
+  travels in the prompt in both structured and plain mode (some providers,
+  e.g. z.ai, silently ignore `response_format: json_schema`). Parse failures
+  run through the shared adaptive retry (`core._request_validated`): a
+  truncated output retries with a compact instruction, a rejected
+  `response_format` downgrades to plain JSON, every adaptation is logged, and
+  exhaustion raises the localized truncation/invalid-response errors.
+  `generate_glossary_draft` also accepts `existing` (an entry list the draft
+  already contains): the prompt then lists those terms and asks for NEW
+  entries only, so the caller can append-and-de-duplicate ("generate more").
+  Two sibling bridge methods serve the manual external-AI flow, both purely
+  local with no provider readiness required:
+  `get_glossary_draft_prompt(description, target)` returns the paste-ready
+  prompt text, and `import_glossary_draft(text)` parses a pasted answer
+  (tolerating code fences and surrounding prose) into normalized entries;
+  a failed parse returns the localized message plus a `detail` field — the
+  raw JSON-error text the UI offers to copy back into the external AI
+  together with its answer. Draft requests switch off hidden reasoning per
+  provider — OpenRouter receives `reasoning: {"enabled": false}`, Custom/GLM
+  endpoints `thinking: {"type": "disabled"}` (stripped and retried when a
+  400 rejects the field), Groq and Cerebras `reasoning_effort` (`"none"` on
+  qwen, `"low"` on the gpt-oss family, nothing on compound) — so
+  hybrid-reasoning models answer in
+  seconds instead of stalling in their reasoning pass.
+  `get_glossary_draft_state()` reports
+  provider readiness (OpenRouter ⇔ key saved; Custom ⇔ model + base URL, key
+  optional; Groq ⇔ the shared transcription key saved; Cerebras ⇔ its own
+  key saved) with no caching.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
    `"wav"`. `set_recording_audio_format(value)` persists the choice for new
    recordings; old source files are neither converted nor hidden. The legacy
@@ -98,8 +201,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    Credential verification results and recognized OpenRouter privacy-policy
    failures use this contract too; provider/model identifiers stay locale-neutral.
    `get_initial_state()` returns `mode` / `engine` / `ui_language` as keys and
-   `mode_values` / `engine_values` as key lists; device lists are
-   `[{name, automatic}]`. Translation is owned entirely by the frontend
+   `mode_values` / `engine_values` as key lists, plus `local_engine` and the
+   Cloud model list `groq_model_values`; device lists are
+   `[{name, automatic}]`. It also carries every user-facing persisted
+   preference — both auto-save flags included — because the frontend replaces
+   its settings store with that payload at startup and only merges later
+   `settings` events; a preference missing here would silently reset its
+   control on the next launch (`tests/test_web_api_misc.py` guards the list).
+   Translation is owned entirely by the frontend
    (`frontend/src/lib/i18n/`); Svelte components unwrap payloads through the
    reactive `$msg` / `$t` translator stores using the active `ui_language`
    locale. Payloads are kept raw in persistent frontend state until rendering.
@@ -198,6 +307,26 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `prompt_on_start` while a first-run-guide offer is live, so the guide owns
   launch 1; a guide dismissed with X resurfaces the consent on the next
   launch instead of stacking a second modal beneath it.
+  The `native` offline engine uses the same shape: its branch PREPENDS the
+  native Live Runtime when the snapshot is not ready OR the installed
+  manifest lacks the `offline` capability
+  (`live_runtime_manager.supports_offline`), plus the selected `native_model`
+  GGUF when not downloaded, then falls through to the shared external
+  branches scoped so Call needs neither Torch, pyannote, nor Whisper (the
+  sidecar decodes it alone) while Room AND Online carry the Torch runtime and
+  the pyannote requirement (both still diarize through the Local Runtime,
+  unlike nemotron Online). `supported` stays true for native even where the
+  Torch runtime is not external (dev runs). `_check_required_models_ready`
+  applies the same native gates, refusing `error.liveStreamingNotReady` when
+  the runtime lacks `offline` or the GGUF is not downloaded (it checks the
+  pass's effective model, so a downloaded Improve override is not refused
+  because the remembered `native_model` is not downloaded); an import with
+  `with_diarization=False` also relaxes the Torch-runtime demand, because a
+  plain Room/Online import folds the one track through the sidecar without
+  pyannote.
+  `download_local_setup` routes `nemotron` and `native` alike through
+  `_run_nemotron_setup`, which classifies the selected `native_model` id as a
+  live component next to `live-runtime` and `live_streaming_model`.
 - CPU Local Runtime uses the CPU Torch wheels and CTranslate2/WhisperX int8.
   Room and Online room modes are rejected on a CPU runtime for both Local and Groq transcription;
   changing the device to CPU while either is selected switches the saved mode to
@@ -287,7 +416,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `MODEL_CATALOG` is a frozen tuple of `ModelInfo` dataclasses (four Whisper
   sizes — small/medium/large-v3-turbo/large-v3, with large-v3-turbo as the
   default — and pyannote 3.1). Each entry carries the HF repo id, approximate
-  size, speed/accuracy meter values, and a localized description key. The
+  size, speed/accuracy meter values, a localized description key, and a
+  `languages` tuple (`None` means every language, serialized as a list by
+  `_model_state`) that the sidebar badges only when exactly one language is
+  declared. The
   turbo checkpoint is hosted by `mobiuslabsgmbh` (Systran never published a
   CTranslate2 turbo conversion), so the cache path is derived from each
   entry's repo id rather than a hard-coded vendor prefix.
@@ -320,6 +452,29 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `pyannote_diar._CACHE = None` for pyannote). Individual deletion still
   refuses the active Whisper size; confirmed `clear_all_models` removes every
   downloaded model, including the active one.
+- `transcribe/engine_pool.py` keeps a warmed engine per `(engine_key, model)` so
+  live chunks and post-stop passes reuse one hot instance. Its readers are used
+  by the live path and the engine switch: `has_cached(engine_key)` answers
+  whether a model of that engine is resident (logged with the live start
+  conditions — a resident WhisperX competes for the memory the live runtime
+  needs), and `release_local_engines()` drops the `local` entries and hands
+  their device memory back: under the external runtime it asks the persistent
+  Local Runtime worker that actually owns the model to stop (keyed on worker
+  residency, so a model deletion or one-off pass cannot leave it resident with
+  an empty pool; deferred to a daemon thread when a request is in flight, so
+  an engine switch on the bridge thread never waits out a model load), then
+  runs `gc.collect()` and `torch.cuda.empty_cache()` when torch is present —
+  best-effort, since the frozen CPU build ships without it, and the reclaim
+  happens only after the dropped references are gone.
+  `WebApi.set_engine` calls it when the user leaves the local engine, and the
+  prewarm thread calls it on completion if the engine changed while it ran, so a
+  load that outlived the switch cannot put the memory back. Both paths publish
+  `warn.localEngineReleased` when something was actually dropped, because the
+  next local transcription pays a cold load and that must not look like the app
+  slowing down on its own. Returning to `local`
+  later pays a cold WhisperX load — the same trade-off
+  `_local_engine_idle_at_startup` already makes when it declines to prewarm
+  alongside the Vulkan sidecar.
 - Blocking rules enforced by the bridge: delete and clear are refused while
   recording/saving/transcribing/analyzing/answering or while a download is in
   progress or a model is prewarming; only one model operation starts at a time.
@@ -393,9 +548,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 ## Native Live Runtime (`live_*`, `transcribe/streaming.py`)
 
-- `live_model_manager.py` owns the first verified catalog: Nemotron 3.5 ASR
-  Streaming Q4_K_M, Q5_K_M, and Q8_0 GGUF files with exact URL, byte size,
-  SHA-256, language/capability, protocol, and license metadata. Downloads are
+- `live_model_manager.py` owns the verified GGUF catalog: the Nemotron 3.5 ASR
+  Streaming Q4_K_M, Q5_K_M, and Q8_0 live entries, plus seven final-only
+  offline entries — Parakeet TDT 0.6B v3 Q4_K_M/Q5_K_M/Q8_0 (25 European
+  languages), Parakeet v2 Q5_K_M/Q8_0 and Parakeet 110M Q8_0 (English), and
+  GigaAM v3 e2e-RNNT Q8_0 (Russian). Every entry carries exact URL, byte size,
+  SHA-256, language/capability, protocol, and license metadata; offline entries
+  also declare `family` (`parakeet`/`gigaam`), `streaming=False`, `languages`,
+  and `chunk_seconds` (20 for GigaAM, 0 for the Parakeets, which the engine
+  caps at 120-second spans).
+  `DEFAULT_NATIVE_MODEL` is `parakeet-tdt-0.6b-v3-Q5_K_M`, and
+  `native_model_ids()` and `is_downloaded()` serve the
+  native pickers and readiness checks. Downloads are
   explicit HTTPS, resumable through `.part`, verified before rename, and marked
   complete only after an atomic sidecar marker. Arbitrary GGUF discovery is not
   exposed.
@@ -405,14 +569,23 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   version directory. The runtime and GGUF models are separate components.
 - `live_runtime_client.py` owns the persistent JSON-lines child process. Protocol
   v1 supports `hello`, model load/unload, two stream begin/feed/finalize calls,
-  and shutdown. `begin(stream_id, language, context_right=None)` adds the
-  livefix2 optional field: it is omitted unless a positive trained value is
+  the offline decode methods (`offline_begin` / `offline_feed` / `offline_run`;
+  the client's `supports_offline` reads the `offline` hello capability), and
+  shutdown. `begin(stream_id, language, context_right=None)` adds the optional
+  `context_right` field: it is omitted unless a positive trained value is
   requested AND the installed runtime's manifest advertises the
   `offline-context` capability (`live_runtime_manager.supports_offline_context`),
-  so a preserved livefix1 runtime keeps its exact wire shape and decodes at
-  R=0. `config.LIVE_RUNTIME_VERSION` is
-  `transcribe-cpp-0.2.0-856d7c1-protocol-1-livefix2`; the protocol stays 1
-  (additive optional field). Stdout is reserved for bounded protocol responses; stderr is
+  so a preserved runtime without the capability keeps its exact wire shape and
+  decodes at R=0. `live_runtime_manager.supports_offline` gates the native
+  offline engine on the installed manifest's `offline` capability.
+  `offline_feed` accepts base64 PCM16 and appends to a buffer the sidecar caps
+  at four hours of audio (a structured `offline buffer limit exceeded` error),
+  and `offline_run`'s per-request client timeout scales with the buffered
+  duration (`max(30 s, 2 × duration + 30 s)`, numpy little-endian int16 on the
+  wire) instead of the shared 30-second response timeout, so an hour-long CPU
+  decode cannot be killed mid-request. `config.LIVE_RUNTIME_VERSION` is
+  `transcribe-cpp-0.2.3-63a44d9-protocol-1-livefix3`; the protocol stays 1
+  (additive optional fields). Stdout is reserved for bounded protocol responses; stderr is
   drained to the main log. A timeout, mismatched response ID, or process exit
   closes the worker rather than reusing a desynchronized client.
 - `WebApi.start_recording` uses a non-blocking admission lock around readiness,
@@ -454,6 +627,25 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   chunks); this avoids adding a fixed polling delay to every Q8 inference call
   and prevents a small per-window deficit from accumulating into multi-second
   live lag.
+  `lag_seconds()` reports how much *speech* has been fed that the drawer has no
+  text for yet: the difference between the voiced audio fed so far and the value
+  that counter had when the recognizer last produced text, plus whatever still
+  sits in `pending`, taking the worse of `me`/`them`. Both counters move only on
+  voiced batches, so the result is a duration of speech rather than a distance
+  along the stream — measuring from the raw fed position (or even between voiced
+  positions) counted the silence of a quiet channel, and the silence sitting
+  before the newest words, as backlog. The worker publishes it as `live_lag` at
+  most once a second, resets it to 0 on start and exit, and logs one line per
+  recording (`live: streaming lag peak=… final=…`) so a session's measured lag
+  can be checked against what the user saw; the chunked worker has no equivalent
+  and never sends it.
+  `backend_info` keeps what `load_model` reported for the loaded model — the
+  runtime resolves `backend="auto"` itself, so `model_backend` (`vulkan` /
+  `cpu`) is the only place that knows whether the live model got the GPU. The
+  worker logs it with the power state and whether a local engine is still
+  resident (below), because on this hardware Vulkan runs far faster than real
+  time while the CPU path is slower than it — the difference between a drawer
+  that keeps up and one that falls permanently behind.
 - `transcribe/offline.py` is the nemotron engine's offline replay:
   `decode_recording(paths, model_id, language, context_right=13, progress,
   cancel)` validates the live model, decodes every saved track to mono 16 kHz
@@ -484,14 +676,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   ("hello wor" + "ld.") rejoins into one segment instead of leaving a
   zero-duration second line.
 - The native source under `live-runtime/` pins transcribe.cpp commit
-  `856d7c10a1a864b900e066b7c9801edf373f5148`, builds CPU+Vulkan by default,
+  `63a44d9239d610b3908e8a66b384924cd4a77217` (upstream 0.2.3), builds CPU+Vulkan
+  by default,
   delay-loads `vulkan-1.dll` so a machine with no vendor GPU driver still
   starts and falls back to the CPU backend, repairs the pinned upstream
   target's standalone-only include path when it is
   embedded through CMake `FetchContent`,
-  confines model paths to the app live-model root, and bounds control/base64
-  input before allocating. `BuildLiveRuntime.cmd` packages the executable,
-  manifest, archive, and release index; the livefix2 package is published
+  confines model paths to the app live-model root, bounds control/base64
+  input before allocating, and implements the buffered offline decode
+  (`offline_begin`/`offline_feed`/`offline_run` over a four-hour PCM cap) that
+  makes `hello` and the manifest advertise the `offline` capability.
+  `BuildLiveRuntime.cmd` packages the executable,
+  manifest, archive, and release index; the livefix3 package is published
   under the immutable `live-runtime-v1` tag (zip + SHA-256 index, validated
   with `install_archive` and the end-to-end download path before upload).
 
@@ -530,6 +726,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `collect_chunk_samples(stream, start_index)` drains new capture chunks
   into one int16 mono buffer for the live-transcription worker, under the
   same `stream.lock` as the writer.
+- `media_server.py`: `MediaServer` — the token-guarded loopback HTTP server
+  behind the right-sidebar audio player. WebView2 refuses `file://` media on
+  the pywebview HTTP origin, so `get_meeting_audio` returns
+  `http://127.0.0.1:<random port>/<per-process token>/<filename>` URLs from
+  the lazily started singleton (`url_for`). It binds 127.0.0.1 only, serves
+  only files under `recordings/` with a `SOURCE_AUDIO_SUFFIXES` extension,
+  allows GET/HEAD, and answers single `Range` requests with 206/416 so
+  timeline seeks are instant; anything else is a 404.
 - `preprocess.py`: inference preprocessing utilities. `preprocess()` converts
   audio to mono, uses anti-aliased `soxr` HQ resampling, and applies shared
   robust normalization (99.9th percentile, -3 dBFS target, 30 dB gain cap).
@@ -553,10 +757,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   claim where the gap occurred. Final logs include device, block count, peak
   RMS, duration, and state.
 - `gui.web_api` reports the total size/count of direct WAV/FLAC/Opus files
-  files against a 5 GiB warning threshold. `clear_recordings()` is blocked
+  files against a 5 GiB warning threshold. `clear_recordings(max_age_days?)` is
+  blocked
   while recording/saving/transcribing/analyzing/answering or while the current
   transcript is a recovery draft, and deletes source audio only; transcript TXT/JSON
-  files are never part of this cleanup. The
+  files are never part of this cleanup. An optional
+  `max_age_days` narrows the sweep to files older than the window by
+  modification time (invalid ages are rejected outright, files that fail
+  `stat` under a scoped sweep are skipped), and the result reports the
+  `skipped` count alongside `deleted`. The
   recording stop gate publishes `saving`, freezes the session timer, and closes
   capture before waiting for the final live drain or starting disk I/O. Captured
   chunks remain readable after device close. Repeated Stop calls are treated as
@@ -653,6 +862,38 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `error.nemotronNoDiarization` before any mode dispatch); readiness is the
   live runtime + selected quant (the same `needs_local_setup` plan), and a
   completed import records `quality="final"`, `method="offline"` provenance.
+- `native_engine.py`: `NativeOfflineEngine(model_id)` — the final-only
+  Parakeet/GigaAM engine over the Live Runtime's `offline_*` protocol. It
+  validates the catalog file (`live_model_manager.validate_model`), decodes the
+  input with `audio.io.load_audio_mono`, and resolves the language hint with
+  `language_hint_for`: a single-language model always gets its own code (`en`
+  for v2/110M, `ru` for GigaAM), the multilingual v3 takes the app language
+  when it supports it and sends no hint for `auto`, and an explicitly selected
+  unsupported language also sends no hint and surfaces the localized
+  `warn.nativeLanguageFallback` instead of failing (so a hint the model does
+  not declare never reaches the runtime). Models whose catalog
+  `chunk_seconds` is positive (GigaAM) are split at silence by
+  `split_silence_spans` — 1-second RMS windows at a -50 dBFS floor, runs of at
+  least 0.5 s kept whole, and only an overlong unbroken run hard-split at the
+  cap — and each span's segment `t0_ms`/`t1_ms` rows are offset onto the shared
+  timeline; every other model (chunk_seconds 0 — the Parakeets) is split by
+  the same helper at a 120-second cap so no offline span runs the whole
+  track in one pass: the runtime's Vulkan decode buffers scale with the span
+  length, and a multi-minute single span asks for gigabytes of device memory
+  that 4 GiB GPUs cannot allocate (the worker exits with "Device memory
+  allocation failed" and the pass reports `NativeOfflineError`). It feeds 16 kHz
+  PCM16 in bounded 20-second requests, emits `stage="transcribing"` and
+  span-count progress (not fed seconds — raw sample counts would read as
+  thousands of phases after the frontend's per-1000 phase encoding), and
+  returns `Segment`s carrying the runtime-reported
+  language (falling back to the resolved hint); the bridge turns
+  `language_hint_for`'s `fell_back` flag into the localized
+  `warn.nativeLanguageFallback`. The optional glossary prompt is
+  ignored by design; a runtime/model/timeout failure collapses into
+  `NativeOfflineError`. Batch imports under `native` mirror the Stop path's
+  provenance after the transcript save (`quality="final"`, `method="offline"`,
+  the selected quant, and the batch language); other engines' batch output is
+  unchanged.
 - `whisperx_engine.py`: `WhisperXEngine` — local GPU inference, `int8_float16`
   compute type with VRAM-aware fallback. App-owned WAV/FLAC/Ogg Opus files are
   decoded in-process with `soundfile` and the shared preprocessor, so standalone builds
@@ -684,8 +925,21 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `transcribe/glossary.py`: structured `TemplateEntry` normalization plus pure
   `normalize_terms` / `build_glossary_prompt` helpers that flatten canonical
   terms and variants, merge the global and per-meeting lists (global first), de-duplicate
-  case-insensitively, and cap at `MAX_TERMS=80`, `MAX_TERM_CHARS=80`, and
-  `MAX_PROMPT_CHARS=1024`. The prompt uses sentence-style
+  case-insensitively, and cap at `MAX_TERMS=250`, `MAX_TERM_CHARS=80`, and
+  `MAX_PROMPT_CHARS=1024`. An entry may carry `prompt: false` ("exclude from
+  prompt"): such entries are skipped by `entries_to_terms` and so spend no
+  prompt budget, while the deterministic post pass (`apply_entries`) ignores
+  the flag and still rewrites their spellings — prompt inclusion and
+  post-pass membership are deliberately independent. Only an explicit
+  `false` excludes; absent/true/unknown values stay included, and
+  `serialize_entries` (templates.py) writes the key back only for excluded
+  entries, so old files load unchanged. `prompt_budget(entries,
+  meeting_terms=(), max_chars=MAX_PROMPT_CHARS)` is the pure budget
+  simulation behind `build_glossary_prompt`: it returns a `BudgetResult`
+  with the ordered IN list, the OUT remainder, the final prompt string
+  (byte-identical to `build_glossary_prompt`), and a per-term
+  `(term, in_prompt)` boundary list for the editor's visible cut line.
+  The prompt uses sentence-style
   `Familiar terms: X, Y, Z.` rather than a bare comma-list. `combine_prompt`
   appends bounded rolling context after the glossary, while
   `build_context_snippet` builds a word-boundary snippet from the last two
@@ -694,7 +948,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   drain combines it with `context_prompt` per window, while post-stop
   transcription remains glossary-only. `set_glossary` persists the normalized
   global list to `settings.glossary`, `set_meeting_glossary` keeps the per-meeting
-  list in memory only, and `get_initial_state` exposes both. The local engine
+  list in memory only, and `get_initial_state` exposes both. All glossary
+  payloads (global list, meeting list, template terms) carry the `prompt`
+  flag through the same `normalize_entries`/`serialize_entries` boundary —
+  no dedicated bridge methods exist for it. The local engine
   applies the prompt to WhisperX's `TranscriptionOptions` for the duration of
   each file/live/align+diarize call because WhisperX 3.3.1 does not accept
   `initial_prompt` as a `transcribe` keyword; the original options are restored
@@ -737,7 +994,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   pipeline through the ordinary `_start_transcription` (the replay cannot
   split one mixed track) with the persisted `whisper_model` and a persistent
   `warn.nemotronRoomFallback` banner, keyed on engine+mode so explicit legacy
-  `auto_improve` values follow the same rule. An explicit `auto_improve`
+  `auto_improve` values follow the same rule. The `native` offline engine has
+  no live draft to keep (it forces live off), so Stop always runs the ordinary
+  `_start_transcription` pipeline for its resolved `native_final` action and
+  commits `quality="final"`, `method="offline"`; unlike nemotron it keeps the
+  configured Room/Online diarization, so a diarized Online pass is not
+  `remote_speakers_combined`. Before the pipeline branch, a native pass checks
+  `transcribe/native_engine.language_hint_for`: an explicit language the
+  selected model does not support decodes without a hint and emits
+  `warn.nativeLanguageFallback` instead of hard-failing. An explicit `auto_improve`
   keeps its full-source WhisperX/Groq meaning on every engine: with a
   nemotron settings engine the pass pins the LOCAL engine (model from
   `whisper_model`) so it cannot silently degrade into the identical replay
@@ -769,18 +1034,29 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   with_diarization, engine=None, model=None)` re-runs a full ASR engine from
   retained source audio. `engine`/`model` are one-off overrides for that pass
   only (the post-Stop "Improve with" choice) and never rewrite settings:
-  `engine` accepts `local` (with a Whisper size in `model`) or `groq`; unknown
-  values are refused (`error.invalidImproveEngine`, `error.unknownModel`), a
-  Groq pass without a key is refused, and `nemotron` is refused outright
-  because its offline replay already produced the final text — with no explicit
-  engine, a nemotron *settings* engine defaults the pass to local Whisper via
-  the independently persisted `whisper_model` (the sidebar quant lives in
-  `live_streaming_model`). It accepts no glossary, current meeting terms, or a
-  named template; optional diarization follows Call/Room/Online rules. On success
-  it marks `quality=improved`, invalidates derived analysis/Q&A, and only then
-  applies the source deletion preference. Cancellation/failure restores the
-  usable Quick/final result. Deterministic template Apply/Undo remains a separate
-  text-only workflow.
+  `engine` accepts `local` (with a Whisper size in `model`), `groq`,
+  `nemotron`, or `native` (with a downloaded quant in `model`); unknown
+  values are refused
+  (`error.invalidImproveEngine`, `error.unknownModel`), a Groq pass without a
+  key is refused, and a Nemotron pass with `with_diarization=True` is refused
+  with `error.nemotronNoDiarization` because the offline replay cannot split
+  one mixed track. A Nemotron pass runs the existing offline replay and commits
+  `quality="improved"`, `method="offline"` through the `result_quality`
+  parameter (the post-Stop `nemotron_final` path passes none and still commits
+  `quality="final"`); with no explicit engine, a nemotron *settings* engine
+  replays its current quant (`live_streaming_model`). A native pass runs the
+  offline pipeline on the same `result_quality` provenance
+  (`quality="improved"`, `method="offline"`) and keeps diarization — the
+  Improve dialog disables its glossary choice instead. The readiness gate
+  validates that pass's effective model (the one-off override), so a
+  downloaded target is not refused because the remembered Whisper size or
+  `native_model` is not downloaded. The glossary choice is
+  one of no glossary, the current meeting glossary, or a named template;
+  optional diarization follows Call/Room/Online rules and is unavailable on a
+  Nemotron pass. On success it marks `quality=improved`, invalidates derived
+  analysis/Q&A, and only then applies the source deletion preference.
+  Cancellation/failure restores the usable Quick/final result. Deterministic
+  template Apply/Undo remains a separate text-only workflow.
 - `gui.web_api` admits only one transcription worker at a time. Its public
   state is `idle` / `running` / `ready` / `error`; failures release the lock,
   retain the source audio for retry, and emit a persistent error state. A
@@ -819,6 +1095,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   source does not support an answer, `not_found` is true and evidence is empty.
 - The stable result shape is
   `{summary, decisions, tasks, questions, chapters, model, requested_model, parts, provider}`.
+  When the provider reported usage on at least one successful HTTP pass of the
+  summary run (parts, merge, adaptive retries), the result additionally carries
+  `usage = {prompt_tokens, completion_tokens, total_tokens, requests, cost_usd?}`;
+  the token sums and `requests` cover the passes that reported usage, a
+  missing `total_tokens` is derived from the prompt and completion sums, and
+  `cost_usd` is present only when every counted pass reported one. The key is
+  absent entirely when the provider sent no usage. Q&A results do not
+  carry usage.
   The bridge additionally attaches a human-friendly `model_name` (resolved from
   the active provider's cached catalogue, never via a network call) so the UI can show
   "Cohere: North Mini Code (free)" instead of the raw `model` id. The same
@@ -829,14 +1113,176 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   invalid result transitions once to schema-guided plain JSON rather than
   repeating the same request. Malformed or incomplete transport responses
   become localized analysis errors instead of leaking into the UI.
-- Long transcripts are split at `Segment` boundaries (24,000 characters per
-  part), processed independently, then consolidated in a final request for
-  both summaries and Q&A. Progress counts part requests and consolidation.
-- `estimate_analysis()` applies the same chunk plan before a request is sent and
-  returns broad input/output token, request-count, latency, and USD cost ranges.
+- Long transcripts are split at `Segment` boundaries, processed independently,
+  then consolidated in a final request for both summaries and Q&A. Progress
+  counts part requests and consolidation. The per-part cap is model-aware:
+  `chunk_cap_for_context` allows `context_length // 2` characters, bounded to a
+  24,000-character floor and a 128,000-character ceiling. The conservative 24k
+  default applies to unknown contexts, Custom APIs, and the random free router;
+  the bridge resolves a selected OpenRouter model's context from the cached
+  catalogue (`_resolve_chunk_cap`, worker-thread only — a cold cache fetches
+  the catalogue). The blocking HTTP timeout scales with prompt size
+  (`request_timeout_for`: 120 s baseline plus 30 s per additional 24,000
+  prompt characters) so the largest 128k chunks finish instead of dying
+  mid-generation; the streaming branch replaces the total-timeout problem
+  with a per-read silence guard instead.
+- The OpenRouter transport has a streaming branch: `analysis/openrouter.py`
+  `_request_json` accepts keyword-only `on_delta`/`cancel` (both absent keeps
+  the historical blocking request byte-for-byte). The streaming request adds
+  `stream: true` + `stream_options.include_usage`, iterates SSE lines decoded
+  by `core.parse_sse_line` (non-dict JSON events skipped, `[DONE]` ends the
+  stream), forwards non-empty `delta.reasoning`/`delta.content` texts through
+  `on_delta(kind, text)`, checks `cancel` between lines (raising
+  `AnalysisCancelled`), and assembles the same blocking-shape response dict
+  (content joined, last seen `model`, final chunk `usage`, the choice's last
+  non-null `finish_reason` (event-level fallback) defaulting to `"stop"`)
+  so usage accumulation and the
+  adaptive retries work unchanged. A mid-stream read failure — silence past
+  `core.IDLE_TIMEOUT_S` (90 s = dead stream), a dropped TLS/TCP connection,
+  or a cut-short body — re-enters the same bounded retry path as a
+  connection failure, and every attempt opens with `on_delta("reset", "")`
+  so a consumer discards partial text from earlier attempts instead of
+  appending onto it. The `cancel` flag is checked between lines ahead of
+  every skip branch, so the silent phase of a reasoning model (blank lines,
+  keep-alive comments) honors it too. An SSE `{"error": ...}` event raises
+  `AnalysisError`
+  carrying the provider's message. A
+  server that ignores `stream` and answers a plain JSON body is parsed as
+  blocking JSON (graceful degradation). `core.analyze_transcript` accepts
+  `on_event` and emits `{"phase": "send", "part": i, "parts": n}` before each
+  part request and `{"phase": "merge"}` before the merge; the OpenRouter
+  `analyze_transcript` adapter forwards `on_event` by wrapping the transport
+  so deltas arrive as `{"type": "reasoning"|"content", "text"}` events. The
+  bridge passes `on_event` to both transports and publishes the deltas as
+  `analysis_phase` events: reasoning texts accumulate into a rolling
+  350-character window (`_ANALYSIS_REASONING_WINDOW_CHARS` — the full window,
+  never a delta, is sent each time), delta emissions are throttled to at most
+  four per second (`_ANALYSIS_PHASE_EMIT_INTERVAL`), the accepted-characters
+  counter is cumulative across parts and the merge pass (a send/merge
+  boundary carries it into a base the next attempt adds onto, while a retry
+  without one discards only the retried pass's partial characters), coarse
+  `send`/`merge`
+  phases pass through unthrottled, a `{"phase": "finalize"}` follows the
+  assembled result, and every exit path (done, cancel, stale job, error)
+  closes with `{"phase": "idle"}`. A callback exception is caught and logged,
+  never raised into the transport — the UI must not be able to kill a paid
+  generation.
+- The Custom API transport (`analysis/custom_api.py`) has the same streaming
+  branch with Custom-server specifics: reasoning deltas map from
+  `delta.reasoning_content` (DeepSeek-style) and `delta.reasoning` (both,
+  non-empty strings only); reads go through `_urlopen`, so loopback servers
+  keep their no-proxy path; and a server that rejects the stream switches
+  with an HTTP 400 whose message names stream/stream_options/an unknown
+  parameter (`_stream_rejected`) gets exactly one automatic blocking retry
+  without the stream keys on the next attempt, while any other 4xx fails
+  normally. The legacy blocking branch (no `on_delta`/`cancel`), the
+  assembled blocking-shape response dict, the idle-timeout/dropped-connection
+  retry mapping, the reset signal per streaming attempt, and the
+  plain-JSON-body degradation are identical to the OpenRouter transport, and
+  `custom_api.analyze_transcript` forwards `on_event` the same way.
+- The Groq transport (`analysis/groq.py`) is a third analysis provider
+  (`config.ANALYSIS_PROVIDERS = ("openrouter", "groq", "cerebras", "custom")`) selected
+  after OpenRouter in Settings. It reuses the transcription
+  `GROQ_API_KEY` credential and hits Groq's OpenAI-compatible
+  `chat/completions` endpoint with a curated catalog
+  (`config.GROQ_ANALYSIS_MODELS`): `groq/compound` (default),
+  `groq/compound-mini`, `openai/gpt-oss-120b/20b`, and `qwen/qwen3.8-27b`
+  — each entry carries the model family, the context window, a
+  `max_chunk_chars` ceiling, and a `strict_tpm` flag that drives the
+  settings-UI warning. The catalog is deliberate: Groq's llama models are
+  enterprise-only and its `/models` endpoint mixes in transcription models
+  with no pricing metadata. `list_groq_analysis_models` serves the catalog
+  to the UI; `set_groq_analysis_model` persists a catalog id; unknown ids
+  normalize back to the default on settings load. The chunk cap is
+  per-model, not per-provider — compound runs at 70K tokens/minute (free
+  tier) and keeps the 24k split, while the gpt-oss/qwen family is capped at
+  8K tokens/minute where 24k characters of Russian text would 429 on the
+  first request, so those models cap at 12k characters
+  (`_resolve_chunk_cap` reads the catalog). Compound tools
+  (web_search/visit_website/code_interpreter) are Groq defaults — the app
+  sends no `compound_custom` and the model decides. Groq specifics in the
+  transport: every request carries an app `User-Agent` because Groq's
+  Cloudflare 403s the bare python-urllib signature (error 1010) before the
+  API is reached (the transcription engine never noticed — the official groq
+  SDK sends its own); qwen payloads under JSON mode get
+  `reasoning_format: "parsed"` (the `"raw"` default is a hard 400 there, and
+  `"parsed"` routes reasoning into `delta.reasoning` for the live phase); a
+  400 naming `reasoning_effort` strips the field and retries; a rejected
+  `response_format` raises `StructuredOutputUnsupported` for the core's
+  plain-JSON downgrade; and every HTTP pass logs the real remaining budget
+  from the `X-RateLimit-Remaining-Requests/Tokens` response headers — the
+  only honest limit numbers, since published tiers float. Streaming
+  (`_read_stream` shared with OpenRouter in `core.py`), the idle guard, the
+  reset protocol, usage normalization (Groq reports no cost — the footer
+  shows token counts only), and the adaptive retries are identical to the
+  other transports. Live-verified with a free-tier key: `groq/compound`
+  answered a strict JSON instruction through the blocking path and streamed
+  content + reasoning deltas through the SSE path.
+- The Cerebras transport (`analysis/cerebras.py`) is a fourth analysis
+  provider selected after Groq in Settings. It uses its own
+  `CEREBRAS_API_KEY` credential and speaks the OpenAI-compatible
+  `chat/completions` surface at `https://api.cerebras.ai/v1` with a curated
+  two-model catalog (`config.CEREBRAS_ANALYSIS_MODELS`): `qwen-3.8-27b`
+  (default; 131k context, 24k-char chunk cap, `strict_tpm: false`) and
+  `gpt-oss-120b` (131k context, 12k-char chunk cap, `strict_tpm: true` — the
+  account's trial window measures about 5 requests and 30K uncached tokens
+  per minute). Both entries carry public per-token prices, so the preflight
+  estimate shows a real cost range (`get_analysis_estimate` reads the
+  catalog); the run itself reports tokens only, like Groq. The Summary
+  reasoning toggle keeps its on/off meaning: on sends the persisted
+  `settings.cerebras_reasoning_effort` (`low`/`medium`/`high`) as
+  `reasoning_effort`, off relies on the shared disable mapping — `"none"` on
+  qwen, `"low"` on gpt-oss-120b, which cannot disable reasoning. The
+  transport mirrors Groq: app User-Agent, SSE streaming with
+  `stream_options.include_usage`, `delta.reasoning` for the live phase, a
+  400 naming `reasoning_effort` strips and retries, structured-output
+  rejection raises `StructuredOutputUnsupported`, and every pass logs the
+  `x-ratelimit-*` budget. Rate-limit/server/connection backoff additionally
+  calls the `on_retry` callback the bridge wires to a visible status
+  (`status.analysisRateLimited` / `status.analysisRetrying` with the delay
+  and attempt counters), so a rate-limited run says it is waiting instead of
+  stalling silently. `save_credentials`/`verify_credentials` gained an
+  optional `cerebras` argument (the key check calls `GET /v1/models`);
+  `settings.cerebras_model` and `settings.cerebras_reasoning_effort`
+  normalize to catalog/effort defaults on load. Glossary drafts ride the
+  same provider (readiness ⇔ key saved; requests disable reasoning like
+  Groq), and capability readiness in the UI follows
+  `credentials.cerebras`.
+  Both the transport and the key check honor the Windows system proxy:
+  `app.py` calls `system_proxy.apply_system_proxy()` at startup, which
+  mirrors the WinINET `ProxyEnable`/`ProxyServer`/`ProxyOverride` values into
+  `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` unless proxy environment variables
+  are already set. Python's own registry fallback never runs once `NO_PROXY`
+  exists, which left VPN-configured machines going direct — Cerebras then
+  403s ("Sorry, you have been blocked") on the blocked IP. PAC
+  (`AutoConfigURL`) needs a JS engine and is left alone. Override entries are
+  translated to NO_PROXY's literal suffix semantics: `*.corp.example`
+  becomes `corp.example`, `<local>` becomes the always-present loopback
+  exemption, and CIDR/interior-wildcard entries are dropped instead of
+  turning into dead rules; Custom API additionally bypasses private-range
+  and single-label intranet hosts (`_is_local_host`). The key check
+  (`verify_cerebras`) also sends the app User-Agent, because Cloudflare
+  fronts the API and answers the bare python-urllib signature with error
+  1010. A 402 (Cerebras has no permanent free tier; trial credits require a
+  payment method) maps to the localized `credentials.billing` key in the
+  key check and to a billing-specific message in the transport, instead of
+  a bare "HTTP 402".
+- Live-verified against a real provider: `deepseek-v4-flash` reasons
+  adaptively — the structured summary request produced zero reasoning tokens
+  even with reasoning left enabled, while an explicitly reasoning-enabled
+  request streamed `delta.reasoning` — so a run may legitimately skip the
+  reasoning phase entirely; the frontend phase card simply never lights the
+  "Reasoning" step and falls back to the writing phase gracefully.
+- `estimate_analysis()` applies the conservative 24,000-character chunk plan —
+  not the run's model-aware cap, so a large-context model may execute fewer,
+  larger parts than the estimate counts — and returns broad input/output
+  token, request-count, latency, and USD cost ranges.
   The bridge resolves current per-million-token catalogue prices when available;
   the random free router is known locally as zero-cost. The result is an estimate,
   not a billing guarantee, because tokenizers, provider queues, and retries vary.
+  The bridge method remains available, but the Summary UI no longer shows
+  preflight estimates — the result footer reports real provider usage after a
+  run instead.
 - `openrouter/free` remains the default, but settings and the analyzer also
   accept explicitly selected free or paid OpenRouter model IDs. Strict-schema
   requests set `provider.require_parameters=true`; compatible plain-JSON requests
@@ -877,6 +1323,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   message content are normalized before schema validation.
 - `OPENROUTER_API_KEY` lives in the git-ignored `.env`, alongside Groq/HF. Its
   verification uses `GET /api/v1/key` and never uploads a transcript.
+  `CEREBRAS_API_KEY` is stored there too; its verification uses
+  `GET /v1/models` (same private-file lifecycle, incl. atomic deletion).
   `CUSTOM_API_KEY` is stored there too but is optional; when non-empty it is
   sent as `Authorization: Bearer`, while an empty value supports unauthenticated
   local servers. The transport (`_urlopen`) sends loopback-host requests
@@ -885,7 +1333,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   hosts keep the ordinary `urlopen` path and its system proxy. Custom
   transport maps URL, auth, catalogue, empty-catalogue,
   404, rate-limit, connection, and invalid-response failures to localized keys.
-  Its preflight estimate keeps request/token/time ranges and marks price unknown.
+  The Summary tab shows no preflight estimate for Custom APIs; real usage
+  appears in the result footer when the server reports it.
 - Analysis has its own `idle` / `running` / `ready` / `error` state. It and Q&A
   run as background jobs: they do not block recording, meeting browsing, or a new
   transcription (pure HTTP, no shared audio/engine resource), but stay exclusive
@@ -896,7 +1345,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   another meeting, so a job publishes live when the user is still on the same
   transcript — including browsing away and back — and otherwise a stale analysis
   is auto-saved to its original meeting's saved transcript (`write_analysis`, only
-  when that transcript exists on disk) with a `status.analysisAutosaved` notice,
+  when that transcript exists on disk) with a `status.analysisAutosaved` notice;
+  with `auto_save_analysis` (default on) a live-published result is additionally
+  written at once under `status.analysisSaved`,
   while a stale Q&A result is dropped. `load_meeting` reflects a still-running job
   for the opened meeting as the `running` state. Questions keep at most 50 runtime
   history entries; the last six exchanges provide follow-up context but are not
@@ -940,11 +1391,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   source audio (`delete_wav`, legacy name). Draft saves never delete retryable
   source audio, and audio is never deleted on a write failure.
 - `<stem>.meta.json` retains the title and a nested `transcription` provenance
-  block (`quality` ∈ `quick`/`final`/`improved`, `method`, `model_id`,
+  block (`engine` ∈ `local`/`groq`/`nemotron`, `quality` ∈
+  `quick`/`final`/`improved`, `method`, `model_id`,
   `language`, optional `remote_speakers_combined`, and the normalized
   per-meeting glossary needed by a later Quick improvement). Old sidecars
   without it load as improved; loaders treat unknown/missing quality as
-  `improved`. `final` is the nemotron offline decode (method `"offline"`).
+  `improved`, and a sidecar written before `engine` existed reads back as an
+  empty engine (the frontend then derives it from `method`/`model_id`). `final`
+  is the nemotron offline decode (method `"offline"`).
   Automatic source deletion is suppressed for `quality=quick` and
   `quality=final`, because Improve needs the original tracks; the deletion
   preference applies only after `quality=improved`, and an explicit cleanup
@@ -998,7 +1452,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `list_saved_meetings` scans transcript JSON files newest-first and returns
   compact history metadata including unique display speaker names; malformed
   files are logged and skipped. Each row also carries a validated
-  `analysis_icon` (a known id or `null`) for the frontend icon render. The
+  `analysis_icon` (a known id or `null`) for the frontend icon render, and the
+  meeting's normalized `transcription` block (engine/model/quality/method) so
+  history can name the model that produced the transcript — legacy meetings
+  report empty fields rather than a guessed engine. The
   analysis schema itself has an optional `icon` field: the summary model picks
   one of `analysis.core.ICON_IDS` (`doc`, `notebook`, `mic`, `people`, `work`,
   `coffee`, `audio`, `book`) during generation; unknown ids normalize away,
@@ -1020,6 +1477,42 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   output files.
 - The `done` events carry both `speaker_id` and `speaker_name`. Room/import
   custom names follow `speaker_id` across retry and legacy role remapping.
+
+## MCP server (`mcp/`)
+- A read-only Model Context Protocol surface over saved meetings.
+  `mcp/queries.py` wraps `output.py` reads into `list_meetings` /
+  `search_meetings` / `get_meeting`;  `mcp/server.py` implements the
+  newline-delimited JSON-RPC 2.0 subset (`initialize`, `tools/list`,
+  `tools/call`, `ping`) with no dependencies; in source mode clients spawn
+  `python mcp/stdio.py` (a cwd-independent launcher that also forces the
+  console interpreter over the GUI's `pythonw.exe`), frozen releases ship the
+  bundled one-file `MeThemRecorder-mcp.exe` (`packaging/McpServer.spec`), and
+  both run over stdio so assistant clients can read `output/` even when the
+  GUI is closed. `mcp/registration.py` read-modify-writes five client configs with
+  a `.bak` backup and atomic writes: Claude Desktop
+  (`%APPDATA%\Claude\claude_desktop_config.json`) and Cursor
+  (`~/.cursor/mcp.json`) under the `mcpServers` JSON key, ZCode in its native
+  user config (`~/.zcode/cli/config.json`) under `mcp.servers` as
+  `{command, args, env}` (connecting also removes any stale legacy entry from
+  the `~/.agents/mcp.json` fallback so it cannot resurrect the server after a
+  disconnect), OpenCode (`~/.config/opencode/opencode.json`) under `mcp` as
+  `{type: "local", command: [...], enabled: true}` (verified against the
+  installed OpenCode Desktop 1.18 bundle, which merges `config.json` →
+  `opencode.json` → `opencode.jsonc` and reads the flat `mcp` map; OpenCode 2
+  normalizes this V1 shape in memory, so no `mcp.servers` rewrite is needed),
+  and Codex CLI
+  (`~/.codex/config.toml`) as a `[mcp_servers.<key>]` TOML table (rewritten
+  with a full-file parse-verify and rollback — the stdlib has no TOML writer;
+  verified against `codex mcp list/add/remove` 0.153.4, which reads and writes
+  the same table).
+  Bridge methods: `get_mcp_state`, `connect_mcp_client`, `disconnect_mcp_client`.
+- Claude Desktop is documented (not verified live on a machine without the
+  app): `%APPDATA%\Claude\claude_desktop_config.json`, `mcpServers` key,
+  restart required after connect.
+- `output.list_saved_meetings` skips `.meta.json` and `.qa.json` sidecars in
+  addition to `.analysis.json`, so sidecar files sharing a transcript stem are
+  neither logged as invalid meetings nor scanned as transcripts (this also
+  keeps the MCP stdio server's stderr free of protocol-irrelevant warnings).
 
 ## Logging (`logger.py`)
 - Rotating handler to `logs/app.log` (5 MB × 3). Use `logging.getLogger(__name__)`.

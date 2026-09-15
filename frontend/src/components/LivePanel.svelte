@@ -1,6 +1,6 @@
 <script>
   import {
-    liveTranscript, liveUnstable, liveActive, settings, liveThemName, transcriptionStage, liveState,
+    liveTranscript, liveUnstable, liveActive, settings, liveThemName, transcriptionStage, liveState, liveLag, liveLagKnown,
     liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   } from '../lib/store.js';
   import { speakerLabel } from '../lib/speaker.js';
@@ -32,6 +32,16 @@
   // real time — worth an explicit hint, not just the counting seconds.
   $: processingSlow = processing
     && processingElapsed >= Math.max(10, $settings.live_chunk_seconds || 30);
+  // The streaming worker reports how much speech the live text has no words for
+  // yet. The reading is always shown once that worker reports one — a number
+  // that only appears when something is wrong cannot be trusted to be working —
+  // and past the threshold the strip switches to a warning tone.
+  const LAG_WARN_SECONDS = 5;
+  $: lagging = $liveLag >= LAG_WARN_SECONDS;
+  // One decimal: at the honest sub-second readings the integer would always be
+  // 0, which is exactly the "is this thing even measuring?" doubt worth
+  // answering on screen.
+  $: lagDisplay = Math.round($liveLag * 10) / 10;
   // Auto-follow the newest line until the user scrolls up to read; scrolling
   // back to the bottom re-enables following.
   let following = true;
@@ -113,7 +123,7 @@
 {#if visible}
   <div class="live-drawer" aria-live="polite">
     <div class="live-head">
-      <span class="live-sub">{$t('live.title')}</span>
+      <span class="hint live-sub">{$t('live.title')}</span>
       <button class="btn btn-icon btn-sm live-copy" on:click={copyLive} title={$t('live.copy')} aria-label={$t('live.copy')}>
         <Copy size={14} />
       </button>
@@ -125,6 +135,12 @@
         <Loader2 class="spin" size={13} />
         <span>{$t('live.processing', { seconds: processingElapsed })}</span>
         {#if processingSlow}<span class="live-slow">{$t('live.processingSlow')}</span>{/if}
+      </div>
+    {/if}
+    {#if $liveLagKnown}
+      <div class="live-status live-lag-strip" class:live-behind={lagging}>
+        <Clock3 size={13} />
+        <span>{$t('live.behind', { seconds: lagDisplay })}</span>
       </div>
     {/if}
     <div class="live-list" bind:this={listEl} on:scroll={onScroll}>
@@ -143,15 +159,15 @@
         {/if}
       {/each}
       {#if $liveTranscript.length === 0 && !$liveUnstable.me && !$liveUnstable.them && !modelLoading && !processing}
-        <div class="live-empty">{$t('live.empty')}</div>
+        <div class="hint live-empty">{$t('live.empty')}</div>
       {/if}
       {#if $liveQuestionHistory.length || liveAsking}
         <div class="qa-thread">
           {#each $liveQuestionHistory as item}
             <div class="qa-exchange">
               <div class="qa-question">{$t('live.askYou')}: {item.question}</div>
-              <div class="qa-answer" class:not-found={item.answer.not_found}>
-                <div class="qa-label"><MessageCircle size={13} />{$t('questions.answerLabel')}</div>
+              <div class="qa-answer panel" class:not-found={item.answer.not_found}>
+                <div class="eyebrow accent qa-label"><MessageCircle size={13} />{$t('questions.answerLabel')}</div>
                 <div class="qa-text">{item.answer.answer}</div>
                 {#if item.answer.evidence?.length}
                   <div class="qa-evidence">
@@ -164,7 +180,7 @@
                     {/each}
                   </div>
                 {/if}
-                <div class="qa-model">{$t('questions.model', {
+                <div class="hint qa-model">{$t('questions.model', {
                   model: displayModel(item.answer.model_name, item.answer.model, $t, 'questions.notFound'),
                   parts: item.answer.parts,
                 })}</div>
@@ -174,10 +190,10 @@
           {#if liveAsking}
             <div class="qa-exchange">
               <div class="qa-question">{$t('live.askYou')}: {lastSubmitted}</div>
-              <div class="qa-answer">
-                <div class="qa-label">{$t('questions.searching')}</div>
+              <div class="qa-answer panel">
+                <div class="eyebrow accent qa-label">{$t('questions.searching')}</div>
                 <div class="typing"><span></span><span></span><span></span></div>
-                {#if $liveQuestionProgress[1]}<div class="qa-progress">{$t('questions.processed', { done: $liveQuestionProgress[0], total: $liveQuestionProgress[1] })}</div>{/if}
+                {#if $liveQuestionProgress[1]}<div class="hint qa-progress">{$t('questions.processed', { done: $liveQuestionProgress[0], total: $liveQuestionProgress[1] })}</div>{/if}
                 <button class="btn btn-danger btn-sm" on:click={cancelLiveQuestion}><X size={13} />{$t('questions.cancel')}</button>
               </div>
             </div>
@@ -185,7 +201,7 @@
         </div>
       {/if}
     </div>
-    <div class="qa-composer">
+    <div class="qa-composer focus-halo">
       <textarea
         bind:value={qaText}
         on:keydown={qaKeydown}
@@ -196,7 +212,7 @@
       ></textarea>
       <button class="btn btn-primary qa-send" on:click={submitLiveQuestion} disabled={liveAsking || !qaText.trim()} aria-label={$t('questions.send')}><ArrowUp size={16} /></button>
     </div>
-    <div class="qa-hint">{$t('live.askHint')}</div>
+    <div class="hint qa-hint">{$t('live.askHint')}</div>
   </div>
 {/if}
 
@@ -216,7 +232,6 @@
     animation: slideUp 0.22s ease-out; z-index: 5;
   }
   .live-head { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--border); }
-  .live-sub { color: var(--text-dim); font-size: var(--font-size-caption); }
   .live-copy {
     margin-left: auto;
     color: var(--text-dim);
@@ -240,14 +255,13 @@
   .them .speaker { color: var(--them-color); }
   .unknown .speaker { color: var(--text-dim); }
   .line.unstable { opacity: 0.55; font-style: italic; }
-  .live-empty { color: var(--text-dim); font-size: var(--font-size-caption); }
   .line.evidence-highlight { background: rgba(var(--accent-rgb), 0.16); border-radius: var(--radius-sm); }
   .qa-thread { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); display: flex; flex-direction: column; gap: 12px; }
   .qa-exchange { display: flex; flex-direction: column; gap: 6px; }
   .qa-question { align-self: flex-end; max-width: 88%; padding: 7px 10px; border-radius: var(--radius-md) var(--radius-md) 3px var(--radius-md); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-control); line-height: var(--line-height-body); }
-  .qa-answer { max-width: 92%; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm) 12px 12px 12px; background: var(--bg-elev-2); }
+  .qa-answer { max-width: 92%; padding: 10px; border-radius: var(--radius-sm) 12px 12px 12px; }
   .qa-answer.not-found .qa-text { color: var(--text-dim); }
-  .qa-label { display: inline-flex; align-items: center; gap: 5px; color: var(--accent-ink); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: 0.04em; }
+  .qa-label { display: inline-flex; align-items: center; gap: 5px; }
   .qa-text { margin-top: 6px; white-space: pre-wrap; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .qa-evidence { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--border); }
   .qa-evidence-title { margin-bottom: 5px; color: var(--text-dim); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); }
@@ -256,19 +270,12 @@
   .qa-source-time { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; color: var(--accent-ink); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
   .qa-source-text { min-width: 0; color: var(--text-dim); font-size: var(--font-size-control); line-height: var(--line-height-body); }
   .qa-source-text strong { color: var(--text); }
-  .qa-model { margin-top: 8px; color: var(--text-dim); font-size: var(--font-size-micro); }
-  .typing { height: 22px; display: flex; align-items: center; gap: 4px; }
-  .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); animation: typing 1s infinite ease-in-out; }
-  .typing span:nth-child(2) { animation-delay: 0.15s; }
-  .typing span:nth-child(3) { animation-delay: 0.3s; }
-  .qa-progress { color: var(--text-dim); font-size: var(--font-size-caption); }
+  .qa-model { margin-top: 8px; }
   .qa-composer { display: flex; align-items: flex-end; gap: 7px; padding: 7px 7px 7px 11px; border-top: 1px solid var(--border); background: var(--bg-elev-2); }
   .qa-composer textarea { min-height: 32px; max-height: 84px; flex: 1; resize: none; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-body); line-height: var(--line-height-body); }
-  .qa-composer textarea:focus { outline: none; }
   .qa-send { width: 32px; height: 32px; flex: 0 0 32px; display: grid; place-items: center; }
   .qa-send:disabled { opacity: 0.42; cursor: default; }
-  .qa-hint { padding: 0 12px 7px; color: var(--text-dim); font-size: var(--font-size-caption); text-align: right; }
-  @keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-3px); opacity: 1; } }
+  .qa-hint { padding: 0 12px 7px; text-align: right; }
   /* Status strip: model warmup and in-flight window processing. The live
      elapsed counter is what tells a user on a slow CPU the app is working,
      not hung. */
@@ -279,5 +286,11 @@
   }
   .live-status :global(.spin) { color: var(--accent-ink); }
   .live-slow { color: var(--danger-text); }
+  /* The always-on lag reading is reference information: dim by default, tabular
+     so the number does not jitter as it updates. */
+  .live-lag-strip { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  /* ...until it is a real problem: the strip below the text is no longer live,
+     so it is toned like capture warnings. */
+  .live-behind { color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 10%, transparent); }
   @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
 </style>

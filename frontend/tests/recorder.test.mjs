@@ -17,8 +17,30 @@ const {
   start, stop, retrySave, analyze, save, transcribeImportedBatch, cancelBatch,
 } = await import('../src/lib/recorder.js');
 const { resetRecordingUi } = await import('../src/lib/store.js');
+const { recordingReadout, formatDuration } = await import('../src/lib/format.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 const { resolveConfirm } = await import('../src/lib/confirm.js');
+
+describe('recorder readout', () => {
+  const toSeconds = (text) => text.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+
+  test('floors while capturing so a live second never shows ahead', () => {
+    assert.equal(recordingReadout(166.9, true), '00:02:46');
+    assert.equal(recordingReadout(0.6, true), '00:00:00');
+  });
+
+  test('matches the sidebar duration once capture closes', () => {
+    // Both render the same frozen seconds value; differing rounding read 2:46
+    // next to 2:47 for one recording.
+    for (const seconds of [166.9, 166.4, 59.6, 3599.7]) {
+      assert.equal(
+        toSeconds(recordingReadout(seconds, false)),
+        toSeconds(formatDuration(seconds)),
+        `the readout and the sidebar duration must agree at ${seconds}s`,
+      );
+    }
+  });
+});
 
 describe('recorder', () => {
   let originalSetTimeout;

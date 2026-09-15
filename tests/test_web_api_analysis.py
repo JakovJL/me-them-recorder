@@ -180,6 +180,7 @@ def test_save_custom_api_persists_key_and_switches_provider(monkeypatch):
             "HF_TOKEN": "hf",
             "OPENROUTER_API_KEY": "openrouter",
             "CUSTOM_API_KEY": "",
+            "CEREBRAS_API_KEY": "csk_keep",
         },
     )
     monkeypatch.setattr(
@@ -189,8 +190,8 @@ def test_save_custom_api_persists_key_and_switches_provider(monkeypatch):
     monkeypatch.setattr(
         credmod,
         "save_tokens",
-        lambda g, h, path=None, openrouter_api_key="", custom_api_key="": saved.update(
-            g=g, h=h, o=openrouter_api_key, c=custom_api_key
+        lambda g, h, path=None, openrouter_api_key="", custom_api_key="", cerebras_api_key="": saved.update(
+            g=g, h=h, o=openrouter_api_key, c=custom_api_key, cb=cerebras_api_key
         ),
     )
 
@@ -202,7 +203,11 @@ def test_save_custom_api_persists_key_and_switches_provider(monkeypatch):
     assert api.settings.analysis_provider == "custom"
     assert api.settings.custom_api_base_url == "http://localhost:1234/v1"
     assert api.settings.custom_api_model == "local-model"
-    assert saved == {"g": "groq", "h": "hf", "o": "openrouter", "c": "local-secret"}
+    # The Custom panel must not wipe the unrelated Cerebras key.
+    assert saved == {
+        "g": "groq", "h": "hf", "o": "openrouter", "c": "local-secret",
+        "cb": "csk_keep",
+    }
 
     switched = api.set_analysis_provider("openrouter")
     assert switched == {"ok": True, "provider": "openrouter"}
@@ -238,7 +243,8 @@ def test_analyze_transcript_routes_to_custom_provider_without_key(monkeypatch):
     }
 
     def fake_analysis(segments, key, *, base_url, model, progress, cancel=None,
-                      output_language=None, focus=None):
+                      output_language=None, focus=None, disable_reasoning=False,
+                      on_event=None):
         seen.update(key=key, base_url=base_url, model=model)
         progress(1, 1)
         return expected
@@ -367,6 +373,9 @@ def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
         cancel=None,
         output_language=None,
         focus=None,
+        disable_reasoning=False,
+        max_chunk_chars=None,
+        on_event=None,
     ):
         seen.update(
             segments=segments,
@@ -385,6 +394,7 @@ def test_analyze_transcript_runs_worker_and_emits_result(monkeypatch):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
+    api._output_lock = threading.Lock()
     api._content_gen = 0
     api._transcribing = False
     api._analyzing = False
@@ -454,6 +464,7 @@ def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
         allow_data_collection,
         structured_output,
         cancel=None,
+        max_chunk_chars=None,
     ):
         seen.update(
             key=key,
@@ -548,7 +559,8 @@ def test_stale_analysis_autosaves_to_original_meeting(monkeypatch, tmp_path):
     }
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
         api._content_gen += 1  # the user moved to another meeting mid-flight
         return payload
 
@@ -585,7 +597,8 @@ def test_cancelled_analysis_is_not_autosaved_even_when_job_stale(monkeypatch, tm
     (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
         api._content_gen += 1  # the user moved to another meeting mid-flight
         cancel.set()  # ...and pressed Cancel
         return {"summary": "не должно сохраниться", "model": "model:free"}
@@ -626,7 +639,8 @@ def test_stale_analysis_dropped_when_transcript_unsaved(monkeypatch, tmp_path):
     api = _stale_api(monkeypatch, tmp_path)  # no meeting_left.json on disk
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
         api._content_gen += 1
         return {"summary": "Итоги", "model": "model:free"}
 
@@ -645,10 +659,14 @@ def test_analysis_publishes_live_when_user_returns_to_same_meeting(monkeypatch, 
     import gui.web_api as web_api
 
     api = _stale_api(monkeypatch, tmp_path)  # _last_stem == "meeting_left"
+    # This test pins live publishing versus the STALE autosave; the fresh
+    # auto-save has its own tests below.
+    api.settings.auto_save_analysis = False
     payload = {"summary": "Итоги", "model": "model:free"}
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
         # The user browses to another meeting and then back to this one. That
         # changes the stem transiently but not the transcript content, so the
         # result must still publish here rather than be auto-saved.
@@ -666,6 +684,126 @@ def test_analysis_publishes_live_when_user_returns_to_same_meeting(monkeypatch, 
     assert not (tmp_path / "meeting_left.analysis.json").exists()  # not auto-saved
 
 
+def test_fresh_analysis_autosaves_to_the_open_meeting(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)  # default settings: auto_save_analysis
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+    payload = {"summary": "Итоги", "model": "model:free"}
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        return payload  # the user stays on this meeting the whole time
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    events = api.poll()
+
+    assert api._analyzing is False
+    assert api._last_analysis == payload  # still published to the workspace
+    assert (tmp_path / "meeting_left.analysis.json").is_file()
+    assert (tmp_path / "meeting_left.summary.md").is_file()
+    assert any(
+        e["kind"] == "status"
+        and e["payload"] == {"key": "status.analysisSaved",
+                             "params": {"name": "meeting_left.summary.md"}}
+        for e in events
+    )
+
+
+def test_fresh_analysis_autosave_disabled_keeps_manual_save(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)
+    api.settings.auto_save_analysis = False
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    events = api.poll()
+
+    assert api._last_analysis is not None
+    assert not (tmp_path / "meeting_left.analysis.json").exists()
+    assert any(
+        e["kind"] == "status"
+        and e["payload"].get("key") == "status.analysisReady"
+        for e in events
+    )
+
+
+def test_fresh_analysis_autosave_skipped_without_saved_transcript(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)  # no meeting_left.json on disk
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    events = api.poll()
+
+    assert api._analysis_state == "ready"
+    assert not (tmp_path / "meeting_left.analysis.json").exists()
+    assert any(
+        e["kind"] == "status"
+        and e["payload"].get("key") == "status.analysisReady"
+        for e in events
+    )
+
+
+def test_fresh_analysis_autosave_failure_keeps_ready(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    import output as output_module
+
+    api = _stale_api(monkeypatch, tmp_path)
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+
+    def broken_write(result, stem, out_dir=None):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(output_module, "write_analysis", broken_write)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    # The failed write must not fail the job: the result stays ready for a
+    # manual Save and the ordinary ready status is announced instead.
+    assert api._analysis_state == "ready"
+    assert api._last_analysis is not None
+    events = api.poll()
+    assert any(
+        e["kind"] == "status"
+        and e["payload"].get("key") == "status.analysisReady"
+        for e in events
+    )
+
+
 def test_analysis_progress_suppressed_after_user_leaves(monkeypatch):
     import analysis as analysis_module
     import gui.web_api as web_api
@@ -674,7 +812,8 @@ def test_analysis_progress_suppressed_after_user_leaves(monkeypatch):
     api = _stale_api(monkeypatch, Path("."))  # _last_stem == "meeting_left"
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
         api._last_stem = "other_meeting"  # user browsed away mid-flight
         progress(1, 2)  # must be suppressed: job no longer current
         api._last_stem = "meeting_left"  # user came back
@@ -729,7 +868,8 @@ def test_stale_question_is_dropped(monkeypatch):
     api = _stale_api(monkeypatch, Path("."))
 
     def fake_answer(segments, key, question, model, history, progress,
-                    allow_data_collection, structured_output, cancel=None):
+                    allow_data_collection, structured_output, cancel=None,
+                    max_chunk_chars=None):
         api._content_gen += 1  # the user moved on mid-flight
         return {"answer": "Ответ", "model": "model:free"}
 
@@ -934,7 +1074,8 @@ def test_cancel_analysis_releases_slot_immediately(monkeypatch):
     api = _cancel_api(monkeypatch)
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
         # The worker would normally block on a provider request here; it is
         # deferred, so this body runs only when replayed below.
         return {"summary": "не должно дойти", "model": model}
@@ -989,7 +1130,8 @@ def test_cancel_then_restart_analysis_passes_admission(monkeypatch):
     monkeypatch.setattr(
         analysis_module, "analyze_transcript",
         lambda segments, key, model, progress, allow_data_collection,
-        structured_output, cancel=None, output_language=None, focus=None: payload,
+        structured_output, cancel=None, output_language=None, focus=None,
+        disable_reasoning=False, max_chunk_chars=None, on_event=None: payload,
     )
     monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
     assert api.analyze_transcript() == {"ok": True}
@@ -1025,7 +1167,8 @@ def test_stale_worker_does_not_override_new_job(monkeypatch):
     monkeypatch.setattr(
         analysis_module, "analyze_transcript",
         lambda segments, key, model, progress, allow_data_collection,
-        structured_output, cancel=None, output_language=None, focus=None: {"summary": "B", "model": "m"},
+        structured_output, cancel=None, output_language=None, focus=None,
+        disable_reasoning=False, max_chunk_chars=None, on_event=None: {"summary": "B", "model": "m"},
     )
     monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
     assert api.analyze_transcript() == {"ok": True}
@@ -1055,7 +1198,8 @@ def test_cancel_question_drops_answer_and_resets_to_idle(monkeypatch):
     api = _cancel_api(monkeypatch)
 
     def fake_answer(segments, key, question, model, history, progress,
-                    allow_data_collection, structured_output, cancel=None):
+                    allow_data_collection, structured_output, cancel=None,
+                    max_chunk_chars=None):
         return {"answer": "не должно дойти", "model": model}
 
     monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
@@ -1094,7 +1238,8 @@ def test_cancel_analysis_fresh_event_per_job(monkeypatch):
     api = _cancel_api(monkeypatch)
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
         # If the event were stale-set from a previous run, this would raise.
         assert not cancel.is_set(), "cancel event must be fresh per job"
         progress(1, 1)
@@ -1141,7 +1286,8 @@ def test_analyze_transcript_forwards_focus_to_provider(monkeypatch):
     seen = {}
 
     def fake_analysis(segments, key, model, progress, allow_data_collection,
-                      structured_output, cancel=None, output_language=None, focus=None):
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
         seen.update(segments=segments, key=key, focus=focus)
         progress(1, 1)
         return expected
@@ -1153,6 +1299,7 @@ def test_analyze_transcript_forwards_focus_to_provider(monkeypatch):
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()
+    api._output_lock = threading.Lock()
     api._content_gen = 0
     api._transcribing = False
     api._analyzing = False
@@ -1292,4 +1439,366 @@ def test_cancel_question_sets_event_before_releasing_lock(monkeypatch):
         "event; a worker passing its own lock block could then publish a "
         "'ready' answer that clobbers the emitted 'idle'."
     )
+
+
+# --------------------------------------------------------------------------
+# Live summary phases (`analysis_phase` bridge event)
+# --------------------------------------------------------------------------
+
+class _FakeClock:
+    """Deterministic ``time.monotonic`` stand-in advancing by a fixed step."""
+
+    def __init__(self, step):
+        self._step = step
+        self._now = 0.0
+
+    def monotonic(self):
+        self._now += self._step
+        return self._now
+
+
+def _phase_api(monkeypatch, tmp_path):
+    """A minimal openrouter-provider WebApi wired for analysis worker tests.
+
+    ``OUTPUT_DIR`` is redirected to ``tmp_path`` so the live-publish autosave
+    can never touch (or be gated by) the developer's real ``output/`` data.
+    """
+    import config as config_module
+    import gui.web_api as web_api
+    import output as output_module
+    from settings import Settings
+    from transcribe.types import Segment
+
+    monkeypatch.setattr(config_module, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(output_module, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.settings.auto_save_analysis = False
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._output_lock = threading.Lock()
+    api._content_gen = 0
+    api._transcribing = False
+    api._analyzing = False
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._analysis_job_gen = 0
+    api._last_segments = [Segment(0, 1, "Текст", speaker="me")]
+    api._last_stem = "meeting"
+    api._openrouter_key = "sk-or-key"
+    return api
+
+
+def _phase_payloads(api):
+    return [
+        event["payload"]
+        for event in api.poll()
+        if event["kind"] == "analysis_phase"
+    ]
+
+
+def test_analysis_phase_passes_whitelist_and_lands_send_event(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    from gui.web_api import _TRANSCRIPTION_CONTROL_EVENTS
+
+    # The event must survive the workspace-generation queue drops, which keep
+    # only whitelisted control events.
+    assert "analysis_phase" in _TRANSCRIPTION_CONTROL_EVENTS
+
+    api = _phase_api(monkeypatch, tmp_path)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None,
+                      focus=None, disable_reasoning=False, max_chunk_chars=None,
+                      on_event=None):
+        on_event({"phase": "send", "part": 1, "parts": 2})
+        progress(1, 2)
+        on_event({"phase": "merge"})
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    phases = _phase_payloads(api)
+    assert {"phase": "send", "part": 1, "parts": 2} in phases
+    assert {"phase": "merge"} in phases
+
+
+def test_analysis_phase_emits_windows_and_written_counter(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _phase_api(monkeypatch, tmp_path)
+    # Every delta lands a full fake-second apart, so each passes the ≤4/s
+    # throttle — yet the 1 Hz rate stays under the bound, and the final
+    # window/counter values are observable without any real timing.
+    monkeypatch.setattr(web_api, "time", _FakeClock(step=1.0))
+
+    texts = ["a" * 200, "b" * 200, "c" * 200]  # 600 chars concatenated
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None,
+                      focus=None, disable_reasoning=False, max_chunk_chars=None,
+                      on_event=None):
+        on_event({"type": "reset", "text": ""})
+        for text in texts:
+            on_event({"type": "reasoning", "text": text})
+        on_event({"type": "content", "text": "hello "})
+        on_event({"type": "content", "text": "world"})
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    phases = _phase_payloads(api)
+    reasoning = [p for p in phases if p.get("type") == "reasoning"]
+    assert len(reasoning) == 3
+    # Each emission carries the full rolling window, capped at the last 350
+    # characters of everything reasoned so far.
+    assert all(len(p["text"]) <= 350 for p in reasoning)
+    assert reasoning[-1]["text"] == ("".join(texts))[-350:]
+
+    content = [p for p in phases if p.get("type") == "content"]
+    assert content
+    assert content[-1]["written"] == len("hello world")
+
+
+def test_analysis_phase_throttles_to_four_per_second(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _phase_api(monkeypatch, tmp_path)
+    # 60 deltas × 0.05 s = a 3 s burst on the fake clock; at ≤4 emissions/s
+    # no more than ~12 may leave the bridge.
+    monkeypatch.setattr(web_api, "time", _FakeClock(step=0.05))
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None,
+                      focus=None, disable_reasoning=False, max_chunk_chars=None,
+                      on_event=None):
+        on_event({"type": "reset", "text": ""})
+        for _ in range(60):
+            on_event({"type": "reasoning", "text": "x"})
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    reasoning = [
+        p for p in _phase_payloads(api) if p.get("type") == "reasoning"
+    ]
+    assert 1 <= len(reasoning) <= 12  # 3 s of fake time at ≤4/s
+    assert len(reasoning) < 60  # throttled: not one emission per delta
+
+
+def test_analysis_phase_reset_discards_window_and_counter(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _phase_api(monkeypatch, tmp_path)
+    monkeypatch.setattr(web_api, "time", _FakeClock(step=1.0))
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None,
+                      focus=None, disable_reasoning=False, max_chunk_chars=None,
+                      on_event=None):
+        on_event({"type": "reset", "text": ""})
+        on_event({"type": "reasoning", "text": "abc"})
+        on_event({"type": "content", "text": "xyz"})
+        on_event({"type": "reset", "text": ""})  # adaptive retry: start over
+        on_event({"type": "reasoning", "text": "de"})
+        on_event({"type": "content", "text": "fg"})
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    phases = _phase_payloads(api)
+    reasoning = [p["text"] for p in phases if p.get("type") == "reasoning"]
+    # First attempt's window was emitted, then the reset dropped it: the
+    # post-reset window reflects only the second attempt's text.
+    assert reasoning == ["abc", "de"]
+    written = [p["written"] for p in phases if p.get("type") == "content"]
+    assert written == [3, 2]  # counter restarts at the reset too
+
+
+def test_analysis_phase_counter_is_cumulative_across_parts(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _phase_api(monkeypatch, tmp_path)
+    monkeypatch.setattr(web_api, "time", _FakeClock(step=1.0))
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None,
+                      focus=None, disable_reasoning=False, max_chunk_chars=None,
+                      on_event=None):
+        # Part 1 accepts 3 characters, part 2 adds 2, the merge pass adds 1,
+        # then the merge is retried: only the retried pass restarts.
+        on_event({"phase": "send", "part": 1, "parts": 2})
+        on_event({"type": "reset", "text": ""})
+        on_event({"type": "content", "text": "abc"})
+        on_event({"phase": "send", "part": 2, "parts": 2})
+        on_event({"type": "reset", "text": ""})  # new attempt, not a retry
+        on_event({"type": "content", "text": "de"})
+        on_event({"phase": "merge"})
+        on_event({"type": "reset", "text": ""})
+        on_event({"type": "content", "text": "f"})
+        on_event({"type": "reset", "text": ""})  # retry of the merge pass
+        on_event({"type": "content", "text": "gh"})
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    phases = _phase_payloads(api)
+    written = [p["written"] for p in phases if p.get("type") == "content"]
+    # Parts and the merge add up (3, 3+2, 3+2+1); the merge retry discards
+    # only its own partial pass (3+2+2).
+    assert written == [3, 5, 6, 7]
+
+
+def test_analysis_phase_unknown_delta_type_is_ignored(monkeypatch, tmp_path):
+    import analysis as analysis_module
+
+    api = _phase_api(monkeypatch, tmp_path)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None,
+                      focus=None, disable_reasoning=False, max_chunk_chars=None,
+                      on_event=None):
+        on_event({"type": "hologram", "text": "from the future"})
+        on_event({"phase": "send", "part": 1, "parts": 1})
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    phases = _phase_payloads(api)
+    assert all(p.get("type") != "hologram" for p in phases)
+    assert {"phase": "send", "part": 1, "parts": 1} in phases
+    assert api._analysis_state == "ready"  # no crash, result still published
+
+
+def test_analysis_phase_finalize_arrives_before_the_published_result(monkeypatch, tmp_path):
+    import analysis as analysis_module
+
+    api = _phase_api(monkeypatch, tmp_path)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None,
+                      focus=None, disable_reasoning=False, max_chunk_chars=None,
+                      on_event=None):
+        on_event({"phase": "send", "part": 1, "parts": 1})
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    events = [
+        (event["kind"], event["payload"]) for event in api.poll()
+    ]
+    finalize_index = events.index(("analysis_phase", {"phase": "finalize"}))
+    done_index = next(
+        i for i, (kind, payload) in enumerate(events)
+        if kind == "analysis_done" and payload
+    )
+    assert finalize_index < done_index
+
+
+def test_analysis_phase_resets_to_idle_on_error(monkeypatch, tmp_path):
+    import analysis as analysis_module
+
+    api = _phase_api(monkeypatch, tmp_path)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None,
+                      focus=None, disable_reasoning=False, max_chunk_chars=None,
+                      on_event=None):
+        on_event({"phase": "send", "part": 1, "parts": 1})
+        raise RuntimeError("provider exploded")
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    phases = _phase_payloads(api)
+    # The last phase event is the error path's idle reset (after the send).
+    assert phases[-1] == {"phase": "idle"}
+    assert api._analysis_state == "error"
+
+
+def test_analysis_phase_callback_failure_does_not_kill_generation(monkeypatch, tmp_path):
+    import analysis as analysis_module
+
+    api = _phase_api(monkeypatch, tmp_path)
+    original_put = api._put
+
+    def exploding_put(kind, payload):
+        # Poison exactly the puts the on_event callback itself makes (delta
+        # events); worker-body puts (finalize/idle) keep flowing.
+        if kind == "analysis_phase" and (
+            "type" in payload or payload.get("phase") in ("send", "merge")
+        ):
+            raise RuntimeError("bridge queue is dead")
+        original_put(kind, payload)
+
+    api._put = exploding_put
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None,
+                      focus=None, disable_reasoning=False, max_chunk_chars=None,
+                      on_event=None):
+        # The callback swallows the broken _put: the transport must never
+        # see an exception, or the paid generation dies.
+        on_event({"phase": "send", "part": 1, "parts": 1})
+        on_event({"type": "reset", "text": ""})
+        on_event({"type": "reasoning", "text": "thinking"})
+        progress(1, 1)
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+
+    assert api.analyze_transcript() == {"ok": True}
+    api.poll()  # drains fine: non-phase puts went through the original queue
+
+    assert api._analysis_state == "ready"
+    assert api._last_analysis["summary"] == "Итоги"
+
+
+def test_analysis_phase_suppressed_after_user_leaves(monkeypatch, tmp_path):
+    """Phase events obey the same meeting-currency gate as progress events."""
+    import analysis as analysis_module
+
+    api = _phase_api(monkeypatch, tmp_path)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None,
+                      focus=None, disable_reasoning=False, max_chunk_chars=None,
+                      on_event=None):
+        on_event({"phase": "send", "part": 1, "parts": 2})  # visible
+        api._last_stem = "other_meeting"  # user browsed away mid-flight
+        on_event({"phase": "merge"})  # must be suppressed
+        api._last_stem = "meeting"  # user came back
+        on_event({"phase": "send", "part": 2, "parts": 2})  # emitted again
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    phases = _phase_payloads(api)
+    assert {"phase": "merge"} not in phases
+    assert {"phase": "send", "part": 1, "parts": 2} in phases
+    assert {"phase": "send", "part": 2, "parts": 2} in phases
 

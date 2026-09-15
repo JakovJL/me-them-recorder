@@ -13,6 +13,7 @@ from gui.web_api import (
     _recordings_storage_state,
     _stream_health,
 )
+from transcribe.types import Segment
 
 from test_web_api_models import _models_api
 
@@ -786,6 +787,10 @@ def test_stop_streaming_default_keeps_quick_without_second_pass(
     assert committed[0][1]["model_id"] == (
         "nemotron-3.5-asr-streaming-0.6b-Q4_K_M"
     )
+    # The producer is the native runtime regardless of the settings engine the
+    # user keeps for post-Stop work: a streaming quick transcript must never be
+    # persisted as a WhisperX/local product.
+    assert committed[0][1]["engine"] == "nemotron"
 
 
 def test_stop_auto_improve_preserves_quick_while_starting_final_pass(
@@ -816,6 +821,184 @@ def test_stop_auto_improve_preserves_quick_while_starting_final_pass(
     assert started[0][1]["draft_segments"][0].text == "quick text"
     assert started[0][1]["preserved_quality"] == "quick"
     assert "Nemotron" in started[0][1]["glossary_prompt_override"]
+
+
+def _auto_apply_api(monkeypatch, entries=None):
+    """Quick-commit fixture with a combined glossary and auto-apply on.
+
+    Settings.glossary carries the global list; the frozen meeting glossary
+    adds a per-meeting term with a variant — the pass sees both shapes.
+    """
+    import output
+
+    api = _quick_stop_api("ask")
+    api._transcribe_state_lock = threading.Lock()
+    api._output_lock = threading.Lock()
+    api.settings.glossary_auto_apply = True
+    api.settings.glossary = ["Acme Corp"]
+    api._meeting_glossary = [
+        {"term": "Nemotron", "variants": ["немотрон"]}
+    ]
+    api._meeting_template = None
+    api._template_apply_undo = None
+    api._transcript_content_dirty = False
+    api._content_gen = 0
+    api._last_analysis = None
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api.session = None  # quick commit runs after the capture has stopped
+    api._them_name = ""
+    api._meeting_title = ""
+    api._question_history = []
+    api._emit_meeting_history = lambda: None
+    monkeypatch.setattr(output, "write_both", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        output, "save_transcription_metadata", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(output, "write_qa_history", lambda *args, **kwargs: None)
+    monkeypatch.setattr(output, "save_meeting_title", lambda *args, **kwargs: None)
+    return api
+
+
+def test_quick_commit_auto_apply_rewrites_before_write(monkeypatch):
+    import output
+
+    api = _auto_apply_api(monkeypatch)
+    api._live_segments = [
+        Segment(0, 2, "acme corp и немотрон обсуждены", speaker="me"),
+    ]
+    written = {}
+    monkeypatch.setattr(
+        output,
+        "write_both",
+        lambda segments, **kwargs: written.update(
+            texts=[s.text for s in segments]
+        ),
+    )
+
+    saved = api._commit_quick_transcript(
+        list(api._live_segments),
+        "meeting_quick",
+        {"me": "me.wav", "them": "them.wav"},
+        method="chunked",
+        model_id="small",
+        mode_key="call",
+    )
+
+    assert saved is True
+    # The applied text is committed AND written: disk and workspace agree.
+    assert api._last_segments[0].text == "Acme Corp и Nemotron обсуждены"
+    assert written["texts"] == ["Acme Corp и Nemotron обсуждены"]
+    # One-level undo holds the pre-apply state; the quick write persisted
+    # the applied text, so undo keeps the transcript dirty afterwards.
+    assert api._template_apply_undo is not None
+    assert api._template_apply_undo["segments"][0].text == (
+        "acme corp и немотрон обсуждены"
+    )
+    assert api._template_apply_undo["saved_after_apply"] is True
+    # The quick write already persisted the applied text, so the workspace is
+    # NOT dirty — a later save must not delete analysis sidecars generated
+    # for the same applied text. Only undo re-dirties (saved_after_apply).
+    assert api._transcript_content_dirty is False
+
+    events = {ev["kind"]: ev["payload"] for ev in api.poll()}
+    assert events["glossary_auto_applied"]["applied"] == 2
+    assert events["glossary_auto_applied"]["stats"] == {
+        "Acme Corp": 1,
+        "Nemotron": 1,
+    }
+
+
+def test_quick_commit_auto_apply_off_leaves_transcript(monkeypatch):
+    import output
+
+    api = _auto_apply_api(monkeypatch)
+    api.settings.glossary_auto_apply = False
+    api._live_segments = [Segment(0, 2, "acme corp текст", speaker="me")]
+    written = {}
+    monkeypatch.setattr(
+        output,
+        "write_both",
+        lambda segments, **kwargs: written.update(
+            texts=[s.text for s in segments]
+        ),
+    )
+
+    api._commit_quick_transcript(
+        list(api._live_segments),
+        "meeting_quick",
+        {"me": "me.wav", "them": "them.wav"},
+        method="chunked",
+        model_id="small",
+        mode_key="call",
+    )
+
+    assert api._last_segments[0].text == "acme corp текст"
+    assert written["texts"] == ["acme corp текст"]
+    assert api._template_apply_undo is None
+    assert api._transcript_content_dirty is False
+    assert all(
+        ev["kind"] != "glossary_auto_applied" for ev in api.poll()
+    )
+
+
+def test_quick_commit_auto_apply_no_match_is_noop(monkeypatch):
+    import output
+
+    api = _auto_apply_api(monkeypatch)
+    api._live_segments = [Segment(0, 2, "обычный текст", speaker="me")]
+    monkeypatch.setattr(
+        output,
+        "write_both",
+        lambda segments, **kwargs: None,
+    )
+
+    api._commit_quick_transcript(
+        list(api._live_segments),
+        "meeting_quick",
+        {"me": "me.wav", "them": "them.wav"},
+        method="chunked",
+        model_id="small",
+        mode_key="call",
+    )
+
+    assert api._last_segments[0].text == "обычный текст"
+    assert api._template_apply_undo is None
+    assert api._transcript_content_dirty is False
+    assert all(
+        ev["kind"] != "glossary_auto_applied" for ev in api.poll()
+    )
+
+
+def test_quick_commit_auto_apply_noop_after_undo_restores_pre_apply(monkeypatch):
+    import output
+
+    api = _auto_apply_api(monkeypatch)
+    api._live_segments = [Segment(0, 2, "митинг по acme corp", speaker="me")]
+    api._meeting_glossary = [{"term": "митап", "variants": ["митинг"]}]
+    monkeypatch.setattr(
+        output,
+        "write_both",
+        lambda segments, **kwargs: None,
+    )
+
+    api._commit_quick_transcript(
+        list(api._live_segments),
+        "meeting_quick",
+        {"me": "me.wav", "them": "them.wav"},
+        method="chunked",
+        model_id="small",
+        mode_key="call",
+    )
+
+    assert api._last_segments[0].text == "митап по Acme Corp"
+    assert api._transcript_content_dirty is False
+    result = api.undo_template_apply()
+    assert result == {"ok": True, "undone": True}
+    # Undo restores the pre-apply text and re-dirties the transcript (the
+    # saved files hold the applied text), so the next save rewrites them.
+    assert api._last_segments[0].text == "митинг по acme corp"
+    assert api._transcript_content_dirty is True
 
 
 def test_quick_commit_freezes_glossary_and_clears_pending_context(monkeypatch):
@@ -1008,6 +1191,114 @@ def test_clear_recordings_is_blocked_while_busy(monkeypatch, tmp_path):
     result = api.clear_recordings()
 
     assert result["ok"] is False
+    assert wav.exists()
+
+
+def _cleanup_api(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = False
+    api._events = queue.Queue()
+    api._last_wavs = {}
+    return api
+
+
+def test_clear_recordings_uses_root_patchable_storage_state(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    api = _cleanup_api(monkeypatch, tmp_path)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {"sentinel": True})
+
+    result = api.clear_recordings()
+
+    assert result["storage"] == {"sentinel": True}
+
+
+def test_clear_recordings_age_filter_deletes_only_old_files(monkeypatch, tmp_path):
+    import os
+    import time as time_mod
+
+    old_wav = tmp_path / "old_me.wav"
+    recent_wav = tmp_path / "recent_them.opus"
+    old_wav.write_bytes(b"a" * 10)
+    recent_wav.write_bytes(b"b" * 20)
+    recent_time = time_mod.time() - 86400  # one day old: inside the window
+    old_time = recent_time - 90 * 86400
+    os.utime(old_wav, (old_time, old_time))
+    os.utime(recent_wav, (recent_time, recent_time))
+    api = _cleanup_api(monkeypatch, tmp_path)
+
+    result = api.clear_recordings(90)
+
+    assert result["ok"] is True
+    assert result["deleted"] == 1
+    assert result["skipped"] == 1
+    assert result["freed_bytes"] == 10
+    assert not old_wav.exists()
+    assert recent_wav.exists()
+
+
+def test_clear_recordings_age_filter_none_deletes_everything(monkeypatch, tmp_path):
+    import os
+    import time as time_mod
+
+    old_wav = tmp_path / "old_me.wav"
+    recent_wav = tmp_path / "recent_them.opus"
+    old_wav.write_bytes(b"a" * 10)
+    recent_wav.write_bytes(b"b" * 20)
+    recent_time = time_mod.time() - 86400
+    old_time = recent_time - 90 * 86400
+    os.utime(old_wav, (old_time, old_time))
+    os.utime(recent_wav, (recent_time, recent_time))
+    api = _cleanup_api(monkeypatch, tmp_path)
+
+    result = api.clear_recordings()
+
+    assert result["ok"] is True
+    assert result["deleted"] == 2
+    assert result["skipped"] == 0
+    assert not old_wav.exists()
+    assert not recent_wav.exists()
+
+
+def test_clear_recordings_invalid_age_is_rejected(monkeypatch, tmp_path):
+    wav = tmp_path / "meeting_me.wav"
+    wav.write_bytes(b"audio")
+    api = _cleanup_api(monkeypatch, tmp_path)
+
+    for bad in (0, -7, "week"):
+        result = api.clear_recordings(bad)
+
+        assert result["ok"] is False
+        assert wav.exists()
+
+
+def test_clear_recordings_stat_failure_is_skipped_when_scoped(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    wav = tmp_path / "unknown_me.wav"
+    wav.write_bytes(b"audio")
+    api = _cleanup_api(monkeypatch, tmp_path)
+
+    class BrokenStat:
+        def is_file(self):
+            return True
+
+        def stat(self):
+            raise OSError("vanished")
+
+    import audio.io as audio_io
+
+    monkeypatch.setattr(audio_io, "source_audio_files", lambda directory: [BrokenStat()])
+
+    result = api.clear_recordings(7)
+
+    assert result["ok"] is True
+    assert result["deleted"] == 0
+    assert result["skipped"] == 1
     assert wav.exists()
 
 

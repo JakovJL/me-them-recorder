@@ -11,7 +11,7 @@
   import { confirmDialog } from '../lib/confirm.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
-  import { modelDownloadRelevant, nemotronModelOptions, selectWhisperModel } from '../lib/local-models.js';
+  import { modelDownloadRelevant, whisperModelOptions, liveModelOptions, nativeModelOptions, groqModelOptions, selectTranscriptionModel } from '../lib/local-models.js';
 
   export let collapsed = false;
 
@@ -24,7 +24,9 @@
   // A background local prewarm must not lock the Groq model picker: the model
   // selector only locks when the active download/prewarm is relevant to the
   // selected engine/mode.
-  $: modelLocked = locked || modelDownloadRelevant($modelDownload, $settings);
+  $: modelLocked = locked
+    || modelDownloadRelevant($modelDownload, $settings)
+    || ((nemotronEngine || nativeEngine) && liveDownloading);
   $: roomBlockedByDevice = $modelsState.runtime?.active_device === 'cpu';
 
   function openSettings() {
@@ -63,19 +65,62 @@
     if (key === 'mode' && value === 'room' && $settings.live_transcription) {
       showToast($t('sidebar.liveRoomWarning'), 'warn');
     }
-    settings.update((current) => ({ ...current, [key]: value }));
+    settings.update((current) => ({
+      ...current,
+      [key]: value,
+      ...(result?.engine !== undefined
+        ? {
+            engine: result.engine,
+            model: result.model,
+            local_engine: result.local_engine ?? current.local_engine,
+            live_transcription:
+              result.live_transcription ?? current.live_transcription,
+            live_transcription_method:
+              result.live_transcription_method
+              ?? current.live_transcription_method,
+          }
+        : {}),
+    }));
+  }
+
+  $: type = m.engine === 'groq' ? 'cloud' : 'local';
+  $: whisperOptions = whisperModelOptions($modelsState.models || [], $modelDownload);
+  $: liveOptions = liveModelOptions(liveStreaming.models || [], liveDownload);
+  $: nativeOptions = nativeModelOptions(liveStreaming.models || [], liveDownload);
+  $: cloudOptions = groqModelOptions(m.groq_model_values || []);
+
+  function withIcon(option) {
+    return {
+      ...option,
+      icon: option.downloading
+        ? 'spinner'
+        : (option.downloaded ? '' : 'download'),
+    };
+  }
+
+  $: modelOptions = type === 'cloud'
+    ? [{ label: $t('sidebar.typeCloud'), options: cloudOptions }]
+    : [
+        { label: $t('sidebar.modelGroupWhisper'), options: whisperOptions.map(withIcon) },
+        { label: $t('sidebar.modelGroupNemotron'), options: liveOptions.map(withIcon) },
+        { label: $t('sidebar.modelGroupNative'), options: nativeOptions.map(withIcon) },
+      ];
+
+  async function setType(value) {
+    if (locked || type === value) return;
+    const target = value === 'cloud'
+      ? 'groq'
+      : (['nemotron', 'native'].includes(m.local_engine) ? m.local_engine : 'local');
+    changeSetting('set_engine', 'engine', target);
   }
 
   async function changeModel(value) {
     if (modelLocked) return;
-    await selectWhisperModel(value);
+    const option = [...whisperOptions, ...liveOptions, ...nativeOptions, ...cloudOptions]
+      .find((candidate) => candidate.value === value);
+    if (!option) return;
+    await selectTranscriptionModel(option);
   }
-
-  $: activeWhisperMissing =
-    $settings.engine === 'local' &&
-    ($modelsState.models || []).some(
-      (m) => m.id === `whisper-${$settings.whisper_model}` && !m.downloaded,
-    );
 
   // Continuous hue interpolation for the storage gauge: VU green while
   // comfortable, warning amber as it fills, record red at and past the limit.
@@ -107,23 +152,54 @@
   }
   $: gaugeColor = ratioColor($storage.ratio);
 
+  // Source-audio cleanup scope: how old a file must be before the sweep
+  // touches it. "all" keeps the historic delete-everything behavior; the
+  // day-based options delete only recordings older than the window.
+  const CLEANUP_SCOPES = [
+    { value: 'all', days: null },
+    { value: '7d', days: 7 },
+    { value: '30d', days: 30 },
+    { value: '90d', days: 90 },
+  ];
+  let cleanupScope = 'all';
+  $: cleanupDays = CLEANUP_SCOPES.find((s) => s.value === cleanupScope)?.days ?? null;
+  $: cleanupOptions = CLEANUP_SCOPES.map((s) => ({
+    value: s.value,
+    label: s.days === null ? $t('sidebar.cleanupScopeAll') : $t('sidebar.cleanupScopeDays', { days: s.days }),
+  }));
+  // A scoped sweep may still be a no-op when every recording is younger than
+  // the window; the backend then reports how many files it kept.
+  $: cleanupDisabled = locked || $transcriptDraft || $storage.count === 0;
+
   async function clearWavs() {
     const current = $storage;
+    const days = cleanupDays;
+    const message = $t(
+      days === null ? 'sidebar.confirmClear' : 'sidebar.confirmClearOlder',
+      { count: current.count, bytes: formatBytes(current.bytes, $t), path: current.path, days },
+    );
     const confirmed = await confirmDialog({
       title: $t('dialog.titleClearAudio'),
-      message: $t(
-        $transcriptQuality === 'quick' ? 'sidebar.confirmClearQuick' : 'sidebar.confirmClear',
-        { count: current.count, bytes: formatBytes(current.bytes, $t), path: current.path },
-      ),
+      message:
+        $transcriptQuality === 'quick'
+          ? message + '\n\n' + $t('sidebar.quickImproveLost')
+          : message,
       confirmLabel: $t('dialog.delete'),
       cancelLabel: $t('dialog.cancel'),
       danger: true,
     });
     if (!confirmed) return;
-    const result = await call('clear_recordings');
+    const result = await call('clear_recordings', days);
     if (result.storage) storage.set(result.storage);
     if (result.ok) {
-      showToast($t('sidebar.clearedWav', { deleted: result.deleted, freed: formatBytes(result.freed_bytes, $t) }), 'ok');
+      const skipped = Number(result.skipped) || 0;
+      const note = days !== null && skipped > 0
+        ? ` ${$t('sidebar.clearedSkipped', { skipped })}`
+        : '';
+      showToast(
+        $t('sidebar.clearedWav', { deleted: result.deleted, freed: formatBytes(result.freed_bytes, $t) }) + note,
+        'ok',
+      );
     } else {
       showToast($t('sidebar.clearFailed'), 'error');
     }
@@ -136,46 +212,22 @@
   }));
 
   // --- Live transcription module -------------------------------------------
-  // The common choices live on the main page next to Engine/Model/Language:
-  // the method (Off / Chunked / Streaming) and the streaming model. Deep
-  // controls (chunk interval, post-Stop policy) stay in Settings via the
-  // "Live settings…" link. The model picker stays visible but disabled in
-  // chunked mode — the dependency is explained instead of hidden. Streaming
-  // needs the separate native runtime + selected GGUF; their install state
-  // is shown inline so starting a recording never bounces the user into
-  // Settings just to fetch a missing component.
-  const FALLBACK_LIVE_MODELS = [
-    { id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', quant: 'Q4_K_M' },
-    { id: 'nemotron-3.5-asr-streaming-0.6b-Q5_K_M', quant: 'Q5_K_M' },
-    { id: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', quant: 'Q8_0' },
-  ];
+  // Whisper and Groq offer Off / By chunks; Nemotron is always streaming, so
+  // it shows an explanatory note instead of a control. The runtime + quant
+  // install state is shown inline so starting a recording never bounces the
+  // user into Settings just to fetch a missing component. Deep controls
+  // (chunk interval, post-Stop policy) stay in Settings via the "Live
+  // settings…" link.
   $: liveStreaming = $modelsState.live_streaming || {
     models: [], runtime: {}, download: null, total_bytes: 0, cache_path: '',
   };
-  // The Nemotron engine's "model" is a streaming quant: the main Model field
-  // becomes the quant picker (writing live_streaming_model) and the live
-  // module collapses to Streaming|Off — chunked live and a second picker
-  // would be dead controls for this engine.
   $: nemotronEngine = m.engine === 'nemotron';
+  $: nativeEngine = m.engine === 'native';
   $: liveRuntimeReady = Boolean(liveStreaming.runtime?.ready);
   $: liveDownload = liveStreaming.download || null;
   $: liveDownloading = liveDownload?.state === 'running';
   $: liveLocked = locked || liveDownloading;
   $: isRoom = m.mode === 'room';
-  $: streamingModelLocked = liveLocked
-    || (!nemotronEngine && m.live_transcription_method !== 'streaming');
-  $: activeLiveModel = liveStreaming.models.find((model) => model.id === m.live_streaming_model) || null;
-  $: liveModelOptions = (liveStreaming.models.length
-    ? liveStreaming.models
-    : FALLBACK_LIVE_MODELS
-  ).map((model) => ({ value: model.id, label: liveModelLabel(model) }));
-  $: nemotronModelValues = nemotronModelOptions(
-    liveStreaming.models.length ? liveStreaming.models : FALLBACK_LIVE_MODELS,
-  );
-
-  function liveModelLabel(model) {
-    return `Nemotron 3.5 Streaming · ${String(model.quant || '').replace('_K_M', '').replace('_0', '')}`;
-  }
 
   function downloadProgress(dl) {
     return {
@@ -204,12 +256,6 @@
     if (m.live_transcription_method !== value) call('set_live_transcription_method', value);
   }
 
-  function setLiveStreamingModel(value) {
-    if (streamingModelLocked) return;
-    settings.update((s) => ({ ...s, live_streaming_model: value }));
-    call('set_live_streaming_model', value);
-  }
-
   function openLiveSettings() {
     if (locked) return;
     desiredSettingsSection.set('transcription');
@@ -218,11 +264,6 @@
 
   async function downloadLiveRuntime() {
     const result = await call('download_live_runtime');
-    if (result?.ok === false) showToast($msg(result.error), 'error');
-  }
-
-  async function downloadLiveModel(modelId) {
-    const result = await call('download_live_model', modelId);
     if (result?.ok === false) showToast($msg(result.error), 'error');
   }
 
@@ -251,9 +292,9 @@
   </nav>
 
   <section class="module capture">
-    <div class="row-head"><span>{$t('sidebar.capture')}</span></div>
+    <div class="row-head"><span class="eyebrow">{$t('sidebar.capture')}</span></div>
     <div class="field">
-      <label for="mode">{$t('sidebar.mode')}</label>
+      <label class="eyebrow" for="mode">{$t('sidebar.mode')}</label>
       <Dropdown
         id="mode"
         value={m.mode}
@@ -268,52 +309,46 @@
       />
     </div>
     {#if roomBlockedByDevice}
-      <p class="mode-device-hint" role="note">{$t('sidebar.roomCpuHint')}</p>
+      <p class="hint warn mode-device-hint" role="note">{$t('sidebar.roomCpuHint')}</p>
     {/if}
 
     <div class="field">
-      <label for="engine">{$t('sidebar.engine')}</label>
-      <Dropdown
-        id="engine"
-        value={m.engine}
-        options={m.engine_values.map((v) => ({ value: v, label: $t('engine.' + v) }))}
-        disabled={locked}
-        ariaLabel={$t('sidebar.engine')}
-        on:change={(e) => changeSetting('set_engine', 'engine', e.detail)}
-      />
+      <span class="eyebrow">{$t('sidebar.type')}</span>
+      <div class="seg-control type-seg" role="group" aria-label={$t('sidebar.type')}>
+        <button
+          class:active={type === 'local'}
+          disabled={locked}
+          aria-pressed={type === 'local'}
+          on:click={() => setType('local')}
+        >{$t('sidebar.typeLocal')}</button>
+        <button
+          class:active={type === 'cloud'}
+          disabled={locked}
+          aria-pressed={type === 'cloud'}
+          on:click={() => setType('cloud')}
+        >{$t('sidebar.typeCloud')}</button>
+      </div>
     </div>
     {#if nemotronEngine}
-      <p class="engine-hint" role="note">{$t('sidebar.nemotronEngineHint')}</p>
+      <p class="hint engine-hint" role="note">{$t('sidebar.nemotronEngineHint')}</p>
+    {:else if nativeEngine}
+      <p class="hint engine-hint" role="note">{$t('sidebar.nativeEngineHint')}</p>
     {/if}
 
     <div class="field">
-      <label for="model">{$t('sidebar.model')}</label>
-      {#if nemotronEngine}
-        <Dropdown
-          id="model"
-          value={m.live_streaming_model}
-          options={nemotronModelValues}
-          disabled={modelLocked}
-          ariaLabel={$t('sidebar.model')}
-          on:change={(e) => setLiveStreamingModel(e.detail)}
-        />
-      {:else}
-        <Dropdown
-          id="model"
-          value={m.model}
-          options={m.model_values}
-          disabled={modelLocked}
-          ariaLabel={$t('sidebar.model')}
-          on:change={(e) => changeModel(e.detail)}
-        />
-      {/if}
+      <label class="eyebrow" for="model">{$t('sidebar.model')}</label>
+      <Dropdown
+        id="model"
+        value={m.model}
+        options={modelOptions}
+        disabled={modelLocked}
+        ariaLabel={$t('sidebar.model')}
+        on:change={(e) => changeModel(e.detail)}
+      />
     </div>
-    {#if activeWhisperMissing}
-      <p class="model-missing" role="alert">{$t('settings.localModelsNotDownloaded')}</p>
-    {/if}
 
     <div class="field">
-      <label for="language">{$t('sidebar.language')}</label>
+      <label class="eyebrow" for="language">{$t('sidebar.language')}</label>
       <Dropdown
         id="language"
         value={m.language}
@@ -327,84 +362,52 @@
 
   <section class="module live">
     <div class="row-head">
-      <span>{$t('settings.liveTranscription')}</span>
-      <button class="link" on:click={openLiveSettings} disabled={locked}>{$t('sidebar.liveSettings')}</button>
+      <span class="eyebrow">{$t('settings.liveTranscription')}</span>
+      <button class="btn-link" on:click={openLiveSettings} disabled={locked}>{$t('sidebar.liveSettings')}</button>
     </div>
-    <div class="live-seg" class:two={nemotronEngine} role="group" aria-label={$t('settings.liveMethod')}>
-      <button
-        class:active={!m.live_transcription}
-        disabled={liveLocked}
-        aria-pressed={!m.live_transcription}
-        on:click={() => setLiveMode('off')}
-      >{$t('sidebar.liveOff')}</button>
-      {#if !nemotronEngine}
-        <button
-          class:active={m.live_transcription && m.live_transcription_method === 'chunked'}
-          disabled={liveLocked || isRoom}
-          aria-pressed={m.live_transcription && m.live_transcription_method === 'chunked'}
-          on:click={() => setLiveMode('chunked')}
-        >{$t('settings.liveMethodChunked')}</button>
-      {/if}
-      <button
-        class:active={m.live_transcription && m.live_transcription_method === 'streaming'}
-        disabled={liveLocked || isRoom}
-        aria-pressed={m.live_transcription && m.live_transcription_method === 'streaming'}
-        on:click={() => setLiveMode('streaming')}
-      >{$t('settings.liveMethodStreaming')}</button>
-    </div>
-    {#if isRoom}
-      <p class="live-note" role="note">{$t('settings.liveOnlyCall')}</p>
-    {/if}
-    {#if m.live_transcription && !isRoom}
-      {#if !nemotronEngine}
-        <div class="field">
-          <label for="live-model">{$t('settings.liveModel')}</label>
-          <Dropdown
-            id="live-model"
-            value={m.live_streaming_model}
-            options={liveModelOptions}
-            disabled={streamingModelLocked}
-            ariaLabel={$t('settings.liveModel')}
-            on:change={(e) => setLiveStreamingModel(e.detail)}
-          />
+    {#if nemotronEngine}
+      <p class="hint live-note" role="note">{$t('sidebar.liveAlwaysOn')}</p>
+      {#if !liveRuntimeReady}
+        <div class="live-install">
+          <span class="live-install-name">{$t('settings.liveRuntime')}</span>
+          {#if liveDownload?.component === 'runtime' && liveDownloading}
+            <span class="live-install-progress">{$t('settings.localModelsProgress', downloadProgress(liveDownload))}</span>
+            <button class="btn-link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
+          {:else}
+            <button class="btn btn-primary btn-sm" on:click={downloadLiveRuntime} disabled={liveLocked}>{$t('settings.localModelsDownload')}</button>
+          {/if}
         </div>
       {/if}
-      {#if m.live_transcription_method === 'chunked' && !nemotronEngine}
-        <p class="live-note live-blocked" role="note">{$t('sidebar.liveModelBlocked')}</p>
-      {:else}
-        {#if !liveRuntimeReady}
-          <div class="live-install">
-            <span class="live-install-name">{$t('settings.liveRuntime')}</span>
-            {#if liveDownload?.component === 'runtime' && liveDownloading}
-              <span class="live-install-progress">{$t('settings.localModelsProgress', downloadProgress(liveDownload))}</span>
-              <button class="link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
-            {:else}
-              <button class="btn btn-primary btn-sm" on:click={downloadLiveRuntime} disabled={liveLocked}>{$t('settings.localModelsDownload')}</button>
-            {/if}
-          </div>
-        {/if}
-        {#if activeLiveModel && !activeLiveModel.downloaded}
-          <div class="live-install">
-            <span class="live-install-name">{liveModelLabel(activeLiveModel)} · {formatBytes(activeLiveModel.download_bytes, $t)}</span>
-            {#if liveDownload?.component === activeLiveModel.id && liveDownloading}
-              <span class="live-install-progress">{$t('settings.localModelsProgress', downloadProgress(liveDownload))}</span>
-              <button class="link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
-            {:else}
-              <button class="btn btn-primary btn-sm" on:click={() => downloadLiveModel(activeLiveModel.id)} disabled={liveLocked}>{$t('settings.localModelsDownload')}</button>
-            {/if}
-          </div>
-        {/if}
+    {:else if nativeEngine}
+      <p class="hint live-note" role="note">{$t('sidebar.nativeFinalOnly')}</p>
+    {:else}
+      <div class="seg-control live-seg" role="group" aria-label={$t('settings.liveMethod')}>
+        <button
+          class:active={!m.live_transcription}
+          disabled={liveLocked}
+          aria-pressed={!m.live_transcription}
+          on:click={() => setLiveMode('off')}
+        >{$t('sidebar.liveOff')}</button>
+        <button
+          class:active={m.live_transcription}
+          disabled={liveLocked || isRoom}
+          aria-pressed={m.live_transcription}
+          on:click={() => setLiveMode('chunked')}
+        >{$t('settings.liveMethodChunked')}</button>
+      </div>
+      {#if isRoom}
+        <p class="hint warn live-note" role="note">{$t('settings.liveOnlyCall')}</p>
       {/if}
     {/if}
   </section>
 
   <section class="module devices">
     <div class="row-head">
-      <span>{$t('sidebar.devices')}</span>
-      <button class="link" on:click={refreshDevices} disabled={locked}>{$t('sidebar.refresh')}</button>
+      <span class="eyebrow">{$t('sidebar.devices')}</span>
+      <button class="btn-link" on:click={refreshDevices} disabled={locked}>{$t('sidebar.refresh')}</button>
     </div>
     <div class="field">
-      <label for="mic">{$t('sidebar.mic')}</label>
+      <label class="eyebrow" for="mic">{$t('sidebar.mic')}</label>
       <Dropdown
         id="mic"
         value={$devices.mic}
@@ -415,7 +418,7 @@
       />
     </div>
     <div class="field">
-      <label for="loopback">{$t('sidebar.systemSound')}</label>
+      <label class="eyebrow" for="loopback">{$t('sidebar.systemSound')}</label>
       <Dropdown
         id="loopback"
         value={$devices.loopback}
@@ -429,7 +432,7 @@
 
   <section class="module storage" class:over={$storage.over_limit}>
     <div class="row-head">
-      <span>{$t('sidebar.sourceRecordings')}</span>
+      <span class="eyebrow">{$t('sidebar.sourceRecordings')}</span>
       <span class="storage-value">{formatBytes($storage.bytes, $t)}</span>
     </div>
     <div
@@ -446,9 +449,17 @@
     </div>
     <div class="storage-meta">{$t('sidebar.storageMeta', { count: $storage.count, limit: formatBytes($storage.limit_bytes, $t) })}</div>
     {#if $storage.over_limit}
-      <p class="storage-warning" role="alert">{$t('sidebar.storageWarning', { path: $storage.path })}</p>
+      <p class="hint danger storage-warning" role="alert">{$t('sidebar.storageWarning', { path: $storage.path })}</p>
     {/if}
-    <button class="btn btn-ghost btn-block cleanup" on:click={clearWavs} disabled={locked || $transcriptDraft || $storage.count === 0}>{$t('sidebar.cleanupWav')}</button>
+    <div class="cleanup-scope">
+      <Dropdown
+        value={cleanupScope}
+        options={cleanupOptions}
+        ariaLabel={$t('sidebar.cleanupScopeAria')}
+        on:change={(e) => (cleanupScope = e.detail)}
+      />
+    </div>
+    <button class="btn btn-ghost btn-block cleanup" on:click={clearWavs} disabled={cleanupDisabled}>{$t('sidebar.cleanupWav')}</button>
   </section>
 
 </aside>
@@ -460,7 +471,7 @@
     /* The control surface is the rack under the transport: the same warm
        instrument-panel face as the right sidebar, so left and right frame
        the recorder desk. */
-    background: linear-gradient(180deg, var(--bg-elev), var(--panel-gradient-end));
+    background: var(--panel-bg);
     border-right: 1px solid var(--border);
     padding: 14px;
     display: flex;
@@ -493,63 +504,32 @@
   }
   .primary-nav { padding: 4px; display: grid; grid-template-columns: 34px 1fr 1fr; gap: 4px; border-radius: var(--radius-md); background: var(--bg-elev-2); box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08), 0 1px 0 rgba(0, 0, 0, 0.25); }
   .primary-nav button { min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; color: var(--text-dim); font-size: var(--font-size-control); }
-  .primary-nav button.active { background: rgba(var(--accent-rgb), 0.16); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
+  .primary-nav button.active { background: var(--accent); color: var(--on-accent); font-weight: var(--font-weight-semibold); box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.28); }
+  /* Daylight: the recessed well and lamp glow belong to the dark console;
+     in light the nav sits directly on the panel, framed by a hairline. */
+  :global([data-theme="light"]) .primary-nav {
+    background: transparent;
+    border: 1px solid var(--border);
+    box-shadow: none;
+  }
+  :global([data-theme="light"]) .primary-nav button.active { box-shadow: none; }
   .primary-nav .settings-toggle { width: 34px; }
   .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
-  label {
-    font-family: var(--font-mono);
-    font-size: var(--font-size-micro);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--text-dim);
-    line-height: 1.2;
-  }
-  .model-missing { margin: 0; color: var(--danger-text); font-size: var(--font-size-caption); }
-  .mode-device-hint { margin: 0; color: var(--warning-text); font-size: var(--font-size-caption); line-height: 1.35; }
-  /* The Nemotron engine note under Engine: informational, not a warning, so
+  .mode-device-hint { margin: 0; }
+  /* The Nemotron engine note under Type: informational, not a warning, so
      it reads as guidance rather than an alarm. */
-  .engine-hint { margin: 0; color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.35; }
-  .link { background: none; color: var(--accent-ink); padding: 0; }
+  .engine-hint { margin: 0; }
   .row-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-family: var(--font-mono);
-    font-size: var(--font-size-micro);
-    font-weight: var(--font-weight-medium);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-label);
-    color: var(--text-dim);
     margin-bottom: 1px;
   }
-  /* Live transcription: a three-state segmented control plus the streaming
-     model row. The model picker stays visible when chunked so the blocking
-     note can explain the dependency instead of hiding it. */
-  .live-seg {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
-    gap: 3px;
-    padding: 3px;
-    border-radius: var(--radius-md);
-    background: var(--bg-elev-2);
-    box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08), 0 1px 0 rgba(0, 0, 0, 0.25);
-  }
-  .live-seg button {
-    min-height: 30px;
-    padding: 0 4px;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-dim);
-    font-size: var(--font-size-control);
-  }
-  .live-seg button:hover:not(:disabled) { background: var(--bg-elev); color: var(--text); }
-  .live-seg button.active { background: rgba(var(--accent-rgb), 0.16); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
-  .live-seg button:disabled { opacity: 0.45; cursor: not-allowed; }
-  /* Nemotron collapses the live methods to Streaming|Off (chunked is a dead
-     control there), so the segmented control sheds its third column. */
-  .live-seg.two { grid-template-columns: 1fr 1fr; }
-  .live-note { margin: 0; color: var(--warning-text); font-size: var(--font-size-caption); line-height: 1.35; }
-  .live-note.live-blocked { color: var(--danger-text); }
+  /* Live transcription: Whisper and Groq offer Off | By chunks; Nemotron has
+     no control because it is always streaming. */
+  .live-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+  .live-seg button { min-height: 30px; padding: 0 4px; }
+  .live-note { margin: 0; }
   .live-install {
     display: flex;
     align-items: center;
@@ -568,8 +548,11 @@
   .storage-track .seg { flex: 1; border-radius: 2px; background: rgba(var(--track-rgb), 0.1); transition: background 0.25s ease; }
   .storage-track .seg.on { background: var(--accent); }
   .storage-meta { color: var(--text-dim); font-size: var(--font-size-caption); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-  .storage-warning { margin: 2px 0; color: var(--danger-text); font-size: var(--font-size-caption); overflow-wrap: anywhere; }
+  .storage-warning { margin: 2px 0; overflow-wrap: anywhere; }
   .cleanup { margin-top: 2px; }
+  .cleanup-scope { margin-top: 6px; }
+  .cleanup-scope :global(.dropdown) { width: 100%; }
+  .cleanup-scope :global(.trigger) { width: 100%; justify-content: space-between; }
   .storage.over .cleanup { background: var(--record-color); border-color: transparent; color: #fff; }
   @keyframes storagePulse {
     0%, 100% { box-shadow: 0 0 0 0 rgba(var(--record-rgb), 0); }

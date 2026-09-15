@@ -4,6 +4,7 @@ import {
   decodeTranscriptionProgress,
   transcriptionLabelKey,
   effectivePostStopChoice,
+  transcriptionModelLabel,
 } from '../src/lib/transcription.js';
 import { translate } from '../src/lib/i18n/index.js';
 
@@ -17,11 +18,22 @@ describe('decodeTranscriptionProgress', () => {
 
   test('call mode phase-encodes done/total as mic then system audio', () => {
     // Two 1000-unit phases; phase 0 is the mic, phase 1 is system audio.
+    // The percent is global across both phases: the bar reaches 100% only
+    // when the system-audio phase finishes, never at the phase boundary.
     assert.deepEqual(decodeTranscriptionProgress(1, 2001), { phase: 0, phaseTotal: 2, percent: 0, known: true });
     assert.deepEqual(decodeTranscriptionProgress(500, 2000), { phase: 0, phaseTotal: 2, percent: 25, known: true });
     assert.deepEqual(decodeTranscriptionProgress(1000, 2000), { phase: 0, phaseTotal: 2, percent: 50, known: true });
     assert.deepEqual(decodeTranscriptionProgress(1001, 2002), { phase: 1, phaseTotal: 2, percent: 50, known: true });
     assert.deepEqual(decodeTranscriptionProgress(1500, 2000), { phase: 1, phaseTotal: 2, percent: 75, known: true });
+    assert.deepEqual(decodeTranscriptionProgress(2000, 2000), { phase: 1, phaseTotal: 2, percent: 100, known: true });
+  });
+
+  test('large raw counts (legacy sample units) still decode to a sane percent', () => {
+    // Historic native-engine units were samples; the percent must clamp
+    // instead of overflowing, and the phase must stay 0 for a single track.
+    const decoded = decodeTranscriptionProgress(1_440_000, 1_440_000);
+    assert.equal(decoded.percent, 100);
+    assert.ok(decoded.phaseTotal >= 1);
   });
 
   test('percent never exceeds 100 and clamps negative input', () => {
@@ -125,10 +137,90 @@ describe('effectivePostStopChoice', () => {
     assert.equal(effectivePostStopChoice('auto', 'chunked', 'nemotron'), '');
   });
 
+  test('effectivePostStopChoice hides the radio on native', () => {
+    assert.equal(effectivePostStopChoice('auto', 'chunked', 'native'), '');
+  });
+
   test('explicit choices highlight themselves on every engine', () => {
     assert.equal(effectivePostStopChoice('keep_quick', 'chunked', 'nemotron'), 'keep_quick');
     assert.equal(effectivePostStopChoice('auto_improve', 'streaming', 'local'), 'auto_improve');
     assert.equal(effectivePostStopChoice('ask', 'streaming', 'groq'), 'ask');
     assert.equal(effectivePostStopChoice(undefined, 'streaming', 'local'), '');
+  });
+});
+
+describe('transcriptionModelLabel', () => {
+  test('names each engine and its model', () => {
+    assert.equal(
+      transcriptionModelLabel({
+        engine: 'nemotron',
+        model_id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+      }),
+      'Nemotron 3.5 0.6B · Q4',
+    );
+    assert.equal(
+      transcriptionModelLabel({ engine: 'local', model_id: 'large-v3-turbo' }),
+      'WhisperX · large-v3-turbo',
+    );
+    assert.equal(
+      transcriptionModelLabel({ engine: 'groq', model_id: 'whisper-large-v3' }),
+      'Groq · whisper-large-v3',
+    );
+  });
+
+  test('shortens every Nemotron quant like the sidebar picker does', () => {
+    for (const [id, quant] of [
+      ['nemotron-3.5-asr-streaming-0.6b-Q4_K_M', 'Q4'],
+      ['nemotron-3.5-asr-streaming-0.6b-Q5_K_M', 'Q5'],
+      ['nemotron-3.5-asr-streaming-0.6b-Q8_0', 'Q8'],
+    ]) {
+      assert.equal(
+        transcriptionModelLabel({ engine: 'nemotron', model_id: id }),
+        `Nemotron 3.5 0.6B · ${quant}`,
+      );
+    }
+  });
+
+  test('transcriptionModelLabel names native models', () => {
+    assert.equal(
+      transcriptionModelLabel({ engine: 'native', model_id: 'parakeet-tdt-0.6b-v3-Q5_K_M' }),
+      'Parakeet TDT 0.6B v3 · Q5',
+    );
+    assert.equal(
+      transcriptionModelLabel({ engine: 'native', model_id: 'gigaam-v3-e2e-rnnt-Q8_0' }),
+      'GigaAM v3 e2e-RNNT · Q8',
+    );
+  });
+
+  test('derives the engine for meetings saved before the engine field', () => {
+    // The offline method only ever belongs to the Nemotron replay.
+    assert.equal(
+      transcriptionModelLabel({ method: 'offline', model_id: 'nemotron-3.5-x-Q4_K_M' }),
+      'Nemotron 3.5 0.6B · Q4',
+    );
+    // Groq is the only engine whose ids carry the whisper- prefix.
+    assert.equal(
+      transcriptionModelLabel({ method: 'final', model_id: 'whisper-large-v3-turbo' }),
+      'Groq · whisper-large-v3-turbo',
+    );
+    // A bare size is a local WhisperX model.
+    assert.equal(
+      transcriptionModelLabel({ method: 'final', model_id: 'large-v3-turbo' }),
+      'WhisperX · large-v3-turbo',
+    );
+  });
+
+  test('returns nothing to render when no provenance exists', () => {
+    assert.equal(transcriptionModelLabel(undefined), '');
+    assert.equal(transcriptionModelLabel(null), '');
+    assert.equal(transcriptionModelLabel({}), '');
+    assert.equal(transcriptionModelLabel({ engine: '', model_id: '' }), '');
+  });
+
+  test('an unknown engine still surfaces the saved model', () => {
+    assert.equal(
+      transcriptionModelLabel({ engine: 'mystery', model_id: 'some-model' }),
+      'some-model',
+    );
   });
 });

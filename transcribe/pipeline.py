@@ -448,6 +448,11 @@ def _create_engine(engine_key: str, engine_model: Optional[str] = None):
     elif engine_key == "groq":
         from transcribe.groq_engine import GroqEngine
         engine = GroqEngine(model=engine_model) if engine_model else GroqEngine()
+    elif engine_key == "native":
+        from live_model_manager import DEFAULT_NATIVE_MODEL
+        from transcribe.native_engine import NativeOfflineEngine
+
+        engine = NativeOfflineEngine(engine_model or DEFAULT_NATIVE_MODEL)
     else:
         raise ValueError(f"Неизвестный движок: {engine_key!r}")
     return engine

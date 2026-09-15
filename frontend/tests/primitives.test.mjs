@@ -1,5 +1,8 @@
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { get } from 'svelte/store';
 import { mount, unmount, tick } from './svelte-client.mjs';
 import { setupJsdom, loadComponents } from './svelte-components.mjs';
@@ -8,6 +11,8 @@ import {
   focusCycleIndex,
   restoreFocus,
 } from '../src/lib/focus-trap.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // --- DOM environment -------------------------------------------------------
 
@@ -22,8 +27,12 @@ dom.window.pywebview = {
   },
 };
 
-const { exitConfirmOpen } = await import('../src/lib/store.js');
+const {
+  exitConfirmOpen, messagesOpen, pushMessage, clearMessages,
+} = await import('../src/lib/store.js');
 const { motionReduced } = await import('../src/lib/motion.js');
+const { spaceShortcutAllowed } = await import('../src/lib/shortcuts.js');
+const { SETTINGS_NAV, settingsNavIndex } = await import('../src/lib/settings-nav.js');
 
 let components;
 before(async () => {
@@ -32,6 +41,7 @@ before(async () => {
     'components/EmptyState.svelte',
     'components/ExitConfirmDialog.svelte',
     'components/Expandable.svelte',
+    'components/MessagesDialog.svelte',
   ]);
 });
 
@@ -246,15 +256,15 @@ describe('EmptyState', () => {
     cleanup();
   });
 
-  test('card variant applies the card class, plain does not', async () => {
+  test('card variant applies the panel class, plain does not', async () => {
     const { cleanup } = render(components.EmptyState, { title: 'T', variant: 'card' });
     await tick();
-    assert.ok(document.querySelector('.empty-state.card'));
+    assert.ok(document.querySelector('.empty-state.panel'));
     cleanup();
 
     const { cleanup: c2 } = render(components.EmptyState, { title: 'T', variant: 'plain' });
     await tick();
-    assert.equal(document.querySelector('.empty-state.card'), null);
+    assert.equal(document.querySelector('.empty-state.panel'), null);
     c2();
   });
 
@@ -427,5 +437,566 @@ describe('ExitConfirmDialog focus trap', () => {
     assert.equal(document.querySelector('.modal'), null, 'dialog unmounts');
 
     document.body.innerHTML = '';
+  });
+});
+
+// --- MessagesDialog (dialog + focus trap integration) -------------------------
+
+describe('MessagesDialog focus trap', () => {
+  test('focuses a control on open and restores the opener on close', async () => {
+    clearMessages();
+    messagesOpen.set(false);
+    pushMessage({ message: 'boom' });
+    await tick();
+
+    const opener = document.createElement('button');
+    opener.textContent = 'open log';
+    document.body.appendChild(opener);
+    opener.focus();
+
+    render(components.MessagesDialog, {});
+    await tick();
+    messagesOpen.set(true);
+    await tick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const modal = document.querySelector('.modal');
+    assert.ok(modal, 'dialog opens');
+    assert.ok(
+      modal.contains(document.activeElement),
+      'focus moves inside the dialog instead of staying on the opener',
+    );
+
+    const controls = [...modal.querySelectorAll('button:not([disabled])')];
+    const index = controls.indexOf(document.activeElement);
+    assert.ok(index >= 0, 'the focused element is an actionable control');
+
+    keydown('Tab');
+    assert.equal(
+      document.activeElement,
+      controls[(index + 1) % controls.length],
+      'Tab cycles inside the dialog',
+    );
+    keydown('Tab', { shiftKey: true });
+    assert.equal(document.activeElement, controls[index], 'Shift+Tab cycles back');
+
+    messagesOpen.set(false);
+    await tick();
+    assert.equal(document.activeElement, opener, 'focus returns to the opener');
+
+    clearMessages();
+    document.body.innerHTML = '';
+  });
+});
+
+// --- settings-nav.js (nav order behind the sliding plate) ---------------------
+
+describe('settings-nav.js', () => {
+  test('the nav order is stable and every section maps to its row', () => {
+    assert.deepEqual(
+      SETTINGS_NAV.map((entry) => entry.key),
+      ['models', 'ai', 'transcription', 'appearance', 'keys', 'assistants', 'general'],
+    );
+    SETTINGS_NAV.forEach((entry, index) => {
+      assert.equal(settingsNavIndex(entry.key), index);
+      assert.ok(entry.labelKey.startsWith('settings.'));
+    });
+  });
+
+  test('an unknown section falls back to the first row', () => {
+    assert.equal(settingsNavIndex('nope'), 0);
+  });
+});
+
+// --- shortcuts.js (global Space gate) -----------------------------------------
+
+describe('shortcuts.js', () => {
+  const element = (tagName, isContentEditable = false) => ({ tagName, isContentEditable });
+
+  test('allows Space on plain UI while no modal is open', () => {
+    assert.equal(spaceShortcutAllowed(element('DIV'), false), true);
+  });
+
+  test('blocks Space while any modal is open', () => {
+    assert.equal(spaceShortcutAllowed(element('DIV'), true), false);
+  });
+
+  test('blocks Space when a text field or contenteditable owns the key', () => {
+    assert.equal(spaceShortcutAllowed(element('INPUT'), false), false);
+    assert.equal(spaceShortcutAllowed(element('TEXTAREA'), false), false);
+    assert.equal(spaceShortcutAllowed(element('SELECT'), false), false);
+    assert.equal(spaceShortcutAllowed(element('DIV', true), false), false);
+  });
+});
+
+// --- theme.css selection primitives ------------------------------------------
+
+describe('theme.css selection primitives', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('segmented tracks and chips share one lit active fill', () => {
+    assert.match(css, /\.seg-control\s*\{/);
+    assert.match(css, /\.choice-chip\s*\{/);
+    assert.match(css, /\.seg-control button\.active[\s\S]*?var\(--on-accent\)[\s\S]*?var\(--accent\)/);
+    assert.match(css, /\.choice-chip\.active[\s\S]*?var\(--on-accent\)[\s\S]*?var\(--accent\)/);
+  });
+
+  test('link buttons have one shared style', () => {
+    assert.match(css, /\.btn-link\s*\{/);
+  });
+});
+
+// --- theme.css status pills ---------------------------------------------------
+
+describe('theme.css status pills', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('defines one badge recipe with tone and counter variants', () => {
+    assert.match(css, /\.status-pill\s*\{/);
+    assert.match(css, /\.status-pill-sm\s*\{/);
+    for (const tone of ['ok', 'warn', 'danger', 'accent']) {
+      assert.match(css, new RegExp(`\\.status-pill\\.${tone}\\s*\\{`));
+    }
+  });
+
+  test('tones tint the plate with their own ink', () => {
+    assert.match(css, /\.status-pill\.ok\s*\{[^}]*color-mix\(in srgb, var\(--success-text\) 14%/);
+    assert.match(css, /\.status-pill\.warn\s*\{[^}]*color-mix\(in srgb, var\(--warning-text\) 14%/);
+  });
+});
+
+// --- theme.css indicator lamps -------------------------------------------------
+
+describe('theme.css indicator lamps', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('defines one lamp recipe with semantic tones and a transport size', () => {
+    assert.match(css, /\.lamp \{[^}]*width: 7px; height: 7px;[^}]*border-radius: 50%/);
+    for (const tone of ['ok', 'warn', 'danger', 'accent', 'pause']) {
+      assert.match(css, new RegExp(`\\.lamp\\.${tone} \\{`));
+    }
+    assert.match(css, /\.lamp-lg \{[^}]*width: 12px; height: 12px;/);
+  });
+
+  test('lit lamps share one soft glow, removed in daylight', () => {
+    assert.match(css, /\.lamp\.ok,[\s\S]{0,220}?box-shadow: 0 0 5px color-mix\(in srgb, var\(--lamp-color\) 70%, transparent\)/);
+    assert.match(css, /:root\[data-theme="light"\] \.lamp \{ box-shadow: none; \}/);
+  });
+
+  test('components compose the shared lamp instead of local dot recipes', () => {
+    for (const name of [
+      'SettingsDialog.svelte', 'TopBar.svelte', 'RightSidebar.svelte', 'MeetingsCalendar.svelte',
+    ]) {
+      assert.match(component(name), /class="[^"]*\blamp\b/, `${name} uses the shared lamp`);
+    }
+    assert.doesNotMatch(component('SettingsDialog.svelte'), /\.assistants-led\s*\{/);
+    assert.doesNotMatch(component('SettingsDialog.svelte'), /\.model-active \.led\s*\{/);
+    assert.doesNotMatch(component('TopBar.svelte'), /\.tally-dot\s*\{/);
+    assert.doesNotMatch(component('TopBar.svelte'), /\.log-dot\s*\{/);
+    assert.doesNotMatch(component('RightSidebar.svelte'), /\.action-icon\.live \.dot\s*\{/);
+    assert.doesNotMatch(component('MeetingsCalendar.svelte'), /\.filter-dot\s*\{/);
+  });
+
+  test('the unread dot matches its warning chip; recording keeps the large lamp', () => {
+    assert.match(component('TopBar.svelte'), /class="lamp warn"/);
+    assert.match(component('TopBar.svelte'), /class="lamp danger"/);
+    assert.match(component('RightSidebar.svelte'), /class="lamp lamp-lg/);
+  });
+
+  test('the tab activity pulse is gone', () => {
+    assert.doesNotMatch(component('MeetingWorkspace.svelte'), /class="activity"/);
+    assert.doesNotMatch(component('MeetingWorkspace.svelte'), /\.activity\s*\{/);
+    assert.doesNotMatch(component('MeetingWorkspace.svelte'), /@keyframes pulse/);
+  });
+});
+
+// --- theme.css scrollbars ------------------------------------------------------
+
+describe('theme.css scrollbars', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('defines one thin rail app-wide', () => {
+    assert.match(css, /::-webkit-scrollbar \{ width: 6px; height: 6px; \}/);
+    assert.match(css, /::-webkit-scrollbar-thumb \{ background: var\(--border\); border-radius: 8px; \}/);
+    assert.match(css, /::-webkit-scrollbar-thumb:hover \{ background: var\(--text-dim\); \}/);
+  });
+
+  test('panels stop re-declaring their own rail', () => {
+    for (const name of ['Sidebar.svelte', 'RightSidebar.svelte']) {
+      assert.doesNotMatch(component(name), /::-webkit-scrollbar/, `${name} uses the shared rail`);
+    }
+  });
+});
+
+// --- theme.css focus indicators -------------------------------------------------
+
+describe('theme.css focus indicators', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('one keyboard ring for controls', () => {
+    assert.match(css, /:focus-visible \{[\s\S]{0,80}?outline: 2px solid color-mix\(in srgb, var\(--accent\) 70%, transparent\)/);
+    assert.doesNotMatch(component('Dropdown.svelte'), /\.trigger:focus-visible/);
+    assert.doesNotMatch(component('ActionRow.svelte'), /:focus-visible/);
+    assert.doesNotMatch(component('Recorder.svelte'), /\.import-btn:focus-visible/);
+  });
+
+  test('one field halo for text fields and composers', () => {
+    assert.match(css, /\.focus-halo:focus,\s*\.focus-halo:focus-within \{[\s\S]{0,140}?box-shadow: 0 0 0 3px color-mix\(in srgb, var\(--accent\) 22%, transparent\)/);
+    for (const name of [
+      'Dropdown.svelte', 'GlossaryEditor.svelte',
+      'TranscriptView.svelte', 'QuestionsView.svelte', 'LivePanel.svelte',
+    ]) {
+      assert.match(component(name), /class="[^"]*\bfocus-halo\b/, `${name} composes the field halo`);
+    }
+    assert.doesNotMatch(component('SettingsDialog.svelte'), /\.search-row input:focus/);
+    assert.doesNotMatch(component('SettingsDialog.svelte'), /\.live-interval-num:focus/);
+    assert.doesNotMatch(component('SummaryView.svelte'), /\.focus-input:focus/);
+    assert.doesNotMatch(component('GlossaryEditor.svelte'), /:focus-within/);
+    assert.doesNotMatch(component('QuestionsView.svelte'), /\.composer:focus-within/);
+    assert.doesNotMatch(component('LivePanel.svelte'), /textarea:focus/);
+  });
+});
+
+// --- theme.css typing indicator -------------------------------------------------
+
+describe('theme.css typing indicator', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('defines one typing-dots recipe', () => {
+    assert.match(css, /\.typing span \{[^}]*width: 6px; height: 6px;[^}]*animation: typing 1s infinite ease-in-out/);
+    assert.match(css, /@keyframes typing \{/);
+  });
+
+  test('components keep only the markup', () => {
+    for (const name of ['QuestionsView.svelte', 'LivePanel.svelte']) {
+      assert.doesNotMatch(component(name), /@keyframes typing/);
+      assert.doesNotMatch(component(name), /\.typing span/);
+    }
+  });
+});
+
+// --- theme.css check and radio controls -----------------------------------------
+
+describe('theme.css check and radio controls', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('draws one checkbox and radio recipe', () => {
+    assert.match(css, /input\[type="checkbox"\],\s*input\[type="radio"\] \{[\s\S]{0,260}?appearance: none;/);
+    assert.match(css, /input\[type="checkbox"\]:checked::after/);
+    assert.match(css, /input\[type="radio"\]:checked::after/);
+    assert.doesNotMatch(css, /accent-color: var\(--accent\)/);
+  });
+
+  test('rows compose one shared check row', () => {
+    for (const name of [
+      'SettingsDialog.svelte', 'FirstRunGuide.svelte', 'Recorder.svelte',
+      'ImproveTranscriptDialog.svelte',
+    ]) {
+      assert.match(component(name), /class="[^"]*\bcheck-row\b/, `${name} uses the shared check row`);
+    }
+    assert.doesNotMatch(component('SettingsDialog.svelte'), /\.checkbox input/);
+    assert.doesNotMatch(component('Recorder.svelte'), /\.import-split input/);
+  });
+
+  test('the yes/no state sits in a fixed slot so the box cannot shift', () => {
+    assert.match(css, /\.check-row \.check-state \{[^}]*min-width/);
+    for (const name of ['SettingsDialog.svelte', 'FirstRunGuide.svelte']) {
+      assert.match(component(name), /<span class="check-state">\{\$settings\./, `${name} wraps the state`);
+    }
+  });
+});
+
+// --- shared icon buttons -------------------------------------------------------
+
+describe('shared icon buttons', () => {
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('Settings key buttons compose the shared recipe', () => {
+    const src = component('SettingsDialog.svelte');
+    assert.match(src, /class="btn btn-icon/);
+    assert.doesNotMatch(src, /class="icon[ "]/);
+    assert.doesNotMatch(src, /^\s*\.icon[\s.:,{]/m);
+  });
+});
+
+// --- theme.css container surfaces ----------------------------------------------
+
+describe('theme.css container surfaces', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('defines one panel recipe and one well variant', () => {
+    assert.match(css, /\.panel \{\s*border: 1px solid var\(--border\);\s*border-radius: var\(--radius-md\);\s*background: var\(--card-bg\);\s*\}/);
+    assert.match(css, /\.panel-well \{\s*border-radius: var\(--radius-sm\);\s*background: var\(--bg-elev-2\);\s*\}/);
+  });
+
+  test('defines one notice recipe with four tones', () => {
+    assert.match(css, /\.notice \{\s*border: 1px solid var\(--border\);\s*border-radius: var\(--radius-sm\);\s*background: var\(--surface-subtle\);\s*color: var\(--text-dim\);\s*\}/);
+    assert.match(css, /\.notice\.accent \{ --tone: var\(--accent\); --tone-ink: var\(--text\); \}/);
+    assert.match(css, /\.notice\.success \{ --tone: var\(--success-text\); --tone-ink: var\(--text\); \}/);
+    assert.match(css, /\.notice\.warn \{ --tone: var\(--warning-text\); --tone-ink: var\(--warning-text\); \}/);
+    assert.match(css, /\.notice\.danger \{ --tone: var\(--danger-text\); --tone-ink: var\(--danger-text\); \}/);
+    assert.match(css, /\.notice\.accent, \.notice\.success, \.notice\.warn, \.notice\.danger \{[\s\S]{0,240}?background: color-mix\(in srgb, var\(--tone\) 5%, var\(--card-bg\)\)/);
+  });
+
+  test('light themes make the card level frame-only', () => {
+    assert.match(css, /:root\[data-theme="light"\] \{[^}]*?--card-bg: transparent;/);
+    assert.match(css, /:root\[data-style="indigo"\]\[data-theme="light"\] \{[^}]*?--card-bg: transparent;/);
+  });
+
+  test('dark themes keep the card relief', () => {
+    assert.match(css, /:root\[data-theme="dark"\] \{[^}]*?--card-bg: rgba\(32, 28, 22, 0\.72\);/);
+    assert.match(css, /:root\[data-style="indigo"\]\[data-theme="dark"\] \{[^}]*?--card-bg: rgba\(26, 29, 36, 0\.72\);/);
+  });
+});
+
+// --- theme.css light-theme surfaces -------------------------------------------
+
+describe('theme.css light-theme surfaces', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('panel and bar tokens collapse to the desk tone in light themes', () => {
+    assert.match(css, /:root\[data-theme="light"\] \{[\s\S]{0,160}?--panel-bg: var\(--bg\);\s*--bar-bg: var\(--bg\);/);
+  });
+
+  test('segments drop the recessed well in daylight', () => {
+    assert.match(css, /:root\[data-theme="light"\] \.seg-control \{[^}]*background: transparent;[^}]*border: 1px solid var\(--border\);/);
+  });
+
+  test('active controls drop the lamp shadow in daylight', () => {
+    assert.match(css, /:root\[data-theme="light"\] \.choice-chip\.active,[\s\S]*?box-shadow: none;/);
+  });
+
+  test('studio light cards are frame-only', () => {
+    assert.match(css, /:root\[data-theme="light"\] \{[\s\S]*?--card-bg: transparent;/);
+  });
+});
+
+// --- theme.css progress bars --------------------------------------------------
+
+describe('theme.css progress bars', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('defines one bar recipe with size modifiers', () => {
+    assert.match(css, /\.progress\s*\{[^}]*overflow: hidden/);
+    assert.match(css, /\.progress-fill\s*\{[^}]*height: 100%;[^}]*background: var\(--accent\)/);
+    assert.match(css, /\.progress-sm\s*\{ height: 4px; \}/);
+    assert.match(css, /\.progress-lg\s*\{ height: 7px; \}/);
+  });
+});
+
+// --- theme.css native controls -------------------------------------------------
+
+describe('theme.css native controls', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('declares color-scheme per theme so native menus follow it', () => {
+    assert.match(css, /:root\[data-theme="dark"\] \{[\s\S]*?color-scheme: dark;/);
+    assert.match(css, /:root\[data-theme="light"\] \{[\s\S]*?color-scheme: light;/);
+  });
+});
+
+// --- theme.css label and hint recipes -----------------------------------------
+
+describe('theme.css label and hint recipes', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('defines one eyebrow family with strong and accent modifiers', () => {
+    assert.match(css, /\.eyebrow \{[^}]*font-family: var\(--font-mono\)/);
+    assert.match(css, /\.eyebrow \{[^}]*font-size: var\(--font-size-micro\)/);
+    assert.match(css, /\.eyebrow \{[^}]*text-transform: uppercase/);
+    assert.match(css, /\.eyebrow \{[^}]*letter-spacing: var\(--tracking-label\)/);
+    assert.match(css, /\.eyebrow\.strong \{[^}]*font-weight: var\(--font-weight-semibold\)/);
+    assert.match(css, /\.eyebrow\.accent \{[^}]*color: var\(--accent-ink\)/);
+  });
+
+  test('defines one hint recipe with warn and danger tones', () => {
+    assert.match(css, /\.hint \{[^}]*color: var\(--text-dim\)/);
+    assert.match(css, /\.hint \{[^}]*font-size: var\(--font-size-caption\)/);
+    assert.match(css, /\.hint \{[^}]*line-height: 1\.4/);
+    assert.match(css, /\.hint\.warn \{[^}]*color: var\(--warning-text\)/);
+    assert.match(css, /\.hint\.danger \{[^}]*color: var\(--danger-text\)/);
+  });
+
+  test('no component re-declares the caps label recipe', () => {
+    for (const name of [
+      'Sidebar.svelte', 'SettingsDialog.svelte', 'QuestionsView.svelte',
+      'LivePanel.svelte', 'GlossaryEditor.svelte', 'Dropdown.svelte',
+    ]) {
+      assert.doesNotMatch(
+        component(name), /text-transform: uppercase/,
+        `${name} keeps no local caps recipe`,
+      );
+    }
+  });
+
+  test('micro text comes from the type scale', () => {
+    assert.doesNotMatch(component('GlossaryEditor.svelte'), /font-size: 10px/);
+    assert.doesNotMatch(component('Recorder.svelte'), /font-size: 9px/);
+    assert.doesNotMatch(component('SummaryView.svelte'), /font-size: 11px/);
+  });
+
+  test('hint prose composes the shared recipe', () => {
+    for (const name of [
+      'ActionRow.svelte', 'FirstRunGuide.svelte', 'GlossaryEditor.svelte',
+      'GlossaryHubDialog.svelte', 'HistoryView.svelte',
+      'ImproveTranscriptDialog.svelte', 'LivePanel.svelte', 'ParticipationView.svelte',
+      'QuestionsView.svelte', 'Recorder.svelte', 'RightSidebar.svelte',
+      'SettingsDialog.svelte', 'Sidebar.svelte', 'SummaryView.svelte',
+    ]) {
+      assert.match(component(name), /class="[^"]*\bhint\b/, `${name} uses .hint`);
+    }
+  });
+
+  test('warning and error hints use the shared tones', () => {
+    assert.match(component('Sidebar.svelte'), /class="[^"]*\bhint warn\b/);
+    assert.match(component('Sidebar.svelte'), /class="[^"]*\bhint danger\b/);
+    assert.match(component('SettingsDialog.svelte'), /class="[^"]*\bhint warn\b/);
+  });
+
+  test('ANSWER and Q&A labels share the accent label family', () => {
+    assert.match(component('QuestionsView.svelte'), /class="[^"]*\beyebrow accent\b/);
+    assert.match(component('LivePanel.svelte'), /class="[^"]*\beyebrow accent\b/);
+  });
+
+  test('the calendar day labels share the family', () => {
+    assert.match(component('MeetingsCalendar.svelte'), /class="[^"]*\beyebrow\b/);
+  });
+
+  test('interactive eyebrow labels inherit their control state colors', () => {
+    assert.match(component('SettingsDialog.svelte'), /\.settings-nav \.eyebrow \{ color: inherit; \}/);
+  });
+});
+
+// --- shared container surfaces ------------------------------------------------
+
+describe('shared container surfaces', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  // Grows per migration task. `panel` / `well` list the migrated classes whose
+  // local rules must drop their static surface; `shape` classes may keep
+  // border/radius geometry, `shadow` classes may keep a floating shadow.
+  const SURFACES = {
+    'MeetingWorkspace.svelte': { panel: ['panel'] },
+    'HistoryView.svelte': { panel: ['meeting', 'toolbar', 'date-filter'] },
+    'MessagesDialog.svelte': { panel: ['row'] },
+    'LocalSetupDialog.svelte': { panel: ['component'] },
+    'UpdateDialog.svelte': { panel: ['notes'] },
+    'ImproveTranscriptDialog.svelte': { panel: ['engine-card', 'diarization-option'] },
+    'EmptyState.svelte': { panel: ['empty-state.panel'] },
+    'Recorder.svelte': { panel: ['import-card'], well: ['import-file', 'import-nosplit'] },
+    'RightSidebar.svelte': { panel: ['stage-card', 'meeting-meta'] },
+    'MeetingsCalendar.svelte': { panel: ['calendar-panel'] },
+    'TranscriptView.svelte': { panel: ['speaker-names', 'more-menu'], shape: ['more-menu'], shadow: ['more-menu'] },
+    'QuestionsView.svelte': { panel: ['answer-card'], shape: ['answer-card'] },
+    'LivePanel.svelte': { panel: ['qa-answer'], shape: ['qa-answer'] },
+    'SummaryView.svelte': { panel: ['focus-panel-inner'] },
+    'SettingsDialog.svelte': {
+      panel: ['privacy-card', 'key-card', 'preference-card', 'device-card', 'model-card', 'style-card', 'choice-card', 'coming-soon', 'status-item'],
+    },
+    'FirstRunGuide.svelte': { panel: ['choice-card'] },
+  };
+
+  function ruleBody(src, cls) {
+    const name = cls.replace(/\./g, '\\.');
+    const m = src.match(new RegExp('\\.' + name + '\\s*(?:,[^{}]*)?\\{([^}]*)\\}'));
+    return m ? m[1] : '';
+  }
+
+  test('the legacy .card recipe is retired', () => {
+    assert.doesNotMatch(css, /^\.card\s*\{/m);
+    for (const name of ['MeetingWorkspace.svelte', 'HistoryView.svelte', 'EmptyState.svelte']) {
+      assert.doesNotMatch(component(name), /class="[^"]*(?<![\w-])card\b/, `${name} drops the .card class`);
+    }
+  });
+
+  test('in-scope containers drop their local surfaces', () => {
+    for (const [file, spec] of Object.entries(SURFACES)) {
+      const src = component(file);
+      for (const [recipe, classes] of [['panel', spec.panel || []], ['panel-well', spec.well || []]]) {
+        for (const cls of classes) {
+          const body = ruleBody(src, cls);
+          assert.ok(body, `${file}: rule for .${cls} found`);
+          assert.doesNotMatch(body, /background:/, `${file}: .${cls} keeps a local background`);
+          if (!(spec.shape || []).includes(cls)) {
+            assert.doesNotMatch(body, /border(-radius)?:/, `${file}: .${cls} keeps a local frame`);
+          }
+          if (!(spec.shadow || []).includes(cls)) {
+            assert.doesNotMatch(body, /box-shadow:/, `${file}: .${cls} keeps a local shadow`);
+          }
+        }
+      }
+      if ((spec.panel || []).length + (spec.well || []).length > 0) {
+        assert.match(src, /class="[^"]*(?<![\w-])(panel|panel-well)\b|class:(panel|panel-well)=/, `${file} composes a surface recipe`);
+      }
+    }
+  });
+
+  // Migrated notice classes: local rules keep layout only.
+  const NOTICES = {
+    'TranscriptView.svelte': ['draft-notice', 'quick-notice', 'capture-warning', 'transcription-warning'],
+    'QuestionsView.svelte': ['question-error'],
+    'SettingsDialog.svelte': ['notice'],
+    'ExitConfirmDialog.svelte': ['notice'],
+    'FirstRunGuide.svelte': ['card-error'],
+    'ImproveTranscriptDialog.svelte': ['cloud-note'],
+    'UpdateDialog.svelte': ['security', 'warning'],
+    'LocalSetupDialog.svelte': ['privacy', 'cloud', 'warning'],
+  };
+
+  test('in-scope notices compose the shared recipe', () => {
+    const transcripts = component('TranscriptView.svelte');
+    assert.match(transcripts, /class="draft-notice notice"/);
+    assert.match(transcripts, /class:accent=\{/);
+    assert.match(transcripts, /class:danger=\{/);
+    assert.match(transcripts, /class="quick-notice notice accent"/);
+    assert.doesNotMatch(transcripts, /final-notice/);
+    assert.match(component('ExitConfirmDialog.svelte'), /class="notice warn"/);
+    assert.match(component('FirstRunGuide.svelte'), /class="card-error notice danger"/);
+    assert.match(component('ImproveTranscriptDialog.svelte'), /class="cloud-note notice warn"/);
+    assert.match(transcripts, /class="capture-warning notice danger"/);
+    assert.match(transcripts, /class="transcription-warning notice warn"/);
+    assert.match(component('QuestionsView.svelte'), /class="question-error notice danger"/);
+    assert.match(component('UpdateDialog.svelte'), /class="security notice success"/);
+    assert.match(component('UpdateDialog.svelte'), /class="warning notice warn"/);
+    assert.match(component('LocalSetupDialog.svelte'), /class="privacy notice success"/);
+    assert.match(component('LocalSetupDialog.svelte'), /class="cloud notice"/);
+    assert.match(component('LocalSetupDialog.svelte'), /class="warning notice warn"/);
+    const settings = component('SettingsDialog.svelte');
+    assert.match(settings, /class="notice warn/);
+    assert.doesNotMatch(settings, /class="notice warning/);
+    for (const [file, classes] of Object.entries(NOTICES)) {
+      const src = component(file);
+      for (const cls of classes) {
+        const body = ruleBody(src, cls);
+        assert.ok(body, `${file}: rule for .${cls} found`);
+        assert.doesNotMatch(body, /background:|border(-radius|-color)?:|(?<![\w-])color:/, `${file}: .${cls} keeps a local surface`);
+      }
+    }
+  });
+});
+
+describe('settings model responsibility cleanup', () => {
+  const settingsSource = readFileSync(
+    join(__dirname, '..', 'src', 'components', 'SettingsDialog.svelte'),
+    'utf8',
+  );
+
+  test('models section offers no activation (the sidebar is the one place)', () => {
+    assert.doesNotMatch(settingsSource, /activate_model/);
+    assert.doesNotMatch(settingsSource, /activateLocalModel/);
+    assert.doesNotMatch(settingsSource, /activateLiveModel/);
+  });
+
+  test('transcription section has no duplicated live controls', () => {
+    assert.doesNotMatch(settingsSource, /set_live_transcription\b/);
+    assert.doesNotMatch(settingsSource, /setLiveMethod/);
+    assert.doesNotMatch(settingsSource, /setLiveStreamingModel/);
   });
 });

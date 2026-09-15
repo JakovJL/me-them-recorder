@@ -129,6 +129,35 @@ def test_scan_models_reports_state_and_total(tmp_path):
     assert snapshot["cache_path"] == str(tmp_path)
 
 
+def test_model_state_serializes_declared_languages(tmp_path):
+    single = model_manager.ModelInfo(
+        id="whisper-single",
+        kind="whisper",
+        repo="example/single",
+        size_id="small",
+        approx_bytes=1,
+        speed=1,
+        accuracy=1,
+        desc_key="settings.localModelsDescWhisperSmall",
+        name="Single language",
+        languages=("en",),
+    )
+    assert model_manager._model_state(single, tmp_path)["languages"] == ["en"]
+
+    all_languages = model_manager.ModelInfo(
+        id="whisper-all",
+        kind="whisper",
+        repo="example/all",
+        size_id="small",
+        approx_bytes=1,
+        speed=1,
+        accuracy=1,
+        desc_key="settings.localModelsDescWhisperSmall",
+        name="All languages",
+    )
+    assert model_manager._model_state(all_languages, tmp_path)["languages"] is None
+
+
 import pytest
 
 
@@ -443,3 +472,13 @@ def test_configure_model_cache_environment_overrides_parent_values(
     assert os.environ["HF_HOME"] == str(tmp_path)
     assert os.environ["TORCH_HOME"] == str(tmp_path / "torch")
     assert os.environ["PYANNOTE_CACHE"] == str(tmp_path / "hub")
+
+
+def test_scan_models_exposes_languages_for_every_model(tmp_path):
+    snapshot = model_manager.scan_models(tmp_path)
+
+    whisper = [m for m in snapshot["models"] if m["kind"] == "whisper"]
+    assert whisper, "catalog must contain whisper entries"
+    assert all("languages" in model for model in snapshot["models"])
+    # Multilingual models leave it None so the UI shows no badge.
+    assert all(model["languages"] is None for model in whisper)

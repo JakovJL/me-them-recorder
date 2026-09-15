@@ -15,7 +15,7 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
 ▼
                   ┌────────────── Transcribe ──────────────┐
    _me.<audio> ──►│ transcribe/pipeline.transcribe_call    │
-   _them.<audio> ─►│   + engine (local | groq | nemotron)   │
+   _them.<audio> ─►│  + engine (local|groq|nemotron|native)│
                   └────► list[Segment] (speaker = me/them) ─┐
                                                             │
    single audio ─► transcribe/pipeline.transcribe_room ────┤
@@ -45,13 +45,18 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
                                     ▼
                  ┌──────────── Meeting analysis ───────────┐
                  │ analysis/core + selected provider       │
-                 │ OpenRouter | Custom OpenAI-compatible   │
+                 │ OpenRouter | Groq | Cerebras | Custom   │
                  │ summary / decisions / tasks / questions │
                  │ / timestamped chapters                  │
                  └────► <stem>.summary.md + .analysis.json ┘
                                     │
                                     └─► grounded Q&A + timestamped evidence
 ```
+
+Saved meetings are additionally exposed read-only to external AI assistants:
+a local MCP server (`mcp/`; stdio JSON-RPC via `MeThemRecorder-mcp.exe` or
+`python -m mcp`, registered into Claude Desktop/Cursor from Settings) can list,
+search, and read `output/` — the surface never writes meeting artifacts.
 
 ## Core data model
 
@@ -115,6 +120,11 @@ from another meeting's segments.
    final with all remote voices combined under `them` (`remote_speakers_combined`
    provenance), matching exactly what its live draft already shows; the Ask
    choice offers keep-quick, the offline final, or Improve.
+   On the `native` offline engine both modes keep the ordinary merge shape
+   above: Room transcribes the mixed track with the native ASR and fuses the
+   pyannote turns, and Online room diarizes the loopback track as usual;
+   because the engine is final-only, Stop always runs that merge pass (the
+   Groq + Room shape).
   `transcribe_room(with_diarization=False)` skips pyannote entirely and emits a
   plain transcript with `speaker=None` segments; the "Transcribe a chosen audio
   file" importer (`pick_audio_file` + `transcribe_imported_file`) uses this so a
@@ -138,15 +148,35 @@ from another meeting's segments.
   published as `batch` / `batch_progress` events, and the batch is exclusive
   with recording and ordinary transcription (they share the engine pool).
 
-## Three engines
+## Engines and model responsibility
 
 | Engine | Key | Notes |
 |---|---|---|
 | WhisperX (local) | `local` | Offline; source runs use the corrected in-process aligned diarization path. Installed builds reuse Local Runtime v3's existing `transcribe` + `diarize(max_speakers)` methods and merge by timestamp, avoiding a runtime rebuild; CPU runtime is Call-only. |
 | Groq API | `groq` | Cloud; audio leaves the machine; VAD-based chunking in `groq_engine.py`; each upload reports an indeterminate in-flight stage |
-| Nemotron (fast local) | `nemotron` | The native streaming model as a full engine: instant live draft plus a faster-than-realtime offline final (`transcribe/offline.py` replays the saved tracks through `StreamingCoordinator` at `context_right=13`, capability-gated on the livefix2 runtime); no glossary on this path — Improve owns glossaries; Room falls back to the `local` pipeline and imports transcribe as plain text. |
+| Nemotron (fast local) | `nemotron` | The native streaming model as a full engine: instant live draft plus a faster-than-realtime offline final (`transcribe/offline.py` replays the saved tracks through `StreamingCoordinator` at `context_right=13`, capability-gated on the installed Live Runtime's `offline-context` support); no glossary on this path — Improve owns glossaries; Room falls back to the `local` pipeline and imports transcribe as plain text. |
+| Parakeet/GigaAM (native offline) | `native` | Final-only offline native runtime (Parakeet TDT 0.6B v2/v3, Parakeet 110M, GigaAM v3 e2e-RNNT): no live pass. Call transcribes each saved track offline without Torch or a Whisper model; Room/Online pair the same native ASR with the pyannote merge (the Groq + Room shape, so they still need the Local Runtime + pyannote bundle); imports run through the same Room pipeline (split when pyannote and a GPU runtime are present, plain text otherwise). Single-language models always receive their own language, v3 takes the app language when supported, and GigaAM spans are chunked. |
 
-Both are created via `transcribe/pipeline._create_engine` and share the
+The engine is not chosen separately: the sidebar offers one **Type** segment
+(Local/Cloud) and one grouped **Model** dropdown, and the picked model
+determines the engine through the atomic `set_engine(engine, model)` bridge
+call. Local lists the WhisperX sizes (chunked live or off), the Nemotron
+quants (always streaming), and the final-only Parakeet/GigaAM offline models
+(live off); Cloud lists Groq (chunked live or off). Each local
+engine's live responsibility is fixed: WhisperX and Groq can only run chunked
+live or stay off, while a Nemotron quant always streams. The persisted
+`local_engine` key remembers the last local engine so the Type toggle restores
+Whisper, Nemotron, or the native offline engine after a Cloud session. Settings load normalizes the
+coupling (`nemotron` forces `live_transcription=True` + `method="streaming"`;
+`native` forces live off + `method="chunked"` and records
+`local_engine="native"`; `local`/`groq` coerce `streaming` to `chunked`), and
+the bridge enforces it at the one point state can change:
+`set_live_transcription_method("streaming")` off Nemotron is refused with
+`error.streamingNotSupported`, and `set_live_transcription` is a no-op there.
+A model that declares exactly one language is badged in the dropdown; a
+missing model carries a download arrow.
+
+The pipeline engines are created via `transcribe/pipeline._create_engine` and share the
 `engine.transcribe(path, params, progress=...)` interface. In an installed
 build, `LocalRuntimeEngine` preserves that interface over a versioned JSON-lines
 protocol to `MeThemLocalRuntime.exe`; live arrays travel through short-lived
@@ -196,8 +226,9 @@ small tokenizer so WhisperX can rebuild it without reloading the model; Auto
 mode starts fresh for each independent input so one channel or live window does
 not pin the language of the next one.
 
-Call/Online-room live transcription has three user-selectable states: Off,
-Periodic chunks, and Streaming. Periodic chunks retain the existing cached
+Call/Online-room live transcription follows the selected model: WhisperX and
+Groq are Off or Periodic chunks (both user-selectable), while a Nemotron quant
+always streams. Periodic chunks retain the existing cached
 WhisperX/Groq worker and configurable window size; each channel's window is
 resampled from that channel's own capture rate and carries its own timeline
 offset, because WASAPI loopback runs at the system mix format (often 44.1 kHz)
@@ -225,6 +256,21 @@ saved transcript. The owning worker immediately drains the next available
 capture snapshot after each feed and sleeps only 10 ms while audio is arriving
 (100 ms when idle); the previous unconditional 100-ms poll could make Q8 lose
 real time even when native inference itself was faster than the 320-ms window.
+That budget has little headroom: a Call feeds two streams at real time through
+sequential synchronous round-trips to the sidecar, so the live drawer depends on
+the model actually running on the GPU. The runtime resolves `backend="auto"`
+itself, so the coordinator keeps what `load_model` reported and the worker logs
+it with the power state and whether a warmed local engine is still resident —
+three facts that separate a throughput problem from a device-selection one
+(the CPU path is slower than real time on this hardware, and a resident
+WhisperX engine holds memory the live model needs). The coordinator also
+reports how much speech has been fed without text coming back — a duration of
+voiced audio, so a quiet channel can never accumulate a fake backlog — which
+the worker publishes for the UI; a live view that has stopped being live is now
+stated rather than inferred from text that quietly recedes. Because of that
+memory competition, leaving the local engine releases its pooled WhisperX
+instance instead of keeping it resident for the whole session, and says so,
+since the next local transcription will pay a cold load.
 The same coordinator powers the `nemotron` engine's post-Stop offline final
 (`transcribe/offline.py.decode_recording`): a dedicated worker loads each saved
 track as 16 kHz mono (`audio.io.load_audio_mono`), feeds it through a fresh
@@ -233,11 +279,25 @@ the identical segmentation/timestamping/me-them-pairing code rather than a
 second ASR implementation. The replay starts the streams with
 `context_right=13` (Nemotron's trained maximum right-context: −5…−7 pp WER and
 a faster decode versus the live R=0) only when the installed Live Runtime
-manifest advertises the `offline-context` capability (livefix2, protocol
-unchanged at 1 — the optional field is omitted, so a preserved livefix1
-runtime still decodes, degraded at R=0); failures surface as one
+manifest advertises the `offline-context` capability (protocol unchanged at
+1 — the optional field is omitted otherwise, so a preserved older runtime
+still decodes, degraded at R=0); failures surface as one
 `OfflineDecodeError` contract with the quick transcript kept usable and
 source audio retained for retry.
+
+The same native sidecar is the final-only `native` engine's runtime: the
+livefix3 release (`transcribe-cpp-0.2.3-63a44d9-protocol-1-livefix3`)
+advertises the additive `offline` capability and exposes
+`offline_begin`/`offline_feed`/`offline_run`, which buffer one 16 kHz mono
+track and return full text plus timestamped segments. `NativeOfflineEngine`
+uses them for Parakeet/GigaAM — Call decodes each saved channel without Torch
+or a Whisper model, Room/Online reuse the pyannote merge, GigaAM audio is split
+at silence into `chunk_seconds`-bounded spans while unchunked Parakeets are
+split by the same helper at a 120-second cap (a single multi-minute span asks
+Vulkan for gigabytes of device memory and kills the worker), the sidecar caps
+the buffer at
+four hours, and the client scales the run timeout to the buffered duration, so
+a long CPU decode cannot trip the shared 30-second response limit.
 
 Stop freezes capture and the timer, performs the last live drain/finalize, saves
 the uninterrupted source tracks, and commits the resulting text as a normal
@@ -246,16 +306,22 @@ keeps that result, or automatically runs the existing full-source
 WhisperX/Groq pipeline. Its default is method- and engine-aware: the `"auto"`
 sentinel resolves to `keep_quick` when the live method is streaming (the native draft is
 already a complete transcript, so the same recording is not transcribed a
-second time by default), to `ask` for chunked, and — when the engine is
-`nemotron` — to the internal `nemotron_final` action that spawns the offline
-replay worker (its success rewrites segments as `quality="final"`,
-`method="offline"`, with the quant's `model_id`; failure or cancel leaves the
-quick transcript usable and keeps the source audio). Explicit choices and the
+second time by default), to `ask` for chunked, to the internal
+`nemotron_final` action on the `nemotron` engine (the offline replay that
+spawns the same coordinator's decode), and to `native_final` on the final-only
+`native` engine, which has no live draft to keep and always runs its offline
+pass. Either offline final rewrites segments as `quality="final"`,
+`method="offline"` with the quant's `model_id`; failure or cancel leaves any
+quick transcript usable and keeps the source audio. Explicit choices and the
 `auto_improve` migration value pass through unchanged (a `nemotron` + Room
 recording routes `auto_improve`/`nemotron_final` through the local WhisperX
 pipeline fallback regardless). A later **Improve** action offers no glossary, the current
-meeting glossary, or a selected template, plus supported final diarization. The
-quick transcript stays usable until improvement succeeds. A live-runtime error
+meeting glossary, or a selected template, plus supported final diarization; it
+can re-run WhisperX or Groq that way, or replay a downloaded Nemotron quant
+offline (committing `quality="improved"`, `method="offline"`; the replay cannot
+apply a glossary or diarize, so the dialog disables both — Call/Online keep
+their channel split, while a Room meeting cannot regain its speaker
+identities). The quick transcript stays usable until improvement succeeds. A live-runtime error
 or timeout never promotes partial text to Quick: the ordinary full-source pass
 runs and the partial segments remain only as a recovery draft. The engine pool
 continues to serialize Periodic-chunk inference against its final pass; the
@@ -303,10 +369,12 @@ transcript dirty, and removes stale saved analysis sidecars on the next transcri
 save. Re-transcription uses retained source audio and the ordinary full-pass
 pipeline; it never creates a second transcription implementation.
 
-During a retry or template-driven re-transcription, the frontend clears the
-capture timer while the old saved meeting remains selected. The final
-transcription `done` event carries the new maximum segment end timestamp, which
-replaces the old meeting duration in the result passport after success.
+During a retry or template-driven re-transcription, the frontend leaves the
+frozen capture timer alone: the recorder readout and the result passport both
+render the selected meeting's own duration (the `displayDuration` store), so a
+capture time from an earlier recording is never presented as current work. The
+final transcription `done` event carries the new maximum segment end timestamp,
+which replaces the old meeting duration in the result passport after success.
 
 ## Capture health and automatic output
 
@@ -373,12 +441,14 @@ a speaker remap, or deleting the current meeting — and deliberately NOT when
 merely opening another saved meeting. On completion a job publishes live when the
 user is still on the same transcript (same stem, same content generation, not
 recording/transcribing); this includes browsing away to another meeting and back.
-A job whose transcript the user has left persists its analysis to the original
+With `auto_save_analysis` (default on) a completed summary is written to the
+meeting's analysis sidecars immediately, while the user is looking at it; the
+manual Save stays as an idempotent overwrite. A job whose transcript the user has left persists its analysis to the original
 meeting's saved transcript (`<stem>.analysis.json` + `.summary.md`, only when that
 transcript is saved) and emits a `status.analysisAutosaved` notice, while a stale
 Q&A result is dropped. Loading a meeting whose summary is still generating shows
 that running state instead of an idle "create summary" button. Configuration
-mutations (mode/engine/model/language/devices/credentials) remain rejected while
+mutations (mode/model/language/devices/credentials) remain rejected while
 any job runs. A second analysis or question still waits for the first. Each
 worker releases its state into `ready` or `error`; a failed transcription keeps
 its source inputs for retry. A monotonic generation token (`self._gen`)
@@ -460,13 +530,25 @@ persisted. Q&A chat is persisted with the meeting as `<stem>.qa.json`
 survives transcript content changes because it is a chat log. History lists
 `has_qa` alongside `has_analysis`.
 
-Before analysis, the bridge applies the real 24,000-character chunk plan and
-combines it with current OpenRouter catalogue prices to return deliberately
-broad request, token, usual-time, and cost ranges. Custom API preserves request,
-token, and time estimates but reports price as unknown. Estimation does not send
-the transcript.
-Provider queues, tokenizers, and automatic retries can exceed the displayed
-range, so it is never presented as a billing guarantee.
+Before analysis, the bridge no longer surfaces a preflight estimate to the
+Summary tab — `get_analysis_estimate` remains on the bridge, but the UI shows
+real provider usage after a run instead. The analysis path is model-aware: the
+bridge resolves the selected OpenRouter model's context length from the cached
+catalogue and caps each transcript chunk at `context // 2` characters, bounded
+to a 24,000-character floor and a 128,000-character ceiling (Custom APIs and
+the random free router keep the 24k default), and the HTTP timeout scales with
+prompt size so the largest chunks finish. Summary generation streams: each
+part request reads the provider's SSE stream under a 90-second per-read
+silence guard (no total cap), Cancel is honored between lines, and the bridge
+relays throttled `analysis_phase` events so the Summary tab shows the live
+phase. Every summary HTTP pass — parts,
+merge, adaptive retries — is captured by a usage accumulator in
+`analysis/core.py`; when the provider reported usage on at least one pass, the
+result carries `usage = {prompt_tokens, completion_tokens, total_tokens,
+requests, cost_usd?}`, where `cost_usd` survives only when every counted pass
+reported one. Provider queues, tokenizers, and automatic retries make any
+pre-run number a guess, which is why the honest numbers come from the run
+itself.
 
 If the user closes the window or chooses Tray → Exit while analysis or Q&A is
 running, the frontend shows an explicit choice: keep working, exit immediately,
@@ -519,7 +601,10 @@ with at least one `{id}`; the optional key is sent as `Authorization: Bearer`.
 Both HTTP and HTTPS are accepted so localhost works; requests to loopback
 hosts bypass the system proxy (a machine-wide VPN proxy would otherwise route
 `127.0.0.1` through itself and drop it), while remote hosts keep the system
-proxy. Switching providers retains
+proxy. Remote hosts see that proxy because the startup bootstrap
+(`system_proxy.py`) mirrors the Windows WinINET settings into the process
+environment; without it Python's registry fallback is skipped whenever
+`NO_PROXY` is set, and VPN users go direct. Switching providers retains
 both configurations, and a previously saved Custom model remains visible while
 its server is temporarily offline.
 
