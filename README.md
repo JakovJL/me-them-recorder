@@ -446,7 +446,7 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.216** — Groq joins OpenRouter and Custom API
+Current release: **v0.1.0-alpha.217** — Groq joins OpenRouter and Custom API
 as a first-class analysis provider for summary, Q&A, and glossary drafts
 (the panel sits right under Open Router): it reuses the transcription Groq
 key, offers a curated catalog — groq/compound (default), compound-mini,

@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.216** (standalone Windows
+- Current release: **v0.1.0-alpha.217** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   Groq as a third analysis provider — summary, Q&A, and glossary drafts over
   Groq's OpenAI-compatible API with the shared transcription key: a curated
