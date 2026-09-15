@@ -292,7 +292,10 @@ advertises the additive `offline` capability and exposes
 track and return full text plus timestamped segments. `NativeOfflineEngine`
 uses them for Parakeet/GigaAM — Call decodes each saved channel without Torch
 or a Whisper model, Room/Online reuse the pyannote merge, GigaAM audio is split
-at silence into `chunk_seconds`-bounded spans, the sidecar caps the buffer at
+at silence into `chunk_seconds`-bounded spans while unchunked Parakeets are
+split by the same helper at a 120-second cap (a single multi-minute span asks
+Vulkan for gigabytes of device memory and kills the worker), the sidecar caps
+the buffer at
 four hours, and the client scales the run timeout to the buffered duration, so
 a long CPU decode cannot trip the shared 30-second response limit.
 

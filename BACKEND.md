@@ -550,7 +550,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   GigaAM v3 e2e-RNNT Q8_0 (Russian). Every entry carries exact URL, byte size,
   SHA-256, language/capability, protocol, and license metadata; offline entries
   also declare `family` (`parakeet`/`gigaam`), `streaming=False`, `languages`,
-  and `chunk_seconds` (20 for GigaAM, 0 for one-pass models).
+  and `chunk_seconds` (20 for GigaAM, 0 for the Parakeets, which the engine
+  caps at 120-second spans).
   `DEFAULT_NATIVE_MODEL` is `parakeet-tdt-0.6b-v3-Q5_K_M`, and
   `native_model_ids()` and `is_downloaded()` serve the
   native pickers and readiness checks. Downloads are
@@ -870,7 +871,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `split_silence_spans` — 1-second RMS windows at a -50 dBFS floor, runs of at
   least 0.5 s kept whole, and only an overlong unbroken run hard-split at the
   cap — and each span's segment `t0_ms`/`t1_ms` rows are offset onto the shared
-  timeline; every other model decodes its track in one pass. It feeds 16 kHz
+  timeline; every other model (chunk_seconds 0 — the Parakeets) is split by
+  the same helper at a 120-second cap so no offline span runs the whole
+  track in one pass: the runtime's Vulkan decode buffers scale with the span
+  length, and a multi-minute single span asks for gigabytes of device memory
+  that 4 GiB GPUs cannot allocate (the worker exits with "Device memory
+  allocation failed" and the pass reports `NativeOfflineError`). It feeds 16 kHz
   PCM16 in bounded 20-second requests, emits `stage="transcribing"` and
   fed-seconds progress, and returns `Segment`s carrying the runtime-reported
   language (falling back to the resolved hint); the bridge turns

@@ -23,6 +23,12 @@ _FEED_SECONDS = 20.0
 _SILENCE_WINDOW_SECONDS = 1.0
 _SILENCE_FLOOR = 10.0 ** (-50.0 / 20.0)
 _MIN_SPAN_SECONDS = 0.5
+# The runtime's offline encoder/decoder buffers scale with the span length,
+# and on Vulkan a single multi-minute span asks for gigabytes of device
+# memory (a 3050-class 4 GiB GPU fails the ~3 GiB allocation and the worker
+# dies). Models without a catalog chunk cap — the final-only Parakeets — are
+# therefore decoded in silence-respecting spans no longer than this.
+_MAX_SPAN_SECONDS = 120.0
 
 
 class NativeOfflineError(RuntimeError):
@@ -137,11 +143,20 @@ class NativeOfflineEngine:
         if stage is not None:
             stage("transcribing")
 
-        spans = (
-            split_silence_spans(samples, max_seconds=float(info.chunk_seconds))
-            if info.chunk_seconds
-            else [(0, int(samples.size))]
+        cap_seconds = (
+            float(info.chunk_seconds) if info.chunk_seconds else _MAX_SPAN_SECONDS
         )
+        max_samples = max(1, int(_SAMPLE_RATE * cap_seconds))
+        spans = split_silence_spans(samples, max_seconds=cap_seconds)
+        if not spans:
+            # Nothing clears the silence floor (a very quiet recording):
+            # decode the whole input in cap-sized slices instead of skipping
+            # the model and silently saving an empty transcript.
+            size = int(samples.size)
+            spans = [
+                (offset, min(size, offset + max_samples))
+                for offset in range(0, size, max_samples)
+            ]
         if not spans:
             return []
 
