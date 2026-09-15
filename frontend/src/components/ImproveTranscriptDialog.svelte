@@ -1,5 +1,5 @@
 <script>
-  import { Sparkles } from 'lucide-svelte';
+  import { Wand2 } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
   import { t } from '../lib/i18n.svelte.js';
@@ -163,7 +163,7 @@
     <svelte:fragment slot="footer">
       <button class="btn btn-ghost" on:click={onClose}>{$t('dialog.cancel')}</button>
       <button class="btn btn-primary" on:click={submit} disabled={!canSubmit}>
-        <Sparkles size={15} />{$t('improve.start')}
+        <Wand2 size={15} />{$t('improve.start')}
       </button>
     </svelte:fragment>
   </Dialog>

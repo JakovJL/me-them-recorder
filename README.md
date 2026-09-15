@@ -446,7 +446,7 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.214** — summary generation streams: the
+Current release: **v0.1.0-alpha.215** — summary generation streams: the
 Summary tab's loading state is a live phase card read straight off the
 provider's response stream — a stepper (Sending · Reasoning · Writing ·
 Merging · Polishing; Merging only for multi-part runs), a crossfading phase

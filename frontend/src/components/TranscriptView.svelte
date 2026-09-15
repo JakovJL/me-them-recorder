@@ -1,5 +1,5 @@
 <script>
-  import { Copy, MoreHorizontal, Pencil, RotateCcw, Search, Sparkles, X } from 'lucide-svelte';
+  import { Copy, MoreHorizontal, Pencil, RotateCcw, Search, Sparkles, Wand2, X } from 'lucide-svelte';
   import { onDestroy, tick } from 'svelte';
   import {
     transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
@@ -353,7 +353,10 @@
           disabled={transcriptBusy}
           title={transcriptBusy ? undefined : $t('improve.subtitle')}
         >
-          <Sparkles size={15} />{$t('quick.improve')}
+          <!-- Wand2, not Sparkles: the summary tab owns the sparkle identity
+               (tab icon, history has-summary chip) and the two actions sat
+               side by side looking like the same feature. -->
+          <Wand2 size={15} />{$t('quick.improve')}
         </button>
       {/if}
       <button class="btn btn-primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{$t('transcript.copy')}</button>
