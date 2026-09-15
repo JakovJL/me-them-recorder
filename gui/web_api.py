@@ -6856,7 +6856,6 @@ class WebApi:
         if missing:
             raise RuntimeError("missing channel for offline decode")
         paths = {key: Path(value) for key, value in wavs.items() if value}
-        put("status", _msg("status.nemotronFinalizing"))
         try:
             return decode_recording(
                 paths,
@@ -7070,13 +7069,9 @@ class WebApi:
                 )
                 return False
 
-        put(
-            "status",
-            _msg(
-                "status.finalizingTranscript"
-                if has_draft else "status.transcriptionStarted"
-            ),
-        )
+        # No titlebar status for transcription: the right sidebar stage card
+        # owns that progress end to end (the frontend drops these legacy
+        # keys anyway).
         put("transcription_warning", "")
 
         def worker():
@@ -7153,8 +7148,7 @@ class WebApi:
                         if glossary_prompt_override is None
                         else glossary_prompt_override,
                     )
-                    if engine_key == "local":
-                        put("status", _msg("status.transcribing"))
+                    # Progress is owned by the sidebar stage card; no titlebar status.
 
                     # The pipeline reports coarse stages (transcribing vs.
                     # speaker separation) that granular (done, total) progress

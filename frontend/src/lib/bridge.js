@@ -20,7 +20,6 @@ import {
 } from './store.js';
 
 import { tNow, initLocale } from './i18n.svelte.js';
-import { decodeTranscriptionProgress } from './transcription.js';
 import { applyPhaseEvent } from './analysisPhases.js';
 import { motionReduced } from './motion.js';
 
@@ -604,7 +603,16 @@ export function applyFirstRunOffer(offer) {
 
 export function applyEvent(ev) {
   switch (ev.kind) {
-    case 'status': status.set(ev.payload || ''); break;
+    case 'status': {
+      // The right sidebar stage card owns transcription progress end to end;
+      // backend status strings that narrate a running transcription (and the
+      // now backend-only diarizing note) must not reach the titlebar and
+      // freeze there for the whole pass.
+      const key = ev.payload && typeof ev.payload === 'object' ? ev.payload.key : '';
+      if (key === 'status.transcribing') break;
+      status.set(ev.payload || '');
+      break;
+    }
     case 'level': level.set(ev.payload); break;
     case 'mic_test_level': micTestLevel.set(Number(ev.payload) || 0); break;
     case 'channel_health': channelHealth.set(ev.payload); break;
@@ -671,23 +679,14 @@ export function applyEvent(ev) {
       // A stage transition marks the beginning of work whose completion
       // cannot be measured yet (model load, diarization, or a long cloud
       // chunk). Clear the previous numeric value so it cannot look frozen.
+      // The titlebar line deliberately stays out of transcription: the
+      // stage card in the right sidebar owns this progress (single-spinner
+      // / single-progress rule), and a repeating percent at the very top
+      // only duplicated it.
       transcriptionProgress.set([0, 0]);
-      status.set({
-        key: ev.payload === 'diarizing'
-          ? 'status.diarizing'
-          : get(transcriptDraft) ? 'status.finalizingTranscript' : 'status.transcribing',
-        params: {},
-        indeterminate: true,
-      });
       break;
     case 'progress':
       transcriptionProgress.set(ev.payload);
-      // The titlebar line shows an overall percent, never the raw phase-encoded
-      // chunk counts (which read as noise like "1/1000").
-      status.set({
-        key: 'status.transcribingProgress',
-        params: { percent: decodeTranscriptionProgress(ev.payload[0], ev.payload[1]).percent },
-      });
       break;
     case 'warn': showToast(ev.payload, 'warn'); break;
     case 'error': {
@@ -727,14 +726,11 @@ export function applyEvent(ev) {
         // ``timer`` 0.0); the readout and the sidebar both report the displayed
         // meeting's own duration (``displayDuration``), so neither a
         // re-transcription nor a post-Stop final pass can surface a stale
-        // capture time.
-        status.set({
-          key: get(transcriptDraft)
-            ? 'status.finalizingTranscript'
-            : 'status.transcribing',
-          params: {},
-          indeterminate: true,
-        });
+        // capture time. The titlebar line deliberately stays out of
+        // transcription — the sidebar stage card owns it end to end — and any
+        // stale line (an error or cancel from the previous attempt) is
+        // cleared here so it cannot stay pinned over the whole new run.
+        status.set('');
         transcriptionProgress.set([0, 0]);
         transcriptionStage.set('transcribing');
         transcriptSaveState.set('idle');
@@ -955,9 +951,9 @@ export function applyEvent(ev) {
       transcriptionError.set('');
       hasTranscript.set(ev.payload[1].length > 0);
       transcriptionState.set(finalizing ? 'running' : 'ready');
-      status.set(finalizing
-        ? { key: 'status.finalizingTranscript', params: {} }
-        : { key: 'status.savedSegments', params: { count: ev.payload[1].length } });
+      if (!finalizing) {
+        status.set({ key: 'status.savedSegments', params: { count: ev.payload[1].length } });
+      }
       meetingTab.set('transcript'); transcriptFocus.set(null);
       const previousMeeting = get(currentMeeting);
       const nextMeeting = {

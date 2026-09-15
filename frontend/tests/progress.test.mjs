@@ -7,7 +7,8 @@ setupPywebviewMock();
 
 const {
   transcriptionProgress, analysisProgress, questionProgress, status,
-  transcriptionStage, liveState, recordingElapsed, currentMeeting, displayDuration,
+  transcriptionStage, transcriptionState: transcriptionState_store, liveState,
+  recordingElapsed, currentMeeting, displayDuration,
   liveLag, liveLagKnown, messages, clearMessages,
 } = await import('../src/lib/store.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
@@ -90,22 +91,29 @@ describe('transcriptionStage', () => {
     applyEvent({ kind: 'transcription_stage', payload: 'loading_model' });
     assert.equal(get(transcriptionStage), 'loading_model');
     assert.deepEqual(get(transcriptionProgress), [0, 0]);
-    assert.deepEqual(get(status), {
-      key: 'status.transcribing', params: {}, indeterminate: true,
-    });
     applyEvent({ kind: 'transcription_stage', payload: 'diarizing' });
     assert.equal(get(transcriptionStage), 'diarizing');
-    assert.deepEqual(get(status), {
-      key: 'status.diarizing', params: {}, indeterminate: true,
-    });
+  });
+
+  test('transcription progress never publishes a titlebar status line', () => {
+    // The right sidebar stage card owns transcription progress end to end;
+    // the titlebar must not duplicate it (single-progress rule).
+    status.set('');
+    applyEvent({ kind: 'transcription_state', payload: 'running' });
+    applyEvent({ kind: 'transcription_stage', payload: 'transcribing' });
+    applyEvent({ kind: 'progress', payload: [500, 2000] });
+    assert.deepEqual(get(transcriptionProgress), [500, 2000]);
+    assert.equal(get(transcriptionStage), 'transcribing');
+    assert.equal(get(transcriptionState_store), 'running');
+    assert.deepEqual(get(status), '', 'no transcription status may reach the titlebar');
+    applyEvent({ kind: 'transcription_state', payload: 'idle' });
   });
 
   test('starting a transcription resets the stage to transcribing', () => {
     applyEvent({ kind: 'transcription_stage', payload: 'loading_model' });
     applyEvent({ kind: 'transcription_state', payload: 'running' });
     assert.equal(get(transcriptionStage), 'transcribing');
-    // Restore a quiet idle workspace so sibling tests see a clean state
-    // (the diarizing stage above also published a titlebar status line).
+    // Restore a quiet idle workspace so sibling tests see a clean state.
     applyEvent({ kind: 'transcription_state', payload: 'idle' });
     status.set('');
   });

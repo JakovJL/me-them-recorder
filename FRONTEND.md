@@ -183,12 +183,14 @@ Two directions, both thread-safe:
    `exit_confirm`. The frontend
    applies them to Svelte stores (`frontend/src/lib/store.js`). The dispatcher
    is exported as `applyEvent` for
-  Node tests; `progress` updates both the localized `status` and the dedicated
-  `transcriptionProgress` store.
+  Node tests; `progress` updates the dedicated
+  `transcriptionProgress` store only — the titlebar line deliberately stays
+  out of transcription (the right stage card owns it; a repeating percent at
+   the very top was a duplicate).
    `transcription_stage` carries the coarse pipeline phase (`loading_model` /
    `transcribing` / `diarizing`) that granular progress cannot express. Each
-   stage transition clears the previous numeric progress and marks the titlebar
-   and stage meter indeterminate until the next measured progress event; this
+   stage transition clears the previous numeric progress and marks the stage
+   meter indeterminate until the next measured progress event; this
    prevents a long in-flight cloud chunk from looking frozen at its last
    completed-chunk percentage.
    `transcription_warning` is the persistent payload published when text
