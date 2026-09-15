@@ -383,7 +383,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1172 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1174 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -448,15 +448,19 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.226** — the app now mirrors the Windows
+Current release: **v0.1.0-alpha.227** — a Cerebras 402 now reads as what it
+is: the provider requires active billing (there is no permanent free tier;
+the $5 trial credits are granted only after a payment method is attached).
+The key check and the summary/Q&A transport name the billing requirement
+instead of a bare "HTTP 402". The previous release mirrored the Windows
 system (WinINET / Internet Options) proxy into the process environment at
 startup, because Python ignores the registry fallback once `NO_PROXY` is set;
 VPN clients that configure Internet Options instead of proxy environment
 variables are therefore honored by every cloud client (urllib, httpx, the
-Groq SDK). This fixes Cerebras returning 403 behind such setups (Cloudflare
+Groq SDK). That fixed Cerebras returning 403 behind such setups (Cloudflare
 blocks the direct IP), and the Cerebras key check now sends the app
 User-Agent for the same Cloudflare rule (error 1010) the transport already
-handled. The previous release added Cerebras as a first-class analysis
+handled. The release before that added Cerebras as a first-class analysis
 provider for summary, Q&A, and glossary
 drafts: its own `CEREBRAS_API_KEY`, a curated two-model catalog (qwen-3.8-27b
 default, gpt-oss-120b) with per-model chunk ceilings and a strict-trial

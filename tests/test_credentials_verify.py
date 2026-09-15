@@ -210,6 +210,15 @@ def test_verify_cerebras_401(monkeypatch):
     assert res["message"]["key"] == "credentials.invalid"
 
 
+def test_verify_cerebras_402_names_billing(monkeypatch):
+    import urllib.request
+    err = urllib.error.HTTPError("u", 402, "payment required", {}, io.BytesIO(b"{}"))
+    monkeypatch.setattr(urllib.request, "urlopen", _raise(err))
+    res = credentials.verify_cerebras("csk-nocredit")
+    assert res["ok"] is False
+    assert res["message"]["key"] == "credentials.billing"
+
+
 def test_verify_cerebras_connection_error(monkeypatch):
     import urllib.request
     monkeypatch.setattr(

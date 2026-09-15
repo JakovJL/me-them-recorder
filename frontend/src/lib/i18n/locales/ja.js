@@ -212,6 +212,7 @@ export default {
   'credentials.libraryMissing': '{{name}} ライブラリがインストールされていません',
   'credentials.invalid': '{{provider}} の認証情報が無効です（401）',
   'credentials.rateLimit': '{{provider}} のレート制限を超えました（429）',
+  "credentials.billing": "{{provider}}: 有効な請求設定が必要です。コンソールで支払い方法またはクレジットを追加してください。",
   'credentials.connection': '{{provider}} に接続できません',
   'credentials.connected': '{{provider}} に接続しました',
   'credentials.valid': '{{provider}} の認証情報は有効です',

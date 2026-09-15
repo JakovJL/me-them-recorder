@@ -206,6 +206,7 @@ export default {
   'credentials.libraryMissing': 'Библиотека {{name}} не установлена',
   'credentials.invalid': 'Некорректные данные доступа {{provider}} (401)',
   'credentials.rateLimit': 'Превышен лимит запросов {{provider}} (429)',
+  "credentials.billing": "{{provider}}: нужен активный биллинг — добавьте способ оплаты или кредиты в консоли.",
   'credentials.connection': 'Нет соединения с {{provider}}',
   'credentials.connected': '{{provider}} подключён',
   'credentials.valid': 'Данные доступа {{provider}} действительны',

@@ -212,6 +212,7 @@ export default {
   'credentials.libraryMissing': 'Бібліотеку {{name}} не встановлено',
   'credentials.invalid': 'Недійсні облікові дані {{provider}} (401)',
   'credentials.rateLimit': 'Перевищено ліміт запитів {{provider}} (429)',
+  "credentials.billing": "{{provider}}: потрібен активний білінг — додайте спосіб оплати або кредити в консолі.",
   'credentials.connection': 'Не вдається з’єднатися з {{provider}}',
   'credentials.connected': '{{provider}} підключено',
   'credentials.valid': 'Облікові дані {{provider}} дійсні',

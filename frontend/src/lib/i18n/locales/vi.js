@@ -212,6 +212,7 @@ export default {
   'credentials.libraryMissing': 'Thư viện {{name}} chưa được cài đặt',
   'credentials.invalid': 'Thông tin xác thực {{provider}} không hợp lệ (401)',
   'credentials.rateLimit': 'Đã vượt giới hạn tốc độ {{provider}} (429)',
+  "credentials.billing": "{{provider}}: cần thiết lập thanh toán hoạt động — thêm phương thức thanh toán hoặc tín dụng trong bảng điều khiển.",
   'credentials.connection': 'Không thể kết nối đến {{provider}}',
   'credentials.connected': '{{provider}} đã kết nối',
   'credentials.valid': 'Thông tin xác thực {{provider}} hợp lệ',

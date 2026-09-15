@@ -212,6 +212,7 @@ export default {
   'credentials.libraryMissing': 'Die Bibliothek {{name}} ist nicht installiert',
   'credentials.invalid': 'Ungültige {{provider}}-Anmeldedaten (401)',
   'credentials.rateLimit': '{{provider}}-Anfragelimit überschritten (429)',
+  "credentials.billing": "{{provider}}: Aktive Abrechnung erforderlich – Zahlungsmethode oder Guthaben in der Konsole hinzufügen.",
   'credentials.connection': 'Keine Verbindung zu {{provider}} möglich',
   'credentials.connected': '{{provider}} verbunden',
   'credentials.valid': '{{provider}}-Anmeldedaten sind gültig',

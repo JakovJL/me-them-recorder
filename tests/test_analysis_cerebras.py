@@ -224,6 +224,12 @@ def test_401_maps_to_invalid_key(monkeypatch):
         cerebras._request_json({"model": "qwen-3.8-27b", "messages": []}, "key")
 
 
+def test_402_names_the_billing_requirement(monkeypatch):
+    _install_urlopen(monkeypatch, [_http_error(402, "payment required")])
+    with pytest.raises(cerebras.AnalysisError, match="биллинг.*402"):
+        cerebras._request_json({"model": "qwen-3.8-27b", "messages": []}, "key")
+
+
 def test_persistent_429_names_the_rate_limit(monkeypatch):
     monkeypatch.setattr("time.sleep", lambda seconds: None)
     _install_urlopen(

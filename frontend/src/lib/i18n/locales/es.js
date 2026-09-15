@@ -212,6 +212,7 @@ export default {
   'credentials.libraryMissing': 'La biblioteca {{name}} no está instalada',
   'credentials.invalid': 'Credencial de {{provider}} no válida (401)',
   'credentials.rateLimit': 'Límite de solicitudes de {{provider}} excedido (429)',
+  "credentials.billing": "{{provider}}: se requiere facturación activa; añade un método de pago o créditos en la consola.",
   'credentials.connection': 'No se puede conectar con {{provider}}',
   'credentials.connected': '{{provider}} conectado',
   'credentials.valid': 'La credencial de {{provider}} es válida',

@@ -177,6 +177,14 @@ def _request_json(
             message = _read_error(exc)
             if exc.code == 401:
                 raise AnalysisError("Невалидный ключ Cerebras (401)") from exc
+            if exc.code == 402:
+                # Cerebras has no permanent free tier: the trial credits are
+                # granted only after a payment method is attached, and an
+                # account without active billing gets 402 on every request.
+                raise AnalysisError(
+                    "Cerebras: нужен активный биллинг (HTTP 402) — добавьте "
+                    "способ оплаты или кредиты в консоли Cerebras"
+                ) from exc
             if (
                 exc.code in {400, 422}
                 and "response_format" in payload

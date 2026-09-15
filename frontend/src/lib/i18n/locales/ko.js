@@ -212,6 +212,7 @@ export default {
   'credentials.libraryMissing': '{{name}} 라이브러리가 설치되지 않았습니다',
   'credentials.invalid': '{{provider}} 자격 증명이 유효하지 않습니다 (401)',
   'credentials.rateLimit': '{{provider}} 속도 제한을 초과했습니다 (429)',
+  "credentials.billing": "{{provider}}: 유효한 결제 설정이 필요합니다. 콘솔에서 결제 수단이나 크레딧을 추가하세요.",
   'credentials.connection': '{{provider}}에 연결할 수 없습니다',
   'credentials.connected': '{{provider}}에 연결되었습니다',
   'credentials.valid': '{{provider}} 자격 증명이 유효합니다',

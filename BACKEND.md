@@ -1263,7 +1263,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   and single-label intranet hosts (`_is_local_host`). The key check
   (`verify_cerebras`) also sends the app User-Agent, because Cloudflare
   fronts the API and answers the bare python-urllib signature with error
-  1010.
+  1010. A 402 (Cerebras has no permanent free tier; trial credits require a
+  payment method) maps to the localized `credentials.billing` key in the
+  key check and to a billing-specific message in the transport, instead of
+  a bare "HTTP 402".
 - Live-verified against a real provider: `deepseek-v4-flash` reasons
   adaptively — the structured summary request produced zero reasoning tokens
   even with reasoning left enabled, while an explicitly reasoning-enabled

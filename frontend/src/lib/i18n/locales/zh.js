@@ -212,6 +212,7 @@ export default {
   'credentials.libraryMissing': '{{name}} 库未安装',
   'credentials.invalid': '{{provider}} 凭据无效（401）',
   'credentials.rateLimit': '已超出 {{provider}} 速率限制（429）',
+  "credentials.billing": "{{provider}}：需要有效的计费方式——请在控制台添加支付方式或购买额度。",
   'credentials.connection': '无法连接到 {{provider}}',
   'credentials.connected': '{{provider}} 已连接',
   'credentials.valid': '{{provider}} 凭据有效',

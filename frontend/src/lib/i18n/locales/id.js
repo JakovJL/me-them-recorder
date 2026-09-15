@@ -212,6 +212,7 @@ export default {
   'credentials.libraryMissing': 'Pustaka {{name}} belum terpasang',
   'credentials.invalid': 'Kredensial {{provider}} tidak valid (401)',
   'credentials.rateLimit': 'Batas laju {{provider}} terlampaui (429)',
+  "credentials.billing": "{{provider}}: diperlukan penagihan aktif — tambahkan metode pembayaran atau kredit di konsol.",
   'credentials.connection': 'Tidak dapat terhubung ke {{provider}}',
   'credentials.connected': '{{provider}} terhubung',
   'credentials.valid': 'Kredensial {{provider}} valid',

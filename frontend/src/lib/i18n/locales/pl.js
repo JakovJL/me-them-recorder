@@ -212,6 +212,7 @@ export default {
   'credentials.libraryMissing': 'Biblioteka {{name}} nie jest zainstalowana',
   'credentials.invalid': 'Nieprawidłowe dane uwierzytelniające {{provider}} (401)',
   'credentials.rateLimit': 'Przekroczono limit żądań {{provider}} (429)',
+  "credentials.billing": "{{provider}}: wymagane aktywne rozliczenia — dodaj metodę płatności lub środki w konsoli.",
   'credentials.connection': 'Nie można połączyć się z {{provider}}',
   'credentials.connected': '{{provider}} połączony',
   'credentials.valid': 'Dane uwierzytelniające {{provider}} są prawidłowe',

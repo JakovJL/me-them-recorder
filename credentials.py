@@ -298,6 +298,13 @@ def verify_cerebras(api_key: str) -> dict:
                 "ok": False,
                 "message": _msg("credentials.rateLimit", provider="Cerebras"),
             }
+        if exc.code == 402:
+            # No permanent free tier: without active billing the API answers
+            # 402 on every request, including the key check.
+            return {
+                "ok": False,
+                "message": _msg("credentials.billing", provider="Cerebras"),
+            }
         return {"ok": False, "message": f"Cerebras: HTTP {exc.code}"}
     except urllib.error.URLError:
         return {

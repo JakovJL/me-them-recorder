@@ -206,6 +206,7 @@ export default {
   'credentials.libraryMissing': '{{name}} library is not installed',
   'credentials.invalid': 'Invalid {{provider}} credential (401)',
   'credentials.rateLimit': '{{provider}} rate limit exceeded (429)',
+  "credentials.billing": "{{provider}}: active billing required — add a payment method or credits in the console.",
   'credentials.connection': 'Cannot connect to {{provider}}',
   'credentials.connected': '{{provider}} connected',
   'credentials.valid': '{{provider}} credential is valid',

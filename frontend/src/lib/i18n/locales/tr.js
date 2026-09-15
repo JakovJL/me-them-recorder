@@ -212,6 +212,7 @@ export default {
   'credentials.libraryMissing': '{{name}} kitaplığı yüklü değil',
   'credentials.invalid': 'Geçersiz {{provider}} kimlik bilgisi (401)',
   'credentials.rateLimit': '{{provider}} hız sınırı aşıldı (429)',
+  "credentials.billing": "{{provider}}: etkin faturalandırma gerekli — konsoldan bir ödeme yöntemi veya kredi ekleyin.",
   'credentials.connection': '{{provider}}\u0027e bağlanılamıyor',
   'credentials.connected': '{{provider}} bağlandı',
   'credentials.valid': '{{provider}} kimlik bilgisi geçerli',
