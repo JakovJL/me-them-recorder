@@ -534,7 +534,11 @@ bridge resolves the selected OpenRouter model's context length from the cached
 catalogue and caps each transcript chunk at `context // 2` characters, bounded
 to a 24,000-character floor and a 128,000-character ceiling (Custom APIs and
 the random free router keep the 24k default), and the HTTP timeout scales with
-prompt size so the largest chunks finish. Every summary HTTP pass — parts,
+prompt size so the largest chunks finish. Summary generation streams: each
+part request reads the provider's SSE stream under a 90-second per-read
+silence guard (no total cap), Cancel is honored between lines, and the bridge
+relays throttled `analysis_phase` events so the Summary tab shows the live
+phase. Every summary HTTP pass — parts,
 merge, adaptive retries — is captured by a usage accumulator in
 `analysis/core.py`; when the provider reported usage on at least one pass, the
 result carries `usage = {prompt_tokens, completion_tokens, total_tokens,

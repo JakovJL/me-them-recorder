@@ -7,7 +7,7 @@ import {
   meetings, currentMeeting, meetingGlossary, glossaryTemplates, glossaryAutoApplied, themName, liveThemName, meetingTitle,
   meetingMetaLoaded, meetingMetaMode,
   importChoice, batchChoice, batch,
-  analysis, analysisState, analysisError, analysisProgress, analysisFocus,
+  analysis, analysisState, analysisError, analysisProgress, analysisFocus, analysisPhase,
   questionState, questionError, questionProgress, questionHistory,
   liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   meetingTab, transcriptFocus,
@@ -21,6 +21,7 @@ import {
 
 import { tNow, initLocale } from './i18n.svelte.js';
 import { decodeTranscriptionProgress } from './transcription.js';
+import { applyPhaseEvent } from './analysisPhases.js';
 import { motionReduced } from './motion.js';
 
 const POLL_MS = 120;
@@ -781,6 +782,9 @@ export function applyEvent(ev) {
     case 'analysis_state':
       analysisState.set(ev.payload);
       if (ev.payload === 'running') meetingTab.set('summary');
+      // Leaving the running state (success, error, cancel) ends the live
+      // phase stream — the card must not survive its run.
+      else analysisPhase.set(null);
       break;
     case 'analysis_progress': {
       analysisProgress.set(ev.payload);
@@ -799,6 +803,14 @@ export function applyEvent(ev) {
       }
       break;
     }
+    case 'analysis_phase':
+      // Live summary-generation phase stream. The reducer enforces the
+      // consumer rules: `reset` discards the accumulated tail and written
+      // counter, unknown event types are ignored, and `reasoning` replaces
+      // (never appends to) the tail — the bridge sends the full window each
+      // time. `idle` clears the state outright.
+      analysisPhase.update((state) => applyPhaseEvent(state, ev.payload));
+      break;
     case 'analysis_error': {
       analysisError.set(ev.payload || '');
       if (ev.payload) showToast(ev.payload, 'error');
@@ -806,6 +818,7 @@ export function applyEvent(ev) {
     }
     case 'analysis_done':
       analysis.set(ev.payload || null);
+      analysisPhase.set(null);
       if (ev.payload) {
         analysisError.set('');
         meetingTab.set('summary');
@@ -1109,6 +1122,9 @@ export async function init() {
   });
   analysis.set(s.analysis || null);
   analysisState.set(s.analysis_state || 'idle');
+  // A fresh connect can never resume a live phase stream (the backend starts
+  // idle); clear any stale state so a leftover card cannot survive a reload.
+  if ((s.analysis_state || 'idle') !== 'running') analysisPhase.set(null);
   analysisError.set(s.analysis_error || '');
   if (s.analysis_focus) {
     analysisFocus.set({

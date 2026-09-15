@@ -170,7 +170,7 @@ Two directions, both thread-safe:
   `error`, `has_wav`, `has_transcript`, `transcription_state`, `transcription_stage`,
   `transcription_warning`, `storage`, `batch`, `batch_progress`,
    `theme`, `settings`, `done`, `partial`, `live_delta`, `live_state`, `live_lag`, `analysis_state`,
-  `analysis_progress`,
+  `analysis_progress`, `analysis_phase`,
   `analysis_error`, `analysis_done`, `question_state`, `question_progress`,
   `question_error`, `question_done`, `question_reset`, `question_restore`, `meeting_history`,
    `meeting_loaded`, `meeting_context`, `transcript_draft`, `draft_saved`, `update`,
@@ -208,6 +208,20 @@ Two directions, both thread-safe:
    variant, anything else leaves it closed.
    `exit_confirm` asks the frontend to
    open the exit-confirm modal while analysis or Q&A is running.
+   `analysis_phase` carries the live summary-generation phase for the Summary
+   tab's loading card in two payload shapes: coarse phase dicts
+   `{"phase": "send", "part": i, "parts": n}` (before each part request),
+   `{"phase": "merge"}` (before the merge), `{"phase": "finalize"}` (after
+   the result assembles), and `{"phase": "idle"}` (every exit path); and
+   streaming delta dicts `{"type": "reasoning", "text": window}` (the full
+   ≤350-char reasoning window, replaced each time, not a delta),
+   `{"type": "content", "written": n, "part": i, "parts": n}` (cumulative
+   accepted characters), and `{"type": "reset"}` (a retry attempt restarted —
+   discard the tail; the counter is recomputed by the bridge, which keeps it
+   cumulative across parts and the merge pass). Delta emissions are throttled
+   to four per
+   second by the bridge; `src/lib/analysisPhases.js` folds them into the
+   `analysisPhase` store and ignores unknown `type`/`phase` values.
    `update` is a single structured state with `idle` / `checking` /
    `up_to_date` / `available` / `downloading` / `ready` / `error` /
    `unsupported`, release metadata, byte progress, localized error payload,
@@ -427,12 +441,30 @@ string lives in the frontend dictionary.
  - `src/lib/shortcuts.js` — pure `spaceShortcutAllowed(target, modalOpen)` gate
    for the global Space start/stop shortcut: any open modal, text field, or
    contenteditable target owns the key instead.
+ - `src/lib/analysisPhases.js` — pure reducer for the live summary-generation
+   phases. `PHASES` is the canonical `['send', 'reason', 'write', 'merge',
+   'finalize']` order; `visiblePhases(parts)` hides `merge` for single-part
+   runs; `createPhaseState(parts)` seeds `{parts, phase: 'send', part: 1,
+   tail: '', written: 0}`; `applyPhaseEvent(state, event)` folds one bridge
+   `analysis_phase` payload into a new state — `send` sets phase/part/parts,
+   `reasoning` sets phase `reason` and REPLACES the ≤350-char tail (the
+   bridge sends the full window each time, never a delta), `content` sets
+   phase `write` plus the cumulative `written` counter, `merge`/`finalize`
+   set their phase, `reset` discards the tail (the counter stays — the
+   bridge emits cumulative totals across parts and the merge pass and
+   restarts it only on a true retry), `idle` returns `null`, and unknown
+   `type`/`phase` values are ignored (forward compatibility); reasoning and
+   content deltas arriving during the merge pass refresh tail/counter
+   without pulling the stepper back from Merging.
  - `src/lib/store.js` — writable Svelte stores (`settings`, `status`,
    `transcript`, `level`, `channelHealth`, `captureWarning`, `recState`,
    `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
    `transcriptDraft`,
    `transcriptSaveState`, `analysis`, `analysisState`, `analysisError`,
-   `analysisProgress`, `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
+   `analysisProgress`, `analysisPhase` (the live summary-generation state
+   folded from `analysis_phase` events — `{parts, phase, part, tail,
+   written}` or `null`; cleared on `idle`, on `analysis_state` leaving
+   `running`, and on `analysis_done`), `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
    `questionState`, `questionError`, `questionProgress`, `questionHistory`,
     `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`, `liveTranscript`,
     `liveUnstable`,
@@ -952,8 +984,24 @@ string lives in the frontend dictionary.
   toggle (in the ready actions and next to the empty-state Create button)
   persists `analysis_reasoning` through `set_analysis_reasoning` — off makes
   the summary request carry the provider's reasoning-off switch so
-  hybrid-reasoning models answer in seconds. The loading state exposes a
-  **Cancel** button that calls `cancel_analysis` (the backend releases the slot
+  hybrid-reasoning models answer in seconds. The loading state is a live
+  **phase card** mirroring `mockups/summary-phases.html`: a silk-screen
+  stepper (`summary.phaseSend/Reason/Write/Merge/Finalize`; current step
+  pulses a dot, passed steps show a tick, and `merge` appears only when
+  `parts > 1` via `visiblePhases`), a 56 px icon square crossfading
+  `SendHorizontal/Brain/PenLine/GitMerge/ListChecks` (lucide-svelte) with a
+  breathing glow while the phase is send/reason/write, the model's live
+  reasoning tail (mono, accent left border, top fade, bottom-pinned, shown
+  while the tail is non-empty), a shimmer skeleton during the write phase
+  with a plural-aware accepted-characters counter (`summary.phaseWritten`
+  via `$nt`), and the parts meter (`analysisProgress` fill with a flow
+  stripe, 18 % indeterminate hold for single-part runs) plus a 100 ms
+  elapsed clock that runs only while `analysisState === 'running'` and is
+  cleared on destroy; `prefers-reduced-motion` (and the app-wide
+  `motion-off` class) disables the pulse/breath/shimmer/flow/caret
+  animations. Before the first `analysis_phase` event the card shows the
+  `summary.phaseIdle` "thinking" line. The loading state keeps the **Cancel**
+  button that calls `cancel_analysis` (the backend releases the slot
   immediately and emits `analysis_state=idle` + a `status.analysisCancelled`
   toast, so the UI returns to its input-ready state at once and a new summary
   can be started right away; a previously ready summary, if any, re-renders).

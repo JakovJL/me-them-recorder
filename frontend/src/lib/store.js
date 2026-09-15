@@ -97,6 +97,11 @@ export const analysis = writable(null);
 export const analysisState = writable('idle');
 export const analysisError = writable('');
 export const analysisProgress = writable([0, 0]);
+// Live summary-generation phase, folded by lib/analysisPhases.js from the
+// bridge's `analysis_phase` events: { parts, phase, part, tail, written } or
+// null when no run is live. Cleared by the bridge on `idle`, on any
+// `analysis_state` transition away from 'running', and on `analysis_done`.
+export const analysisPhase = writable(null);
 // Per-meeting summary customization sent with the next analysis request:
 // which sections to include (summary is always produced), the detail level
 // (concise/standard/detailed), and optional free-text instructions. Initialized

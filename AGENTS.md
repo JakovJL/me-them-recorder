@@ -10,8 +10,20 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.212** (standalone Windows
+- Current release: **v0.1.0-alpha.213** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
+  a live summary-phase card in the Summary tab's loading state — a
+  send/reason/write/merge/finalize stepper (merge only for multi-part runs),
+  a crossfading breathing phase icon, the live reasoning tail, an
+  accepted-characters counter, and a parts meter with elapsed clock, folded
+  from the bridge's `analysis_phase` events by `frontend/src/lib/analysisPhases.js`;
+  summaries now stream from both providers (SSE via `core.parse_sse_line`, a
+  90-second silence guard instead of a total timeout, instant between-lines
+  cancel, and a Custom-server 400 stream-rejection fallback to one blocking
+  retry without the stream keys; live-verified: deepseek-v4-flash reasons
+  adaptively, so the UI falls back to the writing phase when no reasoning
+  streams) —
+  plus
   a persisted Summary-tab reasoning toggle (`analysis_reasoning` — off sends
   the provider's reasoning-off switch for faster summaries), plus
   AI glossary drafting that skips the model's hidden-reasoning pass
@@ -432,8 +444,8 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1061 tests; external APIs are mocked; Custom has a local mock-server smoke
-node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
+pytest tests/ -v      # 1106 tests; external APIs are mocked; Custom has a local mock-server smoke
+node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
 ```
 
 `pytest` needs the project virtualenv: activate `.venv` first, or on Windows call
@@ -478,7 +490,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1061 tests); `frontend/tests/` has 19 Node test files (443 tests) |
+| `tests/` | pytest suite (1106 tests); `frontend/tests/` has 20 Node test files (474 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |

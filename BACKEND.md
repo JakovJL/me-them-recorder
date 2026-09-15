@@ -1100,10 +1100,71 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   default applies to unknown contexts, Custom APIs, and the random free router;
   the bridge resolves a selected OpenRouter model's context from the cached
   catalogue (`_resolve_chunk_cap`, worker-thread only — a cold cache fetches
-  the catalogue). The HTTP timeout scales with prompt size
+  the catalogue). The blocking HTTP timeout scales with prompt size
   (`request_timeout_for`: 120 s baseline plus 30 s per additional 24,000
   prompt characters) so the largest 128k chunks finish instead of dying
-  mid-generation — an interim measure until the streaming transport lands.
+  mid-generation; the streaming branch replaces the total-timeout problem
+  with a per-read silence guard instead.
+- The OpenRouter transport has a streaming branch: `analysis/openrouter.py`
+  `_request_json` accepts keyword-only `on_delta`/`cancel` (both absent keeps
+  the historical blocking request byte-for-byte). The streaming request adds
+  `stream: true` + `stream_options.include_usage`, iterates SSE lines decoded
+  by `core.parse_sse_line` (non-dict JSON events skipped, `[DONE]` ends the
+  stream), forwards non-empty `delta.reasoning`/`delta.content` texts through
+  `on_delta(kind, text)`, checks `cancel` between lines (raising
+  `AnalysisCancelled`), and assembles the same blocking-shape response dict
+  (content joined, last seen `model`, final chunk `usage`, the choice's last
+  non-null `finish_reason` (event-level fallback) defaulting to `"stop"`)
+  so usage accumulation and the
+  adaptive retries work unchanged. A mid-stream read failure — silence past
+  `core.IDLE_TIMEOUT_S` (90 s = dead stream), a dropped TLS/TCP connection,
+  or a cut-short body — re-enters the same bounded retry path as a
+  connection failure, and every attempt opens with `on_delta("reset", "")`
+  so a consumer discards partial text from earlier attempts instead of
+  appending onto it. The `cancel` flag is checked between lines ahead of
+  every skip branch, so the silent phase of a reasoning model (blank lines,
+  keep-alive comments) honors it too. An SSE `{"error": ...}` event raises
+  `AnalysisError`
+  carrying the provider's message. A
+  server that ignores `stream` and answers a plain JSON body is parsed as
+  blocking JSON (graceful degradation). `core.analyze_transcript` accepts
+  `on_event` and emits `{"phase": "send", "part": i, "parts": n}` before each
+  part request and `{"phase": "merge"}` before the merge; the OpenRouter
+  `analyze_transcript` adapter forwards `on_event` by wrapping the transport
+  so deltas arrive as `{"type": "reasoning"|"content", "text"}` events. The
+  bridge passes `on_event` to both transports and publishes the deltas as
+  `analysis_phase` events: reasoning texts accumulate into a rolling
+  350-character window (`_ANALYSIS_REASONING_WINDOW_CHARS` — the full window,
+  never a delta, is sent each time), delta emissions are throttled to at most
+  four per second (`_ANALYSIS_PHASE_EMIT_INTERVAL`), the accepted-characters
+  counter is cumulative across parts and the merge pass (a send/merge
+  boundary carries it into a base the next attempt adds onto, while a retry
+  without one discards only the retried pass's partial characters), coarse
+  `send`/`merge`
+  phases pass through unthrottled, a `{"phase": "finalize"}` follows the
+  assembled result, and every exit path (done, cancel, stale job, error)
+  closes with `{"phase": "idle"}`. A callback exception is caught and logged,
+  never raised into the transport — the UI must not be able to kill a paid
+  generation.
+- The Custom API transport (`analysis/custom_api.py`) has the same streaming
+  branch with Custom-server specifics: reasoning deltas map from
+  `delta.reasoning_content` (DeepSeek-style) and `delta.reasoning` (both,
+  non-empty strings only); reads go through `_urlopen`, so loopback servers
+  keep their no-proxy path; and a server that rejects the stream switches
+  with an HTTP 400 whose message names stream/stream_options/an unknown
+  parameter (`_stream_rejected`) gets exactly one automatic blocking retry
+  without the stream keys on the next attempt, while any other 4xx fails
+  normally. The legacy blocking branch (no `on_delta`/`cancel`), the
+  assembled blocking-shape response dict, the idle-timeout/dropped-connection
+  retry mapping, the reset signal per streaming attempt, and the
+  plain-JSON-body degradation are identical to the OpenRouter transport, and
+  `custom_api.analyze_transcript` forwards `on_event` the same way.
+- Live-verified against a real provider: `deepseek-v4-flash` reasons
+  adaptively — the structured summary request produced zero reasoning tokens
+  even with reasoning left enabled, while an explicitly reasoning-enabled
+  request streamed `delta.reasoning` — so a run may legitimately skip the
+  reasoning phase entirely; the frontend phase card simply never lights the
+  "Reasoning" step and falls back to the writing phase gracefully.
 - `estimate_analysis()` applies the conservative 24,000-character chunk plan —
   not the run's model-aware cap, so a large-context model may execute fewer,
   larger parts than the estimate counts — and returns broad input/output

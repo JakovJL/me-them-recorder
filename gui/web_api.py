@@ -113,6 +113,13 @@ MAX_BATCH_FILES = 200
 # persist before the app exits anyway. Bounds the shutdown so a wedged request
 # cannot hang the exit forever; one full provider request fits comfortably.
 EXIT_ANALYSIS_WAIT_SECONDS = 120.0
+# Live summary-phase emissions (`analysis_phase`) are throttled to at most
+# four per second: enough for a breathing UI, few enough to never flood the
+# bridge queue while a provider streams hundreds of deltas.
+_ANALYSIS_PHASE_EMIT_INTERVAL = 0.25
+# The reasoning tail shown while the model thinks keeps only the last N
+# characters — a rolling window, not the full (unknowable) stream.
+_ANALYSIS_REASONING_WINDOW_CHARS = 350
 
 _TRANSCRIPTION_CONTROL_EVENTS = frozenset(
     {
@@ -130,6 +137,7 @@ _TRANSCRIPTION_CONTROL_EVENTS = frozenset(
         "devices",
         "analysis_state",
         "analysis_progress",
+        "analysis_phase",
         "analysis_error",
         "analysis_done",
         "question_state",
@@ -8053,6 +8061,106 @@ class WebApi:
                     with self._transcribe_state_lock:
                         if self._job_still_current(content_gen, job_stem):
                             self._put("analysis_progress", (done, total))
+
+                # Live summary-phase state for the `analysis_phase` event. The
+                # transports invoke this callback synchronously on their caller
+                # — this very worker thread — so the mutable closure state
+                # below needs no lock.
+                phase_state = {
+                    "reasoning": "",
+                    "written": 0,
+                    # Characters accepted by completed passes (parts, merge);
+                    # the live attempt adds on top so the UI counter is
+                    # cumulative across the run.
+                    "written_base": 0,
+                    # A send/merge boundary was seen since the last reset: the
+                    # next reset starts a NEW attempt (carry the counter), not
+                    # a retry of the current one (discard it).
+                    "boundary": False,
+                    "last_emit": 0.0,
+                    "part": 1,
+                    "parts": 1,
+                }
+
+                def on_event(event):
+                    # Must never raise into the transport: a callback
+                    # exception is fatal there by design, and the UI must
+                    # not be able to kill a paid generation.
+                    try:
+                        if cancel.is_set() or not isinstance(event, dict):
+                            return
+                        kind = event.get("type")
+                        if kind == "reset":
+                            if phase_state["boundary"]:
+                                # New pass after completed ones: carry the
+                                # counter into the base; the new attempt's
+                                # characters add on top.
+                                phase_state["written_base"] += phase_state[
+                                    "written"
+                                ]
+                                phase_state["boundary"] = False
+                            # A retry within the same pass keeps the base and
+                            # restarts the attempt: its discarded partial
+                            # characters never reach the result.
+                            phase_state["reasoning"] = ""
+                            phase_state["written"] = 0
+                            return
+                        if kind == "reasoning":
+                            window = (
+                                phase_state["reasoning"]
+                                + str(event.get("text") or "")
+                            )[-_ANALYSIS_REASONING_WINDOW_CHARS:]
+                            phase_state["reasoning"] = window
+                            now = time.monotonic()
+                            if now - phase_state["last_emit"] < (
+                                _ANALYSIS_PHASE_EMIT_INTERVAL
+                            ):
+                                return
+                            phase_state["last_emit"] = now
+                            payload = {"type": "reasoning", "text": window}
+                        elif kind == "content":
+                            phase_state["written"] += len(
+                                str(event.get("text") or "")
+                            )
+                            now = time.monotonic()
+                            if now - phase_state["last_emit"] < (
+                                _ANALYSIS_PHASE_EMIT_INTERVAL
+                            ):
+                                return
+                            phase_state["last_emit"] = now
+                            payload = {
+                                "type": "content",
+                                "written": phase_state["written_base"]
+                                + phase_state["written"],
+                                "part": phase_state["part"],
+                                "parts": phase_state["parts"],
+                            }
+                        elif kind is not None:
+                            # Unknown delta kinds are ignored silently
+                            # (forward compatibility with newer runtimes).
+                            return
+                        else:
+                            # Coarse core phases (`{"phase": "send"|"merge",
+                            # ...}`) pass through immediately, unthrottled.
+                            if event.get("phase") == "send":
+                                phase_state["part"] = int(
+                                    event.get("part") or 1
+                                )
+                                phase_state["parts"] = int(
+                                    event.get("parts") or 1
+                                )
+                            if event.get("phase") in ("send", "merge"):
+                                phase_state["boundary"] = True
+                            payload = event
+                        # Same gate as progress(): a summary for a meeting the
+                        # user already left must not leak its live phases into
+                        # another meeting's panel.
+                        with self._transcribe_state_lock:
+                            if self._job_still_current(content_gen, job_stem):
+                                self._put("analysis_phase", payload)
+                    except Exception:  # noqa: BLE001
+                        log.exception("analysis_phase event handling failed")
+
                 if provider == "custom":
                     from analysis.custom_api import analyze_transcript as run_analysis
 
@@ -8066,6 +8174,7 @@ class WebApi:
                         output_language=self._analysis_output_language(segments),
                         focus=focus,
                         disable_reasoning=not self.settings.analysis_reasoning,
+                        on_event=on_event,
                     )
                 else:
                     from analysis import analyze_transcript as run_analysis
@@ -8086,6 +8195,7 @@ class WebApi:
                         focus=focus,
                         disable_reasoning=not self.settings.analysis_reasoning,
                         max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                        on_event=on_event,
                     )
                 # Decorate with a human-friendly model name so the UI can show
                 # "Cohere: North Mini Code (free)" instead of the raw id. The
@@ -8093,6 +8203,20 @@ class WebApi:
                 result["model_name"] = self._resolve_analysis_model_name(
                     provider,
                     str(result.get("model") or model)
+                )
+                # Honest usage line: what the run actually spent (missing
+                # fields stay None — the provider simply did not report them).
+                usage = result.get("usage") or {}
+                log.info(
+                    "analysis usage: provider=%s model=%s parts=%s requests=%s "
+                    "prompt_tokens=%s completion_tokens=%s cost_usd=%s",
+                    provider,
+                    result.get("model") or model,
+                    result.get("parts"),
+                    usage.get("requests"),
+                    usage.get("prompt_tokens"),
+                    usage.get("completion_tokens"),
+                    usage.get("cost_usd"),
                 )
                 with self._transcribe_state_lock:
                     # Still the slot's active worker? A cancel or a newer job
@@ -8105,6 +8229,10 @@ class WebApi:
                     )
                     if not active:
                         return
+                    # The final phase step only when the user still watches
+                    # this meeting — never after a cancel's idle reset.
+                    if self._job_still_current(content_gen, job_stem):
+                        self._put("analysis_phase", {"phase": "finalize"})
                     # On shutdown the UI is going away, so persist to disk even
                     # when the user is still on this meeting (publishing would
                     # be lost with the window).
@@ -8127,6 +8255,7 @@ class WebApi:
                 # branch so an explicit cancel never persists the result.
                 if cancel.is_set():
                     self._finish_analysis("idle")
+                    self._put("analysis_phase", {"phase": "idle"})
                     self._put("status", _msg("status.analysisCancelled"))
                     return
                 if not publish:
@@ -8161,6 +8290,7 @@ class WebApi:
                     ):
                         return
                 self._finish_analysis("idle")
+                self._put("analysis_phase", {"phase": "idle"})
                 self._put("status", _msg("status.analysisCancelled"))
             except Exception as exc:  # noqa: BLE001
                 log.exception("meeting analysis failed")
@@ -8181,11 +8311,13 @@ class WebApi:
                 if not publish:
                     return
                 self._put("status", _msg("status.analysisError"))
+                self._put("analysis_phase", {"phase": "idle"})
                 self._finish_analysis("error", _exception_msg(exc))
 
         self._put("analysis_done", None)
         self._put("analysis_error", "")
         self._put("analysis_progress", (0, 0))
+        self._put("analysis_phase", {"phase": "idle"})
         self._put("analysis_state", "running")
         self._put("status", _msg("status.analyzing"))
         thread = threading.Thread(target=worker, name="analysis", daemon=True)
@@ -8706,6 +8838,7 @@ class WebApi:
             self._analysis_cancel.set()
         if active:
             self._put("analysis_state", "idle")
+            self._put("analysis_phase", {"phase": "idle"})
             self._put("status", _msg("status.analysisCancelled"))
         return {"ok": True}
 

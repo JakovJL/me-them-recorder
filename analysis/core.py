@@ -24,6 +24,12 @@ MAX_CHUNK_CHARS = 24_000
 # the conservative default (context//2 chars, bounded — see
 # ``chunk_cap_for_context`` below).
 MAX_CHUNK_CEILING = 128_000
+# Streaming idle guard: a stream that stays silent for this many seconds is
+# dead. Applied as the per-read socket timeout on the OpenRouter streaming
+# branch, so a stalled provider raises and the shared retry path answers it
+# instead of the request hanging forever (no total cap — a healthy stream
+# pauses between tokens all the time).
+IDLE_TIMEOUT_S = 90.0
 MAX_RETRIES = 3
 MAX_RESULT_RETRIES = 3
 # Upper bound for the adaptive "length" retry, kept only as a defensive
@@ -61,6 +67,32 @@ def request_timeout_for(payload: dict[str, Any]) -> float:
                 chars += len(message["content"])
     extra = 30.0 * math.ceil((chars - 24_000) / 24_000)
     return 120.0 + max(0.0, extra)
+
+
+def parse_sse_line(line: str) -> dict[str, Any] | None:
+    """Decode one server-sent-event line from a streaming chat completion.
+
+    Returns ``None`` for everything a caller must skip: empty lines (event
+    separators), keep-alive comments (``: ping``), and every non-``data``
+    field (``event:``, ``id:``, ``retry:``). The ``[DONE]`` terminator maps
+    to the ``{"_done": True}`` sentinel so callers never string-compare
+    against the wire format. A ``data:`` payload that is not valid JSON
+    raises ``AnalysisError`` — a split/truncated frame is a broken stream,
+    not a line to ignore silently. Handles both ``data: x`` and ``data:x``
+    (the spec allows the missing space) and strips CRLF endings.
+    """
+    text = line.strip()
+    if not text.startswith("data:"):
+        return None
+    data = text[5:].strip()
+    if not data:
+        return None
+    if data == "[DONE]":
+        return {"_done": True}
+    try:
+        return json.loads(data)
+    except json.JSONDecodeError as exc:
+        raise AnalysisError("Провайдер вернул некорректный потоковый ответ") from exc
 
 
 class AnalysisError(RuntimeError):
@@ -1063,6 +1095,7 @@ def analyze_transcript(
     focus: dict[str, Any] | None = None,
     disable_reasoning: bool = False,
     max_chunk_chars: int = MAX_CHUNK_CHARS,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Analyze a completed transcript and return the stable UI/output shape.
 
@@ -1087,6 +1120,12 @@ def analyze_transcript(
     steered toward the selection, and deselected sections are zeroed in the
     returned result (which also carries the applied ``focus`` so the UI can
     render exactly what was generated).
+
+    ``on_event`` receives coarse phase events for live UI feedback:
+    ``{"phase": "send", "part": i, "parts": n}`` before each transcript part
+    is requested and ``{"phase": "merge"}`` before the merge request. Token
+    deltas are not forwarded here — the OpenRouter adapter wraps the
+    transport for that.
 
     When the provider reported usage on at least one successful HTTP pass of
     the run (parts, merge, adaptive retries), the result carries a ``usage``
@@ -1130,6 +1169,8 @@ def analyze_transcript(
 
     for index, chunk in enumerate(chunks, start=1):
         _raise_if_cancelled(cancel)
+        if on_event:
+            on_event({"phase": "send", "part": index, "parts": len(chunks)})
         part, actual_model = _analyze_part(
             chunk,
             index,
@@ -1152,6 +1193,8 @@ def analyze_transcript(
     if len(part_results) == 1:
         result = part_results[0]
     else:
+        if on_event:
+            on_event({"phase": "merge"})
         prompt = (
             "Merge these partial meeting analyses into one concise result. "
             "Remove duplicates, preserve only supported facts, order chapters by "

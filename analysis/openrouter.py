@@ -1,6 +1,7 @@
 """OpenRouter adapter for the provider-neutral analysis core."""
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import threading
@@ -137,12 +138,140 @@ def _read_error(exc: urllib.error.HTTPError) -> str:
         return ""
 
 
-def _request_json(payload: dict[str, Any], api_key: str) -> dict[str, Any]:
-    """POST once with bounded retries for rate limits and server failures."""
+def _streaming_body(payload: dict[str, Any]) -> dict[str, Any]:
+    """The streaming-branch request body (never mutates the input payload)."""
+    return {
+        **payload,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+    }
+
+
+def _decode_line(raw: Any) -> str:
+    if isinstance(raw, bytes):
+        return raw.decode("utf-8", errors="replace")
+    return raw
+
+
+def _read_stream(
+    response: Any,
+    on_delta: Callable[[str, str], None] | None,
+    cancel: threading.Event | None,
+) -> dict[str, Any]:
+    """Consume one SSE chat-completion stream into the blocking response shape.
+
+    Reasoning and content delta texts are forwarded through ``on_delta`` as
+    they arrive; the returned dict keeps the exact blocking-path shape so
+    ``_usage_of``, ``_content_from_response``, and the adaptive retries in
+    ``core._request_validated`` work unchanged. The cancel flag is observed
+    between lines; ``[DONE]`` ends the stream; a non-dict JSON event (the
+    parser tolerates any JSON value) is skipped.
+    """
+    content_parts: list[str] = []
+    last_model = ""
+    usage: dict[str, Any] | None = None
+    finish_reason = "stop"
+    if cancel is not None and cancel.is_set():
+        raise AnalysisCancelled()
+    for raw_line in response:
+        line = _decode_line(raw_line)
+        # Between-lines cancel checkpoint, ahead of every skip branch: the
+        # silent phase of a reasoning model (blank lines, keep-alive
+        # comments, non-dict events) must honor a cancel too, not only lines
+        # that carry a delta. A line whose read observed the cancel is
+        # dropped — its text would be discarded by the consumer anyway.
+        if cancel is not None and cancel.is_set():
+            raise AnalysisCancelled()
+        if not line.strip():
+            continue
+        if line.lstrip().startswith("{"):
+            # The server ignored ``stream`` and answered a plain JSON body
+            # (SSE keep-alive comments may have preceded it): degrade
+            # gracefully to the blocking parse.
+            rest = "".join(_decode_line(part) for part in response)
+            return json.loads(line + rest)
+        event = core.parse_sse_line(line)
+        if event is None or not isinstance(event, dict):
+            continue
+        if event.get("_done"):
+            break
+        if event.get("error") is not None:
+            # OpenRouter reports routing/provider failures as SSE error
+            # events; surface the real message instead of assembling an
+            # empty completion that would burn adaptive retries.
+            detail = event["error"]
+            message = (
+                str(detail.get("message") or "").strip()
+                if isinstance(detail, dict)
+                else ""
+            )
+            raise AnalysisError(
+                f"OpenRouter: {message}" if message
+                else "OpenRouter вернул ошибку в потоковом ответе"
+            )
+        model = event.get("model")
+        if isinstance(model, str) and model:
+            last_model = model
+        if isinstance(event.get("usage"), dict):
+            usage = event["usage"]
+        choices = event.get("choices")
+        if not isinstance(choices, list) or not choices:
+            continue
+        choice = choices[0] if isinstance(choices[0], dict) else None
+        if isinstance(choice, dict):
+            # OpenAI-compatible servers report the finish reason on the
+            # choice, not the event; the event-level fallback tolerates
+            # servers that flatten it. The blocking shape (and with it the
+            # adaptive length/truncation handling in core) depends on this.
+            reason = choice.get("finish_reason") or event.get("finish_reason")
+            if isinstance(reason, str) and reason:
+                finish_reason = reason
+        delta = choice.get("delta") if isinstance(choice, dict) else None
+        if not isinstance(delta, dict):
+            continue
+        reasoning = delta.get("reasoning")
+        if isinstance(reasoning, str) and reasoning and on_delta is not None:
+            on_delta("reasoning", reasoning)
+        text = delta.get("content")
+        if isinstance(text, str) and text:
+            content_parts.append(text)
+            if on_delta is not None:
+                on_delta("content", text)
+    return {
+        "choices": [
+            {"message": {"content": "".join(content_parts)},
+             "finish_reason": finish_reason}
+        ],
+        "model": last_model,
+        **({"usage": usage} if usage is not None else {}),
+    }
+
+
+def _request_json(
+    payload: dict[str, Any],
+    api_key: str,
+    *,
+    on_delta: Callable[[str, str], None] | None = None,
+    cancel: threading.Event | None = None,
+) -> dict[str, Any]:
+    """POST once with bounded retries for rate limits and server failures.
+
+    The keyword-only ``on_delta``/``cancel`` pair selects the streaming
+    branch: SSE chunks are consumed incrementally, reasoning/content deltas
+    travel through ``on_delta(kind, text)``, the cancel flag is checked
+    between lines, and a read that fails mid-stream (silence past
+    ``core.IDLE_TIMEOUT_S``, dropped connection, cut-short body) re-enters
+    the same bounded retry path as a connection failure. Every attempt
+    begins with ``on_delta("reset", "")`` so a consumer can discard partial
+    text from earlier attempts. With both keyword arguments absent the
+    historical blocking request runs unchanged.
+    """
+    streaming = on_delta is not None or cancel is not None
     for attempt in range(core.MAX_RETRIES):
         # The body is rebuilt per attempt: a retry may carry a modified
         # payload (e.g. the reasoning switch stripped after a 400).
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        body_payload = _streaming_body(payload) if streaming else payload
+        body = json.dumps(body_payload, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
             OPENROUTER_URL,
             data=body,
@@ -154,10 +283,36 @@ def _request_json(payload: dict[str, Any], api_key: str) -> dict[str, Any]:
             },
         )
         try:
-            with urllib.request.urlopen(
-                request, timeout=core.request_timeout_for(payload)
-            ) as response:
-                return json.loads(response.read().decode("utf-8"))
+            if not streaming:
+                with urllib.request.urlopen(
+                    request, timeout=core.request_timeout_for(payload)
+                ) as response:
+                    return json.loads(response.read().decode("utf-8"))
+            try:
+                if on_delta is not None:
+                    # Every attempt re-streams from scratch; the reset lets a
+                    # consumer discard partial text from earlier attempts
+                    # instead of appending onto it.
+                    on_delta("reset", "")
+                with urllib.request.urlopen(
+                    request, timeout=core.IDLE_TIMEOUT_S
+                ) as response:
+                    return _read_stream(response, on_delta, cancel)
+            except (
+                TimeoutError,
+                ConnectionError,
+                http.client.HTTPException,
+            ) as exc:
+                # Streaming read failures: the silence guard (TimeoutError),
+                # a dropped TLS/TCP connection (ConnectionResetError and
+                # friends), or a body cut short (IncompleteRead). Re-surface
+                # them as connection failures so the shared bounded retry
+                # path below handles them exactly like a dead socket.
+                # (Deliberately not OSError: HTTPError must reach the status
+                # handling above untouched.)
+                raise urllib.error.URLError(
+                    f"stream failed: {exc}"
+                ) from exc
         except urllib.error.HTTPError as exc:
             message = _read_error(exc)
             if exc.code == 401:
@@ -244,7 +399,20 @@ def analyze_transcript(
     focus: dict[str, Any] | None = None,
     disable_reasoning: bool = False,
     max_chunk_chars: int = core.MAX_CHUNK_CHARS,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
+    request_json: Callable[[dict[str, Any], str], dict[str, Any]] = _request_json
+    if on_event is not None:
+        def request_json(
+            payload: dict[str, Any], key: str
+        ) -> dict[str, Any]:
+            return _request_json(
+                payload,
+                key,
+                on_delta=lambda kind, text: on_event({"type": kind, "text": text}),
+                cancel=cancel,
+            )
+
     return core.analyze_transcript(
         segments,
         api_key,
@@ -253,7 +421,7 @@ def analyze_transcript(
         allow_data_collection=allow_data_collection,
         structured_output=structured_output,
         provider="openrouter",
-        request_json=_request_json,
+        request_json=request_json,
         model_validator=_selected_model,
         provider_name="OpenRouter",
         cancel=cancel,
@@ -261,6 +429,7 @@ def analyze_transcript(
         focus=focus,
         disable_reasoning=disable_reasoning,
         max_chunk_chars=max_chunk_chars,
+        on_event=on_event,
     )
 
 
