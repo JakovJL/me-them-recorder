@@ -194,7 +194,10 @@ class NativeOfflineEngine:
                     )
                 )
             if progress is not None:
-                progress(min(span_end, total), total)
+                # Progress units are "spans decoded out of the span plan" —
+                # small counts that survive the frontend's phase encoding
+                # (raw sample counts read as thousands of phases).
+                progress(spans.index((span_start, span_end)) + 1, len(spans))
 
         segments.sort(key=lambda item: item.start)
         return segments

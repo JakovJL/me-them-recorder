@@ -878,7 +878,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   that 4 GiB GPUs cannot allocate (the worker exits with "Device memory
   allocation failed" and the pass reports `NativeOfflineError`). It feeds 16 kHz
   PCM16 in bounded 20-second requests, emits `stage="transcribing"` and
-  fed-seconds progress, and returns `Segment`s carrying the runtime-reported
+  span-count progress (not fed seconds — raw sample counts would read as
+  thousands of phases after the frontend's per-1000 phase encoding), and
+  returns `Segment`s carrying the runtime-reported
   language (falling back to the resolved hint); the bridge turns
   `language_hint_for`'s `fell_back` flag into the localized
   `warn.nativeLanguageFallback`. The optional glossary prompt is

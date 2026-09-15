@@ -562,8 +562,10 @@ string lives in the frontend dictionary.
   `week`/`month`/`quarter` windows (the last 7/30/90 local days, today
   included); records without a usable date pass only `all`.
 - `src/lib/transcription.js` — pure helpers for the processing UI:
-  `decodeTranscriptionProgress` (phase + overall percent from the backend's
-  per-phase 1000-unit progress pairs), `transcriptionLabelKey` (i18n key for
+  `decodeTranscriptionProgress` (phase + one global percent from the backend's
+  per-phase 1000-unit progress pairs — the bar spans all phases, reaching
+  100% only at the end of the last phase, so multi-track runs never spike to
+  100% per track), `transcriptionLabelKey` (i18n key for
   the loading-model / diarizing / mic-then-system stages), and
   `transcriptionModelLabel` (names the engine + model that produced a
   transcript for the history chip — `Nemotron 3.5 0.6B · Q4`,

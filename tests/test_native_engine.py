@@ -222,13 +222,22 @@ def test_engine_caps_unchunked_model_spans(tmp_path, monkeypatch):
 
     client = _SpanClient()
     engine = NativeOfflineEngine(info.id, client=client)
-    segments = engine.transcribe("x.wav", TranscribeParams(language="en"))
+    seen = []
+    segments = engine.transcribe(
+        "x.wav", TranscribeParams(language="en"),
+        progress=lambda done, total: seen.append((done, total)),
+    )
 
     assert client.begins > 1
     assert max(client.durations) <= 120.0
     assert len(segments) == client.begins
     assert segments[0].start == 0.0
     assert segments[-1].start >= minutes * 60 - 120
+    # Progress units are spans, not samples: small counts that survive the
+    # frontend's phase encoding, ending at (spans, spans).
+    assert seen[0] == (1, client.begins)
+    assert seen[-1] == (client.begins, client.begins)
+    assert max(done for done, _ in seen) <= client.begins
 
 
 def test_engine_unknown_model_raises():

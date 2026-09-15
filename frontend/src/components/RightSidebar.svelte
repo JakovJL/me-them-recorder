@@ -11,7 +11,7 @@
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
     transcriptionStage, channelHealth, displayDuration, analysisState,
     analysisProgress, questionState, questionProgress, modelsState, modelDownload, settings,
-    meetingTitle, themName, meetingMetaLoaded, meetingMetaMode,
+    meetingTitle, themName, meetingMetaLoaded, meetingMetaMode, view,
   } from '../lib/store.js';
   import { transcribe, retrySave, save, openFolder } from '../lib/recorder.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
@@ -240,6 +240,17 @@
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
           <span class="button-copy grow">
             <strong>{$t('rightbar.modelPrewarming', { name: modelDlName })}</strong>
+          </span>
+        {:else if transcribing && $view === 'recorder'}
+          <!-- Single-spinner rule: on the recorder screen the central lens
+               already spins; the sidebar shows the bar without a second
+               spinner. History/transcript views own the sidebar spinner. -->
+          <span class="action-icon" aria-hidden="true"><span class="lamp lamp-lg"></span></span>
+          <span class="button-copy grow">
+            <strong>{$t('rightbar.' + transcribingLabel)}</strong>
+            <div class="progress" class:indeterminate={transcribingIndeterminate}><span class="progress-fill" style="width: {decoded.percent}%"></span></div>
+            {#if !transcribingIndeterminate}<small>{decoded.percent}%</small>{/if}
+            <button class="btn btn-danger btn-sm retry" on:click={cancelTranscription}>{$t('rightbar.cancelTranscription')}</button>
           </span>
         {:else if transcribing}
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
