@@ -122,6 +122,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   // its settings panel unfolds directly beneath the button (scales to many).
   const providers = [
     { key: 'openrouter', label: 'Open Router' },
+    { key: 'groq', label: 'Groq' },
     { key: 'openai', label: 'OpenAI' },
     { key: 'deepseek', label: 'DeepSeek API' },
     { key: 'ollama', label: 'Ollama' },
@@ -150,6 +151,11 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   let customSaving = false;
   let customError = '';
   let showCustomApiKey = false;
+  let groqAnalysisModel = '';
+  let groqModels = [];
+  let groqModelsLoaded = false;
+  let groqModelsLoading = false;
+  let groqError = '';
   let openrouterModel = RANDOM_MODEL;
   let openrouterModelChoice = RANDOM_MODEL;
   let openrouterModels = [{
@@ -282,6 +288,11 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   $: aiProvider = providers.find((p) => p.key === $settings.analysis_provider) || null;
   $: aiLabel = aiProvider ? aiProvider.label : $settings.analysis_provider;
   $: aiOk = capabilityReadiness.ai;
+  $: groqModelOptions = groqModels.map((model) => ({
+    value: model.id,
+    label: `${model.name || model.id} · ${Math.round(Number(model.context_length || 0) / 1000)}K`,
+  }));
+  $: selectedGroqModel = groqModels.find((model) => model.id === groqAnalysisModel) || null;
 
   function scrollToGroup(id) {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -424,6 +435,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     modelKind = 'all';
     modelSort = 'name';
     openrouterModel = $settings.openrouter_model || RANDOM_MODEL;
+    groqAnalysisModel = $settings.groq_analysis_model || '';
     customApiBaseUrl = $settings.custom_api_base_url || '';
     customApiModel = $settings.custom_api_model || '';
     customModels = [];
@@ -431,6 +443,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     customError = '';
     syncOpenrouterModelChoice();
     await loadOpenrouterModels(false);
+    await loadGroqModels();
   }
   $: if ($settingsOpen) load();
 
@@ -563,6 +576,41 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     }
     settings.update((s) => ({ ...s, analysis_provider: 'openrouter' }));
     showToast($t('settings.openrouterSelected'), 'ok');
+  }
+
+  async function loadGroqModels() {
+    if (groqModelsLoading) return;
+    groqModelsLoading = true;
+    groqError = '';
+    const r = await call('list_groq_analysis_models');
+    groqModelsLoading = false;
+    groqModels = Array.isArray(r?.models) ? r.models : [];
+    groqModelsLoaded = Boolean(r?.ok) && groqModels.length > 0;
+    groqError = r?.ok
+      ? ''
+      : (r?.error ? $msg(r.error) : $t('settings.catalogError'));
+    if (!groqModels.some((model) => model.id === groqAnalysisModel)) {
+      groqAnalysisModel = groqModels[0]?.id || groqAnalysisModel;
+    }
+  }
+
+  async function useGroq() {
+    const save = await call('set_groq_analysis_model', groqAnalysisModel);
+    if (!save?.ok) {
+      showToast(save?.error ? $msg(save.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    const r = await call('set_analysis_provider', 'groq');
+    if (!r?.ok) {
+      showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    settings.update((s) => ({
+      ...s,
+      analysis_provider: 'groq',
+      groq_analysis_model: groqAnalysisModel,
+    }));
+    showToast($t('settings.groqSelected'), 'ok');
   }
 
   function syncOpenrouterModelChoice() {
@@ -1247,6 +1295,59 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <Check size={16} />
                   {$settings.analysis_provider === 'openrouter'
                     ? $t('settings.providerActive')
+                    : $t('settings.useProvider')}
+                </button>
+              </div>
+            </section>
+                      {:else if p.key === 'groq'}
+            <section>
+              <div class="section-head">
+                <div>
+                  <h3>Groq</h3>
+                  <p>{$t('settings.groqAnalysisDesc')}</p>
+                </div>
+              </div>
+
+              {#if !groqReal}
+                <div class="setup-banner">
+                  <div>
+                    <strong>{$t('settings.groqKeyNeededTitle')}</strong>
+                    <span class="hint">{$t('settings.groqKeyNeededDesc')}</span>
+                  </div>
+                  <button class="btn btn-primary" on:click={() => activeSection = 'keys'}>{$t('settings.apiKeys')}</button>
+                </div>
+              {:else}
+                <span class="hint">{$t('settings.groqKeyShared')}</span>
+              {/if}
+
+              <label class="eyebrow field-label" for="groq-analysis-model">{$t('settings.selectModel')}</label>
+              <div class="model-row">
+                <Dropdown
+                  id="groq-analysis-model"
+                  value={groqAnalysisModel}
+                  options={groqModelOptions}
+                  disabled={groqModelsLoading || !groqModelsLoaded}
+                  ariaLabel={$t('settings.selectModel')}
+                  on:change={(e) => (groqAnalysisModel = e.detail)}
+                />
+              </div>
+              {#if groqError}<div class="hint model-error">{groqError}</div>{/if}
+              {#if selectedGroqModel?.strict_tpm}
+                <div class="notice warn">
+                  <strong>{$t('settings.groqStrictLimitTitle')}</strong>
+                  <span>{$t('settings.groqStrictLimit')}</span>
+                </div>
+              {/if}
+
+              <div class="actions">
+                <button
+                  class="btn btn-primary save"
+                  on:click={useGroq}
+                  disabled={groqModelsLoading || !groqModelsLoaded || !groqAnalysisModel}
+                >
+                  <Check size={16} />
+                  {$settings.analysis_provider === 'groq'
+                    ? $t('settings.saveAndUse')
                     : $t('settings.useProvider')}
                 </button>
               </div>

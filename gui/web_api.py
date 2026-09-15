@@ -37,8 +37,10 @@ from config import (
     CONTACT_EMAIL,
     CONTACT_NAME,
     CONTACT_TELEGRAM,
+    DEFAULT_GROQ_ANALYSIS_MODEL,
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
+    GROQ_ANALYSIS_MODELS,
     GROQ_MODELS,
     LIVE_STREAMING_MODELS,
     LIVE_TRANSCRIPTION_METHODS,
@@ -57,6 +59,7 @@ from config import (
     TEMPLATES_FILE,
     UI_LANGUAGES,
     WHISPER_MODELS,
+    groq_analysis_model,
     valid_openrouter_model_id,
 )
 from settings import Settings, load, save
@@ -804,6 +807,7 @@ class WebApi:
             "batch": self._batch_snapshot(),
             "openrouter_model": self.settings.openrouter_model,
             "analysis_provider": self.settings.analysis_provider,
+            "groq_analysis_model": self.settings.groq_analysis_model,
             "analysis_focus": self.settings.analysis_focus,
             "custom_api_base_url": self.settings.custom_api_base_url,
             "custom_api_model": self.settings.custom_api_model,
@@ -3600,6 +3604,38 @@ class WebApi:
         self._persist_settings()
         return {"ok": True, "model": model}
 
+    def set_groq_analysis_model(self, value: str) -> dict:
+        """Pin the Groq analysis model (catalog ids only; no free-form ids)."""
+        if self._configuration_locked():
+            return {"ok": False, "error": _msg("error.waitCurrentOp")}
+        model = (value or DEFAULT_GROQ_ANALYSIS_MODEL).strip()
+        if groq_analysis_model(model) is None:
+            return {"ok": False, "error": _msg("error.invalidGroqModel")}
+        self.settings.groq_analysis_model = model
+        self._persist_settings()
+        self._put("settings", {"groq_analysis_model": model})
+        return {"ok": True, "model": model}
+
+    def list_groq_analysis_models(self) -> dict:
+        """The curated Groq analysis catalog for the settings dropdown.
+
+        Static by design: Groq's /models endpoint mixes in transcription and
+        enterprise models with no free/paid metadata, while this catalog is
+        the honest, verified subset — each entry carries the selection-warning
+        flag and the chunk ceiling the run will actually use.
+        """
+        models = [
+            {
+                "id": model["id"],
+                "name": model["name"],
+                "context_length": model["context_length"],
+                "strict_tpm": model["strict_tpm"],
+                "max_chunk_chars": model["max_chunk_chars"],
+            }
+            for model in GROQ_ANALYSIS_MODELS
+        ]
+        return {"ok": True, "models": models}
+
     def set_analysis_provider(self, value: str) -> dict:
         """Select the provider used by both summary generation and Q&A."""
         if self._configuration_locked():
@@ -3781,9 +3817,17 @@ class WebApi:
 
         Only OpenRouter models with a known catalogue context window get a
         larger cap than the conservative 24k default; Custom APIs and the
-        random free router keep it. May fetch the model catalogue on a cold
-        cache — call it from a worker thread, never the UI thread.
+        random free router keep it. Groq models carry their own catalog
+        ceiling: the strict-TPM family must fit a request plus its answer
+        inside 8K tokens/minute, so it is capped below 24k regardless of its
+        context window. May fetch the model catalogue on a cold cache — call
+        it from a worker thread, never the UI thread.
         """
+        if provider == "groq":
+            entry = groq_analysis_model(model)
+            if entry:
+                return int(entry["max_chunk_chars"])
+            return MAX_CHUNK_CHARS
         if provider != "openrouter" or model == DEFAULT_OPENROUTER_MODEL:
             return MAX_CHUNK_CHARS
         context_length = None
@@ -3833,6 +3877,11 @@ class WebApi:
     def _resolve_analysis_model_name(self, provider: str, model_id: str) -> str:
         if provider == "openrouter":
             return self._resolve_model_name(model_id)
+        if provider == "groq":
+            entry = groq_analysis_model(model_id)
+            if entry:
+                return str(entry["name"])
+            return model_id
         cached = getattr(self, "_custom_models_cache", None) or []
         for model in cached:
             if model.get("id") == model_id:
@@ -3960,13 +4009,17 @@ class WebApi:
 
         OpenRouter is ready when its key is saved (the model has a default);
         Custom API is ready when a model is selected on a valid base URL —
-        the key stays optional because localhost servers rarely need one.
+        the key stays optional because localhost servers rarely need one;
+        Groq is ready when the shared transcription key is saved (the model
+        has a default).
         """
         provider = self.settings.analysis_provider
         if provider == "custom":
             base_url = str(self.settings.custom_api_base_url or "").strip()
             model = str(self.settings.custom_api_model or "").strip()
             return ("custom", bool(base_url and model))
+        if provider == "groq":
+            return ("groq", bool(getattr(self, "_groq_key", "")))
         return ("openrouter", bool(getattr(self, "_openrouter_key", "")))
 
     def get_glossary_draft_state(self) -> dict:
@@ -4041,7 +4094,11 @@ class WebApi:
         model = (
             self.settings.openrouter_model
             if provider == "openrouter"
-            else self.settings.custom_api_model
+            else (
+                self.settings.groq_analysis_model
+                if provider == "groq"
+                else self.settings.custom_api_model
+            )
         )
         try:
             if provider == "openrouter":
@@ -4052,6 +4109,11 @@ class WebApi:
                 # unexpected failure in the capability lookup) must surface
                 # as a localized payload, not a rejected JS promise.
                 structured = self._openrouter_supports_structured_output(model)
+            elif provider == "groq":
+                from analysis import groq as transport_module
+
+                request_json = transport_module._request_json
+                structured = True
             else:
                 from analysis import custom_api as transport_module
 
@@ -4071,7 +4133,11 @@ class WebApi:
                 api_key=(
                     self._openrouter_key
                     if provider == "openrouter"
-                    else self._custom_api_key
+                    else (
+                        self._groq_key
+                        if provider == "groq"
+                        else self._custom_api_key
+                    )
                 ),
                 base_url=self.settings.custom_api_base_url or "",
                 output_language=self.settings.ui_language or None,
@@ -4083,6 +4149,7 @@ class WebApi:
                 # not stall for minutes before the JSON appears.
                 disable_reasoning=(provider == "openrouter"),
                 disable_thinking=(provider == "custom"),
+                disable_reasoning_effort=(provider == "groq"),
                 # The same privacy contract as summary/Q&A: the user's
                 # data-collection choice travels with every OpenRouter
                 # request ("deny" unless explicitly allowed).
@@ -8028,6 +8095,8 @@ class WebApi:
         provider = self.settings.analysis_provider
         if provider == "openrouter" and not self._openrouter_key:
             return {"ok": False, "error": _msg("error.noOpenrouterKey")}
+        if provider == "groq" and not self._groq_key:
+            return {"ok": False, "error": _msg("error.noGroqAnalysisKey")}
         if provider == "custom" and (
             not self.settings.custom_api_base_url
             or not self.settings.custom_api_model
@@ -8040,11 +8109,19 @@ class WebApi:
         if snapshot is None:
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
         job_gen, content_gen, job_stem, segments = snapshot
-        key = self._openrouter_key if provider == "openrouter" else self._custom_api_key
+        key = (
+            self._openrouter_key
+            if provider == "openrouter"
+            else (self._groq_key if provider == "groq" else self._custom_api_key)
+        )
         model = (
             self.settings.openrouter_model
             if provider == "openrouter"
-            else self.settings.custom_api_model
+            else (
+                self.settings.groq_analysis_model
+                if provider == "groq"
+                else self.settings.custom_api_model
+            )
         )
         custom_base_url = self.settings.custom_api_base_url
 
@@ -8174,6 +8251,21 @@ class WebApi:
                         output_language=self._analysis_output_language(segments),
                         focus=focus,
                         disable_reasoning=not self.settings.analysis_reasoning,
+                        on_event=on_event,
+                    )
+                elif provider == "groq":
+                    from analysis.groq import analyze_transcript as run_analysis
+
+                    result = run_analysis(
+                        segments,
+                        key,
+                        model=model,
+                        progress=progress,
+                        cancel=cancel,
+                        output_language=self._analysis_output_language(segments),
+                        focus=focus,
+                        disable_reasoning=not self.settings.analysis_reasoning,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
                         on_event=on_event,
                     )
                 else:
@@ -8335,7 +8427,11 @@ class WebApi:
         model_id = (
             self.settings.openrouter_model
             if provider == "openrouter"
-            else self.settings.custom_api_model
+            else (
+                self.settings.groq_analysis_model
+                if provider == "groq"
+                else self.settings.custom_api_model
+            )
         )
         prompt_price = None
         completion_price = None
@@ -8345,6 +8441,10 @@ class WebApi:
                 "ok": bool(getattr(self, "_custom_models_cache", None)),
                 "models": getattr(self, "_custom_models_cache", None) or [],
             }
+        elif provider == "groq":
+            # Groq reports no per-token prices; the estimate stays honest
+            # with token counts only.
+            pass
         elif model_id == DEFAULT_OPENROUTER_MODEL:
             prompt_price = 0.0
             completion_price = 0.0
@@ -8458,6 +8558,8 @@ class WebApi:
         provider = self.settings.analysis_provider
         if provider == "openrouter" and not self._openrouter_key:
             return {"ok": False, "error": _msg("error.noOpenrouterKey")}
+        if provider == "groq" and not self._groq_key:
+            return {"ok": False, "error": _msg("error.noGroqAnalysisKey")}
         if provider == "custom" and (
             not self.settings.custom_api_base_url
             or not self.settings.custom_api_model
@@ -8472,11 +8574,19 @@ class WebApi:
         if snapshot is None:
             return {"ok": False, "error": _msg("error.waitCurrentOp")}
         job_gen, content_gen, job_stem, segments, history = snapshot
-        key = self._openrouter_key if provider == "openrouter" else self._custom_api_key
+        key = (
+            self._openrouter_key
+            if provider == "openrouter"
+            else (self._groq_key if provider == "groq" else self._custom_api_key)
+        )
         model = (
             self.settings.openrouter_model
             if provider == "openrouter"
-            else self.settings.custom_api_model
+            else (
+                self.settings.groq_analysis_model
+                if provider == "groq"
+                else self.settings.custom_api_model
+            )
         )
         custom_base_url = self.settings.custom_api_base_url
 
@@ -8504,6 +8614,19 @@ class WebApi:
                         history=history,
                         progress=progress,
                         cancel=cancel,
+                    )
+                elif provider == "groq":
+                    from analysis.groq import answer_question
+
+                    answer = answer_question(
+                        segments,
+                        key,
+                        clean_question,
+                        model=model,
+                        history=history,
+                        progress=progress,
+                        cancel=cancel,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
                     )
                 else:
                     from analysis import answer_question
@@ -8618,6 +8741,8 @@ class WebApi:
         provider = self.settings.analysis_provider
         if provider == "openrouter" and not self._openrouter_key:
             return {"ok": False, "error": _msg("error.noOpenrouterKey")}
+        if provider == "groq" and not self._groq_key:
+            return {"ok": False, "error": _msg("error.noGroqAnalysisKey")}
         if provider == "custom" and (
             not self.settings.custom_api_base_url
             or not self.settings.custom_api_model
@@ -8644,11 +8769,19 @@ class WebApi:
             self._live_question_error = ""
             live_gen = self._live_gen
             history = copy.deepcopy(self._live_question_history[-6:])
-        key = self._openrouter_key if provider == "openrouter" else self._custom_api_key
+        key = (
+            self._openrouter_key
+            if provider == "openrouter"
+            else (self._groq_key if provider == "groq" else self._custom_api_key)
+        )
         model = (
             self.settings.openrouter_model
             if provider == "openrouter"
-            else self.settings.custom_api_model
+            else (
+                self.settings.groq_analysis_model
+                if provider == "groq"
+                else self.settings.custom_api_model
+            )
         )
         custom_base_url = self.settings.custom_api_base_url
 
@@ -8670,6 +8803,14 @@ class WebApi:
                         segments, key, clean_question,
                         base_url=custom_base_url, model=model, history=history,
                         progress=progress, cancel=cancel,
+                    )
+                elif provider == "groq":
+                    from analysis.groq import answer_question
+
+                    answer = answer_question(
+                        segments, key, clean_question, model=model,
+                        history=history, progress=progress, cancel=cancel,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
                     )
                 else:
                     from analysis import answer_question

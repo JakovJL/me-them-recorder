@@ -138,113 +138,16 @@ def _read_error(exc: urllib.error.HTTPError) -> str:
         return ""
 
 
-def _streaming_body(payload: dict[str, Any]) -> dict[str, Any]:
-    """The streaming-branch request body (never mutates the input payload)."""
-    return {
-        **payload,
-        "stream": True,
-        "stream_options": {"include_usage": True},
-    }
+# Streaming helpers moved to the provider-neutral core (the Groq transport
+# shares them); the wrapper pins the OpenRouter error prefix so focused tests
+# and existing importers keep their exact behavior.
+_streaming_body = core._streaming_body
 
 
-def _decode_line(raw: Any) -> str:
-    if isinstance(raw, bytes):
-        return raw.decode("utf-8", errors="replace")
-    return raw
-
-
-def _read_stream(
-    response: Any,
-    on_delta: Callable[[str, str], None] | None,
-    cancel: threading.Event | None,
-) -> dict[str, Any]:
-    """Consume one SSE chat-completion stream into the blocking response shape.
-
-    Reasoning and content delta texts are forwarded through ``on_delta`` as
-    they arrive; the returned dict keeps the exact blocking-path shape so
-    ``_usage_of``, ``_content_from_response``, and the adaptive retries in
-    ``core._request_validated`` work unchanged. The cancel flag is observed
-    between lines; ``[DONE]`` ends the stream; a non-dict JSON event (the
-    parser tolerates any JSON value) is skipped.
-    """
-    content_parts: list[str] = []
-    last_model = ""
-    usage: dict[str, Any] | None = None
-    finish_reason = "stop"
-    if cancel is not None and cancel.is_set():
-        raise AnalysisCancelled()
-    for raw_line in response:
-        line = _decode_line(raw_line)
-        # Between-lines cancel checkpoint, ahead of every skip branch: the
-        # silent phase of a reasoning model (blank lines, keep-alive
-        # comments, non-dict events) must honor a cancel too, not only lines
-        # that carry a delta. A line whose read observed the cancel is
-        # dropped — its text would be discarded by the consumer anyway.
-        if cancel is not None and cancel.is_set():
-            raise AnalysisCancelled()
-        if not line.strip():
-            continue
-        if line.lstrip().startswith("{"):
-            # The server ignored ``stream`` and answered a plain JSON body
-            # (SSE keep-alive comments may have preceded it): degrade
-            # gracefully to the blocking parse.
-            rest = "".join(_decode_line(part) for part in response)
-            return json.loads(line + rest)
-        event = core.parse_sse_line(line)
-        if event is None or not isinstance(event, dict):
-            continue
-        if event.get("_done"):
-            break
-        if event.get("error") is not None:
-            # OpenRouter reports routing/provider failures as SSE error
-            # events; surface the real message instead of assembling an
-            # empty completion that would burn adaptive retries.
-            detail = event["error"]
-            message = (
-                str(detail.get("message") or "").strip()
-                if isinstance(detail, dict)
-                else ""
-            )
-            raise AnalysisError(
-                f"OpenRouter: {message}" if message
-                else "OpenRouter вернул ошибку в потоковом ответе"
-            )
-        model = event.get("model")
-        if isinstance(model, str) and model:
-            last_model = model
-        if isinstance(event.get("usage"), dict):
-            usage = event["usage"]
-        choices = event.get("choices")
-        if not isinstance(choices, list) or not choices:
-            continue
-        choice = choices[0] if isinstance(choices[0], dict) else None
-        if isinstance(choice, dict):
-            # OpenAI-compatible servers report the finish reason on the
-            # choice, not the event; the event-level fallback tolerates
-            # servers that flatten it. The blocking shape (and with it the
-            # adaptive length/truncation handling in core) depends on this.
-            reason = choice.get("finish_reason") or event.get("finish_reason")
-            if isinstance(reason, str) and reason:
-                finish_reason = reason
-        delta = choice.get("delta") if isinstance(choice, dict) else None
-        if not isinstance(delta, dict):
-            continue
-        reasoning = delta.get("reasoning")
-        if isinstance(reasoning, str) and reasoning and on_delta is not None:
-            on_delta("reasoning", reasoning)
-        text = delta.get("content")
-        if isinstance(text, str) and text:
-            content_parts.append(text)
-            if on_delta is not None:
-                on_delta("content", text)
-    return {
-        "choices": [
-            {"message": {"content": "".join(content_parts)},
-             "finish_reason": finish_reason}
-        ],
-        "model": last_model,
-        **({"usage": usage} if usage is not None else {}),
-    }
+def _read_stream(response: Any, on_delta, cancel) -> dict[str, Any]:
+    return core._read_stream(
+        response, on_delta, cancel, provider_name="OpenRouter"
+    )
 
 
 def _request_json(

@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.215"
+APP_VERSION = "0.1.0-alpha.216"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
@@ -239,7 +239,69 @@ GROQ_MAX_RETRIES = 5
 # The automatic free router is the safe default. A user may pin another
 # OpenRouter defaults to its random free router; settings may pin any model.
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
-ANALYSIS_PROVIDERS = ("openrouter", "custom")
+ANALYSIS_PROVIDERS = ("openrouter", "groq", "custom")
+
+# Curated Groq analysis catalog (free/Developer-tier facts from Groq's docs;
+# they float, the runtime truth lives in the X-RateLimit-* response headers,
+# which the transport logs). ``max_chunk_chars`` bounds one transcript part so
+# a request plus its answer fit the model's minute window: compound runs at
+# 70K tokens/min and keeps the standard 24k split, the gpt-oss/qwen family is
+# capped at 8K tokens/min where 24k characters of Russian text (~8-12K tokens)
+# would 429 on the very first request — 12k keeps the round trip inside the
+# window. ``strict_tpm`` drives the settings-UI selection warning.
+GROQ_ANALYSIS_MODELS = (
+    {
+        "id": "groq/compound",
+        "name": "Compound",
+        "family": "compound",
+        "context_length": 131072,
+        "max_chunk_chars": 24000,
+        "strict_tpm": False,
+    },
+    {
+        "id": "groq/compound-mini",
+        "name": "Compound Mini",
+        "family": "compound",
+        "context_length": 131072,
+        "max_chunk_chars": 24000,
+        "strict_tpm": False,
+    },
+    {
+        "id": "openai/gpt-oss-120b",
+        "name": "GPT-OSS 120B",
+        "family": "gpt-oss",
+        "context_length": 131072,
+        "max_chunk_chars": 12000,
+        "strict_tpm": True,
+    },
+    {
+        "id": "openai/gpt-oss-20b",
+        "name": "GPT-OSS 20B",
+        "family": "gpt-oss",
+        "context_length": 131072,
+        "max_chunk_chars": 12000,
+        "strict_tpm": True,
+    },
+    {
+        "id": "qwen/qwen3.8-27b",
+        "name": "Qwen3 8B×27B (preview)",
+        "family": "qwen",
+        "context_length": 131042,
+        "max_chunk_chars": 12000,
+        "strict_tpm": True,
+    },
+)
+DEFAULT_GROQ_ANALYSIS_MODEL = "groq/compound"
+
+
+def groq_analysis_model(model_id: object) -> dict | None:
+    """Return the catalog entry for ``model_id`` or ``None`` when unknown."""
+    if not isinstance(model_id, str):
+        return None
+    return next(
+        (model for model in GROQ_ANALYSIS_MODELS if model["id"] == model_id.strip()),
+        None,
+    )
 
 
 def valid_openrouter_model_id(value: object) -> bool:

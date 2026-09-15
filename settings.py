@@ -16,6 +16,7 @@ from typing import Any
 
 from config import (
     ANALYSIS_PROVIDERS,
+    DEFAULT_GROQ_ANALYSIS_MODEL,
     DEFAULT_RECORDING_AUDIO_FORMAT,
     DEFAULT_OPENROUTER_MODEL,
     ENGINES,
@@ -31,6 +32,7 @@ from config import (
     SETTINGS_FILE,
     SUPPORTED_LANGUAGES,
     UI_LANGUAGES,
+    groq_analysis_model,
     WHISPER_MODELS,
     valid_openrouter_model_id,
 )
@@ -84,6 +86,9 @@ class Settings:
     groq_model: str = "whisper-large-v3-turbo"
     # OpenRouter random free router or an explicitly selected model.
     openrouter_model: str = DEFAULT_OPENROUTER_MODEL
+    # Groq analysis model id (config.GROQ_ANALYSIS_MODELS). Distinct from the
+    # transcription ``groq_model``; reuses the same GROQ_API_KEY credential.
+    groq_analysis_model: str = DEFAULT_GROQ_ANALYSIS_MODEL
     # Provider used for explicit summary and transcript Q&A actions.
     analysis_provider: str = "openrouter"
     # Default "summary focus": which sections a meeting analysis includes
@@ -376,6 +381,10 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["openrouter_allow_data_collection"] = False
     if merged.get("analysis_provider") not in ANALYSIS_PROVIDERS:
         merged["analysis_provider"] = "openrouter"
+    # A stale or hand-edited Groq analysis model falls back to the catalog
+    # default so the provider stays usable without a settings edit.
+    if groq_analysis_model(merged.get("groq_analysis_model")) is None:
+        merged["groq_analysis_model"] = DEFAULT_GROQ_ANALYSIS_MODEL
     if not isinstance(merged.get("custom_api_base_url"), str):
         merged["custom_api_base_url"] = ""
     else:

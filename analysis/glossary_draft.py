@@ -123,6 +123,7 @@ def _payload(
     existing_terms: object = (),
     disable_reasoning: bool = False,
     disable_thinking: bool = False,
+    disable_reasoning_effort: bool = False,
     provider_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     system_prompt = (
@@ -185,6 +186,15 @@ def _payload(
         # GLM endpoints control the same thing with their own field; the
         # Custom transport strips it and retries when an endpoint rejects it.
         payload["thinking"] = {"type": "disabled"}
+    if disable_reasoning_effort:
+        # Groq mirrors core._payload: qwen accepts "none" (a true disable),
+        # gpt-oss only low/medium/high so "low" minimizes the hidden pass,
+        # compound has no switch and stays untouched. A 400 on the field is
+        # answered by the Groq transport's strip-and-retry.
+        if model.startswith("qwen/"):
+            payload["reasoning_effort"] = "none"
+        elif not model.startswith("groq/compound"):
+            payload["reasoning_effort"] = "low"
     return payload
 
 
@@ -281,6 +291,7 @@ def generate_glossary_draft(
     existing: object = None,
     disable_reasoning: bool = False,
     disable_thinking: bool = False,
+    disable_reasoning_effort: bool = False,
     provider_options: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Generate a template draft; returns the serialized entry list.
@@ -317,6 +328,7 @@ def generate_glossary_draft(
         existing_terms=existing,
         disable_reasoning=disable_reasoning,
         disable_thinking=disable_thinking,
+        disable_reasoning_effort=disable_reasoning_effort,
         provider_options=provider_options,
     )
     entries, _model = _request_validated(

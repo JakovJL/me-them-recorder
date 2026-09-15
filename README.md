@@ -382,7 +382,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1106 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1127 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -446,7 +446,18 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.215** — summary generation streams: the
+Current release: **v0.1.0-alpha.216** — Groq joins OpenRouter and Custom API
+as a first-class analysis provider for summary, Q&A, and glossary drafts
+(the panel sits right under Open Router): it reuses the transcription Groq
+key, offers a curated catalog — groq/compound (default), compound-mini,
+gpt-oss-120b/20b, qwen3.8-27b — with per-model chunk ceilings that respect
+the free tier's tokens-per-minute windows (compound 70K → 24k-character
+parts; gpt-oss/qwen 8K → 12k) and a yellow selection warning on the
+strict-TPM models; qwen gets `reasoning_format: parsed` under JSON mode and
+the reasoning toggle maps to `reasoning_effort` (none/low), the transport
+sends an app User-Agent because Groq's Cloudflare 403s bare python-urllib,
+and every pass logs the real remaining budget from the X-RateLimit headers.
+The previous release made summary generation stream: the
 Summary tab's loading state is a live phase card read straight off the
 provider's response stream — a stepper (Sending · Reasoning · Writing ·
 Merging · Polishing; Merging only for multi-part runs), a crossfading phase
@@ -454,7 +465,7 @@ icon that breathes while tokens flow, the tail of the model's live
 reasoning, an accepted-characters counter over a shimmer placeholder, and a
 parts meter with a flow stripe and an elapsed clock — a 90-second silence
 guard replaces a fixed HTTP timeout as the stream's liveness check, and
-Cancel stops the run between stream lines instantly. The previous release
+Cancel stops the run between stream lines instantly. The release before that
 made the Summary tab
 honest before and
 after a run: the empty state is a title, a description, and one icon-free

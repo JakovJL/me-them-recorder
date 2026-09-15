@@ -124,21 +124,9 @@ def _retry_delay(exc: urllib.error.HTTPError, attempt: int) -> float:
         return float(2**attempt)
 
 
-def _structured_output_rejected(message: str) -> bool:
-    lowered = message.lower()
-    return any(
-        marker in lowered
-        for marker in (
-            "response_format",
-            "json_schema",
-            "json schema",
-            "structured output",
-            "structured response",
-        )
-    ) and any(
-        marker in lowered
-        for marker in ("unsupported", "not support", "unknown", "invalid")
-    )
+# Shared with the Groq transport via the provider-neutral core; the alias
+# keeps the historical private import path working.
+_structured_output_rejected = core.structured_output_rejected
 
 
 def _stream_rejected(message: str) -> bool:

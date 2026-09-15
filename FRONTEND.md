@@ -96,13 +96,15 @@ Two directions, both thread-safe:
    `{speaker_id: custom_name}` mapping for finalized Room/import/Online-room voices),
    `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
+  `set_groq_analysis_model`, `list_groq_analysis_models` (curated catalog
+  with `strict_tpm` + `max_chunk_chars` per model),
   `set_analysis_provider`, `set_animations`, `set_language`, `set_local_device`,
   `set_theme`, `set_theme_style`, `set_recording_audio_format`, `set_delete_wav`,
   `set_auto_save_transcript`, `set_auto_save_analysis`, `set_glossary_auto_apply`,
   `set_analysis_reasoning`,
   `get_glossary_draft_state()` (→ `{ok, ready, provider}` gating the hub's
   AI "Generate" button; OpenRouter ready ⇔ key saved, Custom ⇔ model + base
-  URL, key optional), `generate_glossary_draft(description)` (→
+  URL, key optional, Groq ⇔ the shared Groq key saved), `generate_glossary_draft(description)` (→
   `{ok, entries}` or `{ok: false, error}`; sends only the description, never
   persists),
   `list_devices`, `set_devices`,
@@ -1095,24 +1097,31 @@ string lives in the frontend dictionary.
    update card keeps the title, description, and current status at full width,
    with the automatic-check toggle and manual-check button in a separate
    wrapping action row so localized labels do not squeeze the explanatory text.
-   Within the AI-models section five ordinary provider buttons (Open Router,
-   OpenAI, DeepSeek API, Ollama, Custom API) are stacked vertically, one per
+   Within the AI-models section six ordinary provider buttons (Open Router,
+   Groq, OpenAI, DeepSeek API, Ollama, Custom API) are stacked vertically, one per
    row, each a self-contained accordion item that starts collapsed. Clicking a
    button unfolds its settings panel DIRECTLY BENEATH that button (not at the
    bottom of the list), and collapses any other open one; clicking the open
    button again collapses it. This keeps the panel next to its trigger even
-   with many providers. Open Router and Custom API have active panels; OpenAI,
+   with many providers. Open Router, Groq, and Custom API have active panels;
+   OpenAI,
    DeepSeek API, and Ollama retain the "coming soon" note.
    The OpenRouter model catalogue lives inside the Open Router item. The model
    section contains the searchable current catalogue, visible free/paid
-  filter buttons, name/reliability/context/price sorting, selected-model and
-  compatibility notices, per-million-token prices, random/manual choices, and
-  explicit provider-data consent. The Custom API panel accepts an HTTP(S) API
-  root, an optional key, loads `{data: [{id}]}` from `/models`, and activates a
-  selected model only after that list succeeds. A saved model remains shown
-  during a later outage. Active-provider badges and actions switch summary and
-  Q&A together without deleting the other provider's configuration. API keys
-  use provider cards that explain each
+   filter buttons, name/reliability/context/price sorting, selected-model and
+   compatibility notices, per-million-token prices, random/manual choices, and
+   explicit provider-data consent. The Groq panel sits between Open Router and
+   Custom API: it reuses the transcription Groq key (without one it shows a
+   banner linking to the Keys section), serves the curated catalog from
+   `list_groq_analysis_models` as a dropdown, and shows a yellow notice when
+   the selected model is strict-TPM (gpt-oss/qwen on the free tier's 8K
+   tokens-per-minute cap; compound carries no warning). "Use" saves the model
+   and activates the provider in one action. The Custom API panel accepts an HTTP(S) API
+   root, an optional key, loads `{data: [{id}]}` from `/models`, and activates a
+   selected model only after that list succeeds. A saved model remains shown
+   during a later outage. Active-provider badges and actions switch summary and
+   Q&A together without deleting the other provider's configuration. API keys
+   use provider cards that explain each
    key's purpose. The dedicated **Appearance** section holds the visual style
   picker (``studio`` console vs the former ``indigo`` look, persisted as
   `settings.theme_style` via `set_theme_style`), the dark/light toggle, and the

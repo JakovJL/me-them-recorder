@@ -37,7 +37,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
     `local_engine` (`local` | `nemotron` | `native`;
     `config.LOCAL_ENGINE_KEYS`) — the remembered local engine the sidebar Type
     toggle restores across a Cloud session — `analysis_provider`, selected
-    OpenRouter model/privacy policy, Custom API base URL/model, language,
+    OpenRouter model/privacy policy, Groq analysis model, Custom API base URL/model, language,
     microphone/loopback identity and Auto mode,
     source-audio format/deletion behavior, automatic transcript saving, theme,
     theme,
@@ -116,8 +116,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `analysis_reasoning` (default `true`) lets the analysis model use its
   hidden-reasoning pass for the meeting summary. When off, summary requests
   carry the provider's reasoning-off switch — `reasoning: {"enabled": false}`
-  on OpenRouter, `thinking: {"type": "disabled"}` on GLM endpoints, both with
-  a strip-and-retry fallback for endpoints that reject the field. The
+  on OpenRouter, `thinking: {"type": "disabled"}` on GLM endpoints,
+  `reasoning_effort: "none"` on Groq qwen models / `"low"` on gpt-oss
+  (compound exposes no switch and stays untouched), all with a
+  strip-and-retry fallback for endpoints that reject the field. The
   Summary tab toggle persists via `set_analysis_reasoning` (same
   persist-and-emit contract); Q&A always keeps reasoning.
 - `glossary_auto_apply` (default `false`) runs the deterministic glossary post
@@ -164,11 +166,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   together with its answer. Draft requests switch off hidden reasoning per
   provider — OpenRouter receives `reasoning: {"enabled": false}`, Custom/GLM
   endpoints `thinking: {"type": "disabled"}` (stripped and retried when a
-  400 rejects the field) — so hybrid-reasoning models answer in seconds
-  instead of stalling in their reasoning pass.
+  400 rejects the field), Groq `reasoning_effort` (`"none"` on qwen, `"low"`
+  on gpt-oss, nothing on compound) — so hybrid-reasoning models answer in
+  seconds instead of stalling in their reasoning pass.
   `get_glossary_draft_state()` reports
   provider readiness (OpenRouter ⇔ key saved; Custom ⇔ model + base URL, key
-  optional) with no caching.
+  optional; Groq ⇔ the shared transcription key saved) with no caching.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
    `"wav"`. `set_recording_audio_format(value)` persists the choice for new
    recordings; old source files are neither converted nor hidden. The legacy
@@ -1159,6 +1162,44 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   retry mapping, the reset signal per streaming attempt, and the
   plain-JSON-body degradation are identical to the OpenRouter transport, and
   `custom_api.analyze_transcript` forwards `on_event` the same way.
+- The Groq transport (`analysis/groq.py`) is a third analysis provider
+  (`config.ANALYSIS_PROVIDERS = ("openrouter", "groq", "custom")`) selected
+  after OpenRouter in Settings. It reuses the transcription
+  `GROQ_API_KEY` credential and hits Groq's OpenAI-compatible
+  `chat/completions` endpoint with a curated catalog
+  (`config.GROQ_ANALYSIS_MODELS`): `groq/compound` (default),
+  `groq/compound-mini`, `openai/gpt-oss-120b/20b`, and `qwen/qwen3.8-27b`
+  — each entry carries the model family, the context window, a
+  `max_chunk_chars` ceiling, and a `strict_tpm` flag that drives the
+  settings-UI warning. The catalog is deliberate: Groq's llama models are
+  enterprise-only and its `/models` endpoint mixes in transcription models
+  with no pricing metadata. `list_groq_analysis_models` serves the catalog
+  to the UI; `set_groq_analysis_model` persists a catalog id; unknown ids
+  normalize back to the default on settings load. The chunk cap is
+  per-model, not per-provider — compound runs at 70K tokens/minute (free
+  tier) and keeps the 24k split, while the gpt-oss/qwen family is capped at
+  8K tokens/minute where 24k characters of Russian text would 429 on the
+  first request, so those models cap at 12k characters
+  (`_resolve_chunk_cap` reads the catalog). Compound tools
+  (web_search/visit_website/code_interpreter) are Groq defaults — the app
+  sends no `compound_custom` and the model decides. Groq specifics in the
+  transport: every request carries an app `User-Agent` because Groq's
+  Cloudflare 403s the bare python-urllib signature (error 1010) before the
+  API is reached (the transcription engine never noticed — the official groq
+  SDK sends its own); qwen payloads under JSON mode get
+  `reasoning_format: "parsed"` (the `"raw"` default is a hard 400 there, and
+  `"parsed"` routes reasoning into `delta.reasoning` for the live phase); a
+  400 naming `reasoning_effort` strips the field and retries; a rejected
+  `response_format` raises `StructuredOutputUnsupported` for the core's
+  plain-JSON downgrade; and every HTTP pass logs the real remaining budget
+  from the `X-RateLimit-Remaining-Requests/Tokens` response headers — the
+  only honest limit numbers, since published tiers float. Streaming
+  (`_read_stream` shared with OpenRouter in `core.py`), the idle guard, the
+  reset protocol, usage normalization (Groq reports no cost — the footer
+  shows token counts only), and the adaptive retries are identical to the
+  other transports. Live-verified with a free-tier key: `groq/compound`
+  answered a strict JSON instruction through the blocking path and streamed
+  content + reasoning deltas through the SSE path.
 - Live-verified against a real provider: `deepseek-v4-flash` reasons
   adaptively — the structured summary request produced zero reasoning tokens
   even with reasoning left enabled, while an explicitly reasoning-enabled

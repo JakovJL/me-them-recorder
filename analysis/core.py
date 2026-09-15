@@ -40,6 +40,13 @@ MAX_RESULT_RETRIES = 3
 # endpoints") for capped models.
 MAX_RESULT_TOKENS = 12_000
 _TRUNCATION_REASONS = {"length", "max_tokens", "max_output_tokens"}
+# Per-provider reasoning-off switch (``_payload`` branches on the value).
+# Unknown providers map to None — no switch is sent.
+REASONING_DISABLE_FIELDS = {
+    "openrouter": "reasoning",
+    "custom": "thinking",
+    "groq": "reasoning_effort",
+}
 
 
 def chunk_cap_for_context(context_length: int | None) -> int:
@@ -93,6 +100,118 @@ def parse_sse_line(line: str) -> dict[str, Any] | None:
         return json.loads(data)
     except json.JSONDecodeError as exc:
         raise AnalysisError("Провайдер вернул некорректный потоковый ответ") from exc
+
+
+def _streaming_body(payload: dict[str, Any]) -> dict[str, Any]:
+    """The streaming-branch request body (never mutates the input payload)."""
+    return {
+        **payload,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+    }
+
+
+def _decode_stream_line(raw: Any) -> str:
+    if isinstance(raw, bytes):
+        return raw.decode("utf-8", errors="replace")
+    return raw
+
+
+def _read_stream(
+    response: Any,
+    on_delta: Callable[[str, str], None] | None,
+    cancel: threading.Event | None,
+    provider_name: str = "Analysis provider",
+) -> dict[str, Any]:
+    """Consume one SSE chat-completion stream into the blocking response shape.
+
+    Reasoning and content delta texts are forwarded through ``on_delta`` as
+    they arrive; the returned dict keeps the exact blocking-path shape so
+    ``_usage_of``, ``_content_from_response``, and the adaptive retries in
+    ``_request_validated`` work unchanged. The cancel flag is observed
+    between lines; ``[DONE]`` ends the stream; a non-dict JSON event (the
+    parser tolerates any JSON value) is skipped. Provider-neutral: shared by
+    the OpenRouter and Groq transports; SSE error events surface as
+    ``AnalysisError`` prefixed with ``provider_name``.
+    """
+    content_parts: list[str] = []
+    last_model = ""
+    usage: dict[str, Any] | None = None
+    finish_reason = "stop"
+    if cancel is not None and cancel.is_set():
+        raise AnalysisCancelled()
+    for raw_line in response:
+        line = _decode_stream_line(raw_line)
+        # Between-lines cancel checkpoint, ahead of every skip branch: the
+        # silent phase of a reasoning model (blank lines, keep-alive
+        # comments, non-dict events) must honor a cancel too, not only lines
+        # that carry a delta. A line whose read observed the cancel is
+        # dropped — its text would be discarded by the consumer anyway.
+        if cancel is not None and cancel.is_set():
+            raise AnalysisCancelled()
+        if not line.strip():
+            continue
+        if line.lstrip().startswith("{"):
+            # The server ignored ``stream`` and answered a plain JSON body
+            # (SSE keep-alive comments may have preceded it): degrade
+            # gracefully to the blocking parse.
+            rest = "".join(_decode_stream_line(part) for part in response)
+            return json.loads(line + rest)
+        event = parse_sse_line(line)
+        if event is None or not isinstance(event, dict):
+            continue
+        if event.get("_done"):
+            break
+        if event.get("error") is not None:
+            # Providers report routing/server failures as SSE error events;
+            # surface the real message instead of assembling an empty
+            # completion that would burn adaptive retries.
+            detail = event["error"]
+            message = (
+                str(detail.get("message") or "").strip()
+                if isinstance(detail, dict)
+                else ""
+            )
+            raise AnalysisError(
+                f"{provider_name}: {message}" if message
+                else f"{provider_name} вернул ошибку в потоковом ответе"
+            )
+        model = event.get("model")
+        if isinstance(model, str) and model:
+            last_model = model
+        if isinstance(event.get("usage"), dict):
+            usage = event["usage"]
+        choices = event.get("choices")
+        if not isinstance(choices, list) or not choices:
+            continue
+        choice = choices[0] if isinstance(choices[0], dict) else None
+        if isinstance(choice, dict):
+            # OpenAI-compatible servers report the finish reason on the
+            # choice, not the event; the event-level fallback tolerates
+            # servers that flatten it. The blocking shape (and with it the
+            # adaptive length/truncation handling in core) depends on this.
+            reason = choice.get("finish_reason") or event.get("finish_reason")
+            if isinstance(reason, str) and reason:
+                finish_reason = reason
+        delta = choice.get("delta") if isinstance(choice, dict) else None
+        if not isinstance(delta, dict):
+            continue
+        reasoning = delta.get("reasoning")
+        if isinstance(reasoning, str) and reasoning and on_delta is not None:
+            on_delta("reasoning", reasoning)
+        text = delta.get("content")
+        if isinstance(text, str) and text:
+            content_parts.append(text)
+            if on_delta is not None:
+                on_delta("content", text)
+    return {
+        "choices": [
+            {"message": {"content": "".join(content_parts)},
+             "finish_reason": finish_reason}
+        ],
+        "model": last_model,
+        **({"usage": usage} if usage is not None else {}),
+    }
 
 
 class AnalysisError(RuntimeError):
@@ -514,6 +633,15 @@ def _payload(
         # GLM endpoints control the same thing with their own field; the
         # Custom transport strips it and retries when an endpoint rejects it.
         payload["thinking"] = {"type": "disabled"}
+    elif reasoning_field == "reasoning_effort":
+        # Groq: qwen accepts "none" (a true disable); gpt-oss only exposes
+        # low/medium/high, so "low" minimizes the hidden pass; compound has
+        # no reasoning switch at all and stays untouched. A 400 on the field
+        # is answered by the Groq transport's strip-and-retry.
+        if model.startswith("qwen/"):
+            payload["reasoning_effort"] = "none"
+        elif not model.startswith("groq/compound"):
+            payload["reasoning_effort"] = "low"
     if provider_options is not None:
         payload["provider"] = copy.deepcopy(provider_options)
     if structured_output:
@@ -770,6 +898,33 @@ def _append_system_instruction(payload: dict[str, Any], instruction: str) -> Non
             current = str(message.get("content") or "").rstrip()
             message["content"] = f"{current}\n{instruction}"
             return
+
+
+def structured_output_rejected(message: str) -> bool:
+    """Whether a provider 400 message says structured output was rejected.
+
+    Shared rejection-shape detector: the transports raise
+    ``StructuredOutputUnsupported`` when this fires, and the core answers
+    with the plain-JSON downgrade.
+    """
+    lowered = message.lower()
+    return any(
+        marker in lowered
+        for marker in (
+            "response_format",
+            "json_schema",
+            "json schema",
+            "structured output",
+            "structured response",
+        )
+    ) and any(
+        marker in lowered
+        for marker in ("unsupported", "not support", "unknown", "invalid")
+    )
+
+
+# Historical private name kept for the Custom transport's imports/tests.
+_structured_output_rejected = structured_output_rejected
 
 
 def _length_retry_payload(payload: dict[str, Any]) -> dict[str, Any] | None:
@@ -1151,9 +1306,7 @@ def analyze_transcript(
     actual_models: list[str] = []
     system_prompt = _analysis_system_prompt(output_language, focus)
     reasoning_field = (
-        ("reasoning" if provider == "openrouter" else "thinking")
-        if disable_reasoning
-        else None
+        REASONING_DISABLE_FIELDS.get(provider) if disable_reasoning else None
     )
     usage_events: list[dict[str, Any]] = []
 
