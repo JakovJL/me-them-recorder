@@ -672,6 +672,7 @@ def test_local_setup_plan_nemotron_room_also_lists_torch_runtime(monkeypatch):
         },
     )
     monkeypatch.setattr("model_manager.is_pyannote_downloaded", lambda *args: True)
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: True)
 
     plan = api.get_local_setup_plan("nemotron", "room")
 
