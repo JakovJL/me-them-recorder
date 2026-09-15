@@ -1194,6 +1194,103 @@ def test_clear_recordings_is_blocked_while_busy(monkeypatch, tmp_path):
     assert wav.exists()
 
 
+def _cleanup_api(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = False
+    api._events = queue.Queue()
+    api._last_wavs = {}
+    return api
+
+
+def test_clear_recordings_age_filter_deletes_only_old_files(monkeypatch, tmp_path):
+    import os
+    import time as time_mod
+
+    old_wav = tmp_path / "old_me.wav"
+    recent_wav = tmp_path / "recent_them.opus"
+    old_wav.write_bytes(b"a" * 10)
+    recent_wav.write_bytes(b"b" * 20)
+    recent_time = time_mod.time() - 86400  # one day old: inside the window
+    old_time = recent_time - 90 * 86400
+    os.utime(old_wav, (old_time, old_time))
+    os.utime(recent_wav, (recent_time, recent_time))
+    api = _cleanup_api(monkeypatch, tmp_path)
+
+    result = api.clear_recordings(90)
+
+    assert result["ok"] is True
+    assert result["deleted"] == 1
+    assert result["skipped"] == 1
+    assert result["freed_bytes"] == 10
+    assert not old_wav.exists()
+    assert recent_wav.exists()
+
+
+def test_clear_recordings_age_filter_none_deletes_everything(monkeypatch, tmp_path):
+    import os
+    import time as time_mod
+
+    old_wav = tmp_path / "old_me.wav"
+    recent_wav = tmp_path / "recent_them.opus"
+    old_wav.write_bytes(b"a" * 10)
+    recent_wav.write_bytes(b"b" * 20)
+    recent_time = time_mod.time() - 86400
+    old_time = recent_time - 90 * 86400
+    os.utime(old_wav, (old_time, old_time))
+    os.utime(recent_wav, (recent_time, recent_time))
+    api = _cleanup_api(monkeypatch, tmp_path)
+
+    result = api.clear_recordings()
+
+    assert result["ok"] is True
+    assert result["deleted"] == 2
+    assert result["skipped"] == 0
+    assert not old_wav.exists()
+    assert not recent_wav.exists()
+
+
+def test_clear_recordings_invalid_age_is_rejected(monkeypatch, tmp_path):
+    wav = tmp_path / "meeting_me.wav"
+    wav.write_bytes(b"audio")
+    api = _cleanup_api(monkeypatch, tmp_path)
+
+    for bad in (0, -7, "week"):
+        result = api.clear_recordings(bad)
+
+        assert result["ok"] is False
+        assert wav.exists()
+
+
+def test_clear_recordings_stat_failure_is_skipped_when_scoped(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    wav = tmp_path / "unknown_me.wav"
+    wav.write_bytes(b"audio")
+    api = _cleanup_api(monkeypatch, tmp_path)
+
+    class BrokenStat:
+        def is_file(self):
+            return True
+
+        def stat(self):
+            raise OSError("vanished")
+
+    import audio.io as audio_io
+
+    monkeypatch.setattr(audio_io, "source_audio_files", lambda directory: [BrokenStat()])
+
+    result = api.clear_recordings(7)
+
+    assert result["ok"] is True
+    assert result["deleted"] == 0
+    assert result["skipped"] == 1
+    assert wav.exists()
+
+
 def test_configuration_is_locked_during_recording():
     from config import MODES
     from settings import Settings

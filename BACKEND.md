@@ -751,10 +751,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   claim where the gap occurred. Final logs include device, block count, peak
   RMS, duration, and state.
 - `gui.web_api` reports the total size/count of direct WAV/FLAC/Opus files
-  files against a 5 GiB warning threshold. `clear_recordings()` is blocked
+  files against a 5 GiB warning threshold. `clear_recordings(max_age_days?)` is
+  blocked
   while recording/saving/transcribing/analyzing/answering or while the current
   transcript is a recovery draft, and deletes source audio only; transcript TXT/JSON
-  files are never part of this cleanup. The
+  files are never part of this cleanup. An optional
+  `max_age_days` narrows the sweep to files older than the window by
+  modification time (invalid ages are rejected outright, files that fail
+  `stat` under a scoped sweep are skipped), and the result reports the
+  `skipped` count alongside `deleted`. The
   recording stop gate publishes `saving`, freezes the session timer, and closes
   capture before waiting for the final live drain or starting disk I/O. Captured
   chunks remain readable after device close. Repeated Stop calls are treated as

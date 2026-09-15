@@ -462,7 +462,8 @@ function installDevApi() {
         );
         return { ok: true, meeting };
       },
-      clear_recordings: ok,
+      clear_recordings: async (maxAgeDays) =>
+        maxAgeDays == null ? ok() : { ok: true, deleted: 0, skipped: 0, freed_bytes: 0 },
       copy_transcript: ok,
       copy_saved_meeting: ok,
       remap_speakers: ok,

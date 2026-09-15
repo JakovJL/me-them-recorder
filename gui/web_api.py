@@ -9008,8 +9008,15 @@ class WebApi:
             self._put("status", _msg("status.questionCancelled"))
         return {"ok": True}
 
-    def clear_recordings(self) -> dict:
-        """Delete source audio only; completed transcript files are untouched."""
+    def clear_recordings(self, max_age_days: Optional[int] = None) -> dict:
+        """Delete source audio only; completed transcript files are untouched.
+
+        ``max_age_days`` narrows the sweep to files whose modification time
+        (the moment the recording finished writing) is at least that many days
+        old; ``None`` keeps the historic behavior of deleting every
+        source-audio file. Invalid ages are rejected outright — falling back
+        to "delete everything" on bad input would be dangerous.
+        """
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": _msg("error.draftNotFinal")}
         if self._configuration_locked():
@@ -9017,7 +9024,17 @@ class WebApi:
                 "ok": False,
                 "error": _msg("warn.clearUnavailable"),
             }
+        cutoff: Optional[float] = None
+        if max_age_days is not None:
+            try:
+                days = int(max_age_days)
+            except (TypeError, ValueError):
+                return {"ok": False, "error": _msg("error.invalidCleanupAge")}
+            if days <= 0:
+                return {"ok": False, "error": _msg("error.invalidCleanupAge")}
+            cutoff = time.time() - days * 86400.0
         deleted = 0
+        skipped = 0
         freed_bytes = 0
         errors = []
         try:
@@ -9032,9 +9049,19 @@ class WebApi:
             }
         for path in paths:
             try:
-                size = path.stat().st_size
+                stat = path.stat()
+                size = stat.st_size
+                mtime = stat.st_mtime
             except OSError:
+                if cutoff is not None:
+                    # Unknown age: never guess with a scoped deletion.
+                    skipped += 1
+                    continue
                 size = 0
+                mtime = 0.0
+            if cutoff is not None and mtime >= cutoff:
+                skipped += 1
+                continue
             try:
                 path.unlink()
                 deleted += 1
@@ -9052,6 +9079,7 @@ class WebApi:
         result = {
             "ok": not errors,
             "deleted": deleted,
+            "skipped": skipped,
             "freed_bytes": freed_bytes,
             "storage": storage,
         }

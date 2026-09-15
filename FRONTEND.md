@@ -122,7 +122,9 @@ Two directions, both thread-safe:
   `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` with loopback
   media-server URLs for the open meeting's existing source tracks; drives the
   right-sidebar player),
-  `clear_recordings`, `open_folder`, `open_openrouter_privacy`,
+  `clear_recordings(maxAgeDays?)` (optional age filter in days — the sidebar
+  picks the scope from a selector above the cleanup button: everything or
+  recordings older than 7/30/90 days), `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact`, `copy_email_contact`, the backward-compatible
   `open_telegram_contact` / `open_email_contact` aliases, `copy_transcript`,
   `remap_speakers`,
