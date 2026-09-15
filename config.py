@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.224"
+APP_VERSION = "0.1.0-alpha.225"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.
@@ -239,7 +239,7 @@ GROQ_MAX_RETRIES = 5
 # The automatic free router is the safe default. A user may pin another
 # OpenRouter defaults to its random free router; settings may pin any model.
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
-ANALYSIS_PROVIDERS = ("openrouter", "groq", "custom")
+ANALYSIS_PROVIDERS = ("openrouter", "groq", "cerebras", "custom")
 
 # Curated Groq analysis catalog (free/Developer-tier facts from Groq's docs;
 # they float, the runtime truth lives in the X-RateLimit-* response headers,
@@ -300,6 +300,63 @@ def groq_analysis_model(model_id: object) -> dict | None:
         return None
     return next(
         (model for model in GROQ_ANALYSIS_MODELS if model["id"] == model_id.strip()),
+        None,
+    )
+
+
+# Curated Cerebras analysis catalog (public model list + account-specific
+# limits; the truth lives in the x-ratelimit-* response headers, which the
+# transport logs). ``max_chunk_chars`` bounds one transcript part so the
+# request plus its answer fits the account's tokens-per-minute window:
+# gpt-oss-120b sits on the trial window (5 RPM / 30K uncached TPM) and keeps
+# the 12k strict split, qwen-3.8-27b has the wider Developer-grade window and
+# keeps the standard 24k split. ``strict_tpm`` drives the settings-UI
+# selection warning; prices feed the preflight cost estimate as USD per one
+# million tokens (the estimate's unit), while the result footer still shows
+# only real token counts — Cerebras reports no cost).
+CEREBRAS_ANALYSIS_MODELS = (
+    {
+        "id": "qwen-3.8-27b",
+        "name": "Qwen 3.8 27B",
+        "family": "qwen",
+        "context_length": 131072,
+        "max_chunk_chars": 24000,
+        "strict_tpm": False,
+        "reasoning_off": True,
+        "prompt_price": 0.99,
+        "completion_price": 1.49,
+    },
+    {
+        "id": "gpt-oss-120b",
+        "name": "GPT-OSS 120B",
+        "family": "gpt-oss",
+        "context_length": 131072,
+        "max_chunk_chars": 12000,
+        "strict_tpm": True,
+        "reasoning_off": False,
+        "prompt_price": 0.35,
+        "completion_price": 0.75,
+    },
+)
+DEFAULT_CEREBRAS_ANALYSIS_MODEL = "qwen-3.8-27b"
+# Reasoning effort sent to Cerebras models when the Summary reasoning toggle
+# is on. gpt-oss-120b accepts low/medium/high (medium is its default and it
+# cannot disable reasoning at all); qwen-3.8-27b additionally accepts "none",
+# which the reasoning-off toggle sends for it.
+CEREBRAS_REASONING_EFFORTS = ("low", "medium", "high")
+DEFAULT_CEREBRAS_REASONING_EFFORT = "medium"
+
+
+def cerebras_analysis_model(model_id: object) -> dict | None:
+    """Return the catalog entry for ``model_id`` or ``None`` when unknown."""
+    if not isinstance(model_id, str):
+        return None
+    return next(
+        (
+            model
+            for model in CEREBRAS_ANALYSIS_MODELS
+            if model["id"] == model_id.strip()
+        ),
         None,
     )
 

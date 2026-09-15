@@ -539,6 +539,8 @@ class GlossaryMixin:
             return ("custom", bool(base_url and model))
         if provider == "groq":
             return ("groq", bool(getattr(self, "_groq_key", "")))
+        if provider == "cerebras":
+            return ("cerebras", bool(getattr(self, "_cerebras_key", "")))
         return ("openrouter", bool(getattr(self, "_openrouter_key", "")))
 
     def get_glossary_draft_state(self) -> dict:
@@ -610,15 +612,7 @@ class GlossaryMixin:
             return {"ok": False, "error": msg("error.draftProviderNotReady")}
         if not clean_description(description):
             return {"ok": False, "error": msg("error.draftDescriptionRequired")}
-        model = (
-            self.settings.openrouter_model
-            if provider == "openrouter"
-            else (
-                self.settings.groq_analysis_model
-                if provider == "groq"
-                else self.settings.custom_api_model
-            )
-        )
+        model = self._analysis_model_for(provider)
         try:
             if provider == "openrouter":
                 from analysis import openrouter as transport_module
@@ -630,6 +624,11 @@ class GlossaryMixin:
                 structured = self._openrouter_supports_structured_output(model)
             elif provider == "groq":
                 from analysis import groq as transport_module
+
+                request_json = transport_module._request_json
+                structured = True
+            elif provider == "cerebras":
+                from analysis import cerebras as transport_module
 
                 request_json = transport_module._request_json
                 structured = True
@@ -649,15 +648,7 @@ class GlossaryMixin:
                 provider=provider,
                 transport=request_json,
                 model=model,
-                api_key=(
-                    self._openrouter_key
-                    if provider == "openrouter"
-                    else (
-                        self._groq_key
-                        if provider == "groq"
-                        else self._custom_api_key
-                    )
-                ),
+                api_key=self._analysis_key_for(provider),
                 base_url=self.settings.custom_api_base_url or "",
                 output_language=self.settings.ui_language or None,
                 structured_output=structured,
@@ -668,7 +659,7 @@ class GlossaryMixin:
                 # not stall for minutes before the JSON appears.
                 disable_reasoning=(provider == "openrouter"),
                 disable_thinking=(provider == "custom"),
-                disable_reasoning_effort=(provider == "groq"),
+                disable_reasoning_effort=(provider in ("groq", "cerebras")),
                 # The same privacy contract as summary/Q&A: the user's
                 # data-collection choice travels with every OpenRouter
                 # request ("deny" unless explicitly allowed).

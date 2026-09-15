@@ -105,13 +105,18 @@ Two directions, both thread-safe:
   `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
   `set_groq_analysis_model`, `list_groq_analysis_models` (curated catalog
   with `strict_tpm` + `max_chunk_chars` per model),
+  `set_cerebras_analysis_model`, `list_cerebras_analysis_models` (curated
+  catalog with `strict_tpm`, `max_chunk_chars`, and `reasoning_off`),
+  `set_cerebras_reasoning_effort` (`low`/`medium`/`high`; the Summary
+  reasoning toggle still owns on/off),
   `set_analysis_provider`, `set_animations`, `set_language`, `set_local_device`,
   `set_theme`, `set_theme_style`, `set_recording_audio_format`, `set_delete_wav`,
   `set_auto_save_transcript`, `set_auto_save_analysis`, `set_glossary_auto_apply`,
   `set_analysis_reasoning`,
   `get_glossary_draft_state()` (→ `{ok, ready, provider}` gating the hub's
   AI "Generate" button; OpenRouter ready ⇔ key saved, Custom ⇔ model + base
-  URL, key optional, Groq ⇔ the shared Groq key saved), `generate_glossary_draft(description)` (→
+  URL, key optional, Groq ⇔ the shared Groq key saved, Cerebras ⇔ its own
+  key saved), `generate_glossary_draft(description)` (→
   `{ok, entries}` or `{ok: false, error}`; sends only the description, never
   persists),
   `list_devices`, `set_devices`,
@@ -339,7 +344,9 @@ includes `analysis_provider`, `openrouter_model`, `custom_api_base_url`,
 `custom_api_model`, and `analysis_focus` (the saved section/emphasis default);
 `local_setup` describes optional local requirements, and
 `get_credentials()` separately returns the masked-field
-sources including optional `CUSTOM_API_KEY`. `set_mode` / `set_engine` take a
+sources including optional `CUSTOM_API_KEY`. `CEREBRAS_API_KEY` is a
+first-class key card too; `save_credentials` / `verify_credentials` accept an
+optional `cerebras` argument next to `groq`/`hf`/`openrouter`. `set_mode` / `set_engine` take a
 **key**; `set_engine` additionally accepts an optional second `model`
 argument — a validated model for the *target* engine (the first-run guide's
 `set_engine('local', 'small')`), selected and persisted before the readiness
@@ -1123,13 +1130,19 @@ string lives in the frontend dictionary.
    section contains the searchable current catalogue, visible free/paid
    filter buttons, name/reliability/context/price sorting, selected-model and
    compatibility notices, per-million-token prices, random/manual choices, and
-   explicit provider-data consent. The Groq panel sits between Open Router and
-   Custom API: it reuses the transcription Groq key (without one it shows a
-   banner linking to the Keys section), serves the curated catalog from
-   `list_groq_analysis_models` as a dropdown, and shows a yellow notice when
-   the selected model is strict-TPM (gpt-oss/qwen on the free tier's 8K
-   tokens-per-minute cap; compound carries no warning). "Use" saves the model
-   and activates the provider in one action. The Custom API panel accepts an HTTP(S) API
+    explicit provider-data consent. The Groq panel sits between Open Router and
+    Custom API: it reuses the transcription Groq key (without one it shows a
+    banner linking to the Keys section), serves the curated catalog from
+    `list_groq_analysis_models` as a dropdown, and shows a yellow notice when
+    the selected model is strict-TPM (gpt-oss/qwen on the free tier's 8K
+    tokens-per-minute cap; compound carries no warning). "Use" saves the model
+    and activates the provider in one action. The Cerebras panel sits right
+    below Groq and uses its own key card (same banner pattern): the curated
+    two-model catalog comes from `list_cerebras_analysis_models` (qwen-3.8-27b
+    default, gpt-oss-120b with the strict-trial notice), a Reasoning-effort
+    dropdown (`set_cerebras_reasoning_effort`, low/medium/high) sits under the
+    model picker, and a hint explains that gpt-oss-120b cannot disable
+    reasoning (with the Summary toggle off it runs at low effort). The Custom API panel accepts an HTTP(S) API
    root, an optional key, loads `{data: [{id}]}` from `/models`, and activates a
    selected model only after that list succeeds. A saved model remains shown
    during a later outage. Active-provider badges and actions switch summary and

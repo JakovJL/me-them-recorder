@@ -45,7 +45,7 @@ How Me/Them Recorder turns audio into a `me/them` transcript.
                                     ▼
                  ┌──────────── Meeting analysis ───────────┐
                  │ analysis/core + selected provider       │
-                 │ OpenRouter | Custom OpenAI-compatible   │
+                 │ OpenRouter | Groq | Cerebras | Custom   │
                  │ summary / decisions / tasks / questions │
                  │ / timestamped chapters                  │
                  └────► <stem>.summary.md + .analysis.json ┘

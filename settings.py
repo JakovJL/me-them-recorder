@@ -16,6 +16,9 @@ from typing import Any
 
 from config import (
     ANALYSIS_PROVIDERS,
+    CEREBRAS_REASONING_EFFORTS,
+    DEFAULT_CEREBRAS_ANALYSIS_MODEL,
+    DEFAULT_CEREBRAS_REASONING_EFFORT,
     DEFAULT_GROQ_ANALYSIS_MODEL,
     DEFAULT_RECORDING_AUDIO_FORMAT,
     DEFAULT_OPENROUTER_MODEL,
@@ -32,6 +35,7 @@ from config import (
     SETTINGS_FILE,
     SUPPORTED_LANGUAGES,
     UI_LANGUAGES,
+    cerebras_analysis_model,
     groq_analysis_model,
     WHISPER_MODELS,
     valid_openrouter_model_id,
@@ -89,6 +93,11 @@ class Settings:
     # Groq analysis model id (config.GROQ_ANALYSIS_MODELS). Distinct from the
     # transcription ``groq_model``; reuses the same GROQ_API_KEY credential.
     groq_analysis_model: str = DEFAULT_GROQ_ANALYSIS_MODEL
+    # Cerebras analysis model id (config.CEREBRAS_ANALYSIS_MODELS).
+    # Distinct key (CEREBRAS_API_KEY) and reasoning-effort level; the Summary
+    # reasoning toggle still owns on/off.
+    cerebras_model: str = DEFAULT_CEREBRAS_ANALYSIS_MODEL
+    cerebras_reasoning_effort: str = DEFAULT_CEREBRAS_REASONING_EFFORT
     # Provider used for explicit summary and transcript Q&A actions.
     analysis_provider: str = "openrouter"
     # Default "summary focus": which sections a meeting analysis includes
@@ -282,6 +291,15 @@ class Settings:
             )
         if self.groq_model not in GROQ_MODELS:
             problems.append(f"Неизвестная Groq-модель: {self.groq_model!r}")
+        if cerebras_analysis_model(self.cerebras_model) is None:
+            problems.append(
+                f"Неизвестная Cerebras-модель: {self.cerebras_model!r}"
+            )
+        if self.cerebras_reasoning_effort not in CEREBRAS_REASONING_EFFORTS:
+            problems.append(
+                "Неизвестный уровень reasoning Cerebras: "
+                f"{self.cerebras_reasoning_effort!r}"
+            )
         if not valid_openrouter_model_id(self.openrouter_model):
             problems.append("Некорректный идентификатор OpenRouter-модели")
         if self.analysis_provider not in ANALYSIS_PROVIDERS:
@@ -385,6 +403,10 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     # default so the provider stays usable without a settings edit.
     if groq_analysis_model(merged.get("groq_analysis_model")) is None:
         merged["groq_analysis_model"] = DEFAULT_GROQ_ANALYSIS_MODEL
+    if cerebras_analysis_model(merged.get("cerebras_model")) is None:
+        merged["cerebras_model"] = DEFAULT_CEREBRAS_ANALYSIS_MODEL
+    if merged.get("cerebras_reasoning_effort") not in CEREBRAS_REASONING_EFFORTS:
+        merged["cerebras_reasoning_effort"] = DEFAULT_CEREBRAS_REASONING_EFFORT
     if not isinstance(merged.get("custom_api_base_url"), str):
         merged["custom_api_base_url"] = ""
     else:

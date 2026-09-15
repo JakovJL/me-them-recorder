@@ -13,9 +13,13 @@ from typing import Optional
 
 from config import (
     ANALYSIS_PROVIDERS,
+    CEREBRAS_ANALYSIS_MODELS,
+    CEREBRAS_REASONING_EFFORTS,
+    DEFAULT_CEREBRAS_ANALYSIS_MODEL,
     DEFAULT_GROQ_ANALYSIS_MODEL,
     DEFAULT_OPENROUTER_MODEL,
     GROQ_ANALYSIS_MODELS,
+    cerebras_analysis_model,
     groq_analysis_model,
     valid_openrouter_model_id,
 )
@@ -101,6 +105,54 @@ class AnalysisMixin:
             for model in GROQ_ANALYSIS_MODELS
         ]
         return {"ok": True, "models": models}
+
+    def set_cerebras_analysis_model(self, value: str) -> dict:
+        """Pin the Cerebras analysis model (catalog ids only)."""
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        model = (value or DEFAULT_CEREBRAS_ANALYSIS_MODEL).strip()
+        if cerebras_analysis_model(model) is None:
+            return {"ok": False, "error": msg("error.invalidCerebrasModel")}
+        self.settings.cerebras_model = model
+        self._persist_settings()
+        self._put("settings", {"cerebras_model": model})
+        return {"ok": True, "model": model}
+
+    def list_cerebras_analysis_models(self) -> dict:
+        """The curated Cerebras catalog with its reasoning semantics.
+
+        ``reasoning_off`` is False for models that cannot disable reasoning
+        (gpt-oss-120b); the Summary toggle then sends the "low" effort.
+        """
+        models = [
+            {
+                "id": model["id"],
+                "name": model["name"],
+                "context_length": model["context_length"],
+                "strict_tpm": model["strict_tpm"],
+                "max_chunk_chars": model["max_chunk_chars"],
+                "reasoning_off": model["reasoning_off"],
+            }
+            for model in CEREBRAS_ANALYSIS_MODELS
+        ]
+        return {"ok": True, "models": models}
+
+    def set_cerebras_reasoning_effort(self, value: str) -> dict:
+        """Persist the effort used while the Summary reasoning toggle is on.
+
+        Off stays owned by ``analysis_reasoning``: it sends "none" to models
+        that accept it and "low" to gpt-oss-120b, which cannot disable
+        reasoning at all.
+        """
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        effort = str(value or "").strip().lower()
+        if effort not in CEREBRAS_REASONING_EFFORTS:
+            return {"ok": False, "error": msg("error.invalidCerebrasReasoning")}
+        self.settings.cerebras_reasoning_effort = effort
+        self._persist_settings()
+        self._put("settings", {"cerebras_reasoning_effort": effort})
+        return {"ok": True, "reasoning_effort": effort}
 
     def set_analysis_provider(self, value: str) -> dict:
         """Select the provider used by both summary generation and Q&A."""
@@ -203,6 +255,7 @@ class AnalysisMixin:
                 existing.get("HF_TOKEN") or "",
                 openrouter_api_key=existing.get("OPENROUTER_API_KEY") or "",
                 custom_api_key=key,
+                cerebras_api_key=existing.get("CEREBRAS_API_KEY") or "",
             )
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
@@ -294,6 +347,11 @@ class AnalysisMixin:
             if entry:
                 return int(entry["max_chunk_chars"])
             return MAX_CHUNK_CHARS
+        if provider == "cerebras":
+            entry = cerebras_analysis_model(model)
+            if entry:
+                return int(entry["max_chunk_chars"])
+            return MAX_CHUNK_CHARS
         if provider != "openrouter" or model == DEFAULT_OPENROUTER_MODEL:
             return MAX_CHUNK_CHARS
         context_length = None
@@ -348,6 +406,11 @@ class AnalysisMixin:
             if entry:
                 return str(entry["name"])
             return model_id
+        if provider == "cerebras":
+            entry = cerebras_analysis_model(model_id)
+            if entry:
+                return str(entry["name"])
+            return model_id
         cached = getattr(self, "_custom_models_cache", None) or []
         for model in cached:
             if model.get("id") == model_id:
@@ -374,6 +437,47 @@ class AnalysisMixin:
         if engine_key == "native":
             return self.settings.native_model
         return self.settings.whisper_model
+
+    def _analysis_key_for(self, provider: str) -> str:
+        if provider == "openrouter":
+            return self._openrouter_key
+        if provider == "groq":
+            return self._groq_key
+        if provider == "cerebras":
+            return self._cerebras_key
+        return self._custom_api_key
+
+    def _analysis_model_for(self, provider: str) -> str:
+        if provider == "openrouter":
+            return self.settings.openrouter_model
+        if provider == "groq":
+            return self.settings.groq_analysis_model
+        if provider == "cerebras":
+            return self.settings.cerebras_model
+        return self.settings.custom_api_model
+
+    def _analysis_retry_handler(self, provider_label: str):
+        """Surface transport backoff sleeps so a rate-limited run is visible."""
+
+        def handler(info: dict) -> None:
+            reason = str(info.get("reason") or "")
+            key = (
+                "status.analysisRateLimited"
+                if reason == "rate_limit"
+                else "status.analysisRetrying"
+            )
+            self._put(
+                "status",
+                msg(
+                    key,
+                    provider=provider_label,
+                    seconds=round(float(info.get("delay") or 0.0), 1),
+                    attempt=info.get("attempt"),
+                    total=info.get("total"),
+                ),
+            )
+
+        return handler
 
     # ---------------------------------------------------------- analysis
     def _clear_analysis(self) -> None:
@@ -528,6 +632,8 @@ class AnalysisMixin:
             return {"ok": False, "error": msg("error.noOpenrouterKey")}
         if provider == "groq" and not self._groq_key:
             return {"ok": False, "error": msg("error.noGroqAnalysisKey")}
+        if provider == "cerebras" and not self._cerebras_key:
+            return {"ok": False, "error": msg("error.noCerebrasKey")}
         if provider == "custom" and (
             not self.settings.custom_api_base_url
             or not self.settings.custom_api_model
@@ -540,20 +646,8 @@ class AnalysisMixin:
         if snapshot is None:
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         job_gen, content_gen, job_stem, segments = snapshot
-        key = (
-            self._openrouter_key
-            if provider == "openrouter"
-            else (self._groq_key if provider == "groq" else self._custom_api_key)
-        )
-        model = (
-            self.settings.openrouter_model
-            if provider == "openrouter"
-            else (
-                self.settings.groq_analysis_model
-                if provider == "groq"
-                else self.settings.custom_api_model
-            )
-        )
+        key = self._analysis_key_for(provider)
+        model = self._analysis_model_for(provider)
         custom_base_url = self.settings.custom_api_base_url
 
         # Fresh cancel token per job so a stale set() from a previous run cannot
@@ -698,6 +792,23 @@ class AnalysisMixin:
                         disable_reasoning=not self.settings.analysis_reasoning,
                         max_chunk_chars=self._resolve_chunk_cap(provider, model),
                         on_event=on_event,
+                    )
+                elif provider == "cerebras":
+                    from analysis.cerebras import analyze_transcript as run_analysis
+
+                    result = run_analysis(
+                        segments,
+                        key,
+                        model=model,
+                        progress=progress,
+                        cancel=cancel,
+                        output_language=self._analysis_output_language(segments),
+                        focus=focus,
+                        disable_reasoning=not self.settings.analysis_reasoning,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                        reasoning_effort=self.settings.cerebras_reasoning_effort,
+                        on_event=on_event,
+                        on_retry=self._analysis_retry_handler("Cerebras"),
                     )
                 else:
                     from analysis import analyze_transcript as run_analysis
@@ -855,15 +966,7 @@ class AnalysisMixin:
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": msg("error.draftNotFinal")}
         provider = self.settings.analysis_provider
-        model_id = (
-            self.settings.openrouter_model
-            if provider == "openrouter"
-            else (
-                self.settings.groq_analysis_model
-                if provider == "groq"
-                else self.settings.custom_api_model
-            )
-        )
+        model_id = self._analysis_model_for(provider)
         prompt_price = None
         completion_price = None
         catalogue = {"ok": True, "models": []}
@@ -876,6 +979,14 @@ class AnalysisMixin:
             # Groq reports no per-token prices; the estimate stays honest
             # with token counts only.
             pass
+        elif provider == "cerebras":
+            # Catalog prices are current public rates; the run itself never
+            # reports a cost, so the estimate carries the honest range while
+            # the result footer keeps token counts.
+            entry = cerebras_analysis_model(model_id)
+            if entry:
+                prompt_price = entry.get("prompt_price")
+                completion_price = entry.get("completion_price")
         elif model_id == DEFAULT_OPENROUTER_MODEL:
             prompt_price = 0.0
             completion_price = 0.0
@@ -991,6 +1102,8 @@ class AnalysisMixin:
             return {"ok": False, "error": msg("error.noOpenrouterKey")}
         if provider == "groq" and not self._groq_key:
             return {"ok": False, "error": msg("error.noGroqAnalysisKey")}
+        if provider == "cerebras" and not self._cerebras_key:
+            return {"ok": False, "error": msg("error.noCerebrasKey")}
         if provider == "custom" and (
             not self.settings.custom_api_base_url
             or not self.settings.custom_api_model
@@ -1005,20 +1118,8 @@ class AnalysisMixin:
         if snapshot is None:
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         job_gen, content_gen, job_stem, segments, history = snapshot
-        key = (
-            self._openrouter_key
-            if provider == "openrouter"
-            else (self._groq_key if provider == "groq" else self._custom_api_key)
-        )
-        model = (
-            self.settings.openrouter_model
-            if provider == "openrouter"
-            else (
-                self.settings.groq_analysis_model
-                if provider == "groq"
-                else self.settings.custom_api_model
-            )
-        )
+        key = self._analysis_key_for(provider)
+        model = self._analysis_model_for(provider)
         custom_base_url = self.settings.custom_api_base_url
 
         # Fresh cancel token per job (see analyze_transcript for rationale).
@@ -1058,6 +1159,21 @@ class AnalysisMixin:
                         progress=progress,
                         cancel=cancel,
                         max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                    )
+                elif provider == "cerebras":
+                    from analysis.cerebras import answer_question
+
+                    answer = answer_question(
+                        segments,
+                        key,
+                        clean_question,
+                        model=model,
+                        history=history,
+                        progress=progress,
+                        cancel=cancel,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                        reasoning_effort=self.settings.cerebras_reasoning_effort,
+                        on_retry=self._analysis_retry_handler("Cerebras"),
                     )
                 else:
                     from analysis import answer_question
@@ -1174,6 +1290,8 @@ class AnalysisMixin:
             return {"ok": False, "error": msg("error.noOpenrouterKey")}
         if provider == "groq" and not self._groq_key:
             return {"ok": False, "error": msg("error.noGroqAnalysisKey")}
+        if provider == "cerebras" and not self._cerebras_key:
+            return {"ok": False, "error": msg("error.noCerebrasKey")}
         if provider == "custom" and (
             not self.settings.custom_api_base_url
             or not self.settings.custom_api_model
@@ -1200,20 +1318,8 @@ class AnalysisMixin:
             self._live_question_error = ""
             live_gen = self._live_gen
             history = copy.deepcopy(self._live_question_history[-6:])
-        key = (
-            self._openrouter_key
-            if provider == "openrouter"
-            else (self._groq_key if provider == "groq" else self._custom_api_key)
-        )
-        model = (
-            self.settings.openrouter_model
-            if provider == "openrouter"
-            else (
-                self.settings.groq_analysis_model
-                if provider == "groq"
-                else self.settings.custom_api_model
-            )
-        )
+        key = self._analysis_key_for(provider)
+        model = self._analysis_model_for(provider)
         custom_base_url = self.settings.custom_api_base_url
 
         self._live_question_cancel = threading.Event()
@@ -1242,6 +1348,16 @@ class AnalysisMixin:
                         segments, key, clean_question, model=model,
                         history=history, progress=progress, cancel=cancel,
                         max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                    )
+                elif provider == "cerebras":
+                    from analysis.cerebras import answer_question
+
+                    answer = answer_question(
+                        segments, key, clean_question, model=model,
+                        history=history, progress=progress, cancel=cancel,
+                        max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                        reasoning_effort=self.settings.cerebras_reasoning_effort,
+                        on_retry=self._analysis_retry_handler("Cerebras"),
                     )
                 else:
                     from analysis import answer_question

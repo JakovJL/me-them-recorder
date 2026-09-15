@@ -450,6 +450,7 @@ class WebApi(
         self._hf_key: str = tok.get("HF_TOKEN", "") or ""
         self._openrouter_key: str = tok.get("OPENROUTER_API_KEY", "") or ""
         self._custom_api_key: str = tok.get("CUSTOM_API_KEY", "") or ""
+        self._cerebras_key: str = tok.get("CEREBRAS_API_KEY", "") or ""
         self._populate_devices()
         self._restore_last_recording()
         self._prewarm_at_startup()
@@ -534,6 +535,8 @@ class WebApi(
             "openrouter_model": self.settings.openrouter_model,
             "analysis_provider": self.settings.analysis_provider,
             "groq_analysis_model": self.settings.groq_analysis_model,
+            "cerebras_model": self.settings.cerebras_model,
+            "cerebras_reasoning_effort": self.settings.cerebras_reasoning_effort,
             "analysis_focus": self.settings.analysis_focus,
             "custom_api_base_url": self.settings.custom_api_base_url,
             "custom_api_model": self.settings.custom_api_model,
@@ -3082,7 +3085,13 @@ class WebApi(
         language = self.settings.language
         engine_model = self._current_model_value()
         try:
-            activate_tokens(self._groq_key, self._hf_key, self._openrouter_key)
+            activate_tokens(
+                self._groq_key,
+                self._hf_key,
+                self._openrouter_key,
+                getattr(self, "_custom_api_key", "") or "",
+                getattr(self, "_cerebras_key", "") or "",
+            )
         except Exception as exc:  # noqa: BLE001
             log.exception("credential activation failed")
             raise BatchFileError(msg("error.keysFailed", message=str(exc))) from exc
@@ -3612,7 +3621,13 @@ class WebApi(
             # The offline replay binds no cloud credentials (no Groq/OpenRouter
             # call is ever made), so activation is a pipeline-only concern.
             try:
-                activate_tokens(self._groq_key, self._hf_key, self._openrouter_key)
+                activate_tokens(
+                    self._groq_key,
+                    self._hf_key,
+                    self._openrouter_key,
+                    getattr(self, "_custom_api_key", "") or "",
+                    getattr(self, "_cerebras_key", "") or "",
+                )
             except Exception as exc:  # noqa: BLE001
                 log.exception("credential activation failed")
                 put("error", msg("error.keysFailed", message=str(exc)))

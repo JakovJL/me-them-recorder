@@ -417,11 +417,13 @@ export function modelCapabilityReadiness(flowSettings, state, credentials = {}) 
       ? Boolean(credentials.openrouter)
       : analysisProvider === 'groq'
         ? Boolean(credentials.groq)
-        : analysisProvider === 'custom'
-          ? Boolean(
-            flowSettings?.custom_api_base_url
-            && flowSettings?.custom_api_model,
-          )
-          : false,
+        : analysisProvider === 'cerebras'
+          ? Boolean(credentials.cerebras)
+          : analysisProvider === 'custom'
+            ? Boolean(
+              flowSettings?.custom_api_base_url
+              && flowSettings?.custom_api_model,
+            )
+            : false,
   };
 }

@@ -293,15 +293,16 @@ Global recording shortcuts default to **Alt+R** (start) and **Alt+S** (stop).
 They work while the app is minimized to the tray and can be changed in
 **Settings → General → Hotkeys**; an empty value disables a shortcut.
 
-Cloud keys (Groq / Hugging Face / OpenRouter) are entered in **Settings → API
-keys** and stored in a private, git-ignored `.env`. A Custom API key is entered
-in its AI-model panel and stored as `CUSTOM_API_KEY` in the same private file;
-it is optional for local servers. Hugging Face is only needed to download the
-  gated Room/Online-room diarization bundle; later inference is offline. Groq is only
-needed for the Groq engine; OpenRouter and Custom API are only
-used for summaries and Q&A. A Custom base URL must point at the API root (for
-example `http://localhost:1234/v1`); the app calls `/models` and
-`/chat/completions` below it.
+Cloud keys (Groq / Hugging Face / OpenRouter / Cerebras) are entered in
+**Settings → API keys** and stored in a private, git-ignored `.env`. A Custom
+API key is entered in its AI-model panel and stored as `CUSTOM_API_KEY` in the
+same private file; it is optional for local servers. Hugging Face is only
+needed to download the gated Room/Online-room diarization bundle; later
+inference is offline. Groq is only needed for the Groq engine; OpenRouter,
+Cerebras, and Custom API are used for summaries and Q&A (Cerebras also powers
+glossary drafts, like the other analysis providers). A Custom base URL must
+point at the API root (for example `http://localhost:1234/v1`); the app calls
+`/models` and `/chat/completions` below it.
 
 With Periodic chunks plus Groq, each live chunk is uploaded. A later Groq Improve
 uploads the saved source tracks separately and uses additional API requests.
@@ -382,11 +383,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1134 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1162 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 20 frontend test files (474 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), and the summary-generation phase reducer
+                     # 20 frontend test files (476 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), and the summary-generation phase reducer
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -446,7 +447,15 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.224** — Groq joins OpenRouter and Custom API
+Current release: **v0.1.0-alpha.225** — Cerebras joins Groq, OpenRouter, and
+Custom API as a first-class analysis provider for summary, Q&A, and glossary
+drafts: its own `CEREBRAS_API_KEY`, a curated two-model catalog (qwen-3.8-27b
+default, gpt-oss-120b) with per-model chunk ceilings and a strict-trial
+warning, a Reasoning-effort selector (low/medium/high; the Summary toggle
+still owns off — `"none"` on qwen, `"low"` on gpt-oss, which cannot disable
+reasoning), catalog-price estimates, and a visible retry status when the
+provider rate-limits a run. The previous release made Groq join OpenRouter and
+Custom API
 as a first-class analysis provider for summary, Q&A, and glossary drafts
 (the panel sits right under Open Router): it reuses the transcription Groq
 key, offers a curated catalog — groq/compound (default), compound-mini,

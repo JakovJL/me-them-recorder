@@ -37,7 +37,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
     `local_engine` (`local` | `nemotron` | `native`;
     `config.LOCAL_ENGINE_KEYS`) — the remembered local engine the sidebar Type
     toggle restores across a Cloud session — `analysis_provider`, selected
-    OpenRouter model/privacy policy, Groq analysis model, Custom API base URL/model, language,
+    OpenRouter model/privacy policy, Groq analysis model, Cerebras model and
+    reasoning effort, Custom API base URL/model, language,
     microphone/loopback identity and Auto mode,
     source-audio format/deletion behavior, automatic transcript saving, theme,
     theme,
@@ -117,9 +118,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   hidden-reasoning pass for the meeting summary. When off, summary requests
   carry the provider's reasoning-off switch — `reasoning: {"enabled": false}`
   on OpenRouter, `thinking: {"type": "disabled"}` on GLM endpoints,
-  `reasoning_effort: "none"` on Groq qwen models / `"low"` on gpt-oss
-  (compound exposes no switch and stays untouched), all with a
-  strip-and-retry fallback for endpoints that reject the field. The
+  `reasoning_effort: "none"` on qwen models (Groq and Cerebras) / `"low"` on
+  the gpt-oss family (compound exposes no switch and stays untouched), all
+  with a strip-and-retry fallback for endpoints that reject the field. When
+  on, Cerebras additionally sends the persisted `cerebras_reasoning_effort`
+  (`low`/`medium`/`high`). The
   Summary tab toggle persists via `set_analysis_reasoning` (same
   persist-and-emit contract); Q&A always keeps reasoning.
 - `glossary_auto_apply` (default `false`) runs the deterministic glossary post
@@ -166,12 +169,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   together with its answer. Draft requests switch off hidden reasoning per
   provider — OpenRouter receives `reasoning: {"enabled": false}`, Custom/GLM
   endpoints `thinking: {"type": "disabled"}` (stripped and retried when a
-  400 rejects the field), Groq `reasoning_effort` (`"none"` on qwen, `"low"`
-  on gpt-oss, nothing on compound) — so hybrid-reasoning models answer in
+  400 rejects the field), Groq and Cerebras `reasoning_effort` (`"none"` on
+  qwen, `"low"` on the gpt-oss family, nothing on compound) — so
+  hybrid-reasoning models answer in
   seconds instead of stalling in their reasoning pass.
   `get_glossary_draft_state()` reports
   provider readiness (OpenRouter ⇔ key saved; Custom ⇔ model + base URL, key
-  optional; Groq ⇔ the shared transcription key saved) with no caching.
+  optional; Groq ⇔ the shared transcription key saved; Cerebras ⇔ its own
+  key saved) with no caching.
 - `recording_audio_format` is `"opus"` (recommended/default), `"flac"`, or
    `"wav"`. `set_recording_audio_format(value)` persists the choice for new
    recordings; old source files are neither converted nor hidden. The legacy
@@ -1176,7 +1181,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   plain-JSON-body degradation are identical to the OpenRouter transport, and
   `custom_api.analyze_transcript` forwards `on_event` the same way.
 - The Groq transport (`analysis/groq.py`) is a third analysis provider
-  (`config.ANALYSIS_PROVIDERS = ("openrouter", "groq", "custom")`) selected
+  (`config.ANALYSIS_PROVIDERS = ("openrouter", "groq", "cerebras", "custom")`) selected
   after OpenRouter in Settings. It reuses the transcription
   `GROQ_API_KEY` credential and hits Groq's OpenAI-compatible
   `chat/completions` endpoint with a curated catalog
@@ -1213,6 +1218,36 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   other transports. Live-verified with a free-tier key: `groq/compound`
   answered a strict JSON instruction through the blocking path and streamed
   content + reasoning deltas through the SSE path.
+- The Cerebras transport (`analysis/cerebras.py`) is a fourth analysis
+  provider selected after Groq in Settings. It uses its own
+  `CEREBRAS_API_KEY` credential and speaks the OpenAI-compatible
+  `chat/completions` surface at `https://api.cerebras.ai/v1` with a curated
+  two-model catalog (`config.CEREBRAS_ANALYSIS_MODELS`): `qwen-3.8-27b`
+  (default; 131k context, 24k-char chunk cap, `strict_tpm: false`) and
+  `gpt-oss-120b` (131k context, 12k-char chunk cap, `strict_tpm: true` — the
+  account's trial window measures about 5 requests and 30K uncached tokens
+  per minute). Both entries carry public per-token prices, so the preflight
+  estimate shows a real cost range (`get_analysis_estimate` reads the
+  catalog); the run itself reports tokens only, like Groq. The Summary
+  reasoning toggle keeps its on/off meaning: on sends the persisted
+  `settings.cerebras_reasoning_effort` (`low`/`medium`/`high`) as
+  `reasoning_effort`, off relies on the shared disable mapping — `"none"` on
+  qwen, `"low"` on gpt-oss-120b, which cannot disable reasoning. The
+  transport mirrors Groq: app User-Agent, SSE streaming with
+  `stream_options.include_usage`, `delta.reasoning` for the live phase, a
+  400 naming `reasoning_effort` strips and retries, structured-output
+  rejection raises `StructuredOutputUnsupported`, and every pass logs the
+  `x-ratelimit-*` budget. Rate-limit/server/connection backoff additionally
+  calls the `on_retry` callback the bridge wires to a visible status
+  (`status.analysisRateLimited` / `status.analysisRetrying` with the delay
+  and attempt counters), so a rate-limited run says it is waiting instead of
+  stalling silently. `save_credentials`/`verify_credentials` gained an
+  optional `cerebras` argument (the key check calls `GET /v1/models`);
+  `settings.cerebras_model` and `settings.cerebras_reasoning_effort`
+  normalize to catalog/effort defaults on load. Glossary drafts ride the
+  same provider (readiness ⇔ key saved; requests disable reasoning like
+  Groq), and capability readiness in the UI follows
+  `credentials.cerebras`.
 - Live-verified against a real provider: `deepseek-v4-flash` reasons
   adaptively — the structured summary request produced zero reasoning tokens
   even with reasoning left enabled, while an explicitly reasoning-enabled
@@ -1269,6 +1304,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   message content are normalized before schema validation.
 - `OPENROUTER_API_KEY` lives in the git-ignored `.env`, alongside Groq/HF. Its
   verification uses `GET /api/v1/key` and never uploads a transcript.
+  `CEREBRAS_API_KEY` is stored there too; its verification uses
+  `GET /v1/models` (same private-file lifecycle, incl. atomic deletion).
   `CUSTOM_API_KEY` is stored there too but is optional; when non-empty it is
   sent as `Authorization: Bearer`, while an empty value supports unauthenticated
   local servers. The transport (`_urlopen`) sends loopback-host requests

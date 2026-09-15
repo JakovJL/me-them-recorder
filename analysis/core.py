@@ -46,6 +46,7 @@ REASONING_DISABLE_FIELDS = {
     "openrouter": "reasoning",
     "custom": "thinking",
     "groq": "reasoning_effort",
+    "cerebras": "reasoning_effort",
 }
 
 
@@ -634,11 +635,13 @@ def _payload(
         # Custom transport strips it and retries when an endpoint rejects it.
         payload["thinking"] = {"type": "disabled"}
     elif reasoning_field == "reasoning_effort":
-        # Groq: qwen accepts "none" (a true disable); gpt-oss only exposes
-        # low/medium/high, so "low" minimizes the hidden pass; compound has
-        # no reasoning switch at all and stays untouched. A 400 on the field
-        # is answered by the Groq transport's strip-and-retry.
-        if model.startswith("qwen/"):
+        # Groq and Cerebras: qwen accepts "none" (a true disable); the
+        # gpt-oss family (Groq's openai/gpt-oss-* and Cerebras's
+        # gpt-oss-120b) only exposes low/medium/high, so "low" minimizes the
+        # hidden pass; groq/compound has no reasoning switch at all and
+        # stays untouched. A 400 on the field is answered by the transport's
+        # strip-and-retry.
+        if model.startswith("qwen"):
             payload["reasoning_effort"] = "none"
         elif not model.startswith("groq/compound"):
             payload["reasoning_effort"] = "low"

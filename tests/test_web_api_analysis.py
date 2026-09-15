@@ -180,6 +180,7 @@ def test_save_custom_api_persists_key_and_switches_provider(monkeypatch):
             "HF_TOKEN": "hf",
             "OPENROUTER_API_KEY": "openrouter",
             "CUSTOM_API_KEY": "",
+            "CEREBRAS_API_KEY": "csk_keep",
         },
     )
     monkeypatch.setattr(
@@ -189,8 +190,8 @@ def test_save_custom_api_persists_key_and_switches_provider(monkeypatch):
     monkeypatch.setattr(
         credmod,
         "save_tokens",
-        lambda g, h, path=None, openrouter_api_key="", custom_api_key="": saved.update(
-            g=g, h=h, o=openrouter_api_key, c=custom_api_key
+        lambda g, h, path=None, openrouter_api_key="", custom_api_key="", cerebras_api_key="": saved.update(
+            g=g, h=h, o=openrouter_api_key, c=custom_api_key, cb=cerebras_api_key
         ),
     )
 
@@ -202,7 +203,11 @@ def test_save_custom_api_persists_key_and_switches_provider(monkeypatch):
     assert api.settings.analysis_provider == "custom"
     assert api.settings.custom_api_base_url == "http://localhost:1234/v1"
     assert api.settings.custom_api_model == "local-model"
-    assert saved == {"g": "groq", "h": "hf", "o": "openrouter", "c": "local-secret"}
+    # The Custom panel must not wipe the unrelated Cerebras key.
+    assert saved == {
+        "g": "groq", "h": "hf", "o": "openrouter", "c": "local-secret",
+        "cb": "csk_keep",
+    }
 
     switched = api.set_analysis_provider("openrouter")
     assert switched == {"ok": True, "provider": "openrouter"}

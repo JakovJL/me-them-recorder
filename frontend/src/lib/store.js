@@ -36,6 +36,8 @@ export const settings = writable({
   openrouter_model: 'openrouter/free',
   openrouter_allow_data_collection: false,
   analysis_provider: 'openrouter',
+  cerebras_model: 'qwen-3.8-27b',
+  cerebras_reasoning_effort: 'medium',
   custom_api_base_url: '',
   custom_api_model: '',
   ui_language: 'en',

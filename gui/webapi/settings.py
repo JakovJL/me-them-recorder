@@ -558,10 +558,11 @@ class SettingsMixin:
         return {"ok": True, "value": self.settings.global_hotkey_stop}
 
     # ---------------------------------------------------------- credentials
-    def save_credentials(self, groq: str, hf: str, openrouter: str = "") -> dict:
+    def save_credentials(self, groq: str, hf: str, openrouter: str = "", cerebras: str = "") -> dict:
         from credentials import (
             current_tokens,
             save_tokens,
+            verify_cerebras,
             verify_groq,
             verify_hf,
             verify_openrouter,
@@ -576,23 +577,42 @@ class SettingsMixin:
             if openrouter and openrouter.strip()
             else (existing.get("OPENROUTER_API_KEY") or "")
         )
+        cb = (
+            cerebras.strip()
+            if cerebras and cerebras.strip()
+            else (existing.get("CEREBRAS_API_KEY") or "")
+        )
         c = existing.get("CUSTOM_API_KEY") or ""
         try:
-            save_tokens(g, h, openrouter_api_key=o, custom_api_key=c)
+            save_tokens(
+                g,
+                h,
+                openrouter_api_key=o,
+                custom_api_key=c,
+                cerebras_api_key=cb,
+            )
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
         self._groq_key = g
         self._hf_key = h
         self._openrouter_key = o
+        self._cerebras_key = cb
         return {
             "ok": True,
             "groq": verify_groq(g),
             "hf": verify_hf(h),
             "openrouter": verify_openrouter(o),
+            "cerebras": verify_cerebras(cb),
         }
 
-    def verify_credentials(self, groq: str, hf: str, openrouter: str = "") -> dict:
-        from credentials import current_tokens, verify_groq, verify_hf, verify_openrouter
+    def verify_credentials(self, groq: str, hf: str, openrouter: str = "", cerebras: str = "") -> dict:
+        from credentials import (
+            current_tokens,
+            verify_cerebras,
+            verify_groq,
+            verify_hf,
+            verify_openrouter,
+        )
         # Mirror save_credentials: an empty field means "the stored key is kept",
         # so resolve it before verifying — otherwise the UI would always report a
         # saved key as "not provided" right after opening Settings.
@@ -604,10 +624,16 @@ class SettingsMixin:
             if openrouter and openrouter.strip()
             else (existing.get("OPENROUTER_API_KEY") or "")
         )
+        cb = (
+            cerebras.strip()
+            if cerebras and cerebras.strip()
+            else (existing.get("CEREBRAS_API_KEY") or "")
+        )
         return {
             "groq": verify_groq(g),
             "hf": verify_hf(h),
             "openrouter": verify_openrouter(o),
+            "cerebras": verify_cerebras(cb),
         }
 
     def get_credentials(self) -> dict:
@@ -635,6 +661,8 @@ class SettingsMixin:
             self._custom_api_key = ""
             self._custom_models_cache = None
             self._custom_models_cache_identity = None
+        elif name == "CEREBRAS_API_KEY":
+            self._cerebras_key = ""
         return {"ok": True}
 
     # ---------------------------------------------------------- devices

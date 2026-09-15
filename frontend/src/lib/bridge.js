@@ -113,6 +113,8 @@ function installDevApi() {
     openrouter_model: 'openrouter/free',
     openrouter_allow_data_collection: false,
     analysis_provider: 'openrouter',
+    cerebras_model: 'qwen-3.8-27b',
+    cerebras_reasoning_effort: 'medium',
     custom_api_base_url: '',
     custom_api_model: '',
     live_transcription: false,
@@ -259,6 +261,27 @@ function installDevApi() {
         state.analysis_reasoning = Boolean(value);
         return { ok: true, value: state.analysis_reasoning };
       },
+      set_cerebras_analysis_model: async (model) => {
+        state.cerebras_model = model;
+        return { ok: true, model };
+      },
+      list_cerebras_analysis_models: async () => ({
+        ok: true,
+        models: [
+          {
+            id: 'qwen-3.8-27b', name: 'Qwen 3.8 27B', context_length: 131072,
+            strict_tpm: false, max_chunk_chars: 24000, reasoning_off: true,
+          },
+          {
+            id: 'gpt-oss-120b', name: 'GPT-OSS 120B', context_length: 131072,
+            strict_tpm: true, max_chunk_chars: 12000, reasoning_off: false,
+          },
+        ],
+      }),
+      set_cerebras_reasoning_effort: async (value) => {
+        state.cerebras_reasoning_effort = value;
+        return { ok: true, reasoning_effort: value };
+      },
       get_glossary_draft_state: async () => ({
         ok: true,
         ready: true,
@@ -396,17 +419,20 @@ function installDevApi() {
       set_devices: ok,
       get_credentials: async () => ({
         GROQ_API_KEY: '', HF_TOKEN: '', OPENROUTER_API_KEY: '', CUSTOM_API_KEY: '',
+        CEREBRAS_API_KEY: '',
       }),
       save_credentials: async () => ({
         ok: true,
         groq: { ok: true, message: 'dev' },
         hf: { ok: true, message: 'dev' },
         openrouter: { ok: true, message: 'dev' },
+        cerebras: { ok: true, message: 'dev' },
       }),
       verify_credentials: async () => ({
         groq: { ok: true, message: 'dev' },
         hf: { ok: true, message: 'dev' },
         openrouter: { ok: true, message: 'dev' },
+        cerebras: { ok: true, message: 'dev' },
       }),
       delete_credential: ok,
       start_recording: async (maxSpeakers) => ({ ok: true, max_speakers: maxSpeakers }),

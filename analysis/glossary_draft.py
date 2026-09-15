@@ -187,11 +187,12 @@ def _payload(
         # Custom transport strips it and retries when an endpoint rejects it.
         payload["thinking"] = {"type": "disabled"}
     if disable_reasoning_effort:
-        # Groq mirrors core._payload: qwen accepts "none" (a true disable),
-        # gpt-oss only low/medium/high so "low" minimizes the hidden pass,
-        # compound has no switch and stays untouched. A 400 on the field is
-        # answered by the Groq transport's strip-and-retry.
-        if model.startswith("qwen/"):
+        # Groq and Cerebras mirror core._payload: qwen accepts "none" (a true
+        # disable), the gpt-oss family only low/medium/high so "low"
+        # minimizes the hidden pass, groq/compound has no switch and stays
+        # untouched. A 400 on the field is answered by the transport's
+        # strip-and-retry.
+        if model.startswith("qwen"):
             payload["reasoning_effort"] = "none"
         elif not model.startswith("groq/compound"):
             payload["reasoning_effort"] = "low"
