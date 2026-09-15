@@ -1817,7 +1817,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 <div class="preference-card panel">
                   <div>
                     <strong>{$t('settings.theme')}</strong>
-                    <span class="hint">{$t('settings.themeDesc')}</span>
                   </div>
                   <div class="seg-control" aria-label={$t('settings.theme')}>
                     <button class:active={$settings.theme === 'dark'} on:click={() => setTheme('dark')}>{$t('settings.dark')}</button>

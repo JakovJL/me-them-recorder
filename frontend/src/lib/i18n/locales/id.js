@@ -329,7 +329,6 @@ export default {
   'settings.keyDeleted': 'Kunci dihapus',
   'settings.reveal': 'Tampilkan kunci',
   'settings.theme': 'Tema',
-  'settings.themeDesc': 'Pilih tampilan antarmuka yang nyaman.',
   'settings.animations': 'Animasi',
   'settings.animationsDesc': 'Mengurangi penggunaan CPU dan baterai dengan menonaktifkan animasi dekoratif. Indikator progres dan level tetap berfungsi.',
   'settings.appearance': 'Tampilan',

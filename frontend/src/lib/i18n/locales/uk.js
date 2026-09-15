@@ -329,7 +329,6 @@ export default {
   'settings.keyDeleted': 'Ключ видалено',
   'settings.reveal': 'Показати ключ',
   'settings.theme': 'Тема',
-  'settings.themeDesc': 'Виберіть зручний вигляд інтерфейсу.',
   'settings.animations': 'Анімації',
   'settings.animationsDesc': 'Зменшує навантаження на процесор і батарею: декоративні анімації вимикаються. Індикатори прогресу та рівні продовжують працювати.',
   'settings.appearance': 'Вигляд',

@@ -329,7 +329,6 @@ export default {
   'settings.keyDeleted': 'Chiave eliminata',
   'settings.reveal': 'Mostra chiave',
   'settings.theme': 'Tema',
-  'settings.themeDesc': 'Scelga un aspetto dell\u0027interfaccia confortevole.',
   'settings.animations': 'Animazioni',
   'settings.animationsDesc': 'Riduce l\u0027uso di CPU e batteria disattivando le animazioni decorative. Gli indicatori di avanzamento e i livelli continuano a funzionare.',
   'settings.appearance': 'Aspetto',

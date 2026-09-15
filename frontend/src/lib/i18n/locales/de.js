@@ -329,7 +329,6 @@ export default {
   'settings.keyDeleted': 'Schlüssel gelöscht',
   'settings.reveal': 'Schlüssel anzeigen',
   'settings.theme': 'Design',
-  'settings.themeDesc': 'Wählen Sie ein angenehmes Erscheinungsbild der Oberfläche.',
   'settings.animations': 'Animationen',
   'settings.animationsDesc': 'Reduziert CPU- und Akkuverbrauch, indem dekorative Animationen deaktiviert werden. Fortschrittsanzeigen und Pegel funktionieren weiter.',
   'settings.appearance': 'Erscheinungsbild',

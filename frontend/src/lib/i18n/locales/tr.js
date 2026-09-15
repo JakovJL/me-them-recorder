@@ -329,7 +329,6 @@ export default {
   'settings.keyDeleted': 'Anahtar silindi',
   'settings.reveal': 'Anahtarı göster',
   'settings.theme': 'Tema',
-  'settings.themeDesc': 'Rahat bir arayüz görünümü seçin.',
   'settings.animations': 'Animasyonlar',
   'settings.animationsDesc': 'Dekoratif animasyonları kapatarak CPU ve pil kullanımını azaltır. İlerleme göstergeleri ve seviyeler çalışmaya devam eder.',
   'settings.appearance': 'Görünüm',

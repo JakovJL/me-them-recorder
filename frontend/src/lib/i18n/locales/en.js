@@ -326,7 +326,6 @@ export default {
   'settings.keyDeleted': 'Key deleted',
   'settings.reveal': 'Show key',
   'settings.theme': 'Theme',
-  'settings.themeDesc': 'Choose a comfortable interface appearance.',
   'settings.animations': 'Animations',
   'settings.animationsDesc': 'Reduces CPU and battery use by disabling decorative animations. Progress indicators and meters keep working.',
   'settings.appearance': 'Appearance',

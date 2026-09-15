@@ -329,7 +329,6 @@ export default {
   'settings.keyDeleted': 'Đã xóa khóa',
   'settings.reveal': 'Hiện khóa',
   'settings.theme': 'Giao diện',
-  'settings.themeDesc': 'Chọn diện mạo giao diện thoải mái.',
   'settings.animations': 'Hoạt ảnh',
   'settings.animationsDesc': 'Giảm tải CPU và pin bằng cách tắt các hoạt ảnh trang trí. Chỉ báo tiến trình và mức vẫn hoạt động.',
   'settings.appearance': 'Giao diện',

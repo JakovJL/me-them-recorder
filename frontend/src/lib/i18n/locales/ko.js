@@ -329,7 +329,6 @@ export default {
   'settings.keyDeleted': '키가 삭제되었습니다',
   'settings.reveal': '키 표시',
   'settings.theme': '테마',
-  'settings.themeDesc': '편안한 인터페이스 모양을 선택하세요.',
   'settings.animations': '애니메이션',
   'settings.animationsDesc': '장식용 애니메이션을 비활성화하여 CPU 및 배터리 사용량을 줄입니다. 진행 표시기와 레벨 미터는 계속 작동합니다.',
   'settings.appearance': '모양',

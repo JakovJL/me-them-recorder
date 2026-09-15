@@ -329,7 +329,6 @@ export default {
   'settings.keyDeleted': 'キーを削除しました',
   'settings.reveal': 'キーを表示',
   'settings.theme': 'テーマ',
-  'settings.themeDesc': '快適なインターフェースの外観を選択してください。',
   'settings.animations': 'アニメーション',
   'settings.animationsDesc': '装飾アニメーションを無効にして CPU とバッテリーの消費を抑えます。進捗インジケーターとレベルメーターは引き続き動作します。',
   'settings.appearance': '外観',

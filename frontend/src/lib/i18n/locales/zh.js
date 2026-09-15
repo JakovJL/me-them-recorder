@@ -329,7 +329,6 @@ export default {
   'settings.keyDeleted': '密钥已删除',
   'settings.reveal': '显示密钥',
   'settings.theme': '主题',
-  'settings.themeDesc': '选择舒适的界面外观。',
   'settings.animations': '动画',
   'settings.animationsDesc': '关闭装饰性动画以降低 CPU 和电池消耗。进度指示器和电平表仍会正常工作。',
   'settings.appearance': '外观',
