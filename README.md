@@ -383,7 +383,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1162 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1172 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -417,6 +417,7 @@ settings.py         per-user settings.json
 templates.py/json   reusable glossary-template store + bundled starter templates
 credentials.py      API tokens in private .env
 storage.py          frozen writable paths + legacy-state migration
+system_proxy.py     startup mirror of the Windows (WinINET) proxy into the environment
 updater.py          GitHub release selection, resumable download, SHA-256 verification
 model_manager.py    local model catalog, disk scan, download/delete
 runtime_manager.py  optional Local Runtime release/download/atomic installation
@@ -447,14 +448,22 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.225** — Cerebras joins Groq, OpenRouter, and
-Custom API as a first-class analysis provider for summary, Q&A, and glossary
+Current release: **v0.1.0-alpha.226** — the app now mirrors the Windows
+system (WinINET / Internet Options) proxy into the process environment at
+startup, because Python ignores the registry fallback once `NO_PROXY` is set;
+VPN clients that configure Internet Options instead of proxy environment
+variables are therefore honored by every cloud client (urllib, httpx, the
+Groq SDK). This fixes Cerebras returning 403 behind such setups (Cloudflare
+blocks the direct IP), and the Cerebras key check now sends the app
+User-Agent for the same Cloudflare rule (error 1010) the transport already
+handled. The previous release added Cerebras as a first-class analysis
+provider for summary, Q&A, and glossary
 drafts: its own `CEREBRAS_API_KEY`, a curated two-model catalog (qwen-3.8-27b
 default, gpt-oss-120b) with per-model chunk ceilings and a strict-trial
 warning, a Reasoning-effort selector (low/medium/high; the Summary toggle
 still owns off — `"none"` on qwen, `"low"` on gpt-oss, which cannot disable
 reasoning), catalog-price estimates, and a visible retry status when the
-provider rate-limits a run. The previous release made Groq join OpenRouter and
+provider rate-limits a run. The release before that made Groq join OpenRouter and
 Custom API
 as a first-class analysis provider for summary, Q&A, and glossary drafts
 (the panel sits right under Open Router): it reuses the transcription Groq

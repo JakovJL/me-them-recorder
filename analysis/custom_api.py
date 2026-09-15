@@ -23,16 +23,36 @@ AnalysisCancelled = core.AnalysisCancelled
 
 # Local servers are an explicitly supported Custom API target. A machine-wide
 # proxy (VPN clients commonly install one on 127.0.0.1) would otherwise
-# swallow loopback requests: urllib routes them through the proxy, which then
+# swallow local requests: urllib routes them through the proxy, which then
 # drops the local destination. Remote hosts keep the system proxy, which may
 # be the only route to the internet.
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
+def _is_local_host(host: str) -> bool:
+    """Whether a Custom API host is a local/intranet target.
+
+    Mirrors WinINET's ``<local>`` exemption: loopback, private-range IPs, and
+    single-label intranet names must bypass the system proxy, while public
+    hosts keep it.
+    """
+    host = (host or "").lower().strip("[]")
+    if not host:
+        return False
+    if host in _LOOPBACK_HOSTS or "." not in host:
+        return True
+    try:
+        import ipaddress
+
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return False
+
+
 def _urlopen(request: urllib.request.Request, timeout: float):
-    """Open ``request`` directly when it targets a loopback host."""
+    """Open ``request`` directly when it targets a local/intranet host."""
     host = urllib.parse.urlsplit(request.full_url).hostname or ""
-    if host.lower() in _LOOPBACK_HOSTS:
+    if _is_local_host(host):
         return urllib.request.build_opener(
             urllib.request.ProxyHandler({})
         ).open(request, timeout=timeout)

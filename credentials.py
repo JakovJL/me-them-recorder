@@ -273,9 +273,16 @@ def verify_cerebras(api_key: str) -> dict:
     import urllib.error
     import urllib.request
 
+    from config import APP_VERSION
+
     request = urllib.request.Request(
         "https://api.cerebras.ai/v1/models",
-        headers={"Authorization": f"Bearer {api_key.strip()}"},
+        headers={
+            "Authorization": f"Bearer {api_key.strip()}",
+            # Cloudflare fronts the API and 403s (error 1010) the bare
+            # python-urllib signature before the key is ever checked.
+            "User-Agent": f"MeThemRecorder/{APP_VERSION}",
+        },
     )
     try:
         with urllib.request.urlopen(request, timeout=10):

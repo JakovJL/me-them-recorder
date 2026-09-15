@@ -601,7 +601,10 @@ with at least one `{id}`; the optional key is sent as `Authorization: Bearer`.
 Both HTTP and HTTPS are accepted so localhost works; requests to loopback
 hosts bypass the system proxy (a machine-wide VPN proxy would otherwise route
 `127.0.0.1` through itself and drop it), while remote hosts keep the system
-proxy. Switching providers retains
+proxy. Remote hosts see that proxy because the startup bootstrap
+(`system_proxy.py`) mirrors the Windows WinINET settings into the process
+environment; without it Python's registry fallback is skipped whenever
+`NO_PROXY` is set, and VPN users go direct. Switching providers retains
 both configurations, and a previously saved Custom model remains visible while
 its server is temporarily offline.
 

@@ -1248,6 +1248,22 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   same provider (readiness ⇔ key saved; requests disable reasoning like
   Groq), and capability readiness in the UI follows
   `credentials.cerebras`.
+  Both the transport and the key check honor the Windows system proxy:
+  `app.py` calls `system_proxy.apply_system_proxy()` at startup, which
+  mirrors the WinINET `ProxyEnable`/`ProxyServer`/`ProxyOverride` values into
+  `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` unless proxy environment variables
+  are already set. Python's own registry fallback never runs once `NO_PROXY`
+  exists, which left VPN-configured machines going direct — Cerebras then
+  403s ("Sorry, you have been blocked") on the blocked IP. PAC
+  (`AutoConfigURL`) needs a JS engine and is left alone. Override entries are
+  translated to NO_PROXY's literal suffix semantics: `*.corp.example`
+  becomes `corp.example`, `<local>` becomes the always-present loopback
+  exemption, and CIDR/interior-wildcard entries are dropped instead of
+  turning into dead rules; Custom API additionally bypasses private-range
+  and single-label intranet hosts (`_is_local_host`). The key check
+  (`verify_cerebras`) also sends the app User-Agent, because Cloudflare
+  fronts the API and answers the bare python-urllib signature with error
+  1010.
 - Live-verified against a real provider: `deepseek-v4-flash` reasons
   adaptively — the structured summary request produced zero reasoning tokens
   even with reasoning left enabled, while an explicitly reasoning-enabled

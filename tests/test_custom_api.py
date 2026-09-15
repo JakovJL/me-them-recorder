@@ -495,6 +495,49 @@ def test_loopback_requests_bypass_system_proxy(monkeypatch):
     assert captured["timeout"] == 7
 
 
+def test_private_and_intranet_hosts_bypass_system_proxy(monkeypatch):
+    """WinINET's ``<local>`` exemption survives the env-proxy bootstrap:
+    loopback, private-range IPs, and single-label intranet names keep the
+    direct opener, while public hosts keep the system proxy."""
+    opened: list[str] = []
+
+    class StubResponse:
+        pass
+
+    class StubOpener:
+        def open(self, request, timeout=None):
+            return StubResponse()
+
+    monkeypatch.setattr(
+        urllib.request, "build_opener", lambda *handlers: StubOpener()
+    )
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda request, timeout=None: opened.append(request.full_url) or object(),
+    )
+
+    for url in (
+        "http://192.168.1.50:1234/v1/models",
+        "http://gpu-box:11434/v1/models",
+        "http://[fd00::1]:8080/v1/models",
+    ):
+        assert isinstance(
+            custom_api._urlopen(urllib.request.Request(url), timeout=5),
+            StubResponse,
+        )
+
+    for url in (
+        "http://8.8.8.8/v1/models",
+        "http://api.example.test/v1/models",
+    ):
+        custom_api._urlopen(urllib.request.Request(url), timeout=5)
+    assert opened == [
+        "http://8.8.8.8/v1/models",
+        "http://api.example.test/v1/models",
+    ]
+
+
 def test_remote_requests_keep_system_urlopen(monkeypatch):
     """Remote Custom API hosts keep the ordinary urlopen path (and therefore
     the system proxy, which may be the only route to the internet)."""
