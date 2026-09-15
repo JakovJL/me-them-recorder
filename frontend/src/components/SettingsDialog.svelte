@@ -1813,21 +1813,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               </div>
 
               <div class="pref-group">
-                <span class="eyebrow strong pref-group-label">{$t('settings.sectionMotion')}</span>
-                <div class="preference-card panel horizontal">
-                  <div>
-                    <strong>{$t('settings.animations')}</strong>
-                    <span class="hint">{$t('settings.animationsDesc')}</span>
-                  </div>
-                  <label class="check-row checkbox compact">
-                    <input type="checkbox" checked={$settings.animations !== false} on:change={setAnimations} />
-                    <span class="check-state">{$settings.animations !== false ? $t('common.yes') : $t('common.no')}</span>
-                  </label>
-                </div>
-              </div>
-
-
-              <div class="pref-group">
                 <span class="eyebrow strong pref-group-label">{$t('settings.sectionBrightness')}</span>
                 <div class="preference-card panel">
                   <div>
@@ -1838,6 +1823,20 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <button class:active={$settings.theme === 'dark'} on:click={() => setTheme('dark')}>{$t('settings.dark')}</button>
                     <button class:active={$settings.theme === 'light'} on:click={() => setTheme('light')}>{$t('settings.light')}</button>
                   </div>
+                </div>
+              </div>
+
+              <div class="pref-group">
+                <span class="eyebrow strong pref-group-label">{$t('settings.sectionMotion')}</span>
+                <div class="preference-card panel horizontal">
+                  <div>
+                    <strong>{$t('settings.animations')}</strong>
+                    <span class="hint">{$t('settings.animationsDesc')}</span>
+                  </div>
+                  <label class="check-row checkbox compact">
+                    <input type="checkbox" checked={$settings.animations !== false} on:change={setAnimations} />
+                    <span class="check-state">{$settings.animations !== false ? $t('common.yes') : $t('common.no')}</span>
+                  </label>
                 </div>
               </div>
             </div>
