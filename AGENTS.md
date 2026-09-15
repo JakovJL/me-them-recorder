@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.213** (standalone Windows
+- Current release: **v0.1.0-alpha.214** (standalone Windows
   packaging and user-approved GitHub Releases updates are available, plus
   a live summary-phase card in the Summary tab's loading state — a
   send/reason/write/merge/finalize stepper (merge only for multi-part runs),
@@ -214,8 +214,8 @@ a `me/them` speaker split. Think Granola / Tactiq, but local-first.
   `offline-context`, delayloaded Vulkan so loader-less machines still start);
   a preserved runtime without that capability simply decodes at R=0. The
   final is honest provenance
-  (`quality="final"`, `method="offline"`, an in-app "better draft, Improve for
-  glossary accuracy" card), source-audio auto-deletion stays suppressed until
+  (`quality="final"`, `method="offline"`, explained by a one-line hint in the
+  Improve dialog instead of a persistent card), source-audio auto-deletion stays suppressed until
   `quality=improved`, Room recordings fall back to the local WhisperX
   pipeline with a persistent banner (the replay cannot split one mixed track),
   Online keeps the Nemotron final with remote voices combined under `them`,

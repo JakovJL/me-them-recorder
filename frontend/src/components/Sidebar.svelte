@@ -282,7 +282,7 @@
     {/if}
 
     <div class="field">
-      <span class="eyebrow">{m.engine === 'groq' ? $t('sidebar.typeCloud') : $t('sidebar.typeLocal')}</span>
+      <span class="eyebrow">{$t('sidebar.type')}</span>
       <div class="seg-control type-seg" role="group" aria-label={$t('sidebar.type')}>
         <button
           class:active={type === 'local'}
