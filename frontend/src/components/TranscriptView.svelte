@@ -44,9 +44,6 @@
   // switches to progress + Cancel and never auto-hides.
   let quickDismissed = false;
   let quickTimer;
-  // The final (offline-decode) provenance card is a decision surface like the
-  // nemotron quick notice: dismissed only explicitly, never on a timer.
-  let finalDismissed = false;
   let moreOpen = false;
 
   $: quickReady = $transcriptQuality === 'quick' && $transcriptionState !== 'running';
@@ -56,7 +53,6 @@
   // through the settings engine), so the quick notice carries that action
   // and — being a decision, not just a notification — does not auto-dismiss.
   $: nemotronEngine = $settings.engine === 'nemotron';
-  $: finalReady = $transcriptQuality === 'final';
   $: {
     if (quickReady && !nemotronEngine) {
       clearTimeout(quickTimer);
@@ -67,9 +63,6 @@
     // Any non-quick quality (a fresh recording, an improved final transcript)
     // resets the dismissal so the next quick transcript notifies again.
     if ($transcriptQuality !== 'quick') quickDismissed = false;
-    // Likewise, leaving the final tier (a new recording or an Improve pass
-    // committing) re-arms the offline-decode provenance card.
-    if ($transcriptQuality !== 'final') finalDismissed = false;
   }
   $: transcriptBusy = $transcript.length === 0
     || $transcriptDraft
@@ -522,39 +515,6 @@
     {/if}
   </Expandable>
 
-  <!-- The offline-decode provenance card: the Nemotron final is an honest
-       middle tier — a fast full-file decode, better than the live quick
-       draft, still short of a glossary Improve — so the copy names exactly
-       what produced the text and hands off to the same Improve flow. It sits
-       between the quick notice and the (head-row-only) improved state, and
-       dismisses only explicitly (×), like the decision cards above. -->
-  <Expandable open={finalReady && !finalDismissed}>
-    {#if finalReady && !finalDismissed}
-      <div class="quick-notice final-notice notice success" role="status">
-        <div class="quick-copy">
-          <strong>{$t('final.title')}</strong>
-          <span>{$t('final.desc')}</span>
-        </div>
-        {#if improveVisible}
-          <button
-            class="btn btn-ghost improve"
-            on:click={() => (improveOpen = true)}
-            disabled={transcriptBusy}
-            title={transcriptBusy ? undefined : $t('improve.subtitle')}
-          >
-            <Sparkles size={15} />{$t('quick.improve')}
-          </button>
-        {/if}
-        <button
-          class="btn btn-ghost btn-icon"
-          on:click={() => (finalDismissed = true)}
-          aria-label={$t('dialog.cancel')}
-          title={$t('dialog.cancel')}
-        ><X size={15} /></button>
-      </div>
-    {/if}
-  </Expandable>
-
   <div class="transcript-body" on:scroll={() => { if (quickReady && !nemotronEngine) quickDismissed = true; }}>
     {#each filtered as segment}
       <article
@@ -595,6 +555,7 @@
     templates={$glossaryTemplates}
     {improveChoices}
     {diarizationAvailable}
+    finalQuality={$transcriptQuality === 'final'}
     onImprove={onImproveSubmit}
     onClose={() => (improveOpen = false)}
   />

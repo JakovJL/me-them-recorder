@@ -969,12 +969,12 @@ string lives in the frontend dictionary.
     audio exists.
     Provenance has three tiers: on the Nemotron engine the quick notice
     instead offers **Decode offline (better draft)** (`quick.runFinal`, shown
-    while source audio exists) which triggers the offline final pass, and a
-    `quality=final` provenance card (`final.title`/`final.desc`, an
-    explicit-dismiss decision surface like the quick notice, never on a timer)
-    presents the offline decode honestly — a faster, more accurate draft with
-    Improve one click away for glossary-grade accuracy, never a Whisper-parity
-    claim; leaving the final tier resets the dismissal.
+    while source audio exists) which triggers the offline final pass. A
+    `quality=final` transcript shows no persistent card: the provenance
+    explanation lives at the moment of decision — `ImproveTranscriptDialog`
+    carries a one-line `improve.finalDraftHint` (the workspace passes
+    `finalQuality`) noting the text is an offline decode and that glossary
+    Improve reaches reference accuracy; the improved state is head-row-only.
     These controls are disabled during analysis
     or Q&A as well as recording/transcription/save work.
 - `src/components/SummaryView.svelte` — dedicated empty/loading/error/ready

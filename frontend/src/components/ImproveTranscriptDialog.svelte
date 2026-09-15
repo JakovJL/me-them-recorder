@@ -19,6 +19,10 @@
   export let improveChoices = [];
   export let onImprove = null;
   export let onClose = null;
+  // The workspace transcript is an offline decode (quality "final"): the
+  // dialog carries the one-line provenance hint the removed persistent card
+  // used to show, so the explanation lives at the moment of decision.
+  export let finalQuality = false;
 
   let glossaryMode = 'meeting';
   let templateName = '';
@@ -94,6 +98,7 @@
     closeAriaLabel={$t('dialog.cancel')}
   >
     <div class="improve-body">
+      {#if finalQuality}<p class="hint">{$t('improve.finalDraftHint')}</p>{/if}
       <div class="engine-card panel">
         <strong>{$t('improve.finalEngine')}</strong>
         <span class="hint">{cardEngineLabel}{nativeChoice ? '' : ` · ${cardModel || '—'}`} · {language}</span>

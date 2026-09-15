@@ -956,7 +956,7 @@ describe('shared container surfaces', () => {
     assert.match(transcripts, /class:accent=\{/);
     assert.match(transcripts, /class:danger=\{/);
     assert.match(transcripts, /class="quick-notice notice accent"/);
-    assert.match(transcripts, /class="quick-notice final-notice notice success"/);
+    assert.doesNotMatch(transcripts, /final-notice/);
     assert.match(component('ExitConfirmDialog.svelte'), /class="notice warn"/);
     assert.match(component('FirstRunGuide.svelte'), /class="card-error notice danger"/);
     assert.match(component('ImproveTranscriptDialog.svelte'), /class="cloud-note notice warn"/);
