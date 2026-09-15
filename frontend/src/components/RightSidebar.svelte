@@ -243,9 +243,9 @@
           </span>
         {:else if transcribing && $view === 'recorder'}
           <!-- Single-spinner rule: on the recorder screen the central lens
-               already spins; the sidebar shows the bar without a second
-               spinner. History/transcript views own the sidebar spinner. -->
-          <span class="action-icon" aria-hidden="true"><span class="lamp lamp-lg"></span></span>
+               already spins; the sidebar card carries no icon at all (an
+               idle square with a dot reads as a broken state) — copy,
+               bar, and cancel take the full width. -->
           <span class="button-copy grow">
             <strong>{$t('rightbar.' + transcribingLabel)}</strong>
             <div class="progress" class:indeterminate={transcribingIndeterminate}><span class="progress-fill" style="width: {decoded.percent}%"></span></div>
