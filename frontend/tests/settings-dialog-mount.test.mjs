@@ -1,0 +1,119 @@
+// Settings-dialog mount smoke test — the exact failure class that once shipped:
+// two lost component declarations (`recommendedQuant` in ModelFamilyRow,
+// `downloadLocalModel` in SettingsModelsSection) threw ReferenceError the moment
+// the user opened Settings → Models, while `npm run build` stayed green (esbuild
+// does not resolve identifiers) and no existing test mounted the dialog. This
+// file mounts the FULL SettingsDialog — the component the app actually opens —
+// and fails if the mount throws or the Models tab renders nothing. The static
+// undeclared-reference guard (reference-check.test.mjs) complements this; the
+// mount is ground truth.
+import { test, describe, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { mount, unmount, tick } from './svelte-client.mjs';
+import { setupJsdom, loadComponents } from './svelte-components.mjs';
+
+// Like tests/live-sidebar.test.mjs: the mock lives on the real jsdom window so
+// the Dropdown's window.addEventListener keeps working. Every bridge method the
+// dialog touches on mount answers ok; get_models_state returns a small honest
+// inventory so the Models tab has something to render.
+// A small honest inventory, shared by the bridge mock and the store priming
+// (the store is filled directly: in the real app the bridge pushes a `models`
+// event, which a static Proxy mock cannot replay).
+const INVENTORY = {
+  models: [
+    { id: 'whisper-medium', kind: 'whisper', size_id: 'medium', disk_bytes: 1530000000, downloaded: true },
+    { id: 'whisper-large-v3-turbo', kind: 'whisper', size_id: 'large-v3-turbo', disk_bytes: 1620000000, downloaded: false },
+    { id: 'pyannote-3.1', kind: 'pyannote', disk_bytes: 52000000, downloaded: false },
+  ],
+  runtime: { nvidia_gpu: true, gpu_name: 'NVIDIA GeForce RTX 3050', gpu_vram_bytes: 4 * 1024 ** 3, downloads: {} },
+  // The real backend reports the streaming Nemotron quants and the offline
+  // native GGUFs under live_streaming.models, never under models.
+  live_streaming: {
+    models: [
+      { id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', kind: 'live', size_id: 'Q4_K_M', approx_bytes: 440000000, downloaded: true },
+      { id: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', kind: 'live', size_id: 'Q8_0', approx_bytes: 680000000, downloaded: false },
+      { id: 'parakeet-tdt-0.6b-v3-int8', kind: 'native', size_id: 'int8', approx_bytes: 640000000, downloaded: false },
+    ],
+    runtime: { ready: true, version: 'livefix3-test' },
+    download: null,
+    total_bytes: 440000000,
+  },
+};
+
+const dom = setupJsdom();
+dom.window.pywebview = {
+  api: new Proxy({}, {
+    get: (_target, prop) => async (...args) => {
+      void args;
+      if (prop === 'get_models_state') return { ok: true, ...INVENTORY };
+      return { ok: true };
+    },
+  }),
+};
+
+const { settings, modelsState, settingsOpen } = await import('../src/lib/store.js');
+
+let components;
+before(async () => {
+  // One loadComponents call per process: the compiled lucide stub is cached by
+  // URL, so a second call would keep serving the first run's icon exports.
+  components = await loadComponents([
+    'components/SettingsDialog.svelte',
+    'components/Dialog.svelte',
+    'components/Expandable.svelte',
+    'components/GlossaryCounter.svelte',
+    'components/GlossaryHubDialog.svelte',
+    'components/GlossaryEditor.svelte',
+    'components/GlossaryExternalDraftDialog.svelte',
+    'components/SettingsAiSection.svelte',
+    'components/SettingsModelsSection.svelte',
+    'components/ComputeCard.svelte',
+    'components/ModelGroup.svelte',
+    'components/ModelFamilyRow.svelte',
+    'components/Dropdown.svelte',
+  ]);
+});
+
+function primeStores() {
+  settings.update((s) => ({
+    ...s,
+    mode: 'call',
+    engine: 'local',
+    model: 'medium',
+    local_engine: 'local',
+    live_transcription: false,
+    live_transcription_method: 'chunked',
+    live_streaming_model: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+    native_model: 'parakeet-tdt-0.6b-v3-int8',
+  }));
+  modelsState.update((s) => ({
+    ...s,
+    models: INVENTORY.models,
+    runtime: { ...s.runtime, ...INVENTORY.runtime },
+    live_streaming: { ...s.live_streaming, ...INVENTORY.live_streaming },
+  }));
+  settingsOpen.set(false);
+}
+
+describe('SettingsDialog mounts', () => {
+  before(primeStores);
+
+  test('opens on the Models tab without throwing and renders inventory', async () => {
+    settingsOpen.set(true);
+    const instance = mount(components.SettingsDialog, { target: document.body });
+    try {
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const text = document.body.textContent || '';
+      // The default section is 'models': the compute card shows the mocked GPU,
+      // and the always-rendered groups carry their family names.
+      assert.match(text, /RTX 3050/, 'compute card renders the detected GPU');
+      assert.match(text, /Nemotron/i, 'Nemotron group renders even with live off');
+      assert.match(text, /Whisper/i, 'Whisper group renders');
+    } finally {
+      settingsOpen.set(false);
+      await tick();
+      unmount(instance);
+    }
+  });
+});

@@ -188,6 +188,9 @@ function installDevApi() {
       has_hf_token: false,
       runtime: {
         device: 'cpu', device_preference: 'auto', nvidia_gpu: false, active_device: null,
+        // real runtime_snapshot() always carries these; the Models tab gates
+        // its body on gpu_name, so the dev fallback must too.
+        gpu_name: '', gpu_vram_bytes: null,
       },
       live_streaming: {
         models: [], total_bytes: 0, cache_path: '', active_model: '',

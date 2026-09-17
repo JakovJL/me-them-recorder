@@ -236,6 +236,169 @@ def reset_gpu_cache() -> None:
     _GPU_CACHE = None
 
 
+# One numbered key per adapter under the display-adapter device class. Each
+# carries ``DriverDesc`` and the 64-bit ``HardwareInformation.qwMemorySize``,
+# which is the reliable >4 GB VRAM source when no driver tooling is available.
+_GPU_INFO_CACHE: dict | None = None
+_DISPLAY_CLASS_KEY = (
+    r"SYSTEM\CurrentControlSet\Control\Class" + "\\" + _DISPLAY_CLASS_GUID
+)
+_GPU_SMI_TIMEOUT_SECONDS = 5.0
+# A probe must never be able to hang or crash the app; this bounds the output
+# the parser sees even if a driver prints a wall of text.
+_MAX_GPU_SMI_OUTPUT_CHARS = 4096
+
+
+def _nvidia_smi_rows() -> str:
+    """First ``nvidia-smi`` row as ``"<name>, <MiB>"``, or ``""``.
+
+    The driver tool ships with every NVIDIA driver, so it is the cheapest
+    accurate source for both the adapter name and its VRAM. The console window
+    is suppressed on Windows; any failure degrades to an empty string.
+    """
+    import subprocess
+
+    executable = shutil.which("nvidia-smi")
+    if not executable:
+        return ""
+    try:
+        completed = subprocess.run(
+            [
+                executable,
+                "--query-gpu=name,memory.total",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=_GPU_SMI_TIMEOUT_SECONDS,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return ""
+    if completed.returncode != 0:
+        return ""
+    lines = (completed.stdout or "")[:_MAX_GPU_SMI_OUTPUT_CHARS].splitlines()
+    return lines[0].strip() if lines else ""
+
+
+def _parse_smi_row(row: str) -> dict:
+    """``"NVIDIA GeForce RTX 3050, 4096"`` (MiB) → the gpu_info shape."""
+    name, separator, total = str(row or "").partition(",")
+    name = name.strip()
+    if not separator or not name:
+        return {"name": "", "vram_bytes": None}
+    try:
+        vram_bytes = int(float(total.strip())) * 1024**2
+    except ValueError:
+        return {"name": name, "vram_bytes": None}
+    return {"name": name, "vram_bytes": vram_bytes if vram_bytes > 0 else None}
+
+
+def _reg_value(key: object, name: str) -> object | None:
+    """Read one registry value, tolerating absence and odd types."""
+    import winreg
+
+    try:
+        return winreg.QueryValueEx(key, name)[0]
+    except OSError:
+        return None
+
+
+def _nvidia_registry_adapter() -> tuple[str, int] | None:
+    """Adapter description + VRAM from the display-adapter class keys.
+
+    Used on Windows when ``nvidia-smi`` is unavailable (a very old or a
+    headless driver install). Returns ``None`` for anything that is not an
+    NVIDIA adapter, so the caller can degrade to "no adapter detected".
+    """
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _DISPLAY_CLASS_KEY) as root:
+            index = 0
+            while True:
+                try:
+                    name = winreg.EnumKey(root, index)
+                except OSError:
+                    return None
+                index += 1
+                if not name.isdigit():
+                    continue
+                try:
+                    with winreg.OpenKey(root, name) as adapter:
+                        description = str(
+                            _reg_value(adapter, "DriverDesc") or ""
+                        ).strip()
+                        if "nvidia" not in description.lower():
+                            continue
+                        vram_bytes = _qw_memory_size(adapter)
+                        return (description, vram_bytes) if vram_bytes else (
+                            description,
+                            0,
+                        )
+                except OSError:
+                    continue
+    except Exception:  # noqa: BLE001 - a probe must never break the app
+        return None
+
+
+def _qw_memory_size(adapter: object) -> int:
+    """VRAM in bytes from the display-class memory values, or 0.
+
+    ``HardwareInformation.qwMemorySize`` is a little-endian 64-bit REG_BINARY;
+    ``HardwareInformation.MemorySize`` is the older 32-bit value that clamps at
+    ~4 GB, so it is only a fallback.
+    """
+    for value_name in (
+        "HardwareInformation.qwMemorySize",
+        "HardwareInformation.MemorySize",
+    ):
+        raw = _reg_value(adapter, value_name)
+        size = 0
+        if isinstance(raw, bytes):
+            size = int.from_bytes(raw[:8].ljust(8, b"\x00"), "little")
+        elif isinstance(raw, int):
+            size = raw
+        if size > 0:
+            return size
+    return 0
+
+
+def gpu_info() -> dict:
+    """``{"name": str, "vram_bytes": int | None}``, cached for the session.
+
+    ``nvidia-smi`` first (name + VRAM in one call), then the display-class
+    registry. Both failing yields an empty name, which the UI renders as
+    "processor only" — never as a wrong adapter.
+    """
+    global _GPU_INFO_CACHE
+    if _GPU_INFO_CACHE is not None:
+        return dict(_GPU_INFO_CACHE)
+    info = {"name": "", "vram_bytes": None}
+    try:
+        parsed = _parse_smi_row(_nvidia_smi_rows())
+        if parsed["name"]:
+            info = parsed
+        else:
+            adapter = _nvidia_registry_adapter()
+            if adapter:
+                info = {
+                    "name": adapter[0],
+                    "vram_bytes": adapter[1] or None,
+                }
+    except Exception:  # noqa: BLE001 - a probe must never break the app
+        info = {"name": "", "vram_bytes": None}
+    _GPU_INFO_CACHE = dict(info)
+    return dict(info)
+
+
+def reset_gpu_info_cache() -> None:
+    """Forget the cached adapter probe (tests, device hot-plug diagnostics)."""
+    global _GPU_INFO_CACHE
+    _GPU_INFO_CACHE = None
+
+
 _preferred_device = "auto"
 
 
@@ -395,6 +558,11 @@ def runtime_snapshot(
         "device_preference": preferred_device(),
         "nvidia_gpu": has_nvidia_gpu(),
         "active_device": active_runtime_device(directory),
+        # Adapter identity for Settings → Models: the tab must be able to say
+        # *which* GPU is used and how much VRAM it has, not just that one
+        # exists. Both fields degrade to empty/None on an unknown machine.
+        "gpu_name": gpu_info()["name"],
+        "gpu_vram_bytes": gpu_info()["vram_bytes"],
     }
 
 

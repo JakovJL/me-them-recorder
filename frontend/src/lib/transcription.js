@@ -6,6 +6,10 @@
 // so a payload like (1001, 2002) means "phase 1 of 2, one unit in". Call mode
 // transcribes the mic first, then system audio; room/online add a separate
 // "diarizing" stage on top that reports no granular progress of its own.
+//
+// Naming and quant decoding come from models-view.js, the one module allowed to
+// decide what a model is called (it stays store-free too).
+import { nemotronFamilyLabel, nativeNameFromId, quantFromModelId } from './models-view.js';
 
 /** Decode a (done, total) progress pair into phase + overall percent. */
 export function decodeTranscriptionProgress(done, total) {
@@ -54,27 +58,6 @@ export function effectivePostStopChoice(postStop, liveMethod, engine) {
   return liveMethod === 'streaming' ? 'keep_quick' : 'ask';
 }
 
-const NEMOTRON_FAMILY = 'Nemotron 3.5 0.6B';
-
-/** ``nemotron-3.5-asr-streaming-0.6b-Q4_K_M`` → ``Q4`` (mirrors the sidebar
- * picker's label format so both name the same run the same way). */
-function nemotronQuant(modelId) {
-  const quant = String(modelId || '').split('-').pop() || '';
-  return quant.replace('_K_M', '').replace('_0', '');
-}
-
-/** Map an offline native model id back to its catalog display name. The
- * catalog snapshot is not available here (this module stays store-free), so
- * the family prefixes are hardcoded exactly like the id prefixes above. */
-function nativeModelLabel(modelId) {
-  const id = String(modelId || '');
-  if (id.startsWith('gigaam-v3-e2e-rnnt')) return 'GigaAM v3 e2e-RNNT';
-  if (id.startsWith('parakeet-tdt_ctc-110m')) return 'Parakeet 110M';
-  if (id.startsWith('parakeet-tdt-0.6b-v3')) return 'Parakeet TDT 0.6B v3';
-  if (id.startsWith('parakeet-tdt-0.6b-v2')) return 'Parakeet TDT 0.6B v2';
-  return id;
-}
-
 /**
  * Name the engine + model that produced a transcript, for the history card.
  *
@@ -94,12 +77,13 @@ export function transcriptionModelLabel(transcription) {
     || (modelId ? 'local' : '');
   if (!engine) return '';
   if (engine === 'nemotron') {
-    const quant = nemotronQuant(modelId);
-    return quant ? `${NEMOTRON_FAMILY} · ${quant}` : NEMOTRON_FAMILY;
+    const quant = quantFromModelId(modelId);
+    const family = nemotronFamilyLabel();
+    return quant ? `${family} · ${quant}` : family;
   }
   if (engine === 'native') {
-    const quant = nemotronQuant(modelId);
-    const name = nativeModelLabel(modelId);
+    const quant = quantFromModelId(modelId);
+    const name = nativeNameFromId(modelId);
     return quant ? `${name} · ${quant}` : name;
   }
   if (engine === 'groq') return modelId ? `Groq · ${modelId}` : 'Groq';

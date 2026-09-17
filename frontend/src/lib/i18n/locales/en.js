@@ -6,6 +6,7 @@ import personalizeFeature from './personalize-feature.js';
 import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
+import modelsFeature from './models-feature.js';
 
 export default {
   ...liveFeature.en,
@@ -16,6 +17,7 @@ export default {
   ...mcpFeature.en,
   ...participationFeature.en,
   ...messagesFeature.en,
+  ...modelsFeature.en,
   'dialog.cancel': 'Cancel',
   'dialog.download': 'Download',
   'dialog.delete': 'Delete',
@@ -222,13 +224,8 @@ export default {
   'settings.keys': 'API keys',
   'settings.general': 'General',
   'settings.aiModels': 'AI models',
-  'settings.statusRecognition': 'Recognition',
-  'settings.statusLive': 'Live',
-  'settings.statusSpeakers': 'Speakers',
-  'settings.statusAI': 'AI',
   'settings.badgeRecognition': 'For recordings',
   'settings.badgeLive': 'For live',
-  'settings.liveDisabledInModels': 'Live transcription is off. Turn it on in the left panel to manage the streaming model.',
   'settings.apiKeys': 'API keys',
   'settings.sectionRecording': 'Recording',
   'settings.sectionLive': 'Live transcription',
@@ -238,20 +235,15 @@ export default {
   'settings.sectionUpdates': 'Updates',
   'settings.sectionSupport': 'Support',
   'settings.runSetupAgain': 'Run setup again',
-  'settings.localModels': 'Local models',
-  'settings.localModelsDesc': 'Speech models are downloaded to this computer. Recognition runs locally, no cloud is used.',
-  'settings.localModelsTotal': 'Used: {{bytes}}',
   'settings.localModelsWhisperGroup': 'Speech recognition',
   'settings.localModelsWhisperHint': 'Whisper · one model active',
   'settings.localModelsPyannoteGroup': 'Speaker separation',
   'settings.localModelsPyannoteHint': 'pyannote · Room and Online room',
-  'settings.localModelsAutoNote': 'VAD and alignment models download automatically (~1.2 GB)',
   'settings.localModelsMeterSpeed': 'speed',
   'settings.localModelsMeterAccuracy': 'accuracy',
   'settings.localModelsActive': 'active',
   'settings.localModelsDownload': 'Download',
   'settings.localModelsCancel': 'Cancel',
-  'settings.localModelsActivate': 'Activate',
   'settings.localModelsDelete': 'Delete',
   'settings.localModelsClearAll': 'Clear all',
   'settings.localModelsRetry': 'Retry',
@@ -794,7 +786,6 @@ export default {
   'settings.meNamePlaceholder': 'Your name',
   'localSetup.componentRuntimeCpu': 'Local Runtime · CPU, Torch, WhisperX',
   'settings.localDevice': 'Compute device',
-  'settings.localDeviceDesc': 'Choose where Local Runtime runs. Auto selects NVIDIA GPU when detected.',
   'settings.localDeviceAuto': 'Auto',
   'settings.localDeviceCuda': 'NVIDIA GPU',
   'settings.localDeviceCpu': 'CPU',

@@ -383,11 +383,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1174 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1181 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
-node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 20 frontend test files (476 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), and the summary-generation phase reducer
+node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/reference-check.test.mjs frontend/tests/settings-dialog-mount.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
+                     # 22 frontend test files (506 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -448,7 +448,29 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.227** — a Cerebras 402 now reads as what it
+Current release: **v0.1.0-alpha.228** — Settings → Models is rebuilt as an
+honest, inventory-first tab. A compute card leads with the detected adapter
+and its VRAM (read once from `nvidia-smi`, falling back to the Windows display
+registry) and states plainly which of Call, Room, and Online room the resolved
+device enables; a conditional "needs attention" card lists exactly what a
+first run still lacks, each reason jumping to the group (or tab) that fixes
+it; filter chips narrow the list; and every model group — WhisperX, the
+Nemotron streaming family, the offline Parakeet/GigaAM families, and
+pyannote — renders unconditionally, so models no longer vanish when live
+transcription is off (the bug this tab rewrite answers). One row per model
+family carries quant chips where a choice exists, and choosing a chip means
+using it: the same confirm → switch → download → rollback flow as the
+sidebar's picker. The chip whose working set (download size times a
+conservative residency factor) best fits the detected GPU's VRAM is starred
+"fits your GPU" — the honest pointer at the best next download, suppressed
+when the VRAM is unknown, the device is a CPU, or that quant already runs.
+The settings accordion chevrons also turn again: every
+provider row in Settings → AI models and the manual-JSON row in the
+assistants card drew their chevron through a rule Svelte silently pruned
+(a selector naming a class handed to a child component can never match, so the
+rule never reached the bundle and the icon never rotated on open); both now
+reach the icon through `:global(svg.chev)`, and a compile-level test fails if
+that stops being emitted. The previous release made a Cerebras 402 read as what it
 is: the provider requires active billing (there is no permanent free tier;
 the $5 trial credits are granted only after a payment method is attached).
 The key check and the summary/Q&A transport name the billing requirement

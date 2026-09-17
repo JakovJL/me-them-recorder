@@ -590,6 +590,30 @@ string lives in the frontend dictionary.
   `engine` field existed it derives the engine from `method`/`model_id` — an
   `offline` method is Nemotron unless the id is a `parakeet-`/`gigaam-` native
   one — rather than guessing, and returns `''` when nothing can be named).
+- `src/lib/analysis-providers.js` — the one provider list for the AI-models
+  section: `ANALYSIS_PROVIDERS` (product label per provider key, untranslated
+  by design so the surfaces that read it cannot drift). The AI section's
+  accordions read it.
+- `src/lib/models-view.js` — the one module allowed to decide what a model is
+  called and how models are grouped, kept store-free so the models tab, the
+  history chips, and the sidebar option builders cannot drift apart:
+  `quantShort` / `quantFromModelId` (`Q4_K_M` → `Q4`),
+  `nativeNameFromId` / `nativeModelLabel` (offline names, from `display_name` or
+  the id prefix), `nemotronModelLabel`,
+  `languageSummary` (one language → `EN`/`RU`, several → `multilingual`, a lone
+  `auto` → no badge), `modelFamilies(models, {streaming, download})` (one entry
+  per model family with its quants in catalog order, streaming families keyed by
+  `family`, offline ones by `display_name`), `familyForModel`,
+  `familyDefaultQuant`, `computeView(runtime, settings)` (resolved device, adapter
+  name, VRAM, `runtimeReady`, and Call/Room/Online availability — Room and Online
+  need a CUDA runtime), `recommendQuant(quants, vramBytes, {device})` (the
+  per-family hardware grading: the largest quant whose working set — download
+  size × a 1.25 residency factor — fits the VRAM; null without a VRAM reading,
+  on a CPU device, or when nothing fits), `filterMatches` / `filterFamilies`
+  for the tab's filter chips, and `missingRequirements(...)` (the "needs
+  attention" reasons as i18n keys with their params and target group).
+  `transcription.js` and
+  `local-models.js` import their naming from here.
 - `src/lib/local-models.js` — unified model-selection helpers. Pure option
   builders feed the sidebar's grouped dropdown: `whisperModelOptions(models,
   download)` (WhisperX sizes with downloaded/downloading state, byte size, and
@@ -1052,11 +1076,18 @@ string lives in the frontend dictionary.
 - `src/components/SettingsDialog.svelte` — modal: API-key CRUD with per-key
    verification status (Groq + HF + OpenRouter, plus optional Custom API key),
    organized into six tabs — Models, AI models, Transcription, Appearance, API
-   keys, and General. Models opens with a four-item readiness strip for
-   recognition, live, speakers, and AI; each local capability links to its
-   resource group and AI opens the dedicated provider tab. Active Whisper and
-   native-streaming cards use role-specific badges rather than one ambiguous
-   Active label. The dialog is styled as a console
+   keys, and General. The Models and AI-models bodies live in their own section
+   components (`SettingsModelsSection.svelte`, `SettingsAiSection.svelte`): the
+   dialog renders one branch per section and passes the saved-credential
+   readiness down, so the two tabs no longer share one conditional body kept
+   apart by `hidden=` attributes. Models opens with a compute card (detected
+   adapter + VRAM, what Call/Room/Online the resolved device enables, the
+   Auto/NVIDIA/CPU preference), a conditional "needs attention" card whose
+   reasons jump to the group that fixes them (or to the keys/AI tabs), filter
+   chips (All / WhisperX / Nemotron / Parakeet-GigaAM / Speakers), and the five
+   model groups — always rendered, never gated by the live toggle. Rows select
+   through the same `selectTranscriptionModel` flow as the Sidebar. Active
+   models carry an Active badge. The dialog is styled as a console
     service panel: the left nav is a channel-strip patch bay where each
     section is a silk-screened mono label (uppercase, tracked) with a lamp
     LED that lights while the section is patched (active). The patched row is
@@ -1090,25 +1121,27 @@ string lives in the frontend dictionary.
     sentinel on `nemotron` or `native`, whose offline pass is the only
     transcript it has). Live on/off, method, and streaming-model
      selection live in the Sidebar's unified model picker, not here.
-     The **Local models** group starts with a
-  Compute device selector for Auto/NVIDIA GPU/CPU, reports the detected adapter,
-  and warns that CPU supports Call only; it then shows Whisper and pyannote model
-   cards with speed/accuracy dot meters and per-model disk usage; each card
-    transitions through not-downloaded → downloading (progress + cancel) →
-    downloaded (delete) → active, marked by a badge, with an HF-gated notice
-    linking to the API-keys section when no token is present. The
-  **Streaming transcription** resources group lists the Live Runtime plus the
-  streaming Nemotron quants and, in its own group, the offline
-  Parakeet/GigaAM models — both use the same download/delete actions, the
-  native group highlights the model in `native_model`, and the group renders
-  for the native engine even though its live transcription stays off. The Settings
-    Models tab is management-only (download, delete, status); choosing the
-    active model happens in the Sidebar. Delete uses the
-    themed programmatic `confirmDialog`; individual delete protects the active Whisper size, while
+     The **Local models** groups render every family unconditionally: Whisper
+  sizes and pyannote as single-model rows, the Nemotron family and the offline
+  Parakeet/GigaAM families as one row per model with quant chips (choosing a
+  chip means using it — the confirm → set_engine → download → rollback flow is
+  the Sidebar's). Rows transition through not-downloaded → downloading
+  (progress + cancel in the row) → downloaded (delete) → active, with speed
+  and accuracy dot meters, an HF-gated notice linking to the API-keys section
+  when no token is present, and an Advanced disclosure that folds the combined
+  disk total, the Live Runtime version, and the clear-all action. Delete uses
+    the themed programmatic `confirmDialog`; individual delete protects the active Whisper size, while
     confirmed clear-all removes every model including the active one. Download,
     delete, and clear controls stay disabled during prewarm and other
     model operations. Provider accordion rows end in a chevron that rotates
-    when the panel is open, marking the row as a toggle. The
+    when the panel is open, marking the row as a toggle — and the manual-JSON
+    row in the assistants card does the same. Both reach the icon through
+    `:global(svg.chev)`: the chevron is a lucide component, Svelte never puts
+    the parent's scope class on a child component's root element, and a plain
+    `.chev` rule is therefore pruned out of the bundle (which is exactly what
+    used to happen — the icons never turned). The
+    `primitives.test.mjs` "component CSS survives the compile" block compiles
+    both files and fails if that rotation rule stops being emitted. The
    **Appearance** tab also holds the **interface-language selector**
    (`ui_language`: one of the 15 supported locales) — bound to
    `$settings.ui_language`, it is rendered as a responsive chip grid and calls
@@ -1182,6 +1215,42 @@ string lives in the frontend dictionary.
   Model, policy, theme, cleanup, and global-hotkey choices persist across app
   restarts as soon
   as they are changed.
+- `src/components/SettingsModelsSection.svelte` — the Models tab body, rebuilt
+  as an inventory-first tab: the `ComputeCard`, the conditional attention
+  card, the filter chips, and the five always-rendered groups (WhisperX,
+  Nemotron, Parakeet/GigaAM, Speakers) built on `ModelGroup` +
+  `ModelFamilyRow` from the pure helpers in `lib/models-view.js`, plus the
+  Advanced disclosure. It takes the saved-credential flags
+  (`{openrouter, groq, cerebras}`) as a prop; it emits `goKeys`, `goAi`, and
+  `selected` (after a row pick succeeds). Rows select through the shared
+  `selectTranscriptionModel`, so the tab is a full selection surface while the
+  Sidebar remains the quick path.
+- `src/components/ComputeCard.svelte` — the tab's compute block: the detected
+  adapter and its VRAM (from `modelsState.runtime.gpu_name`/`gpu_vram_bytes`,
+  probed by `runtime_manager.gpu_info()`), the Call/Room/Online availability
+  the resolved device enables (pure `computeView`), the Auto/NVIDIA/CPU
+  device preference, the CPU warning, and the Live Runtime install action with
+  its progress line.
+- `src/components/ModelGroup.svelte` — one inventory group header: label, a
+  readiness lamp, the group hint, and at most one reason line; rows slot in
+  below.
+- `src/components/ModelFamilyRow.svelte` — one row per model family: name
+  (Whisper/pyannote names carry the model description as a tooltip),
+  Active/Recommended/language/Live-only/Offline-final badges, size, speed and
+  accuracy meters, quant chips (a chip click = use; the chip graded by
+  `recommendQuant` carries a star and the "fits your GPU" hint unless that
+  quant is already active), a per-row progress line
+  with cancel, retry after failure, and delete with the active-Whisper
+  protection; single-model rows (Whisper, pyannote) render Use/Download
+  buttons instead of chips.
+- `src/components/SettingsAiSection.svelte` — the AI-models body, moved out of
+  the dialog verbatim: the provider accordions with their model pickers, the
+  Open Router catalogue (search, sort, free/paid filter, custom-model entry),
+  and the data-training consent card. It receives the credential readiness
+  (`{openrouter, groq, cerebras, customKey}`) and emits `goKeys`, `deleteKey`
+  (the custom-key delete) and `credentialsChanged` (so the dialog's API-key
+  status stays accurate). Provider metadata comes from
+  `lib/analysis-providers.js`.
 - `src/components/UpdateDialog.svelte` — localized, plain-text release notes,
   version/date/size metadata, SHA-256 and unsigned-SmartScreen notices,
   resumable download progress/cancel, and the explicit install-and-restart

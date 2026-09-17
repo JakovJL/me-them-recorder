@@ -143,6 +143,96 @@ def test_has_nvidia_gpu_uses_cached_pci_probe(monkeypatch):
     runtime_manager.reset_gpu_cache()
 
 
+def test_gpu_info_parses_nvidia_smi(monkeypatch):
+    runtime_manager.reset_gpu_info_cache()
+    monkeypatch.setattr(
+        runtime_manager, "_nvidia_smi_rows", lambda: "NVIDIA GeForce RTX 3050, 4096"
+    )
+
+    assert runtime_manager.gpu_info() == {
+        "name": "NVIDIA GeForce RTX 3050",
+        "vram_bytes": 4096 * 1024**2,
+    }
+
+
+def test_gpu_info_keeps_the_name_when_memory_is_unparseable(monkeypatch):
+    runtime_manager.reset_gpu_info_cache()
+    monkeypatch.setattr(
+        runtime_manager, "_nvidia_smi_rows", lambda: "NVIDIA GeForce RTX 3050, [N/A]"
+    )
+
+    assert runtime_manager.gpu_info() == {
+        "name": "NVIDIA GeForce RTX 3050",
+        "vram_bytes": None,
+    }
+
+
+def test_gpu_info_falls_back_to_the_display_class_registry(monkeypatch):
+    runtime_manager.reset_gpu_info_cache()
+    monkeypatch.setattr(runtime_manager, "_nvidia_smi_rows", lambda: "")
+    monkeypatch.setattr(
+        runtime_manager,
+        "_nvidia_registry_adapter",
+        lambda: ("NVIDIA GeForce RTX 3050 Laptop GPU", 4 * 1024**3),
+    )
+
+    assert runtime_manager.gpu_info() == {
+        "name": "NVIDIA GeForce RTX 3050 Laptop GPU",
+        "vram_bytes": 4 * 1024**3,
+    }
+
+
+def test_gpu_info_degrades_without_smi_or_registry(monkeypatch):
+    runtime_manager.reset_gpu_info_cache()
+    monkeypatch.setattr(runtime_manager, "_nvidia_smi_rows", lambda: "")
+    monkeypatch.setattr(runtime_manager, "_nvidia_registry_adapter", lambda: None)
+
+    assert runtime_manager.gpu_info() == {"name": "", "vram_bytes": None}
+
+
+def test_gpu_info_never_raises_when_probing_fails(monkeypatch):
+    runtime_manager.reset_gpu_info_cache()
+
+    def boom():
+        raise OSError("nvidia-smi is gone")
+
+    monkeypatch.setattr(runtime_manager, "_nvidia_smi_rows", boom)
+
+    assert runtime_manager.gpu_info() == {"name": "", "vram_bytes": None}
+
+
+def test_gpu_info_is_cached_and_resettable(monkeypatch):
+    runtime_manager.reset_gpu_info_cache()
+    calls = []
+
+    def rows():
+        calls.append(1)
+        return "NVIDIA GeForce RTX 3050, 4096"
+
+    monkeypatch.setattr(runtime_manager, "_nvidia_smi_rows", rows)
+
+    runtime_manager.gpu_info()
+    runtime_manager.gpu_info()
+    assert len(calls) == 1, "the adapter probe runs once per session"
+
+    runtime_manager.reset_gpu_info_cache()
+    runtime_manager.gpu_info()
+    assert len(calls) == 2
+
+
+def test_runtime_snapshot_exposes_adapter_and_vram(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        runtime_manager,
+        "gpu_info",
+        lambda: {"name": "NVIDIA GeForce RTX 3050", "vram_bytes": 4096},
+    )
+
+    snapshot = runtime_manager.runtime_snapshot(tmp_path)
+
+    assert snapshot["gpu_name"] == "NVIDIA GeForce RTX 3050"
+    assert snapshot["gpu_vram_bytes"] == 4096
+
+
 def test_runtime_pack_marks_cpu_variant_and_keeps_checksum_entries(tmp_path):
     from tools import build_runtime_pack
 

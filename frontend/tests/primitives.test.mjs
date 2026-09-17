@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compile } from 'svelte/compiler';
 import { get } from 'svelte/store';
 import { mount, unmount, tick } from './svelte-client.mjs';
 import { setupJsdom, loadComponents } from './svelte-components.mjs';
@@ -592,6 +593,7 @@ describe('theme.css indicator lamps', () => {
     }
     assert.doesNotMatch(component('SettingsDialog.svelte'), /\.assistants-led\s*\{/);
     assert.doesNotMatch(component('SettingsDialog.svelte'), /\.model-active \.led\s*\{/);
+    assert.doesNotMatch(component('SettingsModelsSection.svelte'), /\.model-active \.led\s*\{/);
     assert.doesNotMatch(component('TopBar.svelte'), /\.tally-dot\s*\{/);
     assert.doesNotMatch(component('TopBar.svelte'), /\.log-dot\s*\{/);
     assert.doesNotMatch(component('RightSidebar.svelte'), /\.action-icon\.live \.dot\s*\{/);
@@ -652,6 +654,7 @@ describe('theme.css focus indicators', () => {
       assert.match(component(name), /class="[^"]*\bfocus-halo\b/, `${name} composes the field halo`);
     }
     assert.doesNotMatch(component('SettingsDialog.svelte'), /\.search-row input:focus/);
+    assert.doesNotMatch(component('SettingsAiSection.svelte'), /\.search-row input:focus/);
     assert.doesNotMatch(component('SettingsDialog.svelte'), /\.live-interval-num:focus/);
     assert.doesNotMatch(component('SummaryView.svelte'), /\.focus-input:focus/);
     assert.doesNotMatch(component('GlossaryEditor.svelte'), /:focus-within/);
@@ -827,6 +830,7 @@ describe('theme.css label and hint recipes', () => {
     for (const name of [
       'Sidebar.svelte', 'SettingsDialog.svelte', 'QuestionsView.svelte',
       'LivePanel.svelte', 'GlossaryEditor.svelte', 'Dropdown.svelte',
+      'SettingsAiSection.svelte', 'SettingsModelsSection.svelte',
     ]) {
       assert.doesNotMatch(
         component(name), /text-transform: uppercase/,
@@ -847,7 +851,8 @@ describe('theme.css label and hint recipes', () => {
       'GlossaryHubDialog.svelte', 'HistoryView.svelte',
       'ImproveTranscriptDialog.svelte', 'LivePanel.svelte', 'ParticipationView.svelte',
       'QuestionsView.svelte', 'Recorder.svelte', 'RightSidebar.svelte',
-      'SettingsDialog.svelte', 'Sidebar.svelte', 'SummaryView.svelte',
+      'SettingsAiSection.svelte', 'SettingsDialog.svelte', 'SettingsModelsSection.svelte',
+      'Sidebar.svelte', 'SummaryView.svelte',
     ]) {
       assert.match(component(name), /class="[^"]*\bhint\b/, `${name} uses .hint`);
     }
@@ -856,7 +861,7 @@ describe('theme.css label and hint recipes', () => {
   test('warning and error hints use the shared tones', () => {
     assert.match(component('Sidebar.svelte'), /class="[^"]*\bhint warn\b/);
     assert.match(component('Sidebar.svelte'), /class="[^"]*\bhint danger\b/);
-    assert.match(component('SettingsDialog.svelte'), /class="[^"]*\bhint warn\b/);
+    assert.match(component('SettingsModelsSection.svelte'), /class="[^"]*\bhint warn\b/);
   });
 
   test('ANSWER and Q&A labels share the accent label family', () => {
@@ -898,8 +903,12 @@ describe('shared container surfaces', () => {
     'LivePanel.svelte': { panel: ['qa-answer'], shape: ['qa-answer'] },
     'SummaryView.svelte': { panel: ['focus-panel-inner'] },
     'SettingsDialog.svelte': {
-      panel: ['privacy-card', 'key-card', 'preference-card', 'device-card', 'model-card', 'style-card', 'choice-card', 'coming-soon', 'status-item'],
+      panel: ['key-card', 'preference-card', 'style-card', 'choice-card'],
     },
+    'SettingsAiSection.svelte': { panel: ['privacy-card', 'coming-soon'] },
+    'ComputeCard.svelte': { panel: ['compute-card'] },
+    'ModelFamilyRow.svelte': { panel: ['model-card'] },
+    'SettingsModelsSection.svelte': { panel: ['attention'] },
     'FirstRunGuide.svelte': { panel: ['choice-card'] },
   };
 
@@ -943,6 +952,9 @@ describe('shared container surfaces', () => {
     'TranscriptView.svelte': ['draft-notice', 'quick-notice', 'capture-warning', 'transcription-warning'],
     'QuestionsView.svelte': ['question-error'],
     'SettingsDialog.svelte': ['notice'],
+    'SettingsAiSection.svelte': ['notice'],
+    'SettingsModelsSection.svelte': ['notice', 'runtime-download'],
+    'ModelFamilyRow.svelte': ['row-notice'],
     'ExitConfirmDialog.svelte': ['notice'],
     'FirstRunGuide.svelte': ['card-error'],
     'ImproveTranscriptDialog.svelte': ['cloud-note'],
@@ -971,6 +983,9 @@ describe('shared container surfaces', () => {
     const settings = component('SettingsDialog.svelte');
     assert.match(settings, /class="notice warn/);
     assert.doesNotMatch(settings, /class="notice warning/);
+    assert.match(component('SettingsAiSection.svelte'), /class="notice warn/);
+    assert.match(component('SettingsModelsSection.svelte'), /class="notice warn/);
+    assert.match(component('ModelFamilyRow.svelte'), /class="row-notice notice warn"/);
     for (const [file, classes] of Object.entries(NOTICES)) {
       const src = component(file);
       for (const cls of classes) {
@@ -983,20 +998,59 @@ describe('shared container surfaces', () => {
 });
 
 describe('settings model responsibility cleanup', () => {
-  const settingsSource = readFileSync(
-    join(__dirname, '..', 'src', 'components', 'SettingsDialog.svelte'),
+  const read = (name) => readFileSync(
+    join(__dirname, '..', 'src', 'components', name),
     'utf8',
   );
+  // The models and AI sections live in their own components since the settings
+  // split, so the responsibility rules must hold in all three files.
+  const sources = [
+    ['SettingsDialog.svelte', read('SettingsDialog.svelte')],
+    ['SettingsAiSection.svelte', read('SettingsAiSection.svelte')],
+    ['SettingsModelsSection.svelte', read('SettingsModelsSection.svelte')],
+  ];
 
   test('models section offers no activation (the sidebar is the one place)', () => {
-    assert.doesNotMatch(settingsSource, /activate_model/);
-    assert.doesNotMatch(settingsSource, /activateLocalModel/);
-    assert.doesNotMatch(settingsSource, /activateLiveModel/);
+    for (const [name, src] of sources) {
+      assert.doesNotMatch(src, /activate_model/, `${name} does not activate models`);
+      assert.doesNotMatch(src, /activateLocalModel/, `${name} does not activate models`);
+      assert.doesNotMatch(src, /activateLiveModel/, `${name} does not activate models`);
+    }
   });
 
   test('transcription section has no duplicated live controls', () => {
-    assert.doesNotMatch(settingsSource, /set_live_transcription\b/);
-    assert.doesNotMatch(settingsSource, /setLiveMethod/);
-    assert.doesNotMatch(settingsSource, /setLiveStreamingModel/);
+    for (const [name, src] of sources) {
+      assert.doesNotMatch(src, /set_live_transcription\b/, `${name} has no live toggle`);
+      assert.doesNotMatch(src, /setLiveMethod/, `${name} has no live method control`);
+      assert.doesNotMatch(src, /setLiveStreamingModel/, `${name} has no live model control`);
+    }
+  });
+});
+
+// --- component CSS reaches the bundle -----------------------------------------
+
+describe('component CSS survives the compile', () => {
+  // Svelte prunes every selector it cannot match against the component's own
+  // markup, and a selector naming a class handed to a *child component* can
+  // never match: the class lands on the child's root element with the child's
+  // scope class, not the parent's. Such rules must be written `:global(...)`.
+  // Compiling the way the build does is the only way to see the difference —
+  // the source looks right either way. The accordion chevrons were pruned this
+  // way, so the provider rows and the manual-JSON row never rotated.
+  const cssFor = (name) => compile(
+    readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8'),
+    { generate: 'client', filename: name },
+  ).css.code;
+
+  test('the accordion chevrons keep their open-state rotation', () => {
+    const cases = [
+      ['SettingsAiSection.svelte', /\.provider-btn\.open[^{]*svg\.chev[^{]*\{[^}]*rotate\(180deg\)/],
+      ['SettingsDialog.svelte', /\.manual-toggle\[aria-expanded=["']?true["']?\][^{]*svg\.chev[^{]*\{[^}]*rotate\(180deg\)/],
+    ];
+    for (const [name, pattern] of cases) {
+      const css = cssFor(name);
+      assert.match(css, /svg\.chev/, `${name} reaches the chevron through :global`);
+      assert.match(css, pattern, `${name} rotates the chevron while its row is open`);
+    }
   });
 });

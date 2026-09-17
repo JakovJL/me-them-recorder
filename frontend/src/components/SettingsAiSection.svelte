@@ -1,0 +1,993 @@
+<script>
+  // The AI-models section of the settings dialog: one accordion row per
+  // analysis provider (Open Router, Groq, Cerebras, Custom API) with its model
+  // picker and activation inside. Extracted from SettingsDialog so the Models
+  // tab and this tab stop sharing one branch — the dialog header no longer
+  // has to hide the other section's markup.
+  import { createEventDispatcher, onMount } from 'svelte';
+  import { settings } from '../lib/store.js';
+  import { call, showToast } from '../lib/bridge.js';
+  import { confirmDialog } from '../lib/confirm.js';
+  import { t, msg } from '../lib/i18n.svelte.js';
+  import { mask } from '../lib/format.js';
+  import { ANALYSIS_PROVIDERS } from '../lib/analysis-providers.js';
+  import Dropdown from './Dropdown.svelte';
+  import Expandable from './Expandable.svelte';
+  import {
+    Check,
+    ChevronDown,
+    Eye,
+    EyeOff,
+    Loader,
+    RefreshCw,
+    Save,
+    Trash2,
+  } from 'lucide-svelte';
+
+  // Saved-credential state owned by the dialog (the API-keys section edits it).
+  // ``customKey`` carries the stored Custom API key for its masked placeholder.
+  export let credentials = { openrouter: false, groq: false, cerebras: false, customKey: '' };
+
+  const dispatch = createEventDispatcher();
+
+  const RANDOM_MODEL = 'openrouter/free';
+  const CUSTOM_MODEL = '__custom__';
+
+  // Accordion: clicking a provider button expands its settings panel and
+  // collapses any other; clicking the open one again collapses it (null).
+  // Starts collapsed so the section shows only the button column.
+  function toggleProvider(key) {
+    activeProvider = activeProvider === key ? null : key;
+    if (activeProvider === 'custom' && customApiBaseUrl && !customModels.length) {
+      loadCustomModels(false);
+    }
+  }
+  // Ordered provider list (shared with the models tab's AI readiness item).
+  // Each renders as a self-contained accordion item so its settings panel
+  // unfolds directly beneath the button (scales to many).
+  const providers = ANALYSIS_PROVIDERS;
+  let activeProvider = null;
+  let customApiBaseUrl = '';
+  let customApiKey = '';
+  let customApiModel = '';
+  let customModels = [];
+  let customModelsLoaded = false;
+  let customModelsLoading = false;
+  let customSaving = false;
+  let customError = '';
+  let showCustomApiKey = false;
+  let groqAnalysisModel = '';
+  let groqModels = [];
+  let groqModelsLoaded = false;
+  let groqModelsLoading = false;
+  let groqError = '';
+  let cerebrasModel = '';
+  let cerebrasModels = [];
+  let cerebrasModelsLoaded = false;
+  let cerebrasModelsLoading = false;
+  let cerebrasError = '';
+  let cerebrasReasoningEffort = 'medium';
+  let openrouterModel = RANDOM_MODEL;
+  let openrouterModelChoice = RANDOM_MODEL;
+  let openrouterModels = [{
+    id: RANDOM_MODEL,
+    name: '',
+    context_length: null,
+    is_free: true,
+    prompt_price: 0,
+    completion_price: 0,
+    supports_structured_output: true,
+  }];
+  let modelSearch = '';
+  let modelQuery = '';
+  let modelKind = 'all';
+  let modelSort = 'name';
+  let catalogFreeCount = 0;
+  let catalogPaidCount = 0;
+  let freeModels = [];
+  let paidModels = [];
+  let selectedOpenrouterModel = null;
+  let selectedModelOutsideFilter = false;
+  let selectedModelIsPaid = false;
+  let modelListLoading = false;
+  let modelListError = '';
+
+  $: modelQuery = modelSearch.trim().toLowerCase();
+  $: catalogFreeCount = openrouterModels.filter((model) => (
+    model.id !== RANDOM_MODEL && model.is_free
+  )).length;
+  $: catalogPaidCount = openrouterModels.filter((model) => !model.is_free).length;
+  $: freeModels = visibleModels(
+    true,
+    openrouterModels,
+    modelKind,
+    modelQuery,
+    modelSort,
+  );
+  $: paidModels = visibleModels(
+    false,
+    openrouterModels,
+    modelKind,
+    modelQuery,
+    modelSort,
+  );
+  $: selectedOpenrouterModel = openrouterModels.find((model) => model.id === openrouterModel) || null;
+  $: selectedModelOutsideFilter = Boolean(
+    selectedOpenrouterModel
+    && selectedOpenrouterModel.id !== RANDOM_MODEL
+    && ![...freeModels, ...paidModels].some((model) => model.id === selectedOpenrouterModel.id)
+  );
+  $: selectedModelIsPaid = selectedOpenrouterModel
+    ? !selectedOpenrouterModel.is_free
+    : openrouterModelChoice === CUSTOM_MODEL
+      && openrouterModel !== RANDOM_MODEL
+      && !openrouterModel.endsWith(':free');
+
+  $: openrouterModelOptions = [
+    { value: RANDOM_MODEL, label: $t('openrouter.randomModel') },
+    ...(selectedModelOutsideFilter
+      ? [{ label: $t('settings.outsideFilter'), options: [{ value: selectedOpenrouterModel.id, label: modelLabel(selectedOpenrouterModel, $t) }] }]
+      : []),
+    ...(freeModels.length
+      ? [{ label: $t('settings.freeModels'), options: freeModels.map((model) => ({ value: model.id, label: modelLabel(model, $t) })) }]
+      : []),
+    ...(paidModels.length
+      ? [{ label: $t('settings.paidModels'), options: paidModels.map((model) => ({ value: model.id, label: modelLabel(model, $t) })) }]
+      : []),
+    { value: CUSTOM_MODEL, label: $t('settings.customModelId') },
+  ];
+  $: customModelOptions = [
+    ...(!customModelsLoaded && customApiModel
+      ? [{ value: customApiModel, label: customApiModel }]
+      : !customModelsLoaded
+        ? [{ value: '', label: $t('settings.loadModelsFirst') }]
+        : []),
+    ...customModels.map((model) => ({
+      value: model.id,
+      label: model.name === model.id ? model.id : `${model.name} — ${model.id}`,
+    })),
+  ];
+  $: groqModelOptions = groqModels.map((model) => ({
+    value: model.id,
+    label: `${model.name || model.id} · ${Math.round(Number(model.context_length || 0) / 1000)}K`,
+  }));
+  $: selectedGroqModel = groqModels.find((model) => model.id === groqAnalysisModel) || null;
+  $: cerebrasModelOptions = cerebrasModels.map((model) => ({
+    value: model.id,
+    label: `${model.name || model.id} · ${Math.round(Number(model.context_length || 0) / 1000)}K`,
+  }));
+  $: selectedCerebrasModel = cerebrasModels.find((model) => model.id === cerebrasModel) || null;
+  $: cerebrasEffortOptions = [
+    { value: 'low', label: $t('settings.cerebrasEffortLow') },
+    { value: 'medium', label: $t('settings.cerebrasEffortMedium') },
+    { value: 'high', label: $t('settings.cerebrasEffortHigh') },
+  ];
+
+  // Deleting the stored Custom API key used to clear the loaded model list in
+  // the dialog; keep that clear, now that the list lives here.
+  let lastCustomKey = credentials.customKey;
+  $: if (credentials.customKey !== lastCustomKey) {
+    lastCustomKey = credentials.customKey;
+    if (!credentials.customKey) {
+      customModels = [];
+      customModelsLoaded = false;
+    }
+  }
+
+  // The dialog used to initialise these while it loaded the credentials; the
+  // component mounts whenever the dialog opens and whenever the user returns
+  // to this section, which is when the catalogues were previously refreshed.
+  onMount(() => {
+    openrouterModel = $settings.openrouter_model || RANDOM_MODEL;
+    groqAnalysisModel = $settings.groq_analysis_model || '';
+    cerebrasModel = $settings.cerebras_model || '';
+    cerebrasReasoningEffort = $settings.cerebras_reasoning_effort || 'medium';
+    customApiBaseUrl = $settings.custom_api_base_url || '';
+    customApiModel = $settings.custom_api_model || '';
+    customModels = [];
+    customModelsLoaded = false;
+    customError = '';
+    modelSearch = '';
+    modelKind = 'all';
+    modelSort = 'name';
+    syncOpenrouterModelChoice();
+    loadOpenrouterModels(false);
+    loadGroqModels();
+    loadCerebrasModels();
+  });
+
+  function revealCustomApiKey() {
+    showCustomApiKey = !showCustomApiKey;
+    // Revealing fills the field from the stored key so the next Load/Save uses
+    // it, exactly like the keys section's reveal buttons.
+    if (showCustomApiKey && !customApiKey && credentials.customKey) {
+      customApiKey = credentials.customKey;
+    }
+  }
+
+  async function loadCustomModels(forceRefresh) {
+    if (customModelsLoading) return;
+    customModelsLoading = true;
+    customError = '';
+    const r = await call(
+      'list_custom_models',
+      customApiBaseUrl,
+      customApiKey,
+      forceRefresh,
+    );
+    customModelsLoading = false;
+    if (!r?.ok) {
+      customModelsLoaded = false;
+      customError = r?.error ? $msg(r.error) : $t('settings.customApiModelsError');
+      return;
+    }
+    customApiBaseUrl = r.base_url;
+    customModels = Array.isArray(r.models) ? r.models : [];
+    customModelsLoaded = true;
+    if (!customModels.some((model) => model.id === customApiModel)) {
+      customApiModel = customModels[0]?.id || '';
+    }
+  }
+
+  async function saveCustomApi() {
+    if (customSaving || !customModelsLoaded) return;
+    customSaving = true;
+    customError = '';
+    const r = await call(
+      'save_custom_api',
+      customApiBaseUrl,
+      customApiModel,
+      customApiKey,
+    );
+    customSaving = false;
+    if (!r?.ok) {
+      customError = r?.error ? $msg(r.error) : $t('settings.customApiSaveError');
+      return;
+    }
+    customApiKey = '';
+    showCustomApiKey = false;
+    customApiBaseUrl = r.base_url;
+    customApiModel = r.model;
+    settings.update((s) => ({
+      ...s,
+      analysis_provider: 'custom',
+      custom_api_base_url: r.base_url,
+      custom_api_model: r.model,
+    }));
+    // The keys section shows the stored Custom API key; refresh its copy.
+    dispatch('credentialsChanged');
+    showToast($t('settings.customApiSaved'), 'ok');
+  }
+
+  async function useOpenrouter() {
+    const r = await call('set_analysis_provider', 'openrouter');
+    if (!r?.ok) {
+      showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    settings.update((s) => ({ ...s, analysis_provider: 'openrouter' }));
+    showToast($t('settings.openrouterSelected'), 'ok');
+  }
+
+  async function loadGroqModels() {
+    if (groqModelsLoading) return;
+    groqModelsLoading = true;
+    groqError = '';
+    const r = await call('list_groq_analysis_models');
+    groqModelsLoading = false;
+    groqModels = Array.isArray(r?.models) ? r.models : [];
+    groqModelsLoaded = Boolean(r?.ok) && groqModels.length > 0;
+    groqError = r?.ok
+      ? ''
+      : (r?.error ? $msg(r.error) : $t('settings.catalogError'));
+    if (!groqModels.some((model) => model.id === groqAnalysisModel)) {
+      groqAnalysisModel = groqModels[0]?.id || groqAnalysisModel;
+    }
+  }
+
+  async function useGroq() {
+    const save = await call('set_groq_analysis_model', groqAnalysisModel);
+    if (!save?.ok) {
+      showToast(save?.error ? $msg(save.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    const r = await call('set_analysis_provider', 'groq');
+    if (!r?.ok) {
+      showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    settings.update((s) => ({
+      ...s,
+      analysis_provider: 'groq',
+      groq_analysis_model: groqAnalysisModel,
+    }));
+    showToast($t('settings.groqSelected'), 'ok');
+  }
+
+  async function loadCerebrasModels() {
+    if (cerebrasModelsLoading) return;
+    cerebrasModelsLoading = true;
+    cerebrasError = '';
+    const r = await call('list_cerebras_analysis_models');
+    cerebrasModelsLoading = false;
+    cerebrasModels = Array.isArray(r?.models) ? r.models : [];
+    cerebrasModelsLoaded = Boolean(r?.ok) && cerebrasModels.length > 0;
+    cerebrasError = r?.ok
+      ? ''
+      : (r?.error ? $msg(r.error) : $t('settings.catalogError'));
+    if (!cerebrasModels.some((model) => model.id === cerebrasModel)) {
+      cerebrasModel = cerebrasModels[0]?.id || cerebrasModel;
+    }
+  }
+
+  async function useCerebras() {
+    const save = await call('set_cerebras_analysis_model', cerebrasModel);
+    if (!save?.ok) {
+      showToast(save?.error ? $msg(save.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    const effort = await call('set_cerebras_reasoning_effort', cerebrasReasoningEffort);
+    if (!effort?.ok) {
+      showToast(effort?.error ? $msg(effort.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    const r = await call('set_analysis_provider', 'cerebras');
+    if (!r?.ok) {
+      showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
+      return;
+    }
+    settings.update((s) => ({
+      ...s,
+      analysis_provider: 'cerebras',
+      cerebras_model: cerebrasModel,
+      cerebras_reasoning_effort: cerebrasReasoningEffort,
+    }));
+    showToast($t('settings.cerebrasSelected'), 'ok');
+  }
+
+  function syncOpenrouterModelChoice() {
+    openrouterModelChoice = openrouterModels.some((model) => model.id === openrouterModel)
+      ? openrouterModel
+      : CUSTOM_MODEL;
+  }
+
+  function modelMatches(model, query) {
+    if (!query) return true;
+    return `${model.name || ''} ${model.id}`.toLowerCase().includes(query);
+  }
+
+  function compareModels(left, right, sortMode) {
+    const byName = () => (left.name || left.id).localeCompare(
+      right.name || right.id,
+      ['ru', 'en'],
+      { sensitivity: 'base' },
+    );
+    if (sortMode === 'context') {
+      return Number(right.context_length || 0) - Number(left.context_length || 0)
+        || byName();
+    }
+    if (sortMode === 'price') {
+      const leftPrice = Number(left.prompt_price || 0) + Number(left.completion_price || 0);
+      const rightPrice = Number(right.prompt_price || 0) + Number(right.completion_price || 0);
+      return leftPrice - rightPrice || byName();
+    }
+    if (sortMode === 'reliability') {
+      return Number(Boolean(right.supports_structured_output))
+        - Number(Boolean(left.supports_structured_output))
+        || Number(right.context_length || 0) - Number(left.context_length || 0)
+        || byName();
+    }
+    return byName();
+  }
+
+  function visibleModels(isFree, models, kind, query, sortMode) {
+    return models
+      .filter((model) => model.id !== RANDOM_MODEL && Boolean(model.is_free) === isFree)
+      .filter(() => kind === 'all' || (kind === 'free') === isFree)
+      .filter((model) => modelMatches(model, query))
+      .sort((left, right) => compareModels(left, right, sortMode));
+  }
+
+  function formatPrice(value) {
+    const price = Number(value || 0);
+    const digits = price >= 1 ? 2 : price >= 0.01 ? 3 : 4;
+    return price.toFixed(digits).replace(/0+$/, '').replace(/\.$/, '') || '0';
+  }
+
+  function modelLabel(model, translate) {
+    if (model.id === RANDOM_MODEL) return translate('openrouter.randomModel');
+    const context = Number(model.context_length || 0);
+    const contextLabel = context ? ` · ${Math.round(context / 1000)}K` : '';
+    const priceLabel = model.is_free
+      ? ` · ${translate('settings.free')}`
+      : ` · $${formatPrice(model.prompt_price)}/$${formatPrice(model.completion_price)}`;
+    return `${model.name || model.id}${contextLabel}${priceLabel}`;
+  }
+
+  function paidModelMessage(model) {
+    if (model) {
+      const priceIn = `$${formatPrice(model.prompt_price)}`;
+      const priceOut = `$${formatPrice(model.completion_price)}`;
+      return $t('settings.confirmPaidBody', { priceIn, priceOut });
+    }
+    return $t('settings.checkActualPrice');
+  }
+
+  async function confirmPaidModel(modelId) {
+    const model = openrouterModels.find((item) => item.id === modelId) || null;
+    const isPaid = model
+      ? !model.is_free
+      : modelId !== RANDOM_MODEL && !modelId.endsWith(':free');
+    if (!isPaid) return true;
+    return confirmDialog({
+      title: $t('settings.confirmPaidTitle'),
+      message: paidModelMessage(model),
+      confirmLabel: $t('dialog.continue'),
+      cancelLabel: $t('dialog.cancel'),
+    });
+  }
+
+  async function loadOpenrouterModels(forceRefresh) {
+    if (modelListLoading) return;
+    modelListLoading = true;
+    modelListError = '';
+    const r = await call('list_openrouter_models', forceRefresh);
+    modelListLoading = false;
+    openrouterModels = Array.isArray(r?.models) ? r.models : [];
+    modelListError = r?.ok
+      ? ''
+      : (r?.error ? $msg(r.error) : $t('settings.catalogError'));
+    syncOpenrouterModelChoice();
+  }
+
+  async function chooseOpenrouterModel() {
+    if (openrouterModelChoice === CUSTOM_MODEL) return;
+    openrouterModel = openrouterModelChoice;
+    await saveOpenrouterModel(true);
+  }
+
+  async function saveOpenrouterModel(requirePaidConfirmation = false) {
+    openrouterModel = openrouterModel.trim();
+    if (requirePaidConfirmation && !(await confirmPaidModel(openrouterModel))) {
+      openrouterModel = $settings.openrouter_model || RANDOM_MODEL;
+      syncOpenrouterModelChoice();
+      return;
+    }
+    const r = await call('set_openrouter_model', openrouterModel);
+    if (!r.ok) {
+      openrouterModel = $settings.openrouter_model || RANDOM_MODEL;
+      syncOpenrouterModelChoice();
+      showToast(r.error, 'error');
+      return;
+    }
+    openrouterModel = r.model;
+    syncOpenrouterModelChoice();
+    settings.update((s) => ({ ...s, openrouter_model: r.model }));
+  }
+
+  async function setOpenrouterDataCollection(event) {
+    const enabled = event.currentTarget.checked;
+    if (enabled) {
+      const confirmed = await confirmDialog({
+        title: $t('dialog.titleDataTraining'),
+        message: $t('settings.confirmDataTraining'),
+        confirmLabel: $t('dialog.allow'),
+        cancelLabel: $t('dialog.cancel'),
+      });
+      if (!confirmed) {
+        event.currentTarget.checked = false;
+        return;
+      }
+    }
+    const r = await call('set_openrouter_data_collection', enabled);
+    if (!r.ok) {
+      event.currentTarget.checked = !enabled;
+      showToast(r.error, 'error');
+      return;
+    }
+    settings.update((s) => ({
+      ...s,
+      openrouter_allow_data_collection: r.enabled,
+    }));
+    showToast(
+      r.enabled
+        ? $t('settings.privacyModeOn')
+        : $t('settings.privacyModeOff'),
+      r.enabled ? 'warn' : 'ok',
+    );
+  }
+</script>
+
+<div class="pref-group">
+  <span class="eyebrow strong pref-group-label">{$t('settings.aiModels')}</span>
+  <div class="provider-list" aria-label={$t('settings.aiModels')}>
+  {#each providers as p (p.key)}
+    <div class="provider-item">
+      <button
+        class="provider-btn"
+        class:open={activeProvider === p.key}
+        aria-expanded={activeProvider === p.key}
+        aria-controls={'provider-panel-' + p.key}
+        on:click={() => toggleProvider(p.key)}
+      >
+        <span class="provider-label">{p.label}</span>
+        <span class="provider-trailing">
+          {#if $settings.analysis_provider === p.key}
+            <span class="status-pill ok active-provider">{$t('settings.activeProvider')}</span>
+          {/if}
+          <ChevronDown size={15} class="chev" aria-hidden="true" />
+        </span>
+      </button>
+      <Expandable open={activeProvider === p.key}>
+        <div class="provider-panel" id={'provider-panel-' + p.key}>
+          {#if p.key === 'openrouter'}
+<section>
+  <div class="section-head">
+    <div>
+      <h3>{$t('settings.modelForSummary')}</h3>
+      <p>{$t('settings.modelReceivesTranscript')}</p>
+    </div>
+  </div>
+
+  {#if !credentials.openrouter}
+    <div class="setup-banner">
+      <div>
+        <strong>{$t('settings.addOpenrouterFirst')}</strong>
+        <span class="hint">{$t('settings.modelForSummary')}</span>
+      </div>
+      <button class="btn btn-primary" on:click={() => dispatch('goKeys')}>{$t('settings.apiKeys')}</button>
+    </div>
+  {/if}
+
+  <div class="current-model">
+    <div>
+      <span class="eyebrow">{$t('settings.currentModel')}</span>
+      <strong>{selectedOpenrouterModel?.id === RANDOM_MODEL
+        ? $t('openrouter.randomModel')
+        : selectedOpenrouterModel?.name || openrouterModel}</strong>
+      {#if selectedOpenrouterModel && selectedOpenrouterModel.id !== RANDOM_MODEL}
+        <small class="hint">{selectedOpenrouterModel.id}</small>
+      {/if}
+    </div>
+    <span class="status-pill" class:ok={!selectedModelIsPaid} class:warn={selectedModelIsPaid}>
+      {selectedModelIsPaid ? $t('settings.modelTypePaid') : $t('settings.modelTypeFree')}
+    </span>
+  </div>
+
+  <div class="model-toolbar">
+    <div class="seg-control" aria-label={$t('settings.aiModels')}>
+      <button class:active={modelKind === 'all'} aria-pressed={modelKind === 'all'} on:click={() => modelKind = 'all'}>{$t('settings.all')}</button>
+      <button class:active={modelKind === 'free'} aria-pressed={modelKind === 'free'} on:click={() => modelKind = 'free'}>{$t('settings.free')}</button>
+      <button class:active={modelKind === 'paid'} aria-pressed={modelKind === 'paid'} on:click={() => modelKind = 'paid'}>{$t('settings.paid')}</button>
+    </div>
+    <label class="sort-control">
+      <span class="eyebrow">{$t('settings.sortLabel')}</span>
+      <Dropdown
+        value={modelSort}
+        options={[
+          { value: 'name', label: $t('settings.sortName') },
+          { value: 'reliability', label: $t('settings.sortReliability') },
+          { value: 'context', label: $t('settings.sortContext') },
+          { value: 'price', label: $t('settings.sortPrice') },
+        ]}
+        ariaLabel={$t('settings.sortLabel')}
+        on:change={(e) => (modelSort = e.detail)}
+      />
+    </label>
+  </div>
+
+  <div class="search-row">
+    <input
+      id="openrouter-model-search"
+      class="input model-search"
+      bind:value={modelSearch}
+      placeholder={$t('settings.searchPlaceholder')}
+      aria-label={$t('settings.searchPlaceholder')}
+    />
+    <button
+      class="btn btn-icon refresh"
+      on:click={() => loadOpenrouterModels(true)}
+      disabled={modelListLoading}
+      aria-label={$t('settings.refreshModels')}
+      title={$t('settings.refreshModels')}
+    >
+      <RefreshCw class={modelListLoading ? 'spin' : ''} size={16} />
+    </button>
+  </div>
+
+  <label class="eyebrow field-label" for="openrouter-model">{$t('settings.selectModel')}</label>
+  <div class="model-row">
+    <Dropdown
+      id="openrouter-model"
+      ariaLabel={$t('settings.selectModel')}
+      value={openrouterModelChoice}
+      options={openrouterModelOptions}
+      disabled={modelListLoading}
+      on:change={(e) => { openrouterModelChoice = e.detail; chooseOpenrouterModel(); }}
+    />
+  </div>
+  {#if openrouterModelChoice === CUSTOM_MODEL}
+    <input
+      class="input model-input"
+      bind:value={openrouterModel}
+      on:change={() => saveOpenrouterModel(true)}
+      placeholder="provider/model"
+      aria-label={$t('settings.modelId')}
+    />
+  {/if}
+
+  {#if modelListError}
+    <div class="hint model-error">{modelListError}</div>
+  {:else}
+    <div class="hint catalog-hint">
+      <span class="status-pill">{catalogFreeCount} {$t('settings.free')}</span>
+      <span class="status-pill">{catalogPaidCount} {$t('settings.paid')}</span>
+      <span class="status-pill">{$t('settings.underFilter', { count: freeModels.length + paidModels.length })}</span>
+    </div>
+  {/if}
+
+  {#if selectedModelIsPaid}
+    <div class="notice warn">
+      <strong>{$t('settings.paidModelWarning')}</strong>
+      {#if selectedOpenrouterModel}
+        <span>{$t('settings.paidModelNotice', {
+          priceIn: `$${formatPrice(selectedOpenrouterModel.prompt_price)}`,
+          priceOut: `$${formatPrice(selectedOpenrouterModel.completion_price)}`,
+        })}</span>
+      {:else}
+        <span>{$t('settings.checkActualPrice')}</span>
+      {/if}
+    </div>
+  {/if}
+  {#if (selectedOpenrouterModel && !selectedOpenrouterModel.supports_structured_output) || (!selectedOpenrouterModel && openrouterModelChoice === CUSTOM_MODEL)}
+    <div class="notice">
+      <strong>{$t('settings.compatMode')}</strong>
+      <span>{$t('settings.strictJsonNote')}</span>
+    </div>
+  {/if}
+
+  <div class="privacy-card panel">
+    <div>
+      <strong>{$t('settings.privacyTitle')}</strong>
+      <span class="hint">
+        {$settings.openrouter_allow_data_collection
+          ? $t('settings.privacyAllowed')
+          : $t('settings.privacyDenied')}
+      </span>
+    </div>
+    <label class="check-row checkbox privacy-consent">
+      <input
+        type="checkbox"
+        checked={$settings.openrouter_allow_data_collection}
+        on:change={setOpenrouterDataCollection}
+      />
+      {$t('settings.allowStorageTraining')}
+    </label>
+    <button class="btn-link privacy-link" on:click={() => call('open_openrouter_privacy')}>
+      {$t('settings.privacyLink')}
+    </button>
+  </div>
+  <div class="actions">
+    <button
+      class="btn btn-primary save"
+      disabled={$settings.analysis_provider === 'openrouter'}
+      on:click={useOpenrouter}
+    >
+      <Check size={16} />
+      {$settings.analysis_provider === 'openrouter'
+        ? $t('settings.providerActive')
+        : $t('settings.useProvider')}
+    </button>
+  </div>
+</section>
+          {:else if p.key === 'groq'}
+<section>
+  <div class="section-head">
+    <div>
+      <h3>Groq</h3>
+      <p>{$t('settings.groqAnalysisDesc')}</p>
+    </div>
+  </div>
+
+  {#if !credentials.groq}
+    <div class="setup-banner">
+      <div>
+        <strong>{$t('settings.groqKeyNeededTitle')}</strong>
+        <span class="hint">{$t('settings.groqKeyNeededDesc')}</span>
+      </div>
+      <button class="btn btn-primary" on:click={() => dispatch('goKeys')}>{$t('settings.apiKeys')}</button>
+    </div>
+  {:else}
+    <span class="hint">{$t('settings.groqKeyShared')}</span>
+  {/if}
+
+  <label class="eyebrow field-label" for="groq-analysis-model">{$t('settings.selectModel')}</label>
+  <div class="model-row">
+    <Dropdown
+      id="groq-analysis-model"
+      value={groqAnalysisModel}
+      options={groqModelOptions}
+      disabled={groqModelsLoading || !groqModelsLoaded}
+      ariaLabel={$t('settings.selectModel')}
+      on:change={(e) => (groqAnalysisModel = e.detail)}
+    />
+  </div>
+  {#if groqError}<div class="hint model-error">{groqError}</div>{/if}
+  {#if selectedGroqModel?.strict_tpm}
+    <div class="notice warn">
+      <strong>{$t('settings.groqStrictLimitTitle')}</strong>
+      <span>{$t('settings.groqStrictLimit')}</span>
+    </div>
+  {/if}
+
+  <div class="actions">
+    <button
+      class="btn btn-primary save"
+      on:click={useGroq}
+      disabled={groqModelsLoading || !groqModelsLoaded || !groqAnalysisModel}
+    >
+      <Check size={16} />
+      {$settings.analysis_provider === 'groq'
+        ? $t('settings.saveAndUse')
+        : $t('settings.useProvider')}
+    </button>
+  </div>
+</section>
+          {:else if p.key === 'cerebras'}
+<section>
+  <div class="section-head">
+    <div>
+      <h3>Cerebras</h3>
+      <p>{$t('settings.cerebrasDesc')}</p>
+    </div>
+  </div>
+
+  {#if !credentials.cerebras}
+    <div class="setup-banner">
+      <div>
+        <strong>{$t('settings.cerebrasKeyNeededTitle')}</strong>
+        <span class="hint">{$t('settings.cerebrasKeyNeededDesc')}</span>
+      </div>
+      <button class="btn btn-primary" on:click={() => dispatch('goKeys')}>{$t('settings.apiKeys')}</button>
+    </div>
+  {/if}
+
+  <label class="eyebrow field-label" for="cerebras-analysis-model">{$t('settings.selectModel')}</label>
+  <div class="model-row">
+    <Dropdown
+      id="cerebras-analysis-model"
+      value={cerebrasModel}
+      options={cerebrasModelOptions}
+      disabled={cerebrasModelsLoading || !cerebrasModelsLoaded}
+      ariaLabel={$t('settings.selectModel')}
+      on:change={(e) => (cerebrasModel = e.detail)}
+    />
+  </div>
+  {#if cerebrasError}<div class="hint model-error">{cerebrasError}</div>{/if}
+  {#if selectedCerebrasModel?.strict_tpm}
+    <div class="notice warn">
+      <strong>{$t('settings.cerebrasStrictLimitTitle')}</strong>
+      <span>{$t('settings.cerebrasStrictLimit')}</span>
+    </div>
+  {/if}
+
+  <label class="eyebrow field-label" for="cerebras-reasoning-effort">{$t('settings.cerebrasReasoning')}</label>
+  <div class="model-row">
+    <Dropdown
+      id="cerebras-reasoning-effort"
+      value={cerebrasReasoningEffort}
+      options={cerebrasEffortOptions}
+      ariaLabel={$t('settings.cerebrasReasoning')}
+      on:change={(e) => (cerebrasReasoningEffort = e.detail)}
+    />
+  </div>
+  {#if selectedCerebrasModel && selectedCerebrasModel.reasoning_off === false}
+    <span class="hint">{$t('settings.cerebrasReasoningOffUnsupported')}</span>
+  {:else}
+    <span class="hint">{$t('settings.cerebrasReasoningHint')}</span>
+  {/if}
+
+  <div class="actions">
+    <button
+      class="btn btn-primary save"
+      on:click={useCerebras}
+      disabled={cerebrasModelsLoading || !cerebrasModelsLoaded || !cerebrasModel}
+    >
+      <Check size={16} />
+      {$settings.analysis_provider === 'cerebras'
+        ? $t('settings.saveAndUse')
+        : $t('settings.useProvider')}
+    </button>
+  </div>
+</section>
+          {:else if p.key === 'custom'}
+<section>
+  <div class="section-head">
+    <div>
+      <h3>Custom API</h3>
+      <p>{$t('settings.customApiDesc')}</p>
+    </div>
+  </div>
+
+  <div class="notice">
+    <strong>{$t('settings.customApiPrivacyTitle')}</strong>
+    <span>{$t('settings.customApiPrivacyDesc')}</span>
+  </div>
+
+  <label class="eyebrow field-label" for="custom-api-url">{$t('settings.customApiBaseUrl')}</label>
+  <input
+    id="custom-api-url"
+    class="input model-input"
+    bind:value={customApiBaseUrl}
+    on:input={() => { customModelsLoaded = false; customError = ''; }}
+    placeholder="http://127.0.0.1:11434/v1"
+  />
+  <span class="hint">{$t('settings.customApiBaseUrlHint')}</span>
+
+  <label class="eyebrow field-label" for="custom-api-key">{$t('settings.customApiKey')}</label>
+  <div class="row">
+    <input
+      id="custom-api-key"
+      class="input"
+      type={showCustomApiKey ? 'text' : 'password'}
+      bind:value={customApiKey}
+      on:input={() => { customModelsLoaded = false; customError = ''; }}
+      placeholder={credentials.customKey ? mask(credentials.customKey) : $t('settings.customApiKeyOptional')}
+    />
+    <button class="btn btn-icon reveal" on:click={revealCustomApiKey} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
+      {#if showCustomApiKey}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
+    </button>
+    <button
+      class="btn btn-icon danger"
+      on:click={() => dispatch('deleteKey', 'CUSTOM_API_KEY')}
+      disabled={!credentials.customKey}
+      aria-label={$t('settings.keyDeleted')}
+      title={$t('settings.keyDeleted')}
+    ><Trash2 size={16} /></button>
+  </div>
+
+  <div class="actions custom-model-actions">
+    <button
+      class="check"
+      on:click={() => loadCustomModels(true)}
+      disabled={customModelsLoading || !customApiBaseUrl.trim()}
+    >
+      <RefreshCw class={customModelsLoading ? 'spin' : ''} size={16} />
+      {customModelsLoading ? $t('settings.loadingModels') : $t('settings.loadModels')}
+    </button>
+  </div>
+
+  <label class="eyebrow field-label" for="custom-api-model">{$t('settings.selectModel')}</label>
+  <div class="model-row">
+    <Dropdown
+      id="custom-api-model"
+      value={customApiModel}
+      options={customModelOptions}
+      disabled={!customModelsLoaded || customModelsLoading}
+      ariaLabel={$t('settings.selectModel')}
+      on:change={(e) => (customApiModel = e.detail)}
+    />
+  </div>
+
+  {#if customError}<div class="hint model-error">{customError}</div>{/if}
+
+  <div class="notice">
+    <strong>{$t('settings.customApiCompatibilityTitle')}</strong>
+    <span>{$t('settings.customApiCompatibilityDesc')}</span>
+  </div>
+
+  <div class="actions">
+    <button
+      class="btn btn-primary save"
+      on:click={saveCustomApi}
+      disabled={customSaving || !customModelsLoaded || !customApiModel}
+    >
+      {#if customSaving}<Loader class="spin" size={16} />{:else}<Save size={16} />{/if}
+      {customSaving ? $t('settings.saving') : $t('settings.saveAndUse')}
+    </button>
+  </div>
+</section>
+          {:else}
+            <section class="coming-soon panel">
+              <p>{$t('settings.providerSoon')}</p>
+            </section>
+          {/if}
+        </div>
+      </Expandable>
+    </div>
+  {/each}
+  </div>
+</div>
+
+<style>
+  .pref-group { display: flex; flex-direction: column; gap: 10px; }
+  section { display: flex; flex-direction: column; gap: 13px; max-width: 540px; }
+  .section-head { display: flex; justify-content: space-between; align-items: flex-start; }
+  .section-head h3 { margin: 0; font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
+  .section-head p { margin: 4px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
+  label { font-size: var(--font-size-control); color: var(--text-dim); }
+  .btn-icon.refresh, .btn-icon.reveal, .btn-icon.danger { color: var(--text-dim); }
+  .btn-icon.refresh:hover:not(:disabled), .btn-icon.reveal:hover:not(:disabled) { color: var(--text); background: var(--bg-elev-2); }
+  .btn-icon.danger:hover:not(:disabled) { color: var(--record-deep); background: var(--bg-elev-2); }
+  .btn-icon:disabled { opacity: 0.35; cursor: default; }
+  .provider-list { display: flex; flex-direction: column; gap: 8px; }
+  .provider-item { display: flex; flex-direction: column; }
+  .provider-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    width: 100%; padding: 10px 14px; border-radius: var(--radius-sm); text-align: left;
+    color: var(--text-dim); background: var(--bg-elev-2);
+    border: 1px solid var(--border); font-size: var(--font-size-control);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .provider-btn:hover { color: var(--text); border-color: var(--accent); }
+  .provider-btn.open { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+  .provider-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .provider-trailing { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  /* The chevron is a lucide component, so the class lands on the child's own
+     root element carrying the child's scope class. Svelte prunes every
+     selector it cannot match against the component's own markup, so a plain
+     `.chev` rule was dropped from the bundle and the icon never rotated.
+     Reaching it through :global keeps the scoped button as the ancestor. */
+  .provider-btn :global(svg.chev) {
+    flex: 0 0 auto; color: var(--text-dim);
+    transition: transform 0.18s ease, color 0.15s ease;
+  }
+  .provider-btn:hover :global(svg.chev) { color: var(--text); }
+  .provider-btn.open :global(svg.chev) { color: var(--on-accent); transform: rotate(180deg); }
+  .provider-btn.open .active-provider { color: var(--on-accent); background: rgba(38, 34, 27, 0.14); }
+  .provider-panel {
+    margin: 8px 0 4px; padding-left: 14px; border-left: 2px solid var(--border);
+  }
+  .coming-soon {
+    padding: 14px 16px; border-style: dashed; color: var(--text-dim);
+    font-size: var(--font-size-body); line-height: 1.5;
+  }
+  .setup-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    padding: 11px 12px; border: 1px solid rgba(var(--accent-rgb), 0.34);
+    border-radius: var(--radius-md); background: rgba(var(--accent-rgb), 0.09);
+  }
+  .setup-banner div { display: flex; flex-direction: column; gap: 2px; }
+  .setup-banner strong { font-size: var(--font-size-body); }
+  .current-model {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 11px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--surface-subtle);
+  }
+  .current-model > div { display: flex; flex-direction: column; min-width: 0; }
+  .current-model strong { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-body); }
+  .current-model small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .sort-control { display: flex; flex-direction: column; gap: 3px; min-width: 150px; }
+  .search-row, .model-row, .row { display: flex; gap: 7px; align-items: center; }
+  .search-row input, .row input { flex: 1; }
+  .model-row :global(.dropdown) { flex: 1; min-width: 0; }
+  .search-row .refresh { flex: 0 0 36px; height: 36px; border: 1px solid var(--border); background: var(--bg-elev-2); }
+  .field-label { margin-bottom: -8px; }
+  .model-input { width: 100%; }
+  .model-error { color: var(--warning-text); }
+  .catalog-hint { display: flex; flex-wrap: wrap; gap: 6px; }
+  .notice {
+    display: flex; flex-direction: column; gap: 2px; padding: 9px 10px;
+    font-size: var(--font-size-caption); line-height: 1.4;
+  }
+  .privacy-card { padding: 12px; }
+  .privacy-card { display: grid; grid-template-columns: 1fr auto; gap: 9px 14px; align-items: center; }
+  .privacy-card > div { display: flex; flex-direction: column; gap: 2px; }
+  .privacy-card strong { font-size: var(--font-size-body); }
+  .privacy-consent { justify-self: end; white-space: nowrap; }
+  .privacy-link { grid-column: 1 / -1; justify-self: start; color: var(--info-text); }
+  .row .btn-icon { flex: 0 0 34px; height: 34px; border: 1px solid var(--border); background: var(--bg-elev-2); }
+  .actions { display: flex; gap: 8px; padding-top: 2px; }
+  .custom-model-actions { padding-top: 0; }
+  .save { padding: 8px 12px; }
+  .check { padding: 8px 12px; }
+  .save:disabled, .check:disabled { opacity: 0.55; cursor: default; }
+
+  /* The dialog's narrow layout stacks the catalog toolbar; the rule travels
+     with the markup it styles (SettingsDialog owns the 680px breakpoint). */
+  @media (max-width: 680px) {
+    .model-toolbar { align-items: stretch; flex-direction: column; }
+  }
+</style>

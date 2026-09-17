@@ -172,6 +172,74 @@ describe('dictionary completeness', () => {
       }
     }
   });
+  test('models-feature keys exist in all 15 locales', () => {
+    const locales = ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi'];
+    const keys = [
+      'settings.modelsComputeTitle',
+      'settings.modelsComputeAdapterNone',
+      'settings.modelsComputeVram',
+      'settings.modelsComputeCuda',
+      'settings.modelsComputeCpu',
+      'settings.modelsComputeNoRuntime',
+      'settings.modelsFilterLabel',
+      'settings.modelsFilterAll',
+      'settings.modelsFilterWhisperx',
+      'settings.modelsFilterNemotron',
+      'settings.modelsFilterNative',
+      'settings.modelsFilterSpeakers',
+      'settings.modelsAttentionTitle',
+      'settings.modelsReasonNothingInstalled',
+      'settings.modelsReasonRecognitionMissing',
+      'settings.modelsReasonStreamingMissing',
+      'settings.modelsReasonRuntimeMissing',
+      'settings.modelsReasonSpeakersMissing',
+      'settings.modelsReasonGroqKey',
+      'settings.modelsReasonAiProvider',
+      'settings.modelsUse',
+      'settings.modelsActive',
+      'settings.modelsRecommended',
+      'settings.modelsMultilingual',
+      'settings.modelsQuantLabel',
+      'settings.modelsLiveOnly',
+      'settings.modelsOfflineFinal',
+      'settings.modelsAdvanced',
+      'settings.modelsAdvancedDisk',
+      'settings.modelsAdvancedRuntime',
+      'settings.modelsRowsAria',
+    ];
+    for (const locale of locales) {
+      for (const key of keys) {
+        const out = translate(locale, key);
+        assert.notEqual(out, key, `${locale}: ${key} must be defined`);
+        assert.notEqual(out, '', `${locale}: ${key} must not be empty`);
+      }
+    }
+  });
+  test('the models-tab placeholders interpolate in every locale', () => {
+    const locales = ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi'];
+    for (const locale of locales) {
+      assert.match(
+        translate(locale, 'settings.modelsComputeVram', { size: '4 GB' }),
+        /4 GB/,
+        `${locale}: the VRAM line must show the size`,
+      );
+      assert.match(
+        translate(locale, 'settings.modelsReasonRecognitionMissing', { name: 'Whisper medium' }),
+        /Whisper medium/,
+        `${locale}: the missing-model reason must name the model`,
+      );
+      assert.match(
+        translate(locale, 'settings.modelsAdvancedDisk', { bytes: '1.2 GB' }),
+        /1\.2 GB/,
+        `${locale}: the disk line must show the size`,
+      );
+      assert.match(
+        translate(locale, 'settings.modelsAdvancedRuntime', { version: 'protocol 1' }),
+        /protocol 1/,
+        `${locale}: the runtime line must show the version`,
+      );
+    }
+  });
   test('native-feature keys exist in all 15 locales', () => {
     const locales = ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi'];
     const keys = [

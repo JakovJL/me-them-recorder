@@ -22,6 +22,19 @@ const {
   defaultImproveChoice,
   mergeEngineSelection,
 } = await import('../src/lib/local-models.js');
+const {
+  computeView,
+  familyDefaultQuant,
+  familyForModel,
+  filterFamilies,
+  languageSummary,
+  missingRequirements,
+  modelFamilies,
+  nativeModelLabel,
+  nativeNameFromId,
+  nemotronModelLabel,
+  quantShort,
+} = await import('../src/lib/models-view.js');
 const { confirmRequest, resolveConfirm } = await import('../src/lib/confirm.js');
 
 describe('local models', () => {
@@ -483,6 +496,192 @@ describe('local models', () => {
   });
 });
 
+describe('models view', () => {
+  const streaming = [
+    { id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', family: 'nemotron-3.5-asr-streaming-0.6b', quant: 'Q4_K_M', downloaded: true, download_bytes: 495, languages: ['auto', 'en'] },
+    { id: 'nemotron-3.5-asr-streaming-0.6b-Q5_K_M', family: 'nemotron-3.5-asr-streaming-0.6b', quant: 'Q5_K_M', downloaded: false, download_bytes: 559, languages: ['auto', 'en'] },
+    { id: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', family: 'nemotron-3.5-asr-streaming-0.6b', quant: 'Q8_0', downloaded: false, download_bytes: 751, languages: ['auto', 'en'] },
+  ];
+  const offline = [
+    { id: 'parakeet-tdt-0.6b-v3-Q5_K_M', display_name: 'Parakeet TDT 0.6B v3', quant: 'Q5_K_M', downloaded: true, download_bytes: 548, languages: ['en', 'ru'] },
+    { id: 'parakeet-tdt-0.6b-v3-Q8_0', display_name: 'Parakeet TDT 0.6B v3', quant: 'Q8_0', downloaded: false, download_bytes: 739, languages: ['en', 'ru'] },
+    { id: 'gigaam-v3-e2e-rnnt-Q8_0', display_name: 'GigaAM v3 e2e-RNNT', quant: 'Q8_0', downloaded: false, download_bytes: 273, languages: ['ru'] },
+  ];
+
+  test('one family per model with its quants in catalog order', () => {
+    const families = modelFamilies(streaming, { streaming: true });
+    assert.equal(families.length, 1);
+    assert.equal(families[0].label, 'Nemotron 3.5 0.6B');
+    assert.equal(families[0].engine, 'nemotron');
+    assert.deepEqual(families[0].quants.map((q) => q.short), ['Q4', 'Q5', 'Q8']);
+    assert.equal(families[0].quants[0].downloaded, true);
+    assert.equal(families[0].quants[1].downloadBytes, 559);
+  });
+
+  test('offline families group by display name, never by family prefix', () => {
+    const families = modelFamilies(offline, { streaming: false });
+    assert.deepEqual(
+      families.map((f) => f.label),
+      ['Parakeet TDT 0.6B v3', 'GigaAM v3 e2e-RNNT'],
+    );
+    assert.deepEqual(families[1].quants.map((q) => q.short), ['Q8']);
+    assert.equal(families[0].engine, 'native');
+  });
+
+  test('family download progress follows the live download object', () => {
+    const families = modelFamilies(streaming, {
+      streaming: true,
+      download: {
+        component: 'nemotron-3.5-asr-streaming-0.6b-Q8_0',
+        state: 'running',
+        done_bytes: 200,
+        total_bytes: 800,
+      },
+    });
+    assert.equal(families[0].quants[2].downloading, true);
+    assert.equal(families[0].quants[2].percent, 25);
+    assert.equal(families[0].quants[0].downloading, false);
+  });
+
+  test('familyForModel locates the active quant family or nothing', () => {
+    const families = modelFamilies(streaming, { streaming: true });
+    assert.equal(
+      familyForModel(families, 'nemotron-3.5-asr-streaming-0.6b-Q8_0'),
+      families[0],
+    );
+    assert.equal(familyForModel(families, 'parakeet-tdt-0.6b-v3-Q5_K_M'), null);
+    assert.equal(familyForModel(families, ''), null);
+  });
+
+  test('familyDefaultQuant prefers what is already on disk', () => {
+    const [family] = modelFamilies(streaming, { streaming: true });
+    assert.equal(familyDefaultQuant(family).short, 'Q4');
+    assert.equal(familyDefaultQuant(null), null);
+  });
+
+  test('quantShort and languageSummary drive the row badges', () => {
+    assert.equal(quantShort('Q4_K_M'), 'Q4');
+    assert.equal(quantShort('Q8_0'), 'Q8');
+    assert.equal(quantShort(''), '');
+    assert.equal(languageSummary(['en']), 'EN');
+    assert.equal(languageSummary(['ru']), 'RU');
+    assert.equal(languageSummary(['en', 'ru']), 'multilingual');
+    assert.equal(languageSummary(['auto']), '');
+    assert.equal(languageSummary(null), '');
+  });
+
+  test('native names decode from an id when no catalog entry is at hand', () => {
+    assert.equal(nativeNameFromId('parakeet-tdt-0.6b-v2-Q5_K_M'), 'Parakeet TDT 0.6B v2');
+    assert.equal(nativeNameFromId('parakeet-tdt_ctc-110m-Q8_0'), 'Parakeet 110M');
+    assert.equal(nativeNameFromId('some-future-model-Q8_0'), 'some-future-model-Q8_0');
+    assert.equal(nativeModelLabel({ id: 'gigaam-v3-e2e-rnnt-Q8_0', quant: 'Q8_0' }), 'GigaAM v3 e2e-RNNT · Q8');
+    assert.equal(nemotronModelLabel({ id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', quant: 'Q4_K_M' }), 'Nemotron 3.5 0.6B · Q4');
+  });
+
+  test('computeView reports what the chosen device enables', () => {
+    const cuda = computeView(
+      { nvidia_gpu: true, device: 'cuda', installed: true, gpu_name: 'NVIDIA GeForce RTX 3050', gpu_vram_bytes: 4096 },
+      { local_device: 'auto' },
+    );
+    assert.equal(cuda.device, 'cuda');
+    assert.equal(cuda.adapterName, 'NVIDIA GeForce RTX 3050');
+    assert.equal(cuda.vramBytes, 4096);
+    assert.equal(cuda.runtimeReady, true);
+    assert.deepEqual(cuda.modes, { call: true, room: true, online: true });
+
+    const cpu = computeView(
+      { nvidia_gpu: false, device: 'cpu', installed: true, gpu_name: '', gpu_vram_bytes: null },
+      { local_device: 'cpu' },
+    );
+    assert.equal(cpu.device, 'cpu');
+    assert.equal(cpu.adapterName, '');
+    assert.deepEqual(cpu.modes, { call: true, room: false, online: false });
+
+    const missing = computeView({}, {});
+    assert.equal(missing.device, 'cpu');
+    assert.equal(missing.runtimeReady, false);
+    assert.equal(missing.devicePreference, 'auto');
+  });
+
+  test('an installed CPU runtime removes Room and Online even on a GPU machine', () => {
+    const view = computeView(
+      { nvidia_gpu: true, device: 'cuda', installed: true, active_device: 'cpu' },
+      { local_device: 'auto' },
+    );
+    assert.deepEqual(view.modes, { call: true, room: false, online: false });
+    assert.equal(view.installedDevice, 'cpu');
+  });
+
+  test('filterFamilies narrows to one group without reordering', () => {
+    const all = [
+      ...modelFamilies(streaming, { streaming: true }),
+      ...modelFamilies(offline, { streaming: false }),
+    ];
+    assert.equal(filterFamilies(all, 'all').length, 3);
+    assert.deepEqual(
+      filterFamilies(all, 'native').map((f) => f.label),
+      ['Parakeet TDT 0.6B v3', 'GigaAM v3 e2e-RNNT'],
+    );
+    assert.deepEqual(filterFamilies(all, 'nemotron').map((f) => f.label), ['Nemotron 3.5 0.6B']);
+    assert.deepEqual(filterFamilies(all, 'speakers'), []);
+    assert.equal(filterFamilies(all, null).length, 3);
+  });
+
+  test('missingRequirements lists only what is actually absent', () => {
+    const reasons = missingRequirements({
+      settings: { engine: 'local', analysis_provider: 'openrouter', live_transcription: false },
+      state: {
+        models: [
+          { kind: 'whisper', size_id: 'medium', name: 'Whisper medium', downloaded: true },
+          { kind: 'pyannote', downloaded: false },
+        ],
+        active_whisper: 'medium',
+        live_streaming: {
+          models: [{ id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', downloaded: false }],
+          runtime: { ready: false },
+        },
+      },
+      credentials: { openrouter: true },
+    });
+    assert.deepEqual(reasons.map((r) => r.reasonKey), ['settings.modelsReasonSpeakersMissing']);
+  });
+
+  test('missingRequirements names a missing local model and reports a missing runtime once', () => {
+    const reasons = missingRequirements({
+      settings: { engine: 'nemotron', analysis_provider: 'custom', live_transcription: true, live_transcription_method: 'streaming' },
+      state: {
+        models: [],
+        live_streaming: {
+          models: [{ id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', downloaded: false }],
+          runtime: { ready: false },
+        },
+      },
+      credentials: {},
+    });
+    assert.deepEqual(
+      reasons.map((r) => r.reasonKey),
+      [
+        'settings.modelsReasonRuntimeMissing',
+        'settings.modelsReasonStreamingMissing',
+        'settings.modelsReasonSpeakersMissing',
+        'settings.modelsReasonAiProvider',
+      ],
+    );
+  });
+
+  test('missingRequirements sends a cloud user with no models to the inventory', () => {
+    const reasons = missingRequirements({
+      settings: { engine: 'groq', analysis_provider: 'custom' },
+      state: { models: [], live_streaming: { models: [], runtime: { ready: false } } },
+      credentials: { groq: true },
+    });
+    assert.deepEqual(
+      reasons.map((r) => r.reasonKey),
+      ['settings.modelsReasonNothingInstalled', 'settings.modelsReasonSpeakersMissing', 'settings.modelsReasonAiProvider'],
+    );
+  });
+});
+
 describe('mergeEngineSelection', () => {
   const state = {
     engine: 'local',
@@ -651,5 +850,100 @@ describe('improveChoiceCapabilities', () => {
     assert.deepEqual(improveChoiceCapabilities(null), {
       glossary: true, diarization: true,
     });
+  });
+});
+
+const tabContract = await (async () => {
+  const { readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  return readFileSync(
+    fileURLToPath(new URL('../src/components/SettingsModelsSection.svelte', import.meta.url)),
+    'utf8',
+  );
+})();
+
+describe('models tab source contract', () => {
+  const source = tabContract;
+
+  test('the inventory is never gated by the live toggle', () => {
+    assert.doesNotMatch(source, /live_transcription\s*\|\|\s*nativeEngine/);
+    assert.doesNotMatch(source, /liveDisabledInModels/);
+    assert.doesNotMatch(source, /\{\#if \$settings\.live_transcription\s*\|\|/);
+  });
+
+  test('the status strip and its anchor jumps are gone', () => {
+    assert.doesNotMatch(source, /status-strip/);
+    assert.doesNotMatch(source, /scrollToGroup/);
+    assert.doesNotMatch(source, /statusRecognition/);
+    assert.doesNotMatch(source, /statusAI/);
+  });
+
+  test('no raw paths or protocol strings render by default', () => {
+    assert.doesNotMatch(source, /protocol 1/);
+    assert.match(source, /modelsAdvancedDisk/);
+    assert.doesNotMatch(source, /cache_path/);
+  });
+
+  test('every group renders through the shared row component', () => {
+    assert.match(source, /import ModelFamilyRow from '\.\/ModelFamilyRow\.svelte'/);
+    assert.match(source, /import ComputeCard from '\.\/ComputeCard\.svelte'/);
+    assert.match(source, /import ModelGroup from '\.\/ModelGroup\.svelte'/);
+    assert.match(source, /selectTranscriptionModel\(/);
+  });
+});
+
+const { recommendQuant } = await import('../src/lib/models-view.js');
+
+describe('recommendQuant', () => {
+  // Nemotron streaming quants, ~real sizes in bytes.
+  const quants = [
+    { id: 'q4', short: 'Q4', quant: 'Q4_K_M', downloadBytes: 495 * 1024**2, downloaded: true },
+    { id: 'q5', short: 'Q5', quant: 'Q5_K_M', downloadBytes: 559 * 1024**2, downloaded: false },
+    { id: 'q8', short: 'Q8', quant: 'Q8_0', downloadBytes: 751 * 1024**2, downloaded: false },
+  ];
+
+  test('the largest quant whose working set fits the VRAM wins', () => {
+    // 4 GiB card: the working set of the largest fitting quant wins —
+    // workingSet = downloadBytes * 1.25, so Q8 (751 MB → ~0.92 GiB) fits.
+    const pick = recommendQuant(quants, 4 * 1024**3);
+    assert.equal(pick.id, 'q8');
+  });
+
+  test('a bigger downloadBytes family member never beats a larger working set', () => {
+    const family = [
+      { id: 'a', short: 'A', downloadBytes: 600 * 1024**2 },
+      { id: 'b', short: 'B', downloadBytes: 500 * 1024**2, downloaded: true },
+    ];
+    assert.equal(recommendQuant(family, 5 * 1024**3).id, 'a');
+  });
+
+  test('an undownloaded quant can be the recommendation', () => {
+    const family = quants.map((q) => ({ ...q, downloaded: false }));
+    assert.equal(recommendQuant(family, 4 * 1024**3).id, 'q8');
+  });
+
+  test('nothing fits a tiny card, so nobody is recommended', () => {
+    assert.equal(recommendQuant(quants, 300 * 1024**2), null);
+  });
+
+  test('no VRAM information means no recommendation', () => {
+    assert.equal(recommendQuant(quants, null), null);
+    assert.equal(recommendQuant(quants, 0), null);
+  });
+
+  test('empty or broken input degrades to no recommendation', () => {
+    assert.equal(recommendQuant([], 4 * 1024**3), null);
+    assert.equal(recommendQuant(null, 4 * 1024**3), null);
+  });
+
+  test('a CPU-only machine gets no quant recommendation', () => {
+    assert.equal(recommendQuant(quants, null, { device: 'cpu' }), null);
+  });
+
+  test('the recommendation never overrides what is already active', () => {
+    // Not this function's job to know the active id, but the section only
+    // shows the star when the recommended quant is not already active.
+    const pick = recommendQuant(quants, 4 * 1024**3, { activeId: 'q8' });
+    assert.equal(pick.id, 'q8');
   });
 });

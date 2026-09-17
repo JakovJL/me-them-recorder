@@ -327,6 +327,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `download_local_setup` routes `nemotron` and `native` alike through
   `_run_nemotron_setup`, which classifies the selected `native_model` id as a
   live component next to `live-runtime` and `live_streaming_model`.
+- `runtime_snapshot()` also reports the detected adapter so Settings can state
+  *what* runs, not just that something does: `gpu_name` and `gpu_vram_bytes`
+  come from `gpu_info()` (one `nvidia-smi --query-gpu=name,memory.total` call,
+  cached for the session), falling back to the display-adapter class registry
+  (`DriverDesc` + the 64-bit `HardwareInformation.qwMemorySize`, the reliable
+  >4 GB source) and degrading to an empty name plus `None` when neither is
+  available. The probe swallows every OS/subprocess error — a missing driver
+  tool must never break the app. `nvidia_gpu`, `device`, `device_preference`,
+  `installed`, `capabilities`, and `active_device` keep their meanings.
 - CPU Local Runtime uses the CPU Torch wheels and CTranslate2/WhisperX int8.
   Room and Online room modes are rejected on a CPU runtime for both Local and Groq transcription;
   changing the device to CPU while either is selected switches the saved mode to

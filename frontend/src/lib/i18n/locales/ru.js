@@ -6,6 +6,7 @@ import personalizeFeature from './personalize-feature.js';
 import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
+import modelsFeature from './models-feature.js';
 
 export default {
   ...liveFeature.ru,
@@ -16,6 +17,7 @@ export default {
   ...mcpFeature.ru,
   ...participationFeature.ru,
   ...messagesFeature.ru,
+  ...modelsFeature.ru,
   'dialog.cancel': 'Отмена',
   'dialog.download': 'Скачать',
   'dialog.delete': 'Удалить',
@@ -222,13 +224,8 @@ export default {
   'settings.keys': 'API-ключи',
   'settings.general': 'Общее',
   'settings.aiModels': 'ИИ-модели',
-  'settings.statusRecognition': 'Распознавание',
-  'settings.statusLive': 'Живая',
-  'settings.statusSpeakers': 'Голоса',
-  'settings.statusAI': 'ИИ',
   'settings.badgeRecognition': 'Для записей',
   'settings.badgeLive': 'Для живой',
-  'settings.liveDisabledInModels': 'Живая расшифровка выключена. Включите её в панели слева, чтобы управлять потоковой моделью.',
   'settings.apiKeys': 'API-ключи',
   'settings.sectionRecording': 'Запись',
   'settings.sectionLive': 'Живая транскрипция',
@@ -238,20 +235,15 @@ export default {
   'settings.sectionUpdates': 'Обновления',
   'settings.sectionSupport': 'Поддержка',
   'settings.runSetupAgain': 'Пройти настройку заново',
-  'settings.localModels': 'Локальные модели',
-  'settings.localModelsDesc': 'Модели речи скачиваются на этот компьютер. Распознавание идёт локально, облако не используется.',
-  'settings.localModelsTotal': 'Занято: {{bytes}}',
   'settings.localModelsWhisperGroup': 'Распознавание речи',
   'settings.localModelsWhisperHint': 'Whisper · активна одна модель',
   'settings.localModelsPyannoteGroup': 'Разделение голосов',
   'settings.localModelsPyannoteHint': 'pyannote · Room и Онлайн-комната',
-  'settings.localModelsAutoNote': 'VAD и alignment-модели скачиваются автоматически (~1,2 ГБ)',
   'settings.localModelsMeterSpeed': 'скорость',
   'settings.localModelsMeterAccuracy': 'точность',
   'settings.localModelsActive': 'активна',
   'settings.localModelsDownload': 'Скачать',
   'settings.localModelsCancel': 'Отменить',
-  'settings.localModelsActivate': 'Активировать',
   'settings.localModelsDelete': 'Удалить',
   'settings.localModelsClearAll': 'Очистить всё',
   'settings.localModelsRetry': 'Повторить',
@@ -794,7 +786,6 @@ export default {
   'settings.meNamePlaceholder': 'Ваше имя',
   'localSetup.componentRuntimeCpu': 'Local Runtime · CPU, Torch, WhisperX',
   'settings.localDevice': 'Устройство вычислений',
-  'settings.localDeviceDesc': 'Выберите, где запускать Local Runtime. Авто выберет NVIDIA GPU, если он обнаружен.',
   'settings.localDeviceAuto': 'Авто',
   'settings.localDeviceCuda': 'NVIDIA GPU',
   'settings.localDeviceCpu': 'CPU',

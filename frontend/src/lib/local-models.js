@@ -5,6 +5,11 @@ import { confirmDialog } from './confirm.js';
 import { formatBytes } from './format.js';
 import { tNow as t } from './i18n.svelte.js';
 import { modelDownload, modelsState, settings, showLocalSetup } from './store.js';
+import { nativeModelLabel, nemotronModelLabel } from './models-view.js';
+
+// Re-exported so existing importers (the models tab) keep one entry point for
+// model naming; the implementations live in models-view.js.
+export { nativeModelLabel };
 
 export function whisperModelEntry(value) {
   return (get(modelsState).models || []).find(
@@ -21,16 +26,8 @@ export function nemotronModelOptions(models) {
     .filter((model) => model.streaming !== false)
     .map((model) => ({
       value: model.id,
-      label: `Nemotron 3.5 0.6B · ${String(model.quant || '').replace('_K_M', '').replace('_0', '')}`,
+      label: nemotronModelLabel(model),
     }));
-}
-
-// The offline native engine's label format, shared by the sidebar picker and
-// the Improve list: the catalog's display name plus the shortened quant.
-export function nativeModelLabel(model) {
-  const quant = String(model.quant || '').replace('_K_M', '').replace('_0', '');
-  const name = model.display_name || model.id;
-  return quant ? `${name} · ${quant}` : name;
 }
 
 // Which engine a model choice belongs to. Live quant ids come from the
@@ -94,7 +91,7 @@ export function liveModelOptions(models, download = null) {
       const { downloading, percent } = downloadMeta(download, model.id, 'component');
       return {
         value: model.id,
-        label: `Nemotron 3.5 0.6B · ${String(model.quant || '').replace('_K_M', '').replace('_0', '')}`,
+        label: nemotronModelLabel(model),
         engine: 'nemotron',
         downloaded: Boolean(model.downloaded),
         downloading,
