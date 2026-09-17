@@ -655,7 +655,10 @@
     // Low-pass the level: fast enough to feel live, slow enough to kill the
     // stepwise jitter of the ~10 Hz bridge ticks.
     ringPct += (levelPct - ringPct) * (1 - Math.exp(-dt / LEVEL_TAU));
-    if (lvlFgEl) lvlFgEl.style.strokeDashoffset = String(339.29 * (1 - ringPct));
+    if (lvlFgEl) {
+      const offset = String(339.29 * (1 - ringPct));
+      if (lvlFgEl.style.strokeDashoffset !== offset) lvlFgEl.style.strokeDashoffset = offset;
+    }
     if (!reducedMotion) {
       // Busy modes own the dial: while recording the ring is the seconds
       // hand, and during a spark the ember orbit/ignition wave are computed

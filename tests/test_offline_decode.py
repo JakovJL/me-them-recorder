@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import threading
+import weakref
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import soundfile as sf
 
 import transcribe.offline as offline
 from live_model_manager import LiveModelError
@@ -125,6 +128,221 @@ def test_decode_wraps_runtime_feed_failure(monkeypatch, wired):
         offline.decode_recording(
             {"me": Path("a.opus")}, "nemotron-3.5-asr-streaming-0.6b-Q8_0", "ru"
         )
+
+
+@pytest.fixture
+def replay_events(monkeypatch, wired):
+    events = []
+    for method in ("start", "feed", "finalize", "abort"):
+        original = getattr(offline.StreamingCoordinator, method)
+
+        def observe(self, *args, _method=method, _original=original, **kwargs):
+            if _method == "feed":
+                events.append(("feed", args[0], args[1].size, args[2], kwargs["timeline_start"]))
+            else:
+                events.append((_method,))
+            return _original(self, *args, **kwargs)
+
+        monkeypatch.setattr(offline.StreamingCoordinator, method, observe)
+    return events
+
+
+def test_decode_feeds_and_releases_each_track_before_loading_next(monkeypatch, replay_events):
+    refs = []
+    released_before_load = []
+
+    def load(path):
+        released_before_load.append(all(ref() is None for ref in refs))
+        replay_events.append(("load", path.name))
+        pcm = np.full(20000, 0.25, dtype=np.float32)
+        refs.append(weakref.ref(pcm))
+        return pcm
+
+    monkeypatch.setattr(offline, "load_audio_mono", load)
+    offline.decode_recording({"them": Path("b.opus"), "me": Path("a.opus")}, "model", "ru")
+    assert released_before_load == [True, True]
+    assert all(ref() is None for ref in refs)
+    assert replay_events == [
+        ("load", "b.opus"), ("start",),
+        ("feed", "them", 16000, 16000, 0.0),
+        ("feed", "them", 4000, 16000, 0.0),
+        ("load", "a.opus"),
+        ("feed", "me", 16000, 16000, 0.0),
+        ("feed", "me", 4000, 16000, 0.0),
+        ("finalize",),
+    ]
+
+
+def test_decode_converts_only_bounded_chunks_with_identical_pcm(monkeypatch, wired):
+    pcm = np.resize(np.array([-2, -1, -0.5, 0, 0.5, 1, 2], dtype=np.float64), 32007)
+    monkeypatch.setattr(offline, "load_audio_mono", lambda path: pcm)
+    conversion_sizes = []
+    fed = []
+    original_rint = np.rint
+    original_feed = offline.StreamingCoordinator.feed
+
+    def rint(value, *args, **kwargs):
+        conversion_sizes.append(value.size)
+        return original_rint(value, *args, **kwargs)
+
+    def feed(self, stream, samples, rate, *, timeline_start):
+        fed.append(samples.copy())
+        return original_feed(self, stream, samples, rate, timeline_start=timeline_start)
+
+    monkeypatch.setattr(np, "rint", rint)
+    monkeypatch.setattr(offline.StreamingCoordinator, "feed", feed)
+    offline.decode_recording({"me": Path("a.opus")}, "model", "ru")
+    assert conversion_sizes == [16000, 16000, 7]
+    assert all(samples.dtype == np.int16 for samples in fed)
+    np.testing.assert_array_equal(
+        np.concatenate(fed),
+        np.resize(np.array([-32768, -32767, -16384, 0, 16384, 32767, 32767]), 32007),
+    )
+
+
+def test_decode_progress_weights_durations_and_counts_partial_chunks(monkeypatch, wired):
+    probes = []
+    loads = []
+    seen = []
+
+    def info(path):
+        probes.append(Path(path).name)
+        return SimpleNamespace(duration=1.25 if Path(path).name == "a.opus" else 2.75)
+
+    def load(path):
+        loads.append(path.name)
+        return np.zeros(20000 if path.name == "a.opus" else 44000, dtype=np.float32)
+
+    monkeypatch.setattr(sf, "info", info)
+    monkeypatch.setattr(offline, "load_audio_mono", load)
+    offline.decode_recording(
+        {"me": Path("a.opus"), "them": Path("b.opus")}, "model", "ru", progress=seen.append,
+    )
+    assert probes == ["a.opus", "b.opus"]
+    assert loads == ["a.opus", "b.opus"]
+    assert seen == pytest.approx([0.25, 0.3125, 0.5625, 0.8125, 1.0])
+
+
+@pytest.mark.parametrize("duration", [None, 0.0, -1.0, float("nan"), float("inf")])
+def test_decode_unknown_metadata_uses_fixed_track_progress(monkeypatch, wired, duration):
+    loads = []
+    seen = []
+
+    def info(path):
+        if Path(path).name == "a.opus":
+            return SimpleNamespace(duration=1.25)
+        if duration is None:
+            raise RuntimeError("metadata unavailable")
+        return SimpleNamespace(duration=duration)
+
+    def load(path):
+        loads.append(path.name)
+        return np.zeros(20000 if path.name == "a.opus" else 44000, dtype=np.float32)
+
+    monkeypatch.setattr(sf, "info", info)
+    monkeypatch.setattr(offline, "load_audio_mono", load)
+    offline.decode_recording(
+        {"me": Path("a.opus"), "them": Path("b.opus")}, "model", "ru", progress=seen.append,
+    )
+    assert loads == ["a.opus", "b.opus"]
+    assert seen == pytest.approx([0.4, 0.5, 0.5 + 2 / 11, 0.5 + 4 / 11, 1.0])
+
+
+def test_decode_metadata_mismatch_cannot_finish_before_last_track(monkeypatch, wired):
+    monkeypatch.setattr(sf, "info", lambda path: SimpleNamespace(duration=0.1))
+    monkeypatch.setattr(offline, "load_audio_mono", lambda path: np.zeros(32000, dtype=np.float32))
+    seen = []
+    offline.decode_recording(
+        {"me": Path("a.opus"), "them": Path("b.opus")}, "model", "ru", progress=seen.append,
+    )
+    assert seen == pytest.approx([0.25, 0.5, 0.75, 1.0])
+
+
+@pytest.mark.parametrize("when", ["before", "metadata", "load", "track_end", "last_chunk"])
+def test_decode_cancel_stops_before_more_work(monkeypatch, replay_events, when):
+    cancel = threading.Event()
+    loads = []
+    probes = []
+    seen = []
+
+    def info(path):
+        probes.append(Path(path).name)
+        if when == "metadata":
+            cancel.set()
+        return SimpleNamespace(duration=1.0)
+
+    def load(path):
+        loads.append(path.name)
+        if when == "load":
+            cancel.set()
+        return np.zeros(16000, dtype=np.float32)
+
+    def progress(fraction):
+        seen.append(fraction)
+        if when == "track_end" or (when == "last_chunk" and fraction == 1.0):
+            cancel.set()
+
+    monkeypatch.setattr(sf, "info", info)
+    monkeypatch.setattr(offline, "load_audio_mono", load)
+    if when == "before":
+        cancel.set()
+    with pytest.raises(offline.OfflineDecodeCancelled):
+        offline.decode_recording(
+            {"me": Path("a.opus"), "them": Path("b.opus")}, "model", "ru",
+            progress=progress, cancel=cancel,
+        )
+    assert ("finalize",) not in replay_events
+    if when in ("before", "metadata", "load"):
+        assert replay_events == []
+        assert loads == (["a.opus"] if when == "load" else [])
+        if when == "before":
+            assert probes == []
+        if when == "metadata":
+            assert probes == ["a.opus"]
+    else:
+        assert loads == (["a.opus"] if when == "track_end" else ["a.opus", "b.opus"])
+        assert replay_events[-1] == ("abort",)
+        assert len(seen) == (1 if when == "track_end" else 2)
+
+
+def test_decode_later_audio_failure_aborts_without_finalizing(monkeypatch, replay_events):
+    def load(path):
+        if path.name == "b.opus":
+            raise OSError("later track failed")
+        return np.zeros(16000, dtype=np.float32)
+
+    monkeypatch.setattr(offline, "load_audio_mono", load)
+    with pytest.raises(offline.OfflineDecodeError, match="later track failed") as caught:
+        offline.decode_recording({"me": Path("a.opus"), "them": Path("b.opus")}, "model", "ru")
+    assert isinstance(caught.value.__cause__, OSError)
+    assert replay_events == [("start",), ("feed", "me", 16000, 16000, 0.0), ("abort",)]
+
+
+@pytest.mark.parametrize("paths", [{}, {"me": Path("a.opus"), "them": Path("b.opus")}])
+def test_decode_empty_audio_does_not_start_runtime(monkeypatch, replay_events, paths):
+    monkeypatch.setattr(offline, "load_audio_mono", lambda path: np.zeros(0, dtype=np.float32))
+    seen = []
+    with pytest.raises(offline.OfflineDecodeError, match="no decodable audio"):
+        offline.decode_recording(paths, "model", "ru", progress=seen.append)
+    assert replay_events == []
+    assert seen == []
+
+
+@pytest.mark.parametrize("empty", ["a.opus", "b.opus"])
+def test_decode_empty_track_keeps_other_track_and_completes_progress(monkeypatch, replay_events, empty):
+    monkeypatch.setattr(
+        offline, "load_audio_mono",
+        lambda path: np.zeros(0 if path.name == empty else 16000, dtype=np.float32),
+    )
+    seen = []
+    offline.decode_recording(
+        {"me": Path("a.opus"), "them": Path("b.opus")}, "model", "ru", progress=seen.append,
+    )
+    feeds = [event for event in replay_events if event[0] == "feed"]
+    assert feeds == [("feed", "them" if empty == "a.opus" else "me", 16000, 16000, 0.0)]
+    assert seen[-1] == 1.0
+    assert seen == sorted(seen)
+    assert replay_events[-1] == ("finalize",)
 
 
 def test_decode_wraps_audio_decode_failure(monkeypatch, wired):

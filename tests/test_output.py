@@ -373,6 +373,35 @@ def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
     }]
 
 
+def test_history_reads_metadata_once_without_reading_qa(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    stem = "meeting_2026-07-17_10-00-00"
+    write_both([Segment(0, 3, "Release", speaker="me")], stem, out_dir=tmp_path)
+    (tmp_path / f"{stem}.meta.json").write_text(json.dumps({
+        "title": " Release plan ",
+        "transcription": {"quality": "quick", "model_id": "test-model"},
+    }), encoding="utf-8")
+    (tmp_path / f"{stem}.qa.json").write_text("not-json", encoding="utf-8")
+    reads = []
+    original = Path.read_text
+
+    def tracked_read(path, *args, **kwargs):
+        reads.append(path.name)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", tracked_read)
+    history = list_saved_meetings(out_dir=tmp_path)
+
+    assert len(history) == 1
+    assert history[0]["title"] == "Release plan"
+    assert history[0]["has_qa"] is True
+    assert history[0]["transcription"]["quality"] == "quick"
+    assert history[0]["transcription"]["model_id"] == "test-model"
+    assert reads.count(f"{stem}.meta.json") == 1
+    assert f"{stem}.qa.json" not in reads
+
+
 def test_saved_meeting_history_exposes_validated_analysis_icon(tmp_path):
     segments = [Segment(0, 3, "Кофе и разговоры", speaker="me")]
     write_both(segments, "meeting_2026-07-18_09-00-00", out_dir=tmp_path)

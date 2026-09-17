@@ -1,4 +1,6 @@
-import { test, describe } from 'node:test';
+import { test, describe, before } from 'node:test';
+import { mount, unmount, tick } from './svelte-client.mjs';
+import { setupJsdom, loadComponents } from './svelte-components.mjs';
 import assert from 'node:assert/strict';
 import {
   dateLabel, dayHeat, dayKey, intlLocale, meetingDay, meetingInPeriod, meetingsByDay,
@@ -237,6 +239,216 @@ describe('labels', () => {
     // ru narrow (п в с ч п с в) repeats three letters; short forms disambiguate.
     assert.deepEqual(weekdayLabels('ru'), ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']);
     assert.deepEqual(weekdayLabels('pl'), ['pon.', 'wt.', 'śr.', 'czw.', 'pt.', 'sob.', 'niedz.']);
+  });
+});
+
+describe('date/time formatter cache', () => {
+  const locales = {
+    en: 'en-US', ru: 'ru-RU', de: 'de-DE', es: 'es-ES', fr: 'fr-FR',
+    pt: 'pt-BR', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', tr: 'tr-TR',
+    it: 'it-IT', pl: 'pl-PL', uk: 'uk-UA', id: 'id-ID', vi: 'vi-VN',
+  };
+  const options = {
+    day: 'numeric', month: 'long', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  };
+
+  test('matches uncached Intl output exactly for all 15 locales and fallback', () => {
+    for (const [language, resolved] of [...Object.entries(locales), ['unknown', 'en-US'], [undefined, 'en-US']]) {
+      for (const value of ['2026-08-08T10:30:00', '2026-01-02T23:59:00Z', new Date(2024, 1, 29, 0, 5), 1]) {
+        assert.equal(formatDateTime(value, language), new Intl.DateTimeFormat(resolved, options).format(new Date(value)));
+      }
+    }
+  });
+
+  test('returns empty for missing and invalid dates without constructing a formatter', async (context) => {
+    const fresh = await import('../src/lib/format.js?invalid-date-cache');
+    const Original = Intl.DateTimeFormat;
+    let constructions = 0;
+    context.mock.method(Intl, 'DateTimeFormat', function (...args) {
+      constructions += 1;
+      return new Original(...args);
+    });
+    for (const value of [null, undefined, '', false, 0, NaN, Infinity, 'not-a-date', new Date(NaN)]) {
+      assert.equal(fresh.formatDateTime(value, 'en'), '');
+    }
+    assert.equal(constructions, 0);
+  });
+
+  test('constructs once per resolved supported locale and shares English fallback', async (context) => {
+    const fresh = await import('../src/lib/format.js?construction-reuse');
+    const Original = Intl.DateTimeFormat;
+    const constructions = [];
+    context.mock.method(Intl, 'DateTimeFormat', function (...args) {
+      constructions.push(args[0]);
+      return new Original(...args);
+    });
+    for (let pass = 0; pass < 3; pass += 1) {
+      for (const language of [...Object.keys(locales), 'unknown', 'another-unknown', undefined, null, '']) {
+        fresh.formatDateTime('2026-08-08T10:30:00', language);
+      }
+    }
+    assert.deepEqual(constructions, Object.values(locales));
+  });
+});
+
+describe('mounted history search', () => {
+  let HistoryView;
+  let meetings;
+  let locale;
+  let rows;
+
+  before(async () => {
+    const dom = setupJsdom();
+    dom.window.pywebview = { api: { list_meetings: async () => ({ ok: true, meetings: rows }) } };
+    ({ meetings } = await import('../src/lib/store.js'));
+    ({ locale } = await import('../src/lib/i18n.svelte.js'));
+    ({ HistoryView } = await loadComponents([
+      'components/HistoryView.svelte', 'components/MeetingsCalendar.svelte',
+      'components/Expandable.svelte', 'components/EmptyState.svelte',
+      'components/ConfirmDialog.svelte', 'components/Dialog.svelte',
+    ]));
+  });
+
+  async function openHistory(data, language = 'en') {
+    rows = data;
+    meetings.set(data);
+    locale.set(language);
+    const instance = mount(HistoryView, { target: document.body });
+    await tick();
+    await tick();
+    return instance;
+  }
+
+  async function searchFor(value) {
+    const input = document.querySelector('.toolbar input');
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+  }
+
+  const titles = () => [...document.querySelectorAll('.meeting-copy strong')].map((node) => node.textContent);
+
+  test('keeps every searchable field, joined substring matching, default lowercase and empty queries', async () => {
+    const instance = await openHistory([
+      {
+        stem: 'unique-stem', title: 'İSTANBUL Planning', excerpt: 'Résumé BRIDGE',
+        saved_at: '2026-08-08T10:30:00', speakers: ['ALICE', 'БОРИС'],
+        transcription: { engine: 'nemotron', model_id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M' },
+      },
+      { stem: 'legacy', title: 'Legacy', saved_at: 'invalid' },
+    ], 'tr');
+    try {
+      for (const query of ['UNIQUE-STEM', 'Planning', 'RÉSUMÉ', '2026-08-08T10:30', 'Ağustos', 'Nemotron', 'Q4', 'alice', 'борис', 'alice борис', 'unique-stem İSTANBUL', 'İSTANBUL'.toLocaleLowerCase()]) {
+        await searchFor(`  ${query}  `);
+        assert.deepEqual(titles(), ['İSTANBUL Planning'], query);
+      }
+      await searchFor('invalid');
+      assert.deepEqual(titles(), ['Legacy']);
+      await searchFor('missing');
+      assert.deepEqual(titles(), []);
+      await searchFor('  ');
+      assert.deepEqual(titles(), ['İSTANBUL Planning', 'Legacy']);
+    } finally {
+      await unmount(instance);
+    }
+  });
+
+  test('rebuilds search data for locale switches, replacement, same-array updates and removal', async () => {
+    const data = [{ stem: 'first', title: 'Original', saved_at: '2026-08-08T10:30:00', speakers: ['Alice'] }];
+    const instance = await openHistory(data);
+    try {
+      await searchFor('août');
+      assert.deepEqual(titles(), []);
+      locale.set('fr');
+      await tick();
+      assert.deepEqual(titles(), ['Original']);
+      locale.set('en');
+      await tick();
+      assert.deepEqual(titles(), []);
+      await searchFor('renamed');
+      meetings.update((list) => {
+        list[0].title = 'Renamed';
+        return list;
+      });
+      await tick();
+      assert.deepEqual(titles(), ['Renamed']);
+      await searchFor('Alice');
+      rows = [{ stem: 'first', title: 'Replacement', speakers: ['Bob'], saved_at: 'invalid' }];
+      document.querySelector('.history-view > header button').click();
+      await tick();
+      await tick();
+      assert.deepEqual(titles(), []);
+      await searchFor('Bob');
+      assert.deepEqual(titles(), ['Replacement']);
+      meetings.set([]);
+      await tick();
+      assert.deepEqual(titles(), []);
+    } finally {
+      await unmount(instance);
+    }
+  });
+
+  test('precomputes haystacks on meetings and locale changes, never on query or period changes', async () => {
+    let speakerReads = 0;
+    const data = [{
+      stem: 'cached', title: 'Cached', saved_at: '2026-08-08T10:30:00',
+      get speakers() { speakerReads += 1; return ['Alice']; },
+    }];
+    const instance = await openHistory(data);
+    try {
+      assert.ok(speakerReads > 0, 'haystack must be ready before the first query');
+      const initialReads = speakerReads;
+      for (const query of ['Alice', 'missing', 'Cached', '']) await searchFor(query);
+      document.querySelectorAll('.period-seg button')[1].click();
+      await tick();
+      document.querySelectorAll('.period-seg button')[0].click();
+      await tick();
+      assert.equal(speakerReads, initialReads, 'typing and period changes reuse haystacks');
+      locale.set('fr');
+      await tick();
+      assert.equal(speakerReads, initialReads + 1);
+      meetings.set(data);
+      await tick();
+      assert.equal(speakerReads, initialReads + 2);
+    } finally {
+      await unmount(instance);
+    }
+  });
+
+  test('composes search, rolling period and selected calendar day as AND', async () => {
+    const now = new Date();
+    const today = keyOf(now.getFullYear(), now.getMonth(), now.getDate());
+    const other = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yesterday = keyOf(other.getFullYear(), other.getMonth(), other.getDate());
+    const instance = await openHistory([
+      { stem: 'today', title: 'Today match', day: today },
+      { stem: 'other', title: 'Other match', day: yesterday },
+      { stem: 'excluded', title: 'Unrelated', day: today },
+      { stem: 'old', title: 'Old match', day: '2000-01-01' },
+      { stem: 'undated', title: 'Undated match' },
+    ]);
+    try {
+      await searchFor('match');
+      assert.deepEqual(titles(), ['Today match', 'Other match', 'Old match', 'Undated match']);
+      document.querySelectorAll('.period-seg button')[1].click();
+      await tick();
+      assert.deepEqual(titles(), ['Today match', 'Other match']);
+      document.querySelector('.calendar-toggle').click();
+      await tick();
+      document.querySelector('.day.today').click();
+      await tick();
+      assert.deepEqual(titles(), ['Today match']);
+      await searchFor('Unrelated');
+      assert.deepEqual(titles(), ['Unrelated']);
+      await searchFor('Other match');
+      assert.deepEqual(titles(), []);
+      document.querySelector('.day.today').click();
+      await tick();
+      assert.deepEqual(titles(), ['Other match']);
+    } finally {
+      await unmount(instance);
+    }
   });
 });
 

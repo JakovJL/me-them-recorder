@@ -82,6 +82,12 @@ def load_saved_meeting(
     stem: str, out_dir: Path = OUTPUT_DIR
 ) -> dict[str, object]:
     """Load one saved transcript and its optional analysis by exact stem."""
+    return _load_saved_meeting(stem, out_dir)
+
+
+def _load_saved_meeting(
+    stem: str, out_dir: Path, *, for_history: bool = False
+) -> dict[str, object]:
     safe_stem = _safe_stem(stem)
     transcript_path = out_dir / f"{safe_stem}.json"
     try:
@@ -115,18 +121,21 @@ def load_saved_meeting(
     # ``saved_at`` so the history calendar never re-parses timestamps or does
     # timezone math on the client.
     day = saved_dt.strftime("%Y-%m-%d")
-    return {
+    metadata = _load_meeting_metadata_payload(safe_stem, out_dir)
+    result = {
         "stem": safe_stem,
         "segments": segments,
         "analysis": analysis,
         "saved_at": saved_at,
         "day": day,
         "draft": is_draft,
-        "qa_history": load_qa_history(safe_stem, out_dir=out_dir),
-        "transcription": load_transcription_metadata(
-            safe_stem, out_dir=out_dir
-        ),
+        "transcription": _transcription_metadata_from_payload(metadata),
     }
+    if for_history:
+        result["title"] = str(metadata.get("title", "")).strip()
+    else:
+        result["qa_history"] = load_qa_history(safe_stem, out_dir=out_dir)
+    return result
 
 
 def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
@@ -143,7 +152,7 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
         if path.name.endswith((".analysis.json", ".meta.json", ".qa.json")):
             continue
         try:
-            loaded = load_saved_meeting(path.stem, out_dir=out_dir)
+            loaded = _load_saved_meeting(path.stem, out_dir, for_history=True)
             segments = loaded["segments"]
             assert isinstance(segments, list)
             saved_at = str(loaded["saved_at"])
@@ -172,7 +181,7 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
                 "excerpt": excerpt[:180],
                 "has_analysis": loaded["analysis"] is not None,
                 "has_qa": (out_dir / f"{path.stem}.qa.json").is_file(),
-                "title": load_meeting_title(path.stem, out_dir=out_dir),
+                "title": loaded["title"],
                 "speakers": speakers,
                 # Which engine/model produced this transcript. ``loaded`` already
                 # carries the normalized sidecar, so exposing it here costs no
@@ -295,6 +304,10 @@ def load_transcription_metadata(
     """
     safe_stem = _safe_stem(stem)
     payload = _load_meeting_metadata_payload(safe_stem, out_dir)
+    return _transcription_metadata_from_payload(payload)
+
+
+def _transcription_metadata_from_payload(payload: dict[str, object]) -> dict[str, object]:
     value = payload.get("transcription")
     if not isinstance(value, dict) or value.get("quality") not in {
         "quick", "improved", "final"

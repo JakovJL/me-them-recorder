@@ -27,14 +27,22 @@ export function recordingReadout(seconds, capturing) {
   return _hhmmss(capturing ? value : Math.round(value));
 }
 
+const dateTimeFormatters = new Map();
+
 export function formatDateTime(value, activeLocale) {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(intlLocale(activeLocale), {
-    day: 'numeric', month: 'long', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  }).format(date);
+  const resolvedLocale = intlLocale(activeLocale);
+  let formatter = dateTimeFormatters.get(resolvedLocale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(resolvedLocale, {
+      day: 'numeric', month: 'long', year: 'numeric',
+      hour: '2-digit', minute: '2-digit',
+    });
+    dateTimeFormatters.set(resolvedLocale, formatter);
+  }
+  return formatter.format(date);
 }
 
 export function formatDuration(value) {

@@ -58,9 +58,9 @@
   $: dayMeetings = selectedDate
     ? periodMeetings.filter((meeting) => meetingDay(meeting) === selectedDate)
     : periodMeetings;
-  $: filtered = dayMeetings.filter((meeting) => {
-    if (!query) return true;
-    const haystack = [
+  $: searchHaystacks = new Map($meetings.map((meeting) => [
+    meeting,
+    [
       meeting.stem || '',
       meeting.title || '',
       meeting.excerpt || '',
@@ -70,9 +70,9 @@
       // "which meetings did Nemotron transcribe" is answerable.
       transcriptionModelLabel(meeting.transcription),
       ...(meeting.speakers || []),
-    ].join(' ').toLocaleLowerCase();
-    return haystack.includes(query);
-  });
+    ].join(' ').toLocaleLowerCase(),
+  ]));
+  $: filtered = dayMeetings.filter((meeting) => !query || searchHaystacks.get(meeting).includes(query));
 
   // Clicking the already-selected day toggles the filter back off.
   function onSelectDay(key) {

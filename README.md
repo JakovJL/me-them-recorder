@@ -383,11 +383,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1181 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1201 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/reference-check.test.mjs frontend/tests/settings-dialog-mount.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 22 frontend test files (506 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers, source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
+                     # 22 frontend test files (514 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers (incl. date-format parity and history search haystacks), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -448,7 +448,23 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.228** — Settings → Models is rebuilt as an
+Current release: **v0.1.0-alpha.229** — a performance pass over the
+architecture review findings. History search no longer rebuilds every search
+haystack on each keystroke, and date formatting reuses cached
+`Intl.DateTimeFormat` instances (one per supported locale, output parity
+covered by tests in all 15 languages). Opening the history list no longer
+reads each meeting's `.qa.json` (the has_qa badge keeps its file-existence
+semantics) and reads the title/provenance `.meta.json` sidecar once per
+meeting instead of twice, so refresh and startup do less I/O on large
+archives. The recorder's rAF loop skips writing an identical
+`strokeDashoffset` instead of restyling the level ring every frame. The
+Nemotron offline replay decodes, feeds, and releases one track at a time
+(per-chunk int16 conversion instead of whole-track buffers for both channels,
+duration-weighted progress via soundfile metadata with an all-or-nothing
+fallback, the runtime starting only when the first non-empty track arrives,
+and cancel checkpoints between loads and chunks) — the feed order and the
+error/cancel/abort contract are unchanged. Previous release: Settings →
+Models rebuilt as an
 honest, inventory-first tab. A compute card leads with the detected adapter
 and its VRAM (read once from `nvidia-smi`, falling back to the Windows display
 registry) and states plainly which of Call, Room, and Online room the resolved

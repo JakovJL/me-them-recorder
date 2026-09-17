@@ -21,6 +21,103 @@ const { recordingReadout, formatDuration } = await import('../src/lib/format.js'
 const { applyEvent } = await import('../src/lib/bridge.js');
 const { resolveConfirm } = await import('../src/lib/confirm.js');
 
+test('level ring skips unchanged writes and initializes a remounted SVG', async (context) => {
+  const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');
+  const { mount, unmount, tick } = await import('./svelte-client.mjs');
+  const { level } = await import('../src/lib/store.js');
+  const api = window.pywebview.api;
+  const dom = setupJsdom();
+  window.pywebview = { api };
+  const frames = new Map();
+  let nextFrame = 0;
+  context.mock.method(globalThis, 'requestAnimationFrame', (callback) => {
+    frames.set(++nextFrame, callback);
+    return nextFrame;
+  });
+  context.mock.method(globalThis, 'cancelAnimationFrame', (id) => frames.delete(id));
+  const advanceFrame = async (now) => {
+    assert.ok(frames.size > 0, 'the existing animation loop remains scheduled');
+    const pending = [...frames.values()];
+    frames.clear();
+    pending.forEach((callback) => callback(now));
+    await tick();
+  };
+  const stylePrototype = Object.getPrototypeOf(document.createElementNS('http://www.w3.org/2000/svg', 'circle').style);
+  const descriptor = Object.getOwnPropertyDescriptor(stylePrototype, 'strokeDashoffset');
+  const writes = new Map();
+  Object.defineProperty(stylePrototype, 'strokeDashoffset', {
+    ...descriptor,
+    set(value) {
+      const values = writes.get(this) || [];
+      values.push(value);
+      writes.set(this, values);
+      descriptor.set.call(this, value);
+    },
+  });
+  let instance;
+  try {
+    const { Recorder } = await loadComponents([
+      'components/Recorder.svelte',
+      'components/LivePanel.svelte',
+      'components/Dropdown.svelte',
+      'components/Expandable.svelte',
+      'components/GlossaryCounter.svelte',
+      'components/GlossaryHubDialog.svelte',
+      'components/GlossaryEditor.svelte',
+      'components/GlossaryExternalDraftDialog.svelte',
+      'components/TemplatePickerDialog.svelte',
+      'components/Dialog.svelte',
+    ]);
+    resetRecordingUi();
+    modelDownload.set(null);
+    settings.update((state) => ({
+      ...state, mode: 'call', engine: 'groq', live_transcription: false, animations: true,
+    }));
+    instance = mount(Recorder, { target: document.body });
+    await tick();
+    const ring = document.querySelector('.lvl-fg');
+    assert.ok(ring);
+    assert.deepEqual(writes.get(ring.style), ['339.29'], 'mount seeds the SVG before a frame');
+    await advanceFrame(0);
+    await advanceFrame(16);
+    await advanceFrame(32);
+    assert.equal(writes.get(ring.style).length, 1, 'unchanged frames must not write again');
+
+    recState.set('recording');
+    level.set(0.5);
+    await tick();
+    await advanceFrame(48);
+    assert.equal(writes.get(ring.style).length, 2, 'a changed level writes once');
+    const changedOffset = Number(ring.style.strokeDashoffset);
+    assert.ok(changedOffset < 339.29 && changedOffset > 169.645);
+    await advanceFrame(48);
+    assert.equal(writes.get(ring.style).length, 2, 'an unchanged smoothed value must not write');
+    await advanceFrame(64);
+    assert.equal(writes.get(ring.style).length, 3, 'continued smoothing still updates the ring');
+    assert.ok(Number(ring.style.strokeDashoffset) < changedOffset);
+
+    await unmount(instance);
+    instance = null;
+    recState.set('idle');
+    resetRecordingUi();
+    instance = mount(Recorder, { target: document.body });
+    await tick();
+    const remountedRing = document.querySelector('.lvl-fg');
+    assert.notEqual(remountedRing, ring);
+    assert.deepEqual(writes.get(remountedRing.style), ['339.29'], 'a new SVG gets its own seed');
+    await advanceFrame(80);
+    await advanceFrame(96);
+    assert.equal(writes.get(remountedRing.style).length, 1, 'remounted unchanged frames skip writes');
+    assert.equal(writes.get(ring.style).length, 3, 'the detached SVG is no longer updated');
+  } finally {
+    if (instance) await unmount(instance);
+    Object.defineProperty(stylePrototype, 'strokeDashoffset', descriptor);
+    resetRecordingUi();
+    dom.window.close();
+    globalThis.window = { pywebview: { api } };
+  }
+});
+
 describe('recorder readout', () => {
   const toSeconds = (text) => text.split(':').reduce((total, part) => total * 60 + Number(part), 0);
 

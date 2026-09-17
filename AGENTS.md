@@ -10,8 +10,21 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.228** (Settings → Models rebuilt as an
-  inventory-first tab — a compute card stating the detected adapter, its
+- Current release: **v0.1.0-alpha.229** (performance pass over the review
+  findings:
+  `Intl.DateTimeFormat` instances are cached per supported locale and the
+  history search haystacks are precomputed per meeting instead of being
+  rebuilt on every keystroke (output parity covered by tests in all 15
+  locales), `list_saved_meetings` no longer reads `.qa.json` (has_qa stays a
+  file-existence check) and reads the title/provenance `.meta.json` sidecar
+  once per meeting instead of twice, the recorder's rAF loop skips identical
+  `strokeDashoffset` assignments, and the Nemotron offline replay decodes,
+  feeds, and releases one track at a time (per-chunk int16 conversion,
+  duration-weighted progress via soundfile metadata with an all-or-nothing
+  fallback, deferred runtime start until the first non-empty track, new
+  cancel checkpoints; feed order and the error/cancel/abort contract
+  unchanged) —
+  a compute card stating the detected adapter, its
   VRAM, and what Call/Room/Online the device enables; a conditional
   needs-attention card whose reasons jump to the fixing group; filter chips;
   and five always-rendered model groups where one row per family carries
@@ -481,7 +494,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1181 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 1201 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
 ```
 
@@ -528,7 +541,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1181 tests); `frontend/tests/` has 22 Node test files (506 tests) |
+| `tests/` | pytest suite (1201 tests); `frontend/tests/` has 22 Node test files (514 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |

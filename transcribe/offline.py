@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
+import soundfile as sf
 
 from audio.io import load_audio_mono
 from live_model_manager import LiveModelError, validate_model
@@ -51,38 +52,60 @@ def decode_recording(
         # Optional field: preserved livefix1 runtimes decode at R=0 instead.
         right = context_right if supports_offline_context() else 0
 
-        total = 0.0
-        decoded: dict[str, np.ndarray] = {}
-        for stream_id, path in paths.items():
-            pcm = load_audio_mono(Path(path))
-            decoded[stream_id] = np.clip(
-                np.rint(np.asarray(pcm, dtype=np.float32) * 32767.0),
-                -32768, 32767,
-            ).astype(np.int16)
-            total += decoded[stream_id].size / _SAMPLE_RATE
-        if total <= 0.0:
-            raise OfflineDecodeError("no decodable audio")
-
-        coordinator.start(
-            model_path, backend="auto", language=language, context_right=right
-        )
-        fed = 0.0
-        chunk_samples = int(_FEED_SECONDS * _SAMPLE_RATE)
-        for stream_id, samples in decoded.items():
-            for offset in range(0, samples.size, chunk_samples):
+        weights = dict.fromkeys(paths, 1.0)
+        if progress is not None:
+            durations = {}
+            for stream_id, path in paths.items():
                 if cancel is not None and cancel.is_set():
                     raise OfflineDecodeCancelled()
-                coordinator.feed(
-                    stream_id,
-                    samples[offset : offset + chunk_samples],
-                    _SAMPLE_RATE,
-                    timeline_start=0.0,
-                )
-                fed += chunk_samples / _SAMPLE_RATE
-                if progress is not None:
-                    progress(min(1.0, fed / total))
+                try:
+                    duration = float(sf.info(str(path)).duration)
+                except Exception:
+                    break
+                if not np.isfinite(duration) or duration <= 0.0:
+                    break
+                durations[stream_id] = duration
+            if len(durations) == len(paths):
+                weights = durations
+        total = sum(weights.values())
+        completed = 0.0
+        chunk_samples = int(_FEED_SECONDS * _SAMPLE_RATE)
+        for stream_id, path in paths.items():
+            if cancel is not None and cancel.is_set():
+                raise OfflineDecodeCancelled()
+            pcm = load_audio_mono(Path(path))
+            try:
+                if cancel is not None and cancel.is_set():
+                    raise OfflineDecodeCancelled()
+                if pcm.size and not coordinator._active:
+                    coordinator.start(
+                        model_path, backend="auto", language=language, context_right=right
+                    )
+                for offset in range(0, pcm.size, chunk_samples):
+                    if cancel is not None and cancel.is_set():
+                        raise OfflineDecodeCancelled()
+                    end = min(offset + chunk_samples, pcm.size)
+                    samples = np.clip(
+                        np.rint(np.asarray(pcm[offset:end], dtype=np.float32) * 32767.0),
+                        -32768, 32767,
+                    ).astype(np.int16)
+                    try:
+                        coordinator.feed(
+                            stream_id, samples, _SAMPLE_RATE, timeline_start=0.0,
+                        )
+                    finally:
+                        del samples
+                    if progress is not None:
+                        progress(min(1.0, (completed + weights[stream_id] * end / pcm.size) / total))
+                completed += weights[stream_id]
+                if not pcm.size and coordinator._active and progress is not None:
+                    progress(min(1.0, completed / total))
+            finally:
+                del pcm
         if cancel is not None and cancel.is_set():
             raise OfflineDecodeCancelled()
+        if not coordinator._active:
+            raise OfflineDecodeError("no decodable audio")
         return coordinator.finalize()
     except (OfflineDecodeCancelled, OfflineDecodeError):
         raise
