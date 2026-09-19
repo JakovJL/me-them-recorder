@@ -3,7 +3,8 @@ import { mount, unmount, tick } from './svelte-client.mjs';
 import { setupJsdom, loadComponents } from './svelte-components.mjs';
 import assert from 'node:assert/strict';
 import {
-  dateLabel, dayHeat, dayKey, intlLocale, meetingDay, meetingInPeriod, meetingsByDay,
+  dateLabel, dayHeat, dayKey, intlLocale, meetingDay, meetingInPeriod,
+  meetingRecencyBucket, meetingRecencyGroups, meetingsByDay,
   monthGrid, monthLabel, periodStartKey, shiftMonth, weekdayLabels,
 } from '../src/lib/calendar.js';
 import { formatDateTime } from '../src/lib/format.js';
@@ -126,6 +127,41 @@ describe('history period filter', () => {
     assert.equal(meetingInPeriod({ day: '2026-06-01' }, 'month', now), false);
     assert.equal(meetingInPeriod({ day: '2026-06-01' }, 'quarter', now), true);
     assert.equal(meetingInPeriod({ day: '2026-05-10' }, 'quarter', now), false);
+  });
+});
+
+describe('meeting recency groups', () => {
+  // 2026-09-19 is a Saturday, so the Monday-start week begins on the 14th.
+  const now = new Date(2026, 8, 19, 12, 0, 0);
+  const meetingOn = (day) => ({ day, saved_at: `${day}T12:00:00` });
+
+  test('buckets days into today, yesterday, week, month, earlier', () => {
+    assert.equal(meetingRecencyBucket(meetingOn('2026-09-19'), now), 'today');
+    assert.equal(meetingRecencyBucket(meetingOn('2026-09-18'), now), 'yesterday');
+    assert.equal(meetingRecencyBucket(meetingOn('2026-09-15'), now), 'week');
+    assert.equal(meetingRecencyBucket(meetingOn('2026-09-13'), now), 'month');
+    assert.equal(meetingRecencyBucket(meetingOn('2026-08-31'), now), 'earlier');
+  });
+
+  test('on a Monday, yesterday still claims Sunday and last-week Fridays fall to the month', () => {
+    const monday = new Date(2026, 8, 21, 12, 0, 0);
+    assert.equal(meetingRecencyBucket(meetingOn('2026-09-20'), monday), 'yesterday');
+    assert.equal(meetingRecencyBucket(meetingOn('2026-09-18'), monday), 'month');
+  });
+
+  test('groups the list newest-first and skips empty buckets', () => {
+    const meetings = [meetingOn('2026-08-20'), meetingOn('2026-09-19'), meetingOn('2026-09-16')];
+    const groups = meetingRecencyGroups(meetings, now);
+    assert.deepEqual(groups.map((g) => g.key), ['today', 'week', 'earlier']);
+    assert.deepEqual(groups.map((g) => g.labelKey), [
+      'history.groupToday', 'history.groupThisWeek', 'history.groupEarlier',
+    ]);
+    assert.equal(groups[0].items.length, 1);
+  });
+
+  test('undated records land in the earlier group', () => {
+    const groups = meetingRecencyGroups([{}], now);
+    assert.deepEqual(groups.map((g) => g.key), ['earlier']);
   });
 });
 

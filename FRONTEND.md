@@ -576,7 +576,11 @@ string lives in the frontend dictionary.
   月火水木金土日 are distinct and stay. The history recency filter also lives
   here: `periodStartKey` / `meetingInPeriod` implement the rolling
   `week`/`month`/`quarter` windows (the last 7/30/90 local days, today
-  included); records without a usable date pass only `all`.
+  included); records without a usable date pass only `all`. The grouped list
+  partition lives here too: `meetingRecencyBucket` / `meetingRecencyGroups`
+  sort the filtered rows under Today / Yesterday / This week / This month /
+  Earlier (first matching bucket wins, so on a Monday "yesterday" still
+  claims Sunday; undated records land in "Earlier").
 - `src/lib/transcription.js` — pure helpers for the processing UI:
   `decodeTranscriptionProgress` (phase + one global percent from the backend's
   per-phase 1000-unit progress pairs — the bar spans all phases, reaching
@@ -874,7 +878,13 @@ string lives in the frontend dictionary.
   (**All / Week / Month / 3 months** — the last 7/30/90 local days,
   `calendar.js:periodStartKey`/`meetingInPeriod`) sits in the same row as the
   calendar toggle and composes with the day and the search as AND; records
-  without a usable date are excluded from an active period. Copy loads
+  without a usable date are excluded from an active period. The list renders
+  as recency groups under mono silk-screen heads (Today / Yesterday /
+  This week / This month / Earlier, each with a count from
+  `calendar.js:meetingRecencyGroups`) that scroll in flow with the ledger —
+  deliberately not sticky, so a bordered card is never sliced mid-air on a
+  group boundary; copy, rename, and delete reveal on row
+  hover or keyboard focus, so the rest state carries no repeated icons. Copy loads
   and formats the full saved transcript in Python, avoiding a large text payload
   over the JS bridge. Opening an item restores its transcript and optional
   saved analysis; malformed files are omitted without breaking the list.

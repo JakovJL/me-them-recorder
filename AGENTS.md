@@ -10,10 +10,15 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.230** (a prose tracking ramp on the type
-  scale — prose heads at −0.014 em, body at −0.01 em inherited app-wide, so
-  large text tightens as it grows; plus the performance pass over the review
-  findings:
+- Current release: **v0.1.0-alpha.231** (the meeting history list regroups
+  into recency sections — Today / Yesterday / This week / This month /
+  Earlier — under mono silk-screen heads with per-group counts that scroll
+  in flow with the ledger, not sticky: a pinned plate over bordered cards
+  slices a passing card mid-air on every group boundary; copy/rename/delete
+  reveal on row hover or keyboard focus; plus a prose tracking ramp on
+  the type scale — prose heads at −0.014 em, body at −0.01 em inherited
+  app-wide, so large text tightens as it grows; plus the performance pass over
+  the review findings:
   `Intl.DateTimeFormat` instances are cached per supported locale and the
   history search haystacks are precomputed per meeting instead of being
   rebuilt on every keystroke (output parity covered by tests in all 15
@@ -543,7 +548,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1201 tests); `frontend/tests/` has 22 Node test files (515 tests) |
+| `tests/` | pytest suite (1201 tests); `frontend/tests/` has 22 Node test files (519 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |

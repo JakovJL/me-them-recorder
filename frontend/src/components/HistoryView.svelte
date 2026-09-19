@@ -6,7 +6,7 @@
   import MeetingsCalendar from './MeetingsCalendar.svelte';
   import EmptyState from './EmptyState.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { meetingDay, meetingInPeriod, dateLabel } from '../lib/calendar.js';
+  import { meetingDay, meetingInPeriod, dateLabel, meetingRecencyGroups } from '../lib/calendar.js';
 
   // The summary model's icon ids (analysis "icon" field, mirroring
   // analysis.core.ICON_IDS) map onto glyphs for the meeting chip. A meeting
@@ -73,6 +73,9 @@
     ].join(' ').toLocaleLowerCase(),
   ]));
   $: filtered = dayMeetings.filter((meeting) => !query || searchHaystacks.get(meeting).includes(query));
+  // The list renders as recency groups (Today / Yesterday / This week / …);
+  // labels live in calendar.js so the partition stays unit-testable.
+  $: grouped = meetingRecencyGroups(filtered);
 
   // Clicking the already-selected day toggles the filter back off.
   function onSelectDay(key) {
@@ -236,7 +239,12 @@
     </EmptyState>
   {:else}
     <div class="meeting-list">
-      {#each filtered as meeting (meeting.stem)}
+      {#each grouped as group (group.key)}
+        <div class="day-head" role="heading" aria-level="3">
+          <span class="eyebrow strong">{$t(group.labelKey)}</span>
+          <span class="day-count">{group.items.length}</span>
+        </div>
+        {#each group.items as meeting (meeting.stem)}
         {@const glyph = GLYPH_BY_ID[meeting.analysis_icon] || FileText}
         {@const modelLabel = transcriptionModelLabel(meeting.transcription)}
         <div
@@ -293,6 +301,7 @@
             title={$t('history.delete')}
           ><Trash2 size={15} /></button>
         </div>
+        {/each}
       {/each}
     </div>
   {/if}
@@ -327,20 +336,40 @@
 
 <style>
   .history-view { flex: 1; min-width: 0; min-height: 0; padding: 22px; display: flex; flex-direction: column; }
-  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-shrink: 0; }
   h2 { margin: 0; font-size: var(--font-size-page-title); letter-spacing: var(--tracking-head); }
 
-  .toolbar { height: 42px; margin: 18px 0 12px; padding: 0 12px; display: flex; align-items: center; gap: 9px; color: var(--text-dim); }
+  /* flex:none on the fixed chrome: the list's natural height varies wildly
+     with the active filter (144 meetings vs 6), and a default flex-shrink
+     item squeezes the toolbar from 42px down to its 24px content minimum —
+     the search box visibly breathed between period switches. */
+  .toolbar { height: 42px; margin: 18px 0 12px; padding: 0 12px; display: flex; align-items: center; gap: 9px; color: var(--text-dim); flex: none; }
   .toolbar input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); }
   .toolbar > span { font-size: var(--font-size-caption); white-space: nowrap; }
   .date-filter {
     height: 36px; margin: -4px 0 12px; padding: 0 6px 0 12px;
-    display: flex; align-items: center; justify-content: space-between; gap: 9px;
+    display: flex; align-items: center; justify-content: space-between; gap: 9px; flex: none;
   }
   .date-filter-label { display: inline-flex; align-items: center; gap: 7px; color: var(--text); font-size: var(--font-size-control); }
   .date-filter-clear { color: var(--text-dim); }
   .date-filter-clear:hover { color: var(--text); }
   .meeting-list { min-height: 0; padding: 2px 5px 6px 2px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; }
+  /* Recency group head (Today / Yesterday / …): a mono silk-screen label with
+     the group count, in flow with the ledger. Deliberately NOT sticky — a
+     pinned plate over bordered cards slices a passing card mid-air on every
+     group boundary (the tail floats between the plate and the toolbar edge),
+     and no head arrangement covers that zone completely. */
+  .day-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0 -2px;
+    padding: 11px 2px 7px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+  .day-head:first-child { padding-top: 4px; }
+  .day-count { color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-size-micro); }
   .meeting { width: 100%; padding: 14px; display: flex; align-items: center; gap: 13px; color: var(--text); text-align: left; }
   .meeting:hover:not(:disabled) { border-color: rgba(var(--accent-rgb), 0.55); transform: translateY(-1px); }
   .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(var(--accent-rgb), 0.13); color: var(--accent-ink); }
@@ -354,10 +383,21 @@
   .meta .model { color: var(--text-dim); font-family: var(--font-mono); }
   .excerpt { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-control); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
   .open-state { color: var(--text-dim); }
-  .copy-btn, .rename-btn, .delete-btn { color: var(--text-dim); transition: opacity 0.15s, color 0.15s, background 0.15s; }
-  .rename-btn, .delete-btn { opacity: 0; }
-  .meeting:hover .rename-btn, .meeting:hover .delete-btn,
-  .rename-btn:focus-visible, .delete-btn:focus-visible { opacity: 1; }
+  /* The rest state is the row's content; copy/rename/delete appear on hover
+     or keyboard focus, so 144 rows do not repeat three icons each. Hidden
+     buttons also drop out of hit-testing: a touch tap on the row's right edge
+     opens the meeting instead of activating an action it could not show. */
+  .copy-btn, .rename-btn, .delete-btn {
+    color: var(--text-dim);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s, color 0.15s, background 0.15s;
+  }
+  .meeting:hover .copy-btn, .meeting:hover .rename-btn, .meeting:hover .delete-btn,
+  .copy-btn:focus-visible, .rename-btn:focus-visible, .delete-btn:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
   .copy-btn:hover:not(:disabled), .rename-btn:hover:not(:disabled) { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
   .delete-btn:hover:not(:disabled) { color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 14%, transparent); }
 </style>

@@ -64,6 +64,46 @@ export function meetingInPeriod(meeting, period, now = new Date()) {
 }
 
 /**
+ * The recency bucket a meeting lands in for the grouped History list, or null
+ * when the record has no usable date. The first matching bucket wins, so on a
+ * Monday "yesterday" still claims Sunday, and a last-week Friday falls through
+ * to the month bucket.
+ */
+export function meetingRecencyBucket(meeting, now = new Date()) {
+  const day = meetingDay(meeting);
+  if (!day) return null;
+  const today = dayKey(now);
+  if (day >= today) return 'today';
+  if (day === dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return 'yesterday';
+  const weekStart = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)));
+  if (day >= weekStart) return 'week';
+  if (day >= `${now.getFullYear()}-${PAD(now.getMonth() + 1)}-01`) return 'month';
+  return 'earlier';
+}
+
+const RECENCY_BUCKETS = [
+  ['today', 'history.groupToday'],
+  ['yesterday', 'history.groupYesterday'],
+  ['week', 'history.groupThisWeek'],
+  ['month', 'history.groupThisMonth'],
+  ['earlier', 'history.groupEarlier'],
+];
+
+/**
+ * Partition the filtered history list into recency groups for the grouped
+ * list: [{ key, labelKey, items }] — non-empty groups only, newest first,
+ * with the input's order preserved inside each group.
+ */
+export function meetingRecencyGroups(meetings, now = new Date()) {
+  const groups = RECENCY_BUCKETS.map(([key, labelKey]) => ({ key, labelKey, items: [] }));
+  const byKey = new Map(groups.map((group) => [group.key, group]));
+  for (const meeting of meetings || []) {
+    byKey.get(meetingRecencyBucket(meeting, now) || 'earlier').items.push(meeting);
+  }
+  return groups.filter((group) => group.items.length);
+}
+
+/**
  * Build the visible month grid as 7-column cells. Each cell is
  * { day, key, inMonth }; leading/trailing padding cells have day/key null.
  * Weeks start on Monday (the convention for ru/uk and most supported locales).
