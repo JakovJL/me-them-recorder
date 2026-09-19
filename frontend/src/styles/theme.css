@@ -70,6 +70,11 @@
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
   --tracking-label: 0.1em;   /* silk-screen letter spacing for mono labels */
+  /* Prose tracking ramp: large text tightens as it grows. Body carries one
+     slight negative that every control inherits; heads pull in a touch
+     harder. The mono recipes above keep their own spread. */
+  --tracking-head: -0.014em; /* page-title / heading / subheading prose */
+  --tracking-body: -0.01em;
   /* Chrome surfaces. Dark themes keep the console relief (lighter panels on a
      darker desk); light themes flatten everything to the desk tone so the
      near-identical shades cannot read as smudges. */
@@ -247,6 +252,7 @@ body {
   font-family: var(--font);
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
+  letter-spacing: var(--tracking-body);
   background: var(--bg);
   color: var(--text);
   -webkit-user-select: none;

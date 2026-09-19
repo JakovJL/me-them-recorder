@@ -328,7 +328,7 @@
 <style>
   .history-view { flex: 1; min-width: 0; min-height: 0; padding: 22px; display: flex; flex-direction: column; }
   header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-  h2 { margin: 0; font-size: var(--font-size-page-title); }
+  h2 { margin: 0; font-size: var(--font-size-page-title); letter-spacing: var(--tracking-head); }
 
   .toolbar { height: 42px; margin: 18px 0 12px; padding: 0 12px; display: flex; align-items: center; gap: 9px; color: var(--text-dim); }
   .toolbar input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); }
@@ -345,7 +345,7 @@
   .meeting:hover:not(:disabled) { border-color: rgba(var(--accent-rgb), 0.55); transform: translateY(-1px); }
   .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(var(--accent-rgb), 0.13); color: var(--accent-ink); }
   .meeting-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
-  .meeting-copy strong { font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
+  .meeting-copy strong { font-size: var(--font-size-subheading); letter-spacing: var(--tracking-head); line-height: var(--line-height-tight); }
   .meta { display: flex; align-items: center; gap: 11px; }
   .meta span { display: inline-flex; align-items: center; gap: 4px; }
   .meta .summary { color: var(--accent-ink); }

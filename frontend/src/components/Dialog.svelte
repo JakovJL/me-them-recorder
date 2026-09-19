@@ -120,7 +120,7 @@
     background: color-mix(in srgb, var(--accent) 15%, transparent);
   }
   .head-copy { flex: 1; min-width: 0; }
-  h2 { margin: 0; color: var(--text); font-size: var(--font-size-heading); line-height: var(--line-height-tight); }
+  h2 { margin: 0; color: var(--text); font-size: var(--font-size-heading); letter-spacing: var(--tracking-head); line-height: var(--line-height-tight); }
   .head p { margin: 4px 0 0; color: var(--text-dim); }
   .close { margin-left: auto; align-self: flex-start; }
   .body { display: flex; flex-direction: column; }

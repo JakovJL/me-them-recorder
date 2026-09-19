@@ -903,7 +903,7 @@
   .pref-group { display: flex; flex-direction: column; gap: 10px; }
   section { display: flex; flex-direction: column; gap: 13px; max-width: 540px; }
   .section-head { display: flex; justify-content: space-between; align-items: flex-start; }
-  .section-head h3 { margin: 0; font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
+  .section-head h3 { margin: 0; font-size: var(--font-size-subheading); letter-spacing: var(--tracking-head); line-height: var(--line-height-tight); }
   .section-head p { margin: 4px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
   label { font-size: var(--font-size-control); color: var(--text-dim); }
   .btn-icon.refresh, .btn-icon.reveal, .btn-icon.danger { color: var(--text-dim); }

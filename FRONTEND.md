@@ -1459,6 +1459,10 @@ string lives in the frontend dictionary.
   semantic typography scale. Two visual styles share the token names: the
   default **studio console** (`:root`) and the former look
   (`:root[data-style="indigo"]`), so components keep working under either.
+  Prose tracking is one ramp — `--tracking-head` (−0.014 em) on the 15–20 px
+  prose heads, `--tracking-body` (−0.01 em) on `body` for everything that
+  inherits — so large text sets tighter without local letter-spacing rules;
+  mono timecodes and silk-screen labels keep their explicit spread.
 - `src/components/Logo.svelte` — the in-app brand mark, inlined so it paints
   from live theme tokens (`--accent-ink` waveform, `--them-color` blob,
   `--record-color` dot) on a transparent background — no tile that could

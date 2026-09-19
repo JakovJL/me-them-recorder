@@ -140,7 +140,7 @@
   }
   .workspace-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 12px; min-height: 28px; }
   .workspace-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
-  .head-name { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-page-title); line-height: 1.25; }
+  .head-name { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-page-title); letter-spacing: var(--tracking-head); line-height: 1.25; }
   .export-btn:hover:not(:disabled) { color: var(--accent-ink); }
   .folder-btn { color: var(--text-dim); }
   .folder-btn:hover { color: var(--accent-ink); }

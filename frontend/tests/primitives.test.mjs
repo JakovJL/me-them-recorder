@@ -845,6 +845,19 @@ describe('theme.css label and hint recipes', () => {
     assert.doesNotMatch(component('SummaryView.svelte'), /font-size: 11px/);
   });
 
+  test('prose tracking comes from one ramp', () => {
+    assert.match(css, /--tracking-head: -0\.014em/);
+    assert.match(css, /--tracking-body: -0\.01em/);
+    assert.match(css, /body \{[^}]*letter-spacing: var\(--tracking-body\)/);
+    for (const name of [
+      'Dialog.svelte', 'EmptyState.svelte', 'HistoryView.svelte',
+      'MeetingWorkspace.svelte', 'SettingsAiSection.svelte', 'SummaryView.svelte',
+    ]) {
+      assert.match(component(name), /letter-spacing: var\(--tracking-head\)/,
+        `${name} tightens its heads through the shared ramp`);
+    }
+  });
+
   test('hint prose composes the shared recipe', () => {
     for (const name of [
       'ActionRow.svelte', 'FirstRunGuide.svelte', 'GlossaryEditor.svelte',

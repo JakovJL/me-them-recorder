@@ -10,7 +10,9 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.229** (performance pass over the review
+- Current release: **v0.1.0-alpha.230** (a prose tracking ramp on the type
+  scale — prose heads at −0.014 em, body at −0.01 em inherited app-wide, so
+  large text tightens as it grows; plus the performance pass over the review
   findings:
   `Intl.DateTimeFormat` instances are cached per supported locale and the
   history search haystacks are precomputed per meeting instead of being
@@ -541,7 +543,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1201 tests); `frontend/tests/` has 22 Node test files (514 tests) |
+| `tests/` | pytest suite (1201 tests); `frontend/tests/` has 22 Node test files (515 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |

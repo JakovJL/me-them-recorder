@@ -48,7 +48,7 @@
     color: var(--danger-text);
     font-size: var(--font-size-page-title); font-weight: var(--font-weight-bold);
   }
-  h3 { margin: 15px 0 6px; font-size: var(--font-size-heading); line-height: var(--line-height-tight); }
+  h3 { margin: 15px 0 6px; font-size: var(--font-size-heading); letter-spacing: var(--tracking-head); line-height: var(--line-height-tight); }
   p { margin: 0; color: var(--text-dim); font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .empty-extra { width: 100%; display: flex; flex-direction: column; align-items: center; }
 </style>

@@ -451,7 +451,7 @@
   }
   .phase-icon :global(svg.on) { opacity: 1; transform: scale(1) rotate(0); }
   .status { min-width: 0; padding-top: 3px; }
-  .status h2 { margin: 0 0 4px; font-size: var(--font-size-subheading); font-weight: var(--font-weight-semibold); line-height: var(--line-height-tight); }
+  .status h2 { margin: 0 0 4px; font-size: var(--font-size-subheading); letter-spacing: var(--tracking-head); font-weight: var(--font-weight-semibold); line-height: var(--line-height-tight); }
   .status .live {
     font-family: var(--font-mono); font-size: var(--font-size-control); color: var(--accent-ink);
     font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -510,7 +510,7 @@
   .summary-document { width: min(760px, 100%); margin: 0 auto; }
   .summary-section { padding: 18px 2px; border-top: 1px solid var(--border); }
   .summary-section:first-child { padding-top: 2px; border-top: none; }
-  .summary-section h4 { margin: 0 0 9px; font-size: var(--font-size-subheading); line-height: var(--line-height-tight); }
+  .summary-section h4 { margin: 0 0 9px; font-size: var(--font-size-subheading); letter-spacing: var(--tracking-head); line-height: var(--line-height-tight); }
   .summary-section p { margin: 0; white-space: pre-wrap; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .summary-section ul, .summary-section ol { margin: 0; padding-left: 22px; }
   .summary-section li { margin: 7px 0; padding-left: 3px; font-size: var(--font-size-body); line-height: var(--line-height-body); }
