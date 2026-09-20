@@ -383,7 +383,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1201 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1203 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/reference-check.test.mjs frontend/tests/settings-dialog-mount.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
@@ -448,7 +448,13 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.232** — an interactive-state hygiene pass: the recorder's save-error transport, the save-recovery banner, the batch status/error colors, and the plain-transcript speaker warning now use the shared danger/success/warning tokens instead of undefined CSS variables that silently fell back to cold off-palette reds, greens, and ambers (most visible in the light theme); the dead, never-imported ActionRow component is removed. Previous release: the meeting history list regroups
+Current release: **v0.1.0-alpha.233** — the window no longer flashes
+the default look at startup: the host process seeds the saved theme,
+visual style, motion preference, and UI language through a boot URL
+fragment that `index.html` applies before the first paint (WebView2
+private mode wipes localStorage every launch, so the old first-paint
+cache alone never covered it); the UI also speaks its saved language
+from the first frame. Previous release: **v0.1.0-alpha.232** — an interactive-state hygiene pass: the recorder's save-error transport, the save-recovery banner, the batch status/error colors, and the plain-transcript speaker warning now use the shared danger/success/warning tokens instead of undefined CSS variables that silently fell back to cold off-palette reds, greens, and ambers (most visible in the light theme); the dead, never-imported ActionRow component is removed. Before that: the meeting history list regroups
 into recency sections under mono silk-screen heads — Today / Yesterday /
 This week / This month / Earlier, each with a group count, scrolling in
 flow with the ledger (a pinned plate over bordered cards slices a passing

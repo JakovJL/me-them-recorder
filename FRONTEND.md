@@ -1488,8 +1488,23 @@ string lives in the frontend dictionary.
   attribute) and the former indigo look (`data-style="indigo"` on `<html>`,
   switched via `api.set_theme_style` and persisted as `settings.theme_style`).
   The style is orthogonal to dark/light, so all four combinations exist.
-  `bridge.applyThemeStyle` keeps the `me-them-theme-style` localStorage cache
-  for the pre-paint script in `index.html`, mirroring the dark/light cache.
+  The pre-paint script in `index.html` applies the saved look before the
+  first paint from two sources, in priority order: the `boot-theme` /
+  `boot-style` / `boot-motion` parameters of the URL fragment the host
+  process appends to the frontend URL (`_frontend_url` in `gui/host.py` —
+  it knows `settings.json` before the window exists, which covers
+  private-mode WebView2 sessions where localStorage starts empty). The
+  URL keeps its plain local path so pywebview serves the frontend through
+  its built-in asset server (a `file://` URL would skip the server, and ES
+  modules cannot load across file origins — a white window), and the
+  parameters ride in the URL fragment, which passes the server's
+  relpath/urljoin resolution untouched and never reaches the asset
+  server; then the
+  `me-them-theme` / `me-them-theme-style` / `me-them-motion` localStorage
+  caches that `bridge.applyTheme` / `applyThemeStyle` / `applyMotion` keep
+  in sync. The boot fragment also carries `boot-locale`; `i18n.svelte.js`
+  consumes it at module init, so the first render already speaks the saved
+  UI language instead of flashing English until the settings arrive.
   All colors are CSS variables in `theme.css`.
 - The design language is a **studio console**: warm instrument panels, a lit
   phosphor-amber action color (`--accent: #f2b34a` with dark ink `--on-accent`),

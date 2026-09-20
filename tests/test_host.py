@@ -153,3 +153,35 @@ def test_production_html_cannot_install_fake_pywebview_api():
 
     assert "window.pywebview =" not in html
     assert "if (import.meta.env.DEV)" in bridge
+
+
+def test_frontend_url_attaches_boot_query():
+    import gui.host as host
+
+    class FakeSettings:
+        theme = "light"
+        theme_style = "indigo"
+        animations = False
+        ui_language = "ru"
+
+    url = host._frontend_url(r"C:\app\dist\index.html", FakeSettings())
+    assert url == (
+        r"C:\app\dist\index.html"
+        "#boot-theme=light&boot-style=indigo&boot-motion=off&boot-locale=ru"
+    )
+
+
+def test_frontend_url_seeds_dev_http_url():
+    import gui.host as host
+
+    class FakeSettings:
+        theme = "dark"
+        theme_style = "studio"
+        animations = True
+        ui_language = "en"
+
+    url = host._frontend_url("http://localhost:5173", FakeSettings())
+    assert url == (
+        "http://localhost:5173"
+        "#boot-theme=dark&boot-style=studio&boot-motion=on&boot-locale=en"
+    )

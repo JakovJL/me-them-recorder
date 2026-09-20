@@ -3,6 +3,14 @@ import { translate, translatePlural, translateMsg, UI_LANGUAGES } from './i18n/i
 
 export const locale = writable('en');
 
+// The host process seeds the UI language through the boot query (see
+// _frontend_url in gui/host.py), so the first render already speaks the
+// saved language instead of flashing English until the settings arrive.
+if (typeof window !== 'undefined' && window.__bootLocale) {
+  setLanguage(window.__bootLocale);
+  document.documentElement.lang = window.__bootLocale;
+}
+
 // Components use the auto-subscribed $t/$nt/$msg values. Keeping the active
 // locale as an explicit store dependency lets Svelte invalidate every
 // translated expression when the user switches language at runtime.

@@ -8,6 +8,7 @@ import queue
 import threading
 import time
 from ctypes import wintypes
+from urllib.parse import urlencode
 
 import webview
 
@@ -15,7 +16,7 @@ from config import APP_VERSION, RESOURCE_DIR
 from gui.tray import TrayController
 from gui.web_api import WebApi
 from hotkey import HotkeyManager
-from settings import load
+from settings import Settings, load
 
 log = logging.getLogger(__name__)
 
@@ -149,6 +150,34 @@ def _hotkey_action(api: WebApi, action: str) -> None:
         log.debug("could not dispatch hotkey action %s", action, exc_info=True)
 
 
+def _frontend_url(base: str, settings: Settings) -> str:
+    """Attach the first-paint boot fragment to the frontend URL.
+
+    index.html applies these parameters synchronously before its first
+    paint, so a window whose saved look differs from the built-in default
+    (indigo style, light theme, another UI language) never flashes the
+    default look for the startup beat while the bridge is still answering.
+
+    The parameters travel in the URL fragment, and ``base`` must stay the
+    plain dist path: pywebview serves local paths through its built-in HTTP
+    server (a ``file://`` URL would skip the server, and ES modules cannot
+    load across file origins, which leaves a white window), and its URL
+    resolution — ``os.path.relpath`` + ``urljoin`` — passes the fragment
+    through untouched while a fragment never reaches the asset server. The
+    fragment only seeds the first paint; the backend settings stay
+    authoritative once the frontend mounts.
+    """
+    fragment = urlencode(
+        {
+            "boot-theme": settings.theme,
+            "boot-style": settings.theme_style,
+            "boot-motion": "on" if settings.animations else "off",
+            "boot-locale": settings.ui_language,
+        }
+    )
+    return f"{base}#{fragment}"
+
+
 def run(dev: bool = False) -> None:
     _set_windows_app_id()
     settings = load()
@@ -156,7 +185,10 @@ def run(dev: bool = False) -> None:
     if dev:
         url = os.environ.get("VITE_DEV_URL", "http://localhost:5173")
     else:
+        # The plain path on purpose: pywebview starts its local asset server
+        # for paths it does not recognize as URLs (see _frontend_url).
         url = str(DIST) if DIST.exists() else "http://localhost:5173"
+    url = _frontend_url(url, settings)
     title = f"Me/Them Recorder {APP_VERSION}"
     tray = TrayController(api, title, APP_ICON)
     window = webview.create_window(

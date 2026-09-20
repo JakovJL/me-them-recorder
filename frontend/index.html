@@ -5,22 +5,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Me/Them Recorder</title>
     <script>
-      // Apply the last-used theme before the first paint so the window never
-      // flashes in the wrong colors (the theme attributes are only known to
-      // the backend, which arrives asynchronously). Defaults to dark, the
-      // backend default; bridge.js syncs this cache whenever the real theme
-      // is known or changed.
+      // Apply the last-used look before the first paint so the window never
+      // flashes in the wrong colors. Two sources, in priority order: the
+      // boot fragment the host process appends to the URL (it knows settings.json
+      // before the window exists — this covers private-mode sessions where
+      // localStorage starts empty), then the localStorage cache bridge.js
+      // syncs whenever the real look is known or changed. Defaults match the
+      // backend defaults. The locale travels the same way; i18n.svelte.js
+      // consumes window.__bootLocale at module init.
       (function () {
         try {
-          var theme = localStorage.getItem('me-them-theme');
+          var params = new URLSearchParams(location.hash.replace(/^#/, ''));
+          var theme = params.get('boot-theme') || localStorage.getItem('me-them-theme');
           document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
-          var style = localStorage.getItem('me-them-theme-style');
+          var style = params.get('boot-style') || localStorage.getItem('me-them-theme-style');
           if (style === 'indigo') document.documentElement.setAttribute('data-style', 'indigo');
-          if (localStorage.getItem('me-them-motion') === 'off') {
-            document.documentElement.classList.add('motion-off');
-          }
+          var motion = params.get('boot-motion') || localStorage.getItem('me-them-motion');
+          if (motion === 'off') document.documentElement.classList.add('motion-off');
+          window.__bootLocale = params.get('boot-locale') || '';
         } catch (e) {
           document.documentElement.setAttribute('data-theme', 'dark');
+          window.__bootLocale = '';
         }
       })();
     </script>

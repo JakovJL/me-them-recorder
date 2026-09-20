@@ -10,7 +10,11 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.232** (an interactive-state hygiene pass: the recorder's save-error transport, save-recovery banner, batch status/error colors, and the plain-transcript speaker warning use the shared danger/success/warning tokens instead of undefined variables that silently fell back to off-palette colors, and the dead never-imported ActionRow component is removed; plus the meeting history list regroups
+- Current release: **v0.1.0-alpha.233** (the startup theme flash is
+  fixed: the host seeds the first-paint theme, style, motion, and UI
+  language through a boot URL fragment applied by index.html before the
+  first paint, because WebView2 private mode wipes localStorage every
+  launch; plus an interactive-state hygiene pass: the recorder's save-error transport, save-recovery banner, batch status/error colors, and the plain-transcript speaker warning use the shared danger/success/warning tokens instead of undefined variables that silently fell back to off-palette colors, and the dead never-imported ActionRow component is removed; plus the meeting history list regroups
   into recency sections — Today / Yesterday / This week / This month /
   Earlier — under mono silk-screen heads with per-group counts that scroll
   in flow with the ledger, not sticky: a pinned plate over bordered cards
@@ -501,7 +505,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1201 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 1203 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
 ```
 
@@ -548,7 +552,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1201 tests); `frontend/tests/` has 22 Node test files (519 tests) |
+| `tests/` | pytest suite (1203 tests); `frontend/tests/` has 22 Node test files (519 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |
