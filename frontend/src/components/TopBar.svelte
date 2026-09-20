@@ -151,6 +151,6 @@
     line-height: 1;
     border-radius: var(--radius-sm);
   }
-  .tb:hover { background: var(--bg-elev-2); color: var(--text); }
+  .tb:hover { background: var(--hover-strong); color: var(--text); }
   .tb.close:hover { background: var(--record-deep); color: #fff; }
 </style>

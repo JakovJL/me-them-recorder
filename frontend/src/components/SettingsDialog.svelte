@@ -945,8 +945,8 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   /* Settings key icons compose the shared .btn btn-icon recipe; only the
      dim-at-rest tone, the hover shade and the disabled weight stay local. */
   .btn-icon.reveal, .btn-icon.danger { color: var(--text-dim); }
-  .btn-icon.reveal:hover:not(:disabled) { color: var(--text); background: var(--bg-elev-2); }
-  .btn-icon.danger:hover:not(:disabled) { color: var(--record-deep); background: var(--bg-elev-2); }
+  .btn-icon.reveal:hover:not(:disabled) { color: var(--text); background: var(--hover-strong); }
+  .btn-icon.danger:hover:not(:disabled) { color: var(--record-deep); background: var(--hover-strong); }
   .btn-icon:disabled { opacity: 0.35; cursor: default; }
 
   .settings-layout { display: grid; grid-template-columns: 208px minmax(0, 1fr); flex: 1; min-height: 0; }
@@ -1144,7 +1144,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer;
     color: var(--text); font-size: var(--font-size-control); text-align: left;
   }
-  .manual-toggle:hover { background: var(--bg-elev-2); }
+  .manual-toggle:hover { background: var(--hover-strong); }
   .manual-toggle :global(svg) { flex: 0 0 auto; color: var(--text-dim); }
   /* Same as the provider rows in SettingsAiSection: the chevron is a lucide
      component, so the rule must reach it through :global or Svelte prunes it

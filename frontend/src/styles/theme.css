@@ -50,6 +50,17 @@
   --radius-lg: 12px;
   --radius-full: 999px;
 
+  /* Hover discipline: rows, list lines, and quiet buttons highlight with the
+     quiet fill; chrome controls (top bar, tabs, nav, icon buttons) with the
+     strong one. Opaque surface colors are never hover fills — in daylight
+     they read as recessed wells. Framed controls highlight through the
+     border instead: full accent for controls, mid for large cards, soft for
+     passive chips. */
+  --hover-quiet: var(--surface-subtle);
+  --hover-strong: var(--surface-chip);
+  --accent-border-soft: rgba(var(--accent-rgb), 0.35);
+  --accent-border-mid: rgba(var(--accent-rgb), 0.55);
+
   /* Type: IBM Plex Sans (industrial grotesk, full 15-locale coverage) for
      display + body; IBM Plex Mono for timecode, silk-screened labels and
      data readouts. */

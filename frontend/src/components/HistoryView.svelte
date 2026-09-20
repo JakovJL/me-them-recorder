@@ -371,7 +371,7 @@
   .day-head:first-child { padding-top: 4px; }
   .day-count { color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-size-micro); }
   .meeting { width: 100%; padding: 14px; display: flex; align-items: center; gap: 13px; color: var(--text); text-align: left; }
-  .meeting:hover:not(:disabled) { border-color: rgba(var(--accent-rgb), 0.55); transform: translateY(-1px); }
+  .meeting:hover:not(:disabled) { border-color: var(--accent-border-mid); transform: translateY(-1px); }
   .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(var(--accent-rgb), 0.13); color: var(--accent-ink); }
   .meeting-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
   .meeting-copy strong { font-size: var(--font-size-subheading); letter-spacing: var(--tracking-head); line-height: var(--line-height-tight); }

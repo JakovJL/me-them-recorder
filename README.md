@@ -448,13 +448,20 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.233** — the window no longer flashes
+Current release: **v0.1.0-alpha.234** — hover feedback is one
+vocabulary: rows and quiet buttons highlight with a quiet fill, chrome
+controls (top bar, tabs, settings navigation, icon buttons) with a
+stronger one, and opaque surface colors no longer double as hover
+fills — the light theme no longer shows hovers as dark recessed wells;
+the three border-highlight strengths (full accent for controls, mid
+for large cards, soft for passive chips) are named tokens now.
+Previous release: **v0.1.0-alpha.233** — the window no longer flashes
 the default look at startup: the host process seeds the saved theme,
 visual style, motion preference, and UI language through a boot URL
 fragment that `index.html` applies before the first paint (WebView2
 private mode wipes localStorage every launch, so the old first-paint
 cache alone never covered it); the UI also speaks its saved language
-from the first frame. Previous release: **v0.1.0-alpha.232** — an interactive-state hygiene pass: the recorder's save-error transport, the save-recovery banner, the batch status/error colors, and the plain-transcript speaker warning now use the shared danger/success/warning tokens instead of undefined CSS variables that silently fell back to cold off-palette reds, greens, and ambers (most visible in the light theme); the dead, never-imported ActionRow component is removed. Before that: the meeting history list regroups
+from the first frame. Before that: **v0.1.0-alpha.232** — an interactive-state hygiene pass: the recorder's save-error transport, the save-recovery banner, the batch status/error colors, and the plain-transcript speaker warning now use the shared danger/success/warning tokens instead of undefined CSS variables that silently fell back to cold off-palette reds, greens, and ambers (most visible in the light theme); the dead, never-imported ActionRow component is removed. Before that: the meeting history list regroups
 into recency sections under mono silk-screen heads — Today / Yesterday /
 This week / This month / Earlier, each with a group count, scrolling in
 flow with the ledger (a pinned plate over bordered cards slices a passing

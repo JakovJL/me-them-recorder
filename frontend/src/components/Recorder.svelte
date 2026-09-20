@@ -1339,7 +1339,7 @@
     border: 1px solid var(--border);
     box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
   }
-  .record.idle:hover { border-color: rgba(var(--accent-rgb), 0.55); }
+  .record.idle:hover { border-color: var(--accent-border-mid); }
   /* The standby dot uses accent-ink: physically the same amber in dark mode,
      but a darkened amber that stays visible on the daylight lens. */
   .record.idle .dot { background: var(--accent-ink); opacity: 0.55; box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.5); }

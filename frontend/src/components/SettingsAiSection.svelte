@@ -907,8 +907,8 @@
   .section-head p { margin: 4px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
   label { font-size: var(--font-size-control); color: var(--text-dim); }
   .btn-icon.refresh, .btn-icon.reveal, .btn-icon.danger { color: var(--text-dim); }
-  .btn-icon.refresh:hover:not(:disabled), .btn-icon.reveal:hover:not(:disabled) { color: var(--text); background: var(--bg-elev-2); }
-  .btn-icon.danger:hover:not(:disabled) { color: var(--record-deep); background: var(--bg-elev-2); }
+  .btn-icon.refresh:hover:not(:disabled), .btn-icon.reveal:hover:not(:disabled) { color: var(--text); background: var(--hover-strong); }
+  .btn-icon.danger:hover:not(:disabled) { color: var(--record-deep); background: var(--hover-strong); }
   .btn-icon:disabled { opacity: 0.35; cursor: default; }
   .provider-list { display: flex; flex-direction: column; gap: 8px; }
   .provider-item { display: flex; flex-direction: column; }

@@ -10,11 +10,15 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.233** (the startup theme flash is
+- Current release: **v0.1.0-alpha.234** (one hover vocabulary: named
+  quiet/strong hover fills replace per-component opaque fills, so the
+  light theme no longer reads hovers as recessed wells, and the three
+  border-highlight strengths are named soft/mid tokens; plus the
+  startup theme flash is
   fixed: the host seeds the first-paint theme, style, motion, and UI
   language through a boot URL fragment applied by index.html before the
   first paint, because WebView2 private mode wipes localStorage every
-  launch; plus an interactive-state hygiene pass: the recorder's save-error transport, save-recovery banner, batch status/error colors, and the plain-transcript speaker warning use the shared danger/success/warning tokens instead of undefined variables that silently fell back to off-palette colors, and the dead never-imported ActionRow component is removed; plus the meeting history list regroups
+  launch; before that, an interactive-state hygiene pass: the recorder's save-error transport, save-recovery banner, batch status/error colors, and the plain-transcript speaker warning use the shared danger/success/warning tokens instead of undefined variables that silently fell back to off-palette colors, and the dead never-imported ActionRow component is removed; plus the meeting history list regroups
   into recency sections — Today / Yesterday / This week / This month /
   Earlier — under mono silk-screen heads with per-group counts that scroll
   in flow with the ledger, not sticky: a pinned plate over bordered cards

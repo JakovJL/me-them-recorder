@@ -135,7 +135,7 @@
 
   .calendar-toggle { align-self: flex-start; }
   .calendar-toggle:hover:not(:disabled), .calendar-toggle.open { border-color: var(--accent); }
-  .calendar-toggle.has-filter { color: var(--accent-ink); border-color: rgba(var(--accent-rgb), 0.55); }
+  .calendar-toggle.has-filter { color: var(--accent-ink); border-color: var(--accent-border-mid); }
 
   .calendar-panel {
     /* Heat digits follow the ACTIVE style's accent-as-text ink — indigo in

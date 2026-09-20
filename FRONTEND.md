@@ -1506,6 +1506,14 @@ string lives in the frontend dictionary.
   consumes it at module init, so the first render already speaks the saved
   UI language instead of flashing English until the settings arrive.
   All colors are CSS variables in `theme.css`.
+- Hover has one discipline: rows, list lines, and quiet buttons highlight
+  with the quiet fill (`--hover-quiet` = `--surface-subtle`); chrome
+  controls (top bar, tabs, nav, icon buttons) with the strong one
+  (`--hover-strong` = `--surface-chip`). Opaque surface colors are never
+  hover fills, so daylight themes get no recessed-looking hovers. Framed
+  controls highlight through the border: full accent for controls,
+  `--accent-border-mid` for large cards and the calendar filter marker,
+  `--accent-border-soft` for passive chips.
 - The design language is a **studio console**: warm instrument panels, a lit
   phosphor-amber action color (`--accent: #f2b34a` with dark ink `--on-accent`),
   record-red transport (`--record-color`), VU-green levels, and cool blue for
