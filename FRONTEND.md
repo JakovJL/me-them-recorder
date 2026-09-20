@@ -709,9 +709,6 @@ string lives in the frontend dictionary.
   settings, update, local-setup, and first-run-guide dialogs build on it. An
   empty footer slot renders no footer strip (`:empty`), so conditional
   footer content does not leave a gap.
-- `src/components/ActionRow.svelte` — row-style action button (icon + title +
-  subtitle, primary/secondary/wav variants) used by the right sidebar's stage
-  card for its primary actions.
 - `src/components/EmptyState.svelte` — shared tinted-icon empty state with
   title/description and optional extra content; used by history, summary, and
   questions views.

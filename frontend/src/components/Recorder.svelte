@@ -1360,8 +1360,8 @@
   }
   .record.save-error {
     background: var(--bg-elev-2);
-    color: var(--danger-color, #f87171);
-    border: 1px solid var(--danger-color, #f87171);
+    color: var(--danger-text);
+    border: 1px solid var(--danger-border);
     box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.35), 0 0 18px rgba(var(--record-rgb), 0.18);
   }
   .record:disabled { opacity: 1; }
@@ -1458,9 +1458,9 @@
     gap: 12px;
     max-width: min(420px, calc(100% - 32px));
     padding: 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--danger-color, #f87171) 45%, transparent);
+    border: 1px solid color-mix(in srgb, var(--danger-border) 45%, transparent);
     border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--danger-color, #f87171) 10%, var(--bg-elev-1));
+    background: color-mix(in srgb, var(--danger-border) 10%, var(--bg-elev-2));
     color: var(--text);
     font-size: var(--font-size-control);
   }
@@ -1470,9 +1470,9 @@
     gap: 6px;
     flex-shrink: 0;
     padding: 7px 11px;
-    border: 1px solid var(--danger-color, #f87171);
+    border: 1px solid var(--danger-border);
     border-radius: var(--radius-full);
-    color: var(--danger-color, #f87171);
+    color: var(--danger-text);
     background: transparent;
     font-weight: var(--font-weight-semibold);
   }
@@ -1583,15 +1583,15 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-family: var(--font-mono);
   }
-  .batch-status-ok { color: var(--ok-color, #4ade80); flex-shrink: 0; }
-  .batch-status-bad { color: var(--danger-color, #f87171); flex-shrink: 0; }
+  .batch-status-ok { color: var(--success-text); flex-shrink: 0; }
+  .batch-status-bad { color: var(--danger-text); flex-shrink: 0; }
   .batch-status-dim { color: var(--text-dim); flex-shrink: 0; }
   .batch-pct { color: var(--accent-ink); font-family: var(--font-mono); flex-shrink: 0; }
   .batch-open { flex-shrink: 0; }
   .batch-error {
     flex-shrink: 0; max-width: 45%;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--danger-color, #f87171);
+    color: var(--danger-text);
   }
   .batch-summary { margin: 0; text-align: center; }
   .transport { display: flex; gap: 10px; margin-top: 2px; }

@@ -10,7 +10,7 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.231** (the meeting history list regroups
+- Current release: **v0.1.0-alpha.232** (an interactive-state hygiene pass: the recorder's save-error transport, save-recovery banner, batch status/error colors, and the plain-transcript speaker warning use the shared danger/success/warning tokens instead of undefined variables that silently fell back to off-palette colors, and the dead never-imported ActionRow component is removed; plus the meeting history list regroups
   into recency sections — Today / Yesterday / This week / This month /
   Earlier — under mono silk-screen heads with per-group counts that scroll
   in flow with the ledger, not sticky: a pinned plate over bordered cards

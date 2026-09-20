@@ -448,14 +448,14 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.231** — the meeting history list regroups
+Current release: **v0.1.0-alpha.232** — an interactive-state hygiene pass: the recorder's save-error transport, the save-recovery banner, the batch status/error colors, and the plain-transcript speaker warning now use the shared danger/success/warning tokens instead of undefined CSS variables that silently fell back to cold off-palette reds, greens, and ambers (most visible in the light theme); the dead, never-imported ActionRow component is removed. Previous release: the meeting history list regroups
 into recency sections under mono silk-screen heads — Today / Yesterday /
 This week / This month / Earlier, each with a group count, scrolling in
 flow with the ledger (a pinned plate over bordered cards slices a passing
 card mid-air on every group boundary, so the heads deliberately do not
 stick) — and copy, rename, and delete reveal on row hover or keyboard focus
 instead of repeating on every row; the group labels ship in all 15
-languages. Previous release: a prose
+languages. Before that: a prose
 tracking ramp on the type scale: prose heads (page titles, dialog and
 section heads, list titles) tighten to −0.014 em and body text carries
 −0.01 em app-wide — the large-text-sets-tighter discipline real design

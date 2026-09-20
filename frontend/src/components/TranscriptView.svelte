@@ -587,7 +587,7 @@
   .speaker-names-head { display: flex; flex-direction: column; gap: 2px; }
   .speaker-names-head strong { font-size: var(--font-size-body); }
   .speaker-names-head span { color: var(--text-dim); font-size: var(--font-size-caption); }
-  .speaker-names-head .single-speaker-warning { color: var(--warn-fg, #f59e0b); }
+  .speaker-names-head .single-speaker-warning { color: var(--warning-text); }
   .speaker-name-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
   .speaker-name-fields label { display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .speaker-name-fields small { overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; white-space: nowrap; }

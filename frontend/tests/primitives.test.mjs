@@ -641,7 +641,6 @@ describe('theme.css focus indicators', () => {
   test('one keyboard ring for controls', () => {
     assert.match(css, /:focus-visible \{[\s\S]{0,80}?outline: 2px solid color-mix\(in srgb, var\(--accent\) 70%, transparent\)/);
     assert.doesNotMatch(component('Dropdown.svelte'), /\.trigger:focus-visible/);
-    assert.doesNotMatch(component('ActionRow.svelte'), /:focus-visible/);
     assert.doesNotMatch(component('Recorder.svelte'), /\.import-btn:focus-visible/);
   });
 
@@ -860,7 +859,7 @@ describe('theme.css label and hint recipes', () => {
 
   test('hint prose composes the shared recipe', () => {
     for (const name of [
-      'ActionRow.svelte', 'FirstRunGuide.svelte', 'GlossaryEditor.svelte',
+      'FirstRunGuide.svelte', 'GlossaryEditor.svelte',
       'GlossaryHubDialog.svelte', 'HistoryView.svelte',
       'ImproveTranscriptDialog.svelte', 'LivePanel.svelte', 'ParticipationView.svelte',
       'QuestionsView.svelte', 'Recorder.svelte', 'RightSidebar.svelte',
