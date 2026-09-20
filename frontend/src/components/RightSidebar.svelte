@@ -1,6 +1,6 @@
 <script>
   import {
-    AlertTriangle, CheckCircle2, FileAudio, FolderOpen, Loader2, Mic, Save,
+    AlertTriangle, CheckCircle2, FileAudio, FolderOpen, Loader2, Mic, Save, X,
   } from 'lucide-svelte';
   import { get } from 'svelte/store';
   import { t, msg } from '../lib/i18n.svelte.js';
@@ -11,7 +11,7 @@
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
     transcriptionStage, channelHealth, displayDuration, analysisState,
     analysisProgress, questionState, questionProgress, modelsState, modelDownload, settings,
-    meetingTitle, themName, meetingMetaLoaded, meetingMetaMode, view,
+    settingsOpen, meetingTitle, themName, meetingMetaLoaded, meetingMetaMode, view,
   } from '../lib/store.js';
   import { transcribe, retrySave, save, openFolder } from '../lib/recorder.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
@@ -38,18 +38,40 @@
   $: transcriptSaved = $transcriptSaveState === 'saved';
 
   $: modelDl = $modelDownload;
-  // A download/prewarm only owns this stage when it is relevant to the selected
-  // engine/mode, so switching to Groq/Call drops the "Loading …" stage and frees
-  // recording even while a local model keeps warming in the background.
-  $: downloadingModel = !!modelDl && modelDl.state === 'running'
-    && modelDownloadRelevant(modelDl, $settings);
+  // Prewarming keeps its quiet stage note when it is relevant to the selected
+  // engine/mode, so switching to Groq/Call drops it and frees recording even
+  // while a local model keeps warming in the background.
   $: prewarmingModel = !!modelDl && modelDl.state === 'prewarming'
     && modelDownloadRelevant(modelDl, $settings);
   $: modelDlError = !!modelDl && modelDl.state === 'error';
-  $: modelDlPct = modelDl && modelDl.total_bytes
-    ? Math.min(100, Math.round((modelDl.done_bytes / modelDl.total_bytes) * 100))
-    : 0;
   $: modelDlName = ($modelsState.models || []).find((m) => m.id === (modelDl ? modelDl.model_id : ''))?.name || '';
+
+  // Live-catalog downloads (Nemotron quants, native GGUFs, the Live Runtime)
+  // ride their own channel and never touch ``$modelDownload``.
+  $: liveStreaming = $modelsState.live_streaming || { models: [], download: null };
+  $: liveDl = liveStreaming.download && liveStreaming.download.state === 'running'
+    ? liveStreaming.download
+    : null;
+  $: liveDlName = liveDl
+    ? (liveDl.component === 'runtime'
+        ? $t('rightbar.liveRuntimeName')
+        : (liveStreaming.models.find((m) => m.id === liveDl.component)?.display_name || liveDl.component))
+    : '';
+  $: anyDownload = modelDl && modelDl.state === 'running' ? modelDl : liveDl;
+  $: dlPlateIsLive = anyDownload === liveDl && !!liveDl;
+  $: dlPlateName = dlPlateIsLive ? liveDlName : modelDlName;
+  $: dlPlatePct = anyDownload && anyDownload.total_bytes
+    ? Math.min(100, Math.round((anyDownload.done_bytes / anyDownload.total_bytes) * 100))
+    : 0;
+  // Visibility rule: the compact plate is the sidebar's ONLY download UI.
+  // With the settings dialog open the Models tab already carries the progress
+  // and the sidebar stays quiet; closed, the plate keeps any running download
+  // (Whisper/pyannote or live catalog) visible with one-click cancel.
+  $: dlPlate = !$settingsOpen && !!anyDownload;
+  function cancelPlateDownload() {
+    if (dlPlateIsLive) call('cancel_live_download');
+    else cancelModelDownload();
+  }
 
   // Meeting context (title + them name) is editable while idle, recording, or
   // paused and freezes at Stop: the fields hide during saving and the final
@@ -131,7 +153,6 @@
     : paused ? 'paused'
     : saving ? 'saving'
     : saveError ? 'saveError'
-    : downloadingModel ? 'modelDownload'
     : modelDlError ? 'modelDownloadError'
     : prewarmingModel ? 'modelPrewarm'
     : transcribing ? 'transcribing'
@@ -204,6 +225,24 @@
       {/if}
     </section>
   {/if}
+  {#if dlPlate}
+    <section class="download-plate panel" role="status">
+      <div class="download-head">
+        <span class="download-name">
+          <Loader2 class="spin" size={12} aria-hidden="true" />
+          {$t('rightbar.modelDownloading', { name: dlPlateName })}
+        </span>
+        <span class="download-pct">{dlPlatePct}%</span>
+        <button
+          class="download-cancel"
+          on:click={cancelPlateDownload}
+          aria-label={$t('settings.localModelsCancel')}
+          title={$t('settings.localModelsCancel')}
+        ><X size={13} /></button>
+      </div>
+      <div class="progress progress-sm"><span class="progress-fill" style="width: {dlPlatePct}%"></span></div>
+    </section>
+  {/if}
   <section class="stage-card panel" aria-live="polite">
     {#key stage}
       <div class="stage-body">
@@ -220,14 +259,6 @@
           <span class="button-copy grow">
             <strong>{$t('status.saveError')}</strong>
             <button class="btn btn-danger btn-sm retry" on:click={retrySave}>{$t('recorder.retry')}</button>
-          </span>
-        {:else if downloadingModel}
-          <span class="action-icon"><Loader2 class="spin" size={18} /></span>
-          <span class="button-copy grow">
-            <strong>{$t('rightbar.modelDownloading', { name: modelDlName })}</strong>
-            <div class="progress"><span class="progress-fill" style="width: {modelDlPct}%"></span></div>
-            <small class="hint">{$t('rightbar.modelDownloadProgress', { percent: modelDlPct, done: formatBytes(modelDl.done_bytes, $t), total: formatBytes(modelDl.total_bytes, $t), speed: `${formatBytes(Math.round(modelDl.speed_bps), $t)}${$t('unit.perSecond')}` })}</small>
-            <button class="btn btn-danger btn-sm retry" on:click={cancelModelDownload}>{$t('settings.localModelsCancel')}</button>
           </span>
         {:else if modelDlError}
           <span class="action-icon danger"><AlertTriangle size={18} /></span>
@@ -336,6 +367,14 @@
     border-left: 1px solid var(--border);
     background: var(--panel-bg);
   }
+  /* Compact download visibility: any running model download while the
+     settings dialog is closed (the Models tab card owns it while open). */
+  .download-plate { padding: 9px 11px; display: flex; flex-direction: column; gap: 7px; }
+  .download-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+  .download-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-caption); font-weight: var(--font-weight-medium); color: var(--text); }
+  .download-pct { flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--font-size-caption); color: var(--accent-ink); }
+  .download-cancel { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); }
+  .download-cancel:hover { color: var(--danger-text); border-color: var(--danger-border); }
   .stage-card {
     padding: 12px;
   }
@@ -382,11 +421,14 @@
   }
   .action-row.primary { border-color: var(--border); background: var(--bg-elev-2); }
   .action-row.primary:hover:not(:disabled) { border-color: var(--accent); }
+  .action-row.primary:active:not(:disabled) { background: var(--hover-quiet); }
   .action-row.wav-ready { border-color: transparent; background: transparent; }
   .action-row.wav-ready:hover:not(:disabled) { border-color: transparent; background: var(--surface-subtle); }
+  .action-row.wav-ready:active:not(:disabled) { background: var(--surface-chip); }
   .action-row.wav-ready:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .action-row.secondary { min-height: 38px; color: var(--text-dim); }
   .action-row.secondary:hover:not(:disabled) { color: var(--text); background: var(--surface-subtle); }
+  .action-row.secondary:active:not(:disabled) { background: var(--surface-chip); }
   .action-row:disabled { opacity: 0.5; cursor: not-allowed; }
 
   .retry { align-self: flex-start; margin-top: 2px; }

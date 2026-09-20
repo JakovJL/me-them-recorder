@@ -82,25 +82,24 @@
     </button>
     <button
       class:active={$meetingTab === 'summary'}
+      class:ready={!!$analysis}
       aria-selected={$meetingTab === 'summary'}
       role="tab"
+      title={$analysis ? $t('workspace.summaryReady') : undefined}
       on:click={() => meetingTab.set('summary')}
     >
       <Sparkles size={16} />
       {$t('workspace.summary')}
-      {#if $analysis}
-        <span class="status-pill status-pill-sm ok" title={$t('workspace.summaryReady')}>✓</span>
-      {/if}
     </button>
     <button
       class:active={$meetingTab === 'questions'}
+      class:ready={questionCount > 0}
       aria-selected={$meetingTab === 'questions'}
       role="tab"
       on:click={() => meetingTab.set('questions')}
     >
       <MessageCircle size={16} />
       {$t('workspace.questions')}
-      {#if questionCount > 0}<span class="status-pill status-pill-sm">{questionCount}</span>{/if}
     </button>
     <button
       class:active={$meetingTab === 'participation'}
@@ -142,8 +141,10 @@
   .workspace-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .head-name { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-page-title); letter-spacing: var(--tracking-head); line-height: 1.25; }
   .export-btn:hover:not(:disabled) { color: var(--accent-ink); }
+  .export-btn:active:not(:disabled) { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
   .folder-btn { color: var(--text-dim); }
   .folder-btn:hover { color: var(--accent-ink); }
+  .folder-btn:active { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
   .tabs { display: flex; gap: 4px; margin: 0 4px -1px; position: relative; z-index: 1; }
   .tabs button {
     min-height: 41px;
@@ -160,7 +161,11 @@
     font-weight: var(--font-weight-semibold);
   }
   .tabs button:hover { color: var(--text); background: rgba(var(--accent-rgb), 0.07); }
+  .tabs button:active:not(.active) { background: rgba(var(--accent-rgb), 0.14); }
   .tabs button.active { color: var(--text); background: var(--bg-elev); border-color: var(--border); }
+  /* Readiness lives in the label color, not a badge: a pill inflates its tab
+     and shifts the whole row every time an analysis or answers arrive. */
+  .tabs button.ready:not(.active) { color: var(--success-text); }
   .panel { flex: 1; min-height: 0; overflow: hidden; }
   .pane { display: none; width: 100%; height: 100%; min-height: 0; }
   .pane.active { display: flex; }

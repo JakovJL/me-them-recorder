@@ -629,6 +629,7 @@ export default {
   'rightbar.diarizing': 'Konuşmacılar ayrıştırılıyor…',
   'rightbar.loadingModel': 'Model yükleniyor…',
   'rightbar.modelDownloading': '{{name}} indiriliyor',
+  'rightbar.liveRuntimeName': 'Live Runtime',
   'rightbar.modelPrewarming': '{{name}} belleğe yükleniyor…',
   'rightbar.modelDownloadProgress': '%{{percent}} · {{done}} / {{total}} · {{speed}}',
   'rightbar.modelDownloadError': 'İndirme başarısız: {{name}}',

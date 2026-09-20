@@ -629,6 +629,7 @@ export default {
   'rightbar.diarizing': 'Розділяємо спікерів…',
   'rightbar.loadingModel': 'Завантажуємо модель…',
   'rightbar.modelDownloading': 'Завантаження {{name}}',
+  'rightbar.liveRuntimeName': 'Live-рантайм',
   'rightbar.modelPrewarming': 'Завантаження {{name}} у пам’ять…',
   'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} з {{total}} · {{speed}}',
   'rightbar.modelDownloadError': 'Завантаження не вдалося: {{name}}',

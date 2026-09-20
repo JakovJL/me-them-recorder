@@ -629,6 +629,7 @@ export default {
   'rightbar.diarizing': 'Séparation des intervenants…',
   'rightbar.loadingModel': 'Chargement du modèle…',
   'rightbar.modelDownloading': 'Téléchargement de {{name}}',
+  'rightbar.liveRuntimeName': 'Runtime live',
   'rightbar.modelPrewarming': 'Chargement de {{name}} en mémoire…',
   'rightbar.modelDownloadProgress': '{{percent}} % · {{done}} sur {{total}} · {{speed}}',
   'rightbar.modelDownloadError': 'Échec du téléchargement : {{name}}',

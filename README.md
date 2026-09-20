@@ -387,7 +387,7 @@ pytest tests/ -v     # 1203 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/reference-check.test.mjs frontend/tests/settings-dialog-mount.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 22 frontend test files (521 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
+                     # 22 frontend test files (523 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -448,13 +448,19 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.236** — every control presses: the
+Current release: **v0.1.0-alpha.237** — the meeting workspace tabs
+mark readiness with the label color instead of badges, so the row no
+longer shifts when an analysis or answers arrive; the right sidebar
+keeps any running model download visible on a compact plate (name,
+percent, bar, cancel) while the settings dialog is closed — with the
+dialog open, the Models tab card owns the progress. Previous release:
+**v0.1.0-alpha.236** — every control presses: the
 controls that hand-roll their own styles (meeting tabs, navigation,
 calendar, chips, history row actions, menu items, source chips) gained
 one-step-deeper pressed states keyed to their hover recipes, and the
 danger vocabulary is unified — destructive icon buttons now speak the
 shared danger tokens instead of the transport red, which stays
-transport/close/exit only. Previous release: **v0.1.0-alpha.235** —
+transport/close/exit only. Before that: **v0.1.0-alpha.235** —
 buttons press: every `.btn`
 variant sinks one step while held (the amber lamp dims to
 `--accent-active`, quiet fills deepen to the strong one, ghost and

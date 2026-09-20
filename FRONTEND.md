@@ -1525,6 +1525,12 @@ string lives in the frontend dictionary.
   does. Danger vocabulary: the record red is transport, the window
   close button, and exit only; everything destructive speaks the
   `--danger-*` tokens.
+- Workspace tabs mark readiness with the label color
+  (`.tabs button.ready`), not badges — the row never shifts. The right
+  sidebar surfaces any running model download (Whisper/pyannote or the
+  live catalog) on `.download-plate` only while the settings dialog is
+  closed (`settingsOpen`); with it open, the Models tab owns the
+  progress.
 - The design language is a **studio console**: warm instrument panels, a lit
   phosphor-amber action color (`--accent: #f2b34a` with dark ink `--on-accent`),
   record-red transport (`--record-color`), VU-green levels, and cool blue for

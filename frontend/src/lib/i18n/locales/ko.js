@@ -629,6 +629,7 @@ export default {
   'rightbar.diarizing': '화자 분리 중…',
   'rightbar.loadingModel': '모델 로딩 중…',
   'rightbar.modelDownloading': '{{name}} 다운로드 중',
+  'rightbar.liveRuntimeName': '라이브 런타임',
   'rightbar.modelPrewarming': '{{name}}을(를) 메모리에 불러오는 중…',
   'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} / {{total}} · {{speed}}',
   'rightbar.modelDownloadError': '다운로드 실패: {{name}}',
