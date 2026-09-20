@@ -380,6 +380,7 @@
   .focus-bar { display: flex; margin-bottom: 10px; }
   .focus-toggle { align-self: flex-start; color: var(--text-dim); }
   .focus-toggle:hover { color: var(--text); border-color: var(--accent); }
+  .focus-toggle:active { background: rgba(var(--accent-rgb), 0.08); }
   /* The panel animates open/closed through the shared Expandable (grid-rows +
      opacity, inert while closed, disabled under prefers-reduced-motion). The
      inner div carries the visual chrome plus the bottom margin that keeps the
@@ -393,6 +394,7 @@
     background: transparent; color: var(--text-dim); font-size: var(--font-size-control);
   }
   .chip:hover { border-color: var(--accent); color: var(--text); }
+  .chip:active { background: rgba(var(--accent-rgb), 0.08); }
   .chip.on { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
   .focus-hint { width: 100%; }
   .focus-input { flex: 1 1 240px; min-width: 0; }

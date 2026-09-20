@@ -55,9 +55,14 @@
      strong one. Opaque surface colors are never hover fills — in daylight
      they read as recessed wells. Framed controls highlight through the
      border instead: full accent for controls, mid for large cards, soft for
-     passive chips. */
+     passive chips. --hover-pressed is the universal one-step-deeper fill for
+     a control's own :active rule. Danger vocabulary: the record red
+     (--record-color / --record-deep) means transport, the window close
+     button, and exit; everything destructive or warning speaks the
+     --danger-* tokens. */
   --hover-quiet: var(--surface-subtle);
   --hover-strong: var(--surface-chip);
+  --hover-pressed: color-mix(in srgb, var(--track-rgb) 8%, var(--surface-chip));
   --accent-border-soft: rgba(var(--accent-rgb), 0.35);
   --accent-border-mid: rgba(var(--accent-rgb), 0.55);
 
@@ -408,7 +413,10 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 
   /* Pressed: every variant sinks one step — the lamp dims to --accent-active,
      the quiet fill deepens to the strong one, the ghost fill takes an accent
-     wash, the danger fill one more danger step. */
+     wash, the danger fill one more danger step. Custom controls follow the
+     same "one step deeper" rule with their own :active rules in component
+     scope, keyed to whatever their hover does (deeper fill, stronger tint,
+     accent ink). */
   .btn:active:not(:disabled) { background: var(--hover-strong); }
   .btn-primary:active:not(:disabled) { background: var(--accent-active); color: var(--on-accent); }
   .btn-ghost:active:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev-2)); }

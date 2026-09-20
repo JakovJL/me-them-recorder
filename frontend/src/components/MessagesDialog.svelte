@@ -134,6 +134,7 @@
     padding: 9px 10px; text-align: left; color: var(--text);
   }
   button.row:hover { border-color: var(--accent); cursor: pointer; }
+  button.row:active { background: var(--hover-quiet); }
   .row.static { cursor: default; }
   .icon { flex: 0 0 auto; color: var(--warning-text); }
   .icon.error { color: var(--danger-text); }

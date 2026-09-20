@@ -353,6 +353,7 @@
   .date-filter-label { display: inline-flex; align-items: center; gap: 7px; color: var(--text); font-size: var(--font-size-control); }
   .date-filter-clear { color: var(--text-dim); }
   .date-filter-clear:hover { color: var(--text); }
+  .date-filter-clear:active { color: var(--accent-ink); }
   .meeting-list { min-height: 0; padding: 2px 5px 6px 2px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; }
   /* Recency group head (Today / Yesterday / …): a mono silk-screen label with
      the group count, in flow with the ledger. Deliberately NOT sticky — a
@@ -399,5 +400,7 @@
     pointer-events: auto;
   }
   .copy-btn:hover:not(:disabled), .rename-btn:hover:not(:disabled) { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
+  .copy-btn:active:not(:disabled), .rename-btn:active:not(:disabled) { background: rgba(var(--accent-rgb), 0.18); }
   .delete-btn:hover:not(:disabled) { color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 14%, transparent); }
+  .delete-btn:active:not(:disabled) { background: color-mix(in srgb, var(--danger-border) 24%, transparent); }
 </style>

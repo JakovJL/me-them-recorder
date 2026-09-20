@@ -515,6 +515,7 @@
   :global([data-theme="light"]) .primary-nav button.active { box-shadow: none; }
   .primary-nav .settings-toggle { width: 34px; }
   .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--hover-strong); color: var(--text); }
+  .primary-nav .settings-toggle:active:not(:disabled) { background: var(--hover-pressed); color: var(--text); }
   .mode-device-hint { margin: 0; }
   /* The Nemotron engine note under Type: informational, not a warning, so
      it reads as guidance rather than an alarm. */

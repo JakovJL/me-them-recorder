@@ -72,6 +72,7 @@
     cursor: pointer; transition: border-color var(--dur-fast) ease;
   }
   .template-option:hover { border-color: var(--accent); }
+  .template-option:active { background: var(--hover-quiet); }
   .template-option strong { font-size: var(--font-size-body); }
   .term-preview {
     color: var(--text-dim); font-size: var(--font-size-caption);

@@ -351,6 +351,7 @@
     color: var(--text-dim); background: transparent;
   }
   .variant-remove:hover:not(:disabled) { color: var(--text); background: rgba(var(--track-rgb), 0.18); }
+  .variant-remove:active:not(:disabled) { background: rgba(var(--track-rgb), 0.3); }
   .variant-add { flex: 1; min-width: 12ch; }
   .add-row { display: flex; align-items: center; gap: 6px; }
   .add-input { flex: 1; min-width: 0; }

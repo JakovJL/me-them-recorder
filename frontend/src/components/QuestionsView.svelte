@@ -129,6 +129,7 @@
   .suggestions { max-width: 620px; margin-top: 18px; display: flex; justify-content: center; gap: 7px; flex-wrap: wrap; }
   .suggestions button { padding: 8px 11px; color: var(--text-dim); }
   .suggestions button:hover { color: var(--text); }
+  .suggestions button:active { color: var(--accent-ink); }
   .exchange { margin-bottom: 17px; }
   .user-row { display: flex; justify-content: flex-end; }
   .user-bubble { max-width: min(620px, 82%); padding: 9px 12px; border-radius: var(--radius-md) var(--radius-md) 3px var(--radius-md); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-body); line-height: var(--line-height-body); }
@@ -142,6 +143,7 @@
   .evidence-title { margin-bottom: 6px; color: var(--text-dim); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); }
   .source { width: 100%; margin-top: 5px; padding: 7px 8px; display: flex; align-items: flex-start; gap: 8px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--text); text-align: left; }
   .source:hover { border-color: var(--accent-border-soft); background: rgba(var(--accent-rgb), 0.08); }
+  .source:active { background: rgba(var(--accent-rgb), 0.16); }
   .source-time { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; color: var(--accent-ink); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
   .source-text { min-width: 0; color: var(--text-dim); font-size: var(--font-size-control); line-height: var(--line-height-body); }
   .source-text strong { color: var(--text); }

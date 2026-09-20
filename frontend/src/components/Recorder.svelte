@@ -1476,7 +1476,7 @@
     background: transparent;
     font-weight: var(--font-weight-semibold);
   }
-  .save-recovery button:hover { background: rgba(var(--record-rgb), 0.1); }
+  .save-recovery button:hover { background: color-mix(in srgb, var(--danger-border) 14%, transparent); }
 
   /* --- Live-mode mini segmented meters ----------------------------------- */
   .live-channels { display: none; flex-direction: row; align-items: center; gap: 16px; }
@@ -1534,6 +1534,7 @@
     color: var(--text); font-weight: var(--font-weight-semibold);
   }
   .import-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+  .import-btn:active { background: rgba(var(--accent-rgb), 0.08); }
   .import-hint { text-align: center; margin-top: -6px; }
   /* The recorder column is centered with a flex gap, so the pick button and
      the import card live inside a single flex item: a collapsed Expandable
@@ -1562,6 +1563,7 @@
     padding: 8px 14px; color: var(--text-dim); font-weight: var(--font-weight-semibold);
   }
   .import-cancel:hover { color: var(--text); border-color: var(--text-dim); }
+  .import-cancel:active { background: var(--surface-subtle); }
   .import-go {
     padding: 8px 16px; font-weight: var(--font-weight-semibold);
   }
@@ -1602,6 +1604,7 @@
     color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold);
   }
   .transport-pause:hover { border-color: var(--accent); }
+  .transport-pause:active { background: rgba(var(--accent-rgb), 0.1); }
   .transport-pause.resume { color: var(--pause-color); border-color: rgba(232, 163, 61, 0.4); }
   .recorder.live .transport { margin-left: 6px; }
 

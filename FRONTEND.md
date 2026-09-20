@@ -1519,7 +1519,12 @@ string lives in the frontend dictionary.
   fill takes an accent wash, danger one more danger step. Interactive
   durations come from two tokens — `--dur-fast` (0.15 s, all hover /
   focus / press feedback) and `--dur-med` (0.28 s, small layout moves);
-  springs, fades, and meter bars keep their own timing.
+  springs, fades, and meter bars keep their own timing. Custom controls
+  press through their own one-step-deeper `:active` rules
+  (`--hover-pressed` or a stronger tint), keyed to whatever their hover
+  does. Danger vocabulary: the record red is transport, the window
+  close button, and exit only; everything destructive speaks the
+  `--danger-*` tokens.
 - The design language is a **studio console**: warm instrument panels, a lit
   phosphor-amber action color (`--accent: #f2b34a` with dark ink `--on-accent`),
   record-red transport (`--record-color`), VU-green levels, and cool blue for

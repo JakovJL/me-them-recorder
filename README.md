@@ -448,13 +448,20 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.235** — buttons press: every `.btn`
+Current release: **v0.1.0-alpha.236** — every control presses: the
+controls that hand-roll their own styles (meeting tabs, navigation,
+calendar, chips, history row actions, menu items, source chips) gained
+one-step-deeper pressed states keyed to their hover recipes, and the
+danger vocabulary is unified — destructive icon buttons now speak the
+shared danger tokens instead of the transport red, which stays
+transport/close/exit only. Previous release: **v0.1.0-alpha.235** —
+buttons press: every `.btn`
 variant sinks one step while held (the amber lamp dims to
 `--accent-active`, quiet fills deepen to the strong one, ghost and
 danger take one more tint step), and interactive motion comes from two
 tokens — 0.15 s for hover/focus/press feedback, 0.28 s for small
-layout moves — replacing the per-component duration mix. Previous
-release: **v0.1.0-alpha.234** — hover feedback is one
+layout moves — replacing the per-component duration mix. Before that:
+**v0.1.0-alpha.234** — hover feedback is one
 vocabulary: rows and quiet buttons highlight with a quiet fill, chrome
 controls (top bar, tabs, settings navigation, icon buttons) with a
 stronger one, and opaque surface colors no longer double as hover

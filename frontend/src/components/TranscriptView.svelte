@@ -582,6 +582,7 @@
     color: var(--text); font-size: var(--font-size-control); text-align: left; cursor: pointer;
   }
   .more-item:hover:not(:disabled) { background: var(--surface-subtle); }
+  .more-item:active:not(:disabled) { background: var(--surface-chip); }
   .more-item:disabled { opacity: 0.5; cursor: not-allowed; }
   .speaker-names { margin-top: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   .speaker-names-head { display: flex; flex-direction: column; gap: 2px; }

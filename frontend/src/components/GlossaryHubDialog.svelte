@@ -625,6 +625,7 @@
     color: var(--text-dim); background: transparent; text-align: left;
   }
   .hub-item:hover { color: var(--text); }
+  .hub-item:active { color: var(--accent-ink); }
   .hub-item.active {
     border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
     color: var(--text);

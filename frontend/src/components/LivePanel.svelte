@@ -237,6 +237,7 @@
     color: var(--text-dim);
   }
   .live-copy:hover { background: var(--hover-strong); color: var(--text); }
+  .live-copy:active { background: var(--hover-pressed); }
   /* The list owns the scroll: it fills the remaining drawer height and scrolls
      internally. Re-enable text selection (the parent .recorder disables it). */
   .live-list {
@@ -267,6 +268,7 @@
   .qa-evidence-title { margin-bottom: 5px; color: var(--text-dim); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); }
   .qa-source { width: 100%; margin-top: 4px; padding: 6px 8px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--text); text-align: left; }
   .qa-source:hover { border-color: var(--accent-border-soft); background: rgba(var(--accent-rgb), 0.08); }
+  .qa-source:active { background: rgba(var(--accent-rgb), 0.16); }
   .qa-source-time { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; color: var(--accent-ink); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
   .qa-source-text { min-width: 0; color: var(--text-dim); font-size: var(--font-size-control); line-height: var(--line-height-body); }
   .qa-source-text strong { color: var(--text); }

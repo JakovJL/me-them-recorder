@@ -135,6 +135,7 @@
 
   .calendar-toggle { align-self: flex-start; }
   .calendar-toggle:hover:not(:disabled), .calendar-toggle.open { border-color: var(--accent); }
+  .calendar-toggle:active:not(:disabled) { background: var(--hover-quiet); }
   .calendar-toggle.has-filter { color: var(--accent-ink); border-color: var(--accent-border-mid); }
 
   .calendar-panel {
@@ -165,6 +166,7 @@
   }
   .nav { color: var(--text-dim); }
   .nav:hover { color: var(--text); }
+  .nav:active { color: var(--accent-ink); }
   .today:hover { color: var(--accent-ink); }
 
   .cal-weekdays, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
@@ -190,6 +192,7 @@
   }
   .day.blank { cursor: default; }
   .day:hover:not(.blank) { background: var(--surface-subtle); }
+  .day:active:not(.blank) { background: var(--surface-chip); }
   .day.today { box-shadow: inset 0 0 0 1px var(--accent); }
   .day.selected { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
   /* Heat lives on the number first: the more meetings in a day, the warmer and

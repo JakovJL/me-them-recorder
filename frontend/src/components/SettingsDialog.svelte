@@ -946,7 +946,8 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
      dim-at-rest tone, the hover shade and the disabled weight stay local. */
   .btn-icon.reveal, .btn-icon.danger { color: var(--text-dim); }
   .btn-icon.reveal:hover:not(:disabled) { color: var(--text); background: var(--hover-strong); }
-  .btn-icon.danger:hover:not(:disabled) { color: var(--record-deep); background: var(--hover-strong); }
+  .btn-icon.danger:hover:not(:disabled) { color: var(--danger-text); background: var(--hover-strong); }
+  .btn-icon.danger:active:not(:disabled) { color: var(--danger-text); background: var(--hover-pressed); }
   .btn-icon:disabled { opacity: 0.35; cursor: default; }
 
   .settings-layout { display: grid; grid-template-columns: 208px minmax(0, 1fr); flex: 1; min-height: 0; }
@@ -983,6 +984,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
   }
   .settings-nav button:hover { background: var(--surface-chip); color: var(--text); }
+  .settings-nav button:active:not(.active) { background: var(--hover-pressed); color: var(--text); }
   .settings-nav button.active,
   .settings-nav button.active:hover { color: var(--on-accent); background: transparent; }
   /* The shared label recipe owns the typography; the row's state owns the ink,
@@ -1123,6 +1125,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     border-radius: var(--radius-sm); text-align: left;
   }
   .contact-link:hover { color: var(--accent-ink); border-color: var(--accent); }
+  .contact-link:active { background: var(--hover-quiet); }
   .contact-link > span { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
   .contact-link :global(.copy-glyph) { flex: 0 0 auto; color: var(--text-dim); }
   .assistants-desc { margin: 0 0 10px; }
@@ -1145,6 +1148,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     color: var(--text); font-size: var(--font-size-control); text-align: left;
   }
   .manual-toggle:hover { background: var(--hover-strong); }
+  .manual-toggle:active { background: var(--hover-pressed); }
   .manual-toggle :global(svg) { flex: 0 0 auto; color: var(--text-dim); }
   /* Same as the provider rows in SettingsAiSection: the chevron is a lucide
      component, so the rule must reach it through :global or Svelte prunes it

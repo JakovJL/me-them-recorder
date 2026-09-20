@@ -10,10 +10,14 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.235** (buttons press: every .btn
+- Current release: **v0.1.0-alpha.236** (every control presses: custom
+  controls sink one step through their own :active rules keyed to their
+  hover recipes, and the danger vocabulary is unified — record red is
+  transport/close/exit only, destruction speaks --danger-*; plus
+  buttons press: every .btn
   variant sinks one step while held — the dead --accent-active token is
   finally used — and interactive durations come from
-  --dur-fast/--dur-med tokens; plus one hover vocabulary: named
+  --dur-fast/--dur-med tokens); before that, one hover vocabulary: named
   quiet/strong hover fills replace per-component opaque fills, so the
   light theme no longer reads hovers as recessed wells, and the three
   border-highlight strengths are named soft/mid tokens; plus the

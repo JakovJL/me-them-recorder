@@ -1079,6 +1079,7 @@ describe('theme.css pressed states and motion tokens', () => {
   });
 
   test('interactive transitions come from the two motion tokens', () => {
+    assert.match(css, /--hover-pressed: color-mix\(in srgb, var\(--track-rgb\) 8%, var\(--surface-chip\)\);/);
     assert.match(css, /--dur-fast: 0\.15s;/);
     assert.match(css, /--dur-med: 0\.28s;/);
     assert.match(css, /\.btn \{[^}]*transition: background var\(--dur-fast\) ease, color var\(--dur-fast\) ease, border-color var\(--dur-fast\) ease, opacity var\(--dur-fast\) ease;/);

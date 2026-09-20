@@ -698,6 +698,7 @@
     white-space: nowrap;
   }
   .hw-toggle:hover { filter: brightness(1.1); }
+  .hw-toggle:active { filter: brightness(0.92); }
 
   .guide-lang { margin-right: auto; }
 
@@ -721,6 +722,7 @@
     cursor: pointer;
   }
   .choice-card:hover { border-color: var(--accent); }
+  .choice-card:active { background: var(--hover-quiet); }
   .choice-card.selected {
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 8%, var(--card-bg));
