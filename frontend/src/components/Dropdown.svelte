@@ -192,7 +192,7 @@
     padding: 8px;
     font-size: var(--font-size-control);
     text-align: left;
-    transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
   }
   .trigger:hover:not(:disabled) { border-color: var(--accent); }
   .open .trigger { border-color: var(--accent); }
@@ -202,7 +202,7 @@
   .trigger-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .trigger-tail { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 
-  .chevron { display: inline-flex; flex: 0 0 auto; color: var(--text-dim); transition: transform 0.18s ease; }
+  .chevron { display: inline-flex; flex: 0 0 auto; color: var(--text-dim); transition: transform var(--dur-fast) ease; }
   .chevron.rotated { transform: rotate(180deg); }
 
   .list {
@@ -234,7 +234,7 @@
     font-size: var(--font-size-control);
     color: var(--text);
     cursor: pointer;
-    transition: background 0.12s ease;
+    transition: background var(--dur-fast) ease;
   }
   .list li.active { background: var(--surface-chip); }
   .list li.chosen { color: var(--accent); font-weight: var(--font-weight-semibold); }

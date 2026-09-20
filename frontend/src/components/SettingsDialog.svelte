@@ -980,7 +980,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     display: flex; align-items: center; gap: 10px; width: 100%;
     min-height: 38px; padding: 0 12px;
     color: var(--text-dim); background: transparent; text-align: left; border-radius: var(--radius-sm);
-    transition: background 0.15s ease, color 0.15s ease;
+    transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
   }
   .settings-nav button:hover { background: var(--surface-chip); color: var(--text); }
   .settings-nav button.active,
@@ -989,7 +989,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
      so the label inherits hover/active colors instead of freezing grey. */
   .settings-nav .eyebrow { color: inherit; }
   .settings-nav .lamp {
-    transition: background 0.15s ease, box-shadow 0.15s ease;
+    transition: background var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
   }
   .settings-nav button:hover .lamp { background: var(--text-dim); }
   .settings-nav button.active .lamp {
@@ -1080,7 +1080,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     padding: 10px 12px;
     color: var(--text);
     text-align: left;
-    transition: border-color .18s ease, background .18s ease, transform .12s ease, box-shadow .2s ease;
+    transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease, transform var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
   }
   .style-card:hover { background: var(--surface-chip); border-color: var(--accent); transform: translateY(-1px); }
   .style-card:active { transform: translateY(0); }
@@ -1149,7 +1149,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   /* Same as the provider rows in SettingsAiSection: the chevron is a lucide
      component, so the rule must reach it through :global or Svelte prunes it
      and the icon never turns. */
-  .manual-toggle :global(svg.chev) { margin-left: auto; transition: transform 0.18s ease; }
+  .manual-toggle :global(svg.chev) { margin-left: auto; transition: transform var(--dur-fast) ease; }
   .manual-toggle[aria-expanded="true"] :global(svg.chev) { transform: rotate(180deg); }
   .manual-copy { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .manual-hint { flex: 0 0 auto; }

@@ -69,7 +69,7 @@
     text-align: left; padding: 11px 12px;
     border: 1px solid var(--border); border-radius: var(--radius-md);
     background: var(--surface-subtle); color: var(--text);
-    cursor: pointer; transition: border-color 0.12s ease;
+    cursor: pointer; transition: border-color var(--dur-fast) ease;
   }
   .template-option:hover { border-color: var(--accent); }
   .template-option strong { font-size: var(--font-size-body); }

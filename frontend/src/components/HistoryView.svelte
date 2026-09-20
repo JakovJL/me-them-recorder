@@ -391,7 +391,7 @@
     color: var(--text-dim);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.15s, color 0.15s, background 0.15s;
+    transition: opacity var(--dur-fast), color var(--dur-fast), background var(--dur-fast);
   }
   .meeting:hover .copy-btn, .meeting:hover .rename-btn, .meeting:hover .delete-btn,
   .copy-btn:focus-visible, .rename-btn:focus-visible, .delete-btn:focus-visible {

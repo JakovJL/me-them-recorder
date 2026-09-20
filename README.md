@@ -387,7 +387,7 @@ pytest tests/ -v     # 1203 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/reference-check.test.mjs frontend/tests/settings-dialog-mount.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 22 frontend test files (519 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
+                     # 22 frontend test files (521 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -448,14 +448,20 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.234** — hover feedback is one
+Current release: **v0.1.0-alpha.235** — buttons press: every `.btn`
+variant sinks one step while held (the amber lamp dims to
+`--accent-active`, quiet fills deepen to the strong one, ghost and
+danger take one more tint step), and interactive motion comes from two
+tokens — 0.15 s for hover/focus/press feedback, 0.28 s for small
+layout moves — replacing the per-component duration mix. Previous
+release: **v0.1.0-alpha.234** — hover feedback is one
 vocabulary: rows and quiet buttons highlight with a quiet fill, chrome
 controls (top bar, tabs, settings navigation, icon buttons) with a
 stronger one, and opaque surface colors no longer double as hover
 fills — the light theme no longer shows hovers as dark recessed wells;
 the three border-highlight strengths (full accent for controls, mid
 for large cards, soft for passive chips) are named tokens now.
-Previous release: **v0.1.0-alpha.233** — the window no longer flashes
+Before that: **v0.1.0-alpha.233** — the window no longer flashes
 the default look at startup: the host process seeds the saved theme,
 visual style, motion preference, and UI language through a boot URL
 fragment that `index.html` applies before the first paint (WebView2

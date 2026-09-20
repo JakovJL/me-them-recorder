@@ -1149,7 +1149,7 @@
     gap: 18px;
     user-select: none;
     position: relative;
-    transition: gap 0.28s ease, padding 0.28s ease, justify-content 0.28s ease;
+    transition: gap var(--dur-med) ease, padding var(--dur-med) ease, justify-content var(--dur-med) ease;
   }
   /* When the live transcript drawer is open, the centered record UI morphs into
      a compact horizontal status bar at the top (lit transport button + timer +
@@ -1173,7 +1173,7 @@
     flex-direction: column;
     align-items: center;
     gap: 16px;
-    transition: gap 0.28s ease;
+    transition: gap var(--dur-med) ease;
   }
   .recorder.live .recbar {
     flex-direction: row;
@@ -1267,10 +1267,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: width 0.28s ease, height 0.28s ease;
+    transition: width var(--dur-med) ease, height var(--dur-med) ease;
   }
   /* level ring doubles as the engraved dial bezel; ticks sit just inside it */
-  .level { position: absolute; z-index: 1; width: 200px; height: 200px; transform: rotate(-90deg); opacity: 0.5; pointer-events: none; transition: width 0.28s ease, height 0.28s ease; }
+  .level { position: absolute; z-index: 1; width: 200px; height: 200px; transform: rotate(-90deg); opacity: 0.5; pointer-events: none; transition: width var(--dur-med) ease, height var(--dur-med) ease; }
   /* The tick ring rotates around the dial center; the angle is driven by the
      rAF loop (slow standby spin, smooth 2× spool-up on hover). */
   .tick-ring {
@@ -1449,7 +1449,7 @@
     font-weight: var(--font-weight-medium);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.02em;
-    transition: font-size 0.28s ease;
+    transition: font-size var(--dur-med) ease;
   }
   .recorder.live .timer { font-size: 18px; }
   .save-recovery {

@@ -196,7 +196,7 @@
   .model-card {
     display: flex; flex-direction: column; gap: 6px;
     padding: 11px 13px;
-    transition: border-color 0.15s ease, transform 0.15s ease;
+    transition: border-color var(--dur-fast) ease, transform var(--dur-fast) ease;
   }
   .model-card:hover { border-color: var(--accent); transform: translateY(-1px); }
   .model-card.active {
@@ -230,7 +230,7 @@
     background: none; color: var(--text-dim);
     font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold);
     font-variant-numeric: tabular-nums;
-    cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease;
+    cursor: pointer; transition: border-color var(--dur-fast) ease, color var(--dur-fast) ease;
   }
   .quant-chip:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
   .quant-chip.downloaded { color: var(--text); border-color: var(--accent); }

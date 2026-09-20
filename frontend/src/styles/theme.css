@@ -61,6 +61,12 @@
   --accent-border-soft: rgba(var(--accent-rgb), 0.35);
   --accent-border-mid: rgba(var(--accent-rgb), 0.55);
 
+  /* Motion: two interactive durations. --dur-fast carries every hover /
+     focus / press feedback; --dur-med small layout moves. Springs, fades,
+     and meter bars keep their own timing by design. */
+  --dur-fast: 0.15s;
+  --dur-med: 0.28s;
+
   /* Type: IBM Plex Sans (industrial grotesk, full 15-locale coverage) for
      display + body; IBM Plex Mono for timecode, silk-screened labels and
      data readouts. */
@@ -381,7 +387,7 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   font-weight: var(--font-weight-medium);
   line-height: 1;
   white-space: nowrap;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease, opacity var(--dur-fast) ease;
 }
 .btn:hover:not(:disabled) { background: var(--surface-subtle); }
 .btn:disabled { opacity: 0.45; cursor: default; }
@@ -398,7 +404,15 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   border-color: var(--danger-border);
   color: var(--danger-text);
 }
-.btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-border) 24%, var(--bg-elev-2)); }
+  .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-border) 24%, var(--bg-elev-2)); }
+
+  /* Pressed: every variant sinks one step — the lamp dims to --accent-active,
+     the quiet fill deepens to the strong one, the ghost fill takes an accent
+     wash, the danger fill one more danger step. */
+  .btn:active:not(:disabled) { background: var(--hover-strong); }
+  .btn-primary:active:not(:disabled) { background: var(--accent-active); color: var(--on-accent); }
+  .btn-ghost:active:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev-2)); }
+  .btn-danger:active:not(:disabled) { background: color-mix(in srgb, var(--danger-border) 32%, var(--bg-elev-2)); }
 
   .btn-icon { width: 32px; height: 32px; flex: 0 0 32px; padding: 0; }
   .btn-sm { min-height: 26px; padding: 0 9px; font-size: var(--font-size-caption); }
@@ -429,7 +443,7 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
     color: var(--text-dim);
     font-size: var(--font-size-control);
     white-space: nowrap;
-    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.2s ease;
+    transition: background var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
   }
   .seg-control button:hover:not(:disabled) { color: var(--text); }
   .seg-control button.active,
@@ -446,7 +460,7 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
     border: 1px solid var(--border);
     background: var(--surface-subtle);
     color: var(--text-dim);
-    transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease, transform 0.12s ease, box-shadow 0.2s ease;
+    transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
   }
   .choice-chip:hover:not(:disabled) {
     color: var(--text);
@@ -519,7 +533,7 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
     width: 7px; height: 7px; flex: 0 0 7px;
     border-radius: 50%;
     background: var(--lamp-color, var(--border));
-    transition: background 0.15s ease, box-shadow 0.15s ease;
+    transition: background var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
   }
   .lamp.ok { --lamp-color: var(--success-text); }
   .lamp.warn { --lamp-color: var(--warning-text); }
@@ -575,7 +589,7 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   color: var(--text);
   font-size: var(--font-size-control);
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
   .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
   .input::placeholder { color: var(--text-dim); }
@@ -611,7 +625,7 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
     border-radius: 4px;
     background: var(--bg-elev-2);
     cursor: pointer;
-    transition: border-color 0.15s ease, background 0.15s ease;
+    transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease;
   }
   input[type="checkbox"]:hover:not(:disabled),
   input[type="radio"]:hover:not(:disabled) { border-color: var(--accent); }

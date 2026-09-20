@@ -1514,6 +1514,12 @@ string lives in the frontend dictionary.
   controls highlight through the border: full accent for controls,
   `--accent-border-mid` for large cards and the calendar filter marker,
   `--accent-border-soft` for passive chips.
+- Pressed buttons sink one step in place: the primary lamp dims to
+  `--accent-active`, the quiet fill deepens to the strong one, the ghost
+  fill takes an accent wash, danger one more danger step. Interactive
+  durations come from two tokens — `--dur-fast` (0.15 s, all hover /
+  focus / press feedback) and `--dur-med` (0.28 s, small layout moves);
+  springs, fades, and meter bars keep their own timing.
 - The design language is a **studio console**: warm instrument panels, a lit
   phosphor-amber action color (`--accent: #f2b34a` with dark ink `--on-accent`),
   record-red transport (`--record-color`), VU-green levels, and cool blue for

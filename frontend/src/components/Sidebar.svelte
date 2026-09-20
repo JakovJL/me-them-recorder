@@ -545,7 +545,7 @@
   .storage-value { color: var(--text-dim); font-size: var(--font-size-control); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .storage.over .storage-value { color: var(--danger-text); }
   .storage-track { height: 12px; display: flex; gap: 3px; padding: 2px; border-radius: var(--radius-sm); background: var(--bg-elev-2); }
-  .storage-track .seg { flex: 1; border-radius: 2px; background: rgba(var(--track-rgb), 0.1); transition: background 0.25s ease; }
+  .storage-track .seg { flex: 1; border-radius: 2px; background: rgba(var(--track-rgb), 0.1); transition: background var(--dur-fast) ease; }
   .storage-track .seg.on { background: var(--accent); }
   .storage-meta { color: var(--text-dim); font-size: var(--font-size-caption); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .storage-warning { margin: 2px 0; overflow-wrap: anywhere; }

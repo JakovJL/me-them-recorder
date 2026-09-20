@@ -918,7 +918,7 @@
     color: var(--text-dim); background: var(--bg-elev-2);
     border: 1px solid var(--border); font-size: var(--font-size-control);
     cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    transition: background var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
   }
   .provider-btn:hover { color: var(--text); border-color: var(--accent); }
   .provider-btn.open { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
@@ -931,7 +931,7 @@
      Reaching it through :global keeps the scoped button as the ancestor. */
   .provider-btn :global(svg.chev) {
     flex: 0 0 auto; color: var(--text-dim);
-    transition: transform 0.18s ease, color 0.15s ease;
+    transition: transform var(--dur-fast) ease, color var(--dur-fast) ease;
   }
   .provider-btn:hover :global(svg.chev) { color: var(--text); }
   .provider-btn.open :global(svg.chev) { color: var(--on-accent); transform: rotate(180deg); }

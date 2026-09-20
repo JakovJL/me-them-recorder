@@ -1066,3 +1066,22 @@ describe('component CSS survives the compile', () => {
     }
   });
 });
+
+describe('theme.css pressed states and motion tokens', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('pressed buttons sink one step per variant', () => {
+    assert.match(css, /\/\* Pressed: every variant sinks one step/);
+    assert.match(css, /\.btn:active:not\(:disabled\) \{ background: var\(--hover-strong\); \}/);
+    assert.match(css, /\.btn-primary:active:not\(:disabled\) \{ background: var\(--accent-active\); color: var\(--on-accent\); \}/);
+    assert.match(css, /\.btn-ghost:active:not\(:disabled\) \{ border-color: var\(--accent\); background: color-mix\(in srgb, var\(--accent\) 10%, var\(--bg-elev-2\)\); \}/);
+    assert.match(css, /\.btn-danger:active:not\(:disabled\) \{ background: color-mix\(in srgb, var\(--danger-border\) 32%, var\(--bg-elev-2\)\); \}/);
+  });
+
+  test('interactive transitions come from the two motion tokens', () => {
+    assert.match(css, /--dur-fast: 0\.15s;/);
+    assert.match(css, /--dur-med: 0\.28s;/);
+    assert.match(css, /\.btn \{[^}]*transition: background var\(--dur-fast\) ease, color var\(--dur-fast\) ease, border-color var\(--dur-fast\) ease, opacity var\(--dur-fast\) ease;/);
+    assert.doesNotMatch(css, /transition: [^;]*0\.18s/);
+  });
+});

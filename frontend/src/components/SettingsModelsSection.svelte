@@ -551,7 +551,7 @@
     border: 1px solid var(--border); border-radius: var(--radius-sm);
     background: none; color: var(--text-dim);
     font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold);
-    cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease;
+    cursor: pointer; transition: border-color var(--dur-fast) ease, color var(--dur-fast) ease;
   }
   .filter-chip:hover { border-color: var(--accent); color: var(--text); }
   .filter-chip.active {
@@ -577,7 +577,7 @@
     color: var(--text-dim);
   }
   .advanced-toggle:hover { color: var(--text); }
-  .advanced-toggle :global(svg.chev) { flex: 0 0 auto; transition: transform 0.2s ease; }
+  .advanced-toggle :global(svg.chev) { flex: 0 0 auto; transition: transform var(--dur-fast) ease; }
   .advanced-toggle.open :global(svg.chev) { transform: rotate(180deg); }
   .advanced-body {
     display: flex; flex-direction: column; gap: 8px;
