@@ -252,7 +252,7 @@ export default {
   'settings.localModelsRetry': 'Thử lại',
   'settings.localModelsOnDisk': 'trên ổ đĩa',
   'settings.localModelsNotDownloaded': 'chưa tải xuống',
-  'settings.localModelsProgress': '{{percent}}% · {{done}} / {{total}} · {{speed}}',
+  'settings.localModelsProgress': '{{done}} / {{total}} · {{speed}}',
   'settings.localModelsConfirmDelete': 'Xóa {{name}} ({{bytes}}) khỏi máy tính này?',
   'settings.localModelsConfirmClear': 'Xóa tất cả mô hình cục bộ đã tải xuống? Ghi sẽ vẫn không khả dụng cho đến khi các mô hình bắt buộc được tải xuống lại.',
   'settings.localModelsDeleteActiveTip': 'Chọn mô hình khác trước',

@@ -252,7 +252,7 @@ export default {
   'settings.localModelsRetry': '再試行',
   'settings.localModelsOnDisk': 'ディスク上',
   'settings.localModelsNotDownloaded': '未ダウンロード',
-  'settings.localModelsProgress': '{{percent}}% · {{done}} / {{total}} · {{speed}}',
+  'settings.localModelsProgress': '{{done}} / {{total}} · {{speed}}',
   'settings.localModelsConfirmDelete': 'このコンピューターから {{name}}（{{bytes}}）を削除しますか？',
   'settings.localModelsConfirmClear': 'ダウンロード済みのローカルモデルをすべて削除しますか？必要なモデルを再ダウンロードするまで録音は利用できません。',
   'settings.localModelsDeleteActiveTip': '先に別のモデルを選択してください',

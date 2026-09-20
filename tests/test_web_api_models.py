@@ -170,6 +170,34 @@ def test_delete_active_model_is_refused(monkeypatch, tmp_path):
     assert result["error"]["key"] == "error.modelDeleteActive"
 
 
+def test_delete_active_whisper_allowed_when_engine_is_not_local(monkeypatch, tmp_path):
+    import model_manager
+
+    api = _models_api(monkeypatch, tmp_path)
+    api.settings.engine = "nemotron"
+    target = make_whisper_cache(tmp_path, "small", b"x" * 10, marker=False)
+    expected_freed = model_manager.dir_bytes(target)
+    monkeypatch.setattr("transcribe.engine_pool.clear_engine_cache", lambda: None)
+
+    result = api.delete_model("whisper-small")
+
+    assert result["ok"] is True
+    assert result["freed_bytes"] == expected_freed
+
+
+def test_delete_connected_live_quant_is_refused(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    api.settings.engine = "nemotron"
+    api.settings.live_streaming_model = "nemotron-3.5-asr-streaming-q4"
+    api._live_download_lock = threading.Lock()
+    api._live_download_thread = None
+
+    result = api.delete_live_model("nemotron-3.5-asr-streaming-q4")
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.modelDeleteActive"
+
+
 def test_delete_is_blocked_while_busy(monkeypatch, tmp_path):
     api = _models_api(monkeypatch, tmp_path)
     api._transcribing = True

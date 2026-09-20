@@ -274,6 +274,14 @@ class ModelsMixin:
             thread = self._live_download_thread
             if thread is not None and thread.is_alive():
                 return {"ok": False, "error": msg("error.modelsBusy")}
+            if (
+                self.settings.engine == "nemotron"
+                and model_id == self.settings.live_streaming_model
+            ):
+                # The live runtime holds this exact GGUF open; deleting the
+                # connected quant must go through an explicit engine switch
+                # first, so refuse it with the standard active-model message.
+                return {"ok": False, "error": msg("error.modelDeleteActive")}
             try:
                 freed = live_model_manager.delete_model(model_id)
             except live_model_manager.LiveModelError as exc:
@@ -1070,6 +1078,12 @@ class ModelsMixin:
                     model_id,
                     active_whisper=self.settings.whisper_model,
                     cache=_models_cache(),
+                    # The active Whisper size is only in use while the Local
+                    # engine is selected; on Groq/Nemotron/native it is a
+                    # plain asset on disk and deleting it is legitimate. The
+                    # sidebar refuses to start a Local recording whose model
+                    # is missing, so switching back stays honest.
+                    allow_active=self.settings.engine != "local",
                 )
             except model_manager.ModelError as exc:
                 return {"ok": False, "error": _models_error_msg(exc)}

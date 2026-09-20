@@ -10,11 +10,17 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.237** (workspace tabs signal
+- Current release: **v0.1.0-alpha.238** (the Models tab renders real
+  download bars with a single percent readout, quant rows compose the
+  shared seg-control with the highlight following clicks, deletion is
+  one hover-revealed gesture on every family card, the active Whisper
+  size is deletable when the engine is not Local, a quant download no
+  longer replays the first-run setup dialog, and the engine result
+  carries the live quant id; plus workspace tabs signal
   readiness with the label color instead of width-shifting badges,
   and the right sidebar shows a compact download plate for any
-  running model download while the settings dialog is closed; plus
-  every control presses: custom
+  running model download while the settings dialog is closed; before
+  that, every control presses: custom
   controls sink one step through their own :active rules keyed to their
   hover recipes, and the danger vocabulary is unified — record red is
   transport/close/exit only, destruction speaks --danger-*; plus
@@ -520,7 +526,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1203 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 1207 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
 ```
 
@@ -567,7 +573,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1203 tests); `frontend/tests/` has 22 Node test files (523 tests) |
+| `tests/` | pytest suite (1207 tests); `frontend/tests/` has 23 Node test files (524 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |

@@ -10,7 +10,7 @@
   import { t } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import { languageSummary } from '../lib/models-view.js';
-  import { ArrowDownToLine, Sparkles, Trash2 } from 'lucide-svelte';
+  import { ArrowDownToLine, Trash2, X } from 'lucide-svelte';
 
   export let family = null;
   export let activeQuantId = '';
@@ -18,20 +18,10 @@
   export let liveOnly = false;
   export let offlineFinal = false;
   export let locked = false;
-  // Whisper's active model cannot be deleted (recordings depend on it).
-  export let protectActive = false;
-  // The id the backend still treats as the active Whisper size — protected
-  // from deletion even when another engine (Groq, Nemotron, native) is
-  // selected and no row carries the Active badge. The backend refuses the
-  // delete either way; this keeps the UI guard honest.
-  export let protectedQuantId = '';
   // pyannote rows are inventory only: no Use, download goes through `download`.
   export let selectable = true;
   // Whisper/pyannote rows retry their last failed download from the row.
   export let retryable = false;
-  // The quant `recommendQuant` graded as the best fit for the detected GPU's
-  // VRAM (empty when grading is impossible or the pick is already active).
-  export let recommendedQuantId = '';
   // Live progress for this row: { text } while running or { errorText } after
   // a failure; null when nothing here is downloading.
   export let progress = null;
@@ -47,9 +37,6 @@
   $: shownQuant = activeQuant || defaultQuant;
   $: badgeLanguages = languageSummary(shownQuant?.languages);
   $: isActive = Boolean(activeQuant);
-  $: protectedShown = Boolean(shownQuant && shownQuant.id === protectedQuantId);
-  $: recommendedQuant = quants.find((quant) => quant.id === recommendedQuantId) || null;
-  $: recommendedShort = recommendedQuant?.short || '';
   // Chip-less rows (Whisper, pyannote) show buttons instead of quant chips.
   $: showQuantRow = quants.length > 1 || Boolean(quants[0]?.short);
 
@@ -117,39 +104,41 @@
   {/if}
 
   {#if showQuantRow}
-    <div class="quant-row" role="group" aria-label={$t('settings.modelsQuantLabel')}>
+    <div class="quant-row seg-control" role="group" aria-label={$t('settings.modelsQuantLabel')}>
       {#each quants as quant (quant.id)}
-      <button
-        class="quant-chip"
-        class:active={quant.id === activeQuantId}
-        class:downloaded={quant.downloaded}
-        class:fits={quant.id === recommendedQuantId}
-        disabled={locked || quant.downloading}
-        title={quant.downloaded
-          ? (quant.id === recommendedQuantId
-            ? `${$t('settings.modelsUse')} · ${$t('settings.modelsQuantFitsVram')}`
-            : $t('settings.modelsUse'))
-          : (quant.id === recommendedQuantId
-            ? `${$t('settings.localModelsDownload')} · ${formatBytes(quant.downloadBytes, $t)} · ${$t('settings.modelsQuantFitsVram')}`
-            : `${$t('settings.localModelsDownload')} · ${formatBytes(quant.downloadBytes, $t)}`)}
-        on:click={() => select(quant)}
-      >
-        {#if quant.downloading}
-          <span class="chip-progress">{quant.percent ?? 0}%</span>
-        {:else}
+      <span class="chip-wrap">
+        <!-- A downloaded chip is two in-flow sections — "Q4 | x" — so the
+             delete zone participates in layout and can never overlap a
+             neighbor. The connected Nemotron quant is refused by the
+             backend (the runtime holds its file) with an honest message. -->
+        <button
+          class="quant-chip"
+          class:joined={quant.downloaded}
+          class:active={quant.id === activeQuantId}
+          disabled={locked || quant.downloading}
+          title={quant.downloaded
+            ? $t('settings.modelsUse')
+            : `${$t('settings.localModelsDownload')} · ${formatBytes(quant.downloadBytes, $t)}`}
+          on:click={() => select(quant)}
+        >
           {quant.short}
-          {#if quant.id === recommendedQuantId}<Sparkles size={11} aria-hidden="true" />{/if}
           {#if !quant.downloaded}<ArrowDownToLine size={11} aria-hidden="true" />{/if}
+        </button>
+        {#if quant.downloaded}
+          <button
+            class="quant-chip-x"
+            class:active={quant.id === activeQuantId}
+            disabled={locked}
+            title={$t('settings.localModelsDelete')}
+            on:click={() => dispatch('delete', quant)}
+          ><X size={10} aria-hidden="true" /></button>
         {/if}
-      </button>
+      </span>
     {/each}
     {#if shownQuant?.license}
       <span class="hint chip-license">{shownQuant.license}</span>
     {/if}
   </div>
-  {#if recommendedQuant}
-    <span class="hint quant-fit">{$t('settings.modelsQuantFitsVram')}: {recommendedShort}</span>
-  {/if}
   {/if}
 
   {#if progress?.errorText}
@@ -161,6 +150,10 @@
     </div>
   {:else if progress}
     <div class="model-progress">
+      <div class="progress progress-sm grow"><span class="progress-fill" style="width: {progress.percent ?? 0}%"></span></div>
+      <span class="model-progress-pct">{progress.percent ?? 0}%</span>
+    </div>
+    <div class="model-progress">
       <span class="hint">{progress.text}</span>
       <button class="btn-link" on:click={() => dispatch('cancel')}>{$t('settings.localModelsCancel')}</button>
     </div>
@@ -169,8 +162,8 @@
       <strong>{$t('settings.localModelsHfGate')}</strong>
       <span><button class="btn-link" on:click={() => dispatch('gate')}>{$t('settings.localModelsHfGateAction')}</button></span>
     </div>
-  {:else if !showQuantRow || shownQuant?.downloaded}
-    <div class="model-actions">
+  {:else if !showQuantRow}
+    <div class="model-actions" class:has-delete={shownQuant?.downloaded}>
       {#if !showQuantRow && !shownQuant.downloaded}
         <button class="btn btn-primary save" on:click={primary} disabled={locked}>
           {$t('settings.localModelsDownload')}
@@ -181,12 +174,15 @@
         </button>
       {/if}
       {#if shownQuant?.downloaded}
+        <!-- Hover-revealed trash at the row's right edge: the same delete
+             gesture on every family card. The backend stays the single
+             source of truth and refuses a protected model with a message. -->
         <button
-          class="btn btn-danger"
+          class="row-delete"
           on:click={remove}
-          disabled={locked || (protectActive && (isActive || protectedShown))}
-          title={protectActive && (isActive || protectedShown) ? $t('settings.localModelsDeleteActiveTip') : formatBytes(sizeOf(shownQuant), $t)}
-        ><Trash2 size={14} /> {$t('settings.localModelsDelete')}</button>
+          disabled={locked}
+          title={$t('settings.localModelsDelete')}
+        ><Trash2 size={14} aria-hidden="true" /></button>
       {/if}
     </div>
   {/if}
@@ -223,32 +219,46 @@
   .quant-row {
     display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   }
-  .quant-chip {
-    display: inline-flex; align-items: center; gap: 4px;
-    padding: 5px 10px;
-    border: 1px solid var(--border); border-radius: var(--radius-sm);
+  /* The quant chips compose the shared seg-control (the Local/Cloud
+     language): one joined track, the active quant takes the amber fill.
+     Chips keep their natural width instead of the segment's flex stretch,
+     and a downloaded quant reads plain — only the active state is lit. */
+  .quant-row :global(button) { flex: 0 1 auto; font-weight: var(--font-weight-semibold); }
+  .quant-row .hint.chip-license { align-self: center; margin-left: 2px; }
+  .chip-wrap { display: inline-flex; }
+  /* The delete section: seamlessly joined to its chip, its own button. */
+  .quant-chip.joined { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+  .quant-chip-x {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 0 6px;
+    border: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: transparent; color: var(--text-dim);
+    cursor: pointer;
+    transition: color var(--dur-fast) ease, background var(--dur-fast) ease;
+  }
+  .quant-chip-x:hover:not(:disabled) { color: var(--danger-text); background: rgba(185, 73, 73, 0.14); }
+  .quant-chip-x.active { background: var(--accent); color: var(--on-accent); }
+  .quant-chip-x.active:hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); }
+  .quant-chip-x:disabled { opacity: 0.45; cursor: default; }
+  .row-delete {
+    margin-left: auto;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; padding: 0;
+    border: 1px solid transparent; border-radius: var(--radius-sm);
     background: none; color: var(--text-dim);
-    font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold);
-    font-variant-numeric: tabular-nums;
-    cursor: pointer; transition: border-color var(--dur-fast) ease, color var(--dur-fast) ease;
+    cursor: pointer; opacity: 0;
+    transition: opacity var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
   }
-  .quant-chip:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
-  .quant-chip.downloaded { color: var(--text); border-color: var(--accent); }
-  .quant-chip.fits { border-color: var(--success-text); }
-  .quant-chip.fits :global(svg) { color: var(--success-text); }
-  .quant-chip.active {
-    background: rgba(var(--accent-rgb), 0.12);
-    color: var(--accent-ink); border-color: var(--accent);
-  }
-  .quant-chip:disabled { opacity: 0.5; cursor: not-allowed; }
-  .quant-chip :global(svg) { flex: 0 0 auto; }
-  .chip-progress { min-width: 3ch; text-align: center; }
+  .model-card:hover .row-delete, .row-delete:focus-visible, .row-delete:disabled { opacity: 1; }
+  .row-delete:hover:not(:disabled) { color: var(--danger-text); border-color: var(--danger-border); }
+  .row-delete:disabled { cursor: default; color: var(--border); }
   .chip-license { font-variant-numeric: tabular-nums; }
-  .quant-fit { margin-top: -3px; color: var(--success-text); }
   .model-progress {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     font-variant-numeric: tabular-nums;
   }
+  .model-progress .grow { flex: 1; min-width: 0; }
+  .model-progress-pct { flex: 0 0 auto; min-width: 4ch; text-align: right; font-family: var(--font-mono); font-size: var(--font-size-caption); color: var(--accent-ink); }
   .model-actions { display: flex; align-items: center; gap: 8px; }
   .row-notice {
     display: flex; flex-direction: column; gap: 2px; padding: 9px 10px;

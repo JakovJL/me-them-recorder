@@ -152,28 +152,20 @@
     filter = id;
   }
 
-  function progressText(done, total) {
-    const percent = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
-    return $t('settings.localModelsProgress', {
-      percent,
+  // The percent itself is shown once, right of the bar; this line carries
+  // only bytes and (when the channel reports a real one) speed.
+  function progressText(done, total, speedText = '') {
+    const line = $t('settings.localModelsProgress', {
       done: formatBytes(done, $t),
       total: formatBytes(total, $t),
-      speed: '',
+      speed: speedText,
     });
+    return speedText ? line : line.replace(/[\s·]+$/, '');
   }
 
   function downloadSpeedText(dl) {
+    if (!dl || !Number.isFinite(dl.speed_bps) || dl.speed_bps <= 0) return '';
     return `${formatBytes(Math.round(dl.speed_bps), $t)}${$t('unit.perSecond')}`;
-  }
-
-  // Per-family hardware grading: the quant whose working set best fits the
-  // detected GPU's VRAM, hidden when grading is impossible (unknown VRAM, a
-  // CPU device) or when the graded quant is already the active one — a star
-  // on what the user already runs would say nothing.
-  function recommendedQuantId(family) {
-    const pick = recommendQuant(family.quants, compute.vramBytes, { device: compute.device });
-    if (!pick) return '';
-    return pick.id;
   }
 
   // A streaming/native family's live progress or failure. The live download
@@ -191,8 +183,14 @@
     }
     if (liveDownload.state === 'running') {
       return {
-        text: progressText(liveDownload.done_bytes, liveDownload.total_bytes)
-          + downloadSpeedText(liveDownload),
+        percent: liveDownload.total_bytes
+          ? Math.min(100, Math.round((liveDownload.done_bytes / liveDownload.total_bytes) * 100))
+          : 0,
+        text: progressText(
+          liveDownload.done_bytes,
+          liveDownload.total_bytes,
+          downloadSpeedText(liveDownload),
+        ),
       };
     }
     return null;
@@ -206,8 +204,14 @@
     if (!quant) return null;
     if (quant.downloading && activeDownload) {
       return {
-        text: progressText(activeDownload.done_bytes, activeDownload.total_bytes)
-          + downloadSpeedText(activeDownload),
+        percent: activeDownload.total_bytes
+          ? Math.min(100, Math.round((activeDownload.done_bytes / activeDownload.total_bytes) * 100))
+          : 0,
+        text: progressText(
+          activeDownload.done_bytes,
+          activeDownload.total_bytes,
+          downloadSpeedText(activeDownload),
+        ),
       };
     }
     if (downloadError && downloadError.model_id === quant.id) {
@@ -252,6 +256,13 @@
       if (!quant.downloaded) downloadLocalModel(quant.id);
       return;
     }
+    // Clicking the already-running engine's active quant is a no-op: the
+    // pressed style is the whole response, and a set_engine round-trip would
+    // only churn the busy locks.
+    const engineActive = (family.engine === 'local' && $settings.engine === 'local' && $settings.model === String(quant.id).replace(/^whisper-/, ''))
+      || (family.engine === 'nemotron' && $settings.engine === 'nemotron' && $settings.live_streaming_model === quant.id)
+      || (family.engine === 'native' && $settings.engine === 'native' && $settings.native_model === quant.id);
+    if (engineActive && quant.downloaded) return;
     if (family.engine === 'local') {
       // Whisper rows: the option value is the Whisper size, the download id
       // carries the full `whisper-` prefix — the sidebar's shape.
@@ -356,6 +367,9 @@
 
   {#if liveDownload?.component === 'runtime'}
     <div class="notice warn runtime-download">
+      {#if liveDownload.state !== 'error'}
+        <div class="progress progress-sm"><span class="progress-fill" style="width: {liveDownload.total_bytes ? Math.min(100, Math.round((liveDownload.done_bytes / liveDownload.total_bytes) * 100)) : 0}%"></span></div>
+      {/if}
       <span>{liveDownload.state === 'error'
         ? $msg(liveDownload.error)
         : progressText(liveDownload.done_bytes, liveDownload.total_bytes)}</span>
@@ -411,8 +425,6 @@
         activeQuantId={$settings.engine === 'local' ? `whisper-${$settings.model}` : ''}
         recommended={family.key === WHISPER_RECOMMENDED}
         locked={modelsLocked}
-        protectActive={true}
-        protectedQuantId={$modelsState.active_whisper ? `whisper-${$modelsState.active_whisper}` : ''}
         progress={modelProgress(family)}
         retryable={true}
         on:select={(e) => selectFromRow(family, e.detail)}
@@ -438,10 +450,7 @@
     {#each streamingFamilies as family (family.key)}
       <ModelFamilyRow
         family={family}
-        activeQuantId={$settings.live_streaming_model}
-        recommendedQuantId={recommendedQuantId(family) === $settings.live_streaming_model
-          ? ''
-          : recommendedQuantId(family)}
+        activeQuantId={$settings.engine === 'nemotron' ? $settings.live_streaming_model : ''}
         liveOnly={true}
         locked={modelsLocked}
         progress={familyProgress(family)}
@@ -468,10 +477,7 @@
     {#each nativeFamilies as family (family.key)}
       <ModelFamilyRow
         family={family}
-        activeQuantId={$settings.native_model}
-        recommendedQuantId={recommendedQuantId(family) === $settings.native_model
-          ? ''
-          : recommendedQuantId(family)}
+        activeQuantId={$settings.engine === 'native' ? $settings.native_model : ''}
         offlineFinal={true}
         locked={modelsLocked}
         progress={familyProgress(family)}

@@ -252,7 +252,7 @@ export default {
   'settings.localModelsRetry': '다시 시도',
   'settings.localModelsOnDisk': '디스크에 있음',
   'settings.localModelsNotDownloaded': '다운로드되지 않음',
-  'settings.localModelsProgress': '{{percent}}% · {{done}} / {{total}} · {{speed}}',
+  'settings.localModelsProgress': '{{done}} / {{total}} · {{speed}}',
   'settings.localModelsConfirmDelete': '이 컴퓨터에서 {{name}} ({{bytes}})을(를) 삭제하시겠습니까?',
   'settings.localModelsConfirmClear': '다운로드된 모든 로컬 모델을 삭제하시겠습니까? 필요한 모델을 다시 다운로드할 때까지 녹음을 사용할 수 없습니다.',
   'settings.localModelsDeleteActiveTip': '먼저 다른 모델을 선택하세요',

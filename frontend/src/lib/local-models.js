@@ -271,6 +271,11 @@ export function mergeEngineSelection(state, result) {
     live_transcription_method:
       result.live_transcription_method ?? state.live_transcription_method,
     native_model: result.engine === 'native' ? result.model : state.native_model,
+    // The engine result's `model` is the engine's own model value — for
+    // Nemotron that is the live quant id. The Models tab chip highlight
+    // reads this field; without the merge the highlight stays glued to the
+    // previous quant while the backend has already switched.
+    ...(result.engine === 'nemotron' ? { live_streaming_model: result.model } : {}),
   };
 }
 

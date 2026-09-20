@@ -1531,6 +1531,15 @@ string lives in the frontend dictionary.
   live catalog) on `.download-plate` only while the settings dialog is
   closed (`settingsOpen`); with it open, the Models tab owns the
   progress.
+- On the Models tab the quant track composes the shared
+  `.seg-control` (the Local/Cloud language) with the amber highlight
+  following the click — `mergeEngineSelection` carries the Nemotron
+  quant id from the engine result. Deletion is one hover-revealed
+  gesture on every family card: a corner `✕` on quant chips
+  (`.chip-x` inside `.chip-wrap`), a row-edge trash (`.row-delete`) on
+  single-model cards; the backend refuses a protected model by
+  message. Download progress renders once — a bar with the percent to
+  its right — and a missing channel speed renders as nothing.
 - The design language is a **studio console**: warm instrument panels, a lit
   phosphor-amber action color (`--accent: #f2b34a` with dark ink `--on-accent`),
   record-red transport (`--record-color`), VU-green levels, and cool blue for

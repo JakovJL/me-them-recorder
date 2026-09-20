@@ -249,7 +249,7 @@ export default {
   'settings.localModelsRetry': 'Retry',
   'settings.localModelsOnDisk': 'on disk',
   'settings.localModelsNotDownloaded': 'not downloaded',
-  'settings.localModelsProgress': '{{percent}}% · {{done}} of {{total}} · {{speed}}',
+  'settings.localModelsProgress': '{{done}} of {{total}} · {{speed}}',
   'settings.localModelsConfirmDelete': 'Delete {{name}} ({{bytes}}) from this computer?',
   'settings.localModelsConfirmClear': 'Delete all downloaded local models? Recording will stay unavailable until the required models are downloaded again.',
   'settings.localModelsDeleteActiveTip': 'Select another model first',

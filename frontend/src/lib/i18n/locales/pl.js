@@ -252,7 +252,7 @@ export default {
   'settings.localModelsRetry': 'Ponów',
   'settings.localModelsOnDisk': 'na dysku',
   'settings.localModelsNotDownloaded': 'nie pobrano',
-  'settings.localModelsProgress': '{{percent}}% · {{done}} z {{total}} · {{speed}}',
+  'settings.localModelsProgress': '{{done}} z {{total}} · {{speed}}',
   'settings.localModelsConfirmDelete': 'Usunąć {{name}} ({{bytes}}) z tego komputera?',
   'settings.localModelsConfirmClear': 'Usunąć wszystkie pobrane modele lokalne? Nagrywanie pozostanie niedostępne, dopóki wymagane modele nie zostaną ponownie pobrane.',
   'settings.localModelsDeleteActiveTip': 'Najpierw wybierz inny model',

@@ -252,7 +252,7 @@ export default {
   'settings.localModelsRetry': 'Повторити',
   'settings.localModelsOnDisk': 'на диску',
   'settings.localModelsNotDownloaded': 'не завантажено',
-  'settings.localModelsProgress': '{{percent}}% · {{done}} з {{total}} · {{speed}}',
+  'settings.localModelsProgress': '{{done}} з {{total}} · {{speed}}',
   'settings.localModelsConfirmDelete': 'Видалити {{name}} ({{bytes}}) з цього комп’ютера?',
   'settings.localModelsConfirmClear': 'Видалити всі завантажені локальні моделі? Запис залишатиметься недоступним, доки потрібні моделі не будуть завантажені знову.',
   'settings.localModelsDeleteActiveTip': 'Спочатку виберіть іншу модель',

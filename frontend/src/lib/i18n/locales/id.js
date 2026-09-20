@@ -252,7 +252,7 @@ export default {
   'settings.localModelsRetry': 'Coba lagi',
   'settings.localModelsOnDisk': 'di disk',
   'settings.localModelsNotDownloaded': 'belum diunduh',
-  'settings.localModelsProgress': '{{percent}}% · {{done}} dari {{total}} · {{speed}}',
+  'settings.localModelsProgress': '{{done}} dari {{total}} · {{speed}}',
   'settings.localModelsConfirmDelete': 'Hapus {{name}} ({{bytes}}) dari komputer ini?',
   'settings.localModelsConfirmClear': 'Hapus semua model lokal yang diunduh? Perekaman akan tetap tidak tersedia hingga model yang diperlukan diunduh lagi.',
   'settings.localModelsDeleteActiveTip': 'Pilih model lain terlebih dahulu',

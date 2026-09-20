@@ -22,5 +22,21 @@ describe('workspace tabs signal readiness without width-shifting pills', () => {
     assert.match(src, /rightbar\.liveRuntimeName/);
   });
 
-});
+
+  test('quant chips select through the engine result and carry delete', () => {
+    const models = readFileSync(join(here, '..', 'src', 'lib', 'local-models.js'), 'utf8');
+    assert.match(models, /result\.engine === 'nemotron' \? \{ live_streaming_model: result\.model \} : \{\}/);
+    const row = component('ModelFamilyRow.svelte');
+    // Delete is one hover-revealed gesture everywhere: a corner X on each
+    // quant chip and a row-edge trash on chip-less cards, with the backend
+    // refusing protected models by message.
+    assert.match(row, /quant-chip-x/);
+    assert.match(row, /row-delete/);
+    assert.match(row, /dispatch\('delete', quant\)/);
+    assert.doesNotMatch(row, /chip-delete/);
+    // The quant track composes the shared seg-control (the Local/Cloud
+    // language) and carries no recommendation decorations.
+    assert.match(row, /quant-row seg-control/);
+    assert.doesNotMatch(row, /class:fits=|Sparkles size=\{11\}|quant-fit/);
+  });
 });

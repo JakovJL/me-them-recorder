@@ -252,7 +252,7 @@ export default {
   'settings.localModelsRetry': 'Réessayer',
   'settings.localModelsOnDisk': 'sur disque',
   'settings.localModelsNotDownloaded': 'non téléchargé',
-  'settings.localModelsProgress': '{{percent}} % · {{done}} sur {{total}} · {{speed}}',
+  'settings.localModelsProgress': '{{done}} sur {{total}} · {{speed}}',
   'settings.localModelsConfirmDelete': 'Supprimer {{name}} ({{bytes}}) de cet ordinateur ?',
   'settings.localModelsConfirmClear': 'Supprimer tous les modèles locaux téléchargés ? L’enregistrement restera indisponible jusqu’au retéléchargement des modèles requis.',
   'settings.localModelsDeleteActiveTip': 'Sélectionnez d’abord un autre modèle',

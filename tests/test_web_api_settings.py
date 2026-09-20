@@ -373,6 +373,86 @@ def test_set_engine_selects_promised_model_before_setup_dialog(monkeypatch):
     assert api.settings.engine == "groq"
 
 
+def test_set_engine_missing_native_quant_skips_setup_dialog(monkeypatch):
+    import live_model_manager
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "groq"
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "test",
+            "installed": True,
+            "download_bytes": 0,
+            "disk_bytes": 0,
+        },
+    )
+    monkeypatch.setattr(live_model_manager, "is_downloaded", lambda model_id: False)
+    monkeypatch.setattr(
+        live_model_manager,
+        "find_live_model",
+        lambda model_id: type(
+            "Info", (), {"display_name": "Parakeet", "download_bytes": 514_000_000}
+        )(),
+    )
+    monkeypatch.setattr(
+        "live_runtime_manager.supports_offline", lambda: True
+    )
+    monkeypatch.setattr(
+        api,
+        "get_live_streaming_setup",
+        lambda validate=False: {"runtime": {"ready": True}, "model": {"downloaded": False}},
+    )
+
+    result = api.set_engine("native")
+
+    # The only missing piece is the requested model itself: the Models-tab
+    # confirm flow owns that download, so the first-run setup dialog must
+    # not replay here.
+    assert result["needs_local_setup"] if False else "needs_local_setup" not in result
+    assert result["ok"] is True
+    assert result["engine"] == "native"
+    assert api.settings.engine == "native"
+
+
+def test_set_engine_native_runtime_missing_still_asks_setup(monkeypatch):
+    import live_model_manager
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "groq"
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "test",
+            "installed": False,
+            "download_bytes": 100,
+            "disk_bytes": 300,
+        },
+    )
+    monkeypatch.setattr(live_model_manager, "is_downloaded", lambda model_id: False)
+    monkeypatch.setattr(
+        "live_runtime_manager.supports_offline", lambda: True
+    )
+    monkeypatch.setattr(
+        api,
+        "get_live_streaming_setup",
+        lambda validate=False: {"runtime": {"ready": False}, "model": {"downloaded": False}},
+    )
+
+    result = api.set_engine("native")
+
+    # A missing Live Runtime is a real framework component: the consent
+    # dialog stays.
+    assert result["needs_local_setup"] is True
+    assert "live-runtime" in [item["id"] for item in result["local_setup"]["components"]]
+
+
 def test_set_engine_applies_promised_model_on_ready_switch(monkeypatch):
     monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = _api_with_settings(monkeypatch)

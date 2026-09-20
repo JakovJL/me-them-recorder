@@ -252,7 +252,7 @@ export default {
   'settings.localModelsRetry': 'Reintentar',
   'settings.localModelsOnDisk': 'en disco',
   'settings.localModelsNotDownloaded': 'no descargado',
-  'settings.localModelsProgress': '{{percent}}% · {{done}} de {{total}} · {{speed}}',
+  'settings.localModelsProgress': '{{done}} de {{total}} · {{speed}}',
   'settings.localModelsConfirmDelete': '¿Eliminar {{name}} ({{bytes}}) de este equipo?',
   'settings.localModelsConfirmClear': '¿Eliminar todos los modelos locales descargados? La grabación no estará disponible hasta que se descarguen de nuevo los modelos necesarios.',
   'settings.localModelsDeleteActiveTip': 'Seleccione otro modelo primero',

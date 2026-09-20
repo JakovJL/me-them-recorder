@@ -252,7 +252,7 @@ export default {
   'settings.localModelsRetry': 'Yeniden dene',
   'settings.localModelsOnDisk': 'diskte',
   'settings.localModelsNotDownloaded': 'indirilmemiş',
-  'settings.localModelsProgress': '%{{percent}} · {{done}} / {{total}} · {{speed}}',
+  'settings.localModelsProgress': '{{done}} / {{total}} · {{speed}}',
   'settings.localModelsConfirmDelete': '{{name}} ({{bytes}}) bu bilgisayardan silinsin mi?',
   'settings.localModelsConfirmClear': 'İndirilen tüm yerel modeller silinsin mi? Gerekli modeller yeniden indirilene kadar kayıt kullanılamaz kalacaktır.',
   'settings.localModelsDeleteActiveTip': 'Önce başka bir model seçin',

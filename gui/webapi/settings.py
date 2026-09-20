@@ -224,7 +224,19 @@ class SettingsMixin:
             self._persist_settings()
         plan = self.get_local_setup_plan(key, self.settings.mode)
         if plan["supported"] and not plan["ready"]:
-            return {"ok": False, "needs_local_setup": True, "local_setup": plan}
+            # Downloading the selected live model itself is the Models-tab
+            # flow, not a setup consent: the frontend confirm already names
+            # the model and its size, and download_live_model fetches it.
+            # The setup dialog stays for real framework components (Live
+            # Runtime, Torch, Whisper, pyannote) — a plan whose only missing
+            # piece is the requested model must not replay the first-run
+            # consent on every quant download.
+            live_model_ids = {
+                self.settings.live_streaming_model,
+                self.settings.native_model,
+            }
+            if not all(c["id"] in live_model_ids for c in plan["components"]):
+                return {"ok": False, "needs_local_setup": True, "local_setup": plan}
         coupling = self._activate_engine_selection(key)
         if coupling:
             self._put("settings", coupling)

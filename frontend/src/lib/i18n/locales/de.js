@@ -252,7 +252,7 @@ export default {
   'settings.localModelsRetry': 'Erneut versuchen',
   'settings.localModelsOnDisk': 'auf dem Datenträger',
   'settings.localModelsNotDownloaded': 'nicht heruntergeladen',
-  'settings.localModelsProgress': '{{percent}}% · {{done}} von {{total}} · {{speed}}',
+  'settings.localModelsProgress': '{{done}} von {{total}} · {{speed}}',
   'settings.localModelsConfirmDelete': '{{name}} ({{bytes}}) von diesem Computer löschen?',
   'settings.localModelsConfirmClear': 'Alle heruntergeladenen lokalen Modelle löschen? Die Aufnahme bleibt nicht verfügbar, bis die benötigten Modelle erneut heruntergeladen wurden.',
   'settings.localModelsDeleteActiveTip': 'Wählen Sie zuerst ein anderes Modell',

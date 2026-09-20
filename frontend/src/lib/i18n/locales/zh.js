@@ -252,7 +252,7 @@ export default {
   'settings.localModelsRetry': '重试',
   'settings.localModelsOnDisk': '磁盘上',
   'settings.localModelsNotDownloaded': '未下载',
-  'settings.localModelsProgress': '{{percent}}% · {{done}} / {{total}} · {{speed}}',
+  'settings.localModelsProgress': '{{done}} / {{total}} · {{speed}}',
   'settings.localModelsConfirmDelete': '从此计算机删除 {{name}}（{{bytes}}）？',
   'settings.localModelsConfirmClear': '删除所有已下载的本地模型？在重新下载所需模型之前，录音将不可用。',
   'settings.localModelsDeleteActiveTip': '请先选择其他模型',
