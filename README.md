@@ -448,7 +448,11 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.238** — the Models tab got its
+Current release: **v0.1.0-alpha.239** — the Appearance style cards
+describe their look neutrally: the hardcoded "current look" /
+"previous look" phrases contradicted the selection whenever Indigo
+was applied — the border and checkmark already carry the state.
+Previous release: **v0.1.0-alpha.238** — the Models tab got its
 download progress back as a real bar with a single percent readout
 to the right of it (the chip and the byte line no longer repeat it,
 and a missing channel speed renders as nothing instead of NaN);
@@ -459,7 +463,7 @@ one hover-revealed gesture — a corner ✕ on quant chips, a row-edge
 trash on single-model cards; deleting the active Whisper size works
 when the engine is not Local; and downloading a quant no longer
 replays the first-run setup dialog, while the connected quant is
-refused with an honest message. Previous release:
+refused with an honest message. Before that:
 **v0.1.0-alpha.237** — the meeting workspace tabs
 mark readiness with the label color instead of badges, so the row no
 longer shifts when an analysis or answers arrive; the right sidebar

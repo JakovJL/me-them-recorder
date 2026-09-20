@@ -10,7 +10,10 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.238** (the Models tab renders real
+- Current release: **v0.1.0-alpha.239** (the Appearance style cards
+  describe their look neutrally — the hardcoded current/previous
+  phrases contradicted the selection whenever Indigo was applied;
+  plus the Models tab renders real
   download bars with a single percent readout, quant rows compose the
   shared seg-control with the highlight following clicks, deletion is
   one hover-revealed gesture on every family card, the active Whisper
