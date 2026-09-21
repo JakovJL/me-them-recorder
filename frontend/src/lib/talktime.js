@@ -3,12 +3,34 @@
 // compact timeline ribbon. Pure, dependency-free, computed in the frontend
 // only — nothing is persisted and nothing reaches analysis prompts/exports.
 
+import { speakerNumber } from './speaker.js';
+
 // A fragment longer than a minute that carries almost no words is a torn
 // alignment (a six-minute span holding ten words), not speech. Counting it
 // would let one corrupt segment claim most of the meeting, so it is excluded
 // from every metric and only hatched on the ribbon.
 const UNRELIABLE_MIN_SECONDS = 60;
 const UNRELIABLE_MAX_WPM = 30;
+
+// Diarized Room/import voices cycle this deterministic hue list keyed by the
+// stable speaker number, so several detected speakers never share the single
+// "them" blue and the same voice keeps its color across meetings. Me/them
+// role buckets (Call channels) keep the transcript's color language via the
+// component's CSS variables.
+export const ROOM_HUES = ['#57c98d', '#c084fc', '#f472b6', '#60a5fa', '#fbbf24', '#34d399', '#f87171', '#a78bfa'];
+
+export function participationColor(bucket, { me = 'var(--talk-me)', them = 'var(--talk-them)' } = {}) {
+  // A diarized voice keeps its palette hue even when its internal role is
+  // "them": without the speakerId check first, every non-me Room/Online
+  // speaker renders the same blue and the table cannot tell them apart.
+  if (bucket && bucket.speakerId) {
+    const number = speakerNumber(bucket.speakerId) || 0;
+    return ROOM_HUES[number % ROOM_HUES.length];
+  }
+  if (bucket && bucket.role === 'me') return me;
+  if (bucket && bucket.role === 'them') return them;
+  return ROOM_HUES[0];
+}
 
 function clampShare(value) {
   if (!Number.isFinite(value) || value <= 0) return 0;

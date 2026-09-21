@@ -738,3 +738,108 @@ def test_list_saved_meetings_provenance_defaults_for_legacy_meeting(tmp_path):
 
     assert entry["transcription"]["engine"] == ""
     assert entry["transcription"]["model_id"] == ""
+
+
+# --- mistimed-segment healing (bug-hunt 2026-09-21, P0) --------------------
+
+# The four real transposed pairs found in meeting_2026-08-05_13-42-19.json.
+REAL_MISTIMED_SEGMENTS = [
+    (150.7, 146.15, "Obrigado"),
+    (1358.18, 1353.44, "Gracias"),
+    (2710.35, 2709.36, "Obrigado Obrigado"),
+    (3165.7, 3160.85, "Grazie Obrigado"),
+]
+
+
+def test_segment_constructor_swaps_transposed_times():
+    # Producer invariant: one construction point, so no engine can emit a
+    # segment that would poison a saved meeting.
+    for start, end, text in REAL_MISTIMED_SEGMENTS:
+        seg = Segment(start=start, end=end, text=text)
+        assert seg.start == end
+        assert seg.end == start
+        assert seg.start <= seg.end
+
+
+def test_mistimed_meeting_stays_visible_and_heals(tmp_path, monkeypatch, caplog):
+    # Consumer fix: the loader heals transposed pairs instead of raising, so
+    # the meeting appears in history and opens — with one warning per process
+    # (not per scan, which previously produced 1271 log lines for one file).
+    import logging
+
+    import output as output_module
+
+    monkeypatch.setattr(output_module, "_MISTIMED_WARNED_STEMS", set())
+    stem = "meeting_2026-08-05_13-42-19"
+    payload = [{"start": 0.0, "end": 2.0, "speaker": "me", "text": "ok"}]
+    payload += [
+        {"start": start, "end": end, "speaker": "them", "text": text}
+        for start, end, text in REAL_MISTIMED_SEGMENTS
+    ]
+    (tmp_path / f"{stem}.json").write_text(
+        json.dumps(payload), encoding="utf-8"
+    )
+
+    with caplog.at_level(logging.WARNING):
+        meetings = list_saved_meetings(out_dir=tmp_path)
+    assert stem in [m["stem"] for m in meetings]
+
+    loaded = load_saved_meeting(stem, out_dir=tmp_path)
+    assert len(loaded["segments"]) == 5
+    assert all(seg.end >= seg.start for seg in loaded["segments"])
+
+    mistimed_warnings = [
+        r for r in caplog.records if "mistimed" in r.getMessage()
+    ]
+    assert len(mistimed_warnings) == 1
+    assert "4" in mistimed_warnings[0].getMessage()
+
+    # The next scan heals silently — no repeat spam.
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        list_saved_meetings(out_dir=tmp_path)
+    assert not [r for r in caplog.records if "mistimed" in r.getMessage()]
+
+
+def test_actually_malformed_meetings_are_still_skipped(tmp_path, monkeypatch, caplog):
+    import logging
+
+    import output as output_module
+
+    monkeypatch.setattr(output_module, "_MISTIMED_WARNED_STEMS", set())
+    # Non-numeric timestamps are genuinely corrupt, not healable.
+    (tmp_path / "meeting_bad.json").write_text(
+        json.dumps([{"start": "x", "end": 2.0, "speaker": "me", "text": "hi"}]),
+        encoding="utf-8",
+    )
+
+    with caplog.at_level(logging.WARNING):
+        meetings = list_saved_meetings(out_dir=tmp_path)
+
+    assert "meeting_bad" not in [m["stem"] for m in meetings]
+    assert any(
+        "skipping invalid saved meeting" in r.getMessage() for r in caplog.records
+    )
+
+
+def test_mtime_fallback_dates_use_local_time(tmp_path):
+    # Regression (bug-hunt 2026-09-21 batch): stems without the date pattern
+    # derive saved_at/day from the file mtime. The old code read it in UTC,
+    # shifting the history day by the local offset near midnight.
+    import os
+    from datetime import datetime
+
+    stem = "import_1756012345_me"
+    path = tmp_path / f"{stem}.json"
+    path.write_text(
+        json.dumps([{"start": 0.0, "end": 1.0, "speaker": "me", "text": "hi"}]),
+        encoding="utf-8",
+    )
+    ts = 1760000000
+    os.utime(path, (ts, ts))
+
+    loaded = load_saved_meeting(stem, out_dir=tmp_path)
+
+    expected = datetime.fromtimestamp(ts).astimezone()
+    assert loaded["saved_at"] == expected.isoformat()
+    assert loaded["day"] == expected.strftime("%Y-%m-%d")

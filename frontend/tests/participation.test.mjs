@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildParticipation } from '../src/lib/talktime.js';
+import { buildParticipation, participationColor, ROOM_HUES } from '../src/lib/talktime.js';
 
 const call = [
   { start: 0, end: 10, speaker: 'me', text: 'hello there friend' },
@@ -144,4 +144,34 @@ test('nothing but numbers: reducer output has no text leakage', () => {
   const json = JSON.stringify(stats);
   assert.ok(!json.includes('hello'));
   assert.ok(!json.includes('great'));
+});
+
+test('diarized speakers get distinct stable palette colors, not the shared them blue', () => {
+  const room = [
+    { start: 0, end: 10, speaker: 'me', text: 'hello' },
+    { start: 10, end: 20, speaker: 'them', speaker_id: 'speaker_1', text: 'a' },
+    { start: 20, end: 30, speaker: 'them', speaker_id: 'speaker_2', text: 'b' },
+    { start: 30, end: 40, speaker: 'them', speaker_id: 'speaker_3', text: 'c' },
+  ];
+  const stats = buildParticipation(room);
+  const byKey = Object.fromEntries(
+    stats.speakers.map((s) => [s.key, participationColor(s)]),
+  );
+  // Role-only buckets (Call) keep the transcript color language...
+  assert.equal(participationColor({ role: 'me', speakerId: null }), 'var(--talk-me)');
+  assert.equal(participationColor({ role: 'them', speakerId: null }), 'var(--talk-them)');
+  // ...while a diarized voice takes its palette hue even when its internal
+  // role is "them" — the bug painted every non-me Room speaker the same blue.
+  assert.equal(byKey.speaker_1, ROOM_HUES[1]);
+  assert.equal(byKey.speaker_2, ROOM_HUES[2]);
+  assert.equal(byKey.speaker_3, ROOM_HUES[3]);
+  assert.notEqual(byKey.speaker_2, byKey.speaker_3);
+  // Stable across meetings and cycling past the palette length.
+  assert.equal(
+    participationColor({ role: 'them', speakerId: 'speaker_2' }),
+    participationColor({ role: 'me', speakerId: 'speaker_2' }),
+  );
+  assert.equal(participationColor({ speakerId: 'speaker_9' }), ROOM_HUES[1]);
+  // Unknown/empty buckets fall back to the first hue (old behavior).
+  assert.equal(participationColor({}), ROOM_HUES[0]);
 });

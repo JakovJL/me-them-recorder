@@ -731,7 +731,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `types.py`: `Segment` — engine-agnostic unit. `speaker` is the stable
   role key (`me`/`them`/`unknown`) driving compatibility; diarized
   segments additionally carry optional stable `speaker_id`
-  (`speaker_1`, …) and optional `speaker_name`.
+  (`speaker_1`, …) and optional `speaker_name`. The constructor enforces
+  the producer invariant `end >= start` (a transposed pair swaps), so no
+  engine emission can poison a saved meeting.
 - `live.py`: `transcribe_live_chunk` — the Periodic-chunks option. Every
   `live_chunk_seconds` it drains new audio (`collect_chunk_samples`),
   transcribes through the hot pooled engine, and emits `partial` with
@@ -1093,7 +1095,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `.meta.json`, `.qa.json`, and `.analysis.json` sidecars so they are
   neither logged as invalid meetings nor scanned as transcripts — this
   also keeps the MCP stdio server's stderr clean); malformed files are
-  logged and skipped. Each row carries compact metadata including unique
+  logged and skipped, while merely mistimed segments (`end < start`) heal
+  by swapping — one warning per meeting per process, so a history scan can
+  neither hide a meeting nor spam the log over one bad line. Each row carries compact metadata including unique
   display speaker names, a validated `analysis_icon` (a known id or
   `null`), and the normalized `transcription` block — legacy meetings
   report empty fields rather than a guessed engine. The analysis schema
@@ -1103,7 +1107,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   meeting falls back to the first partial with a valid one.
 - `load_saved_meeting` validates the exact filename stem, reconstructs
   `Segment`s (reading `speaker_name` back, missing → `None`), and loads
-  the optional `.analysis.json`. The bridge blocks workspace replacement
+  the optional `.analysis.json`. `saved_at`/`day` come from the
+  date-stamped stem, or from the file mtime in the **local** timezone when
+  the stem carries no date pattern (imports, copies). The bridge blocks workspace replacement
   during active work, then restores transcript/analysis/source-audio
   availability and frontend state without changing on-disk schemas, and
   clears the ephemeral name/glossary state. The direct history-copy

@@ -617,8 +617,12 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   ribbon, one aligned row per speaker with share of total speech (sums
   to 100%), talk time, words/min, phrase count, average phrase length.
   Long low-density fragments (≥60 s under 30 words/min) are excluded as
-  unreliable. Nothing is written to disk, sent over the bridge, or
-  included in analysis prompts/exports by construction.
+  unreliable. Every diarized `speaker_id` takes its own stable palette
+  hue (`participationColor` in `talktime.js`, checked before the role so
+  a diarized voice never collapses into the shared them-blue); role-only
+  buckets keep the transcript colors. Nothing is written to disk, sent
+  over the bridge, or included in analysis prompts/exports by
+  construction.
 
 **Dialogs**
 

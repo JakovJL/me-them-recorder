@@ -13,7 +13,7 @@ import contextlib
 import json
 import logging
 import math
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 
@@ -32,13 +32,32 @@ def _safe_stem(stem: str) -> str:
     return value
 
 
-def _segments_from_payload(payload: object) -> list[Segment]:
+# Stems whose saved transcript needed the end<start heal. The warning fires
+# once per process per meeting so a recurring history scan (the same file is
+# parsed on every refresh and MCP query) cannot spam the log the way the old
+# per-scan "skipping invalid saved meeting" line did.
+_MISTIMED_WARNED_STEMS: set[str] = set()
+
+
+def _warn_mistimed_healed(stem: str, count: int) -> None:
+    if stem in _MISTIMED_WARNED_STEMS:
+        return
+    _MISTIMED_WARNED_STEMS.add(stem)
+    log.warning(
+        "healed %d mistimed segment(s) (end < start) in saved meeting %s",
+        count,
+        stem,
+    )
+
+
+def _segments_from_payload(payload: object, stem: str = "") -> list[Segment]:
     """Convert the stable transcript JSON schema back into Segment objects."""
     if isinstance(payload, dict) and "segments" in payload:
         payload = payload["segments"]
     if not isinstance(payload, list):
         raise ValueError("Файл транскрипта имеет неверный формат.")
     segments: list[Segment] = []
+    mistimed = 0
     for item in payload:
         if not isinstance(item, dict) or not isinstance(item.get("text"), str):
             raise ValueError("Файл транскрипта содержит повреждённый сегмент.")
@@ -57,10 +76,14 @@ def _segments_from_payload(payload: object) -> list[Segment]:
             not math.isfinite(start)
             or not math.isfinite(end)
             or start < 0
-            or end < start
             or (confidence is not None and not math.isfinite(confidence))
         ):
             raise ValueError("Файл транскрипта содержит некорректные числа.")
+        # A transposed pair (end < start) heals instead of failing the file:
+        # Segment's constructor swaps it, so the meeting stays visible in
+        # history instead of being dropped over one bad line.
+        if end < start:
+            mistimed += 1
         speaker = item.get("speaker")
         speaker_name = item.get("speaker_name")
         speaker_id = item.get("speaker_id")
@@ -75,6 +98,8 @@ def _segments_from_payload(payload: object) -> list[Segment]:
             speaker_id=(str(speaker_id) if speaker_id else None),
             language=(str(language) if language else None),
         ))
+    if mistimed:
+        _warn_mistimed_healed(stem, mistimed)
     return segments
 
 
@@ -97,7 +122,7 @@ def _load_saved_meeting(
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError("Не удалось прочитать сохранённый транскрипт.") from exc
     is_draft = isinstance(transcript_payload, dict) and transcript_payload.get("draft") is True
-    segments = _segments_from_payload(transcript_payload)
+    segments = _segments_from_payload(transcript_payload, stem=safe_stem)
 
     analysis = None
     analysis_path = out_dir / f"{safe_stem}.analysis.json"
@@ -113,9 +138,12 @@ def _load_saved_meeting(
             safe_stem, "meeting_%Y-%m-%d_%H-%M-%S"
         ).astimezone()
     except ValueError:
+        # Stems without the date pattern (imports, copies) fall back to the
+        # file mtime — interpreted in the LOCAL timezone, like the parsed
+        # stem above, so the history day never shifts by the UTC offset.
         saved_dt = datetime.fromtimestamp(
-            transcript_path.stat().st_mtime, tz=timezone.utc
-        )
+            transcript_path.stat().st_mtime
+        ).astimezone()
     saved_at = saved_dt.isoformat()
     # The local calendar day (YYYY-MM-DD) is derived from the same instant as
     # ``saved_at`` so the history calendar never re-parses timestamps or does

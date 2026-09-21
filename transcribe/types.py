@@ -41,6 +41,15 @@ class Segment:
     speaker_id: Optional[str] = None
     language: Optional[str] = None
 
+    def __post_init__(self) -> None:
+        # Producer invariant: the shared timeline expects end >= start. A
+        # transposed pair (observed in saved output: single-word lines with
+        # end ~4.6 s before start) must not poison a whole meeting, so the
+        # single construction point every engine and loader goes through
+        # swaps it instead of letting one bad segment kill the file.
+        if self.end < self.start:
+            self.start, self.end = self.end, self.start
+
 
 class DiarizationFailure(RuntimeError):
     """Speaker separation failed after a usable transcript was produced."""

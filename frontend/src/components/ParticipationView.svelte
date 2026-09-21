@@ -6,21 +6,17 @@
   import { BarChart3 } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
-  import { buildParticipation } from '../lib/talktime.js';
+  import { buildParticipation, participationColor } from '../lib/talktime.js';
   import { formatDuration } from '../lib/format.js';
   import { settings, themName, currentMeeting, transcript } from '../lib/store.js';
 
-  // Room speakers beyond me/them cycle a deterministic hue list; me/them keep
-  // the transcript's color language through component-local variables that
+  // Room speakers beyond me/them cycle the deterministic hue list inside
+  // talktime.js (keyed by the stable speaker number); me/them keep the
+  // transcript's color language through component-local variables that
   // light-theme indigo/studio override with a livelier amber for bar fills
   // (the text-safe theme tokens stay untouched for labels elsewhere).
-  const ROOM_HUES = ['#57c98d', '#c084fc', '#f472b6', '#60a5fa', '#fbbf24', '#34d399', '#f87171', '#a78bfa'];
-
   function hueFor(bucket) {
-    if (bucket.role === 'me') return 'var(--talk-me)';
-    if (bucket.role === 'them') return 'var(--talk-them)';
-    const number = speakerNumber(bucket.speakerId) || 0;
-    return ROOM_HUES[number % ROOM_HUES.length];
+    return participationColor(bucket || {});
   }
 
   function nameFor(bucket) {
