@@ -26,6 +26,8 @@ implementation details:
 | [`design/GLOSSARY_TEMPLATES.md`](design/GLOSSARY_TEMPLATES.md) | Implemented design for named glossary templates (canonical term + variants, apply before/after/re-transcribe). |
 | [`design/STREAMING_LIVE_TRANSCRIPTION.md`](design/STREAMING_LIVE_TRANSCRIPTION.md) | Proposed user-controlled quick transcript, native streaming runtime, model selection, and optional Whisper/Groq improvement. |
 | [`CONFLUENCE_PUBLICATION_WORKFLOW.md`](CONFLUENCE_PUBLICATION_WORKFLOW.md) | Safe two-stage workflow for drafting, automating, verifying, and handing off Confluence articles without publishing them. |
+| [`audits/bug-hunt-2026-09-21.md`](audits/bug-hunt-2026-09-21.md) | Bug-hunt findings of 2026-09-21 (recorded only, not fixed): invalid-meeting data loss, `set_engine` bypass gaps, download-plate states, dead code, artifacts. |
+| [`audits/test-suite-review-2026-09-21.md`](audits/test-suite-review-2026-09-21.md) | Test-suite necessity review of 2026-09-21 (suite untouched): two files to remove later, false duplicates, brittle-but-keep guards. |
 | [`superpowers/plans/2026-08-12-streaming-live-transcription.md`](superpowers/plans/2026-08-12-streaming-live-transcription.md) | Staged implementation plan for the quick-transcript lifecycle and native Call streaming. |
 
 ## Working rules
