@@ -1414,13 +1414,59 @@ def test_get_credentials_returns_token_keys(monkeypatch):
         "HF_TOKEN",
         "OPENROUTER_API_KEY",
         "CUSTOM_API_KEY",
+        "custom_profiles",
     } <= set(creds)
+
+
+def test_get_credentials_maps_every_custom_profile_id_to_its_key(monkeypatch):
+    from settings import Settings
+
+    monkeypatch.setenv("CUSTOM_API_KEY_LOCAL", "local-secret")
+    monkeypatch.setenv("CUSTOM_API_KEY", "legacy-secret")
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(
+        custom_api_profiles=[
+            {"id": "LOCAL", "name": "Local", "base_url": "http://x/v1", "model": "m",
+             "key_env": "CUSTOM_API_KEY_LOCAL"},
+            # A migrated profile still reports the legacy slot's value.
+            {"id": "CUSTOM", "name": "Custom", "base_url": "", "model": "",
+             "key_env": "CUSTOM_API_KEY"},
+            {"id": "NOKEY", "name": "No key", "base_url": "", "model": ""},
+        ],
+        custom_api_active_id="LOCAL",
+    )
+
+    assert api.get_credentials()["custom_profiles"] == {
+        "LOCAL": "local-secret",
+        "CUSTOM": "legacy-secret",
+        "NOKEY": "",
+    }
 
 
 def test_delete_credential_unknown_name(monkeypatch):
     api = WebApi.__new__(WebApi)
     res = api.delete_credential("NOT_A_TOKEN")
     assert res["ok"] is False
+
+
+def test_delete_credential_accepts_a_custom_profile_key(tmp_path, monkeypatch):
+    import credentials as credmod
+
+    env = tmp_path / ".env"
+    env.write_text('CUSTOM_API_KEY_LOCAL="local-secret"\n', encoding="utf-8")
+    monkeypatch.setattr(credmod, "ENV_FILE", env)
+    monkeypatch.setenv("CUSTOM_API_KEY_LOCAL", "local-secret")
+    api = WebApi.__new__(WebApi)
+    api._custom_models_cache = [{"id": "stale"}]
+    api._custom_models_cache_identity = ("http://x/v1", "local-secret")
+
+    res = api.delete_credential("CUSTOM_API_KEY_LOCAL")
+
+    assert res["ok"] is True
+    assert "CUSTOM_API_KEY_LOCAL" not in env.read_text(encoding="utf-8")
+    # The cached catalogue belonged to the deleted key and must not be reused.
+    assert api._custom_models_cache is None
+    assert api._custom_models_cache_identity is None
 
 
 def test_delete_credential_clears_value(monkeypatch, tmp_path):

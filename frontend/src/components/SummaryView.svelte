@@ -357,11 +357,16 @@
         </section>
         {/if}
 
-        <footer class="hint model">{$t('summary.model', {
-          model: displayModel($analysis.model_name, $analysis.model, $t),
-          parts: $analysis.parts,
-          usage: usageLabel($analysis.usage),
-        })}</footer>
+        <footer class="hint model">
+          {#if $analysis.profile_name}
+            <span class="profile-chip">{$t('summary.profile', { name: $analysis.profile_name })}</span>
+          {/if}
+          <span>{$t('summary.model', {
+            model: displayModel($analysis.model_name, $analysis.model, $t),
+            parts: $analysis.parts,
+            usage: usageLabel($analysis.usage),
+          })}</span>
+        </footer>
       </article>
     </div>
   {/if}
@@ -524,5 +529,13 @@
   .chapters li + li { margin-top: 12px; }
   .chapters p { margin-top: 2px; color: var(--text-dim); }
   .nothing { color: var(--text-dim); font-size: var(--font-size-control); }
-  .model { padding: 12px 2px 2px; border-top: 1px solid var(--border); }
+  .model { padding: 12px 2px 2px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+  /* Which Custom API profile produced this summary: the model line names the
+     model, this names the endpoint+key pair that served it. Old saved
+     analyses carry no profile and render exactly as before. */
+  .profile-chip {
+    align-self: center; padding: 1px 9px; border-radius: var(--radius-full);
+    color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent);
+    white-space: nowrap;
+  }
 </style>

@@ -150,14 +150,31 @@ The complete method list (grouped; every name is a real `WebApi` method):
   store), `cancel_question`, `ask_live_question`, `cancel_live_question`.
 - **Providers / credentials:** `set_analysis_provider`,
   `set_openrouter_model`, `list_openrouter_models`,
-  `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`,
-  `set_groq_analysis_model`, `list_groq_analysis_models` (curated catalog
+  `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`
+  (the historical check-catalogue → pick → enable path; always targets the
+  active profile), `set_groq_analysis_model`,
+  `list_groq_analysis_models` (curated catalog
   with `strict_tpm` + `max_chunk_chars` per model),
   `set_cerebras_analysis_model`, `list_cerebras_analysis_models`,
   `set_cerebras_reasoning_effort` (`low`/`medium`/`high`; the Summary
   reasoning toggle still owns on/off), `save_credentials` /
   `verify_credentials` / `get_credentials` / `delete_credential` (optional
   `cerebras` field beside `groq`/`hf`/`openrouter`).
+- **Custom API profiles:** `list_custom_profiles` (→ `{ok, profiles,
+  active_id, active, provider}`; entries are `{id, name, base_url, model,
+  active, has_key}` and never carry key values), `save_custom_profile(id,
+  name, base_url, model, api_key)` (creates when `id` is empty, updates
+  otherwise; **no** `/models` request, so the configuration saves with the
+  server down; an empty `api_key` keeps the stored key; a validation failure
+  returns `{ok: false, field, error}` naming `name`/`base_url`/`model`/`id`,
+  and the panel paints that input with a danger border instead of just
+  disabling the button), `select_custom_profile(id)`,
+  `delete_custom_profile(id)` (also deletes the profile's key),
+  `delete_custom_profile_key(id)`. Saving a profile that has both a base URL
+  and a model activates the provider (`provider: "custom"` in the payload);
+  an incomplete one is saved and selected for editing but leaves the current
+  provider alone. `get_credentials()` additionally returns
+  `custom_profiles: {id: key}` for the masked placeholder and reveal button.
 - **History / meetings:** `list_meetings`, `load_meeting`, `delete_meeting`,
   `rename_meeting`, `copy_saved_meeting`, `export_meeting`,
   `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` media-server URLs
@@ -289,7 +306,9 @@ chosen `mic` / `loopback` and `loopback_auto`; `ui_language` (one of the
 decorative-motion kill — spinners, progress, meters, and state colors
 always keep working); analysis fields (`analysis_provider`,
 `openrouter_model`, `custom_api_base_url`, `custom_api_model`,
-`analysis_focus`); `local_setup`; the global hotkeys; the global
+`custom_api_profiles` + `custom_api_active_id` — the profile list the panel
+edits, while the two single fields above remain the ACTIVE profile's
+projection — `analysis_focus`); `local_setup`; the global hotkeys; the global
 `glossary` and the ephemeral, non-persisted `meeting_glossary`; the fixed
 public `contact` payload; `transcript_is_draft`; `first_run_offer`
 (`"fresh"` / `"stuck"` / `null`, mapped by `bridge.applyFirstRunOffer`
@@ -617,7 +636,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   document with inline timestamp links; the focus panel (`Expandable`)
   with sections/emphasis/instructions saved via
   `set_analysis_focus_default`; the footer shows the human-friendly model
-  name and, when the pipeline reported it, the real token usage and cost.
+  name and, when the pipeline reported it, the real token usage and cost,
+  plus a chip naming the Custom API profile that produced the summary
+  (`summary.profile`, rendered only when the result recorded
+  `profile_name` — old saved analyses and other providers show the model
+  line alone).
 - `QuestionsView.svelte` — chat-style grounded Q&A: the user's own recent
   questions as suggestions (`settings.recent_questions`, seeded at
   startup and folded after each ask) — only in the fully clean empty
@@ -693,10 +716,30 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   provider-data consent), Groq (reuses the transcription key, curated
   catalog, strict-TPM warning), Cerebras (own key card, curated catalog,
   reasoning-effort dropdown, gpt-oss cannot-disable-reasoning hint), and
-  Custom API (HTTP(S) root, optional key, `/models` validation before a
-  model activates; a saved model stays visible during an outage).
+  Custom API (a chip row of named profiles + Add; name, base URL, optional
+  key, and model for the selected profile; "Load models" fills a catalogue
+  from the live server but the model ID can also be typed by hand; profile
+  deletion goes through `confirmDialog`, never `window.confirm`; a saved
+  model stays visible during an outage).
   OpenAI / DeepSeek API / Ollama are "coming soon" notes. Provider
-  metadata comes from `lib/analysis-providers.js`.
+  metadata comes from `lib/analysis-providers.js`. The header pill of the
+  active provider names the serving Custom API profile
+  (`settings.activeProfile`, falling back to the plain
+  `settings.activeProvider` label for the other providers, for a profile
+  without a name, and while the panel is collapsed; the full name stays in
+  the pill's `title` when it is ellipsized). All four panels share one
+  activation button — "Save and use" while inactive (it saves everything
+  belonging to the provider, then switches), "Provider active" and disabled
+  while active with nothing unsaved — and one success toast
+  (`settings.providerSelected`, `{{provider}}` = the panel's product name).
+  A model pick persists the moment it is chosen (`set_groq_analysis_model`,
+  `set_cerebras_analysis_model`, `set_cerebras_reasoning_effort`,
+  `set_openrouter_model`), which is what keeps the button purely about
+  activation; the Custom panel's button stays enabled while its form differs
+  from the stored profile — a Custom configuration must always be saveable (a
+  rotated key, a corrected URL) — and also while the active profile is still
+  incomplete: the profile is what serves requests, so a draft without a base
+  URL or model must not read as "Provider active".
 - `UpdateDialog.svelte` — plain-text release notes (never rendered as
   HTML), version/date/size metadata, SHA-256 and unsigned-SmartScreen
   notices, resumable download progress/cancel, explicit
@@ -980,9 +1023,12 @@ invocations are development diagnostics only.
   paid model or a manual ID without `:free` shows a cost warning and
   requires explicit confirmation. Models without declared strict-JSON
   support stay selectable with a compatibility warning.
-- Custom API has no OpenRouter privacy or paid-model warnings. The
-  Summary tab shows no preflight estimates — real provider usage (tokens,
-  and cost when reported) appears in the result footer after a run.
+- Custom API has no OpenRouter privacy or paid-model warnings. Named
+  profiles are a convenience layer over the same single active endpoint:
+  selecting a chip switches which profile the (optional) key, base URL, and
+  model come from, and the provider is served by whichever profile is
+  active. The Summary tab shows no preflight estimates — real provider usage
+  (tokens, and cost when reported) appears in the result footer after a run.
 - Folder cleanup requires confirmation, deletes only direct WAV/FLAC/Opus
   source files in `recordings/`, and is disabled during recording /
   transcription / analysis / Q&A. Key deletion is immediate.

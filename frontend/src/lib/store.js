@@ -40,6 +40,11 @@ export const settings = writable({
   cerebras_reasoning_effort: 'medium',
   custom_api_base_url: '',
   custom_api_model: '',
+  // Named Custom API endpoints. The backend list is authoritative: each entry
+  // is {id, name, base_url, model, active, has_key} and the projection above
+  // mirrors the active one. The key values live in credentials.customProfiles.
+  custom_api_profiles: [],
+  custom_api_active_id: '',
   ui_language: 'en',
   me_name: '',
   contact: {

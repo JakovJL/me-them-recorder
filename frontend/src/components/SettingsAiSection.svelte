@@ -25,13 +25,22 @@
   } from 'lucide-svelte';
 
   // Saved-credential state owned by the dialog (the API-keys section edits it).
-  // ``customKey`` carries the stored Custom API key for its masked placeholder.
-  export let credentials = { openrouter: false, groq: false, cerebras: false, customKey: '' };
+  // ``customProfiles`` maps each Custom API profile id to its stored key, for
+  // the masked placeholder and the reveal button of the profile being edited.
+  export let credentials = { openrouter: false, groq: false, cerebras: false, customProfiles: {} };
 
   const dispatch = createEventDispatcher();
 
   const RANDOM_MODEL = 'openrouter/free';
   const CUSTOM_MODEL = '__custom__';
+  // Provider names as the accordion shows them (product names stay
+  // untranslated, matching lib/analysis-providers.js).
+  const PROVIDER_LABELS = {
+    openrouter: 'Open Router',
+    groq: 'Groq',
+    cerebras: 'Cerebras',
+    custom: 'Custom API',
+  };
 
   // Accordion: clicking a provider button expands its settings panel and
   // collapses any other; clicking the open one again collapses it (null).
@@ -47,6 +56,11 @@
   // unfolds directly beneath the button (scales to many).
   const providers = ANALYSIS_PROVIDERS;
   let activeProvider = null;
+  // Custom API: the panel edits ONE named profile at a time. ``customProfileId``
+  // is that profile's id, or '' when the user is composing a new one (it is
+  // only persisted by Save, so "Add" never leaves junk behind).
+  let customProfileId = '';
+  let customProfileName = '';
   let customApiBaseUrl = '';
   let customApiKey = '';
   let customApiModel = '';
@@ -55,6 +69,7 @@
   let customModelsLoading = false;
   let customSaving = false;
   let customError = '';
+  let customFieldError = '';
   let showCustomApiKey = false;
   let groqAnalysisModel = '';
   let groqModels = [];
@@ -136,16 +151,42 @@
       : []),
     { value: CUSTOM_MODEL, label: $t('settings.customModelId') },
   ];
+  // ---- Custom API profiles ---------------------------------------------
+  $: customProfiles = $settings.custom_api_profiles || [];
+  $: customProfile = customProfiles.find((profile) => profile.id === customProfileId) || null;
+  $: customProviderActive = $settings.analysis_provider === 'custom';
+  // The provider pill names the Custom API profile that serves summary and
+  // Q&A: endpoint, model, and key all live per profile, so "Active" alone
+  // left the user guessing which service the next run would call.
+  $: activeCustomProfileName = String(
+    (customProfiles.find((profile) => profile.active) || {}).name || '',
+  ).trim();
+  // "Save" stays enabled while the form differs from the stored profile: the
+  // owner's invariant is that a configuration can always be saved — a key can
+  // be rotated, a URL corrected — even while this provider is the active one.
+  $: customDirty = !customProfile
+    || customProfileName.trim() !== customProfile.name
+    || customApiBaseUrl.trim().replace(/\/$/, '') !== customProfile.base_url
+    || customApiModel.trim() !== customProfile.model
+    || Boolean(customApiKey.trim());
+  // Which profile serves requests is the active profile, so the provider flag
+  // alone must not read as "active": a draft profile still missing its base
+  // URL or model leaves the button actionable ("Save and use") and the hint
+  // below explains what is missing, instead of claiming a state in which
+  // summary/Q&A would fail.
+  $: customIncomplete = !(customApiBaseUrl.trim() && customApiModel.trim());
+  $: customSaveDisabled = customSaving
+    || (customProviderActive && !customDirty && !customIncomplete);
+  $: customStoredKey = (credentials.customProfiles || {})[customProfileId] || '';
+  $: customModelChoice = customModels.some((model) => model.id === customApiModel)
+    ? customApiModel
+    : CUSTOM_MODEL;
   $: customModelOptions = [
-    ...(!customModelsLoaded && customApiModel
-      ? [{ value: customApiModel, label: customApiModel }]
-      : !customModelsLoaded
-        ? [{ value: '', label: $t('settings.loadModelsFirst') }]
-        : []),
     ...customModels.map((model) => ({
       value: model.id,
       label: model.name === model.id ? model.id : `${model.name} — ${model.id}`,
     })),
+    { value: CUSTOM_MODEL, label: $t('settings.customModelId') },
   ];
   $: groqModelOptions = groqModels.map((model) => ({
     value: model.id,
@@ -163,12 +204,22 @@
     { value: 'high', label: $t('settings.cerebrasEffortHigh') },
   ];
 
-  // Deleting the stored Custom API key used to clear the loaded model list in
-  // the dialog; keep that clear, now that the list lives here.
-  let lastCustomKey = credentials.customKey;
-  $: if (credentials.customKey !== lastCustomKey) {
-    lastCustomKey = credentials.customKey;
-    if (!credentials.customKey) {
+  // Header pill text for the active provider. Custom API names the profile
+  // that serves summary and Q&A — endpoint, model, and key all live per
+  // profile, so "Active" alone named no service; every other provider keeps
+  // the plain label. Declared as a reactive string, not a helper function:
+  // Svelte re-runs a markup expression when the identifiers it names change,
+  // and a function call would pin the label to its first render.
+  $: customPillLabel = activeCustomProfileName
+    ? $t('settings.activeProfile', { name: activeCustomProfileName })
+    : $t('settings.activeProvider');
+
+  // Deleting a profile's stored key invalidates the catalogue that was loaded
+  // with it; keep that clear, per profile, now that the list lives here.
+  let lastCustomKey = customStoredKey;
+  $: if (customStoredKey !== lastCustomKey) {
+    lastCustomKey = customStoredKey;
+    if (!customStoredKey) {
       customModels = [];
       customModelsLoaded = false;
     }
@@ -182,11 +233,9 @@
     groqAnalysisModel = $settings.groq_analysis_model || '';
     cerebrasModel = $settings.cerebras_model || '';
     cerebrasReasoningEffort = $settings.cerebras_reasoning_effort || 'medium';
-    customApiBaseUrl = $settings.custom_api_base_url || '';
-    customApiModel = $settings.custom_api_model || '';
-    customModels = [];
-    customModelsLoaded = false;
-    customError = '';
+    loadCustomProfile(
+      customProfiles.find((profile) => profile.active) || customProfiles[0] || null,
+    );
     modelSearch = '';
     modelKind = 'all';
     modelSort = 'name';
@@ -196,12 +245,100 @@
     loadCerebrasModels();
   });
 
+  // ``profile`` null = compose a new one (the store's active projection
+  // prefills the URL, so a legacy single-slot install starts from its values).
+  function loadCustomProfile(profile) {
+    customProfileId = profile ? profile.id : '';
+    customProfileName = profile ? profile.name : '';
+    customApiBaseUrl = profile ? profile.base_url : ($settings.custom_api_base_url || '');
+    customApiModel = profile ? profile.model : ($settings.custom_api_model || '');
+    customApiKey = '';
+    showCustomApiKey = false;
+    customModels = [];
+    customModelsLoaded = false;
+    customError = '';
+    customFieldError = '';
+  }
+
+  // Refresh the store from any profile mutation payload (list/save/select/
+  // delete all carry the full list plus the active profile's projection).
+  function applyProfilesPayload(r) {
+    settings.update((s) => ({
+      ...s,
+      custom_api_profiles: Array.isArray(r.profiles) ? r.profiles : s.custom_api_profiles,
+      custom_api_active_id: typeof r.active_id === 'string' ? r.active_id : s.custom_api_active_id,
+      custom_api_base_url: 'active' in r ? (r.active?.base_url || '') : s.custom_api_base_url,
+      custom_api_model: 'active' in r ? (r.active?.model || '') : s.custom_api_model,
+      analysis_provider: r.provider || s.analysis_provider,
+    }));
+  }
+
+  function customCallFailed(r) {
+    return r?.error ? $msg(r.error) : $t('settings.customApiSaveError');
+  }
+
+  // "Specify ID manually…" keeps whatever was typed; picking a catalogue entry
+  // fills the model field with it.
+  function chooseCustomModel(modelId) {
+    if (modelId === CUSTOM_MODEL) return;
+    customApiModel = modelId;
+  }
+
+  async function selectCustomProfile(id) {
+    if (id === customProfileId) return;
+    const r = await call('select_custom_profile', id);
+    if (!r?.ok) {
+      showToast(customCallFailed(r), 'error');
+      return;
+    }
+    applyProfilesPayload(r);
+    loadCustomProfile((r.profiles || []).find((profile) => profile.id === id) || null);
+  }
+
+  async function deleteCustomProfile() {
+    const profile = customProfile;
+    if (!profile) return;
+    const confirmed = await confirmDialog({
+      title: $t('settings.customProfileDelete'),
+      message: $t('settings.customProfileDeleteBody', { name: profile.name }),
+      confirmLabel: $t('dialog.delete'),
+      cancelLabel: $t('dialog.cancel'),
+    });
+    if (!confirmed) return;
+    const r = await call('delete_custom_profile', profile.id);
+    if (!r?.ok) {
+      showToast(customCallFailed(r), 'error');
+      return;
+    }
+    applyProfilesPayload(r);
+    // The backend promotes the next profile; the panel follows it.
+    loadCustomProfile(
+      (r.profiles || []).find((item) => item.active) || (r.profiles || [])[0] || null,
+    );
+    dispatch('credentialsChanged');
+  }
+
+  async function deleteCustomProfileKey() {
+    const profile = customProfile;
+    if (!profile || !customStoredKey) return;
+    const r = await call('delete_custom_profile_key', profile.id);
+    if (!r?.ok) {
+      showToast(customCallFailed(r), 'error');
+      return;
+    }
+    applyProfilesPayload(r);
+    customApiKey = '';
+    showCustomApiKey = false;
+    dispatch('credentialsChanged');
+    showToast($t('settings.keyDeleted'), 'info');
+  }
+
   function revealCustomApiKey() {
     showCustomApiKey = !showCustomApiKey;
     // Revealing fills the field from the stored key so the next Load/Save uses
     // it, exactly like the keys section's reveal buttons.
-    if (showCustomApiKey && !customApiKey && credentials.customKey) {
-      customApiKey = credentials.customKey;
+    if (showCustomApiKey && !customApiKey && customStoredKey) {
+      customApiKey = customStoredKey;
     }
   }
 
@@ -224,49 +361,67 @@
     customApiBaseUrl = r.base_url;
     customModels = Array.isArray(r.models) ? r.models : [];
     customModelsLoaded = true;
-    if (!customModels.some((model) => model.id === customApiModel)) {
+    // A hand-typed model ID is a valid configuration, so the catalogue only
+    // fills an empty field instead of overwriting what the user wrote.
+    if (!customApiModel.trim()) {
       customApiModel = customModels[0]?.id || '';
     }
   }
 
-  async function saveCustomApi() {
-    if (customSaving || !customModelsLoaded) return;
+  // The one save path for Custom API: persist the profile WITHOUT requiring a
+  // live server (validation names the offending field instead of just
+  // disabling the button), then activate the provider when the profile has
+  // both a base URL and a model — "save now, pick a model later" stays valid.
+  async function saveCustomProfile() {
+    if (customSaving) return;
     customSaving = true;
     customError = '';
+    customFieldError = '';
     const r = await call(
-      'save_custom_api',
+      'save_custom_profile',
+      customProfileId,
+      customProfileName,
       customApiBaseUrl,
       customApiModel,
       customApiKey,
     );
     customSaving = false;
     if (!r?.ok) {
-      customError = r?.error ? $msg(r.error) : $t('settings.customApiSaveError');
+      customFieldError = r?.field || '';
+      customError = customCallFailed(r);
       return;
     }
     customApiKey = '';
     showCustomApiKey = false;
-    customApiBaseUrl = r.base_url;
-    customApiModel = r.model;
-    settings.update((s) => ({
-      ...s,
-      analysis_provider: 'custom',
-      custom_api_base_url: r.base_url,
-      custom_api_model: r.model,
-    }));
-    // The keys section shows the stored Custom API key; refresh its copy.
+    const profile = r.profile || null;
+    if (profile) {
+      customProfileId = profile.id;
+      customProfileName = profile.name;
+      customApiBaseUrl = profile.base_url;
+      customApiModel = profile.model;
+    }
+    applyProfilesPayload(r);
+    // The stored keys changed too (a saved or moved profile key).
     dispatch('credentialsChanged');
-    showToast($t('settings.customApiSaved'), 'ok');
+    showToast(
+      r.activated
+        ? $t('settings.providerSelected', { provider: PROVIDER_LABELS.custom })
+        : $t('settings.customApiSaved'),
+      'ok',
+    );
   }
 
   async function useOpenrouter() {
+    // "Save and use" keeps every provider-owned choice: the current model
+    // selection is saved even when it was typed by hand.
+    if (!(await saveOpenrouterModel(false))) return;
     const r = await call('set_analysis_provider', 'openrouter');
     if (!r?.ok) {
       showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
       return;
     }
     settings.update((s) => ({ ...s, analysis_provider: 'openrouter' }));
-    showToast($t('settings.openrouterSelected'), 'ok');
+    showToast($t('settings.providerSelected', { provider: PROVIDER_LABELS.openrouter }), 'ok');
   }
 
   async function loadGroqModels() {
@@ -285,23 +440,28 @@
     }
   }
 
-  async function useGroq() {
-    const save = await call('set_groq_analysis_model', groqAnalysisModel);
-    if (!save?.ok) {
-      showToast(save?.error ? $msg(save.error) : $t('settings.saveError', { error: '' }), 'error');
-      return;
+  // The model pick persists as soon as it is chosen, so the provider's save
+  // button is purely "activate this provider" — the same contract on all four
+  // panels (and the reason the button disables while it is already active).
+  async function persistGroqModel(model) {
+    const r = await call('set_groq_analysis_model', model);
+    if (!r?.ok) {
+      showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
+      return false;
     }
+    settings.update((s) => ({ ...s, groq_analysis_model: model }));
+    return true;
+  }
+
+  async function useGroq() {
+    if (!(await persistGroqModel(groqAnalysisModel))) return;
     const r = await call('set_analysis_provider', 'groq');
     if (!r?.ok) {
       showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
       return;
     }
-    settings.update((s) => ({
-      ...s,
-      analysis_provider: 'groq',
-      groq_analysis_model: groqAnalysisModel,
-    }));
-    showToast($t('settings.groqSelected'), 'ok');
+    settings.update((s) => ({ ...s, analysis_provider: 'groq' }));
+    showToast($t('settings.providerSelected', { provider: PROVIDER_LABELS.groq }), 'ok');
   }
 
   async function loadCerebrasModels() {
@@ -320,29 +480,36 @@
     }
   }
 
+  async function persistCerebrasModel(model) {
+    const r = await call('set_cerebras_analysis_model', model);
+    if (!r?.ok) {
+      showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
+      return false;
+    }
+    settings.update((s) => ({ ...s, cerebras_model: model }));
+    return true;
+  }
+
+  async function persistCerebrasEffort(effort) {
+    const r = await call('set_cerebras_reasoning_effort', effort);
+    if (!r?.ok) {
+      showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
+      return false;
+    }
+    settings.update((s) => ({ ...s, cerebras_reasoning_effort: effort }));
+    return true;
+  }
+
   async function useCerebras() {
-    const save = await call('set_cerebras_analysis_model', cerebrasModel);
-    if (!save?.ok) {
-      showToast(save?.error ? $msg(save.error) : $t('settings.saveError', { error: '' }), 'error');
-      return;
-    }
-    const effort = await call('set_cerebras_reasoning_effort', cerebrasReasoningEffort);
-    if (!effort?.ok) {
-      showToast(effort?.error ? $msg(effort.error) : $t('settings.saveError', { error: '' }), 'error');
-      return;
-    }
+    if (!(await persistCerebrasModel(cerebrasModel))) return;
+    if (!(await persistCerebrasEffort(cerebrasReasoningEffort))) return;
     const r = await call('set_analysis_provider', 'cerebras');
     if (!r?.ok) {
       showToast(r?.error ? $msg(r.error) : $t('settings.saveError', { error: '' }), 'error');
       return;
     }
-    settings.update((s) => ({
-      ...s,
-      analysis_provider: 'cerebras',
-      cerebras_model: cerebrasModel,
-      cerebras_reasoning_effort: cerebrasReasoningEffort,
-    }));
-    showToast($t('settings.cerebrasSelected'), 'ok');
+    settings.update((s) => ({ ...s, analysis_provider: 'cerebras' }));
+    showToast($t('settings.providerSelected', { provider: PROVIDER_LABELS.cerebras }), 'ok');
   }
 
   function syncOpenrouterModelChoice() {
@@ -451,18 +618,19 @@
     if (requirePaidConfirmation && !(await confirmPaidModel(openrouterModel))) {
       openrouterModel = $settings.openrouter_model || RANDOM_MODEL;
       syncOpenrouterModelChoice();
-      return;
+      return false;
     }
     const r = await call('set_openrouter_model', openrouterModel);
     if (!r.ok) {
       openrouterModel = $settings.openrouter_model || RANDOM_MODEL;
       syncOpenrouterModelChoice();
       showToast(r.error, 'error');
-      return;
+      return false;
     }
     openrouterModel = r.model;
     syncOpenrouterModelChoice();
     settings.update((s) => ({ ...s, openrouter_model: r.model }));
+    return true;
   }
 
   async function setOpenrouterDataCollection(event) {
@@ -513,7 +681,10 @@
         <span class="provider-label">{p.label}</span>
         <span class="provider-trailing">
           {#if $settings.analysis_provider === p.key}
-            <span class="status-pill ok active-provider">{$t('settings.activeProvider')}</span>
+            <span
+              class="status-pill ok active-provider"
+              title={p.key === 'custom' ? customPillLabel : null}
+            >{p.key === 'custom' ? customPillLabel : $t('settings.activeProvider')}</span>
           {/if}
           <ChevronDown size={15} class="chev" aria-hidden="true" />
         </span>
@@ -676,7 +847,7 @@
       <Check size={16} />
       {$settings.analysis_provider === 'openrouter'
         ? $t('settings.providerActive')
-        : $t('settings.useProvider')}
+        : $t('settings.saveAndUse')}
     </button>
   </div>
 </section>
@@ -709,7 +880,7 @@
       options={groqModelOptions}
       disabled={groqModelsLoading || !groqModelsLoaded}
       ariaLabel={$t('settings.selectModel')}
-      on:change={(e) => (groqAnalysisModel = e.detail)}
+      on:change={(e) => { groqAnalysisModel = e.detail; persistGroqModel(e.detail); }}
     />
   </div>
   {#if groqError}<div class="hint model-error">{groqError}</div>{/if}
@@ -724,12 +895,13 @@
     <button
       class="btn btn-primary save"
       on:click={useGroq}
-      disabled={groqModelsLoading || !groqModelsLoaded || !groqAnalysisModel}
+      disabled={groqModelsLoading || !groqModelsLoaded || !groqAnalysisModel
+        || $settings.analysis_provider === 'groq'}
     >
       <Check size={16} />
       {$settings.analysis_provider === 'groq'
-        ? $t('settings.saveAndUse')
-        : $t('settings.useProvider')}
+        ? $t('settings.providerActive')
+        : $t('settings.saveAndUse')}
     </button>
   </div>
 </section>
@@ -760,7 +932,7 @@
       options={cerebrasModelOptions}
       disabled={cerebrasModelsLoading || !cerebrasModelsLoaded}
       ariaLabel={$t('settings.selectModel')}
-      on:change={(e) => (cerebrasModel = e.detail)}
+      on:change={(e) => { cerebrasModel = e.detail; persistCerebrasModel(e.detail); }}
     />
   </div>
   {#if cerebrasError}<div class="hint model-error">{cerebrasError}</div>{/if}
@@ -778,7 +950,7 @@
       value={cerebrasReasoningEffort}
       options={cerebrasEffortOptions}
       ariaLabel={$t('settings.cerebrasReasoning')}
-      on:change={(e) => (cerebrasReasoningEffort = e.detail)}
+      on:change={(e) => { cerebrasReasoningEffort = e.detail; persistCerebrasEffort(e.detail); }}
     />
   </div>
   {#if selectedCerebrasModel && selectedCerebrasModel.reasoning_off === false}
@@ -791,12 +963,13 @@
     <button
       class="btn btn-primary save"
       on:click={useCerebras}
-      disabled={cerebrasModelsLoading || !cerebrasModelsLoaded || !cerebrasModel}
+      disabled={cerebrasModelsLoading || !cerebrasModelsLoaded || !cerebrasModel
+        || $settings.analysis_provider === 'cerebras'}
     >
       <Check size={16} />
       {$settings.analysis_provider === 'cerebras'
-        ? $t('settings.saveAndUse')
-        : $t('settings.useProvider')}
+        ? $t('settings.providerActive')
+        : $t('settings.saveAndUse')}
     </button>
   </div>
 </section>
@@ -814,12 +987,42 @@
     <span>{$t('settings.customApiPrivacyDesc')}</span>
   </div>
 
+  <span class="eyebrow field-label">{$t('settings.customProfiles')}</span>
+  <div class="profile-row" role="group" aria-label={$t('settings.customProfiles')}>
+    {#each customProfiles as profile (profile.id)}
+      <button
+        class="profile-chip"
+        class:active={profile.id === customProfileId}
+        aria-pressed={profile.id === customProfileId}
+        title={profile.base_url || $t('settings.customProfileIncomplete')}
+        on:click={() => selectCustomProfile(profile.id)}
+      >
+        {profile.name}
+        {#if profile.has_key}<span class="profile-key-dot" aria-hidden="true">•</span>{/if}
+      </button>
+    {/each}
+    <button class="profile-chip add" on:click={() => loadCustomProfile(null)}>
+      + {$t('settings.customProfileAdd')}
+    </button>
+  </div>
+
+  <label class="eyebrow field-label" for="custom-profile-name-input">{$t('settings.customProfileName')}</label>
+  <input
+    id="custom-profile-name-input"
+    class="input model-input"
+    class:field-error={customFieldError === 'name'}
+    bind:value={customProfileName}
+    on:input={() => (customFieldError = '')}
+    placeholder={$t('settings.customProfileNamePlaceholder')}
+  />
+
   <label class="eyebrow field-label" for="custom-api-url">{$t('settings.customApiBaseUrl')}</label>
   <input
     id="custom-api-url"
     class="input model-input"
+    class:field-error={customFieldError === 'base_url'}
     bind:value={customApiBaseUrl}
-    on:input={() => { customModelsLoaded = false; customError = ''; }}
+    on:input={() => { customModelsLoaded = false; customError = ''; customFieldError = ''; }}
     placeholder="http://127.0.0.1:11434/v1"
   />
   <span class="hint">{$t('settings.customApiBaseUrlHint')}</span>
@@ -831,16 +1034,16 @@
       class="input"
       type={showCustomApiKey ? 'text' : 'password'}
       bind:value={customApiKey}
-      on:input={() => { customModelsLoaded = false; customError = ''; }}
-      placeholder={credentials.customKey ? mask(credentials.customKey) : $t('settings.customApiKeyOptional')}
+      on:input={() => (customError = '')}
+      placeholder={customStoredKey ? mask(customStoredKey) : $t('settings.customApiKeyOptional')}
     />
     <button class="btn btn-icon reveal" on:click={revealCustomApiKey} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
       {#if showCustomApiKey}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
     </button>
     <button
       class="btn btn-icon danger"
-      on:click={() => dispatch('deleteKey', 'CUSTOM_API_KEY')}
-      disabled={!credentials.customKey}
+      on:click={deleteCustomProfileKey}
+      disabled={!customStoredKey}
       aria-label={$t('settings.keyDeleted')}
       title={$t('settings.keyDeleted')}
     ><Trash2 size={16} /></button>
@@ -855,19 +1058,40 @@
       <RefreshCw class={customModelsLoading ? 'spin' : ''} size={16} />
       {customModelsLoading ? $t('settings.loadingModels') : $t('settings.loadModels')}
     </button>
+    {#if customProfile}
+      <button class="btn btn-icon danger delete-profile" on:click={deleteCustomProfile} aria-label={$t('settings.customProfileDelete')} title={$t('settings.customProfileDelete')}>
+        <Trash2 size={16} />
+      </button>
+    {/if}
   </div>
 
-  <label class="eyebrow field-label" for="custom-api-model">{$t('settings.selectModel')}</label>
-  <div class="model-row">
-    <Dropdown
-      id="custom-api-model"
-      value={customApiModel}
-      options={customModelOptions}
-      disabled={!customModelsLoaded || customModelsLoading}
-      ariaLabel={$t('settings.selectModel')}
-      on:change={(e) => (customApiModel = e.detail)}
+  <span class="eyebrow field-label">{$t('settings.selectModel')}</span>
+  {#if customModelsLoaded}
+    <div class="model-row">
+      <Dropdown
+        id="custom-api-model"
+        value={customModelChoice}
+        options={customModelOptions}
+        disabled={customModelsLoading}
+        ariaLabel={$t('settings.selectModel')}
+        on:change={(e) => chooseCustomModel(e.detail)}
+      />
+    </div>
+  {/if}
+  {#if !customModelsLoaded || customModelChoice === CUSTOM_MODEL}
+    <input
+      id="custom-api-model-input"
+      class="input model-input"
+      class:field-error={customFieldError === 'model'}
+      bind:value={customApiModel}
+      on:input={() => (customError = '')}
+      placeholder={$t('settings.customApiModelPlaceholder')}
+      aria-label={$t('settings.selectModel')}
     />
-  </div>
+  {/if}
+  {#if customIncomplete}
+    <span class="hint">{$t('settings.customProfileIncomplete')}</span>
+  {/if}
 
   {#if customError}<div class="hint model-error">{customError}</div>{/if}
 
@@ -879,11 +1103,15 @@
   <div class="actions">
     <button
       class="btn btn-primary save"
-      on:click={saveCustomApi}
-      disabled={customSaving || !customModelsLoaded || !customApiModel}
+      on:click={saveCustomProfile}
+      disabled={customSaveDisabled}
     >
       {#if customSaving}<Loader class="spin" size={16} />{:else}<Save size={16} />{/if}
-      {customSaving ? $t('settings.saving') : $t('settings.saveAndUse')}
+      {customSaveDisabled
+        ? $t('settings.providerActive')
+        : customSaving
+          ? $t('settings.saving')
+          : $t('settings.saveAndUse')}
     </button>
   </div>
 </section>
@@ -937,6 +1165,9 @@
   .provider-btn:hover :global(svg.chev) { color: var(--text); }
   .provider-btn.open :global(svg.chev) { color: var(--on-accent); transform: rotate(180deg); }
   .provider-btn.open .active-provider { color: var(--on-accent); background: rgba(38, 34, 27, 0.14); }
+  /* A profile name can be long, and the pill shares the row with the provider
+     label: cap it and keep the full text in the title attribute. */
+  .active-provider { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
   .provider-panel {
     margin: 8px 0 4px; padding-left: 14px; border-left: 2px solid var(--border);
   }
@@ -967,6 +1198,29 @@
   .search-row .refresh { flex: 0 0 36px; height: 36px; border: 1px solid var(--border); background: var(--bg-elev-2); }
   .field-label { margin-bottom: -8px; }
   .model-input { width: 100%; }
+  /* Validation names the field instead of just disabling the save button: the
+     offending input gets the theme's danger border. */
+  .input.field-error { border-color: var(--danger-border); }
+  .input.field-error:focus {
+    border-color: var(--danger-border);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger-border) 22%, transparent);
+  }
+  .profile-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .profile-chip {
+    display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+    padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--bg-elev-2); color: var(--text-dim); cursor: pointer;
+    font-size: var(--font-size-caption); overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: background var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+  }
+  .profile-chip:hover { color: var(--text); border-color: var(--accent); }
+  .profile-chip.active { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+  .profile-chip.add { border-style: dashed; }
+  .profile-chip.add:hover { color: var(--text); }
+  .profile-key-dot { color: var(--accent); font-size: 1.1em; line-height: 1; }
+  .profile-chip.active .profile-key-dot { color: var(--on-accent); }
+  .delete-profile { flex: 0 0 36px; height: 36px; border: 1px solid var(--border); background: var(--bg-elev-2); }
   .model-error { color: var(--warning-text); }
   .catalog-hint { display: flex; flex-wrap: wrap; gap: 6px; }
   .notice {

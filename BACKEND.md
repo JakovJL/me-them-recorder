@@ -35,7 +35,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `native`, `config.LOCAL_ENGINE_KEYS`) — the remembered local engine the
   sidebar Type toggle restores after a Cloud session; analysis fields
   (`analysis_provider`, OpenRouter model + privacy policy, Groq/Cerebras
-  models + reasoning effort, Custom API base URL/model); language; mic/
+  models + reasoning effort, Custom API profiles); language; mic/
   loopback identity + Auto; source-audio format/deletion; both auto-save
   flags; theme + `theme_style`; `ui_language`; first-run keys
   (`local_runtime_prompt_seen`, `first_run_guide_done` bool default false,
@@ -846,7 +846,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `model_name` from the provider's cached catalogue (never a network
   call) to both result kinds and back-fills it onto saved analyses loaded
   by `load_meeting`; analyses saved before `provider` existed read as
-  OpenRouter.
+  OpenRouter. A Custom-API summary additionally carries `profile_name` —
+  the active profile captured at admission, like its base URL, so the
+  footer names the profile that actually ran even if the user switches
+  afterwards; other providers never carry the key, and analyses saved
+  before profiles existed simply omit it.
 - Chunking: long transcripts split at `Segment` boundaries, processed
   independently, consolidated in a final request. The per-part cap is
   model-aware — `chunk_cap_for_context` allows `context_length // 2`,
@@ -985,18 +989,58 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   text-part, provider `parsed`, and JSON-part message content are
   normalized before schema validation.
 - Credentials: `OPENROUTER_API_KEY` (verify `GET /api/v1/key`),
-  `CEREBRAS_API_KEY` (verify `GET /v1/models`), and the optional
-  `CUSTOM_API_KEY` (sent as `Authorization: Bearer` when non-empty;
-  empty supports unauthenticated local servers) live in the git-ignored
-  `.env` with the same private-file lifecycle including atomic deletion.
+  `CEREBRAS_API_KEY` (verify `GET /v1/models`), and one optional key per
+  Custom API profile — `CUSTOM_API_KEY_<ID>` (sent as `Authorization:
+  Bearer` when non-empty; empty supports unauthenticated local servers) —
+  live in the git-ignored `.env` with the same private-file lifecycle.
+  `write_token(name, value)` writes a single variable atomically (read →
+  replace the one line → sibling `.env.tmp` → rename → activate in the
+  process environment; an empty value removes the variable), and
+  `delete_token` accepts profile variables beside the five fixed tokens.
   The Custom transport (`_urlopen`) sends loopback hosts through a
   direct no-proxy opener (a machine-wide VPN proxy would otherwise
   intercept and drop `127.0.0.1`); remote hosts keep the ordinary
   `urlopen` path; URL/auth/catalogue/404/rate-limit/connection/
   invalid-response failures map to localized keys.
-- Custom API profile: `analysis_provider` is `openrouter` for old/partial
-  settings; a valid Custom profile stores `custom_api_base_url` and
-  `custom_api_model` (switching back to OpenRouter preserves them). The
+- **Custom API profiles** (`custom_api_profiles` + `custom_api_active_id`):
+  `[{id, name, base_url, model, key_env}]`, one entry per configured
+  OpenAI-compatible endpoint, capped at 20. The id is env-safe
+  (`[A-Z0-9_]+`, derived from the name, `CUSTOM`/`_2` fallbacks) and never
+  changes, so renaming a profile keeps its saved key; `key_env` names the
+  `.env` variable holding that profile's key (canonical
+  `CUSTOM_API_KEY_<ID>`). The list is authoritative and
+  `custom_api_base_url` / `custom_api_model` remain a **projection of the
+  active profile** — `settings.load()`, every bridge writer, and
+  `_store_custom_profiles` keep them in sync, because the analysis
+  transport, the glossary-readiness check, and the frontend store read that
+  single slot. Migration: a file without profiles but with a legacy base
+  URL and/or model loads as one profile named "Custom" (id `CUSTOM`,
+  `key_env = CUSTOM_API_KEY`) and becomes the active one, so an existing
+  installation keeps its endpoint and key with nothing to reconfigure; a
+  file WITH profiles wins over the legacy pair, which is then overwritten
+  by the projection. A stored URL that no longer parses loads empty (the
+  entry stays repairable), a malformed id drops only that entry, and a
+  stored active id that matches nothing falls back to the first profile.
+  Bridge: `list_custom_profiles`, `save_custom_profile(id, name, base_url,
+  model, api_key)` (no `/models` call — saves offline; empty `api_key`
+  keeps the stored key; a non-empty one moves a migrated profile off the
+  legacy variable onto its canonical one and deletes the old line;
+  returns `field` for the offending input), `select_custom_profile`,
+  `delete_custom_profile` (removes the profile and its key, promotes the
+  next profile, and deliberately leaves `analysis_provider` alone — an
+  incomplete successor reads as not-configured through the ordinary
+  readiness checks), `delete_custom_profile_key`. `save_custom_profile`
+  activates the provider only when the saved profile has both a base URL
+  and a model; every payload carries `provider`, `profiles`, `active_id`,
+  and `active`, and a `settings` event mirrors them. `_analysis_key_for
+  ("custom")` resolves the active profile's key at call time — with no
+  profile at all it falls back to the historical in-memory
+  `_custom_api_key` snapshot, which is also the migration's key source
+  until a key is saved for the profile. The
+  single-slot rules below still describe the active profile's behavior.
+- Custom API profile transport: `analysis_provider` is `openrouter` for
+  old/partial settings; a valid active profile stores `custom_api_base_url`
+  and `custom_api_model` (switching back to OpenRouter preserves them). The
   URL accepts HTTP/HTTPS including localhost, is normalized without a
   trailing slash, and must be the API root — the adapter appends
   `/models` and `/chat/completions` and never sends OpenRouter-specific

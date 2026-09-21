@@ -24,7 +24,16 @@ from config import (
     valid_openrouter_model_id,
 )
 
+from analysis.custom_api import normalize_base_url
 from analysis.core import MAX_CHUNK_CHARS
+from settings import (
+    LEGACY_CUSTOM_KEY_ENV,
+    MAX_CUSTOM_PROFILE_MODEL,
+    MAX_CUSTOM_PROFILES,
+    active_custom_profile,
+    custom_profile_key_env,
+    derive_custom_profile_id,
+)
 
 from gui.webapi._common import (
     _ANALYSIS_PHASE_EMIT_INTERVAL as analysis_phase_emit_interval,
@@ -167,8 +176,8 @@ class AnalysisMixin:
                 "error": msg("error.unknownAnalysisProvider", value=provider),
             }
         if provider == "custom" and (
-            not self.settings.custom_api_base_url
-            or not self.settings.custom_api_model
+            not str(self.settings.custom_api_base_url or "").strip()
+            or not str(self.settings.custom_api_model or "").strip()
         ):
             return {"ok": False, "error": msg("error.customApiNotConfigured")}
         self.settings.analysis_provider = provider
@@ -232,12 +241,318 @@ class AnalysisMixin:
         self._custom_models_cache_identity = identity
         return {"ok": True, "base_url": normalized_url, "models": models}
 
-    def save_custom_api(self, base_url: str, model: str, api_key: str = "") -> dict:
-        """Validate, persist, and activate the Custom API provider."""
+    # --------------------------------------------------- custom API profiles
+    def _custom_profile_name(self) -> str:
+        """Display name of the active Custom API profile, or "".
+
+        Recorded with the result so the summary footer can name the profile
+        that ran it: endpoint, model, and key all live per profile, so the
+        provider label alone does not say which service spent the tokens.
+        """
+        profile = active_custom_profile(
+            self.settings.custom_api_profiles, self.settings.custom_api_active_id
+        )
+        return str((profile or {}).get("name") or "").strip()
+
+    def _custom_profiles_snapshot(self) -> list[dict]:
+        """The profile list for the UI: no key values, only whether one exists."""
+        from credentials import custom_profile_key
+
+        active_id = self.settings.custom_api_active_id
+        return [
+            {
+                "id": str(profile.get("id") or ""),
+                "name": str(profile.get("name") or ""),
+                "base_url": str(profile.get("base_url") or ""),
+                "model": str(profile.get("model") or ""),
+                "active": str(profile.get("id") or "") == active_id,
+                "has_key": bool(custom_profile_key(profile)),
+            }
+            for profile in self.settings.custom_api_profiles
+        ]
+
+    def _custom_profiles_payload(self, **extra) -> dict:
+        """The profile list plus the state a mutation may have changed.
+
+        ``provider`` travels with every payload: saving a complete profile
+        activates the provider, and the panel mirrors the answer instead of
+        assuming it. ``active`` is the active profile's projection (base URL +
+        model), which is what the panel reloads its fields from.
+        """
+        profiles = self._custom_profiles_snapshot()
+        payload = {
+            "ok": True,
+            "profiles": profiles,
+            "active_id": self.settings.custom_api_active_id,
+            "active": next((item for item in profiles if item["active"]), None),
+            "provider": self.settings.analysis_provider,
+        }
+        payload.update(extra)
+        return payload
+
+    def _store_custom_profiles(
+        self, profiles: list, active_id: str, *, provider: Optional[str] = None
+    ) -> None:
+        """Persist the profile list and refresh the active-profile projection.
+
+        The two legacy settings fields are derived here rather than written by
+        the callers: the analysis transport, the glossary-readiness check, and
+        the frontend store all read that single slot while the user edits the
+        profile list.
+        """
+        self.settings.custom_api_profiles = [dict(profile) for profile in profiles]
+        active = active_custom_profile(profiles, active_id)
+        self.settings.custom_api_active_id = str(active["id"]) if active else ""
+        self.settings.custom_api_base_url = (
+            str(active["base_url"]) if active else ""
+        )
+        self.settings.custom_api_model = str(active["model"]) if active else ""
+        if provider is not None:
+            self.settings.analysis_provider = provider
+        self._persist_settings()
+
+    def _emit_custom_profiles(self) -> None:
+        """Publish the profile list and the projection to the UI."""
+        self._put("settings", {
+            "custom_api_profiles": self._custom_profiles_snapshot(),
+            "custom_api_active_id": self.settings.custom_api_active_id,
+            "custom_api_base_url": self.settings.custom_api_base_url,
+            "custom_api_model": self.settings.custom_api_model,
+            "analysis_provider": self.settings.analysis_provider,
+        })
+
+    def _active_custom_profile(self) -> Optional[dict]:
+        return active_custom_profile(
+            self.settings.custom_api_profiles, self.settings.custom_api_active_id
+        )
+
+    def _active_custom_profile_key(self) -> str:
+        """The API key of the active profile ('' = unauthenticated server).
+
+        With no profile at all the pre-profile single key remains the source,
+        so a hand-built Settings (tests, a legacy in-memory path) keeps its
+        historical behavior.
+        """
+        from credentials import custom_profile_key
+
+        profile = self._active_custom_profile()
+        if profile is None:
+            return str(getattr(self, "_custom_api_key", "") or "")
+        return custom_profile_key(profile)
+
+    def _write_profile_key(self, profile: dict, value: str) -> str:
+        """Store one profile's key under its own variable; return the name.
+
+        A key saved for a migrated profile moves it off the legacy single slot
+        (the old variable is deleted, not copied), so a stale duplicate cannot
+        resurface when the key is later changed or deleted.
+        """
+        from credentials import delete_token, write_token
+
+        canonical = custom_profile_key_env(str(profile.get("id") or ""))
+        write_token(canonical, value)
+        if profile.get("key_env") == LEGACY_CUSTOM_KEY_ENV:
+            delete_token(LEGACY_CUSTOM_KEY_ENV)
+            self._custom_api_key = ""
+        profile["key_env"] = canonical
+        return canonical
+
+    def _delete_profile_key(self, profile: dict) -> None:
+        """Remove one profile's stored key (its own variable, legacy included)."""
+        from credentials import delete_token
+
+        name = str(profile.get("key_env") or "") or custom_profile_key_env(
+            str(profile.get("id") or "")
+        )
+        delete_token(name)
+        if name == LEGACY_CUSTOM_KEY_ENV:
+            self._custom_api_key = ""
+
+    def list_custom_profiles(self) -> dict:
+        """Every configured Custom API profile plus the active id.
+
+        Advisory metadata only (no key values): the settings panel renders the
+        profile row from this and edits one profile at a time. Reading never
+        touches the network or the disk beyond the loaded settings.
+        """
+        return self._custom_profiles_payload()
+
+    def save_custom_profile(
+        self,
+        id: str = "",
+        name: str = "",
+        base_url: str = "",
+        model: str = "",
+        api_key: str = "",
+    ) -> dict:
+        """Create or update one profile WITHOUT touching the live server.
+
+        This is the path that makes the owner's invariants true: the
+        configuration saves whether or not the server answers, the key can be
+        set ahead of time, and "save now, pick a model later" is a valid state
+        — the provider is simply not activated until the active profile has
+        both a base URL and a model. ``api_key`` empty keeps the stored key.
+
+        Validation never blocks the click: the payload names the offending
+        field (``field``) and the panel paints it with a danger border.
+        """
         if self._configuration_locked():
             return {"ok": False, "error": msg("error.waitCurrentOp")}
-        existing = _root().current_tokens()
-        key = str(api_key or "").strip() or (existing.get("CUSTOM_API_KEY") or "")
+        profiles = [dict(profile) for profile in self.settings.custom_api_profiles]
+        profile_id = str(id or "").strip().upper()
+        entry = next(
+            (profile for profile in profiles if profile.get("id") == profile_id),
+            None,
+        )
+        if profile_id and entry is None:
+            return {"ok": False, "field": "id", "error": msg("error.customProfileMissing")}
+        if entry is None and len(profiles) >= MAX_CUSTOM_PROFILES:
+            return {
+                "ok": False,
+                "field": "name",
+                "error": msg("error.customProfileLimit", limit=MAX_CUSTOM_PROFILES),
+            }
+        clean_name = " ".join(str(name or "").split())
+        if not clean_name:
+            return {"ok": False, "field": "name", "error": msg("error.customProfileName")}
+        clean_url = str(base_url or "").strip()
+        normalized_url = ""
+        if clean_url:
+            try:
+                normalized_url = normalize_base_url(clean_url)
+            except Exception:  # noqa: BLE001 - surfaced as a field error, not a crash
+                return {
+                    "ok": False,
+                    "field": "base_url",
+                    "error": msg("error.customApiInvalidUrl"),
+                }
+        clean_model = " ".join(str(model or "").split())
+        if len(clean_model) > MAX_CUSTOM_PROFILE_MODEL:
+            return {
+                "ok": False,
+                "field": "model",
+                "error": msg("error.customProfileModel"),
+            }
+        if entry is None:
+            profile_id = derive_custom_profile_id(
+                clean_name, [str(item.get("id") or "") for item in profiles]
+            )
+            entry = {
+                "id": profile_id,
+                "name": clean_name,
+                "base_url": normalized_url,
+                "model": clean_model,
+                "key_env": custom_profile_key_env(profile_id),
+            }
+            profiles.append(entry)
+        else:
+            entry["name"] = clean_name
+            entry["base_url"] = normalized_url
+            entry["model"] = clean_model
+        key_value = str(api_key or "").strip()
+        if key_value:
+            try:
+                self._write_profile_key(entry, key_value)
+            except Exception as exc:  # noqa: BLE001
+                return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        # Saving a complete profile makes it the provider's target, exactly
+        # like the panel's "Save and use" button promises. An incomplete one is
+        # still saved and selected for editing, but the provider keeps running
+        # on its current choice.
+        activatable = bool(normalized_url and clean_model)
+        self._store_custom_profiles(
+            profiles, profile_id, provider="custom" if activatable else None
+        )
+        self._emit_custom_profiles()
+        return self._custom_profiles_payload(
+            activated=activatable,
+            profile=next(
+                (item for item in self._custom_profiles_snapshot() if item["id"] == profile_id),
+                None,
+            ),
+        )
+
+    def select_custom_profile(self, id: str) -> dict:
+        """Make one profile the active (transport-facing) one.
+
+        Selecting never activates the provider by itself: the panel's save
+        button owns activation, and a profile whose base URL or model is still
+        empty simply cannot serve a request yet.
+        """
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        profile_id = str(id or "").strip().upper()
+        profiles = [dict(profile) for profile in self.settings.custom_api_profiles]
+        if not any(profile.get("id") == profile_id for profile in profiles):
+            return {"ok": False, "error": msg("error.customProfileMissing")}
+        self._store_custom_profiles(profiles, profile_id)
+        self._emit_custom_profiles()
+        return self._custom_profiles_payload()
+
+    def delete_custom_profile(self, id: str) -> dict:
+        """Delete one profile together with its stored key.
+
+        The provider choice is deliberately left alone: deleting the active
+        profile promotes the next one (the panel then shows it), and an
+        incomplete successor reads as "not configured" through the ordinary
+        readiness checks instead of silently switching the user to OpenRouter.
+        """
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        profile_id = str(id or "").strip().upper()
+        profiles = [dict(profile) for profile in self.settings.custom_api_profiles]
+        entry = next(
+            (profile for profile in profiles if profile.get("id") == profile_id),
+            None,
+        )
+        if entry is None:
+            return {"ok": False, "error": msg("error.customProfileMissing")}
+        try:
+            self._delete_profile_key(entry)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        remaining = [
+            profile for profile in profiles if profile.get("id") != profile_id
+        ]
+        active_id = self.settings.custom_api_active_id
+        if active_id == profile_id:
+            active_id = str(remaining[0]["id"]) if remaining else ""
+        self._store_custom_profiles(remaining, active_id)
+        self._emit_custom_profiles()
+        return self._custom_profiles_payload(deleted=profile_id)
+
+    def delete_custom_profile_key(self, id: str) -> dict:
+        """Forget one profile's stored key (for an unauthenticated server)."""
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        profile_id = str(id or "").strip().upper()
+        entry = next(
+            (
+                profile
+                for profile in self.settings.custom_api_profiles
+                if profile.get("id") == profile_id
+            ),
+            None,
+        )
+        if entry is None:
+            return {"ok": False, "error": msg("error.customProfileMissing")}
+        try:
+            self._delete_profile_key(entry)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        self._emit_custom_profiles()
+        return self._custom_profiles_payload()
+
+    def save_custom_api(self, base_url: str, model: str, api_key: str = "") -> dict:
+        """Validate a live catalogue, persist the active profile, and activate.
+
+        The historical "check /models → pick a model → enable" path, kept for
+        compatibility: it always targets the active profile (created on first
+        use), so a catalogue-backed save never forks a second profile.
+        """
+        if self._configuration_locked():
+            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        key = str(api_key or "").strip() or self._active_custom_profile_key()
         catalogue = self.list_custom_models(base_url, key)
         if not catalogue.get("ok"):
             return catalogue
@@ -249,32 +564,38 @@ class AnalysisMixin:
         }
         if not selected or selected not in known_ids:
             return {"ok": False, "error": msg("error.customApiModelUnavailable")}
-        try:
-            from credentials import save_tokens
-
-            save_tokens(
-                existing.get("GROQ_API_KEY") or "",
-                existing.get("HF_TOKEN") or "",
-                openrouter_api_key=existing.get("OPENROUTER_API_KEY") or "",
-                custom_api_key=key,
-                cerebras_api_key=existing.get("CEREBRAS_API_KEY") or "",
+        profiles = [dict(profile) for profile in self.settings.custom_api_profiles]
+        entry = self._active_custom_profile()
+        if entry is None:
+            profile_id = derive_custom_profile_id(
+                "Custom", [str(item.get("id") or "") for item in profiles]
             )
-        except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
-        self._custom_api_key = key
-        self.settings.custom_api_base_url = str(catalogue["base_url"])
-        self.settings.custom_api_model = selected
-        self.settings.analysis_provider = "custom"
-        self._persist_settings()
-        self._put("settings", {
-            "analysis_provider": "custom",
-            "custom_api_base_url": self.settings.custom_api_base_url,
-            "custom_api_model": selected,
-        })
+            entry = {
+                "id": profile_id,
+                "name": "Custom",
+                "base_url": "",
+                "model": "",
+                "key_env": custom_profile_key_env(profile_id),
+            }
+            profiles.append(entry)
+        else:
+            entry = next(
+                profile for profile in profiles if profile["id"] == entry["id"]
+            )
+        entry["base_url"] = str(catalogue["base_url"])
+        entry["model"] = selected
+        if key:
+            try:
+                self._write_profile_key(entry, key)
+            except Exception as exc:  # noqa: BLE001
+                return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        self._store_custom_profiles(profiles, entry["id"], provider="custom")
+        self._emit_custom_profiles()
         return {
             "ok": True,
             "provider": "custom",
-            "base_url": self.settings.custom_api_base_url,
+            "profile_id": str(entry["id"]),
+            "base_url": str(entry["base_url"]),
             "model": selected,
             "credential_saved": bool(key),
         }
@@ -447,7 +768,9 @@ class AnalysisMixin:
             return self._groq_key
         if provider == "cerebras":
             return self._cerebras_key
-        return self._custom_api_key
+        # Resolved from the active profile at call time, so switching profiles
+        # takes effect without a restart.
+        return self._active_custom_profile_key()
 
     def _analysis_model_for(self, provider: str) -> str:
         if provider == "openrouter":
@@ -651,6 +974,10 @@ class AnalysisMixin:
         key = self._analysis_key_for(provider)
         model = self._analysis_model_for(provider)
         custom_base_url = self.settings.custom_api_base_url
+        # Which Custom API profile serves this run, captured at admission like
+        # the base URL above: the footer must name the profile that actually
+        # ran, not whichever one is active by the time the result lands.
+        profile_name = self._custom_profile_name()
 
         # Fresh cancel token per job so a stale set() from a previous run cannot
         # immediately abort this one (mirrors _local_setup_cancel / _download_cancel).
@@ -840,6 +1167,8 @@ class AnalysisMixin:
                     provider,
                     str(result.get("model") or model)
                 )
+                if provider == "custom" and profile_name:
+                    result["profile_name"] = profile_name
                 # Honest usage line: what the run actually spent (missing
                 # fields stay None — the provider simply did not report them).
                 usage = result.get("usage") or {}

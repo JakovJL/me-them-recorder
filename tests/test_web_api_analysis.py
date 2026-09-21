@@ -168,31 +168,16 @@ def test_custom_model_catalogue_uses_saved_key_when_field_is_blank(monkeypatch):
     assert seen["key"] == "saved-secret"
 
 
-def test_save_custom_api_persists_key_and_switches_provider(monkeypatch):
-    import credentials as credmod
-
+def test_save_custom_api_persists_key_and_switches_provider(tmp_path, monkeypatch):
     api = _custom_api_bridge(monkeypatch)
-    saved = {}
-    monkeypatch.setattr(
-        "gui.web_api.current_tokens",
-        lambda: {
-            "GROQ_API_KEY": "groq",
-            "HF_TOKEN": "hf",
-            "OPENROUTER_API_KEY": "openrouter",
-            "CUSTOM_API_KEY": "",
-            "CEREBRAS_API_KEY": "csk_keep",
-        },
+    env = _isolate_env(tmp_path, monkeypatch)
+    env.write_text(
+        'GROQ_API_KEY="gsk_kept"\nCUSTOM_API_KEY="legacy"\n', encoding="utf-8"
     )
+    monkeypatch.setenv("CUSTOM_API_KEY", "legacy")
     monkeypatch.setattr(
         "analysis.custom_api.list_models",
         lambda base_url, key: [{"id": "local-model", "name": "Local Model"}],
-    )
-    monkeypatch.setattr(
-        credmod,
-        "save_tokens",
-        lambda g, h, path=None, openrouter_api_key="", custom_api_key="", cerebras_api_key="": saved.update(
-            g=g, h=h, o=openrouter_api_key, c=custom_api_key, cb=cerebras_api_key
-        ),
     )
 
     result = api.save_custom_api(
@@ -203,16 +188,252 @@ def test_save_custom_api_persists_key_and_switches_provider(monkeypatch):
     assert api.settings.analysis_provider == "custom"
     assert api.settings.custom_api_base_url == "http://localhost:1234/v1"
     assert api.settings.custom_api_model == "local-model"
-    # The Custom panel must not wipe the unrelated Cerebras key.
-    assert saved == {
-        "g": "groq", "h": "hf", "o": "openrouter", "c": "local-secret",
-        "cb": "csk_keep",
-    }
+    # The catalogue path writes the profile's own key variable and must not
+    # touch the unrelated tokens (a test once wiped the real .env this way).
+    profile = api.settings.custom_api_profiles[0]
+    content = env.read_text(encoding="utf-8")
+    assert f'{profile["key_env"]}="local-secret"' in content
+    assert 'GROQ_API_KEY="gsk_kept"' in content
+    assert 'CUSTOM_API_KEY="legacy"' in content
+    assert api._active_custom_profile_key() == "local-secret"
 
     switched = api.set_analysis_provider("openrouter")
     assert switched == {"ok": True, "provider": "openrouter"}
     assert api.settings.custom_api_model == "local-model"
-    assert api._custom_api_key == "local-secret"
+
+
+def _isolate_env(tmp_path, monkeypatch):
+    """Point credentials at a throwaway .env and clear every Custom key var."""
+    import os
+
+    import credentials as credmod
+
+    env = tmp_path / ".env"
+    monkeypatch.setattr(credmod, "ENV_FILE", env)
+    for name in list(os.environ):
+        if name.startswith("CUSTOM_API_KEY"):
+            monkeypatch.delenv(name, raising=False)
+    return env
+
+
+# ---- named Custom API profiles (the owner's 2026-09-18 request) ------------
+
+
+def test_custom_profile_saves_without_a_live_server(tmp_path, monkeypatch):
+    """Invariant 1: the configuration saves with the server down.
+
+    ``save_custom_profile`` never calls ``/models``, so a machine that is off,
+    asleep, or missing the endpoint still keeps the profile — and the key can
+    be stored ahead of time.
+    """
+    api = _custom_api_bridge(monkeypatch)
+    env = _isolate_env(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        "analysis.custom_api.list_models",
+        lambda base_url, key: pytest.fail("save_custom_profile must not fetch /models"),
+    )
+
+    result = api.save_custom_profile(
+        "", "Router", "http://localhost:8080/v1/", "", "router-key"
+    )
+
+    assert result["ok"] is True
+    assert result["activated"] is False
+    assert result["active_id"] == "ROUTER"
+    # The panel mirrors the answer: an incomplete profile leaves the provider
+    # exactly where it was, and the payload says so.
+    assert result["provider"] == "openrouter"
+    assert result["profile"] == {
+        "id": "ROUTER", "name": "Router", "base_url": "http://localhost:8080/v1",
+        "model": "", "active": True, "has_key": True,
+    }
+    # "Save now, pick a model later": the profile exists, the provider does not
+    # switch (it has nothing to run yet).
+    assert api.settings.analysis_provider == "openrouter"
+    assert api.settings.custom_api_base_url == "http://localhost:8080/v1"
+    assert api.settings.custom_api_model == ""
+    assert 'CUSTOM_API_KEY_ROUTER="router-key"' in env.read_text(encoding="utf-8")
+
+
+def test_custom_profile_with_url_and_model_activates_the_provider(tmp_path, monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+    _isolate_env(tmp_path, monkeypatch)
+
+    result = api.save_custom_profile(
+        "", "Router", "http://localhost:8080/v1", "qwen3:8b", "router-key"
+    )
+
+    assert result["activated"] is True
+    assert result["provider"] == "custom"
+    assert api.settings.analysis_provider == "custom"
+    assert api._active_custom_profile_key() == "router-key"
+    assert api.set_analysis_provider("custom") == {"ok": True, "provider": "custom"}
+
+
+def test_save_custom_profile_names_the_offending_field(tmp_path, monkeypatch):
+    """Validation highlights a field instead of just disabling the button."""
+    api = _custom_api_bridge(monkeypatch)
+    _isolate_env(tmp_path, monkeypatch)
+
+    missing_name = api.save_custom_profile("", "  ", "http://x/v1", "m")
+    assert missing_name["ok"] is False
+    assert missing_name["field"] == "name"
+    assert missing_name["error"]["key"] == "error.customProfileName"
+
+    bad_url = api.save_custom_profile("", "Router", "not a url", "m")
+    assert bad_url["field"] == "base_url"
+    assert bad_url["error"]["key"] == "error.customApiInvalidUrl"
+
+    unknown = api.save_custom_profile("NOPE", "Router", "http://x/v1", "m")
+    assert unknown["field"] == "id"
+    assert unknown["error"]["key"] == "error.customProfileMissing"
+
+    assert api.settings.custom_api_profiles == []
+
+
+def test_save_custom_profile_caps_the_list(tmp_path, monkeypatch):
+    from settings import MAX_CUSTOM_PROFILES
+
+    api = _custom_api_bridge(monkeypatch)
+    _isolate_env(tmp_path, monkeypatch)
+    for index in range(MAX_CUSTOM_PROFILES):
+        assert api.save_custom_profile(
+            "", f"Server {index}", "http://localhost:8080/v1", "m"
+        )["ok"] is True
+
+    overflow = api.save_custom_profile("", "One too many", "http://x/v1", "m")
+
+    assert overflow["ok"] is False
+    assert overflow["error"]["key"] == "error.customProfileLimit"
+    assert len(api.settings.custom_api_profiles) == MAX_CUSTOM_PROFILES
+
+
+def test_save_custom_profile_keeps_the_stored_key_when_the_field_is_blank(tmp_path, monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+    _isolate_env(tmp_path, monkeypatch)
+    api.save_custom_profile("", "Router", "http://x/v1", "m", "first-key")
+
+    result = api.save_custom_profile("ROUTER", "Router", "http://x/v1", "m", "")
+    assert result["ok"] is True
+    assert result["profile"]["has_key"] is True
+    assert api._active_custom_profile_key() == "first-key"
+
+    # An explicit new key replaces it.
+    api.save_custom_profile("ROUTER", "Router", "http://x/v1", "m", "rotated")
+    assert api._active_custom_profile_key() == "rotated"
+
+
+def test_select_custom_profile_switches_the_transport_target(tmp_path, monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+    _isolate_env(tmp_path, monkeypatch)
+    api.save_custom_profile("", "First", "http://first/v1", "m1", "key-one")
+    api.save_custom_profile("", "Second", "http://second/v1", "m2", "key-two")
+    # Saving makes the saved profile the active one, so the panel keeps
+    # editing what the user just wrote.
+    assert api.settings.custom_api_active_id == "SECOND"
+
+    result = api.select_custom_profile("FIRST")
+
+    assert result["ok"] is True
+    assert result["active_id"] == "FIRST"
+    assert api.settings.custom_api_base_url == "http://first/v1"
+    assert api.settings.custom_api_model == "m1"
+    assert api._active_custom_profile_key() == "key-one"
+    # Selecting a profile is not activation: the choice is the panel's.
+    assert api.settings.analysis_provider == "custom"
+    assert api.select_custom_profile("MISSING")["error"]["key"] == "error.customProfileMissing"
+
+
+def test_delete_custom_profile_removes_its_key_and_promotes_the_next(tmp_path, monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+    env = _isolate_env(tmp_path, monkeypatch)
+    api.save_custom_profile("", "First", "http://first/v1", "m1", "key-one")
+    api.save_custom_profile("", "Second", "http://second/v1", "m2", "key-two")
+    api.select_custom_profile("FIRST")
+
+    result = api.delete_custom_profile("FIRST")
+
+    assert result["ok"] is True
+    assert result["deleted"] == "FIRST"
+    assert [item["id"] for item in result["profiles"]] == ["SECOND"]
+    assert result["active_id"] == "SECOND"
+    content = env.read_text(encoding="utf-8")
+    assert "CUSTOM_API_KEY_FIRST" not in content
+    assert 'CUSTOM_API_KEY_SECOND="key-two"' in content
+    assert api._active_custom_profile_key() == "key-two"
+
+    # Deleting the last profile leaves no active id and an empty projection.
+    assert api.delete_custom_profile("SECOND")["profiles"] == []
+    assert api.settings.custom_api_active_id == ""
+    assert api.settings.custom_api_base_url == ""
+
+
+def test_delete_custom_profile_key_keeps_the_profile(tmp_path, monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+    env = _isolate_env(tmp_path, monkeypatch)
+    api.save_custom_profile("", "Local", "http://localhost:11434/v1", "qwen", "local-key")
+
+    result = api.delete_custom_profile_key("LOCAL")
+
+    assert result["ok"] is True
+    assert result["profiles"][0]["has_key"] is False
+    assert api.settings.custom_api_profiles[0]["base_url"] == "http://localhost:11434/v1"
+    assert "CUSTOM_API_KEY_LOCAL" not in env.read_text(encoding="utf-8")
+    assert api._active_custom_profile_key() == ""
+
+
+def test_migrated_profile_moves_its_key_to_the_canonical_variable(tmp_path, monkeypatch):
+    """Profile #1 (migrated) starts on the legacy variable and moves on save."""
+    api = _custom_api_bridge(monkeypatch)
+    env = _isolate_env(tmp_path, monkeypatch)
+    env.write_text('CUSTOM_API_KEY="legacy-key"\n', encoding="utf-8")
+    monkeypatch.setenv("CUSTOM_API_KEY", "legacy-key")
+    api.settings.custom_api_profiles = [{
+        "id": "CUSTOM", "name": "Custom", "base_url": "http://localhost:1234/v1",
+        "model": "local-model", "key_env": "CUSTOM_API_KEY",
+    }]
+    api.settings.custom_api_active_id = "CUSTOM"
+    assert api._active_custom_profile_key() == "legacy-key"
+
+    result = api.save_custom_profile("CUSTOM", "Custom", "http://localhost:1234/v1", "local-model", "saved-key")
+
+    assert result["ok"] is True
+    content = env.read_text(encoding="utf-8")
+    assert 'CUSTOM_API_KEY_CUSTOM="saved-key"' in content
+    # The legacy variable is moved, not duplicated: a stale copy would
+    # resurface as this profile's key after a later delete.
+    assert "CUSTOM_API_KEY=" not in content
+    assert api._active_custom_profile_key() == "saved-key"
+
+
+def test_custom_provider_needs_base_url_and_model(tmp_path, monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+    _isolate_env(tmp_path, monkeypatch)
+    api.save_custom_profile("", "Router", "http://localhost:8080/v1", "", "router-key")
+
+    refused = api.set_analysis_provider("custom")
+
+    assert refused == {
+        "ok": False,
+        "error": {"key": "error.customApiNotConfigured", "params": {}},
+    }
+    api.save_custom_profile("ROUTER", "Router", "http://localhost:8080/v1", "m")
+    assert api.set_analysis_provider("custom") == {"ok": True, "provider": "custom"}
+
+
+def test_custom_profile_mutations_are_refused_while_recording(tmp_path, monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+    _isolate_env(tmp_path, monkeypatch)
+    api._transcribing = True
+
+    for call in (
+        api.save_custom_profile("", "Router", "http://x/v1", "m"),
+        api.select_custom_profile("ROUTER"),
+        api.delete_custom_profile("ROUTER"),
+        api.delete_custom_profile_key("ROUTER"),
+    ):
+        assert call["ok"] is False
+        assert call["error"] == {"key": "error.waitCurrentOp", "params": {}}
 
 
 def test_custom_provider_cannot_activate_before_configuration(monkeypatch):
@@ -283,6 +504,134 @@ def test_analyze_transcript_routes_to_custom_provider_without_key(monkeypatch):
     }
     assert api._last_analysis["provider"] == "custom"
     assert api._last_analysis["model_name"] == "Local Model"
+
+
+def test_analyze_transcript_records_the_active_custom_profile_name(monkeypatch):
+    """The summary footer names the profile that ran it, not just "Custom".
+
+    Endpoint, model, and key all live per profile, so the result carries the
+    active profile's name; two profiles are installed to prove the active one
+    wins over the first entry of the list.
+    """
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+
+    def fake_analysis(segments, key, *, base_url, model, progress, cancel=None,
+                      output_language=None, focus=None, disable_reasoning=False,
+                      on_event=None):
+        progress(1, 1)
+        return {
+            "summary": "Ready",
+            "decisions": [],
+            "tasks": [],
+            "questions": [],
+            "chapters": [],
+            "model": model,
+            "provider": "custom",
+        }
+
+    monkeypatch.setattr("analysis.custom_api.analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(
+        analysis_provider="custom",
+        custom_api_profiles=[
+            {
+                "id": "MAIN",
+                "name": "Main router",
+                "base_url": "http://main/v1",
+                "model": "m1",
+            },
+            {
+                "id": "LOCAL",
+                "name": "Local GPU",
+                "base_url": "http://localhost:1234/v1",
+                "model": "local-model",
+            },
+        ],
+        custom_api_active_id="LOCAL",
+        custom_api_base_url="http://localhost:1234/v1",
+        custom_api_model="local-model",
+    )
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._content_gen = 0
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._analysis_job_gen = 0
+    api._last_segments = [Segment(0, 1, "Text", speaker="me")]
+    api._last_stem = "meeting"
+    api._custom_api_key = ""
+    api._custom_models_cache = [{"id": "local-model", "name": "Local Model"}]
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    assert api._last_analysis["profile_name"] == "Local GPU"
+
+
+def test_analyze_transcript_records_no_profile_name_for_other_providers(monkeypatch):
+    """A Groq run never claims a Custom profile, even while one is installed.
+
+    The profile is provenance for the custom transport only; putting it on a
+    Groq result would credit the wrong service in the footer.
+    """
+    import gui.web_api as web_api
+    from settings import Settings
+    from transcribe.types import Segment
+
+    def fake_analysis(segments, key, **kwargs):
+        kwargs["progress"](1, 1)
+        return {
+            "summary": "Ready",
+            "decisions": [],
+            "tasks": [],
+            "questions": [],
+            "chapters": [],
+            "model": kwargs["model"],
+            "provider": "groq",
+        }
+
+    monkeypatch.setattr("analysis.groq.analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(
+        analysis_provider="groq",
+        groq_analysis_model="groq/compound",
+        custom_api_profiles=[
+            {
+                "id": "LOCAL",
+                "name": "Local GPU",
+                "base_url": "http://localhost:1234/v1",
+                "model": "local-model",
+            },
+        ],
+        custom_api_active_id="LOCAL",
+    )
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._content_gen = 0
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._analysis_job_gen = 0
+    api._last_segments = [Segment(0, 1, "Text", speaker="me")]
+    api._last_stem = "meeting"
+    api._groq_key = "groq-secret"
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    assert api._last_analysis["provider"] == "groq"
+    assert "profile_name" not in api._last_analysis
 
 
 def test_ask_transcript_routes_to_custom_provider(monkeypatch):

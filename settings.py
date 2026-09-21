@@ -10,9 +10,10 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from config import (
     ANALYSIS_PROVIDERS,
@@ -70,6 +71,122 @@ def _valid_glossary_entry(item: object) -> bool:
     )
 
 
+# ---- named Custom API profiles -------------------------------------------
+# A profile is one OpenAI-compatible endpoint the user configured (its own
+# base URL, model, and key), so several token-selling services can live side
+# by side. ``settings.json`` stores the list plus the active id; each profile's
+# key lives in ``.env`` under its own variable (``key_env``). The single legacy
+# ``custom_api_base_url`` / ``custom_api_model`` pair remains the projection of
+# the ACTIVE profile — the analysis transport, the glossary-readiness check,
+# and the frontend store read that slot — and the first load of a file that
+# still carries the legacy pair migrates it into a profile named "Custom",
+# key variable included, so nothing has to be reconfigured.
+CUSTOM_PROFILE_ID_RE = re.compile(r"^[A-Z0-9_]+$")
+CUSTOM_PROFILE_KEY_PREFIX = "CUSTOM_API_KEY_"
+# The .env variable the single pre-profile Custom key lived in. A migrated
+# profile keeps pointing at it until its key is saved again under the
+# canonical per-profile name.
+LEGACY_CUSTOM_KEY_ENV = "CUSTOM_API_KEY"
+# The profile row is a quick switcher, not a table: a sane ceiling keeps a
+# hand-edited file (and the .env it addresses) bounded.
+MAX_CUSTOM_PROFILES = 20
+MAX_CUSTOM_PROFILE_ID = 32
+MAX_CUSTOM_PROFILE_NAME = 60
+MAX_CUSTOM_PROFILE_MODEL = 512
+
+
+def custom_profile_key_env(profile_id: str) -> str:
+    """The .env variable that holds one profile's API key."""
+    return f"{CUSTOM_PROFILE_KEY_PREFIX}{profile_id}"
+
+
+def derive_custom_profile_id(name: str, taken: Iterable[str] = ()) -> str:
+    """A stable env-safe id for a profile name (``[A-Z0-9_]+``, unique).
+
+    Non-ASCII names (the UI is Russian-friendly) carry no usable ASCII
+    characters, so those fall back to ``CUSTOM`` plus a numeric suffix. The id
+    is part of an .env variable name and never changes once created, so
+    renaming a profile keeps its saved key.
+    """
+    base = re.sub(r"[^A-Z0-9]+", "_", str(name or "").upper()).strip("_")
+    base = base[:MAX_CUSTOM_PROFILE_ID] or "CUSTOM"
+    used = {str(item) for item in taken}
+    if base not in used:
+        return base
+    index = 2
+    while f"{base}_{index}" in used:
+        index += 1
+    return f"{base}_{index}"
+
+
+def normalize_custom_profile(raw: object) -> dict | None:
+    """One trustworthy profile entry, or None when it cannot be trusted.
+
+    An id that fails the env-safe pattern drops the entry (it addresses an
+    .env variable). A base URL that no longer parses loads as empty instead —
+    the entry stays visible so the user can re-enter the URL, and an empty URL
+    simply means "not activatable" (never a broken request).
+    """
+    if not isinstance(raw, dict):
+        return None
+    profile_id = str(raw.get("id") or "").strip().upper()
+    if not CUSTOM_PROFILE_ID_RE.match(profile_id):
+        return None
+    name = " ".join(str(raw.get("name") or "").split())[:MAX_CUSTOM_PROFILE_NAME]
+    base_url = str(raw.get("base_url") or "").strip().rstrip("/")
+    if base_url:
+        try:
+            from analysis.custom_api import normalize_base_url
+
+            base_url = normalize_base_url(base_url)
+        except Exception:  # noqa: BLE001 - a bad stored URL must not drop the profile
+            base_url = ""
+    model = " ".join(str(raw.get("model") or "").split())[:MAX_CUSTOM_PROFILE_MODEL]
+    key_env = str(raw.get("key_env") or "").strip()
+    if not CUSTOM_PROFILE_ID_RE.match(key_env):
+        key_env = custom_profile_key_env(profile_id)
+    return {
+        "id": profile_id,
+        "name": name or profile_id,
+        "base_url": base_url,
+        "model": model,
+        "key_env": key_env,
+    }
+
+
+def normalize_custom_profiles(raw: object) -> list[dict]:
+    """Validate, dedupe, and cap a stored profile list (order preserved)."""
+    if not isinstance(raw, list):
+        return []
+    profiles: list[dict] = []
+    seen: set[str] = set()
+    for item in raw:
+        profile = normalize_custom_profile(item)
+        if profile is None or profile["id"] in seen:
+            continue
+        seen.add(profile["id"])
+        profiles.append(profile)
+        if len(profiles) >= MAX_CUSTOM_PROFILES:
+            break
+    return profiles
+
+
+def active_custom_profile(profiles: list, active_id: str) -> dict | None:
+    """The active profile entry (None when the list is empty).
+
+    An active id that matches no entry (a hand-edited file, a dropped entry)
+    resolves to the first profile: the list is the source of truth and
+    ``load`` rewrites the id on the next save.
+    """
+    entries = [item for item in (profiles or []) if isinstance(item, dict)]
+    if not entries:
+        return None
+    for profile in entries:
+        if profile.get("id") == active_id:
+            return profile
+    return entries[0]
+
+
 # How many of the user's own asked questions the Questions tab remembers.
 RECENT_QUESTIONS_LIMIT = 10
 
@@ -123,9 +240,17 @@ class Settings:
             "emphasis": "standard",
         }
     )
-    # OpenAI-compatible API root (for example http://localhost:11434/v1).
+    # Named Custom API profiles: [{id, name, base_url, model, key_env}] plus
+    # the active id. The list is authoritative; the two legacy fields below are
+    # its projection for the active profile (see the module docstring note).
+    custom_api_profiles: list = field(default_factory=list)
+    custom_api_active_id: str = ""
+    # OpenAI-compatible API root of the ACTIVE profile, for example
+    # http://localhost:11434/v1. Kept in sync with custom_api_profiles by
+    # settings.load() and by every bridge writer.
     custom_api_base_url: str = ""
-    # Model selected from the Custom API GET /models catalogue.
+    # Model of the ACTIVE profile (selected from its GET /models catalogue or
+    # typed by hand).
     custom_api_model: str = ""
     # Explicit privacy opt-in. False restricts requests to providers that do
     # not collect data; some free models require True to have any endpoint.
@@ -320,6 +445,20 @@ class Settings:
             problems.append("Custom API base URL должен быть строкой")
         if not isinstance(self.custom_api_model, str):
             problems.append("Custom API model должен быть строкой")
+        if not isinstance(self.custom_api_profiles, list) or not all(
+            isinstance(profile, dict)
+            and isinstance(profile.get("id"), str)
+            and CUSTOM_PROFILE_ID_RE.match(profile["id"])
+            and isinstance(profile.get("name"), str)
+            and isinstance(profile.get("base_url"), str)
+            and isinstance(profile.get("model"), str)
+            for profile in self.custom_api_profiles
+        ):
+            problems.append(
+                "custom_api_profiles должно быть списком профилей Custom API"
+            )
+        if not isinstance(self.custom_api_active_id, str):
+            problems.append("custom_api_active_id должен быть строкой")
         if self.analysis_provider == "custom":
             try:
                 from analysis.custom_api import normalize_base_url
@@ -478,6 +617,40 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["custom_api_model"] = ""
     else:
         merged["custom_api_model"] = merged["custom_api_model"].strip()
+
+    # Named Custom API profiles. A file that predates them (single base
+    # URL/model pair, one CUSTOM_API_KEY in .env) migrates into profile #1 on
+    # first load, named "Custom" and pointing at the legacy key variable, so
+    # an existing installation keeps working without reconfiguration. The
+    # legacy pair then becomes a pure projection of the active profile: this
+    # is what the analysis transport, the glossary readiness check, and the
+    # frontend store read, while the user edits the list.
+    profiles = normalize_custom_profiles(merged.get("custom_api_profiles"))
+    active_id = str(merged.get("custom_api_active_id") or "").strip().upper()
+    if not profiles:
+        legacy_url = merged["custom_api_base_url"]
+        legacy_model = merged["custom_api_model"]
+        if legacy_url or legacy_model:
+            profiles = [{
+                "id": "CUSTOM",
+                "name": "Custom",
+                "base_url": legacy_url,
+                "model": legacy_model,
+                "key_env": LEGACY_CUSTOM_KEY_ENV,
+            }]
+            active_id = "CUSTOM"
+            log.info("settings: migrated the single Custom API slot into a profile")
+    active_profile = active_custom_profile(profiles, active_id)
+    merged["custom_api_profiles"] = profiles
+    merged["custom_api_active_id"] = (
+        str(active_profile["id"]) if active_profile else ""
+    )
+    merged["custom_api_base_url"] = (
+        str(active_profile["base_url"]) if active_profile else ""
+    )
+    merged["custom_api_model"] = (
+        str(active_profile["model"]) if active_profile else ""
+    )
     if merged["analysis_provider"] == "custom":
         try:
             from analysis.custom_api import normalize_base_url

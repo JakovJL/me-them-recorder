@@ -120,7 +120,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   let hfStatus = null;
   let openrouterStatus = null;
   let cerebrasStatus = null;
-  let customApiKeyReal = '';
+  // Custom API profile keys by profile id ({id: key}); the AI section masks
+  // them and reveals one on demand, exactly like the fixed provider tokens.
+  let customProfileKeys = {};
 
   // The Transcription tab's controls must not change the engine under a running
   // job: a busy recorder/analysis run or a model download (including a Live
@@ -154,7 +156,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     groqReal = (c && c.GROQ_API_KEY) || '';
     hfReal = (c && c.HF_TOKEN) || '';
     openrouterReal = (c && c.OPENROUTER_API_KEY) || '';
-    customApiKeyReal = (c && c.CUSTOM_API_KEY) || '';
+    customProfileKeys = (c && c.custom_profiles) || {};
     cerebrasReal = (c && c.CEREBRAS_API_KEY) || '';
     groq = '';
     hf = '';
@@ -174,7 +176,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     groqReal = (c && c.GROQ_API_KEY) || '';
     hfReal = (c && c.HF_TOKEN) || '';
     openrouterReal = (c && c.OPENROUTER_API_KEY) || '';
-    customApiKeyReal = (c && c.CUSTOM_API_KEY) || '';
+    customProfileKeys = (c && c.custom_profiles) || {};
     cerebrasReal = (c && c.CEREBRAS_API_KEY) || '';
   }
   $: if ($settingsOpen) load();
@@ -228,7 +230,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
       else if (name === 'HF_TOKEN') { hf = ''; hfReal = ''; hfStatus = null; }
       else if (name === 'OPENROUTER_API_KEY') { openrouter = ''; openrouterReal = ''; openrouterStatus = null; }
       else if (name === 'CEREBRAS_API_KEY') { cerebras = ''; cerebrasReal = ''; cerebrasStatus = null; }
-      else { customApiKeyReal = ''; }
+      else { await refreshCredentials(); }
       showToast($t('settings.keyDeleted'), 'info');
     } else {
       showToast(r.error || $t('settings.saveError', { error: '' }), 'error');
@@ -461,7 +463,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   openrouter: Boolean(openrouterReal),
                   groq: Boolean(groqReal),
                   cerebras: Boolean(cerebrasReal),
-                  customKey: customApiKeyReal,
+                  customProfiles: customProfileKeys,
                 }}
                 on:goKeys={() => (activeSection = 'keys')}
                 on:deleteKey={(event) => del(event.detail)}

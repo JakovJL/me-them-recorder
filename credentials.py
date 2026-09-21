@@ -2,6 +2,11 @@
 
 Source runs use the project-local git-ignored ``.env``; frozen releases resolve
 the same private file format under the current user's LocalAppData.
+
+Besides the fixed provider tokens there is one key per named Custom API
+profile, stored as ``CUSTOM_API_KEY_<ID>`` (see ``settings.py`` for the profile
+model). ``CUSTOM_API_KEY`` remains the single pre-profile slot: a migrated
+profile keeps pointing at it until its key is saved under the canonical name.
 """
 from __future__ import annotations
 
@@ -11,14 +16,71 @@ from pathlib import Path
 
 from config import ENV_FILE
 
+from settings import CUSTOM_PROFILE_KEY_PREFIX, LEGACY_CUSTOM_KEY_ENV
+
 
 TOKEN_NAMES = (
     "GROQ_API_KEY",
     "HF_TOKEN",
     "OPENROUTER_API_KEY",
-    "CUSTOM_API_KEY",
+    LEGACY_CUSTOM_KEY_ENV,
     "CEREBRAS_API_KEY",
 )
+
+
+def is_custom_profile_token(name: str) -> bool:
+    """Whether ``name`` addresses a named Custom API profile's key."""
+    return str(name).startswith(CUSTOM_PROFILE_KEY_PREFIX) and bool(
+        str(name)[len(CUSTOM_PROFILE_KEY_PREFIX):]
+    )
+
+
+def custom_profile_key(profile: dict) -> str:
+    """The stored key of one profile; empty means an unauthenticated server.
+
+    The variable name comes from the profile's own ``key_env``, so a migrated
+    profile keeps reading the legacy ``CUSTOM_API_KEY`` until a key is saved
+    for it, and every other profile addresses exactly its own variable.
+    """
+    name = str((profile or {}).get("key_env") or "").strip()
+    if not name:
+        profile_id = str((profile or {}).get("id") or "").strip().upper()
+        name = f"{CUSTOM_PROFILE_KEY_PREFIX}{profile_id}"
+    return (os.environ.get(name, "") or "").strip()
+
+
+def write_token(name: str, value: str) -> None:
+    """Write one ``.env`` variable atomically and activate it in-process.
+
+    Same crash-safety contract as ``delete_token``: the file is read, the one
+    line is replaced (or removed for an empty value), and a sibling
+    ``.env.tmp`` is renamed over the original, so an interrupted write can
+    never truncate the file or drop the other tokens.
+    """
+    path = ENV_FILE
+    prefix = f"{name}="
+    kept: list[str] = []
+    if path.exists():
+        kept = [
+            line for line in path.read_text(encoding="utf-8").splitlines()
+            if not line.startswith(prefix)
+        ]
+    clean = str(value or "").strip()
+    if clean:
+        kept.append(f'{name}="{clean}"')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(("\n".join(kept)).strip() + "\n", encoding="utf-8")
+        tmp.replace(path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
+    if clean:
+        os.environ[name] = clean
+    else:
+        os.environ.pop(name, None)
 
 
 def _msg(key: str, **params) -> dict:
@@ -126,7 +188,7 @@ def delete_token(name: str) -> None:
     file or wipe the other tokens (the original ``.env`` stays intact until the
     rename succeeds). Mirrors ``output._atomic_write_text``.
     """
-    if name not in TOKEN_NAMES:
+    if name not in TOKEN_NAMES and not is_custom_profile_token(name):
         return
     path = ENV_FILE
     if path.exists():

@@ -115,8 +115,15 @@ function installDevApi() {
     analysis_provider: 'openrouter',
     cerebras_model: 'qwen-3.8-27b',
     cerebras_reasoning_effort: 'medium',
-    custom_api_base_url: '',
-    custom_api_model: '',
+    custom_api_base_url: 'http://127.0.0.1:11434/v1',
+    custom_api_model: 'qwen2.5:7b',
+    custom_api_profiles: [
+      {
+        id: 'LOCAL', name: 'Local (Ollama)', base_url: 'http://127.0.0.1:11434/v1',
+        model: 'qwen2.5:7b', active: true, has_key: false,
+      },
+    ],
+    custom_api_active_id: 'LOCAL',
     live_transcription: false,
     live_transcription_method: 'chunked',
     live_streaming_model: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
@@ -207,6 +214,12 @@ function installDevApi() {
     contact: { name: 'Naliahach Yakau', telegram: '@Jkstons', email: 'mr.nalegach@gmail.com' },
   };
   const ok = async () => ({ ok: true });
+  // The per-entry flags the real backend computes on every list/save.
+  const customProfileViews = () => state.custom_api_profiles.map((profile) => ({
+    ...profile,
+    active: profile.id === state.custom_api_active_id,
+    has_key: Boolean(profile.has_key),
+  }));
   window.pywebview = {
     api: {
       get_initial_state: async () => state,
@@ -412,6 +425,72 @@ function installDevApi() {
         state.custom_api_model = model;
         return { ok: true, provider: 'custom', base_url: state.custom_api_base_url, model };
       },
+      list_custom_profiles: async () => ({
+        ok: true,
+        profiles: customProfileViews(),
+        active_id: state.custom_api_active_id,
+        active: customProfileViews().find((profile) => profile.active) || null,
+      }),
+      save_custom_profile: async (id, name, baseUrl, model, apiKey) => {
+        const cleanUrl = (baseUrl || '').trim().replace(/\/$/, '');
+        const profileId = String(id || name || '')
+          .toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+          .slice(0, 32) || 'CUSTOM';
+        let profile = state.custom_api_profiles.find((item) => item.id === profileId);
+        if (!profile) {
+          profile = { id: profileId, name: name || profileId, base_url: '', model: '', has_key: false };
+          state.custom_api_profiles.push(profile);
+        }
+        profile.name = name;
+        profile.base_url = cleanUrl;
+        profile.model = model;
+        if (apiKey) profile.has_key = true;
+        state.custom_api_active_id = profileId;
+        state.custom_api_base_url = cleanUrl;
+        state.custom_api_model = model;
+        const activated = Boolean(cleanUrl && model);
+        if (activated) state.analysis_provider = 'custom';
+        return {
+          ok: true,
+          profiles: customProfileViews(),
+          active_id: profileId,
+          activated,
+          profile: customProfileViews().find((item) => item.id === profileId) || null,
+        };
+      },
+      select_custom_profile: async (id) => {
+        const profile = state.custom_api_profiles.find((item) => item.id === id);
+        if (!profile) return { ok: false, error: { key: 'error.customProfileMissing', params: {} } };
+        state.custom_api_active_id = id;
+        state.custom_api_base_url = profile.base_url;
+        state.custom_api_model = profile.model;
+        return {
+          ok: true,
+          profiles: customProfileViews(),
+          active_id: id,
+          active: customProfileViews().find((item) => item.active) || null,
+        };
+      },
+      delete_custom_profile: async (id) => {
+        state.custom_api_profiles = state.custom_api_profiles.filter((item) => item.id !== id);
+        if (state.custom_api_active_id === id) {
+          state.custom_api_active_id = state.custom_api_profiles[0]?.id || '';
+        }
+        const active = customProfileViews().find((item) => item.active) || null;
+        state.custom_api_base_url = active?.base_url || '';
+        state.custom_api_model = active?.model || '';
+        return { ok: true, profiles: customProfileViews(), active_id: state.custom_api_active_id, active, deleted: id };
+      },
+      delete_custom_profile_key: async (id) => {
+        const profile = state.custom_api_profiles.find((item) => item.id === id);
+        if (profile) profile.has_key = false;
+        return {
+          ok: true,
+          profiles: customProfileViews(),
+          active_id: state.custom_api_active_id,
+          active: customProfileViews().find((item) => item.active) || null,
+        };
+      },
       list_devices: async () => ({
         mic_values: state.mic_values,
         loopback_values: state.loopback_values,
@@ -422,7 +501,7 @@ function installDevApi() {
       set_devices: ok,
       get_credentials: async () => ({
         GROQ_API_KEY: '', HF_TOKEN: '', OPENROUTER_API_KEY: '', CUSTOM_API_KEY: '',
-        CEREBRAS_API_KEY: '',
+        CEREBRAS_API_KEY: '', custom_profiles: {},
       }),
       save_credentials: async () => ({
         ok: true,

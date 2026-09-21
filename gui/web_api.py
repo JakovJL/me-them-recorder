@@ -547,6 +547,8 @@ class WebApi(
             "analysis_focus": self.settings.analysis_focus,
             "custom_api_base_url": self.settings.custom_api_base_url,
             "custom_api_model": self.settings.custom_api_model,
+            "custom_api_profiles": self._custom_profiles_snapshot(),
+            "custom_api_active_id": self.settings.custom_api_active_id,
             "openrouter_allow_data_collection": (
                 self.settings.openrouter_allow_data_collection
             ),

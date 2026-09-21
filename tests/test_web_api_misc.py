@@ -1343,7 +1343,8 @@ def test_get_initial_state_exposes_every_user_preference():
         "global_hotkey_start", "global_hotkey_stop",
         "automatic_update_checks", "local_device", "loopback_auto",
         "openrouter_model", "analysis_provider", "custom_api_base_url",
-        "custom_api_model", "openrouter_allow_data_collection",
+        "custom_api_model", "custom_api_profiles", "custom_api_active_id",
+        "openrouter_allow_data_collection",
         "ui_language", "glossary", "me_name", "local_engine",
         "glossary_auto_apply",
     ]:

@@ -294,9 +294,14 @@ They work while the app is minimized to the tray and can be changed in
 **Settings → General → Hotkeys**; an empty value disables a shortcut.
 
 Cloud keys (Groq / Hugging Face / OpenRouter / Cerebras) are entered in
-**Settings → API keys** and stored in a private, git-ignored `.env`. A Custom
-API key is entered in its AI-model panel and stored as `CUSTOM_API_KEY` in the
-same private file; it is optional for local servers. Hugging Face is only
+**Settings → API keys** and stored in a private, git-ignored `.env`. Custom API
+is configured as named profiles in its AI-model panel: one entry per endpoint
+(name, base URL, model), each with its own key stored as
+`CUSTOM_API_KEY_<ID>` in the same private file — optional for local servers.
+The configuration saves whether or not the server is reachable, a key can be
+set ahead of time, and "save now, pick a model later" is fine: the provider
+simply stays inactive until the selected profile has a base URL and a model.
+Hugging Face is only
 needed to download the gated Room/Online-room diarization bundle; later
 inference is offline. Groq is only needed for the Groq engine; OpenRouter,
 Cerebras, and Custom API are used for summaries and Q&A (Cerebras also powers
@@ -383,11 +388,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1222 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1249 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
-                     # 22 frontend test files (529 tests): i18n, Stop/retry state, progress, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, workspace tab readiness, recent-question suggestions (store folding + QuestionsView empty/conversation states + the sidebar question plate), a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
+                     # 24 frontend test files (543 tests): i18n, Stop/retry state, progress, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, workspace tab readiness, recent-question suggestions (store folding + QuestionsView empty/conversation states + the sidebar question plate), a static undeclared-identifier guard, the AI-provider panels with named Custom API profiles (one save/activate button and one toast per provider, saving with the server down, and the active profile named in the header pill), the summary footer's profile chip, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -448,12 +453,18 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.242** — setup-consent and download honesty:
-the engine switch's setup dialog now stays away only when the user explicitly
-picked a model (and covers Whisper like it already covered live quants), so
-the sidebar's Type toggle can no longer silently activate an engine with
-nothing to run; and the sidebar shows one download plate per channel — a
-failed live-catalog download keeps a Retry instead of a four-second toast.
+Current release: **v0.1.0-alpha.243** — named Custom API profiles and one
+provider button: Custom API now keeps several endpoints side by side (name,
+base URL, model, own key in `.env`), saving with the server down, rotating a
+key ahead of time, and activating only when the chosen profile is complete;
+the existing single Custom configuration migrates into profile #1 on first
+load. All four provider panels also share one activation button ("Save and
+use" / "Provider active") and one success toast, and the model pick in each
+panel persists as soon as it is chosen.
+
+The active profile is visible where decisions are made: the provider pill in
+the Settings header names it, and each new summary records the profile that
+produced it in the result footer.
 
 The single source of truth is `config.APP_VERSION` — keep the version line
 above in sync with it, and state each new release's changes here in a few

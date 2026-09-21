@@ -682,12 +682,30 @@ class SettingsMixin:
         }
 
     def get_credentials(self) -> dict:
-        return current_tokens()
+        """Stored token values for the keys section and the provider panels.
+
+        Beside the fixed provider tokens, ``custom_profiles`` maps each Custom
+        API profile id to its key so the panel can show a masked placeholder
+        and a reveal button for the selected profile. Values are raw, exactly
+        like the other tokens here; the UI masks them.
+        """
+        from credentials import custom_profile_key
+
+        settings = getattr(self, "settings", None)
+        tokens = current_tokens()
+        tokens["custom_profiles"] = {
+            str(profile.get("id") or ""): custom_profile_key(profile)
+            for profile in (getattr(settings, "custom_api_profiles", None) or [])
+            if isinstance(profile, dict)
+        }
+        return tokens
 
     def delete_credential(self, name: str) -> dict:
+        from credentials import is_custom_profile_token
+
         if self._configuration_locked():
             return {"ok": False, "error": msg("error.waitCurrentOp")}
-        if name not in TOKEN_NAMES:
+        if name not in TOKEN_NAMES and not is_custom_profile_token(name):
             return {
                 "ok": False,
                 "error": msg("error.unknownToken", name=name),
@@ -708,6 +726,11 @@ class SettingsMixin:
             self._custom_models_cache_identity = None
         elif name == "CEREBRAS_API_KEY":
             self._cerebras_key = ""
+        elif is_custom_profile_token(name):
+            # The profile list survives; only its credential is gone, so the
+            # next list/save reports has_key false for that profile.
+            self._custom_models_cache = None
+            self._custom_models_cache_identity = None
         return {"ok": True}
 
     # ---------------------------------------------------------- devices

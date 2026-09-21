@@ -31,6 +31,14 @@ def test_save_round_trips_all_user_preferences(tmp_path):
         openrouter_model="example/model:free",
         openrouter_allow_data_collection=True,
         analysis_provider="custom",
+        custom_api_profiles=[{
+            "id": "LOCAL",
+            "name": "Local server",
+            "base_url": "http://localhost:1234/v1",
+            "model": "local-model",
+            "key_env": "CUSTOM_API_KEY_LOCAL",
+        }],
+        custom_api_active_id="LOCAL",
         custom_api_base_url="http://localhost:1234/v1",
         custom_api_model="local-model",
         language="ru",
@@ -163,6 +171,161 @@ def test_valid_custom_api_settings_are_loaded(tmp_path):
     assert settings.custom_api_base_url == "http://localhost:1234/v1"
     assert settings.custom_api_model == "local-model"
     assert settings.validate() == []
+
+
+def test_legacy_single_custom_slot_migrates_into_a_named_profile(tmp_path):
+    """A pre-profile file keeps working with no reconfiguration.
+
+    The single base URL/model pair becomes profile #1 (named "Custom"), and
+    the migrated entry keeps pointing at the legacy CUSTOM_API_KEY variable so
+    the key the user already saved stays in use.
+    """
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "analysis_provider": "custom",
+        "custom_api_base_url": "http://localhost:1234/v1/",
+        "custom_api_model": "local-model",
+    }), encoding="utf-8")
+
+    settings = load(path)
+
+    assert settings.custom_api_profiles == [{
+        "id": "CUSTOM",
+        "name": "Custom",
+        "base_url": "http://localhost:1234/v1",
+        "model": "local-model",
+        "key_env": "CUSTOM_API_KEY",
+    }]
+    assert settings.custom_api_active_id == "CUSTOM"
+    assert settings.validate() == []
+
+
+def test_custom_profile_migration_keeps_an_empty_model(tmp_path):
+    """"Save now, pick a model later" survives the migration too."""
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "custom_api_base_url": "http://localhost:1234/v1",
+        "custom_api_model": "",
+    }), encoding="utf-8")
+
+    settings = load(path)
+
+    assert settings.custom_api_profiles[0]["base_url"] == "http://localhost:1234/v1"
+    assert settings.custom_api_profiles[0]["model"] == ""
+    assert settings.custom_api_active_id == "CUSTOM"
+    assert settings.analysis_provider == "openrouter"
+
+
+def test_no_legacy_custom_values_means_no_profile(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"theme": "light"}), encoding="utf-8")
+
+    settings = load(path)
+
+    assert settings.custom_api_profiles == []
+    assert settings.custom_api_active_id == ""
+
+
+def test_stored_profiles_win_over_the_legacy_pair(tmp_path):
+    """After the migration the list is authoritative, not the old slot."""
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "analysis_provider": "custom",
+        "custom_api_base_url": "http://stale.example/v1",
+        "custom_api_model": "stale-model",
+        "custom_api_profiles": [
+            {
+                "id": "local",
+                "name": "  Local  server ",
+                "base_url": "http://127.0.0.1:11434/v1/",
+                "model": " qwen3:8b ",
+            },
+        ],
+        "custom_api_active_id": "LOCAL",
+    }), encoding="utf-8")
+
+    settings = load(path)
+
+    assert settings.custom_api_profiles == [{
+        "id": "LOCAL",
+        "name": "Local server",
+        "base_url": "http://127.0.0.1:11434/v1",
+        "model": "qwen3:8b",
+        "key_env": "CUSTOM_API_KEY_LOCAL",
+    }]
+    assert settings.custom_api_base_url == "http://127.0.0.1:11434/v1"
+    assert settings.custom_api_model == "qwen3:8b"
+    assert settings.analysis_provider == "custom"
+    assert settings.validate() == []
+
+
+def test_broken_stored_profiles_are_dropped_or_repaired(tmp_path):
+    """A hand-edited list degrades entry by entry, never as a whole."""
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "custom_api_profiles": [
+            {"id": "bad id", "name": "Nope", "base_url": "http://x/v1", "model": "m"},
+            {"id": "GOOD", "name": "", "base_url": "not a url", "model": "m"},
+            {"id": "GOOD", "name": "Duplicate", "base_url": "", "model": ""},
+            "junk",
+            {"id": "OTHER", "name": "Other", "base_url": "http://y/v1", "model": "",
+             "key_env": "BAD NAME"},
+        ],
+    }), encoding="utf-8")
+
+    settings = load(path)
+
+    assert settings.custom_api_profiles == [
+        # The malformed URL loads empty so the entry stays repairable.
+        {"id": "GOOD", "name": "GOOD", "base_url": "", "model": "m",
+         "key_env": "CUSTOM_API_KEY_GOOD"},
+        {"id": "OTHER", "name": "Other", "base_url": "http://y/v1", "model": "",
+         "key_env": "CUSTOM_API_KEY_OTHER"},
+    ]
+    assert settings.validate() == []
+
+
+def test_active_custom_id_falls_back_to_the_first_profile(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "custom_api_profiles": [
+            {"id": "A", "name": "A", "base_url": "http://a/v1", "model": "m"},
+            {"id": "B", "name": "B", "base_url": "http://b/v1", "model": "m"},
+        ],
+        "custom_api_active_id": "missing",
+    }), encoding="utf-8")
+
+    settings = load(path)
+
+    assert settings.custom_api_active_id == "A"
+    assert settings.custom_api_base_url == "http://a/v1"
+
+
+def test_custom_profile_ids_are_env_safe_and_unique():
+    assert settings_mod.derive_custom_profile_id("Local server") == "LOCAL_SERVER"
+    assert settings_mod.derive_custom_profile_id("Local server", ["LOCAL_SERVER"]) == "LOCAL_SERVER_2"
+    # A Cyrillic name keeps no ASCII id: the fallback still yields a legal one.
+    assert settings_mod.derive_custom_profile_id("Мой сервер") == "CUSTOM"
+    assert settings_mod.custom_profile_key_env("LOCAL_SERVER") == "CUSTOM_API_KEY_LOCAL_SERVER"
+    assert settings_mod.normalize_custom_profiles("junk") == []
+    assert len(settings_mod.normalize_custom_profiles([
+        {"id": f"P{index}", "name": "P", "base_url": "", "model": ""}
+        for index in range(settings_mod.MAX_CUSTOM_PROFILES + 5)
+    ])) == settings_mod.MAX_CUSTOM_PROFILES
+
+
+def test_custom_profile_validation_flags_broken_shape():
+    assert Settings(custom_api_profiles=[{"id": "lower"}]).validate()
+    assert Settings(custom_api_profiles=["junk"]).validate()
+    assert Settings(custom_api_profiles="nope").validate()
+    assert Settings(custom_api_active_id=7).validate()
+    assert Settings(
+        custom_api_profiles=[{
+            "id": "OK", "name": "OK", "base_url": "http://x/v1", "model": "m",
+            "key_env": "CUSTOM_API_KEY_OK",
+        }],
+        custom_api_active_id="OK",
+    ).validate() == []
 
 
 @pytest.mark.parametrize("value", ["unknown", "", None])

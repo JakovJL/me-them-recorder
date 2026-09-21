@@ -6,9 +6,84 @@ from credentials import (
     TOKEN_NAMES,
     activate_tokens,
     current_tokens,
+    custom_profile_key,
     delete_token,
+    is_custom_profile_token,
     save_tokens,
+    write_token,
 )
+
+
+def test_write_token_replaces_one_variable_atomically(tmp_path, monkeypatch):
+    """One profile key is written without touching the other tokens."""
+    env = tmp_path / '.env'
+    env.write_text(
+        'GROQ_API_KEY="gsk_kept"\nCUSTOM_API_KEY="legacy"\n',
+        encoding='utf-8',
+    )
+    monkeypatch.setattr('credentials.ENV_FILE', env)
+    monkeypatch.setenv('CUSTOM_API_KEY_LOCAL', 'old-value')
+    monkeypatch.setenv('CUSTOM_API_KEY', 'legacy')
+
+    write_token('CUSTOM_API_KEY_LOCAL', ' new-value ')
+
+    content = env.read_text(encoding='utf-8')
+    assert 'CUSTOM_API_KEY_LOCAL="new-value"' in content
+    assert 'GROQ_API_KEY="gsk_kept"' in content
+    assert 'CUSTOM_API_KEY="legacy"' in content
+    assert current_tokens()['CUSTOM_API_KEY'] == 'legacy'
+    import os
+
+    assert os.environ['CUSTOM_API_KEY_LOCAL'] == 'new-value'
+    # Atomic: the sibling temp file never survives a successful write.
+    assert not (tmp_path / '.env.tmp').exists()
+
+    # A second write replaces the line instead of appending a duplicate.
+    write_token('CUSTOM_API_KEY_LOCAL', 'rotated')
+    content = env.read_text(encoding='utf-8')
+    assert content.count('CUSTOM_API_KEY_LOCAL=') == 1
+
+    # An empty value removes the variable from both places.
+    write_token('CUSTOM_API_KEY_LOCAL', '')
+    assert 'CUSTOM_API_KEY_LOCAL' not in env.read_text(encoding='utf-8')
+    assert os.environ.get('CUSTOM_API_KEY_LOCAL') is None
+
+
+def test_delete_token_accepts_a_profile_variable(tmp_path, monkeypatch):
+    env = tmp_path / '.env'
+    env.write_text(
+        'CUSTOM_API_KEY="legacy"\nCUSTOM_API_KEY_LOCAL="profile"\n',
+        encoding='utf-8',
+    )
+    monkeypatch.setattr('credentials.ENV_FILE', env)
+    monkeypatch.setenv('CUSTOM_API_KEY_LOCAL', 'profile')
+
+    delete_token('CUSTOM_API_KEY_LOCAL')
+
+    content = env.read_text(encoding='utf-8')
+    assert 'CUSTOM_API_KEY_LOCAL' not in content
+    # The legacy single slot is a different variable and stays untouched.
+    assert 'CUSTOM_API_KEY="legacy"' in content
+
+
+def test_custom_profile_key_reads_the_profiles_own_variable(monkeypatch):
+    monkeypatch.setenv('CUSTOM_API_KEY_LOCAL', 'per-profile')
+    monkeypatch.setenv('CUSTOM_API_KEY', 'legacy')
+
+    assert custom_profile_key(
+        {'id': 'LOCAL', 'key_env': 'CUSTOM_API_KEY_LOCAL'}
+    ) == 'per-profile'
+    # A migrated profile still reads the historical single slot.
+    assert custom_profile_key({'id': 'CUSTOM', 'key_env': 'CUSTOM_API_KEY'}) == 'legacy'
+    # No key_env at all derives the canonical name.
+    assert custom_profile_key({'id': 'LOCAL'}) == 'per-profile'
+    assert custom_profile_key({'id': 'OTHER'}) == ''
+    assert custom_profile_key({}) == ''
+
+
+def test_is_custom_profile_token_recognizes_profile_names():
+    assert is_custom_profile_token('CUSTOM_API_KEY_LOCAL')
+    assert not is_custom_profile_token('CUSTOM_API_KEY')
 
 
 def test_save_tokens_persists_and_activates(tmp_path, monkeypatch):
