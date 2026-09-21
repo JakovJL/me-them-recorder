@@ -70,6 +70,18 @@ def _valid_glossary_entry(item: object) -> bool:
     )
 
 
+# How many of the user's own asked questions the Questions tab remembers.
+RECENT_QUESTIONS_LIMIT = 10
+
+# The ring lives in its own sidecar, NOT in settings.json: every app boot
+# saves settings (launch_count) from that process's in-memory snapshot, so a
+# ring stored there would be wiped by the first boot of any instance that
+# started before the questions were asked (or by any test run hitting the
+# real file). The sidecar is re-read, merged, and atomically rewritten on
+# each ask instead.
+RECENT_QUESTIONS_FILE = SETTINGS_FILE.with_name("recent_questions.json")
+
+
 @dataclass
 class Settings:
     """Persisted user preferences.
@@ -332,6 +344,57 @@ class Settings:
     # ---- (de)serialization ------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def load_recent_questions(
+    path: Path = RECENT_QUESTIONS_FILE,
+) -> list[str]:
+    """Read the asked-questions ring; any damage degrades to an empty list."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(raw, list):
+        return []
+    return [entry for entry in raw if isinstance(entry, str) and entry.strip()]
+
+
+def record_recent_question(
+    question: str,
+    path: Path = RECENT_QUESTIONS_FILE,
+) -> list[str]:
+    """Put ``question`` at the head of the asked-questions ring.
+
+    The sidecar is re-read on every call so concurrent app instances cannot
+    overwrite each other's entries. Uniqueness is case-insensitive on
+    trimmed text and the newest spelling wins; whitespace-only input is
+    ignored; the ring never exceeds ``RECENT_QUESTIONS_LIMIT`` entries. The
+    write is atomic and returns the fresh ring.
+    """
+    clean = str(question or "").strip()
+    if not clean:
+        return load_recent_questions(path)
+    key = clean.casefold()
+    rest = [
+        entry
+        for entry in load_recent_questions(path)
+        if entry.strip().casefold() != key
+    ]
+    ring = [clean, *rest][:RECENT_QUESTIONS_LIMIT]
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    try:
+        tmp.write_text(
+            json.dumps(ring, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        tmp.replace(path)
+    except OSError as exc:
+        log.warning("settings: failed to save %s: %s", path, exc)
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+    return ring
 
 
 def _windows_ui_language() -> str:

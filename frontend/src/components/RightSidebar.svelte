@@ -10,7 +10,8 @@
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
     transcriptionStage, channelHealth, displayDuration, analysisState,
-    analysisProgress, questionState, questionProgress, modelsState, modelDownload, settings,
+    analysisProgress, questionState, questionProgress, questionAnswerSeen,
+    meetingTab, modelsState, modelDownload, settings,
     settingsOpen, meetingTitle, themName, meetingMetaLoaded, meetingMetaMode, view,
   } from '../lib/store.js';
   import { transcribe, retrySave, save, openFolder } from '../lib/recorder.js';
@@ -28,6 +29,22 @@
   $: wavReady = $hasWav && !$hasTranscript && !transcribing && !transcribeError;
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
+  // The question chip mirrors what the user can already see: the Questions tab
+  // is on screen only when the meeting workspace is the active view AND the
+  // tab is selected — leaving through the nav (recorder/history) keeps
+  // meetingTab pointing at 'questions', which must not count as "watching it".
+  $: onQuestionsTab = $view === 'transcript' && $meetingTab === 'questions';
+  $: if (onQuestionsTab && $questionState === 'ready') {
+    questionAnswerSeen.set(true);
+  }
+  $: questionReadyAway = $questionState === 'ready' && !$questionAnswerSeen
+    && !onQuestionsTab;
+
+  function openQuestions() {
+    questionAnswerSeen.set(true);
+    meetingTab.set('questions');
+    view.set('transcript');
+  }
   // The background-job chip shows the same (done, total) progress the tabs
   // do, so an analysis running under the Transcript tab is not a mystery.
   // A single-request analysis (total <= 1) has no meaningful percent — it
@@ -344,11 +361,11 @@
 
   <AudioPlayer />
 
-  {#if analyzing || asking}
+  {#if analyzing}
     <div class="hint background-job">
       <Loader2 class="spin" size={15} />
       <span class="bg-copy">
-        <span class="bg-text">{$t(analyzing ? 'rightbar.analysisInSummary' : 'rightbar.answerInQuestions')} {#if bgPct !== null}· {bgPct}%{/if}</span>
+        <span class="bg-text">{$t('rightbar.analysisInSummary')} {#if bgPct !== null}· {bgPct}%{/if}</span>
         {#if bgPct === null}
           <!-- A single-request job (total <= 1) has no meaningful percent; the
                same indeterminate shimmer as the transcription card keeps it
@@ -357,6 +374,25 @@
         {/if}
       </span>
     </div>
+  {:else if asking && !onQuestionsTab}
+    <!-- While the Questions tab is open the tabs already show everything the
+         chip could say; it only earns its place once the user leaves. -->
+    <div class="hint background-job">
+      <Loader2 class="spin" size={15} />
+      <span class="bg-copy">
+        <span class="bg-text">{$t('rightbar.answerInQuestions')} {#if bgPct !== null}· {bgPct}%{/if}</span>
+        {#if bgPct === null}
+          <span class="progress indeterminate bg-meter"><span class="progress-fill"></span></span>
+        {/if}
+      </span>
+    </div>
+  {:else if questionReadyAway}
+    <button class="hint background-job answer-ready" on:click={openQuestions}>
+      <CheckCircle2 size={15} />
+      <span class="bg-copy">
+        <span class="bg-text">{$t('rightbar.answerReady')}</span>
+      </span>
+    </button>
   {/if}
 </aside>
 
@@ -437,6 +473,12 @@
   .folder:hover { border-color: var(--accent); color: var(--text); }
 
   .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(var(--accent-rgb), 0.25); border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.08); }
+  /* The ready announcement is a button: it invites the click that opens the
+     Questions tab, so it answers hover and press like any action row. */
+  button.background-job { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  .background-job.answer-ready { border-color: rgba(var(--accent-rgb), 0.55); color: var(--accent-ink); }
+  .background-job.answer-ready:hover { background: rgba(var(--accent-rgb), 0.14); }
+  .background-job.answer-ready:active { background: var(--hover-pressed); }
   .background-job .bg-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
   .background-job .bg-meter { width: 100%; }
   @media (max-height: 700px) { .right { gap: 8px; padding-top: 12px; } .stage-card { padding: 9px; } }

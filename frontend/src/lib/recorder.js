@@ -312,12 +312,22 @@ export async function saveAnalysis() {
   );
 }
 
+// The ask bridge answers with the freshly updated recent-questions ring
+// (kept in its own sidecar, outside settings.json); fold it into the
+// settings store so suggestion chips react without a full settings reload.
+function rememberRecentQuestions(list) {
+  if (Array.isArray(list)) {
+    settings.update((s) => ({ ...s, recent_questions: list }));
+  }
+}
+
 export async function askQuestion(question) {
   const r = await call('ask_transcript', question);
   if (!r.ok) {
     showToast(r.error, 'error');
     return false;
   }
+  rememberRecentQuestions(r.recent_questions);
   return true;
 }
 
@@ -327,6 +337,7 @@ export async function askLiveQuestion(question) {
     showToast(r.error, 'error');
     return false;
   }
+  rememberRecentQuestions(r.recent_questions);
   return true;
 }
 

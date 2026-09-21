@@ -334,9 +334,12 @@ def test_ask_transcript_routes_to_custom_provider(monkeypatch):
     api._custom_api_key = "optional-secret"
     api._custom_models_cache = [{"id": "local-model", "name": "Local Model"}]
 
+    monkeypatch.setattr(web_api, "save", lambda settings: None)
+    monkeypatch.setattr(web_api, "record_recent_question", lambda q: [q])
+
     result = api.ask_transcript("When do we ship?")
 
-    assert result == {"ok": True}
+    assert result == {"ok": True, "recent_questions": ["When do we ship?"]}
     assert seen == {
         "key": "optional-secret",
         "question": "When do we ship?",
@@ -496,10 +499,13 @@ def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
     api._last_stem = "meeting"
     api._openrouter_key = "sk-or-key"
 
+    monkeypatch.setattr(web_api, "save", lambda settings: None)
+    monkeypatch.setattr(web_api, "record_recent_question", lambda q: [q])
+
     result = api.ask_transcript("Когда релиз?")
     events = api.poll()
 
-    assert result == {"ok": True}
+    assert result == {"ok": True, "recent_questions": ["Когда релиз?"]}
     assert seen["question"] == "Когда релиз?"
     assert len(seen["history"]) == 1
     assert seen["allow_data_collection"] is False
@@ -876,7 +882,10 @@ def test_stale_question_is_dropped(monkeypatch):
     monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
     monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
 
-    assert api.ask_transcript("Когда?") == {"ok": True}
+    monkeypatch.setattr(web_api, "save", lambda settings: None)
+    monkeypatch.setattr(web_api, "record_recent_question", lambda q: [q])
+
+    assert api.ask_transcript("Когда?") == {"ok": True, "recent_questions": ["Когда?"]}
 
     assert api._asking_question is False
     assert api._question_history == []  # answer never reached the new workspace
@@ -1204,8 +1213,10 @@ def test_cancel_question_drops_answer_and_resets_to_idle(monkeypatch):
 
     monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
     monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+    monkeypatch.setattr(web_api, "save", lambda settings: None)
+    monkeypatch.setattr(web_api, "record_recent_question", lambda q: [q])
 
-    assert api.ask_transcript("Когда?") == {"ok": True}
+    assert api.ask_transcript("Когда?") == {"ok": True, "recent_questions": ["Когда?"]}
     assert api._asking_question is True
     api.poll()
     # Capture the deferred worker BEFORE cancel (cancel_question clears the ref).
@@ -1802,3 +1813,89 @@ def test_analysis_phase_suppressed_after_user_leaves(monkeypatch, tmp_path):
     assert {"phase": "send", "part": 1, "parts": 2} in phases
     assert {"phase": "send", "part": 2, "parts": 2} in phases
 
+
+def test_ask_transcript_remembers_recent_questions(monkeypatch, tmp_path):
+    """Every admitted ask joins the ring: newest first, case-insensitive dedupe.
+
+    The real sidecar function runs against a temp file — the bridge must call
+    the seam and hand the fresh ring back to the UI.
+    """
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    import settings as settings_module
+    from settings import Settings
+    from transcribe.types import Segment
+
+    def fake_answer(segments, key, question, model, history, progress,
+                    allow_data_collection, structured_output, cancel=None,
+                    max_chunk_chars=None):
+        return {"answer": "Ответ", "model": "model:free"}
+
+    ring_path = tmp_path / "recent_questions.json"
+    monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr(web_api, "save", lambda settings: None)
+    monkeypatch.setattr(
+        web_api,
+        "record_recent_question",
+        lambda q: settings_module.record_recent_question(q, ring_path),
+    )
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._content_gen = 0
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
+    api._question_job_gen = 0
+    api._last_segments = [Segment(0, 1, "Текст", speaker="me")]
+    api._last_stem = "meeting"
+    api._openrouter_key = "key"
+
+    result = api.ask_transcript("Когда релиз?")
+    api.ask_transcript("  КОГДА релиз?  ")
+    api.ask_transcript("Кто виноват?")
+
+    # The case-variant repeat collapses into one entry, keeping the newest
+    # spelling; the fresh question lands on top.
+    assert settings_module.load_recent_questions(ring_path) == [
+        "Кто виноват?", "КОГДА релиз?",
+    ]
+    assert result["recent_questions"] == ["Когда релиз?"]
+
+
+
+def test_set_openrouter_model_ignores_running_analysis_jobs(monkeypatch):
+    """A running summary/Q&A must not block analysis-model picks: both
+    snapshot their model at admission, so the pick can land mid-flight."""
+    from settings import Settings
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    monkeypatch.setattr(
+        "analysis.list_models",
+        lambda: [{"id": "example/model:free", "is_free": True}],
+    )
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._transcribing = False
+    api._batch_running = False
+    api._saving_recording = False
+    api._local_setup_thread = None
+    api._analyzing = True
+    api._asking_question = True
+
+    result = api.set_openrouter_model("example/model:free")
+
+    assert result == {"ok": True, "model": "example/model:free"}
+    assert api.settings.openrouter_model == "example/model:free"
+
+    # A capture-side job still locks the pick.
+    api.session = object()
+    assert api.set_openrouter_model("example/model:free")["ok"] is False

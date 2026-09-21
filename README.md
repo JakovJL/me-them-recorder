@@ -383,11 +383,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1207 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1212 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
-node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/reference-check.test.mjs frontend/tests/settings-dialog-mount.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 23 frontend test files (524 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
+node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recent-questions.test.mjs frontend/tests/recorder.test.mjs frontend/tests/reference-check.test.mjs frontend/tests/settings-dialog-mount.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
+                     # 24 frontend test files (531 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, recent-question suggestions (store folding + QuestionsView empty/conversation states + the sidebar question plate), a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -448,7 +448,20 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.239** — the Appearance style cards
+Current release: **v0.1.0-alpha.240** — the Questions tab remembers the
+questions you actually ask: every sent question (workspace Q&A and the
+live drawer alike) joins a small ring in its own `recent_questions.json`
+sidecar (unique by text ignoring case, 10 entries; kept outside
+settings.json so routine settings saves can never wipe it), and the empty
+state offers your own
+questions back instead of the stock prompts — suggestions live only in
+a fully clean dialog and never clutter an ongoing conversation.
+Also fixed: the checkmark inside the drawn checkbox sits centered
+again instead of hugging the top-left corner; and the sidebar's
+"the answer appears in the Questions tab" chip stays out of the way
+while that tab is open and, when the answer arrives elsewhere, becomes
+an "answer ready" button that jumps to it.
+Previous release: **v0.1.0-alpha.239** — the Appearance style cards
 describe their look neutrally: the hardcoded "current look" /
 "previous look" phrases contradicted the selection whenever Indigo
 was applied — the border and checkmark already carry the state.

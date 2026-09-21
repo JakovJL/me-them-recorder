@@ -121,6 +121,10 @@ export const questionState = writable('idle');
 export const questionError = writable('');
 export const questionProgress = writable([0, 0]);
 export const questionHistory = writable([]);
+// Whether the user has laid eyes on the latest answer: false while a question
+// runs, true once the Questions tab is open at ready time. Drives the
+// sidebar's "answer ready" plate.
+export const questionAnswerSeen = writable(true);
 export const meetingTab = writable('transcript');
 export const transcriptFocus = writable(null);
 export const transcriptMode = writable(null);

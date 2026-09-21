@@ -24,6 +24,9 @@
 
   $: asking = $questionState === 'running';
   $: analyzing = $analysisState === 'running';
+  $: recents = ($settings.recent_questions || []).filter(
+    (q) => typeof q === 'string' && q.trim()
+  );
 
   async function submitQuestion(value = questionText) {
     const clean = value.trim();
@@ -50,9 +53,18 @@
     <Expandable open={$questionHistory.length === 0 && !asking && !$questionError} stretch>
       <EmptyState fill title={$t('questions.welcome')} description={$t($transcriptDraft ? 'questions.draftDesc' : 'questions.welcomeDesc')}>
         <div class="suggestions">
-          {#each suggestionKeys as suggestionKey}
-            <button class="btn btn-ghost" on:click={() => useSuggestion($t(suggestionKey))} disabled={$transcriptDraft}>{$t(suggestionKey)}</button>
-          {/each}
+          {#if recents.length}
+            <div class="suggestions-head">{$t('questions.recentLabel')}</div>
+            {#each recents as recent}
+              <button class="btn btn-ghost recent" on:click={() => useSuggestion(recent)} disabled={$transcriptDraft} title={recent}>
+                <Clock3 size={12} /><span class="recent-text">{recent}</span>
+              </button>
+            {/each}
+          {:else}
+            {#each suggestionKeys as suggestionKey}
+              <button class="btn btn-ghost" on:click={() => useSuggestion($t(suggestionKey))} disabled={$transcriptDraft}>{$t(suggestionKey)}</button>
+            {/each}
+          {/if}
         </div>
       </EmptyState>
     </Expandable>
@@ -126,10 +138,13 @@
 <style>
   .questions-view { flex: 1; min-width: 0; min-height: 0; padding: 18px 18px 12px; display: flex; flex-direction: column; }
   .conversation { flex: 1; min-height: 0; margin: 0 -3px 0; padding: 0 10px 10px 3px; overflow-y: auto; user-select: text; }
-  .suggestions { max-width: 620px; margin-top: 18px; display: flex; justify-content: center; gap: 7px; flex-wrap: wrap; }
+  .suggestions { max-width: 620px; margin-top: 18px; display: flex; justify-content: center; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .suggestions-head { flex-basis: 100%; color: var(--text-dim); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); }
   .suggestions button { padding: 8px 11px; color: var(--text-dim); }
   .suggestions button:hover { color: var(--text); }
   .suggestions button:active { color: var(--accent-ink); }
+  .recent { display: inline-flex; align-items: center; gap: 6px; }
+  .recent-text { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .exchange { margin-bottom: 17px; }
   .user-row { display: flex; justify-content: flex-end; }
   .user-bubble { max-width: min(620px, 82%); padding: 9px 12px; border-radius: var(--radius-md) var(--radius-md) 3px var(--radius-md); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-body); line-height: var(--line-height-body); }

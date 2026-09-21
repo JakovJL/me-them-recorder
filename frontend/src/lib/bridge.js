@@ -8,7 +8,7 @@ import {
   meetingMetaLoaded, meetingMetaMode,
   importChoice, batchChoice, batch,
   analysis, analysisState, analysisError, analysisProgress, analysisFocus, analysisPhase,
-  questionState, questionError, questionProgress, questionHistory,
+  questionState, questionError, questionProgress, questionHistory, questionAnswerSeen,
   liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   meetingTab, transcriptFocus,
   liveTranscript, liveUnstable, liveState, liveLag, liveLagKnown,
@@ -852,7 +852,10 @@ export function applyEvent(ev) {
       break;
     case 'question_state':
       questionState.set(ev.payload);
-      if (ev.payload === 'running') meetingTab.set('questions');
+      if (ev.payload === 'running') {
+        meetingTab.set('questions');
+        questionAnswerSeen.set(false);
+      }
       break;
     case 'question_progress': {
       questionProgress.set(ev.payload);

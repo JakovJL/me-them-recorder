@@ -1556,3 +1556,50 @@ def test_set_live_transcription_is_a_noop_on_native(monkeypatch):
     api.settings.engine = "native"
     api.set_live_transcription(True)
     assert api.settings.live_transcription is False
+
+
+def test_initial_state_exposes_recent_questions(monkeypatch):
+    """The startup payload carries the ring: the Questions tab seeds its
+    suggestions from it before the session's first ask."""
+    import queue
+    import threading
+
+    import gui.web_api as web_api
+    from settings import Settings
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    monkeypatch.setattr(
+        "gui.web_api.load_recent_questions",
+        lambda: ["Вопрос один?", "Вопрос два?"],
+    )
+    api = web_api.WebApi.__new__(web_api.WebApi)
+    api.settings = Settings()
+    api._settings_save_lock = threading.Lock()
+    api._events = queue.Queue()
+    api._templates = {"version": 1, "templates": []}
+    api._templates_lock = threading.RLock()
+    api._meeting_glossary = []
+    api._transcribe_state_lock = threading.RLock()
+    api._content_gen = 0
+    api._last_segments_raw = []
+    api._last_analysis = None
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
+    api._transcript_content_dirty = False
+    api._last_wavs = []
+    api._has_transcript = False
+    api._transcription_state = "idle"
+    api._capture_warning = ""
+    api._models_snapshot = lambda: {}
+    api._initial_local_setup_plan = lambda: {}
+    api._device_state = lambda: {}
+    api._update_snapshot = lambda: {}
+    api._meeting_history = lambda: []
+    monkeypatch.setattr("gui.web_api._recordings_storage_state", lambda: {})
+
+    state = api.get_initial_state()
+
+    assert state["recent_questions"] == ["Вопрос один?", "Вопрос два?"]

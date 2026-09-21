@@ -50,6 +50,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
     Local Runtime `local_device` preference (`auto`, `cuda`, or `cpu`), the global
     transcription `glossary` (names and terms to recognise exactly), the global
     `me_name` display name for the local "me" speaker (empty shows "me"),
+    while the user's asked Q&A questions live in their own sidecar
+    `recent_questions.json` next to settings.json (NOT a settings key:
+    every boot saves settings from the process's in-memory snapshot, which
+    would wipe a ring stored there). The bridge re-reads, merges, and
+    atomically rewrites the sidecar on each ask — newest first, unique by
+    casefolded text, capped at 10 — and `get_initial_state` carries it so
+    the Questions tab can offer the questions back,
     configurable global recording hotkeys (`global_hotkey_start` and
     `global_hotkey_stop`, empty disables), live transcript method/model and
     post-Stop action, and the optional output override.

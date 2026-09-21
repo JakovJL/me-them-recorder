@@ -128,7 +128,8 @@ Two directions, both thread-safe:
   `cancel_batch`,
    `save_outputs`, `analyze_transcript`, `cancel_analysis`,
   `get_analysis_estimate` (kept on the bridge; the Summary UI no longer calls it), `save_analysis`, `set_analysis_focus_default`,
-  `ask_transcript`, `cancel_question`,
+  `ask_transcript` (→ `{ok, recent_questions}` on admission — the freshly
+  updated ring the caller folds into the settings store), `cancel_question`,
   `list_meetings`, `load_meeting`, `delete_meeting`, `rename_meeting`,
   `copy_saved_meeting`, `export_meeting`,
   `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` with loopback
@@ -526,7 +527,10 @@ string lives in the frontend dictionary.
    `themName` fallback. Internal role keys are never renamed.
 - `src/lib/recorder.js` — recording-control wrappers (`start` / `stop` /
   `retrySave` / `pause` / `transcribe` / `save` / `analyze` / `saveAnalysis` /
-  `askQuestion`). `start` / `stop` take an explicit origin (`'mouse'` record
+  `askQuestion`). `askQuestion` / `askLiveQuestion` fold the bridge's
+  `recent_questions` payload back into the settings store so the
+  suggestion chips react without a full settings reload. `start` / `stop`
+  take an explicit origin (`'mouse'` record
   button / `'keyboard'` in-app Space / `'hotkey'` global hotkey): a mouse
   start shows the start-hotkey toast, a mouse stop the stop-hotkey toast
   (`recorder.hotkeyStartHint` / `recorder.hotkeyStopHint`, the user's actual
@@ -952,6 +956,18 @@ string lives in the frontend dictionary.
   `rightbar.modelDownloadError`. It owns the detailed processing status (progress
   + error) that the center used to show, so processing is narrated in exactly
   one place.
+  The **background-job chip** pinned at the sidebar's bottom narrates
+  analysis/Q&A work: the summary chip shows for the whole analysis run, while
+  the question chip appears only once the user is actually away from the
+  Questions tab — the meeting workspace is the active view (`view ===
+  'transcript'`) AND the tab is selected; leaving through the nav
+  (recorder/history) keeps `meetingTab` at `'questions'`, which does not
+  count as watching it. When the
+  answer lands unseen, the chip turns into an **answer ready** jump: a button
+  that reopens the meeting on the Questions tab and retires.
+  `questionAnswerSeen` flips to false
+  when a question starts and back to true when the Questions tab is on screen
+  at ready time or the chip is clicked.
   While transcription is active the panel also exposes a localized Cancel
   action. It calls `cancel_transcription`; the previous transcript and meeting
   context are restored immediately while any late worker result is discarded.
@@ -1072,8 +1088,14 @@ string lives in the frontend dictionary.
   `cost_usd`), it appends a localized token count (`summary.token` plural) and
   the dollar cost (two decimals, three below $0.01) — old analyses without
   `usage` render the footer exactly as before.
- - `src/components/QuestionsView.svelte` — chat-style grounded Q&A with starter
-   prompts, a fixed composer, per-answer model metadata (preferring the friendly
+ - `src/components/QuestionsView.svelte` — chat-style grounded Q&A with the
+   user's own recent questions as suggestions (`settings.recent_questions`
+   — seeded at startup through `get_initial_state`, folded in after each ask
+   by the bridge's returned ring — replaces the stock starter prompts, and
+   only in the fully clean empty
+   state — a conversation never grows suggestion rows; a chip click
+   refills the composer, never sends), a fixed composer, per-answer model
+   metadata (preferring the friendly
    `model_name` over the raw id), retry state, and clickable evidence excerpts
    (speaker labels resolved via `speakerLabel`).
    Its send action uses an unambiguous upward arrow. The loading-answer row has

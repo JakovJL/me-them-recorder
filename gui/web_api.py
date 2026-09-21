@@ -62,7 +62,13 @@ from config import (
     groq_analysis_model,
     valid_openrouter_model_id,
 )
-from settings import Settings, load, save
+from settings import (
+    Settings,
+    load,
+    load_recent_questions,
+    record_recent_question,
+    save,
+)
 from templates import (
     MAX_TEMPLATE_NAME_CHARS,
     STORE_VERSION,
@@ -509,6 +515,7 @@ class WebApi(
             "post_stop_transcription": self.settings.post_stop_transcription,
             "global_hotkey_start": self.settings.global_hotkey_start,
             "global_hotkey_stop": self.settings.global_hotkey_stop,
+            "recent_questions": load_recent_questions(),
             "automatic_update_checks": self.settings.automatic_update_checks,
             "local_device": self.settings.local_device,
             "contact": {

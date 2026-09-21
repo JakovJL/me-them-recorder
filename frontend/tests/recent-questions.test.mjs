@@ -1,0 +1,181 @@
+// Recent-questions suggestions: the ask bridge answers with the freshly
+// updated ring (the backend's sidecar file is the single source of truth),
+// the settings store folds it in, and QuestionsView shows the user's own
+// questions instead of the stock prompts — only in the fully clean empty
+// state; a conversation never grows suggestion rows.
+import { test, describe, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { get } from 'svelte/store';
+import { setupPywebviewMock } from './helpers.mjs';
+
+setupPywebviewMock({
+  ask_transcript: async (question) => ({
+    ok: true,
+    recent_questions: [question, 'Первый вопрос?'],
+  }),
+});
+
+const {
+  settings, questionHistory, questionState, questionAnswerSeen, meetingTab, view,
+} = await import('../src/lib/store.js');
+const { askQuestion } = await import('../src/lib/recorder.js');
+const { applyEvent } = await import('../src/lib/bridge.js');
+const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');
+const { mount, unmount, tick } = await import('./svelte-client.mjs');
+
+// Like recorder.test.mjs: capture the mocked api, let setupJsdom install the
+// real jsdom window, then re-attach the mock so bridge calls land there.
+const api = globalThis.window.pywebview.api;
+setupJsdom();
+window.pywebview = { api };
+
+let components;
+before(async () => {
+  components = await loadComponents([
+    'components/QuestionsView.svelte',
+    'components/EmptyState.svelte',
+    'components/Expandable.svelte',
+    'components/RightSidebar.svelte',
+    'components/AudioPlayer.svelte',
+  ]);
+});
+
+describe('recent questions', () => {
+  test('askQuestion folds the returned ring into the settings store', async () => {
+    await askQuestion('Второй вопрос?');
+    assert.deepEqual(get(settings).recent_questions, [
+      'Второй вопрос?', 'Первый вопрос?',
+    ]);
+  });
+
+  test('empty state shows recent questions instead of stock suggestions', async () => {
+    settings.update((s) => ({ ...s, recent_questions: ['Когда релиз?', 'Кто виноват?'] }));
+    questionHistory.set([]);
+    const instance = mount(components.QuestionsView, { target: document.body });
+    try {
+      await tick();
+      const chips = [...document.querySelectorAll('.suggestions .recent')];
+      assert.deepEqual(chips.map((c) => c.textContent.trim()), [
+        'Когда релиз?', 'Кто виноват?',
+      ]);
+      assert.equal(
+        document.querySelectorAll('.suggestions button').length, 2,
+        'stock suggestions stay hidden while recents exist'
+      );
+
+      chips[1].click();
+      await tick();
+      assert.equal(
+        document.querySelector('.composer textarea').value, 'Кто виноват?',
+        'clicking a recent question fills the composer'
+      );
+    } finally {
+      unmount(instance);
+    }
+  });
+
+  test('conversation mode stays clean: no suggestion row above the composer', async () => {
+    settings.update((s) => ({
+      ...s,
+      recent_questions: ['Один?', 'Два?', 'Три?', 'Четыре?'],
+    }));
+    questionHistory.set([{ question: 'Два?', answer: { answer: 'Да' } }]);
+    const instance = mount(components.QuestionsView, { target: document.body });
+    try {
+      await tick();
+      // The empty state stays in the DOM inside a collapsed (inert, 0-height)
+      // Expandable; what must not appear is an OPEN suggestion block or the
+      // (removed) compact row above the composer.
+      assert.equal(document.querySelectorAll('.recent-row').length, 0);
+      assert.equal(
+        document.querySelectorAll('.expandable.open').length, 0,
+        'recents only ever show in the fully clean empty state'
+      );
+    } finally {
+      unmount(instance);
+      questionHistory.set([]);
+    }
+  });
+
+  test('no recents falls back to the stock suggestions', async () => {
+    settings.update((s) => ({ ...s, recent_questions: [] }));
+    questionHistory.set([]);
+    const instance = mount(components.QuestionsView, { target: document.body });
+    try {
+      await tick();
+      assert.equal(document.querySelectorAll('.suggestions .recent').length, 0);
+      assert.equal(document.querySelectorAll('.suggestions button').length, 3);
+    } finally {
+      unmount(instance);
+    }
+  });
+});
+
+describe('sidebar question plate', () => {
+  test('a running question marks the answer unseen', () => {
+    questionAnswerSeen.set(true);
+    applyEvent({ kind: 'question_state', payload: 'running' });
+    assert.equal(get(questionAnswerSeen), false);
+    applyEvent({ kind: 'question_state', payload: 'idle' });
+  });
+
+  function mountSidebar() {
+    return mount(components.RightSidebar, { target: document.body });
+  }
+
+  test('running: plate hides on the Questions tab, shows elsewhere', async () => {
+    applyEvent({ kind: 'question_state', payload: 'running' });
+    view.set('transcript');
+    meetingTab.set('questions');
+    const instance = mountSidebar();
+    try {
+      await tick();
+      assert.equal(document.querySelectorAll('.background-job').length, 0,
+        'the running plate is redundant while the Questions tab is open');
+      meetingTab.set('summary');
+      await tick();
+      assert.equal(document.querySelectorAll('.background-job').length, 1);
+      // Leaving the meeting through the nav keeps meetingTab at 'questions' —
+      // the recorder view must still count as "away from the tab".
+      view.set('recorder');
+      meetingTab.set('questions');
+      await tick();
+      assert.equal(document.querySelectorAll('.background-job').length, 1,
+        'the nav switch to the recorder leaves the Questions tab unseen');
+    } finally {
+      unmount(instance);
+      applyEvent({ kind: 'question_state', payload: 'idle' });
+    }
+  });
+
+  test('ready away: the plate announces and jumps to the Questions tab', async () => {
+    // The exact reported flow: the ask auto-selects the Questions tab, the
+    // user navigates to the recorder, and the answer lands while they are
+    // away from the workspace.
+    applyEvent({ kind: 'question_state', payload: 'running' });
+    applyEvent({ kind: 'question_state', payload: 'ready' });
+    questionHistory.set([{ question: 'Q?', answer: { answer: 'A' } }]);
+    view.set('recorder');
+    meetingTab.set('questions');
+    const instance = mountSidebar();
+    try {
+      await tick();
+      assert.equal(get(questionState), 'ready');
+      const ready = document.querySelector('button.background-job.answer-ready');
+      assert.ok(ready, 'the ready plate is a clickable announcement');
+      ready.click();
+      await tick();
+      assert.equal(get(view), 'transcript', 'clicking reopens the meeting');
+      assert.equal(get(meetingTab), 'questions', 'clicking jumps to Questions');
+      assert.equal(get(questionAnswerSeen), true);
+      assert.equal(document.querySelectorAll('.background-job').length, 0,
+        'the plate retires once the answer has been seen');
+    } finally {
+      unmount(instance);
+      questionHistory.set([]);
+      applyEvent({ kind: 'question_state', payload: 'idle' });
+      questionAnswerSeen.set(true);
+      view.set('recorder');
+    }
+  });
+});

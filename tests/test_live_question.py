@@ -44,6 +44,8 @@ def _make_api(monkeypatch, *, provider="custom", session_attr="session"):
     api._openrouter_key = ""
     api._custom_models_cache = [{"id": "local-model", "name": "Local Model"}]
     api._resolve_analysis_model_name = lambda provider, model: model
+    monkeypatch.setattr(web_api, "save", lambda settings: None)
+    monkeypatch.setattr(web_api, "record_recent_question", lambda q: [q])
     monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
     return api
 
@@ -77,7 +79,7 @@ def test_ask_live_question_answers_against_live_segments(monkeypatch):
     result = api.ask_live_question("Когда релиз?")
     events = api.poll()
 
-    assert result == {"ok": True}
+    assert result == {"ok": True, "recent_questions": ["Когда релиз?"]}
     assert seen["question"] == "Когда релиз?"
     assert seen["segments"][0].text == "Обсуждаем сроки"
     assert seen["history"] == []
@@ -133,7 +135,7 @@ def test_live_question_stale_after_stop_is_dropped(monkeypatch):
 
     result = api.ask_live_question("Когда релиз?")
 
-    assert result == {"ok": True}
+    assert result == {"ok": True, "recent_questions": ["Когда релиз?"]}
     assert api._live_question_history == []
     assert api._asking_question is False
     assert api._live_question_state == "idle"

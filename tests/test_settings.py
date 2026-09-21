@@ -581,3 +581,70 @@ def test_load_replaces_unknown_native_model(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"native_model": "bogus"}), encoding="utf-8")
     assert settings_module.load(path).native_model == DEFAULT_NATIVE_MODEL
+
+
+def test_record_recent_question_ring_order_and_dedupe(tmp_path):
+    import settings as settings_module
+
+    ring_path = tmp_path / "recent_questions.json"
+    for question in ["Один?", "Два?", "Три?"]:
+        settings_module.record_recent_question(question, ring_path)
+    assert settings_module.load_recent_questions(ring_path) == [
+        "Три?", "Два?", "Один?",
+    ]
+
+    # Case-insensitive: the repeat moves the entry to the front and the
+    # newest spelling wins.
+    settings_module.record_recent_question("  один?  ", ring_path)
+    assert settings_module.load_recent_questions(ring_path) == [
+        "один?", "Три?", "Два?",
+    ]
+
+
+def test_record_recent_question_caps_and_ignores_junk(tmp_path):
+    import settings as settings_module
+
+    ring_path = tmp_path / "recent_questions.json"
+    for i in range(15):
+        settings_module.record_recent_question(f"Вопрос {i}?", ring_path)
+    ring = settings_module.load_recent_questions(ring_path)
+    assert len(ring) == settings_module.RECENT_QUESTIONS_LIMIT
+    assert ring[0] == "Вопрос 14?"
+
+    before = list(ring)
+    settings_module.record_recent_question("   ", ring_path)
+    assert settings_module.load_recent_questions(ring_path) == before
+
+
+def test_record_recent_question_rereads_concurrent_writes(tmp_path):
+    """Each ask re-reads the sidecar, so another instance's entry survives."""
+    import json
+
+    import settings as settings_module
+
+    ring_path = tmp_path / "recent_questions.json"
+    settings_module.record_recent_question("Мой вопрос?", ring_path)
+    # Another instance appended behind our back.
+    ring_path.write_text(
+        json.dumps(["Чужой вопрос?", "Мой вопрос?"], ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    ring = settings_module.record_recent_question("Мой вопрос?", ring_path)
+
+    assert ring == ["Мой вопрос?", "Чужой вопрос?"]
+
+
+def test_load_recent_questions_tolerates_damage(tmp_path):
+    import settings as settings_module
+
+    missing = tmp_path / "absent.json"
+    assert settings_module.load_recent_questions(missing) == []
+
+    junk = tmp_path / "junk.json"
+    junk.write_text("{not json", encoding="utf-8")
+    assert settings_module.load_recent_questions(junk) == []
+
+    mixed = tmp_path / "mixed.json"
+    mixed.write_text('["ok?", 42, null, "  ", "тоже ok?"]', encoding="utf-8")
+    assert settings_module.load_recent_questions(mixed) == ["ok?", "тоже ok?"]

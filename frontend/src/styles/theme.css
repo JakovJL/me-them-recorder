@@ -640,7 +640,10 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   input[type="checkbox"]:checked,
   input[type="radio"]:checked { border-color: var(--accent); background: var(--accent); }
   input[type="checkbox"]:checked::after {
-    content: ''; position: absolute; left: 4px; top: 1px;
+    /* The visible tick is the rotated rect's right+bottom strokes only, so
+       its optical center sits ~1.4px below the rect's center — anchor at
+       top 1.5px (not the geometric 3px) to center the drawn glyph. */
+    content: ''; position: absolute; left: 5px; top: 1.5px;
     width: 4px; height: 8px;
     border: solid var(--on-accent); border-width: 0 2px 2px 0;
     transform: rotate(45deg);

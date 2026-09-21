@@ -49,8 +49,23 @@ class SettingsMixin:
     """Settings persistence plus engine, device, appearance, and hotkey picks."""
 
     # ---------------------------------------------------------- settings
-    def _configuration_locked(self) -> bool:
+    def _configuration_locked(self, *, ignore_analysis_jobs: bool = False) -> bool:
+        """Whether mutating configuration should be refused right now.
+
+        Analysis jobs (a running summary or Q&A) snapshot their provider,
+        model, and key at admission, so ``ignore_analysis_jobs`` lets the
+        analysis-model setters run while they finish without touching the
+        in-flight run.
+        """
         local_setup_thread = getattr(self, "_local_setup_thread", None)
+        if ignore_analysis_jobs:
+            return bool(getattr(self, "_saving_recording", False)) or getattr(
+                self, "session", None
+            ) is not None or bool(
+                getattr(self, "_transcribing", False)
+            ) or bool(
+                getattr(self, "_batch_running", False)
+            ) or bool(local_setup_thread is not None and local_setup_thread.is_alive())
         return bool(getattr(self, "_saving_recording", False)) or getattr(
             self, "session", None
         ) is not None or bool(

@@ -62,7 +62,9 @@ class AnalysisMixin:
     """Summary and Q&A generation plus their provider/model configuration."""
 
     def set_openrouter_model(self, value: str) -> dict:
-        if self._configuration_locked():
+        # Model picks snapshot at admission: a running summary/Q&A keeps its
+        # model, so the pick may land while they finish.
+        if self._configuration_locked(ignore_analysis_jobs=True):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         model = (value or DEFAULT_OPENROUTER_MODEL).strip()
         if not valid_openrouter_model_id(model):
@@ -76,7 +78,7 @@ class AnalysisMixin:
 
     def set_groq_analysis_model(self, value: str) -> dict:
         """Pin the Groq analysis model (catalog ids only; no free-form ids)."""
-        if self._configuration_locked():
+        if self._configuration_locked(ignore_analysis_jobs=True):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         model = (value or DEFAULT_GROQ_ANALYSIS_MODEL).strip()
         if groq_analysis_model(model) is None:
@@ -108,7 +110,7 @@ class AnalysisMixin:
 
     def set_cerebras_analysis_model(self, value: str) -> dict:
         """Pin the Cerebras analysis model (catalog ids only)."""
-        if self._configuration_locked():
+        if self._configuration_locked(ignore_analysis_jobs=True):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         model = (value or DEFAULT_CEREBRAS_ANALYSIS_MODEL).strip()
         if cerebras_analysis_model(model) is None:
@@ -1118,6 +1120,10 @@ class AnalysisMixin:
         if snapshot is None:
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         job_gen, content_gen, job_stem, segments, history = snapshot
+        # Admitted == asked: the question joins the ring even if the provider
+        # later fails or the user cancels. Through the root module so tests
+        # can patch the seam; the ring sidecar is the single writer.
+        recent_questions = _root().record_recent_question(clean_question)
         key = self._analysis_key_for(provider)
         model = self._analysis_model_for(provider)
         custom_base_url = self.settings.custom_api_base_url
@@ -1272,7 +1278,7 @@ class AnalysisMixin:
         thread = threading.Thread(target=worker, name="question", daemon=True)
         self._question_thread = thread
         thread.start()
-        return {"ok": True}
+        return {"ok": True, "recent_questions": recent_questions}
 
     def ask_live_question(self, question: str) -> dict:
         """Ask the configured provider a question about the live draft.
@@ -1318,6 +1324,9 @@ class AnalysisMixin:
             self._live_question_error = ""
             live_gen = self._live_gen
             history = copy.deepcopy(self._live_question_history[-6:])
+        # Same ring as the workspace Q&A: a live question the user asked is
+        # still a question the user asked, whatever surface produced it.
+        recent_questions = _root().record_recent_question(clean_question)
         key = self._analysis_key_for(provider)
         model = self._analysis_model_for(provider)
         custom_base_url = self.settings.custom_api_base_url
@@ -1416,7 +1425,7 @@ class AnalysisMixin:
         thread = threading.Thread(target=worker, name="live-question", daemon=True)
         self._live_question_thread = thread
         thread.start()
-        return {"ok": True}
+        return {"ok": True, "recent_questions": recent_questions}
 
     def cancel_live_question(self) -> dict:
         """Cancel an in-flight live-draft question; the drawer resets at once."""

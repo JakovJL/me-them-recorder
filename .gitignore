@@ -43,6 +43,9 @@ live-downloads/
 # Per-user GUI preferences
 settings.json
 
+# Per-user asked-questions ring (Q&A suggestions sidecar)
+recent_questions.json
+
 # Personal glossary templates (private terms, never shared via the repo)
 templates.local.json
 

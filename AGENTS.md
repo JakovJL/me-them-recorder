@@ -10,7 +10,20 @@ deeper docs before changing the relevant area.
 system/loopback sound, or a single mic), transcribes it, and saves the text in
 a `me/them` speaker split. Think Granola / Tactiq, but local-first.
 
-- Current release: **v0.1.0-alpha.239** (the Appearance style cards
+- Current release: **v0.1.0-alpha.240** (the Questions tab remembers the
+  user's own asked questions: every admitted ask — workspace Q&A and the
+  live drawer — joins a case-insensitive dedupe ring kept in its own
+  `recent_questions.json` sidecar (read-merge-atomic-write per ask, so
+  boot-time settings saves can never wipe it) that the ask bridge returns
+  and `get_initial_state` seeds; the empty state offers
+  the user's own questions instead of the stock prompts, and only there —
+  a conversation never grows suggestion rows; plus the sidebar question chip
+  no longer repeats the Questions tab while it is open and, when the answer
+  lands while the user is away, turns into an "answer ready" jump that opens
+  the tab instead of silently vanishing;
+  plus the drawn checkbox tick sits centered in its box again (the 4×8
+  check had been anchored 1px left and 2px high since the drawn control
+  landed); before that, the Appearance style cards
   describe their look neutrally — the hardcoded current/previous
   phrases contradicted the selection whenever Indigo was applied;
   plus the Models tab renders real
@@ -529,7 +542,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1207 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 1212 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
 ```
 
@@ -576,7 +589,7 @@ regression. The `node --test` suite is independent of the virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1207 tests); `frontend/tests/` has 23 Node test files (524 tests) |
+| `tests/` | pytest suite (1212 tests); `frontend/tests/` has 24 Node test files (531 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, and the per-feature superpowers plans/specs; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |
