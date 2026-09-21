@@ -97,7 +97,16 @@ The complete method list (grouped; every name is a real `WebApi` method):
   live_transcription_method}` (the frontend merges these, so one pick can
   never leave a stale live mode), or in installed builds
   `{ok: false, needs_local_setup: true, local_setup}` without changing the
-  selection — `set_model`, `set_language` (the **transcription** language;
+  selection. That consent response is skipped only when an explicit `model`
+  was passed and every missing component is that model's own
+  (`whisper-{size}` on Local, the quant id on Nemotron/native; Groq never
+  bypasses) — the sidebar confirm already named it and the follow-up
+  `download_model` / `download_live_model` fetches exactly it. A call with
+  no `model` (the sidebar's Type toggle, which has no confirm behind it)
+  therefore keeps the dialog when the remembered model is missing instead of
+  silently activating an engine with nothing to run — `set_model`,
+  `set_language`
+  (the **transcription** language;
   `set_ui_language` is the interface locale), `set_local_device`
   (switching to CPU while Room is active returns `mode: "call"` + warning),
   `list_devices`, `set_devices`.
@@ -513,7 +522,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   body cross-fades idle → recording → paused → saving → save-error →
   model download → download error → prewarm → transcribing (+ Cancel) →
   error → result passport → source-ready; `modelDownload`/`modelPrewarm`
-  stages are `modelDownloadRelevant`-gated) + the compact source-audio
+  stages are `modelDownloadRelevant`-gated) + the per-channel download
+  plates (see the styling note below: one running plate per channel, plus
+  a live-failure plate with Retry, all muted while Settings is open) + the
+  compact source-audio
   player (`AudioPlayer.svelte`, fed by `get_meeting_audio`; the Call
   me/them tracks play in sync; hidden once the audio is gone) + the
   background-job chip: the summary chip
@@ -826,8 +838,14 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   speaks the `--danger-*` tokens.
 - Workspace tabs mark readiness with the label color (`.tabs
   button.ready`), never badges — the row never shifts. The right sidebar
-  surfaces a running model download on `.download-plate` only while the
-  settings dialog is closed; on the Models tab the quant track composes
+  renders one `.download-plate` per download channel (the Whisper/pyannote
+  and live-catalog channels hold independent locks and can run at once) and
+  mutes both while the settings dialog is closed; a failed live download
+  gets a danger `.download-plate.error` with Retry and the ✕ dismiss that
+  clears it backend-side — the Models tab is not always on screen and a
+  toast does not persist; a plate whose model name has not resolved yet
+  says `rightbar.downloadingGeneric`/`rightbar.downloadErrorGeneric`
+  instead of interpolating an empty name. On the Models tab the quant track composes
   the shared `.seg-control` (amber highlight following the click —
   `mergeEngineSelection` carries the quant id), deletion is one
   hover-revealed gesture (`.chip-x` corner ✕ on quant chips,

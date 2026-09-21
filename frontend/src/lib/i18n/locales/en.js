@@ -628,6 +628,8 @@ export default {
   'rightbar.diarizing': 'Separating speakers…',
   'rightbar.loadingModel': 'Loading the model…',
   'rightbar.modelDownloading': 'Downloading {{name}}',
+  'rightbar.downloadingGeneric': 'Downloading…',
+  'rightbar.downloadErrorGeneric': 'Download failed',
   'rightbar.liveRuntimeName': 'Live Runtime',
   'rightbar.modelPrewarming': 'Loading {{name}} into memory…',
   'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} of {{total}} · {{speed}}',

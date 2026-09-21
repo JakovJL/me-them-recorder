@@ -15,11 +15,28 @@ describe('workspace tabs signal readiness without width-shifting pills', () => {
     assert.match(src, /class:ready=\{questionCount > 0\}/);
   });
 
-  test('the sidebar download plate hides while the settings dialog is open', () => {
+  test('the sidebar download plates cover both channels and live errors', () => {
     const src = component('RightSidebar.svelte');
-    assert.match(src, /dlPlate = !\$settingsOpen && !!anyDownload/);
+    // One plate per download channel, each muted while the settings dialog is
+    // open (the Models tab carries both there). Two plates, not one winner:
+    // the model and live channels hold independent locks and can run at the
+    // same time, and the loser used to lose its Cancel with the plate.
+    assert.match(src, /modelDlPlate = !\$settingsOpen && !!modelDl && modelDl\.state === 'running'/);
+    assert.match(src, /liveDlPlate = !\$settingsOpen && !!liveDl && liveDl\.state === 'running'/);
+    assert.match(src, /liveDlErrorPlate = !\$settingsOpen && !!liveDl && liveDl\.state === 'error'/);
+    // A failed live download keeps an actionable home with Retry and the ✕
+    // that clears it backend-side.
+    assert.match(src, /retryLiveDownload/);
+    assert.match(src, /rightbar\.downloadErrorGeneric/);
+    // An unknown model name must not render as an empty interpolation.
+    assert.match(src, /rightbar\.downloadingGeneric/);
     assert.doesNotMatch(src, /\{\:else if downloadingModel\}/);
     assert.match(src, /rightbar\.liveRuntimeName/);
+  });
+
+  test('the sidebar keeps no dead imports', () => {
+    const src = component('RightSidebar.svelte');
+    assert.doesNotMatch(src, /formatBytes/, 'formatBytes is imported but never used');
   });
 
 

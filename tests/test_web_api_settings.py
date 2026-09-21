@@ -375,11 +375,16 @@ def test_set_engine_selects_promised_model_before_setup_dialog(monkeypatch):
 
 def test_set_engine_missing_native_quant_skips_setup_dialog(monkeypatch):
     import live_model_manager
+    from live_model_manager import DEFAULT_NATIVE_MODEL
 
     monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = _api_with_settings(monkeypatch)
     api._events = queue.Queue()
     api.settings.engine = "groq"
+    # The requested quant is stated instead of inherited: the bypass is keyed
+    # by that exact id, so a change of the catalog default must not silently
+    # retarget what this test exercises.
+    api.settings.native_model = DEFAULT_NATIVE_MODEL
     monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
     monkeypatch.setattr(
         "runtime_manager.runtime_snapshot",
@@ -407,19 +412,154 @@ def test_set_engine_missing_native_quant_skips_setup_dialog(monkeypatch):
         lambda validate=False: {"runtime": {"ready": True}, "model": {"downloaded": False}},
     )
 
-    result = api.set_engine("native")
+    result = api.set_engine("native", DEFAULT_NATIVE_MODEL)
 
     # The only missing piece is the requested model itself: the Models-tab
     # confirm flow owns that download, so the first-run setup dialog must
     # not replay here.
-    assert result["needs_local_setup"] if False else "needs_local_setup" not in result
+    assert "needs_local_setup" not in result
     assert result["ok"] is True
     assert result["engine"] == "native"
     assert api.settings.engine == "native"
 
 
+def test_set_engine_local_missing_whisper_skips_setup_dialog(monkeypatch):
+    """The whisper component is `whisper-{size}`, not a bare size: with a
+    ready runtime an explicit Whisper pick is the same "download the model I
+    just confirmed" flow as a live quant, so the setup dialog must not replay
+    either (it used to, because only live ids were exempt)."""
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "groq"
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "test",
+            "installed": True,
+            "download_bytes": 0,
+            "disk_bytes": 0,
+        },
+    )
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: False)
+
+    result = api.set_engine("local", "medium")
+
+    assert "needs_local_setup" not in result
+    assert result["ok"] is True
+    assert result["engine"] == "local"
+    assert result["model"] == "medium"
+    assert api.settings.whisper_model == "medium"
+
+
+def test_set_engine_local_without_requested_model_keeps_setup_dialog(monkeypatch):
+    """The sidebar's Type segment calls set_engine(engine) with no model and
+    no confirm of its own, so a missing remembered Whisper size must reach
+    the consent dialog instead of silently activating an engine with nothing
+    to run."""
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "groq"
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "test",
+            "installed": True,
+            "download_bytes": 0,
+            "disk_bytes": 0,
+        },
+    )
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: False)
+
+    result = api.set_engine("local")
+
+    assert result["needs_local_setup"] is True
+    assert [item["id"] for item in result["local_setup"]["components"]] == [
+        f"whisper-{api.settings.whisper_model}"
+    ]
+    assert api.settings.engine == "groq"
+
+
+def test_set_engine_without_requested_model_keeps_setup_dialog(monkeypatch):
+    """The no-model path (the sidebar's Type toggle) has no confirm behind
+    it: a missing remembered quant must open the consent dialog rather than
+    silently switching the engine to one that cannot run."""
+    import live_model_manager
+    from live_model_manager import DEFAULT_NATIVE_MODEL
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "groq"
+    api.settings.native_model = DEFAULT_NATIVE_MODEL
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {
+            "version": "test",
+            "installed": True,
+            "download_bytes": 0,
+            "disk_bytes": 0,
+        },
+    )
+    monkeypatch.setattr(live_model_manager, "is_downloaded", lambda model_id: False)
+    monkeypatch.setattr(
+        live_model_manager,
+        "find_live_model",
+        lambda model_id: type(
+            "Info", (), {"display_name": "Parakeet", "download_bytes": 514_000_000}
+        )(),
+    )
+    monkeypatch.setattr("live_runtime_manager.supports_offline", lambda: True)
+    monkeypatch.setattr(
+        api,
+        "get_live_streaming_setup",
+        lambda validate=False: {"runtime": {"ready": True}, "model": {"downloaded": False}},
+    )
+
+    result = api.set_engine("native")
+
+    assert result["needs_local_setup"] is True
+    assert [item["id"] for item in result["local_setup"]["components"]] == [
+        DEFAULT_NATIVE_MODEL
+    ]
+    assert api.settings.engine == "groq"
+
+
+def test_set_engine_nemotron_room_missing_whisper_still_asks_setup(monkeypatch):
+    """A quant request exempts only that quant: Room mode also runs the
+    Whisper-pipeline fallback final, so a missing Whisper size is a real
+    framework component and keeps the consent dialog even though the user
+    explicitly picked a model."""
+    api = _api_with_live_setup(
+        monkeypatch, runtime_ready=True, model_downloaded=True
+    )
+    api._events = queue.Queue()
+    api.settings.engine = "groq"
+    api.settings.mode = "room"
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: True)
+    monkeypatch.setattr(
+        "runtime_manager.runtime_snapshot",
+        lambda: {"version": "test", "installed": True},
+    )
+    monkeypatch.setattr("model_manager.is_pyannote_downloaded", lambda *args: True)
+    monkeypatch.setattr("model_manager.is_whisper_downloaded", lambda *args: False)
+
+    result = api.set_engine("nemotron", api.settings.live_streaming_model)
+
+    assert result["needs_local_setup"] is True
+    assert [item["id"] for item in result["local_setup"]["components"]] == [
+        f"whisper-{api.settings.whisper_model}"
+    ]
+    assert api.settings.engine == "groq"
+
+
 def test_set_engine_native_runtime_missing_still_asks_setup(monkeypatch):
     import live_model_manager
+    from live_model_manager import DEFAULT_NATIVE_MODEL
 
     monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = _api_with_settings(monkeypatch)
@@ -445,10 +585,10 @@ def test_set_engine_native_runtime_missing_still_asks_setup(monkeypatch):
         lambda validate=False: {"runtime": {"ready": False}, "model": {"downloaded": False}},
     )
 
-    result = api.set_engine("native")
+    result = api.set_engine("native", DEFAULT_NATIVE_MODEL)
 
     # A missing Live Runtime is a real framework component: the consent
-    # dialog stays.
+    # dialog stays even though the requested quant is exempt.
     assert result["needs_local_setup"] is True
     assert "live-runtime" in [item["id"] for item in result["local_setup"]["components"]]
 

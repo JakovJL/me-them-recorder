@@ -236,7 +236,7 @@
     cursor: pointer;
     transition: color var(--dur-fast) ease, background var(--dur-fast) ease;
   }
-  .quant-chip-x:hover:not(:disabled) { color: var(--danger-text); background: rgba(185, 73, 73, 0.14); }
+  .quant-chip-x:hover:not(:disabled) { color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 14%, transparent); }
   .quant-chip-x.active { background: var(--accent); color: var(--on-accent); }
   .quant-chip-x.active:hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); }
   .quant-chip-x:disabled { opacity: 0.45; cursor: default; }

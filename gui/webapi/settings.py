@@ -238,19 +238,37 @@ class SettingsMixin:
                 self.settings.whisper_model = requested
             self._persist_settings()
         plan = self.get_local_setup_plan(key, self.settings.mode)
+        # Downloading the requested model itself is the Models-tab flow, not a
+        # setup consent: the frontend confirm already names the model and its
+        # size, and the follow-up download_model / download_live_model fetches
+        # exactly it. The setup dialog stays for real framework components
+        # (Live Runtime, Torch, Whisper, pyannote) and for any component that
+        # is NOT the requested model — a plan whose only missing piece is that
+        # model must not replay the first-run consent on every download.
+        #
+        # The component id of "the requested model" is engine-owned: the
+        # Whisper component is `whisper-{size}` (a live quant id has no
+        # prefix), so the exempt set mirrors the plan's naming per engine.
+        #
+        # The whole bypass is gated on an explicit ``requested`` model. The
+        # sidebar's Type segment calls set_engine(engine) with no model and no
+        # confirm behind it, so a missing remembered model there must fall
+        # through to the consent dialog instead of silently activating an
+        # engine with nothing to run.
+        requested_component_ids = {
+            "local": {f"whisper-{self.settings.whisper_model}"},
+            "nemotron": {self.settings.live_streaming_model},
+            "native": {self.settings.native_model},
+        }.get(key, set())
         if plan["supported"] and not plan["ready"]:
-            # Downloading the selected live model itself is the Models-tab
-            # flow, not a setup consent: the frontend confirm already names
-            # the model and its size, and download_live_model fetches it.
-            # The setup dialog stays for real framework components (Live
-            # Runtime, Torch, Whisper, pyannote) — a plan whose only missing
-            # piece is the requested model must not replay the first-run
-            # consent on every quant download.
-            live_model_ids = {
-                self.settings.live_streaming_model,
-                self.settings.native_model,
-            }
-            if not all(c["id"] in live_model_ids for c in plan["components"]):
+            requested_model_only = (
+                requested is not None
+                and requested_component_ids
+                and all(
+                    c["id"] in requested_component_ids for c in plan["components"]
+                )
+            )
+            if not requested_model_only:
                 return {"ok": False, "needs_local_setup": True, "local_setup": plan}
         coupling = self._activate_engine_selection(key)
         if coupling:

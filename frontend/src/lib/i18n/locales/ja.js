@@ -631,6 +631,8 @@ export default {
   'rightbar.diarizing': '話者を分離中…',
   'rightbar.loadingModel': 'モデルを読み込み中…',
   'rightbar.modelDownloading': '{{name}} をダウンロード中',
+  'rightbar.downloadingGeneric': 'ダウンロード中…',
+  'rightbar.downloadErrorGeneric': 'ダウンロードに失敗しました',
   'rightbar.liveRuntimeName': 'ライブランタイム',
   'rightbar.modelPrewarming': '{{name}} をメモリに読み込み中…',
   'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} / {{total}} · {{speed}}',

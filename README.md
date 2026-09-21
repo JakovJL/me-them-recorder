@@ -383,11 +383,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1218 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1222 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
-                     # 22 frontend test files (528 tests): i18n, Stop/retry state, progress, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, workspace tab readiness, recent-question suggestions (store folding + QuestionsView empty/conversation states + the sidebar question plate), a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
+                     # 22 frontend test files (529 tests): i18n, Stop/retry state, progress, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, workspace tab readiness, recent-question suggestions (store folding + QuestionsView empty/conversation states + the sidebar question plate), a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -448,16 +448,12 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.241** — history resilience and honest
-colors: one mistimed transcript segment (end earlier than start) no longer
-hides the whole meeting from history — the loader heals such segments with a
-single log warning per meeting, and the producer can no longer emit them;
-meetings without a date-stamped filename (imports, copies) date themselves
-from the file time in the local timezone instead of UTC; and the
-Participation tab gives every diarized speaker its own stable palette color
-instead of painting all non-me voices the same shared blue. Two dead
-frontend test files were removed; their coverage lives on in the recorder
-and primitives suites.
+Current release: **v0.1.0-alpha.242** — setup-consent and download honesty:
+the engine switch's setup dialog now stays away only when the user explicitly
+picked a model (and covers Whisper like it already covered live quants), so
+the sidebar's Type toggle can no longer silently activate an engine with
+nothing to run; and the sidebar shows one download plate per channel — a
+failed live-catalog download keeps a Retry instead of a four-second toast.
 
 The single source of truth is `config.APP_VERSION` — keep the version line
 above in sync with it, and state each new release's changes here in a few

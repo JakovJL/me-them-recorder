@@ -628,6 +628,8 @@ export default {
   'rightbar.diarizing': 'Разделяем спикеров…',
   'rightbar.loadingModel': 'Загружаем модель…',
   'rightbar.modelDownloading': 'Скачивание {{name}}',
+  'rightbar.downloadingGeneric': 'Скачивание…',
+  'rightbar.downloadErrorGeneric': 'Ошибка скачивания',
   'rightbar.liveRuntimeName': 'Live-рантайм',
   'rightbar.modelPrewarming': 'Загрузка {{name}} в память…',
   'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} из {{total}} · {{speed}}',

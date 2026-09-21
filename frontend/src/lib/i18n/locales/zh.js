@@ -631,6 +631,8 @@ export default {
   'rightbar.diarizing': '正在区分说话人…',
   'rightbar.loadingModel': '正在加载模型…',
   'rightbar.modelDownloading': '正在下载 {{name}}',
+  'rightbar.downloadingGeneric': '正在下载…',
+  'rightbar.downloadErrorGeneric': '下载失败',
   'rightbar.liveRuntimeName': '实时运行时',
   'rightbar.modelPrewarming': '正在将 {{name}} 加载到内存…',
   'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} / {{total}} · {{speed}}',

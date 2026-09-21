@@ -631,6 +631,8 @@ export default {
   'rightbar.diarizing': 'Memisahkan pembicara…',
   'rightbar.loadingModel': 'Memuat model…',
   'rightbar.modelDownloading': 'Mengunduh {{name}}',
+  'rightbar.downloadingGeneric': 'Mengunduh…',
+  'rightbar.downloadErrorGeneric': 'Unduhan gagal',
   'rightbar.liveRuntimeName': 'Runtime live',
   'rightbar.modelPrewarming': 'Memuat {{name}} ke memori…',
   'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} dari {{total}} · {{speed}}',

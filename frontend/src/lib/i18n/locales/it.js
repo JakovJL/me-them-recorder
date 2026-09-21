@@ -631,6 +631,8 @@ export default {
   'rightbar.diarizing': 'Separazione dei relatori…',
   'rightbar.loadingModel': 'Caricamento del modello…',
   'rightbar.modelDownloading': 'Download di {{name}}',
+  'rightbar.downloadingGeneric': 'Download in corso…',
+  'rightbar.downloadErrorGeneric': 'Download non riuscito',
   'rightbar.liveRuntimeName': 'Runtime live',
   'rightbar.modelPrewarming': 'Caricamento di {{name}} in memoria…',
   'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} di {{total}} · {{speed}}',

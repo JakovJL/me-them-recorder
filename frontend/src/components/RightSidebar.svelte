@@ -4,7 +4,7 @@
   } from 'lucide-svelte';
   import { get } from 'svelte/store';
   import { t, msg } from '../lib/i18n.svelte.js';
-  import { formatDuration, formatBytes } from '../lib/format.js';
+  import { formatDuration } from '../lib/format.js';
   import { call, showToast, sanitizeRoleName } from '../lib/bridge.js';
   import {
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
@@ -64,30 +64,42 @@
   $: modelDlName = ($modelsState.models || []).find((m) => m.id === (modelDl ? modelDl.model_id : ''))?.name || '';
 
   // Live-catalog downloads (Nemotron quants, native GGUFs, the Live Runtime)
-  // ride their own channel and never touch ``$modelDownload``.
+  // ride their own channel and never touch ``$modelDownload``. The snapshot
+  // names its target in ``component`` (a quant id or 'runtime') in every
+  // state, so the error state is renderable — keying the plate off
+  // ``state === 'running'`` alone hid a failed live download behind a
+  // four-second toast whenever Settings was closed.
   $: liveStreaming = $modelsState.live_streaming || { models: [], download: null };
-  $: liveDl = liveStreaming.download && liveStreaming.download.state === 'running'
-    ? liveStreaming.download
-    : null;
+  $: liveDl = liveStreaming.download || null;
   $: liveDlName = liveDl
     ? (liveDl.component === 'runtime'
         ? $t('rightbar.liveRuntimeName')
         : (liveStreaming.models.find((m) => m.id === liveDl.component)?.display_name || liveDl.component))
     : '';
-  $: anyDownload = modelDl && modelDl.state === 'running' ? modelDl : liveDl;
-  $: dlPlateIsLive = anyDownload === liveDl && !!liveDl;
-  $: dlPlateName = dlPlateIsLive ? liveDlName : modelDlName;
-  $: dlPlatePct = anyDownload && anyDownload.total_bytes
-    ? Math.min(100, Math.round((anyDownload.done_bytes / anyDownload.total_bytes) * 100))
-    : 0;
-  // Visibility rule: the compact plate is the sidebar's ONLY download UI.
-  // With the settings dialog open the Models tab already carries the progress
-  // and the sidebar stays quiet; closed, the plate keeps any running download
-  // (Whisper/pyannote or live catalog) visible with one-click cancel.
-  $: dlPlate = !$settingsOpen && !!anyDownload;
+  // One plate per download channel: they hold independent locks (Whisper /
+  // pyannote on the models lock, the live catalog on the live lock), so both
+  // can run at once — picking a winner hid the loser's progress AND its
+  // Cancel. While the settings dialog is open the Models tab already carries
+  // both, so the sidebar stays quiet.
+  $: modelDlPlate = !$settingsOpen && !!modelDl && modelDl.state === 'running';
+  $: liveDlPlate = !$settingsOpen && !!liveDl && liveDl.state === 'running';
+  $: liveDlErrorPlate = !$settingsOpen && !!liveDl && liveDl.state === 'error';
+  function platePct(download) {
+    return download && download.total_bytes
+      ? Math.min(100, Math.round((download.done_bytes / download.total_bytes) * 100))
+      : 0;
+  }
   function cancelPlateDownload() {
-    if (dlPlateIsLive) call('cancel_live_download');
-    else cancelModelDownload();
+    // A cancel also clears a live error on the backend, so the ✕ on the
+    // error plate doubles as its dismiss.
+    call('cancel_live_download');
+  }
+  async function retryLiveDownload() {
+    if (!liveDl) return;
+    const result = liveDl.component === 'runtime'
+      ? await call('download_live_runtime')
+      : await call('download_live_model', liveDl.component);
+    if (result && result.ok === false) showToast($msg(result.error), 'error');
   }
 
   // Meeting context (title + them name) is editable while idle, recording, or
@@ -242,14 +254,32 @@
       {/if}
     </section>
   {/if}
-  {#if dlPlate}
+  {#if modelDlPlate}
     <section class="download-plate panel" role="status">
       <div class="download-head">
         <span class="download-name">
           <Loader2 class="spin" size={12} aria-hidden="true" />
-          {$t('rightbar.modelDownloading', { name: dlPlateName })}
+          {modelDlName ? $t('rightbar.modelDownloading', { name: modelDlName }) : $t('rightbar.downloadingGeneric')}
         </span>
-        <span class="download-pct">{dlPlatePct}%</span>
+        <span class="download-pct">{platePct(modelDl)}%</span>
+        <button
+          class="download-cancel"
+          on:click={cancelModelDownload}
+          aria-label={$t('settings.localModelsCancel')}
+          title={$t('settings.localModelsCancel')}
+        ><X size={13} /></button>
+      </div>
+      <div class="progress progress-sm"><span class="progress-fill" style="width: {platePct(modelDl)}%"></span></div>
+    </section>
+  {/if}
+  {#if liveDlPlate}
+    <section class="download-plate panel" role="status">
+      <div class="download-head">
+        <span class="download-name">
+          <Loader2 class="spin" size={12} aria-hidden="true" />
+          {liveDlName ? $t('rightbar.modelDownloading', { name: liveDlName }) : $t('rightbar.downloadingGeneric')}
+        </span>
+        <span class="download-pct">{platePct(liveDl)}%</span>
         <button
           class="download-cancel"
           on:click={cancelPlateDownload}
@@ -257,7 +287,29 @@
           title={$t('settings.localModelsCancel')}
         ><X size={13} /></button>
       </div>
-      <div class="progress progress-sm"><span class="progress-fill" style="width: {dlPlatePct}%"></span></div>
+      <div class="progress progress-sm"><span class="progress-fill" style="width: {platePct(liveDl)}%"></span></div>
+    </section>
+  {/if}
+  {#if liveDlErrorPlate}
+    <!-- The live channel's failure keeps a permanent, actionable home in the
+         sidebar: the Models tab may be closed for hours, and a toast is gone
+         in four seconds. Cancel dismisses it backend-side, so the plate
+         disappears with one click. -->
+    <section class="download-plate panel error" role="alert">
+      <div class="download-head">
+        <span class="download-name">
+          <AlertTriangle size={12} aria-hidden="true" />
+          {liveDlName ? $t('rightbar.modelDownloadError', { name: liveDlName }) : $t('rightbar.downloadErrorGeneric')}
+        </span>
+        <button
+          class="download-cancel"
+          on:click={cancelPlateDownload}
+          aria-label={$t('settings.localModelsCancel')}
+          title={$t('settings.localModelsCancel')}
+        ><X size={13} /></button>
+      </div>
+      <small class="hint danger">{$msg(liveDl.error, 'error.liveDownloadFailed')}</small>
+      <button class="btn btn-danger btn-sm retry" on:click={retryLiveDownload}>{$t('recorder.retry')}</button>
     </section>
   {/if}
   <section class="stage-card panel" aria-live="polite">
@@ -403,9 +455,13 @@
     border-left: 1px solid var(--border);
     background: var(--panel-bg);
   }
-  /* Compact download visibility: any running model download while the
-     settings dialog is closed (the Models tab card owns it while open). */
+  /* Compact download visibility: one plate per channel while the settings
+     dialog is closed (the Models tab card owns both while it is open). The
+     failure plate keeps the live channel's error actionable instead of
+     letting it scroll away with a toast. */
   .download-plate { padding: 9px 11px; display: flex; flex-direction: column; gap: 7px; }
+  .download-plate.error { border-color: var(--danger-border); }
+  .download-plate.error .download-name { color: var(--danger-text); }
   .download-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
   .download-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-caption); font-weight: var(--font-weight-medium); color: var(--text); }
   .download-pct { flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--font-size-caption); color: var(--accent-ink); }

@@ -631,6 +631,8 @@ export default {
   'rightbar.diarizing': 'Đang tách người nói…',
   'rightbar.loadingModel': 'Đang tải mô hình…',
   'rightbar.modelDownloading': 'Đang tải xuống {{name}}',
+  'rightbar.downloadingGeneric': 'Đang tải xuống…',
+  'rightbar.downloadErrorGeneric': 'Tải xuống thất bại',
   'rightbar.liveRuntimeName': 'Live Runtime',
   'rightbar.modelPrewarming': 'Đang tải {{name}} vào bộ nhớ…',
   'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} / {{total}} · {{speed}}',

@@ -76,6 +76,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   BEFORE the readiness plan is built (so the consent dialog prices the
   promised model), applies the coupling, and returns/emits `local_engine`,
   `live_transcription`, `live_transcription_method` beside `engine`/`model`.
+  Its plan consent is skipped only when an explicit `model` was given AND
+  every missing component is that model's own component (`whisper-{size}`
+  on Local, the quant id on Nemotron/native — Groq never bypasses): the
+  Models-tab confirm already named it and the following download call
+  fetches exactly it. With no `model` (the sidebar's Type toggle) a missing
+  remembered quant or Whisper size keeps the dialog instead of activating
+  an engine with nothing to run; the Live Runtime, the Torch runtime,
+  pyannote, and any other Whisper size always keep it.
 - Every `WebApi` launch increments `launch_count` at the end of `__init__`
   and persists it atomically. `get_initial_state()["first_run_offer"]`:
   `None` once `first_run_guide_done` is set or any saved meeting exists,

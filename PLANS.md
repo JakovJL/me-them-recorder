@@ -26,6 +26,24 @@ ParticipationView)
    тест-ревью удалены `dedupe.test.mjs` и `exit-dialog.test.mjs`
    (покрытие живо в recorder/primitives).
 
+## Согласованный батч P1–P4 из аудита — ✅ сделан (v0.1.0-alpha.242, в
+дереве, ждёт приёмки; детали — BACKEND.md Settings, FRONTEND.md Bridge
+contract + sidebar plates)
+
+1. ✅ **P1 — `set_engine`: неполный bypass setup-диалога** — гейт
+   `requested is not None` + собственный id запрошенной модели
+   (`whisper-{size}` для Local, квант для Nemotron/native): явный выбор
+   модели идёт прямым `download_model`/`download_live_model`, а Type-
+   переключатель без модели снова показывает диалог вместо тихого перехода
+   на движок без модели.
+2. ✅ **P2 — платы загрузок в сайдбаре** — по плате на канал (Whisper/
+   pyannote и live-каталог), ошибка live — отдельной платой с Retry/✕;
+   **P3** — мёртвый импорт `formatBytes` удалён; **P4** — тест с мёртвой
+   веткой переписан (явный `native_model`), добавлены парные кейсы
+   «Whisper-квант без `requested` → диалог» и «Room + квант → диалог на
+   недостающий Whisper».
+3. ✅ **Aside** — `ModelFamilyRow` переведён на `--danger-*` токены.
+
 ## Из приоритетов (несделанное)
 
 3. **Закладки во время записи** — глобальный хоткей «отметить момент».
