@@ -383,11 +383,11 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1212 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1214 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
-node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/phases.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recent-questions.test.mjs frontend/tests/recorder.test.mjs frontend/tests/reference-check.test.mjs frontend/tests/settings-dialog-mount.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
-                     # 24 frontend test files (531 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, recent-question suggestions (store folding + QuestionsView empty/conversation states + the sidebar question plate), a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
+node --test --test-concurrency=1 frontend/tests/*.test.mjs
+                     # 24 frontend test files (531 tests): i18n, Stop/retry state, progress, control dedupe, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, exit dialog, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, workspace tab readiness, recent-question suggestions (store folding + QuestionsView empty/conversation states + the sidebar question plate), a static undeclared-identifier guard, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -449,232 +449,17 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 ## Status
 
 Current release: **v0.1.0-alpha.240** — the Questions tab remembers the
-questions you actually ask: every sent question (workspace Q&A and the
-live drawer alike) joins a small ring in its own `recent_questions.json`
-sidecar (unique by text ignoring case, 10 entries; kept outside
-settings.json so routine settings saves can never wipe it), and the empty
-state offers your own
-questions back instead of the stock prompts — suggestions live only in
-a fully clean dialog and never clutter an ongoing conversation.
-Also fixed: the checkmark inside the drawn checkbox sits centered
-again instead of hugging the top-left corner; and the sidebar's
-"the answer appears in the Questions tab" chip stays out of the way
-while that tab is open and, when the answer arrives elsewhere, becomes
-an "answer ready" button that jumps to it.
-Previous release: **v0.1.0-alpha.239** — the Appearance style cards
-describe their look neutrally: the hardcoded "current look" /
-"previous look" phrases contradicted the selection whenever Indigo
-was applied — the border and checkmark already carry the state.
-Previous release: **v0.1.0-alpha.238** — the Models tab got its
-download progress back as a real bar with a single percent readout
-to the right of it (the chip and the byte line no longer repeat it,
-and a missing channel speed renders as nothing instead of NaN);
-quant rows compose the same segmented control as Local/Cloud with
-the amber highlight following the click (the engine result now
-carries the live quant id); every downloaded model deletes through
-one hover-revealed gesture — a corner ✕ on quant chips, a row-edge
-trash on single-model cards; deleting the active Whisper size works
-when the engine is not Local; and downloading a quant no longer
-replays the first-run setup dialog, while the connected quant is
-refused with an honest message. Before that:
-**v0.1.0-alpha.237** — the meeting workspace tabs
-mark readiness with the label color instead of badges, so the row no
-longer shifts when an analysis or answers arrive; the right sidebar
-keeps any running model download visible on a compact plate (name,
-percent, bar, cancel) while the settings dialog is closed — with the
-dialog open, the Models tab card owns the progress. Before that:
-**v0.1.0-alpha.236** — every control presses: the
-controls that hand-roll their own styles (meeting tabs, navigation,
-calendar, chips, history row actions, menu items, source chips) gained
-one-step-deeper pressed states keyed to their hover recipes, and the
-danger vocabulary is unified — destructive icon buttons now speak the
-shared danger tokens instead of the transport red, which stays
-transport/close/exit only. Before that: **v0.1.0-alpha.235** —
-buttons press: every `.btn`
-variant sinks one step while held (the amber lamp dims to
-`--accent-active`, quiet fills deepen to the strong one, ghost and
-danger take one more tint step), and interactive motion comes from two
-tokens — 0.15 s for hover/focus/press feedback, 0.28 s for small
-layout moves — replacing the per-component duration mix. Before that:
-**v0.1.0-alpha.234** — hover feedback is one
-vocabulary: rows and quiet buttons highlight with a quiet fill, chrome
-controls (top bar, tabs, settings navigation, icon buttons) with a
-stronger one, and opaque surface colors no longer double as hover
-fills — the light theme no longer shows hovers as dark recessed wells;
-the three border-highlight strengths (full accent for controls, mid
-for large cards, soft for passive chips) are named tokens now.
-Before that: **v0.1.0-alpha.233** — the window no longer flashes
-the default look at startup: the host process seeds the saved theme,
-visual style, motion preference, and UI language through a boot URL
-fragment that `index.html` applies before the first paint (WebView2
-private mode wipes localStorage every launch, so the old first-paint
-cache alone never covered it); the UI also speaks its saved language
-from the first frame. Before that: **v0.1.0-alpha.232** — an interactive-state hygiene pass: the recorder's save-error transport, the save-recovery banner, the batch status/error colors, and the plain-transcript speaker warning now use the shared danger/success/warning tokens instead of undefined CSS variables that silently fell back to cold off-palette reds, greens, and ambers (most visible in the light theme); the dead, never-imported ActionRow component is removed. Before that: the meeting history list regroups
-into recency sections under mono silk-screen heads — Today / Yesterday /
-This week / This month / Earlier, each with a group count, scrolling in
-flow with the ledger (a pinned plate over bordered cards slices a passing
-card mid-air on every group boundary, so the heads deliberately do not
-stick) — and copy, rename, and delete reveal on row hover or keyboard focus
-instead of repeating on every row; the group labels ship in all 15
-languages. Before that: a prose
-tracking ramp on the type scale: prose heads (page titles, dialog and
-section heads, list titles) tighten to −0.014 em and body text carries
-−0.01 em app-wide — the large-text-sets-tighter discipline real design
-systems use — while mono timecodes and silk-screen labels keep their own
-spread. Before that: a performance pass over the
-architecture review findings. History search no longer rebuilds every search
-haystack on each keystroke, and date formatting reuses cached
-`Intl.DateTimeFormat` instances (one per supported locale, output parity
-covered by tests in all 15 languages). Opening the history list no longer
-reads each meeting's `.qa.json` (the has_qa badge keeps its file-existence
-semantics) and reads the title/provenance `.meta.json` sidecar once per
-meeting instead of twice, so refresh and startup do less I/O on large
-archives. The recorder's rAF loop skips writing an identical
-`strokeDashoffset` instead of restyling the level ring every frame. The
-Nemotron offline replay decodes, feeds, and releases one track at a time
-(per-chunk int16 conversion instead of whole-track buffers for both channels,
-duration-weighted progress via soundfile metadata with an all-or-nothing
-fallback, the runtime starting only when the first non-empty track arrives,
-and cancel checkpoints between loads and chunks) — the feed order and the
-error/cancel/abort contract are unchanged. Earlier: Settings →
-Models rebuilt as an
-honest, inventory-first tab. A compute card leads with the detected adapter
-and its VRAM (read once from `nvidia-smi`, falling back to the Windows display
-registry) and states plainly which of Call, Room, and Online room the resolved
-device enables; a conditional "needs attention" card lists exactly what a
-first run still lacks, each reason jumping to the group (or tab) that fixes
-it; filter chips narrow the list; and every model group — WhisperX, the
-Nemotron streaming family, the offline Parakeet/GigaAM families, and
-pyannote — renders unconditionally, so models no longer vanish when live
-transcription is off (the bug this tab rewrite answers). One row per model
-family carries quant chips where a choice exists, and choosing a chip means
-using it: the same confirm → switch → download → rollback flow as the
-sidebar's picker. The chip whose working set (download size times a
-conservative residency factor) best fits the detected GPU's VRAM is starred
-"fits your GPU" — the honest pointer at the best next download, suppressed
-when the VRAM is unknown, the device is a CPU, or that quant already runs.
-The settings accordion chevrons also turn again: every
-provider row in Settings → AI models and the manual-JSON row in the
-assistants card drew their chevron through a rule Svelte silently pruned
-(a selector naming a class handed to a child component can never match, so the
-rule never reached the bundle and the icon never rotated on open); both now
-reach the icon through `:global(svg.chev)`, and a compile-level test fails if
-that stops being emitted. The previous release made a Cerebras 402 read as what it
-is: the provider requires active billing (there is no permanent free tier;
-the $5 trial credits are granted only after a payment method is attached).
-The key check and the summary/Q&A transport name the billing requirement
-instead of a bare "HTTP 402". The previous release mirrored the Windows
-system (WinINET / Internet Options) proxy into the process environment at
-startup, because Python ignores the registry fallback once `NO_PROXY` is set;
-VPN clients that configure Internet Options instead of proxy environment
-variables are therefore honored by every cloud client (urllib, httpx, the
-Groq SDK). That fixed Cerebras returning 403 behind such setups (Cloudflare
-blocks the direct IP), and the Cerebras key check now sends the app
-User-Agent for the same Cloudflare rule (error 1010) the transport already
-handled. The release before that added Cerebras as a first-class analysis
-provider for summary, Q&A, and glossary
-drafts: its own `CEREBRAS_API_KEY`, a curated two-model catalog (qwen-3.8-27b
-default, gpt-oss-120b) with per-model chunk ceilings and a strict-trial
-warning, a Reasoning-effort selector (low/medium/high; the Summary toggle
-still owns off — `"none"` on qwen, `"low"` on gpt-oss, which cannot disable
-reasoning), catalog-price estimates, and a visible retry status when the
-provider rate-limits a run. The release before that made Groq join OpenRouter and
-Custom API
-as a first-class analysis provider for summary, Q&A, and glossary drafts
-(the panel sits right under Open Router): it reuses the transcription Groq
-key, offers a curated catalog — groq/compound (default), compound-mini,
-gpt-oss-120b/20b, qwen3.8-27b — with per-model chunk ceilings that respect
-the free tier's tokens-per-minute windows (compound 70K → 24k-character
-parts; gpt-oss/qwen 8K → 12k) and a yellow selection warning on the
-strict-TPM models; qwen gets `reasoning_format: parsed` under JSON mode and
-the reasoning toggle maps to `reasoning_effort` (none/low), the transport
-sends an app User-Agent because Groq's Cloudflare 403s bare python-urllib,
-and every pass logs the real remaining budget from the X-RateLimit headers.
-The previous release made summary generation stream: the
-Summary tab's loading state is a live phase card read straight off the
-provider's response stream — a stepper (Sending · Reasoning · Writing ·
-Merging · Polishing; Merging only for multi-part runs), a crossfading phase
-icon that breathes while tokens flow, the tail of the model's live
-reasoning, an accepted-characters counter over a shimmer placeholder, and a
-parts meter with a flow stripe and an elapsed clock — a 90-second silence
-guard replaces a fixed HTTP timeout as the stream's liveness check, and
-Cancel stops the run between stream lines instantly. The release before that
-made the Summary tab
-honest before and
-after a run: the empty state is a title, a description, and one icon-free
-action row (the **Reasoning: on/off** toggle next to Create), and the result
-footer reports the real provider usage — tokens summed across every HTTP pass
-of the run, plus the dollar cost when the provider reports one for each
-counted pass. The analysis request also adapts to the model: the transcript
-chunk cap scales with the context window (24k characters by default and
-floor, up to 128k for models whose context allows it; Custom APIs and the
-random free router keep 24k) and the HTTP timeout grows with prompt size, so
-large chunks finish instead of dying mid-generation. The previous release
-added a
-**Reasoning: on/off** toggle (persisted as `analysis_reasoning`): off makes
-the summary request skip the model's hidden-reasoning pass
-(provider-specific switches with a strip-and-retry fallback), so
-hybrid-reasoning models answer in seconds. AI glossary drafting no longer stalls
-in the model's hidden reasoning: the request switches reasoning off the way
-each provider understands (OpenRouter's unified `reasoning` switch, GLM
-endpoints' `thinking` field), so hybrid-reasoning models answer in seconds.
-The glossary draft also gains two
-provider-agnostic paths: **Via external AI** shows the paste-ready prompt,
-you run it through any external AI and paste the JSON answer back (parsing
-is local and offline; a failed parse offers its raw error text to copy back
-into the AI together with the answer, so the AI fixes its own JSON), and
-**Generate more…** appends fresh terms to the existing draft — a mini-dialog
-asks how many (bounded by the 250-term maximum) and the prompt is steered
-away from the terms the draft already contains. The draft pane is also tuned by
-real use: a slider sets how many terms to generate (10–250), the template name
-prefills itself from the description, Save moved into the pane header, term
-rows reorder by dragging a grip handle (earlier terms get prompt priority —
-no more twin arrow buttons), and the eye icon now shows the state (open = in
-the prompt, crossed = excluded) instead of the action. AI glossary drafting
-also works with
-reasoning models (GLM flash and the like): requests set no output-token cap
-(a fixed cap only fed the model's hidden reasoning and returned empty text),
-the required JSON shape is stated in the prompt itself, and a truncated or
-malformed answer is retried adaptively — with the attempts logged — instead
-of failing with "the model returned invalid data". The glossary prompt budget
-is visible and manageable: rows carry a per-term
-"exclude from prompt" toggle, and the counter states exactly how many
-flattened terms reach the model (X/Y) plus how many are excluded. An excluded
-term spends no prompt budget, yet its spelling variants are still rewritten in
-every saved transcript; overflow at the 1024-character limit is shown, never
-silent. The glossary can also be applied
-automatically: a Settings → Transcription toggle makes every Quick, final, or
-Improved transcript silently rewrite spelling variants to canonical terms
-(using the same combined glossary the pass itself used, before the transcript
-is saved), with a transcript card showing what changed and a one-level Undo;
-recovery drafts and loaded saved meetings are never rewritten, and an explicit
-"no glossary" Improve choice skips the pass. The glossary hub can also draft a
-new template with AI from a short role/topic description — nothing but that
-description leaves the machine, and the draft is saved only by explicit action.
-Saved meetings also gain a compact
-source-audio player in the right sidebar (play/pause, clickable scrubber,
-clock) whose timeline seeks from any transcript timestamp with a double
-click; in Call mode the me and them tracks play in sync. Meeting history
-also gains a rolling recency filter (**All / Week / Month / 3 months** — the
-last 7/30/90 local days) next to the calendar toggle, composed as AND with
-the calendar day and the text search, in all 15 languages. The final-only
-**Parakeet/GigaAM native offline engine** joins Local, Groq, and Nemotron:
-Parakeet TDT 0.6B
-v3 in 25 European languages, Parakeet v2/110M in English, and Russian GigaAM
-decode through the same small native sidecar, whose livefix3 release adds the
-`offline_*` protocol and the `offline` capability; Call needs neither the
-Torch Local Runtime nor a Whisper model, Room/Online pair the native speech
-recognition with the existing pyannote merge, single-language models keep
-their language, and GigaAM audio is split at silence. Glossaries now accept
-up to 250 terms, and every glossary editor — global, meeting, and template —
-shows a live `N/250 terms · M/1024 prompt characters` counter that switches
-to a warning when the 1024-character prompt budget truncates what reaches the
-model; the terms stay saved and are still applied to the transcript. The
-glossary was rebuilt around one hub and one shared editor: the global list and
-every template live in a single master-detail manager (Settings →
-Transcription → **Manage glossary**), the Recorder keeps a compact meeting row
-(quick add, Edit, counter) that opens the same editor, so all three surfaces
-store and edit the same structured term-plus-variants model. (The
-single source of truth is `config.APP_VERSION` — keep this line in sync with
-it.) Authenticode
-signing and clean-machine release certification are still pending.
+questions you actually ask: every sent question (workspace Q&A and the live
+drawer alike) joins a small ring in its own `recent_questions.json` sidecar
+(unique by text ignoring case, 10 entries), and a fully clean Questions tab
+offers your own questions back instead of the stock prompts. Also fixed: the
+drawn checkbox checkmark centers in its box again, and the sidebar's question
+chip becomes an "answer ready" jump button when the answer lands while you
+are in another view.
+
+The single source of truth is `config.APP_VERSION` — keep the version line
+above in sync with it, and state each new release's changes here in a few
+lines, not paragraphs: the full release-by-release story through α.240
+lives in [`docs/RELEASE_HISTORY.md`](./docs/RELEASE_HISTORY.md) (frozen
+archive). Authenticode signing and clean-machine release certification are
+still pending.
