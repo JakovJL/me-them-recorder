@@ -380,10 +380,16 @@ def test_update_launcher_builds_wait_then_setup_then_relaunch(monkeypatch, tmp_p
     # 2) It gates on the Setup file still existing (handles cleanup-while-waiting).
     assert "Test-Path -LiteralPath" in script
     assert str(setup) in script
-    # 3) It runs the Setup with the in-app-update flags.
+    # 3) It runs the Setup with the in-app-update flags and a log trace.
     assert "/UPDATEFROMAPP=1" in script
+    assert "/LOG+" in script
     assert "Start-Process -FilePath" in script
-    # 4) It must NOT relaunch the app itself — the Setup [Run] does that.
+    # 4) Every step lands in update-install.log next to the Setup: a silent
+    #    handoff failure must be diagnosable from disk.
+    assert "update-install.log" in script
+    assert "Add-Content" in script
+    assert "SilentlyContinue" not in script
+    # 5) It must NOT relaunch the app itself — the Setup [Run] does that.
     assert str(tmp_path / "MeThemRecorder.exe") not in script
 
 

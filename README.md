@@ -453,12 +453,12 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.253** — the update offer no longer
-disappears: only an up-to-date check claims the 24-hour throttle, so a
-found update is re-offered (toast + top-bar button) on every launch
-until it is installed, and every check logs its outcome. Fixes the
-α.152-era experience where one missed toast hid an available update
-for a full day.
+Current release: **v0.1.0-alpha.254** — the in-app update installer is
+no longer silent: the detached handoff that waits for the app to exit
+and runs the Setup now writes every step (wait, start, exit code,
+failures) plus the Setup's own Inno trace into
+`updates/update-install.log`, and no longer swallows errors
+globally. Verified end-to-end on a real install.
 
 The single source of truth is `config.APP_VERSION` — keep the version line
 above in sync with it, and state each new release's changes here in a few

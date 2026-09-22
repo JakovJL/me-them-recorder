@@ -440,20 +440,36 @@ def build_update_launcher(setup_path: Path, app_pid: int) -> list[str]:
     # as one -ArgumentList token rather than threaded through env vars.
     setup_literal = str(setup_path).replace("'", "''")
     setup_args = "/SILENT /NORESTART /UPDATEFROMAPP=1"
+    # Every waiter action lands in one log next to the Setup (Inno appends
+    # its own /LOG+ trace to the same file), so a silent update failure is
+    # diagnosable from disk instead of guesswork.
+    log_path = setup_path.parent / "update-install.log"
+    log_literal = str(log_path).replace("'", "''")
     script = (
-        "$ErrorActionPreference='SilentlyContinue';"
-        # Wait for the running app to exit so the old v100..v122 updater's
-        # process is gone before Setup starts. The Setup itself also force-
-        # closes any lingering MeThemRecorder.exe in PrepareToInstall, so this
-        # wait is belt-and-suspenders; either path frees the .exe lock.
+        f"$log='{log_literal}';"
+        f"Add-Content -LiteralPath $log -Value \"$(Get-Date -Format s) waiter:"
+        f" waiting for pid {int(app_pid)}\";"
+        # Wait for the running app to exit so the OS has released the lock on
+        # the .exe. The Setup itself also force-closes any lingering
+        # MeThemRecorder.exe in PrepareToInstall, so this wait is
+        # belt-and-suspenders; either path frees the .exe lock.
         f"try{{Wait-Process -Id {int(app_pid)} -Timeout {LAUNCHER_WAIT_SECONDS}}}catch{{}};"
         # Only proceed while the Setup still exists on disk — the user may
         # have cleaned the updates directory while we were waiting. The Setup
         # [Run] section relaunches the new app under IsAppUpdate, so the waiter
         # must not start a second copy.
         f"if(Test-Path -LiteralPath '{setup_literal}'){{"
-        f"Start-Process -FilePath '{setup_literal}' "
-        f"-ArgumentList '{setup_args}' -Wait"
+        "Add-Content -LiteralPath $log -Value \"$(Get-Date -Format s) waiter:"
+        " starting setup\";"
+        f"try{{Start-Process -FilePath '{setup_literal}' "
+        f"-ArgumentList '{setup_args} /LOG+=\"{log_literal}\"' -Wait;"
+        "Add-Content -LiteralPath $log -Value \"$(Get-Date -Format s) waiter:"
+        " setup exited\"}"
+        "catch{Add-Content -LiteralPath $log -Value (\"$(Get-Date -Format s)"
+        " waiter: setup failed: \" + $_.Exception.Message)}"
+        "}else{"
+        "Add-Content -LiteralPath $log -Value \"$(Get-Date -Format s) waiter:"
+        " setup missing\""
         "}"
     )
     return [
