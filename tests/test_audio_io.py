@@ -13,7 +13,7 @@ from audio.io import (
     find_recording_audio,
     load_audio_mono,
     save_session,
-    save_stream_wav,
+    save_stream_audio,
     source_audio_files,
 )
 
@@ -30,7 +30,7 @@ def test_save_stream_restores_timeline_silence(tmp_path):
             Chunk(1.0, 1.2, np.array([[200], [200]], dtype=np.int16)),
         ],
     )
-    path = save_stream_wav(stream, tmp_path / "timeline.wav")
+    path = save_stream_audio(stream, tmp_path / "timeline.wav", "wav")
     data, sample_rate = sf.read(str(path), dtype="int16", always_2d=True)
 
     assert sample_rate == 10

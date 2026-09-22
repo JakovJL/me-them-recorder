@@ -576,8 +576,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   30 dB gain cap). Without soxr (including the immutable `cu121-v1`
   runtime) it logs once and falls back to `resample_linear`, which always
   interpolates — never stride decimation. Source-audio `_resample_frames`
-  stays linear so its int16 round-trip is deterministic; the legacy
-  `peak_normalize` remains.
+  stays linear so its int16 round-trip is deterministic.
 - Loopback uses **PyAudioWPatch** (WASAPI). `loopback_auto` (default
   `true`) re-resolves the current Windows default before each Call/Online
   recording; a concrete endpoint sets it false and preserves

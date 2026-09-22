@@ -163,11 +163,6 @@ def save_stream_audio(
     return path
 
 
-def save_stream_wav(stream: CapturedStream, path: Path) -> Path:
-    """Backward-compatible WAV writer used by older callers and tests."""
-    return save_stream_audio(stream, path, "wav")
-
-
 def _write_silence(wav, frames: int, channels: int) -> None:
     """Write silence in bounded blocks so long meetings do not double RAM."""
     block_frames = 65536

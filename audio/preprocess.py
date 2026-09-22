@@ -97,20 +97,6 @@ def resample_quality(samples: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarra
     ).reshape(-1)
 
 
-def peak_normalize(samples: np.ndarray, target_dbfs: float = -3.0) -> np.ndarray:
-    """Scale so the peak hits target_dbfs. Avoids clipping but keeps SNR.
-
-    We normalize by peak (not RMS) so a single loud transient can't inflate
-    the gain; this is conservative for speech which has high crest factor.
-    No-op if the buffer is silent (avoids divide-by-zero).
-    """
-    peak = float(np.max(np.abs(samples))) if samples.size else 0.0
-    if peak < 1e-6:
-        return samples
-    target = 10.0 ** (target_dbfs / 20.0)
-    return (samples * (target / peak)).astype(np.float32, copy=False)
-
-
 def robust_normalize(
     samples: np.ndarray,
     target_dbfs: float = -3.0,

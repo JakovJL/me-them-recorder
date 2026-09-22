@@ -4,7 +4,6 @@ import numpy as np
 
 import audio.preprocess as preprocess_module
 from audio.preprocess import (
-    peak_normalize,
     resample_linear,
     resample_quality,
     robust_normalize,
@@ -103,7 +102,9 @@ def test_robust_normalize_does_not_amplify_single_click():
     samples[::200] += 0.001
 
     robust = robust_normalize(samples)
-    peak = peak_normalize(samples)
+    # Peak normalization (the superseded strategy) would scale the isolated
+    # click to the -3 dBFS target and drag the noise floor up with it.
+    peak = samples * (10.0 ** (-3.0 / 20.0) / float(np.max(np.abs(samples))))
 
     body = np.delete(robust, 5_000)
     assert np.max(np.abs(body)) < 0.5

@@ -453,15 +453,10 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.244** — persistence durability: a second
-launch on the same data root now restores the running instance's window
-instead of silently becoming a second writer whose saves delete what the
-first wrote; every settings save keeps a one-generation `settings.json.bak`
-backup; and fields this build does not recognize round-trip through
-load/save instead of being dropped, so an older binary can no longer erase
-a newer file's keys. (The whole class traces back to the snapshot-overwrite
-settings model: v0.1.0-alpha.240 already moved asked questions into their own
-sidecar; this release closes the remaining writers.)
+Current release: **v0.1.0-alpha.245** — dead-code cleanup (tier 1): the
+unused one-file import wrapper and two legacy Python helpers are removed with
+their test cases ported to the live implementations; no user-facing behavior
+change.
 
 The single source of truth is `config.APP_VERSION` — keep the version line
 above in sync with it, and state each new release's changes here in a few

@@ -161,20 +161,6 @@ export async function improveTranscript(options) {
   );
 }
 
-export async function transcribeFile() {
-  const st = get(recState);
-  if (['recording', 'paused', 'saving', 'save_error'].includes(st)) return null;
-  if (get(transcriptionState) === 'running') return null;
-  if (get(batch).state === 'running') return null;
-  const r = await call('pick_audio_file');
-  if (!r.ok) {
-    showToast(r.error, 'error');
-    return null;
-  }
-  if (r.cancelled) return null;
-  return r;
-}
-
 // Multi-file variant used by the batch flow: opens the same native picker with
 // allow_multiple=True and returns {files, diarization_available}.
 export async function transcribeFiles() {
