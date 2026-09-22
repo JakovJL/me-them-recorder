@@ -430,7 +430,10 @@ Local Runtime archives installed only after consent under
 `%LOCALAPPDATA%/MeThemRecorder/runtime/<runtime>`; settings, credentials,
 logs, recordings, saved meetings, and model caches live beside it.
 `ME_THEM_DATA_DIR` overrides the root for portable diagnostics and frozen
-smoke tests. Startup migration copies only missing legacy settings/
+smoke tests. One application process per data root: `gui.host.run()`
+claims a per-root single-instance mutex first (`single_instance.py`), and a
+second launch restores the running instance's window instead of holding a
+second settings snapshot. Startup migration copies only missing legacy settings/
 credentials/meetings — never overwriting current data or copying
 multi-gigabyte directories (download/resume/verification mechanics:
 BACKEND.md "Optional Local Runtime").

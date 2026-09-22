@@ -131,6 +131,10 @@ class TrayController:
             return False
         return None
 
+    def restore_window(self) -> None:
+        """Public surface for non-tray callers (the single-instance guard)."""
+        self._show_from_tray()
+
     def _show_from_tray(self, _icon=None, _item=None) -> None:
         if self._window is None:
             return

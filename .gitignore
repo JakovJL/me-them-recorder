@@ -99,3 +99,4 @@ frontend/tests/.compiled.lock
 
 # --- Experiment scratch ---
 scratch/
+settings.json.bak

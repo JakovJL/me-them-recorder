@@ -811,3 +811,51 @@ def test_load_recent_questions_tolerates_damage(tmp_path):
     mixed = tmp_path / "mixed.json"
     mixed.write_text('["ok?", 42, null, "  ", "тоже ok?"]', encoding="utf-8")
     assert settings_module.load_recent_questions(mixed) == ["ok?", "тоже ok?"]
+
+
+# --- persistence durability (alpha.244) --------------------------------------
+
+def test_save_keeps_one_generation_backup(tmp_path):
+    # Any future clobber must stay recoverable: the .bak holds the file as
+    # it was before the latest save, one generation deep.
+    path = tmp_path / "settings.json"
+    backup = tmp_path / "settings.json.bak"
+
+    save(Settings(theme="dark"), path)
+    save(Settings(theme="light"), path)
+    assert json.loads(backup.read_text(encoding="utf-8"))["theme"] == "dark"
+    assert json.loads(path.read_text(encoding="utf-8"))["theme"] == "light"
+
+    save(Settings(theme="dark"), path)
+    assert json.loads(backup.read_text(encoding="utf-8"))["theme"] == "light"
+    assert json.loads(path.read_text(encoding="utf-8"))["theme"] == "dark"
+
+
+def test_unknown_keys_survive_a_load_save_round_trip(tmp_path):
+    # An older build that saves over a newer file must round-trip fields it
+    # does not understand instead of deleting them (the alpha lost the whole
+    # custom_api_profiles list to a stale snapshot this way).
+    path = tmp_path / "settings.json"
+    payload = {"theme": "light", "future_field": {"nested": [1, 2]}}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    save(load(path), path)
+
+    on_disk = json.loads(path.read_text(encoding="utf-8"))
+    assert on_disk["theme"] == "light"
+    assert on_disk["future_field"] == {"nested": [1, 2]}
+
+
+def test_extra_stash_never_overrides_a_promoted_field(tmp_path):
+    # When a formerly unknown key later becomes a real Settings field, the
+    # dataclass value wins and the stale stash copy is dropped.
+    path = tmp_path / "settings.json"
+    payload = {"theme": "dark", "new_field": "from-file"}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    loaded = load(path)
+    loaded._extra["theme"] = "stale-stash-copy"  # simulate a rename collision
+    on_disk = loaded.to_dict()
+
+    assert on_disk["theme"] == "dark"
+    assert on_disk["new_field"] == "from-file"

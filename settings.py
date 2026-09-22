@@ -11,7 +11,8 @@ import json
 import logging
 import math
 import re
-from dataclasses import asdict, dataclass, field
+import shutil
+from dataclasses import asdict, dataclass, field, fields as dataclass_fields
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -482,7 +483,14 @@ class Settings:
 
     # ---- (de)serialization ------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        extra = getattr(self, "_extra", None)
+        if extra:
+            known = {f.name for f in dataclass_fields(self)}
+            for key, value in extra.items():
+                if key not in known:
+                    data[key] = value
+        return data
 
 
 def load_recent_questions(
@@ -585,13 +593,18 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         return Settings()
 
     # Merge stored over defaults so unknown keys are ignored and missing
-    # keys are filled in.
+    # keys are filled in. Unknown keys are not dropped: they ride on the
+    # instance (``_extra``) and ``save`` writes them back, so an older build
+    # saving over a newer file round-trips fields it does not understand
+    # instead of silently deleting them (the alpha lost a whole profiles
+    # list this way).
     merged = Settings().to_dict()
+    extra: dict[str, Any] = {}
     for key, value in raw.items():
         if key in merged:
             merged[key] = value
         else:
-            log.debug("settings: ignoring unknown key %r", key)
+            extra[key] = value
 
     # Older builds stored an OpenRouter-style "groq/" prefix which the
     # official Groq transcription API does not accept.
@@ -756,6 +769,10 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["me_name"] = merged["me_name"].strip()
 
     settings = Settings(**merged)
+    # Round-trip stash for keys this build does not know (see the merge
+    # loop above). ``to_dict`` re-emits them; a key that later becomes a
+    # real field is dropped from the stash so the field always wins.
+    settings._extra = extra
     for problem in settings.validate():
         log.warning("settings: %s", problem)
     return settings
@@ -769,6 +786,17 @@ def save(settings: Settings, path: Path = SETTINGS_FILE) -> None:
             json.dumps(settings.to_dict(), indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
+        # Keep one generation of the previous file before the atomic swap:
+        # any future clobber (a stale snapshot, a crash mid-write sequence)
+        # stays recoverable from settings.json.bak instead of being lost.
+        # Best-effort by design — a backup failure must never fail the save.
+        if path.exists():
+            try:
+                backup = path.with_suffix(path.suffix + ".bak")
+                backup.unlink(missing_ok=True)
+                shutil.copy2(path, backup)
+            except OSError:
+                log.warning("settings: could not refresh the .bak backup", exc_info=True)
         tmp.replace(path)
     except OSError as exc:
         log.error("settings: failed to save %s: %s", path, exc)

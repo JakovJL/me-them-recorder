@@ -12,11 +12,12 @@ from urllib.parse import urlencode
 
 import webview
 
-from config import APP_VERSION, RESOURCE_DIR
+from config import APP_VERSION, RESOURCE_DIR, SETTINGS_FILE
 from gui.tray import TrayController
 from gui.web_api import WebApi
 from hotkey import HotkeyManager
 from settings import Settings, load
+from single_instance import acquire as acquire_single_instance
 
 log = logging.getLogger(__name__)
 
@@ -179,6 +180,16 @@ def _frontend_url(base: str, settings: Settings) -> str:
 
 
 def run(dev: bool = False) -> None:
+    # One process per data root, claimed before any persistent state loads: a
+    # second launch would hold a second settings snapshot whose saves delete
+    # whatever the first instance wrote in between.
+    guard = acquire_single_instance(SETTINGS_FILE.parent)
+    if guard is None:
+        log.info(
+            "another Me/Them Recorder instance already runs on this data "
+            "root; asked it to show its window and exiting"
+        )
+        return
     _set_windows_app_id()
     settings = load()
     api = WebApi(settings)
@@ -204,6 +215,8 @@ def run(dev: bool = False) -> None:
     )
     tray.bind_window(window)
     api.set_tray_controller(tray)
+    if guard.primary:
+        guard.start_waiter(tray.restore_window)
 
     pending_hotkeys: queue.Queue[str] = queue.Queue()
     frontend_ready = threading.Event()
@@ -246,3 +259,4 @@ def run(dev: bool = False) -> None:
     finally:
         hotkey_mgr.stop()
         tray.stop()
+        guard.release()

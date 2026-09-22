@@ -388,7 +388,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1249 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1256 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
@@ -453,18 +453,15 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.243** — named Custom API profiles and one
-provider button: Custom API now keeps several endpoints side by side (name,
-base URL, model, own key in `.env`), saving with the server down, rotating a
-key ahead of time, and activating only when the chosen profile is complete;
-the existing single Custom configuration migrates into profile #1 on first
-load. All four provider panels also share one activation button ("Save and
-use" / "Provider active") and one success toast, and the model pick in each
-panel persists as soon as it is chosen.
-
-The active profile is visible where decisions are made: the provider pill in
-the Settings header names it, and each new summary records the profile that
-produced it in the result footer.
+Current release: **v0.1.0-alpha.244** — persistence durability: a second
+launch on the same data root now restores the running instance's window
+instead of silently becoming a second writer whose saves delete what the
+first wrote; every settings save keeps a one-generation `settings.json.bak`
+backup; and fields this build does not recognize round-trip through
+load/save instead of being dropped, so an older binary can no longer erase
+a newer file's keys. (The whole class traces back to the snapshot-overwrite
+settings model: v0.1.0-alpha.240 already moved asked questions into their own
+sidecar; this release closes the remaining writers.)
 
 The single source of truth is `config.APP_VERSION` — keep the version line
 above in sync with it, and state each new release's changes here in a few

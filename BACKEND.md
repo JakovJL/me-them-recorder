@@ -165,7 +165,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   normal close callback; tray Exit is a final checkpoint; hiding the window
   stops nothing. `settings.save` cleans its temp file and re-raises FS
   errors to the `WebApi` boundary, which logs and warns without raising
-  through the bridge.
+  through the bridge. Two durability layers (α.244): before the atomic swap
+  the previous file is copied to `settings.json.bak` (best-effort — one
+  generation, so any clobber stays recoverable), and `load` stashes keys
+  the current build does not know, which `to_dict` writes back unchanged —
+  an older binary saving over a newer file round-trips its fields instead
+  of deleting them.
+- **One process per data root** (`single_instance.py`): `gui.host.run()`
+  claims a named mutex derived from the resolved data root before any
+  state loads; a second launch on the same root signals the running
+  instance (named activation event → the tray's window-restore path) and
+  exits. Different roots (`ME_THEM_DATA_DIR` sandboxes, smoke tests, a dev
+  run beside an installed build) never contend.
 - **Meeting context** (`them_name` ≤60 chars, `meeting_title` ≤120,
   `meeting_glossary`) is ephemeral, not configuration: the setters are
   accepted even while recording, pending values survive recording/import
