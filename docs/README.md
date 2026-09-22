@@ -28,6 +28,7 @@ implementation details:
 | [`CONFLUENCE_PUBLICATION_WORKFLOW.md`](CONFLUENCE_PUBLICATION_WORKFLOW.md) | Safe two-stage workflow for drafting, automating, verifying, and handing off Confluence articles without publishing them. |
 | [`audits/bug-hunt-2026-09-21.md`](audits/bug-hunt-2026-09-21.md) | Bug-hunt findings of 2026-09-21 (recorded only, not fixed): invalid-meeting data loss, `set_engine` bypass gaps, download-plate states, dead code, artifacts. |
 | [`audits/test-suite-review-2026-09-21.md`](audits/test-suite-review-2026-09-21.md) | Test-suite necessity review of 2026-09-21 (suite untouched): two files to remove later, false duplicates, brittle-but-keep guards. |
+| [`audits/dead-code-tails-2026-09-22.md`](audits/dead-code-tails-2026-09-22.md) | Dead-code tails audit of 2026-09-22 (recorded only, not removed): bridge methods the frontend no longer calls, backward-compat aliases, test-only Python helpers, and the tiered removal plan. |
 | [`superpowers/plans/2026-08-12-streaming-live-transcription.md`](superpowers/plans/2026-08-12-streaming-live-transcription.md) | Staged implementation plan for the quick-transcript lifecycle and native Call streaming. |
 
 ## Working rules
