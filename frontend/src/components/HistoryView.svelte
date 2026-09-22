@@ -6,7 +6,7 @@
   import MeetingsCalendar from './MeetingsCalendar.svelte';
   import EmptyState from './EmptyState.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { meetingDay, meetingInPeriod, dateLabel, meetingRecencyGroups } from '../lib/calendar.js';
+  import { meetingDay, meetingInPeriod, dateLabel, meetingRecencyGroups, periodStartKey } from '../lib/calendar.js';
 
   // The summary model's icon ids (analysis "icon" field, mirroring
   // analysis.core.ICON_IDS) map onto glyphs for the meeting chip. A meeting
@@ -37,7 +37,12 @@
   let selectedDate = null;
   // Rolling recency window ("all" | "week" | "month" | "quarter"). Composes
   // with the calendar day and the search as AND; session-only by design.
-  let selectedPeriod = 'all';
+  // Every entry into History starts on the last week: the view remounts per
+  // {#key $view}, so an old, long history never renders in full unless the
+  // user asks for it. The window then widens itself to "all" whenever a
+  // filter needs older meetings (a picked calendar day or a missed search),
+  // so the default never becomes a dead end.
+  let selectedPeriod = 'week';
   const PERIOD_OPTIONS = [
     { value: 'all', labelKey: 'history.periodAll' },
     { value: 'week', labelKey: 'history.periodWeek' },
@@ -77,8 +82,34 @@
   // labels live in calendar.js so the partition stays unit-testable.
   $: grouped = meetingRecencyGroups(filtered);
 
-  // Clicking the already-selected day toggles the filter back off.
+  // A search that would truncate — matching something outside the active
+  // window — widens the window to "all" first: search means the whole
+  // ledger, and a silently partial result reads as a bug. Plain queries
+  // only: an empty week with no search is the honest default the user
+  // asked to see. Runs in the input handler on purpose — a reactive
+  // statement writing selectedPeriod from filtered-derived state compiles
+  // as a cyclical dependency in Svelte 5.
+  function onSearchInput(event) {
+    search = event.target.value;
+    const q = search.trim().toLocaleLowerCase();
+    if (
+      q && periodStartKey(selectedPeriod, new Date())
+      && $meetings.some(
+        (m) => !periodMeetings.includes(m) && searchHaystacks.get(m).includes(q)
+      )
+    ) {
+      selectedPeriod = 'all';
+    }
+  }
+
+  // Clicking the already-selected day toggles the filter back off. A day the
+  // active window cannot contain widens the window to "all": the heat plate
+  // promised meetings on that day, so an empty result would be a dead end.
   function onSelectDay(key) {
+    if (selectedDate !== key) {
+      const start = periodStartKey(selectedPeriod, new Date());
+      if (start && key < start) selectedPeriod = 'all';
+    }
     selectedDate = selectedDate === key ? null : key;
   }
 
@@ -210,7 +241,7 @@
 
   <div class="toolbar panel">
     <Search size={16} />
-    <input bind:value={search} placeholder={$t('history.searchPlaceholder')} aria-label={$t('history.searchPlaceholder')} />
+    <input value={search} on:input={onSearchInput} placeholder={$t('history.searchPlaceholder')} aria-label={$t('history.searchPlaceholder')} />
     <span>{$t('history.savedCount', { count: $meetings.length })}</span>
   </div>
 
@@ -225,7 +256,7 @@
     <EmptyState variant="card" title={$t('history.emptyTitle')} description={$t('history.emptyDesc')}>
       <span slot="icon"><FileText size={28} /></span>
     </EmptyState>
-  {:else if selectedDate && selectedPeriod === 'all' && !dayMeetings.length}
+  {:else if selectedDate && !dayMeetings.length}
     <EmptyState variant="card" title={$t('history.calendarNoMeetingsDay')}>
       <span slot="icon"><CalendarIcon size={26} /></span>
     </EmptyState>

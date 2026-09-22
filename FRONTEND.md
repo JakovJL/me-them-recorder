@@ -587,11 +587,17 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   provenance), excerpt and badges, copy/rename/delete revealed on row
   hover or keyboard focus, themed `ConfirmDialog` for rename (prompt) and
   delete (danger). The calendar panel and the rolling recency segment
-  compose with the text search as AND. Rows group under mono silk-screen
-  recency heads (with counts) that scroll in flow — deliberately not
-  sticky, so a bordered card is never sliced at a group boundary. Copy
-  loads and formats the full transcript in Python (no large bridge
-  payload); malformed files are omitted without breaking the list.
+  compose with the text search as AND; every entry into the view starts
+  on `week` (the view remounts per `{#key $view}`), so a long history
+  renders in full only when the user picks «Всё»; a picked calendar day
+  outside the window, or a search that would truncate, widens the window
+  back to «Всё» instead of dead-ending or silently dropping matches.
+  Rows group under mono
+  silk-screen recency heads (with counts) that scroll in flow —
+  deliberately not sticky, so a bordered card is never sliced at a group
+  boundary. Copy loads and formats the full transcript in Python (no
+  large bridge payload); malformed files are omitted without breaking
+  the list.
 - `MeetingsCalendar.svelte` — the month heat plate: fixed
   month-independent buckets, a warm digit plus a faint same-hue tint,
   Monday-start grid, localized labels, month navigation, `.mount-fade`

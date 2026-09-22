@@ -392,7 +392,7 @@ pytest tests/ -v     # 1249 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
-                     # 24 frontend test files (543 tests): i18n, Stop/retry state, progress, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, workspace tab readiness, recent-question suggestions (store folding + QuestionsView empty/conversation states + the sidebar question plate), a static undeclared-identifier guard, the AI-provider panels with named Custom API profiles (one save/activate button and one toast per provider, saving with the server down, and the active profile named in the header pill), the summary footer's profile chip, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
+                     # 24 frontend test files (544 tests): i18n, Stop/retry state, progress, local models, glossary (editor operations, prompt budget, exclusion flag, normalization, auto-apply card, AI draft flow), speaker labels, theme contrast audit, calendar helpers (incl. date-format parity, history search haystacks, and recency day groups), source-audio playback helpers, focus-trap primitives, transcription progress decoding, live Q&A, the live sidebar, the first-run guide step machine, the participation tab, the message log, the compiled-cache lock (no venv needed), the summary-generation phase reducer, workspace tab readiness, recent-question suggestions (store folding + QuestionsView empty/conversation states + the sidebar question plate), a static undeclared-identifier guard, the AI-provider panels with named Custom API profiles (one save/activate button and one toast per provider, saving with the server down, and the active profile named in the header pill), the summary footer's profile chip, and a Settings-dialog mount smoke test (the dialog the app opens, incl. the Models tab)
 tools/review.sh      # review the staged diff before committing
 ```
 
@@ -453,16 +453,11 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.247** — settings.json is wipe-proof on every
-writer. Root cause of the twice-lost Custom API profiles found and closed:
-the test suite itself persisted unpatched bridge snapshots (usually a fresh
-`Settings()`) through the real save — the suite now stubs `gui.web_api.save`
-by default, and `test_host` runs against a sandbox root. Defense in depth in
-`settings.py`: `load` recovers from `settings.json.bak`/`.bak2` when the
-live file is lost or damaged, `save` keeps a two-generation backup ring
-(no-op saves don't burn it), and a fresh first-launch snapshot over a
-lived-in file is refused and rescued to `settings.json.rescued-<timestamp>`
-instead of silently replacing it.
+Current release: **v0.1.0-alpha.248** — the meeting history opens on the
+«Неделя» recency filter by default (every entry into the tab; «Всё» is one
+click away), so a long history renders only the last seven days unless the
+full ledger is asked for. The filter stays frontend-only over the loaded
+meeting metadata; the backend still lists everything.
 
 The single source of truth is `config.APP_VERSION` — keep the version line
 above in sync with it, and state each new release's changes here in a few

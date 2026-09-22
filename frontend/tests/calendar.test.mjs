@@ -360,6 +360,9 @@ describe('mounted history search', () => {
     const input = document.querySelector('.toolbar input');
     input.value = value;
     input.dispatchEvent(new Event('input', { bubbles: true }));
+    // Two ticks: a missed search widens the period from inside the reactive
+    // flush, and that second invalidation lands on the next tick.
+    await tick();
     await tick();
   }
 
@@ -375,6 +378,10 @@ describe('mounted history search', () => {
       { stem: 'legacy', title: 'Legacy', saved_at: 'invalid' },
     ], 'tr');
     try {
+      // The week is the mount default; search mechanics are asserted over
+      // the full list, so restore the unbounded window first.
+      document.querySelectorAll('.period-seg button')[0].click();
+      await tick();
       for (const query of ['UNIQUE-STEM', 'Planning', 'RÉSUMÉ', '2026-08-08T10:30', 'Ağustos', 'Nemotron', 'Q4', 'alice', 'борис', 'alice борис', 'unique-stem İSTANBUL', 'İSTANBUL'.toLocaleLowerCase()]) {
         await searchFor(`  ${query}  `);
         assert.deepEqual(titles(), ['İSTANBUL Planning'], query);
@@ -394,6 +401,8 @@ describe('mounted history search', () => {
     const data = [{ stem: 'first', title: 'Original', saved_at: '2026-08-08T10:30:00', speakers: ['Alice'] }];
     const instance = await openHistory(data);
     try {
+      document.querySelectorAll('.period-seg button')[0].click();
+      await tick();
       await searchFor('août');
       assert.deepEqual(titles(), []);
       locale.set('fr');
@@ -465,7 +474,12 @@ describe('mounted history search', () => {
       { stem: 'undated', title: 'Undated match' },
     ]);
     try {
+      // The view opens on the rolling week by default: today's and
+      // yesterday's meetings are listed before any search or period click.
+      assert.deepEqual(titles(), ['Today match', 'Unrelated', 'Other match']);
       await searchFor('match');
+      // «Old match» sits outside the week; a search that would truncate
+      // widens the window to «Всё» first, so results stay complete.
       assert.deepEqual(titles(), ['Today match', 'Other match', 'Old match', 'Undated match']);
       document.querySelectorAll('.period-seg button')[1].click();
       await tick();
@@ -482,6 +496,41 @@ describe('mounted history search', () => {
       document.querySelector('.day.today').click();
       await tick();
       assert.deepEqual(titles(), ['Other match']);
+    } finally {
+      await unmount(instance);
+    }
+  });
+
+  test('the week window widens itself instead of dead-ending', async () => {
+    const now = new Date();
+    const dayNumber = Math.min(now.getDate(), 15);
+    const prev = new Date(now.getFullYear(), now.getMonth() - 1, dayNumber);
+    const oldDay = keyOf(prev.getFullYear(), prev.getMonth(), prev.getDate());
+    const instance = await openHistory([
+      { stem: 'recent', title: 'Recent match', day: keyOf(now.getFullYear(), now.getMonth(), now.getDate()) },
+      { stem: 'old', title: 'Old match', day: oldDay },
+    ]);
+    try {
+      // A search that would truncate widens the week to «Всё» at once.
+      await searchFor('match');
+      assert.deepEqual(titles(), ['Recent match', 'Old match']);
+      await searchFor('Old');
+      assert.deepEqual(titles(), ['Old match']);
+      // A picked calendar day outside the window widens it the same way.
+      await searchFor('  ');
+      document.querySelectorAll('.period-seg button')[1].click();
+      await tick();
+      assert.deepEqual(titles(), ['Recent match']);
+      document.querySelector('.calendar-toggle').click();
+      await tick();
+      document.querySelectorAll('.cal-head .nav')[0].click();
+      await tick();
+      await tick();
+      const dayCell = [...document.querySelectorAll('.cal-grid .day')]
+        .find((cell) => cell.textContent === String(dayNumber));
+      dayCell.click();
+      await tick();
+      assert.deepEqual(titles(), ['Old match']);
     } finally {
       await unmount(instance);
     }
