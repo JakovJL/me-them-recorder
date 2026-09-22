@@ -400,23 +400,6 @@ def test_cerebras_draft_readiness_follows_the_key():
     assert api._glossary_draft_readiness() == ("cerebras", True)
 
 
-def test_cerebras_estimate_uses_catalog_prices():
-    api = _make_api()
-    api.settings.analysis_provider = "cerebras"
-    api._last_segments = [Segment(0.0, 1.0, "hello", speaker="me")]
-
-    result = api.get_analysis_estimate()
-
-    assert result["ok"] is True
-    estimate = result["estimate"]
-    assert estimate["provider"] == "cerebras"
-    assert estimate["model"] == "qwen-3.8-27b"
-    assert estimate["cost_usd"]["known"] is True
-    # Catalog prices are USD per one million tokens, like the estimate's
-    # contract: a per-token mixup would understate this by 1e6.
-    assert estimate["cost_usd"]["high"] > 0.001
-
-
 def test_settings_load_normalizes_unknown_cerebras_model(tmp_path):
     from settings import load
 

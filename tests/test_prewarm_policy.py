@@ -49,7 +49,7 @@ def _idle_setup(monkeypatch, *, ready: bool, engine_calls: list) -> None:
 
     monkeypatch.setattr(engine_pool, "get_engine", fake_get_engine)
     monkeypatch.setattr(
-        WebApi, "get_live_streaming_setup",
+        WebApi, "_live_setup_snapshot",
         lambda self, validate=True: {"ready": ready},
     )
 

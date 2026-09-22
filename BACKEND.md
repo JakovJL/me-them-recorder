@@ -380,7 +380,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   mid-load. Both publish `warn.localEngineReleased` when something was
   dropped — the next local transcription pays a cold load and that must
   not look like the app slowing down on its own.
-- Prewarm: `set_model`/`activate_model` spawn a daemon
+- Prewarm: `set_model` spawns a daemon
   `_prewarm_local_engine` thread warming the WhisperX engine for `(local,
   size)`; a finished download prewarms when it is the active size; startup
   prewarms an already-downloaded active size — **unless** the session
@@ -390,7 +390,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   loading gigabytes of WhisperX would only compete with it for memory).
   The skip applies only to the startup warm; explicit selection/download
   warms unconditionally; its readiness probe uses the cheap manifest
-  snapshot (`get_live_streaming_setup(validate=False)`), never the SHA-256
+  snapshot (`_live_setup_snapshot(validate=False)`), never the SHA-256
   hash. `set_mode`, `set_live_transcription`,
   `set_live_transcription_method`, and `set_post_stop_transcription`
   re-evaluate and warm when needed. Both Call and Room finals consume the
@@ -937,7 +937,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   context, 24k cap, strict_tpm false) and `gpt-oss-120b` (131k, 12k cap,
   strict_tpm true — the trial window measures ~5 requests and 30K
   uncached tokens per minute); both carry public per-token prices (the
-  preflight estimate shows real cost; the run reports tokens only). The
+  run itself reports tokens only). The
   Summary reasoning toggle keeps its meaning: on sends the persisted
   `cerebras_reasoning_effort` as `reasoning_effort`, off uses the shared
   disable mapping (`"none"` qwen, `"low"` gpt-oss, which cannot disable
@@ -969,11 +969,6 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   structured summary request produced zero reasoning tokens with
   reasoning enabled — so a run may legitimately skip the reasoning phase;
   the phase card falls back to the writing step gracefully.
-- `estimate_analysis()` applies the conservative 24k plan (not the run's
-  model-aware cap) and returns broad token/request/latency/USD ranges;
-  the bridge resolves per-million catalogue prices when available; the
-  random free router is locally known as zero-cost. The Summary UI shows
-  no preflight estimates — the result footer reports real usage.
 - OpenRouter: `openrouter/free` is the default; explicit free or paid ids
   accepted. Strict-schema requests set `provider.require_parameters=
   true` (compatible plain-JSON requests omit it); `provider.
@@ -1031,7 +1026,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   by the projection. A stored URL that no longer parses loads empty (the
   entry stays repairable), a malformed id drops only that entry, and a
   stored active id that matches nothing falls back to the first profile.
-  Bridge: `list_custom_profiles`, `save_custom_profile(id, name, base_url,
+  Bridge: `save_custom_profile(id, name, base_url,
   model, api_key)` (no `/models` call — saves offline; empty `api_key`
   keeps the stored key; a non-empty one moves a migrated profile off the
   legacy variable onto its canonical one and deletes the old line;
@@ -1086,7 +1081,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   timeline overlap.
 - `assign.py`: `assign_speaker_ids` (raw voices → stable
   first-appearance `speaker_N`), `assign_me_them` (first speaker =
-  `me`), the compatibility `apply_mapping`, `first_speaker`, and
+  `me`), `first_speaker`, and
   `apply_display_names(segments, me_name, them_name,
   preserve_existing=False)` (me → `me_name` or "me", them → `them_name`
   or "them", else `None`; save paths use `preserve_existing=True` so

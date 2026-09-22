@@ -227,8 +227,8 @@ class WebApi(
         self._saving_recording = False
         self._openrouter_models_cache: Optional[list[dict]] = None
         # Catalogue is served from cache for this long before a refresh hits the
-        # network. ``get_analysis_estimate`` runs on the bridge thread and would
-        # otherwise block the UI for up to 15 s on every model/transcript change.
+        # network. ``list_openrouter_models`` runs on the bridge thread and would
+        # otherwise block the UI for up to 15 s on every settings reopen.
         self._openrouter_models_cache_at: float = 0.0
         self._openrouter_models_cache_ttl = 300.0  # seconds
         self._custom_models_cache: Optional[list[dict]] = None
@@ -1137,7 +1137,7 @@ class WebApi(
             and self.settings.live_transcription_method == "streaming"
             and mode_key in ("call", "online")
         ):
-            live_setup = self.get_live_streaming_setup()
+            live_setup = self._live_setup_snapshot()
             if not live_setup["ready"]:
                 return {
                     "ok": False,
@@ -2468,44 +2468,6 @@ class WebApi(
             )
         return {"ok": True}
 
-    def pick_audio_file(self) -> dict:
-        """Open a native file picker and report whether diarization is available.
-
-        Returns ``{ok, cancelled, path, name, diarization_available}``. When the
-        user cancels, ``cancelled`` is ``True`` and ``path`` is empty. The
-        ``diarization_available`` flag isolates the Room-speaker-split
-        prerequisites (a downloaded pyannote model and a non-CPU runtime) so the
-        frontend can show a "split speakers" toggle only when it can succeed; it
-        deliberately does not gate on the Whisper model, which surfaces later as a
-        normal transcription error.
-        """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": msg("error.stopRecordingFirst")}
-        if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": msg("error.waitTranscription")}
-        if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": msg("error.waitSavePrevious")}
-        if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": msg("error.batchRunning")}
-        try:
-            selected = webview.windows[0].create_file_dialog(
-                webview.OPEN_DIALOG, "", False, "", import_dialog_filter
-            )
-        except Exception as exc:  # noqa: BLE001
-            log.warning("audio file picker failed: %s", exc)
-            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
-        if not selected:
-            return {"ok": True, "cancelled": True, "path": "", "name": ""}
-        path_str = selected[0] if isinstance(selected, (list, tuple)) else selected
-        path = Path(path_str)
-        return {
-            "ok": True,
-            "cancelled": False,
-            "path": str(path),
-            "name": path.name,
-            "diarization_available": self._import_diarization_available(),
-        }
-
     def _import_diarization_available(self) -> bool:
         """Whether speaker splitting can run: pyannote + a non-CPU runtime.
 
@@ -2523,12 +2485,11 @@ class WebApi(
         )
 
     def pick_audio_files(self) -> dict:
-        """Open a native multi-file picker for batch transcription.
+        """Open a native multi-file picker for import and batch transcription.
 
         Returns ``{ok, cancelled, files, diarization_available}`` where
-        ``files`` is a list of ``{path, name}``. Shares the guards and the
-        diarization gate of ``pick_audio_file``; the single-file method stays
-        for the one-file card flow.
+        ``files`` is a list of ``{path, name}``; a single picked file is the
+        one-file import flow, several files run the batch.
         """
         if getattr(self, "session", None) is not None:
             return {"ok": False, "error": msg("error.stopRecordingFirst")}
@@ -2762,7 +2723,7 @@ class WebApi(
             # ``_check_required_models_ready`` applies to non-Room Nemotron).
             # A with_diarization request is not part of this preflight — the
             # batch driver refuses it per file so the queue keeps draining.
-            setup = self.get_live_streaming_setup(validate=True)
+            setup = self._live_setup_snapshot(validate=True)
             model_error = (
                 None if setup["ready"] else msg("error.liveStreamingNotReady")
             )
@@ -4301,16 +4262,8 @@ class WebApi(
     def copy_telegram_contact(self) -> dict:
         return self._copy_contact_value(CONTACT_TELEGRAM, "Telegram")
 
-    def open_telegram_contact(self) -> dict:
-        """Backward-compatible alias: Telegram contact now copies to clipboard."""
-        return self.copy_telegram_contact()
-
     def copy_email_contact(self) -> dict:
         return self._copy_contact_value(CONTACT_EMAIL, "email")
-
-    def open_email_contact(self) -> dict:
-        """Backward-compatible alias: email contact now copies to clipboard."""
-        return self.copy_email_contact()
 
     def copy_transcript(self, text: str) -> dict:
         try:
@@ -4318,33 +4271,6 @@ class WebApi(
         except Exception as exc:  # noqa: BLE001
             log.warning("copy to clipboard failed: %s", exc)
             return {"ok": False, "error": msg("error.copyFailed", message=str(exc))}
-        return {"ok": True}
-
-    # ---------------------------------------------------------- remap
-    def remap_speakers(self, mapping: dict) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": msg("error.waitCurrentOp")}
-        if not self._last_segments_raw:
-            return {"ok": False, "error": msg("error.noSegmentsRemap")}
-        from diarize.assign import apply_mapping
-        fresh = copy.deepcopy(self._last_segments_raw)
-        apply_mapping(fresh, mapping)
-        speaker_names = dict(
-            getattr(self, "_meeting_speaker_names", {}).get(self._last_stem, {})
-        )
-        self._apply_speaker_name_map(fresh, speaker_names)
-        with self._transcribe_state_lock:
-            self._content_gen += 1
-            self._last_segments = fresh
-            self._last_transcript_is_draft = False
-        self._clear_analysis()
-        self._clear_questions()
-        self._put("done", (
-            self._last_stem,
-            self._segment_payload(fresh),
-            self._last_mode,
-        ))
-        self._put("status", msg("status.remapDone"))
         return {"ok": True}
 
     # ---------------------------------------------------------- window control

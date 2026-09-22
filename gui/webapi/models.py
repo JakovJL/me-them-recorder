@@ -105,7 +105,7 @@ class ModelsMixin:
         snapshot["diarization_available"] = self._import_diarization_available()
         return snapshot
 
-    def get_live_streaming_setup(self, validate: bool = True) -> dict:
+    def _live_setup_snapshot(self, validate: bool = True) -> dict:
         """Return the exact optional components required by streaming live.
 
         ``validate=False`` skips the SHA-256 model verification (and leaves
@@ -292,9 +292,6 @@ class ModelsMixin:
         self._put("models_state", self._models_snapshot())
         return {"ok": True, "freed_bytes": freed}
 
-    def get_models_state(self) -> dict:
-        return self._models_snapshot()
-
     def get_local_setup_plan(
         self,
         engine: Optional[str] = None,
@@ -332,7 +329,7 @@ class ModelsMixin:
         if engine_key == "nemotron":
             import live_model_manager
 
-            setup = self.get_live_streaming_setup(validate=False)
+            setup = self._live_setup_snapshot(validate=False)
             if not setup["runtime"].get("ready"):
                 component = {
                     "id": "live-runtime",
@@ -369,7 +366,7 @@ class ModelsMixin:
             import live_model_manager
             from live_runtime_manager import supports_offline
 
-            setup = self.get_live_streaming_setup(validate=False)
+            setup = self._live_setup_snapshot(validate=False)
             if not setup["runtime"].get("ready") or not supports_offline():
                 component = {
                     "id": "live-runtime",
@@ -1108,15 +1105,6 @@ class ModelsMixin:
         self._put("models_state", self._models_snapshot())
         return {"ok": True, "freed_bytes": freed}
 
-    def activate_model(self, model_id: str) -> dict:
-        if self._configuration_locked():
-            return {"ok": False, "error": msg("error.modelsBusy")}
-        info = model_manager.find_model(model_id)
-        if info is None or info.kind != "whisper":
-            return {"ok": False, "error": msg("error.modelNotFound", value=repr(model_id))}
-        self.set_model(info.size_id)
-        return {"ok": True, "model": info.size_id}
-
     def _local_engine_idle_at_startup(self) -> bool:
         """True when this configuration provably never uses the local engine.
 
@@ -1153,7 +1141,7 @@ class ModelsMixin:
             # Cheap readiness probe: no SHA-256 model validation here — the
             # full validate_model hash runs at recording start instead.
             return bool(
-                self.get_live_streaming_setup(validate=False).get("ready")
+                self._live_setup_snapshot(validate=False).get("ready")
             )
         except Exception:  # noqa: BLE001
             log.debug("live setup probe failed during prewarm check", exc_info=True)
@@ -1321,7 +1309,7 @@ class ModelsMixin:
             if mode_key == "room":
                 engine_key = "local"  # Room falls back to the Whisper pipeline
             else:
-                setup = self.get_live_streaming_setup(validate=True)
+                setup = self._live_setup_snapshot(validate=True)
                 if not setup["ready"]:
                     return msg("error.liveStreamingNotReady")
                 return None

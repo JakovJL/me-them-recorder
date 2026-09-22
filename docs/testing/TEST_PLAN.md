@@ -70,7 +70,7 @@ Every release candidate must cover these groups:
 - Opus, FLAC, WAV, mixed-format history, and cleanup protection.
 - Transcript save failure, Markdown export of current analysis, and history
   corruption tolerance.
-- Summary, Q&A evidence, preflight estimate, privacy errors, Custom API, and
+- Summary, Q&A evidence, privacy errors, Custom API, and
   the customizable analysis focus (sections/emphasis/instructions and the
   saved default).
 - Settings persistence, the Appearance tab's Language group with 15-locale

@@ -352,12 +352,6 @@ function installDevApi() {
       download_update: ok,
       cancel_update_download: ok,
       install_update: ok,
-      get_models_state: async () => ({
-        models: [], total_bytes: 0, cache_path: '', active_whisper: 'medium',
-        has_hf_token: false,
-        runtime: state.models_state.runtime,
-        download: null,
-      }),
       download_model: async (id) => {
         eventQueue.push({
           kind: 'model_download',
@@ -369,7 +363,6 @@ function installDevApi() {
         return { ok: true };
       },
       cancel_model_download: ok,
-      get_live_streaming_setup: async () => ({ ready: false, missing: ['runtime'] }),
       download_live_runtime: ok,
       download_live_model: ok,
       cancel_live_download: ok,
@@ -380,7 +373,6 @@ function installDevApi() {
       defer_local_setup: async () => ({ ok: true, engine: 'groq', mode: 'call', needs_groq_key: true }),
       delete_model: async () => ({ ok: true, freed_bytes: 0 }),
       clear_all_models: async () => ({ ok: true, freed_bytes: 0 }),
-      activate_model: async (id) => ({ ok: true, model: String(id).replace('whisper-', '') }),
       set_openrouter_model: async (model) => ({ ok: true, model }),
       list_openrouter_models: async () => ({
         ok: true,
@@ -418,18 +410,6 @@ function installDevApi() {
           { id: 'qwen2.5:7b', name: 'Qwen 2.5 7B' },
         ] : [],
         error: baseUrl ? undefined : { key: 'error.customApiInvalidUrl', params: {} },
-      }),
-      save_custom_api: async (baseUrl, model) => {
-        state.analysis_provider = 'custom';
-        state.custom_api_base_url = (baseUrl || '').replace(/\/$/, '');
-        state.custom_api_model = model;
-        return { ok: true, provider: 'custom', base_url: state.custom_api_base_url, model };
-      },
-      list_custom_profiles: async () => ({
-        ok: true,
-        profiles: customProfileViews(),
-        active_id: state.custom_api_active_id,
-        active: customProfileViews().find((profile) => profile.active) || null,
       }),
       save_custom_profile: async (id, name, baseUrl, model, apiKey) => {
         const cleanUrl = (baseUrl || '').trim().replace(/\/$/, '');
@@ -530,22 +510,6 @@ function installDevApi() {
       cancel_analysis: ok,
       cancel_question: ok,
       save_analysis: ok,
-      get_analysis_estimate: async () => ({
-        ok: true,
-        estimate: {
-          model: state.analysis_provider === 'custom' ? state.custom_api_model : state.openrouter_model,
-          provider: state.analysis_provider,
-          parts: 2,
-          requests: 3,
-          transcript_chars: 32000,
-          input_tokens: { low: 9800, high: 19400 },
-          output_tokens: { low: 1050, high: 4500 },
-          seconds: { low: 24, high: 135 },
-          cost_usd: state.analysis_provider === 'custom'
-            ? { known: false, free: false, low: null, high: null }
-            : { known: true, free: true, low: 0, high: 0 },
-        },
-      }),
       list_meetings: async () => ({ ok: true, meetings: state.meeting_history }),
       export_meeting: async (stem) => ({ ok: true, path: `${stem}.export.md` }),
       load_meeting: async (stem) => {
@@ -573,19 +537,12 @@ function installDevApi() {
         maxAgeDays == null ? ok() : { ok: true, deleted: 0, skipped: 0, freed_bytes: 0 },
       copy_transcript: ok,
       copy_saved_meeting: ok,
-      remap_speakers: ok,
       open_folder: async () => {},
       open_openrouter_privacy: async () => {},
-      open_telegram_contact: ok,
       copy_telegram_contact: ok,
-      open_email_contact: ok,
       copy_email_contact: ok,
       set_glossary: async (values) => ({ ok: true, glossary: Array.isArray(values) ? values : [] }),
       set_meeting_glossary: async (values) => ({ ok: true, meeting_glossary: Array.isArray(values) ? values : [] }),
-      list_glossary_templates: async () => ({
-        ok: true,
-        templates: Array.isArray(state.glossary_templates) ? state.glossary_templates : [],
-      }),
       save_glossary_template: async (name, terms) => {
         const templates = Array.isArray(state.glossary_templates) ? state.glossary_templates.slice() : [];
         const cleanName = String(name || '').replace(/\s+/g, ' ').trim();
@@ -646,7 +603,6 @@ function installDevApi() {
         preview: Boolean(previewOnly),
       }),
       undo_template_apply: async () => ({ ok: true, undone: false }),
-      re_transcribe_with_template: async () => ({ ok: true }),
       improve_transcript: async () => ({ ok: true }),
       set_them_name: async (name) => ({ ok: true, them_name: String(name || '') }),
       set_speaker_names: async (names) => ({

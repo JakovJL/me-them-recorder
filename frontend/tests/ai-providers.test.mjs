@@ -59,7 +59,6 @@ function resetBackend() {
 
 dom.window.pywebview = {
   api: new Proxy({
-    list_custom_profiles: async () => payload(),
     // A dead server: the save path must never depend on this.
     list_custom_models: async () => ({
       ok: false,

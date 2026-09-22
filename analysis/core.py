@@ -537,63 +537,6 @@ def _chunk_transcript(
     return chunks
 
 
-def estimate_analysis(
-    segments: list[Segment],
-    *,
-    prompt_price: float | None = None,
-    completion_price: float | None = None,
-) -> dict[str, Any]:
-    """Estimate analysis requests, token range, latency, and model cost.
-
-    Tokenization and model queues vary, so this deliberately returns broad
-    ranges. Prices supplied by an adapter are in USD per one million tokens;
-    ``None`` keeps cost unknown without blocking the useful size/time
-    estimate.
-    """
-    chunks = _chunk_transcript(segments)
-    parts = len(chunks)
-    requests = parts + (1 if parts > 1 else 0)
-    transcript_chars = sum(len(chunk) for chunk in chunks)
-    merge_low = parts * 500 if parts > 1 else 0
-    merge_high = parts * 1_200 if parts > 1 else 0
-    input_low = math.ceil(transcript_chars / 4) + requests * 450 + merge_low
-    input_high = math.ceil(transcript_chars / 2) + requests * 900 + merge_high
-    output_low = requests * 350
-    output_high = requests * 1_500
-    seconds_low = requests * 8
-    seconds_high = requests * 45
-
-    pricing_known = prompt_price is not None and completion_price is not None
-    cost_low = None
-    cost_high = None
-    is_free = False
-    if pricing_known:
-        prompt_rate = max(0.0, float(prompt_price))
-        completion_rate = max(0.0, float(completion_price))
-        cost_low = (
-            input_low * prompt_rate + output_low * completion_rate
-        ) / 1_000_000
-        cost_high = (
-            input_high * prompt_rate + output_high * completion_rate
-        ) / 1_000_000
-        is_free = prompt_rate == 0.0 and completion_rate == 0.0
-
-    return {
-        "parts": parts,
-        "requests": requests,
-        "transcript_chars": transcript_chars,
-        "input_tokens": {"low": input_low, "high": input_high},
-        "output_tokens": {"low": output_low, "high": output_high},
-        "seconds": {"low": seconds_low, "high": seconds_high},
-        "cost_usd": {
-            "known": pricing_known,
-            "free": is_free,
-            "low": cost_low,
-            "high": cost_high,
-        },
-    }
-
-
 def _payload(
     model: str,
     user_prompt: str,

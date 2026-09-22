@@ -12,7 +12,6 @@ import numpy as np
 
 import diarize.pyannote_diar as pyannote_diar
 from diarize.assign import (
-    apply_mapping,
     assign_me_them,
     assign_speaker_ids,
     first_speaker,
@@ -104,19 +103,6 @@ def test_assign_me_them_first_is_me():
         "speaker_3",
         None,
     ]
-
-
-def test_apply_mapping_user_override():
-    segs = [
-        Segment(0.0, 1.0, "a", speaker="SPEAKER_00"),
-        Segment(1.0, 2.0, "b", speaker="SPEAKER_01"),
-        Segment(2.0, 3.0, "c", speaker="unknown"),
-    ]
-    # User flips the default: SPEAKER_00 was me, but they want it to be them.
-    apply_mapping(segs, {"SPEAKER_00": "them", "SPEAKER_01": "me"})
-    assert segs[0].speaker == "them"
-    assert segs[1].speaker == "me"
-    assert segs[2].speaker == "unknown"  # not in mapping, untouched
 
 
 def test_assign_no_labels_is_noop():

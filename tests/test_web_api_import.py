@@ -128,25 +128,11 @@ def test_local_required_models_ready_honours_an_improve_override(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# pick_audio_file
+# pick_audio_files (single-file import runs through the same multi picker)
 # ---------------------------------------------------------------------------
 
 
-def test_pick_audio_file_returns_cancelled_when_dialog_returns_none(monkeypatch):
-    api = _import_api(monkeypatch, None)
-    fake_window = SimpleNamespace(
-        create_file_dialog=lambda *a, **k: None,
-    )
-    monkeypatch.setattr(web_api.webview, "windows", [fake_window])
-
-    result = api.pick_audio_file()
-
-    assert result["ok"] is True
-    assert result["cancelled"] is True
-    assert result["path"] == ""
-
-
-def test_pick_audio_file_reports_diarization_available(monkeypatch):
+def test_pick_audio_files_reports_diarization_available(monkeypatch):
     api = _import_api(monkeypatch, None)
     api._room_blocked_by_device = lambda: False
     fake_window = SimpleNamespace(
@@ -156,16 +142,15 @@ def test_pick_audio_file_reports_diarization_available(monkeypatch):
     monkeypatch.setattr("model_manager.is_pyannote_downloaded", lambda cache: True)
     monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: False)
 
-    result = api.pick_audio_file()
+    result = api.pick_audio_files()
 
     assert result["ok"] is True
     assert result["cancelled"] is False
-    assert Path(result["path"]).name == "clip.wav"
-    assert result["name"] == "clip.wav"
+    assert [f["name"] for f in result["files"]] == ["clip.wav"]
     assert result["diarization_available"] is True
 
 
-def test_pick_audio_file_reports_diarization_unavailable_without_pyannote(monkeypatch):
+def test_pick_audio_files_reports_diarization_unavailable_without_pyannote(monkeypatch):
     api = _import_api(monkeypatch, None)
     api._room_blocked_by_device = lambda: False
     fake_window = SimpleNamespace(
@@ -175,19 +160,9 @@ def test_pick_audio_file_reports_diarization_unavailable_without_pyannote(monkey
     monkeypatch.setattr("model_manager.is_pyannote_downloaded", lambda cache: False)
     monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: False)
 
-    result = api.pick_audio_file()
+    result = api.pick_audio_files()
 
     assert result["diarization_available"] is False
-
-
-def test_pick_audio_file_refuses_while_transcribing(monkeypatch):
-    api = _import_api(monkeypatch, None)
-    api._transcribing = True
-
-    result = api.pick_audio_file()
-
-    assert result["ok"] is False
-    assert result["error"]["key"] == "error.waitTranscription"
 
 
 # ---------------------------------------------------------------------------
@@ -394,11 +369,6 @@ def test_transcribe_imported_file_does_not_bump_gen_on_synchronous_start_failure
     assert result["ok"] is False
     assert api._gen == 7
     assert api._content_gen == 3
-
-
-# ---------------------------------------------------------------------------
-# pick_audio_files (multi-file picker)
-# ---------------------------------------------------------------------------
 
 
 def test_pick_audio_files_returns_cancelled_when_dialog_returns_none(monkeypatch):

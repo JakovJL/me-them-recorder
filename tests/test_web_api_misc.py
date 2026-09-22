@@ -197,7 +197,7 @@ def test_auto_save_draft_writes_draft_without_deleting_retry_audio(monkeypatch):
     assert any(kind == "status" and payload["key"] == "status.draftSaved" for kind, payload in events)
 
 
-def test_contact_buttons_and_legacy_aliases_copy_only_configured_values(monkeypatch):
+def test_contact_buttons_copy_only_configured_values(monkeypatch):
     from config import CONTACT_EMAIL, CONTACT_TELEGRAM
 
     copied = []
@@ -205,10 +205,8 @@ def test_contact_buttons_and_legacy_aliases_copy_only_configured_values(monkeypa
     api = WebApi.__new__(WebApi)
 
     assert api.copy_telegram_contact() == {"ok": True}
-    assert api.open_telegram_contact() == {"ok": True}
     assert api.copy_email_contact() == {"ok": True}
-    assert api.open_email_contact() == {"ok": True}
-    assert copied == [CONTACT_TELEGRAM, CONTACT_TELEGRAM, CONTACT_EMAIL, CONTACT_EMAIL]
+    assert copied == [CONTACT_TELEGRAM, CONTACT_EMAIL]
 
 
 def test_generation_token_drops_stale_puts():

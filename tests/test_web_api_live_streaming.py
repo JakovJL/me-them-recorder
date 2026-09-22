@@ -32,7 +32,7 @@ def _api() -> WebApi:
 
 def test_start_refuses_streaming_before_capture_when_components_missing():
     api = _api()
-    api.get_live_streaming_setup = lambda: {
+    api._live_setup_snapshot = lambda: {
         "ready": False,
         "missing": ["runtime", api.settings.live_streaming_model],
     }
@@ -94,7 +94,7 @@ def test_get_live_setup_validates_selected_model(monkeypatch, tmp_path):
     path.write_bytes(b"model")
     monkeypatch.setattr(live_model_manager, "validate_model", lambda _id: path)
 
-    setup = api.get_live_streaming_setup()
+    setup = api._live_setup_snapshot()
 
     assert setup["ready"] is True
     assert setup["missing"] == []

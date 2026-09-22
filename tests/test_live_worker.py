@@ -989,7 +989,6 @@ def test_draft_blocks_save_analysis_questions_and_wav_deletion(monkeypatch):
     results = [
         api.save_outputs(False),
         api.analyze_transcript(),
-        api.get_analysis_estimate(),
         api.ask_transcript("question"),
         api.clear_recordings(),
     ]

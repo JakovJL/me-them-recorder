@@ -28,7 +28,7 @@ at the deeper doc instead of repeating it.
                    │   + pyannote diarization                │
                   └────► list[Segment] (raw SPEAKER_xx) ─────┤
                                                             │
-   chosen file ─► pick_audio_file → transcribe_imported_file│
+  chosen file ─► pick_audio_files → transcribe_imported_file│
                   │   copy to recordings/import_<ts>_me.ext │
                   │   transcribe_room(with_diarization=…)    ┤
                   │   • split when pyannote+GPU available   │
@@ -122,7 +122,7 @@ ephemeral name is never inferred from another meeting's segments.
   is final-only).
 - `transcribe_room(with_diarization=False)` skips pyannote and emits a
   plain `speaker=None` transcript — the importer path
-  (`pick_audio_file` + `transcribe_imported_file`), which works on any
+  (`pick_audio_files` + `transcribe_imported_file`), which works on any
   engine/device (including Groq/Call with no local models) and reports
   `diarization_available` so the split is offered only when pyannote and a
   non-CPU runtime are present. The chosen file is copied into

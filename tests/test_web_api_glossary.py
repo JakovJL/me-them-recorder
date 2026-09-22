@@ -51,15 +51,14 @@ def _template_store(api):
 # ------------------------------------------------------------ glossary templates
 
 
-def test_list_glossary_templates_returns_snapshot(monkeypatch):
+def test_templates_snapshot_is_a_copy_not_a_live_reference(monkeypatch):
     api = _api(monkeypatch)
     api._templates = _template_store(api)
 
-    result = api.list_glossary_templates()
+    snapshot = api._templates_snapshot()
 
-    assert result["ok"] is True
-    assert result["templates"] == api._templates["templates"]
-    result["templates"].append({"name": "mutated", "terms": []})
+    assert snapshot == api._templates["templates"]
+    snapshot.append({"name": "mutated", "terms": []})
     assert len(api._templates["templates"]) == 2
 
 
@@ -195,7 +194,7 @@ def test_local_overlay_cannot_delete_shadowed_shared_template(monkeypatch):
         {"name": "QA", "terms": ["shared"]},
         {"name": "New", "terms": ["Beta"]},
     ]
-    assert api.list_glossary_templates()["templates"][0]["terms"] == ["private"]
+    assert api._templates_snapshot()[0]["terms"] == ["private"]
 
 
 def test_renaming_local_template_writes_only_local_store(monkeypatch):
@@ -471,81 +470,6 @@ def test_apply_template_to_transcript_no_segments(monkeypatch):
 
     assert result["ok"] is False
     assert result["error"]["key"] == "error.noDataToSave"
-
-
-def _retranscribe_api(monkeypatch, tmp_path):
-    api = _api(monkeypatch)
-    api._templates = _template_store(api)
-    wav = tmp_path / "source.wav"
-    wav.write_bytes(b"RIFF")
-    api._last_wavs = {"me": str(wav)}
-    api._last_stem = "meeting_2026-01-01_10-00-00"
-    api._last_mode = "room"
-    api._last_with_diarization = True
-    api._last_max_speakers = 4
-    api._meeting_glossary = []
-    started = []
-
-    def fake_start(*args, **kwargs):
-        started.append((args, kwargs))
-        return True
-
-    api._start_transcription = fake_start
-    return api, started
-
-
-def test_re_transcribe_with_template_seeds_glossary_and_restores_meeting(monkeypatch, tmp_path):
-    api, started = _retranscribe_api(monkeypatch, tmp_path)
-
-    result = api.re_transcribe_with_template("Acme")
-
-    assert result == {"ok": True}
-    assert api._meeting_glossary == [
-        "Acme Corp",
-        {"term": "митап", "variants": ["митинг"]},
-    ]
-    assert api._meeting_template == {
-        "name": "Acme",
-        "entries": ["Acme Corp", {"term": "митап", "variants": ["митинг"]}],
-    }
-    assert started and started[0][0][0] == api._last_wavs
-    assert started[0][0][1] == "meeting_2026-01-01_10-00-00"
-    assert started[0][1]["mode_key"] == "room"
-    assert started[0][1]["with_diarization"] is True
-    assert started[0][1]["max_speakers"] == 4
-    assert started[0][1]["invalidate_saved_analysis"] is True
-
-
-def test_re_transcribe_with_template_refuses_without_audio(monkeypatch, tmp_path):
-    api, started = _retranscribe_api(monkeypatch, tmp_path)
-    api._last_wavs = {}  # source audio was deleted since the meeting was saved
-
-    result = api.re_transcribe_with_template("Acme")
-
-    assert result["ok"] is False
-    assert result["error"]["key"] == "error.retranscribeNoAudio"
-    assert started == []
-    assert api._meeting_glossary == []
-
-
-def test_re_transcribe_with_template_guards_and_unknown_template(monkeypatch, tmp_path):
-    api, started = _retranscribe_api(monkeypatch, tmp_path)
-
-    api.session = SimpleNamespace()
-    assert api.re_transcribe_with_template("Acme")["error"]["key"] == "error.stopRecordingFirst"
-
-    api.session = None
-    api._transcribing = True
-    assert api.re_transcribe_with_template("Acme")["error"]["key"] == "error.waitTranscription"
-
-    api._transcribing = False
-    api._batch_running = True
-    assert api.re_transcribe_with_template("Acme")["error"]["key"] == "error.batchRunning"
-
-    api._batch_running = False
-    assert api.re_transcribe_with_template("nope")["error"]["key"] == "error.templateNotFound"
-    assert started == []
-    assert api._meeting_glossary == []
 
 
 def test_apply_template_to_transcript_guards(monkeypatch):
@@ -1207,7 +1131,7 @@ def test_generate_glossary_draft_passes_transport_and_never_persists(monkeypatch
         {"id": "test/model", "supports_structured_output": True}
     ]
 
-    templates_before = api.list_glossary_templates()
+    templates_before = api._templates_snapshot()
     result = api.generate_glossary_draft("  Java   платежи  ")
     assert result["ok"] is True
     assert result["entries"] == [{"term": "митап", "variants": ["митинг"]}]
@@ -1225,7 +1149,7 @@ def test_generate_glossary_draft_passes_transport_and_never_persists(monkeypatch
     api.generate_glossary_draft("second call")
     assert captured["payload"]["provider"] == {"data_collection": "allow"}
     # Nothing was saved.
-    assert api.list_glossary_templates() == templates_before
+    assert api._templates_snapshot() == templates_before
     assert api.settings.glossary == []
 
     # An empty description is refused before any transport call.

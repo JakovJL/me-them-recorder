@@ -168,40 +168,6 @@ def test_custom_model_catalogue_uses_saved_key_when_field_is_blank(monkeypatch):
     assert seen["key"] == "saved-secret"
 
 
-def test_save_custom_api_persists_key_and_switches_provider(tmp_path, monkeypatch):
-    api = _custom_api_bridge(monkeypatch)
-    env = _isolate_env(tmp_path, monkeypatch)
-    env.write_text(
-        'GROQ_API_KEY="gsk_kept"\nCUSTOM_API_KEY="legacy"\n', encoding="utf-8"
-    )
-    monkeypatch.setenv("CUSTOM_API_KEY", "legacy")
-    monkeypatch.setattr(
-        "analysis.custom_api.list_models",
-        lambda base_url, key: [{"id": "local-model", "name": "Local Model"}],
-    )
-
-    result = api.save_custom_api(
-        "http://localhost:1234/v1/", "local-model", "local-secret"
-    )
-
-    assert result["ok"] is True
-    assert api.settings.analysis_provider == "custom"
-    assert api.settings.custom_api_base_url == "http://localhost:1234/v1"
-    assert api.settings.custom_api_model == "local-model"
-    # The catalogue path writes the profile's own key variable and must not
-    # touch the unrelated tokens (a test once wiped the real .env this way).
-    profile = api.settings.custom_api_profiles[0]
-    content = env.read_text(encoding="utf-8")
-    assert f'{profile["key_env"]}="local-secret"' in content
-    assert 'GROQ_API_KEY="gsk_kept"' in content
-    assert 'CUSTOM_API_KEY="legacy"' in content
-    assert api._active_custom_profile_key() == "local-secret"
-
-    switched = api.set_analysis_provider("openrouter")
-    assert switched == {"ok": True, "provider": "openrouter"}
-    assert api.settings.custom_api_model == "local-model"
-
-
 def _isolate_env(tmp_path, monkeypatch):
     """Point credentials at a throwaway .env and clear every Custom key var."""
     import os
@@ -1274,26 +1240,6 @@ def test_clear_questions_resets_history_and_emits_event():
     assert api._question_state == "idle"
     assert api._question_error == ""
     assert any(e["kind"] == "question_reset" for e in api.poll())
-
-
-def test_analysis_estimate_uses_free_router_without_catalogue_request(monkeypatch):
-    from settings import Settings
-    from transcribe.types import Segment
-
-    api = WebApi.__new__(WebApi)
-    api.settings = Settings()
-    api._last_segments = [Segment(0, 10, "Текст встречи", speaker="me")]
-    monkeypatch.setattr(
-        api,
-        "list_openrouter_models",
-        lambda: pytest.fail("free router price is already known"),
-    )
-
-    result = api.get_analysis_estimate()
-
-    assert result["ok"] is True
-    assert result["estimate"]["model"] == "openrouter/free"
-    assert result["estimate"]["cost_usd"]["free"] is True
 
 
 def test_list_openrouter_models_serves_fresh_cache_without_network(monkeypatch):

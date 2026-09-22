@@ -33,11 +33,11 @@ def _models_api(monkeypatch, tmp_path):
     return api
 
 
-def test_get_models_state_reports_catalog_and_active(monkeypatch, tmp_path):
+def test_models_snapshot_reports_catalog_and_active(monkeypatch, tmp_path):
     api = _models_api(monkeypatch, tmp_path)
     make_whisper_cache(tmp_path, "medium", marker=False)
 
-    state = api.get_models_state()
+    state = api._models_snapshot()
 
     by_id = {m["id"]: m for m in state["models"]}
     assert by_id["whisper-medium"]["downloaded"] is True
@@ -137,12 +137,12 @@ def test_download_error_keeps_error_state_until_cancel(monkeypatch, tmp_path):
 
     api.download_model("whisper-small")
     api._download_thread.join(timeout=5)
-    state = api.get_models_state()
+    state = api._models_snapshot()
     assert state["download"]["state"] == "error"
     assert state["download"]["error"]["key"] == "error.modelNetwork"
 
     api.cancel_model_download()
-    assert api.get_models_state()["download"] is None
+    assert api._models_snapshot()["download"] is None
 
 
 def test_delete_model_removes_dir_and_emits_state(monkeypatch, tmp_path):
@@ -237,27 +237,6 @@ def test_clear_all_models_removes_active_too(monkeypatch, tmp_path):
     assert not medium.exists()
 
 
-def test_activate_model_switches_whisper_size(monkeypatch, tmp_path):
-    api = _models_api(monkeypatch, tmp_path)
-    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
-
-    result = api.activate_model("whisper-large-v3")
-
-    assert result == {"ok": True, "model": "large-v3"}
-    assert api.settings.whisper_model == "large-v3"
-
-
-def test_activate_model_is_blocked_while_busy(monkeypatch, tmp_path):
-    api = _models_api(monkeypatch, tmp_path)
-    api._transcribing = True
-
-    result = api.activate_model("whisper-large-v3")
-
-    assert result["ok"] is False
-    assert result["error"]["key"] == "error.modelsBusy"
-    assert api.settings.whisper_model == "large-v3-turbo"
-
-
 def test_set_model_emits_models_state_with_active_whisper(monkeypatch, tmp_path):
     api = _models_api(monkeypatch, tmp_path)
     monkeypatch.setattr("gui.web_api.save", lambda settings: None)
@@ -268,16 +247,6 @@ def test_set_model_emits_models_state_with_active_whisper(monkeypatch, tmp_path)
     states = [e["payload"] for e in api.poll() if e["kind"] == "models_state"]
     assert states, "set_model must push a models_state event"
     assert states[-1]["active_whisper"] == "large-v3"
-
-
-def test_activate_model_emits_models_state_so_cards_refresh(monkeypatch, tmp_path):
-    api = _models_api(monkeypatch, tmp_path)
-    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
-
-    api.activate_model("whisper-large-v3")
-
-    states = [e["payload"] for e in api.poll() if e["kind"] == "models_state"]
-    assert states and states[-1]["active_whisper"] == "large-v3"
 
 
 @pytest.mark.parametrize(

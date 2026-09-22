@@ -3,8 +3,8 @@
 Heuristic: the user is typically the one who starts the conversation, so the
 FIRST speaker on the timeline is "me" and every other speaker is "them".
 This is a reasonable default but can be wrong (e.g. the other person greets
-first); that's why the GUI offers manual reassignment, which re-runs
-`apply_mapping` on the same segments.
+first); that's why the GUI offers the speaker-naming editor, which renames
+each voice in place.
 
 Segments labeled "unknown" (no diarization overlap) are kept as "unknown"
 in the output so the user can see there was speech we couldn't attribute.
@@ -79,26 +79,10 @@ def assign_speaker_ids(segments: list[Segment]) -> list[Segment]:
     return segments
 
 
-def apply_mapping(
-    segments: list[Segment],
-    mapping: dict[str, str],
-) -> list[Segment]:
-    """Re-label segments from a user-edited speaker mapping.
-
-    `mapping` maps pyannote labels (e.g. "SPEAKER_00") to "me"/"them".
-    Segments whose speaker isn't in the mapping (including "unknown") are
-    left untouched. Used by the GUI's manual reassignment dialog.
-    """
-    for seg in segments:
-        if seg.speaker in mapping:
-            seg.speaker = mapping[seg.speaker]
-    return segments
-
-
 def apply_display_names(segments, me_name, them_name, *, preserve_existing=False):
     """Freeze display names onto segments from their me/them role.
 
-    The role key in ``speaker`` is left untouched (it drives CSS, remap and
+    The role key in ``speaker`` is left untouched (it drives CSS and
     capture); only the optional ``speaker_name`` display field is populated.
     Empty names fall back to the role string. ``unknown``/unlabeled segments
     keep ``speaker_name`` = None. When ``preserve_existing`` is true, a name

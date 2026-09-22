@@ -82,11 +82,10 @@ The complete method list (grouped; every name is a real `WebApi` method):
 
 - **Session:** `get_initial_state`, `poll`, `start_recording(max_speakers?)`,
   `pause_recording`, `stop_recording`, `transcribe_last`,
-  `cancel_transcription`, `save_outputs`, `copy_transcript`,
-  `remap_speakers`.
-- **Import / batch:** `pick_audio_file`,
+  `cancel_transcription`, `save_outputs`, `copy_transcript`.
+- **Import / batch:**
   `transcribe_imported_file(path, with_diarization, max_speakers?)`,
-  `pick_audio_files`,
+  `pick_audio_files` (the one native picker — single picked file or batch),
   `transcribe_imported_batch(paths, with_diarization, max_speakers?)`,
   `cancel_batch`.
 - **Engine / device selection:** `set_mode`, `set_engine(engine, model?)` —
@@ -119,18 +118,18 @@ The complete method list (grouped; every name is a real `WebApi` method):
   mirrors the backend's `config.resolve_post_stop_action` — streaming →
   keep quick, chunked → ask, `nemotron`/`native` → their offline pass),
   `set_live_chunk_seconds`.
-- **Models / runtime management:** `get_models_state`, `download_model`,
+- **Models / runtime management:** `download_model`,
   `cancel_model_download`, `delete_model`, `clear_all_models`,
-  `activate_model`, `get_live_streaming_setup`, `download_live_runtime`,
+  `download_live_runtime`,
   `download_live_model`, `cancel_live_download`, `delete_live_model`,
   `get_local_setup_plan(engine, mode, whisper_model?)` (prices an explicit
   Whisper size in the disclosure without persisting it),
   `download_local_setup`, `cancel_local_setup`, `defer_local_setup`.
 - **Glossary:** `set_glossary`, `set_meeting_glossary`,
-  `list_glossary_templates`, `save_glossary_template`,
+  `save_glossary_template`,
   `rename_glossary_template`, `delete_glossary_template`,
   `apply_glossary_template`, `apply_template_to_transcript`,
-  `undo_template_apply`, `re_transcribe_with_template`,
+  `undo_template_apply`,
   `get_glossary_draft_state()` (→ `{ok, ready, provider}` gating the hub's
   AI Generate button), `generate_glossary_draft(description, target,
   existing?)` (→ `{ok, entries}` or `{ok: false, error}`; sends only the
@@ -143,16 +142,14 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `{speaker_id: custom_name}` mapping for finalized Room/import/Online-room
   voices).
 - **Analysis / Q&A:** `analyze_transcript`, `cancel_analysis`,
-  `get_analysis_estimate` (kept on the bridge; the Summary UI no longer
-  calls it), `save_analysis`, `set_analysis_focus_default`,
+  `save_analysis`, `set_analysis_focus_default`,
   `set_analysis_reasoning`, `ask_transcript` (→ `{ok, recent_questions}` on
   admission — the freshly updated ring the caller folds into the settings
   store), `cancel_question`, `ask_live_question`, `cancel_live_question`.
 - **Providers / credentials:** `set_analysis_provider`,
   `set_openrouter_model`, `list_openrouter_models`,
-  `set_openrouter_data_collection`, `list_custom_models`, `save_custom_api`
-  (the historical check-catalogue → pick → enable path; always targets the
-  active profile), `set_groq_analysis_model`,
+  `set_openrouter_data_collection`, `list_custom_models`,
+  `set_groq_analysis_model`,
   `list_groq_analysis_models` (curated catalog
   with `strict_tpm` + `max_chunk_chars` per model),
   `set_cerebras_analysis_model`, `list_cerebras_analysis_models`,
@@ -160,9 +157,7 @@ The complete method list (grouped; every name is a real `WebApi` method):
   reasoning toggle still owns on/off), `save_credentials` /
   `verify_credentials` / `get_credentials` / `delete_credential` (optional
   `cerebras` field beside `groq`/`hf`/`openrouter`).
-- **Custom API profiles:** `list_custom_profiles` (→ `{ok, profiles,
-  active_id, active, provider}`; entries are `{id, name, base_url, model,
-  active, has_key}` and never carry key values), `save_custom_profile(id,
+- **Custom API profiles:** `save_custom_profile(id,
   name, base_url, model, api_key)` (creates when `id` is empty, updates
   otherwise; **no** `/models` request, so the configuration saves with the
   server down; an empty `api_key` keeps the stored key; a validation failure
@@ -198,8 +193,7 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `get_mcp_state()` (→ `{clients, manual_json}`), `connect_mcp_client` /
   `disconnect_mcp_client`, `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact` / `copy_email_contact` (allowlisted copy of only
-  the configured contacts) and the `open_telegram_contact` /
-  `open_email_contact` legacy aliases, `set_theme`, `set_theme_style`,
+  the configured contacts), `set_theme`, `set_theme_style`,
   `set_animations`, `set_recording_audio_format`, `set_delete_wav`,
   `set_auto_save_transcript`, `set_auto_save_analysis`,
   `set_global_hotkey_start` / `set_global_hotkey_stop` (empty disables),

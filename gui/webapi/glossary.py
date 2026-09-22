@@ -158,10 +158,6 @@ class GlossaryMixin:
             return False
         return True
 
-    def list_glossary_templates(self) -> dict:
-        """Return all stored templates for the manager UI."""
-        return {"ok": True, "templates": self._templates_snapshot()}
-
     def save_glossary_template(self, name: object, terms: object) -> dict:
         """Create or replace a template by name (casefold-unique).
 
@@ -454,66 +450,6 @@ class GlossaryMixin:
             ),
         )
         return {"ok": True, "undone": True}
-
-    def re_transcribe_with_template(self, name: object) -> dict:
-        """Re-transcribe the current/loaded meeting with a glossary template.
-
-        Reuses the normal transcription pipeline on the existing source audio
-        (the ``recordings/`` copies that ``load_meeting`` restores into
-        ``_last_wavs``, or the current workspace's tracks): the template's
-        terms seed the per-meeting glossary before the pass starts, and the
-        meeting's own mode / diarization / speaker limit are restored, so a
-        saved Call, Room, or Online meeting comes back the way it was.
-
-        The engine/model come from the current settings (the same behavior as
-        ``transcribe_last``). When the source audio is gone the API refuses
-        with ``error.retranscribeNoAudio`` and the UI should fall back to the
-        deterministic post pass (``apply_template_to_transcript``).
-        """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": msg("error.stopRecordingFirst")}
-        if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": msg("error.waitTranscription")}
-        if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": msg("error.waitSavePrevious")}
-        if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": msg("error.batchRunning")}
-        if getattr(self, "_analyzing", False) or getattr(
-            self, "_asking_question", False
-        ):
-            return {"ok": False, "error": msg("error.waitCurrentOp")}
-        store = getattr(self, "_templates", None)
-        template = find_template(store, str(name or "")) if store is not None else None
-        if template is None:
-            return {"ok": False, "error": msg("error.templateNotFound")}
-        existing = {
-            key: value
-            for key, value in (getattr(self, "_last_wavs", {}) or {}).items()
-            if value and Path(value).exists()
-        }
-        if not existing:
-            return {"ok": False, "error": msg("error.retranscribeNoAudio")}
-        from templates import serialize_entries
-        from transcribe.glossary import normalize_entries
-
-        self._meeting_glossary = serialize_entries(
-            normalize_entries(template.get("terms"))
-        )
-        self._meeting_template = {
-            "name": template["name"],
-            "entries": list(template.get("terms", [])),
-        }
-        started = self._start_transcription(
-            existing,
-            self._last_stem or Path(next(iter(existing.values()))).stem,
-            mode_key=self._last_mode,
-            with_diarization=getattr(self, "_last_with_diarization", True),
-            max_speakers=getattr(self, "_last_max_speakers", None),
-            invalidate_saved_analysis=True,
-        )
-        if not started:
-            return {"ok": False, "error": msg("error.transcriptionStartFailed")}
-        return {"ok": True}
 
     def set_meeting_glossary(self, value: object) -> dict:
         from templates import serialize_entries

@@ -408,7 +408,7 @@ def test_set_engine_missing_native_quant_skips_setup_dialog(monkeypatch):
     )
     monkeypatch.setattr(
         api,
-        "get_live_streaming_setup",
+        "_live_setup_snapshot",
         lambda validate=False: {"runtime": {"ready": True}, "model": {"downloaded": False}},
     )
 
@@ -516,7 +516,7 @@ def test_set_engine_without_requested_model_keeps_setup_dialog(monkeypatch):
     monkeypatch.setattr("live_runtime_manager.supports_offline", lambda: True)
     monkeypatch.setattr(
         api,
-        "get_live_streaming_setup",
+        "_live_setup_snapshot",
         lambda validate=False: {"runtime": {"ready": True}, "model": {"downloaded": False}},
     )
 
@@ -581,7 +581,7 @@ def test_set_engine_native_runtime_missing_still_asks_setup(monkeypatch):
     )
     monkeypatch.setattr(
         api,
-        "get_live_streaming_setup",
+        "_live_setup_snapshot",
         lambda validate=False: {"runtime": {"ready": False}, "model": {"downloaded": False}},
     )
 
@@ -835,7 +835,7 @@ def _api_with_live_setup(monkeypatch, runtime_ready=False, model_downloaded=Fals
     """Bare WebApi plus a stubbed live-streaming setup snapshot."""
     api = _api_with_settings(monkeypatch)
     api._hf_key = ""
-    api.get_live_streaming_setup = lambda validate=True: {
+    api._live_setup_snapshot = lambda validate=True: {
         "ready": runtime_ready and model_downloaded,
         "missing": []
         if (runtime_ready and model_downloaded)
@@ -1073,7 +1073,7 @@ def test_download_local_setup_nemotron_aborts_on_bad_component(monkeypatch):
     api = _api_ready_for_nemotron_download(monkeypatch)
     api.settings.engine = "local"
     api.settings.live_streaming_model = "nemotron-broken-quant"
-    api.get_live_streaming_setup = lambda validate=True: {
+    api._live_setup_snapshot = lambda validate=True: {
         "ready": False,
         "missing": ["nemotron-broken-quant"],
         "runtime": {"ready": True},
@@ -1174,7 +1174,7 @@ def test_download_local_setup_nemotron_room_downloads_whisper_model(monkeypatch)
     """A Room plan's whisper component installs through the same managed
     model download the local branch uses, and success persists the engine."""
     api = _api_ready_for_nemotron_download(monkeypatch)
-    api.get_live_streaming_setup = lambda validate=True: {
+    api._live_setup_snapshot = lambda validate=True: {
         "ready": True,
         "missing": [],
         "runtime": {"ready": True},

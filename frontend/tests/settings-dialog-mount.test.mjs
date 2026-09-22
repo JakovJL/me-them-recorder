@@ -14,8 +14,8 @@ import { setupJsdom, loadComponents } from './svelte-components.mjs';
 
 // Like tests/live-sidebar.test.mjs: the mock lives on the real jsdom window so
 // the Dropdown's window.addEventListener keeps working. Every bridge method the
-// dialog touches on mount answers ok; get_models_state returns a small honest
-// inventory so the Models tab has something to render.
+// dialog touches on mount answers ok; the Models tab renders from the primed
+// modelsState store (the real app fills it via `models_state` events).
 // A small honest inventory, shared by the bridge mock and the store priming
 // (the store is filled directly: in the real app the bridge pushes a `models`
 // event, which a static Proxy mock cannot replay).
@@ -45,7 +45,6 @@ dom.window.pywebview = {
   api: new Proxy({}, {
     get: (_target, prop) => async (...args) => {
       void args;
-      if (prop === 'get_models_state') return { ok: true, ...INVENTORY };
       return { ok: true };
     },
   }),

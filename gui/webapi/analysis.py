@@ -368,15 +368,6 @@ class AnalysisMixin:
         if name == LEGACY_CUSTOM_KEY_ENV:
             self._custom_api_key = ""
 
-    def list_custom_profiles(self) -> dict:
-        """Every configured Custom API profile plus the active id.
-
-        Advisory metadata only (no key values): the settings panel renders the
-        profile row from this and edits one profile at a time. Reading never
-        touches the network or the disk beyond the loaded settings.
-        """
-        return self._custom_profiles_payload()
-
     def save_custom_profile(
         self,
         id: str = "",
@@ -542,63 +533,6 @@ class AnalysisMixin:
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
         self._emit_custom_profiles()
         return self._custom_profiles_payload()
-
-    def save_custom_api(self, base_url: str, model: str, api_key: str = "") -> dict:
-        """Validate a live catalogue, persist the active profile, and activate.
-
-        The historical "check /models → pick a model → enable" path, kept for
-        compatibility: it always targets the active profile (created on first
-        use), so a catalogue-backed save never forks a second profile.
-        """
-        if self._configuration_locked():
-            return {"ok": False, "error": msg("error.waitCurrentOp")}
-        key = str(api_key or "").strip() or self._active_custom_profile_key()
-        catalogue = self.list_custom_models(base_url, key)
-        if not catalogue.get("ok"):
-            return catalogue
-        selected = str(model or "").strip()
-        known_ids = {
-            str(item.get("id") or "")
-            for item in catalogue.get("models", [])
-            if isinstance(item, dict)
-        }
-        if not selected or selected not in known_ids:
-            return {"ok": False, "error": msg("error.customApiModelUnavailable")}
-        profiles = [dict(profile) for profile in self.settings.custom_api_profiles]
-        entry = self._active_custom_profile()
-        if entry is None:
-            profile_id = derive_custom_profile_id(
-                "Custom", [str(item.get("id") or "") for item in profiles]
-            )
-            entry = {
-                "id": profile_id,
-                "name": "Custom",
-                "base_url": "",
-                "model": "",
-                "key_env": custom_profile_key_env(profile_id),
-            }
-            profiles.append(entry)
-        else:
-            entry = next(
-                profile for profile in profiles if profile["id"] == entry["id"]
-            )
-        entry["base_url"] = str(catalogue["base_url"])
-        entry["model"] = selected
-        if key:
-            try:
-                self._write_profile_key(entry, key)
-            except Exception as exc:  # noqa: BLE001
-                return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
-        self._store_custom_profiles(profiles, entry["id"], provider="custom")
-        self._emit_custom_profiles()
-        return {
-            "ok": True,
-            "provider": "custom",
-            "profile_id": str(entry["id"]),
-            "base_url": str(entry["base_url"]),
-            "model": selected,
-            "credential_saved": bool(key),
-        }
 
     def list_openrouter_models(self, force_refresh: bool = False) -> dict:
         """Return current compatible models plus the random free router."""
@@ -1289,56 +1223,6 @@ class AnalysisMixin:
         self._analysis_thread = thread
         thread.start()
         return {"ok": True}
-
-    def get_analysis_estimate(self) -> dict:
-        """Return a deliberately broad preflight estimate for current analysis."""
-        if not self._last_segments:
-            return {"ok": False, "error": msg("error.noTranscript")}
-        if getattr(self, "_last_transcript_is_draft", False):
-            return {"ok": False, "error": msg("error.draftNotFinal")}
-        provider = self.settings.analysis_provider
-        model_id = self._analysis_model_for(provider)
-        prompt_price = None
-        completion_price = None
-        catalogue = {"ok": True, "models": []}
-        if provider == "custom":
-            catalogue = {
-                "ok": bool(getattr(self, "_custom_models_cache", None)),
-                "models": getattr(self, "_custom_models_cache", None) or [],
-            }
-        elif provider == "groq":
-            # Groq reports no per-token prices; the estimate stays honest
-            # with token counts only.
-            pass
-        elif provider == "cerebras":
-            # Catalog prices are current public rates; the run itself never
-            # reports a cost, so the estimate carries the honest range while
-            # the result footer keeps token counts.
-            entry = cerebras_analysis_model(model_id)
-            if entry:
-                prompt_price = entry.get("prompt_price")
-                completion_price = entry.get("completion_price")
-        elif model_id == DEFAULT_OPENROUTER_MODEL:
-            prompt_price = 0.0
-            completion_price = 0.0
-        else:
-            catalogue = self.list_openrouter_models()
-            for model in catalogue.get("models", []):
-                if model.get("id") == model_id:
-                    prompt_price = model.get("prompt_price")
-                    completion_price = model.get("completion_price")
-                    break
-        from analysis import estimate_analysis
-
-        estimate = estimate_analysis(
-            self._last_segments,
-            prompt_price=prompt_price,
-            completion_price=completion_price,
-        )
-        estimate["model"] = model_id
-        estimate["provider"] = provider
-        estimate["catalogue_available"] = bool(catalogue.get("ok"))
-        return {"ok": True, "estimate": estimate}
 
     def save_analysis(self) -> dict:
         if self._configuration_locked():

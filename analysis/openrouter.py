@@ -276,19 +276,6 @@ def _request_json(
     raise AnalysisError("OpenRouter не ответил")
 
 
-def estimate_analysis(
-    segments: list[Segment],
-    *,
-    prompt_price: float | None = None,
-    completion_price: float | None = None,
-) -> dict[str, Any]:
-    return core.estimate_analysis(
-        segments,
-        prompt_price=prompt_price,
-        completion_price=completion_price,
-    )
-
-
 def analyze_transcript(
     segments: list[Segment],
     api_key: str,
@@ -375,6 +362,5 @@ __all__ = [
     "AnalysisTruncatedError",
     "analyze_transcript",
     "answer_question",
-    "estimate_analysis",
     "list_models",
 ]

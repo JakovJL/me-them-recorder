@@ -112,7 +112,7 @@ def _batch_ready(monkeypatch, tmp_path, api):
     api._apply_role_display_names = lambda segments, **kwargs: None
     # Nemotron replay readiness is the live streaming setup (never the Room
     # Whisper/pyannote stack the generic batch preflight checks).
-    api.get_live_streaming_setup = lambda validate=True: {
+    api._live_setup_snapshot = lambda validate=True: {
         "ready": True,
         "missing": [],
     }

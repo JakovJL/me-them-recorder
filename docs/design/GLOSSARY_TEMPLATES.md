@@ -285,37 +285,26 @@ via `_msg`, matching existing conventions.
 
 | Method | Returns | Notes |
 |---|---|---|
-| `list_glossary_templates()` | `{ok, templates: [{name, terms}]}` | Full snapshot; also exposed in `get_initial_state` as `glossary_templates`. |
 | `save_glossary_template(name, terms)` | `{ok, template: {name, terms}}` | Create or replace by casefold-unique name. Terms run through `normalize_entries`; an existing name keeps its position. Emits a `glossary_templates` event. Errors: `error.templateNameEmpty`, `error.templateNameTooLong`, `error.templateSaveFailed`. On persist failure the in-memory store keeps the change (mirrors `set_glossary`) and the error is surfaced. |
 | `rename_glossary_template(old_name, new_name)` | `{ok, template}` | Rejects collision with an existing name; renaming to a case-variant of itself is allowed and replaces the name in place. Errors also include `error.templateNotFound`. |
 | `delete_glossary_template(name)` | `{ok: true, deleted: bool}` | Idempotent (`deleted: false` when absent, no event emitted); applied copies are unaffected. Emits `glossary_templates` only when something was removed. |
 | `apply_glossary_template(name)` | `{ok, meeting_glossary: [...], template: {name, entries}}` | Pre-transcription apply (§5): sets `_meeting_glossary` + `_meeting_template`; the frontend updates its chips from the return value (same contract as `set_meeting_glossary`, no separate event). Unknown name → `error.templateNotFound`. Accepted while recording. |
 | `apply_template_to_transcript(name, preview_only=False)` | `{ok, applied: int, stats?: {term: count}, changes: [{index, old, new, count}], preview: bool}` | Post pass (§6) on a deep copy of current workspace segments. `preview_only=True` returns per-segment changes without mutating (and emits nothing). Commit snapshots for Undo, swaps both display/raw segments under the transcription-state lock, bumps content generation, clears analysis/Q&A, and emits `done`; the user re-saves explicitly. Guards also refuse while analysis or Q&A runs. |
 | `undo_template_apply()` | `{ok, undone: bool}` | One-level revert of the most recent post-apply: restores the pre-apply segment snapshot and emits `done`. `undone: false` (no event) when there is no snapshot — e.g. after a fresh transcription or a loaded meeting, or when the last apply changed nothing. |
-| `re_transcribe_with_template(name)` | `{ok, started}` | Gated on source audio existing; delegates to the normal background transcription path. |
 
 Locking: CRUD methods respect `_reject_locked_configuration()` (like
-`set_glossary`). Post-apply, Undo, and re-transcription refuse while recording,
+`set_glossary`). Post-apply and Undo refuse while recording,
 transcribing, batch work, saving, analysis, or Q&A is active. The actual segment
 swap and content-generation update use `_transcribe_state_lock`.
 
-## 8. Re-transcription of a saved meeting
+## 8. Re-transcription of a saved meeting — REMOVED (alpha.246)
 
-Implemented as `re_transcribe_with_template(name)`:
-
-- `load_meeting` locates the source audio via `audio.io.find_recording_audio`
-  and restores `_last_wavs`, `_last_mode`, `_last_with_diarization`, and
-  `_last_max_speakers`; re-transcription runs on those restored values through
-  the existing `_start_transcription` machinery (the same path
-  `transcribe_last` uses), so a saved Call, Room, or Online meeting comes back
-  the way it was. The engine/model come from the current settings.
-- The template's terms seed `_meeting_glossary` and ephemeral
-  `_meeting_template` context before the pass starts, so the prompt carries them.
-- If the source wavs are gone (`delete_wav_after` or cleanup) the API returns
-  `error.retranscribeNoAudio` and the UI disables the button (only the post
-  pass §6 is offered). A confirm dialog precedes the engine-costing run.
-- "Apply after" remains the cheap default; re-transcription is the explicit,
-  engine-costing alternative.
+The dedicated bridge method `re_transcribe_with_template(name)` was removed
+as a dead tail (no production caller since the template apply/Improve UI
+redesign). Re-transcribing with a template's terms runs through
+`improve_transcript(glossary_mode="template", template_name=...)` on the
+retained source audio instead; the deterministic post pass (§6) remains the
+no-engine alternative.
 
 ## 9. Frontend changes
 
