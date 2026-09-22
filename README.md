@@ -453,13 +453,12 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.251** — the meeting workspace goes
-icon-free where a label already speaks: the four tab glyphs and every
-labeled toolbar button (search, Improve, Copy, template apply/undo,
-speaker names, reasoning, refresh, retry, save, cancel, settings) lose
-their decorative icons. Icon-only controls (open folder, the «…» menu,
-send arrow, close crosses), the assistant avatars, and the summary
-phase animation keep their glyphs.
+Current release: **v0.1.0-alpha.252** — the transcript overflow menu
+(«…») stops bleeding the transcript through: it composed the shared
+`.panel` surface, whose `--card-bg` is translucent by design (fully
+transparent in the light theme), so a floating popup over live text
+showed the lines behind it. Like the Dropdown list, the menu now owns
+an opaque surface (`--bg-elev`) locally.
 
 The single source of truth is `config.APP_VERSION` — keep the version line
 above in sync with it, and state each new release's changes here in a few

@@ -910,7 +910,7 @@ describe('shared container surfaces', () => {
     'Recorder.svelte': { panel: ['import-card'], well: ['import-file', 'import-nosplit'] },
     'RightSidebar.svelte': { panel: ['stage-card', 'meeting-meta'] },
     'MeetingsCalendar.svelte': { panel: ['calendar-panel'] },
-    'TranscriptView.svelte': { panel: ['speaker-names', 'more-menu'], shape: ['more-menu'], shadow: ['more-menu'] },
+    'TranscriptView.svelte': { panel: ['speaker-names'] },
     'QuestionsView.svelte': { panel: ['answer-card'], shape: ['answer-card'] },
     'LivePanel.svelte': { panel: ['qa-answer'], shape: ['qa-answer'] },
     'SummaryView.svelte': { panel: ['focus-panel-inner'] },

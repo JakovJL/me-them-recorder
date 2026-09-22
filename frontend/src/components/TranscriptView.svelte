@@ -570,6 +570,11 @@
   .more-menu {
     position: absolute; top: calc(100% + 6px); right: 0; z-index: 61;
     min-width: 230px; padding: 5px; display: flex; flex-direction: column; gap: 2px;
+    /* A floating popup over live text needs an opaque surface: the shared
+       .panel recipe paints --card-bg, which is translucent by design and
+       let the transcript bleed through. Same local surface as the
+       Dropdown list. */
+    background: var(--bg-elev);
     box-shadow: var(--shadow);
   }
   .more-item {
