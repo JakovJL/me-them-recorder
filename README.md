@@ -453,12 +453,13 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.249** — the redundant history «Обновить»
-button is removed: entering the tab re-reads the meeting list, and every
-in-app save/delete/rename/import pushes a fresh `meeting_history` event,
-so the list is already live. `history.refresh` strings dropped from all
-15 locales; the failure toast (`history.refreshFailed`) stays for the
-mount-time read.
+Current release: **v0.1.0-alpha.251** — the meeting workspace goes
+icon-free where a label already speaks: the four tab glyphs and every
+labeled toolbar button (search, Improve, Copy, template apply/undo,
+speaker names, reasoning, refresh, retry, save, cancel, settings) lose
+their decorative icons. Icon-only controls (open folder, the «…» menu,
+send arrow, close crosses), the assistant avatars, and the summary
+phase animation keep their glyphs.
 
 The single source of truth is `config.APP_VERSION` — keep the version line
 above in sync with it, and state each new release's changes here in a few

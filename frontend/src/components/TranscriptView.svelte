@@ -1,5 +1,5 @@
 <script>
-  import { Copy, MoreHorizontal, Pencil, RotateCcw, Search, Sparkles, Wand2, X } from 'lucide-svelte';
+  import { MoreHorizontal, X } from 'lucide-svelte';
   import { onDestroy, tick } from 'svelte';
   import {
     transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
@@ -341,7 +341,6 @@
        the secondary actions, so nothing ever wraps into a ragged second line. -->
   <div class="head-row">
     <label class="search focus-halo">
-      <Search size={15} />
       <input bind:value={search} placeholder={$t('transcript.searchPlaceholder')} aria-label={$t('transcript.searchAria')} />
       {#if query}<span>{$t('transcript.ofCount', { found: filtered.length, total: $transcript.length })}</span>{/if}
     </label>
@@ -353,13 +352,10 @@
           disabled={transcriptBusy}
           title={transcriptBusy ? undefined : $t('improve.subtitle')}
         >
-          <!-- Wand2, not Sparkles: the summary tab owns the sparkle identity
-               (tab icon, history has-summary chip) and the two actions sat
-               side by side looking like the same feature. -->
-          <Wand2 size={15} />{$t('quick.improve')}
+          {$t('quick.improve')}
         </button>
       {/if}
-      <button class="btn btn-primary" on:click={copyTranscript} disabled={$transcript.length === 0}><Copy size={15} />{$t('transcript.copy')}</button>
+      <button class="btn btn-primary" on:click={copyTranscript} disabled={$transcript.length === 0}>{$t('transcript.copy')}</button>
       <div class="more">
         <button
           class="btn btn-ghost btn-icon"
@@ -377,9 +373,9 @@
               role="menuitem"
               on:click={() => { moreOpen = false; openTemplatePicker(); }}
               disabled={transcriptBusy}
-            ><Sparkles size={15} />{$t('transcript.templateApply')}</button>
+            >{$t('transcript.templateApply')}</button>
             {#if templateUndo}
-              <button class="more-item" role="menuitem" on:click={() => { moreOpen = false; undoTemplateApply(); }}><RotateCcw size={15} />{$t('transcript.templateUndo')}</button>
+              <button class="more-item" role="menuitem" on:click={() => { moreOpen = false; undoTemplateApply(); }}>{$t('transcript.templateUndo')}</button>
             {/if}
             {#if canNameSpeakers}
               <button
@@ -387,7 +383,7 @@
                 role="menuitem"
                 on:click={() => { moreOpen = false; openSpeakerNames(); }}
                 disabled={$transcriptDraft || $transcriptionState === 'running'}
-              ><Pencil size={15} />{$t('transcript.speakerNames')}</button>
+              >{$t('transcript.speakerNames')}</button>
             {/if}
           </div>
         {/if}
@@ -506,7 +502,7 @@
           <small>{$t('glossary.autoAppliedHint')}</small>
         </div>
         <button class="btn btn-ghost" on:click={undoTemplateApply}>
-          <RotateCcw size={15} />{$t('transcript.templateUndo')}
+          {$t('transcript.templateUndo')}
         </button>
         <button
           class="btn btn-ghost btn-icon"
@@ -606,22 +602,23 @@
   .search span { font-size: var(--font-size-caption); white-space: nowrap; }
 
   .transcript-body { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding-right: 7px; display: flex; flex-direction: column; gap: 5px; -webkit-user-select: text; -moz-user-select: text; user-select: text; cursor: text; }
-  .line { padding: 7px 9px; display: grid; grid-template-columns: 72px max-content 1fr; gap: 7px; border-radius: var(--radius-sm); font-size: var(--font-size-body); line-height: var(--line-height-body); transition: background var(--dur-fast), box-shadow var(--dur-fast); }
+  /* Paragraph flow, not a column grid: the timestamp and the speaker label
+     sit inline and the text wraps across the whole row. A columned layout
+     reserves the row's left third for every wrapped line, which reads as
+     "the text fills only half the row" in the squeezed workspace pane. */
+  .line { padding: 7px 9px; border-radius: var(--radius-sm); font-size: var(--font-size-body); line-height: var(--line-height-body); transition: background var(--dur-fast), box-shadow var(--dur-fast); }
   .line:hover { background: var(--surface-subtle); }
   .line.highlighted { background: rgba(var(--accent-rgb), 0.18); box-shadow: inset 3px 0 var(--accent) !important; }
   .line.decision { box-shadow: inset 3px 0 var(--decision-color); background: color-mix(in srgb, var(--decision-color) 7%, transparent); }
   .line.task { box-shadow: inset 3px 0 var(--task-color); background: color-mix(in srgb, var(--task-color) 7%, transparent); }
-  .timestamp { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+  .timestamp { display: inline; margin-right: 7px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .timestamp.seekable { cursor: pointer; }
   .timestamp.seekable:hover { color: var(--accent-ink); }
-  .speaker { font-weight: var(--font-weight-semibold); }
+  .speaker { display: inline; margin-right: 6px; font-weight: var(--font-weight-semibold); }
   .me .speaker { color: var(--me-color); }
   .them .speaker { color: var(--them-color); }
-  .text { min-width: 0; overflow-wrap: anywhere; }
+  .text { display: inline; overflow-wrap: anywhere; }
   .empty { margin: auto; color: var(--text-dim); font-size: var(--font-size-body); }
-  @media (max-width: 980px) {
-    .line { grid-template-columns: 72px max-content 1fr; }
-  }
   @media (max-width: 640px) {
     .speaker-name-fields { grid-template-columns: 1fr; }
   }

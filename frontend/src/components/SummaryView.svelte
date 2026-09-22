@@ -1,5 +1,5 @@
 <script>
-  import { Brain, GitMerge, ListChecks, PenLine, RefreshCw, Save, SendHorizontal, Settings2, X } from 'lucide-svelte';
+  import { Brain, GitMerge, ListChecks, PenLine, SendHorizontal } from 'lucide-svelte';
   import { onDestroy } from 'svelte';
   import { get } from 'svelte/store';
   import {
@@ -166,7 +166,7 @@
 <section class="summary-view" aria-live="polite">
   <div class="focus-bar">
     <button class="btn btn-ghost focus-toggle" on:click={() => focusOpen = !focusOpen} aria-expanded={focusOpen}>
-      <Settings2 size={15} /> {$t('summary.focusTitle')}
+      {$t('summary.focusTitle')}
     </button>
   </div>
   <Expandable open={focusOpen}>
@@ -209,9 +209,9 @@
         aria-pressed={$settings.analysis_reasoning}
         title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}
         disabled={analyzing}
-      ><Brain size={15} />{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
-      <button class="btn btn-ghost" on:click={analyze} disabled={analyzing || asking || $transcriptDraft}><RefreshCw size={15} />{$t('summary.refresh')}</button>
-      <button class="btn btn-primary" on:click={saveAnalysis} disabled={analyzing || asking}><Save size={15} />{$t('summary.save')}</button>
+      >{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
+      <button class="btn btn-ghost" on:click={analyze} disabled={analyzing || asking || $transcriptDraft}>{$t('summary.refresh')}</button>
+      <button class="btn btn-primary" on:click={saveAnalysis} disabled={analyzing || asking}>{$t('summary.save')}</button>
     </div>
   {/if}
 
@@ -257,15 +257,15 @@
       </div>
 
       <div class="cardfoot">
-        <button class="btn btn-danger cancel" on:click={cancelAnalysis} title={$t('summary.cancel')}><X size={15} />{$t('summary.cancel')}</button>
+        <button class="btn btn-danger cancel" on:click={cancelAnalysis} title={$t('summary.cancel')}>{$t('summary.cancel')}</button>
       </div>
     </div>
   {:else if $analysisError}
     <EmptyState iconVariant="danger" width="min(560px, 94%)" title={$t('summary.failed')} description={$msg($analysisError)}>
       <span slot="icon">!</span>
       <div class="empty-actions">
-        <button class="btn btn-primary" on:click={analyze} disabled={asking}><RefreshCw size={15} />{$t('summary.retry')}</button>
-        {#if showSettings}<button class="btn btn-ghost" on:click={() => settingsOpen.set(true)}><Settings2 size={15} />{$t('summary.settings')}</button>{/if}
+        <button class="btn btn-primary" on:click={analyze} disabled={asking}>{$t('summary.retry')}</button>
+        {#if showSettings}<button class="btn btn-ghost" on:click={() => settingsOpen.set(true)}>{$t('summary.settings')}</button>{/if}
       </div>
     </EmptyState>
   {:else if !$analysis}

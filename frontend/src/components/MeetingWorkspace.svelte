@@ -1,5 +1,5 @@
 <script>
-  import { BarChart3, FileText, FolderOpen, MessageCircle, Sparkles } from 'lucide-svelte';
+  import { FolderOpen } from 'lucide-svelte';
   import {
     meetingTab, transcript, analysis,
     questionHistory, currentMeeting, meetings, meetingTitle,
@@ -77,7 +77,6 @@
       role="tab"
       on:click={() => meetingTab.set('transcript')}
     >
-      <FileText size={16} />
       {$t('workspace.transcript')}
     </button>
     <button
@@ -88,7 +87,6 @@
       title={$analysis ? $t('workspace.summaryReady') : undefined}
       on:click={() => meetingTab.set('summary')}
     >
-      <Sparkles size={16} />
       {$t('workspace.summary')}
     </button>
     <button
@@ -98,7 +96,6 @@
       role="tab"
       on:click={() => meetingTab.set('questions')}
     >
-      <MessageCircle size={16} />
       {$t('workspace.questions')}
     </button>
     <button
@@ -107,7 +104,6 @@
       role="tab"
       on:click={() => meetingTab.set('participation')}
     >
-      <BarChart3 size={16} />
       {$t('workspace.participation')}
     </button>
   </div>
