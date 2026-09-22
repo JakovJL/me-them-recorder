@@ -798,6 +798,111 @@ def test_record_recent_question_rereads_concurrent_writes(tmp_path):
     assert ring == ["Мой вопрос?", "Чужой вопрос?"]
 
 
+# --- clobber-proof persistence (alpha.247) ------------------------------------
+
+def _write_raw(path, payload):
+    if isinstance(payload, str):
+        path.write_text(payload, encoding="utf-8")
+    else:
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_save_refuses_fresh_snapshot_over_lived_in_file(tmp_path):
+    # Twice a fresh Settings() snapshot written straight over the live file
+    # deleted the Custom API profiles, me_name, and the global glossary.
+    # Such a write is now refused and the on-disk file is rescued.
+    path = tmp_path / "settings.json"
+    _write_raw(path, {"launch_count": 12, "me_name": "Яков", "theme": "light"})
+
+    with pytest.raises(settings_mod.SettingsClobberError):
+        save(Settings(), path)
+
+    assert json.loads(path.read_text(encoding="utf-8"))["me_name"] == "Яков"
+    rescued = list(tmp_path.glob("settings.rescued-*.json"))
+    assert len(rescued) == 1
+    assert json.loads(rescued[0].read_text(encoding="utf-8"))["launch_count"] == 12
+
+
+def test_save_allows_lived_in_snapshots_and_fresh_targets(tmp_path):
+    path = tmp_path / "settings.json"
+    # A normal boot re-saves the loaded file with launch_count bumped.
+    _write_raw(path, {"launch_count": 4, "theme": "dark"})
+    save(Settings(launch_count=5), path)
+    assert json.loads(path.read_text(encoding="utf-8"))["launch_count"] == 5
+
+    # A genuinely fresh data root is written as-is.
+    fresh = tmp_path / "fresh" / "settings.json"
+    fresh.parent.mkdir()
+    save(Settings(), fresh)
+    assert json.loads(fresh.read_text(encoding="utf-8"))["theme"] == "dark"
+
+
+def test_fresh_snapshot_may_replace_only_a_fresh_file(tmp_path):
+    # The already-damaged state (a fresh file on disk) stays overwritable,
+    # otherwise a wiped install could never save again.
+    path = tmp_path / "settings.json"
+    _write_raw(path, {"launch_count": 0})
+    save(Settings(launch_count=1), path)
+    assert json.loads(path.read_text(encoding="utf-8"))["launch_count"] == 1
+
+
+def test_fresh_snapshot_may_replace_a_mangled_file(tmp_path):
+    # A hand-mangled file must read as garbage, never as irreplaceable
+    # user data: the boot save goes through instead of wedging on it.
+    path = tmp_path / "settings.json"
+    _write_raw(path, {"launch_count": "n/a", "glossary": [42]})
+
+    save(Settings(launch_count=1), path)
+
+    assert json.loads(path.read_text(encoding="utf-8"))["launch_count"] == 1
+
+
+def test_backups_keep_two_generations_and_skip_noops(tmp_path):
+    path = tmp_path / "settings.json"
+    bak = tmp_path / "settings.json.bak"
+    bak2 = tmp_path / "settings.json.bak2"
+
+    save(Settings(theme="dark", launch_count=2), path)
+    save(Settings(theme="light", launch_count=3), path)
+    save(Settings(theme="dark", launch_count=4), path)
+
+    assert json.loads(bak.read_text(encoding="utf-8"))["theme"] == "light"
+    assert json.loads(bak2.read_text(encoding="utf-8"))["theme"] == "dark"
+
+    # Re-saving identical content must not burn the older generation.
+    save(Settings(theme="dark", launch_count=4), path)
+    assert json.loads(bak.read_text(encoding="utf-8"))["theme"] == "light"
+    assert json.loads(bak2.read_text(encoding="utf-8"))["theme"] == "dark"
+
+
+def test_load_recovers_when_the_main_file_vanishes(tmp_path):
+    path = tmp_path / "settings.json"
+    _write_raw(path.with_suffix(".json.bak"), {"theme": "light", "me_name": "Яков"})
+
+    loaded = load(path)
+
+    assert loaded.theme == "light"
+    assert loaded.me_name == "Яков"
+
+
+def test_load_recovery_falls_back_to_the_second_generation(tmp_path):
+    path = tmp_path / "settings.json"
+    _write_raw(path.with_suffix(".json.bak"), "{damaged")
+    _write_raw(path.with_suffix(".json.bak2"), {"me_name": "Яков"})
+
+    assert load(path).me_name == "Яков"
+
+
+def test_load_still_defaults_when_no_copy_survives(tmp_path):
+    path = tmp_path / "settings.json"
+    _write_raw(path, "{damaged")
+
+    loaded = load(path)
+
+    assert loaded.theme == "dark"
+    assert loaded.me_name == ""
+
+
 def test_load_recent_questions_tolerates_damage(tmp_path):
     import settings as settings_module
 

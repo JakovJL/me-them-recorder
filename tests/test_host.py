@@ -4,8 +4,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_run_builds_window_with_api(monkeypatch):
+def test_run_builds_window_with_api(monkeypatch, tmp_path):
     import gui.host as host
+
+    # run() claims the per-root single-instance mutex before anything else:
+    # against the real data root this test would collide with a live
+    # instance (and fail while it runs). Sandbox the root instead.
+    monkeypatch.setattr(host, "SETTINGS_FILE", tmp_path / "settings.json")
 
     captured = {}
 

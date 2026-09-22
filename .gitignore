@@ -100,3 +100,5 @@ frontend/tests/.compiled.lock
 # --- Experiment scratch ---
 scratch/
 settings.json.bak
+settings.json.bak2
+settings.rescued-*.json

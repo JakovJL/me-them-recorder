@@ -12,6 +12,7 @@ import logging
 import math
 import re
 import shutil
+import time
 from dataclasses import asdict, dataclass, field, fields as dataclass_fields
 from pathlib import Path
 from typing import Any, Iterable
@@ -563,33 +564,138 @@ def detect_os_ui_language() -> str:
     return code if code in UI_LANGUAGES else "en"
 
 
+class SettingsClobberError(Exception):
+    """A fresh first-launch snapshot was refused over a lived-in file.
+
+    Raised by ``save`` (see ``_refuse_fresh_snapshot_clobber``); the bridge
+    catches it and surfaces its generic save-failed warning, while the log
+    and the ``settings.json.rescued-*`` copy carry the details.
+    """
+
+
+def _read_settings_object(path: Path) -> dict | None:
+    """Parse one settings JSON file; ``None`` when missing or damaged."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        log.warning("settings: failed to read %s (%s)", path, exc)
+        return None
+    if not isinstance(raw, dict):
+        log.warning("settings: top-level JSON is not an object in %s", path)
+        return None
+    return raw
+
+
+def _recover_backup_raw(path: Path) -> dict | None:
+    """The newest readable backup generation for ``path``, or ``None``.
+
+    Order matters: ``.bak`` is the previous generation and ``.bak2`` the
+    one before it, so both must be gone or damaged before a lost or
+    clobbered settings file turns into unrecoverable data loss.
+    """
+    for candidate in (
+        path.with_suffix(path.suffix + ".bak"),
+        path.with_suffix(path.suffix + ".bak2"),
+    ):
+        if not candidate.exists():
+            continue
+        raw = _read_settings_object(candidate)
+        if raw is not None:
+            log.warning(
+                "settings: %s is missing or damaged; recovered the last good "
+                "copy from %s",
+                path,
+                candidate,
+            )
+            return raw
+    return None
+
+
+def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
+    """Never let a first-launch snapshot replace a lived-in file.
+
+    Twice (2026-09-21 and 2026-09-22) an unguarded writer saved its
+    in-memory snapshot — a fresh ``Settings()`` — straight over the live
+    settings.json, silently deleting Custom API profiles, the display
+    name, and the global glossary. The signature is unmistakable: the
+    incoming state is brand new (``launch_count <= 1``, nothing user
+    configured) while the on-disk file carries real data. When that
+    happens, the on-disk file is copied to ``settings.json.rescued-<ts>``
+    and the write is refused instead of silently replacing it.
+    """
+    if not path.exists():
+        return
+    if int(settings.launch_count or 0) > 1:
+        return
+    if settings.custom_api_profiles or settings.glossary or settings.me_name:
+        return
+    on_disk = _read_settings_object(path)
+    if on_disk is None:
+        return
+    disk_count = on_disk.get("launch_count")
+    if isinstance(disk_count, bool) or not isinstance(disk_count, int):
+        disk_count = 0
+    # Judge the on-disk file by load()-grade validation, not raw truthiness:
+    # a hand-mangled value ("launch_count": "n/a", a glossary of numbers)
+    # must read as garbage to overwrite, never as irreplaceable user data.
+    disk_glossary = on_disk.get("glossary")
+    disk_me = on_disk.get("me_name")
+    lived_in = (
+        disk_count > 1
+        or bool(normalize_custom_profiles(on_disk.get("custom_api_profiles")))
+        or (
+            isinstance(disk_glossary, list)
+            and bool(disk_glossary)
+            and all(_valid_glossary_entry(item) for item in disk_glossary)
+        )
+        or (isinstance(disk_me, str) and bool(disk_me.strip()))
+    )
+    if not lived_in:
+        return
+    rescue = path.with_name(
+        "{}.rescued-{}{}".format(
+            path.stem, time.strftime("%Y%m%d-%H%M%S"), path.suffix
+        )
+    )
+    kept = ""
+    try:
+        shutil.copy2(path, rescue)
+        kept = f"; the previous file is kept at {rescue}"
+    except OSError:
+        log.warning("settings: could not write the rescue copy", exc_info=True)
+    log.error(
+        "settings: refused a fresh first-launch snapshot over the lived-in "
+        "%s%s",
+        path,
+        kept,
+    )
+    raise SettingsClobberError(f"refusing to clobber {path}{kept}")
+
+
 def load(path: Path = SETTINGS_FILE) -> Settings:
     """Load settings from disk, falling back to defaults on any error.
 
     Missing keys are filled from defaults, so a partial or old settings.json
     still loads. A missing file seeds `ui_language` from the OS (fresh-install
     autodetect); a corrupt file is an *existing* file and keeps the default
-    `"en"`. We never raise from here; a GUI should be able to call this
-    unconditionally on startup.
+    `"en"`. When the file is missing or unreadable, the backup generations
+    (``.bak``, then ``.bak2``) are tried first — a deleted or clobbered
+    settings file recovers instead of degrading to defaults. We never raise
+    from here; a GUI should be able to call this unconditionally on startup.
     """
-    file_existed = path.exists()
-    if not file_existed:
-        log.info("settings: file missing, using defaults -> %s", path)
-        language = detect_os_ui_language()
-        # Defensive: detect_os_ui_language() normally validates, but never
-        # let an unsupported code reach Settings on a fresh install.
-        return Settings(
-            ui_language=language if language in UI_LANGUAGES else "en"
-        )
-
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        log.warning("settings: failed to read %s (%s), using defaults", path, exc)
-        return Settings()
-
-    if not isinstance(raw, dict):
-        log.warning("settings: top-level JSON is not an object, using defaults")
+    raw = _read_settings_object(path)
+    if raw is None:
+        raw = _recover_backup_raw(path)
+    if raw is None:
+        if not path.exists():
+            log.info("settings: file missing, using defaults -> %s", path)
+            language = detect_os_ui_language()
+            # Defensive: detect_os_ui_language() normally validates, but never
+            # let an unsupported code reach Settings on a fresh install.
+            return Settings(
+                ui_language=language if language in UI_LANGUAGES else "en"
+            )
+        log.warning("settings: no readable copy of %s left; using defaults", path)
         return Settings()
 
     # Merge stored over defaults so unknown keys are ignored and missing
@@ -778,25 +884,55 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     return settings
 
 
+def _backup_generations(path: Path) -> tuple[Path, Path]:
+    """``(.bak, .bak2)`` — the previous generation and the one before it."""
+    return (
+        path.with_suffix(path.suffix + ".bak"),
+        path.with_suffix(path.suffix + ".bak2"),
+    )
+
+
+def _rotate_backups(path: Path, incoming: Path) -> None:
+    """Keep two generations of the previous file before the atomic swap.
+
+    ``.bak`` holds the file as it was before this save and ``.bak2`` the
+    generation before that. A no-op save (identical bytes) rotates nothing,
+    so repeated preference churn cannot burn through the generations: after
+    one bad write, both the previous and the pre-previous copy stay
+    recoverable. Best-effort by design — a backup failure must never fail
+    the save.
+    """
+    backup, backup2 = _backup_generations(path)
+    if not path.exists():
+        return
+    try:
+        current = path.read_bytes()
+        if incoming.read_bytes() == current:
+            return
+        if backup.exists():
+            if backup.read_bytes() == current:
+                # .bak already holds exactly this generation; shifting the
+                # ring would only duplicate it.
+                return
+            if backup2.exists():
+                backup2.unlink()
+            shutil.copy2(backup, backup2)
+        backup.unlink(missing_ok=True)
+        shutil.copy2(path, backup)
+    except OSError:
+        log.warning("settings: could not refresh the .bak backups", exc_info=True)
+
+
 def save(settings: Settings, path: Path = SETTINGS_FILE) -> None:
     """Persist settings to disk and propagate failures to the UI boundary."""
+    _refuse_fresh_snapshot_clobber(settings, path)
     tmp = path.with_suffix(path.suffix + ".tmp")
     try:
         tmp.write_text(
             json.dumps(settings.to_dict(), indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
-        # Keep one generation of the previous file before the atomic swap:
-        # any future clobber (a stale snapshot, a crash mid-write sequence)
-        # stays recoverable from settings.json.bak instead of being lost.
-        # Best-effort by design — a backup failure must never fail the save.
-        if path.exists():
-            try:
-                backup = path.with_suffix(path.suffix + ".bak")
-                backup.unlink(missing_ok=True)
-                shutil.copy2(path, backup)
-            except OSError:
-                log.warning("settings: could not refresh the .bak backup", exc_info=True)
+        _rotate_backups(path, tmp)
         tmp.replace(path)
     except OSError as exc:
         log.error("settings: failed to save %s: %s", path, exc)

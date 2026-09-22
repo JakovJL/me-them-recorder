@@ -165,12 +165,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   normal close callback; tray Exit is a final checkpoint; hiding the window
   stops nothing. `settings.save` cleans its temp file and re-raises FS
   errors to the `WebApi` boundary, which logs and warns without raising
-  through the bridge. Two durability layers (α.244): before the atomic swap
-  the previous file is copied to `settings.json.bak` (best-effort — one
-  generation, so any clobber stays recoverable), and `load` stashes keys
-  the current build does not know, which `to_dict` writes back unchanged —
-  an older binary saving over a newer file round-trips its fields instead
-  of deleting them.
+  through the bridge. Durability layers (α.244, hardened α.247): before the
+  atomic swap the previous file is copied to `settings.json.bak` and the
+  generation before that to `settings.json.bak2` (a no-op save rotates
+  nothing, so churn cannot burn the generations); `load` recovers from
+  `.bak`/`.bak2` when the live file is missing or damaged; `load` stashes
+  keys the current build does not know, which `to_dict` writes back
+  unchanged — an older binary saving over a newer file round-trips its
+  fields instead of deleting them. Finally, `save` refuses the
+  fresh-first-launch-snapshot clobber that twice (2026-09-21/22) deleted
+  Custom API profiles: an incoming state with `launch_count <= 1` and
+  nothing user-configured over an on-disk file that holds real data raises
+  `SettingsClobberError` and keeps the previous file as
+  `settings.json.rescued-<timestamp>` (the bridge shows its generic
+  save-failed warning; the log carries the details).
 - **One process per data root** (`single_instance.py`): `gui.host.run()`
   claims a named mutex derived from the resolved data root before any
   state loads; a second launch on the same root signals the running

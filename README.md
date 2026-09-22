@@ -388,7 +388,7 @@ launch.bat           # run with a visible console for diagnostics
 ```
 
 ```bash
-pytest tests/ -v     # 1242 tests; external APIs mocked + local Custom API smoke
+pytest tests/ -v     # 1249 tests; external APIs mocked + local Custom API smoke
                      # run inside .venv (Windows: .venv\Scripts\python.exe -m pytest ...);
                      # the system Python lacks the pinned deps and fails on import, not on code
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
@@ -453,14 +453,16 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.246** — dead-code cleanup (tier 2): ten
-bridge methods no component ever calls (the old speaker-remap dialog,
-template re-transcription, the preflight analysis estimate, the historical
-Custom-API catalogue save, model activation/state polling, the single-file
-picker, and contact-alias shims) are removed together with their tests, dev
-mocks, doc lines, and the orphaned `status.remapDone` translations; the
-live-setup helper stays as an internal function. No user-facing behavior
-change.
+Current release: **v0.1.0-alpha.247** — settings.json is wipe-proof on every
+writer. Root cause of the twice-lost Custom API profiles found and closed:
+the test suite itself persisted unpatched bridge snapshots (usually a fresh
+`Settings()`) through the real save — the suite now stubs `gui.web_api.save`
+by default, and `test_host` runs against a sandbox root. Defense in depth in
+`settings.py`: `load` recovers from `settings.json.bak`/`.bak2` when the
+live file is lost or damaged, `save` keeps a two-generation backup ring
+(no-op saves don't burn it), and a fresh first-launch snapshot over a
+lived-in file is refused and rescued to `settings.json.rescued-<timestamp>`
+instead of silently replacing it.
 
 The single source of truth is `config.APP_VERSION` — keep the version line
 above in sync with it, and state each new release's changes here in a few

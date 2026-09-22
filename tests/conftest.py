@@ -78,3 +78,21 @@ def make_whisper_cache(cache, size: str, payload: bytes = b"x" * 10, *, marker: 
             encoding="utf-8",
         )
     return repo
+
+
+@pytest.fixture(autouse=True)
+def _no_real_settings_saves(monkeypatch):
+    """No test persists through the real ``gui.web_api.save``.
+
+    One unpatched bridge test is enough to write its in-memory snapshot —
+    usually a fresh ``Settings()`` from a ``__new__``-built helper — over
+    the developer's live settings.json. That is exactly how Custom API
+    profiles, ``me_name``, and the global glossary were silently deleted
+    twice (2026-09-21 and 2026-09-22) while the app was running. The stub
+    is now the suite-wide default; a test that needs the real ``save``
+    re-patches it explicitly (a test-level monkeypatch applies after this
+    fixture and wins).
+    """
+    import gui.web_api as web_api
+
+    monkeypatch.setattr(web_api, "save", lambda settings: None)
