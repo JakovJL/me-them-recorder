@@ -661,7 +661,6 @@ export default {
   'guide.stuckNo': 'Nicht jetzt',
   'guide.close': 'Schließen',
   'history.title': 'Besprechungsverlauf',
-  'history.refresh': 'Aktualisieren',
   'history.searchPlaceholder': 'Nach Name oder Text suchen',
   'history.savedCount': '{{count}} gespeichert',
   'history.emptyTitle': 'Der Verlauf ist leer',

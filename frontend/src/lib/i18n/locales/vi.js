@@ -661,7 +661,6 @@ export default {
   'guide.stuckNo': 'Để sau',
   'guide.close': 'Đóng',
   'history.title': 'Lịch sử cuộc họp',
-  'history.refresh': 'Làm mới',
   'history.searchPlaceholder': 'Tìm theo tên hoặc văn bản',
   'history.savedCount': 'Đã lưu {{count}}',
   'history.emptyTitle': 'Lịch sử trống',

@@ -661,7 +661,6 @@ export default {
   'guide.stuckNo': 'Şimdi değil',
   'guide.close': 'Kapat',
   'history.title': 'Toplantı geçmişi',
-  'history.refresh': 'Yenile',
   'history.searchPlaceholder': 'Ada veya metne göre ara',
   'history.savedCount': '{{count}} kaydedildi',
   'history.emptyTitle': 'Geçmiş boş',

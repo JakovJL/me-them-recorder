@@ -217,9 +217,6 @@
     <div>
       <h2>{$t('history.title')}</h2>
     </div>
-    <button class="btn btn-ghost" on:click={refreshMeetings} disabled={refreshing} aria-label={$t('history.refresh')}>
-      <RefreshCw size={16} class={refreshing ? 'spin' : ''} />{$t('history.refresh')}
-    </button>
   </header>
 
   <MeetingsCalendar {selectedDate} on:select={(e) => onSelectDay(e.detail)}>

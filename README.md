@@ -453,11 +453,12 @@ pinned in `requirements.txt`. Deeper docs: [`ARCHITECTURE.md`](./ARCHITECTURE.md
 
 ## Status
 
-Current release: **v0.1.0-alpha.248** — the meeting history opens on the
-«Неделя» recency filter by default (every entry into the tab; «Всё» is one
-click away), so a long history renders only the last seven days unless the
-full ledger is asked for. The filter stays frontend-only over the loaded
-meeting metadata; the backend still lists everything.
+Current release: **v0.1.0-alpha.249** — the redundant history «Обновить»
+button is removed: entering the tab re-reads the meeting list, and every
+in-app save/delete/rename/import pushes a fresh `meeting_history` event,
+so the list is already live. `history.refresh` strings dropped from all
+15 locales; the failure toast (`history.refreshFailed`) stays for the
+mount-time read.
 
 The single source of truth is `config.APP_VERSION` — keep the version line
 above in sync with it, and state each new release's changes here in a few

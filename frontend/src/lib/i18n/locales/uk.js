@@ -661,7 +661,6 @@ export default {
   'guide.stuckNo': 'Не зараз',
   'guide.close': 'Закрити',
   'history.title': 'Історія зустрічей',
-  'history.refresh': 'Оновити',
   'history.searchPlaceholder': 'Пошук за назвою або текстом',
   'history.savedCount': '{{count}} збережено',
   'history.emptyTitle': 'Історія порожня',

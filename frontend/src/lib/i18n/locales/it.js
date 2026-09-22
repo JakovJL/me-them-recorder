@@ -661,7 +661,6 @@ export default {
   'guide.stuckNo': 'Non ora',
   'guide.close': 'Chiudi',
   'history.title': 'Cronologia riunioni',
-  'history.refresh': 'Aggiorna',
   'history.searchPlaceholder': 'Cerca per nome o testo',
   'history.savedCount': '{{count}} salvate',
   'history.emptyTitle': 'La cronologia è vuota',

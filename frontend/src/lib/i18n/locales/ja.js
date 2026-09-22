@@ -661,7 +661,6 @@ export default {
   'guide.stuckNo': '後で',
   'guide.close': '閉じる',
   'history.title': '会議履歴',
-  'history.refresh': '更新',
   'history.searchPlaceholder': '名前またはテキストで検索',
   'history.savedCount': '{{count}} 件保存済み',
   'history.emptyTitle': '履歴は空です',

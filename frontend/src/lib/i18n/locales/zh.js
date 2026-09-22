@@ -661,7 +661,6 @@ export default {
   'guide.stuckNo': '暂不',
   'guide.close': '关闭',
   'history.title': '会议历史',
-  'history.refresh': '刷新',
   'history.searchPlaceholder': '按名称或文本搜索',
   'history.savedCount': '已保存 {{count}} 条',
   'history.emptyTitle': '历史为空',

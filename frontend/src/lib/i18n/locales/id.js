@@ -661,7 +661,6 @@ export default {
   'guide.stuckNo': 'Nanti saja',
   'guide.close': 'Tutup',
   'history.title': 'Riwayat rapat',
-  'history.refresh': 'Segarkan',
   'history.searchPlaceholder': 'Cari berdasarkan nama atau teks',
   'history.savedCount': '{{count}} tersimpan',
   'history.emptyTitle': 'Riwayat kosong',

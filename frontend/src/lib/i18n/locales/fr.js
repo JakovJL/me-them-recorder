@@ -661,7 +661,6 @@ export default {
   'guide.stuckNo': 'Pas maintenant',
   'guide.close': 'Fermer',
   'history.title': 'Historique des réunions',
-  'history.refresh': 'Actualiser',
   'history.searchPlaceholder': 'Rechercher par nom ou texte',
   'history.savedCount': '{{count}} sauvegardées',
   'history.emptyTitle': 'L’historique est vide',

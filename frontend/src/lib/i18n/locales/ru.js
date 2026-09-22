@@ -658,7 +658,6 @@ export default {
   'guide.stuckNo': 'Не сейчас',
   'guide.close': 'Закрыть',
   'history.title': 'История встреч',
-  'history.refresh': 'Обновить',
   'history.searchPlaceholder': 'Поиск по названию или тексту',
   'history.savedCount': '{{count}} сохранено',
   'history.emptyTitle': 'История пока пуста',

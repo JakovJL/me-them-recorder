@@ -661,7 +661,6 @@ export default {
   'guide.stuckNo': '나중에',
   'guide.close': '닫기',
   'history.title': '회의 기록',
-  'history.refresh': '새로 고침',
   'history.searchPlaceholder': '이름 또는 텍스트로 검색',
   'history.savedCount': '{{count}}개 저장됨',
   'history.emptyTitle': '기록이 비어 있습니다',

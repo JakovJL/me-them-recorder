@@ -419,8 +419,10 @@ describe('mounted history search', () => {
       await tick();
       assert.deepEqual(titles(), ['Renamed']);
       await searchFor('Alice');
-      rows = [{ stem: 'first', title: 'Replacement', speakers: ['Bob'], saved_at: 'invalid' }];
-      document.querySelector('.history-view > header button').click();
+      // The backend pushes a rebuilt history on every save/delete/import
+      // (the `meeting_history` event lands as a plain store replacement);
+      // the old refresh button is gone, so drive the same store path.
+      meetings.set([{ stem: 'first', title: 'Replacement', speakers: ['Bob'], saved_at: 'invalid' }]);
       await tick();
       await tick();
       assert.deepEqual(titles(), []);

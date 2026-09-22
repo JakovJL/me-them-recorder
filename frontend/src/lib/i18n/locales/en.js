@@ -658,7 +658,6 @@ export default {
   'guide.stuckNo': 'Not now',
   'guide.close': 'Close',
   'history.title': 'Meeting history',
-  'history.refresh': 'Refresh',
   'history.searchPlaceholder': 'Search by name or text',
   'history.savedCount': '{{count}} saved',
   'history.emptyTitle': 'History is empty',
