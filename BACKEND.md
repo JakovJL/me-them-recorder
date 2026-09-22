@@ -206,7 +206,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   before the frontend load event are queued and replayed.
 - `automatic_update_checks` (default `true`) + `last_update_check_at`:
   installed builds check the catalogue at most once per 24 h; disabling
-  automatic checks never disables the manual action.
+  automatic checks never disables the manual action. Only an up-to-date
+  result claims the 24 h window (α.253): a found update is not stamped, so
+  the next launch re-checks and re-offers it until installed — one missed
+  toast cannot hide an update for a day. Every check logs its outcome
+  (manual/automatic, found version, up to date, or failure).
 - Validation: `theme` ∈ `dark`/`light` (fallback `dark`); `theme_style` ∈
   `studio`/`indigo` (fallback `studio`); `analysis_focus` = `{sections,
   emphasis}` (`emphasis` ∈ `"concise"` / `"standard"` / `"detailed"`)

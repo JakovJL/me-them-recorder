@@ -1430,8 +1430,24 @@ def test_manual_update_check_emits_available_state(monkeypatch):
     state = api._update_snapshot()
     assert state["state"] == "available"
     assert state["available_version"] == "0.1.0-alpha.61"
-    assert api.settings.last_update_check_at > 0
+    # A found update must not claim the 24-hour throttle: the next launch
+    # re-checks and re-offers until the update is installed.
+    assert api.settings.last_update_check_at == 0.0
     assert any(event["kind"] == "update" for event in api.poll())
+
+
+def test_up_to_date_check_claims_the_daily_throttle(monkeypatch):
+    import updater as updater_module
+
+    api = _api_for_updates(monkeypatch)
+    monkeypatch.setattr(updater_module, "updates_supported", lambda: True)
+    monkeypatch.setattr(updater_module, "fetch_latest_release", lambda _version: None)
+
+    assert api.check_for_updates() == {"ok": True}
+    api._update_thread.join(timeout=2)
+
+    assert api._update_snapshot()["state"] == "up_to_date"
+    assert api.settings.last_update_check_at > 0
 
 
 def test_automatic_update_setting_is_persisted_and_emitted(monkeypatch):

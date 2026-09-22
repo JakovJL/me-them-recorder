@@ -80,10 +80,19 @@ class UpdatesMixin:
         def worker() -> None:
             try:
                 release = updater.fetch_latest_release(APP_VERSION)
-                self.settings.last_update_check_at = time.time()
-                self._persist_settings()
+                # Only an up-to-date result claims the 24-hour throttle: a
+                # found update must re-offer on every launch until it is
+                # installed, so one missed toast cannot hide it for a day.
+                if release is None:
+                    self.settings.last_update_check_at = time.time()
+                    self._persist_settings()
                 self._update_info = release
                 self._update_path = None
+                log.info(
+                    "update check (%s): %s",
+                    "manual" if manual else "automatic",
+                    f"found {release.version}" if release else "up to date",
+                )
                 if release is None:
                     self._set_update_state(
                         "up_to_date",
@@ -112,10 +121,14 @@ class UpdatesMixin:
                         "available", **payload, downloaded_bytes=0, error=None
                     )
             except Exception as exc:  # noqa: BLE001
+                log.warning(
+                    "update check failed (%s): %s",
+                    "manual" if manual else "automatic",
+                    exc,
+                )
                 if manual:
                     self._set_update_state("error", error=self._update_error(exc))
                 else:
-                    log.info("automatic update check failed: %s", exc)
                     # Return the UI to idle without surfacing an automatic
                     # network failure as an error/toast.
                     self._set_update_state("idle", error=None)
