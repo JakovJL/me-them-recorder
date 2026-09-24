@@ -105,6 +105,10 @@ export const analysis = writable(null);
 // `analysis_saved` events: autosave outcome, manual save, loaded meeting).
 // False = the Save action has something to write, so fail-open.
 export const analysisSaved = writable(false);
+// Whether a summary JOB is running anywhere, independent of the workspace's
+// `analysis_state` (which follows the open meeting): keeps the sidebar chip
+// alive for a background run while another meeting is on screen.
+export const analysisJobRunning = writable(false);
 export const analysisState = writable('idle');
 export const analysisError = writable('');
 export const analysisProgress = writable([0, 0]);

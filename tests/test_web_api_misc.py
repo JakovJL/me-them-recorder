@@ -821,6 +821,49 @@ def test_load_meeting_allowed_during_background_analysis(monkeypatch, tmp_path):
     assert api._analysis_state == "running"
 
 
+def test_load_meeting_emits_the_background_job_signal(monkeypatch, tmp_path):
+    """The `analysis_job` event survives a load_meeting that re-points the
+    workspace's analysis_state: the sidebar chip keeps narrating a summary
+    that is still generating for another meeting."""
+    import gui.web_api as web_api
+    import output as output_module
+    from transcribe.types import Segment
+
+    segments = [Segment(0, 5, "Текст", speaker="them")]
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    monkeypatch.setattr(
+        output_module,
+        "load_saved_meeting",
+        lambda stem: {
+            "stem": stem, "segments": segments, "analysis": None,
+            "saved_at": "2026-07-17T10:00:00+00:00",
+        },
+    )
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._saving_recording = False
+    api._transcribing = False
+    api._analyzing = True
+    api._analysis_job_stem = "meeting_other"  # analysis belongs to another meeting
+    api._asking_question = False
+    api._question_job_stem = None
+    api._transcribe_state_lock = threading.Lock()
+    api._content_gen = 0
+    api._events = queue.Queue()
+    api._meeting_history = lambda: []
+
+    result = api.load_meeting("meeting_saved")
+    events = api.poll()
+
+    assert result["ok"] is True
+    # The workspace says "idle" (this meeting has no analysis)…
+    assert any(
+        e["kind"] == "analysis_state" and e["payload"] == "idle" for e in events
+    )
+    # …but the background job keeps its own True signal.
+    assert any(e["kind"] == "analysis_job" and e["payload"] is True for e in events)
+
+
 def test_load_other_meeting_keeps_its_own_analysis_state(monkeypatch, tmp_path):
     import gui.web_api as web_api
     import output as output_module

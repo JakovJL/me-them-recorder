@@ -7,7 +7,7 @@ import {
   meetings, currentMeeting, meetingGlossary, glossaryTemplates, glossaryAutoApplied, themName, liveThemName, meetingTitle,
   meetingMetaLoaded, meetingMetaMode,
   importChoice, batchChoice, batch,
-  analysis, analysisState, analysisSaved, analysisError, analysisProgress, analysisFocus, analysisPhase,
+  analysis, analysisState, analysisSaved, analysisJobRunning, analysisError, analysisProgress, analysisFocus, analysisPhase,
   questionState, questionError, questionProgress, questionHistory, questionAnswerSeen,
   liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   meetingTab, transcriptFocus,
@@ -160,6 +160,7 @@ function installDevApi() {
     analysis_error: '',
     analysis: null,
     analysis_saved: false,
+    analysis_job_running: false,
     question_state: 'idle',
     question_error: '',
     question_history: [],
@@ -530,6 +531,7 @@ function installDevApi() {
             model: 'dev/model', parts: 1,
           } : null },
           { kind: 'analysis_saved', payload: meeting.has_analysis },
+          { kind: 'analysis_job', payload: false },
           { kind: 'analysis_state', payload: meeting.has_analysis ? 'ready' : 'idle' },
           { kind: 'meeting_loaded', payload: meeting },
         );
@@ -890,6 +892,9 @@ export function applyEvent(ev) {
     case 'analysis_saved':
       analysisSaved.set(ev.payload === true);
       break;
+    case 'analysis_job':
+      analysisJobRunning.set(ev.payload === true);
+      break;
     case 'question_state':
       questionState.set(ev.payload);
       if (ev.payload === 'running') {
@@ -1191,6 +1196,7 @@ export async function init() {
   });
   analysis.set(s.analysis || null);
   analysisSaved.set(s.analysis_saved === true);
+  analysisJobRunning.set(s.analysis_job_running === true);
   analysisState.set(s.analysis_state || 'idle');
   // A fresh connect can never resume a live phase stream (the backend starts
   // idle); clear any stale state so a leftover card cannot survive a reload.

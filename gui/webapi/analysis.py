@@ -746,6 +746,7 @@ class AnalysisMixin:
         self._analysis_saved = False
         self._put("analysis_done", None)
         self._put("analysis_saved", False)
+        self._put("analysis_job", bool(getattr(self, "_analyzing", False)))
         self._put("analysis_state", "idle")
         self._put("analysis_error", "")
 
@@ -800,6 +801,11 @@ class AnalysisMixin:
             self._analysis_state = state
             self._analysis_error = error
         send = emit or self._put
+        # `analysis_job` tracks the job itself, independent of the workspace's
+        # `analysis_state` (which load_meeting re-points at the opened
+        # meeting): the sidebar chip must not lose a running background
+        # summary just because another meeting came on screen.
+        send("analysis_job", False)
         send("analysis_error", error)
         send("analysis_state", state)
 
@@ -1149,6 +1155,9 @@ class AnalysisMixin:
                         # it released — never a stuck "running" workspace.
                         self._analyzing = False
                         self._analysis_job_stem = None
+                        # The job leaves the live workspace without going
+                        # through _finish_analysis; retire the chip signal.
+                        self._put("analysis_job", False)
                 # If the user cancelled while the last in-flight request was
                 # finishing, drop the result rather than surprising them with a
                 # freshly published summary (or a silent autosave) after they
@@ -1213,6 +1222,9 @@ class AnalysisMixin:
                     if not publish:
                         self._analyzing = False
                         self._analysis_job_stem = None
+                        # Same as the success path: the job leaves the live
+                        # workspace without _finish_analysis.
+                        self._put("analysis_job", False)
                 if not publish:
                     return
                 self._put("status", msg("status.analysisError"))
@@ -1222,6 +1234,7 @@ class AnalysisMixin:
         self._analysis_saved = False
         self._put("analysis_done", None)
         self._put("analysis_saved", False)
+        self._put("analysis_job", True)
         self._put("analysis_error", "")
         self._put("analysis_progress", (0, 0))
         self._put("analysis_phase", {"phase": "idle"})
@@ -1757,6 +1770,7 @@ class AnalysisMixin:
                 self._analysis_job_gen += 1
             self._analysis_cancel.set()
         if active:
+            self._put("analysis_job", False)
             self._put("analysis_state", "idle")
             self._put("analysis_phase", {"phase": "idle"})
             self._put("status", msg("status.analysisCancelled"))

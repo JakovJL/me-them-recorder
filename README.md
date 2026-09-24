@@ -77,8 +77,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1252 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 24 files, 546 tests
+pytest tests/ -v               # 1254 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 24 files, 547 tests
 tools/review.sh                # review the staged diff before committing
 ```
 
@@ -89,9 +89,11 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 ## Status
 
-Current release: **v0.1.0-alpha.256** — the running-summary chip in the
-right sidebar appears only away from the Summary tab: while the tab is
-open, its live phase card already narrates the run (same rule as the
-Questions chip). The single source of truth is `config.APP_VERSION` — keep
+Current release: **v0.1.0-alpha.257** — a running summary can no longer go
+unnoticed: the bridge reports the job itself (`analysis_job`), so the
+sidebar progress chip survives opening another meeting (whose state would
+otherwise hide both the chip and the phase card), and it yields only to
+the live phase card of the run's own meeting. The single source of truth
+is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in
 [`docs/RELEASE_HISTORY.md`](./docs/RELEASE_HISTORY.md).

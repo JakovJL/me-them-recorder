@@ -175,6 +175,7 @@ transcription_control_events = frozenset(
         "analysis_error",
         "analysis_done",
         "analysis_saved",
+        "analysis_job",
         "question_state",
         "question_progress",
         "question_error",
@@ -561,6 +562,7 @@ class WebApi(
             "analysis_error": self._analysis_error,
             "analysis": self._last_analysis,
             "analysis_saved": getattr(self, "_analysis_saved", False),
+            "analysis_job_running": bool(getattr(self, "_analyzing", False)),
             "question_state": self._question_state,
             "question_error": self._question_error,
             "question_history": self._question_history,
@@ -3320,6 +3322,7 @@ class WebApi(
         self._put("transcription_warning", self._transcription_warning)
         self._put("analysis_done", self._last_analysis)
         self._put("analysis_saved", getattr(self, "_analysis_saved", False))
+        self._put("analysis_job", bool(getattr(self, "_analyzing", False)))
         self._put("analysis_state", self._analysis_state)
         self._put("analysis_error", self._analysis_error)
         self._put("question_restore", self._question_history)

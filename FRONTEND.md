@@ -214,7 +214,7 @@ timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `live_question_state` / `live_question_progress` / `live_question_error` /
 `live_question_reset` / `live_question_done` family, `analysis_state`,
 `analysis_progress`, `analysis_phase`, `analysis_error`, `analysis_done`,
-`analysis_saved`,
+`analysis_saved`, `analysis_job`,
 `question_state`, `question_progress`, `question_error`, `question_done`,
 `question_reset`, `question_restore`, `meeting_history`, `meeting_loaded`,
 `meeting_context`, `transcript_draft`, `draft_saved`, `transcript_quality`,
@@ -253,6 +253,15 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   with an unsaved transcript honestly reads unsaved); a new run start or a
   workspace clear resets it to `false` (fail-open: Save stays possible).
   The Summary actions row disables with a **Saved** label on `true`.
+- `analysis_job` (bool) / `analysisJobRunning`: whether a summary job is
+  running anywhere, independent of `analysis_state` — `load_meeting`
+  re-points that state at the opened meeting, which must not make a
+  background summary invisible. With it the sidebar chip upholds the
+  invariant "a running summary is narrated by the workspace phase card or
+  by this chip, never by neither": the chip hides on the Summary tab only
+  while the card actually covers the run (tab open AND `analysis_state`
+  running), and shows everywhere else — including the Summary tab of a
+  different meeting.
 - `done` accepts optional fourth metadata `{draft, finalizing, duration}`
   (legacy three-item payloads are final; the final duration lets a
   re-transcribed meeting replace its previous one). `partial` carries only
@@ -367,7 +376,7 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   `level`, `channelHealth`, `captureWarning`, `recState`,
   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
   `transcriptDraft`, `transcriptSaveState`, `analysis`, `analysisSaved`,
-`analysisState`,
+`analysisJobRunning`, `analysisState`,
   `analysisError`, `analysisProgress`, `analysisPhase`,
   `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
@@ -551,8 +560,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   me/them tracks play in sync; hidden once the audio is gone) + the
   background-job chip: the summary chip and the question chip both appear
   only once the user is actually away from their tab (the workspace is the
-  active view AND the tab is selected — on the Summary tab the live phase
-  card already narrates the run), and an answer landing unseen turns the
+  active view AND the tab is selected) — except that a summary job running
+  for another meeting keeps its chip even on the Summary tab, whose phase
+  card covers only its own meeting's run (`analysis_job` signal). An
+  answer landing unseen turns the
   question chip into an
   **answer ready** jump that reopens the meeting on the Questions tab.
   Recording transport lives ONLY in `Recorder.svelte`; a completed

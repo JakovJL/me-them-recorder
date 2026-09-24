@@ -1074,6 +1074,39 @@ def test_fresh_analysis_autosave_disabled_keeps_manual_save(monkeypatch, tmp_pat
     )
 
 
+def test_analysis_job_signal_spans_the_run(monkeypatch, tmp_path):
+    """`analysis_job` is True from admission to retirement — the sidebar
+    chip's anchor that survives the workspace state being re-pointed."""
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    kinds = [(e["kind"], e["payload"]) for e in api.poll()]
+
+    assert ("analysis_job", True) in kinds
+    job_true = kinds.index(("analysis_job", True))
+    done_idx = next(
+        i for i, (kind, payload) in enumerate(kinds)
+        if kind == "analysis_done" and payload
+    )
+    job_false = max(
+        i for i, (kind, payload) in enumerate(kinds)
+        if kind == "analysis_job" and payload is False
+    )
+    assert job_true < done_idx < job_false
+
+
 def test_manual_save_analysis_emits_saved_flag(monkeypatch, tmp_path):
     """The manual Save is what flips `analysis_saved` back to True when the
     auto-save did not run — the frontend's disabled "nothing to save" state."""

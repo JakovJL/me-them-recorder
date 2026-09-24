@@ -17,7 +17,7 @@ setupPywebviewMock({
 
 const {
   settings, questionHistory, questionState, questionAnswerSeen, meetingTab, view,
-  analysisState,
+  analysisState, analysisJobRunning,
 } = await import('../src/lib/store.js');
 const { askQuestion } = await import('../src/lib/recorder.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
@@ -171,6 +171,29 @@ describe('sidebar question plate', () => {
     } finally {
       unmount(instance);
       applyEvent({ kind: 'analysis_state', payload: 'idle' });
+    }
+  });
+
+  test('a background job for another meeting keeps the plate on the Summary tab', async () => {
+    // The reported hole: load_meeting re-points analysis_state at the opened
+    // meeting, so neither the phase card nor the chip showed the still-running
+    // background summary. The `analysis_job` signal must keep it visible.
+    analysisState.set('ready');
+    applyEvent({ kind: 'analysis_job', payload: true });
+    view.set('transcript');
+    meetingTab.set('summary');
+    const instance = mountSidebar();
+    try {
+      await tick();
+      assert.equal(document.querySelectorAll('.background-job').length, 1,
+        'no phase card here (workspace is ready) — the chip is the narration');
+      applyEvent({ kind: 'analysis_job', payload: false });
+      await tick();
+      assert.equal(document.querySelectorAll('.background-job').length, 0,
+        'the chip retires with the job');
+    } finally {
+      unmount(instance);
+      analysisState.set('idle');
     }
   });
 

@@ -10,6 +10,7 @@
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
     transcriptionStage, channelHealth, displayDuration, analysisState,
+    analysisJobRunning,
     analysisProgress, questionState, questionProgress, questionAnswerSeen,
     meetingTab, modelsState, modelDownload, settings,
     settingsOpen, meetingTitle, themName, meetingMetaLoaded, meetingMetaMode, view,
@@ -39,10 +40,14 @@
   }
   $: questionReadyAway = $questionState === 'ready' && !$questionAnswerSeen
     && !onQuestionsTab;
-  // The running summary gets the same treatment as a running question: while
-  // the Summary tab is open, the live phase card in the workspace already tells
-  // the whole story and the sidebar chip would be a duplicate.
+  // A running summary must always be visible somewhere. While the Summary tab
+  // is open AND the workspace state actually tracks the run, the live phase
+  // card owns the narration and the chip would be a duplicate. But
+  // `load_meeting` re-points `analysis_state` at the opened meeting — so a
+  // background job for another meeting keeps its chip even on the Summary tab
+  // (there the workspace shows no phase card at all).
   $: onSummaryTab = $view === 'transcript' && $meetingTab === 'summary';
+  $: phaseCardCoversChip = onSummaryTab && $analysisState === 'running';
 
   function openQuestions() {
     questionAnswerSeen.set(true);
@@ -53,8 +58,19 @@
   // do, so an analysis running under the Transcript tab is not a mystery.
   // A single-request analysis (total <= 1) has no meaningful percent — it
   // would read as a stuck 0% for the whole model call.
-  $: bgProgress = analyzing ? $analysisProgress : $questionProgress;
-  $: bgPct = bgProgress[1] > 1 ? Math.min(100, Math.round((bgProgress[0] / bgProgress[1]) * 100)) : null;
+  // Each chip reads its own job's progress — the branch predicate, not the
+  // workspace's `analyzing` flag, decides which progress a rendered chip
+  // shows (a background summary chip must not read a stale question percent).
+  $: summaryChipVisible = (analyzing || $analysisJobRunning) && !phaseCardCoversChip;
+  $: questionChipVisible = asking && !onQuestionsTab;
+  $: bgPct = summaryChipVisible
+    ? pctOf($analysisProgress)
+    : questionChipVisible
+      ? pctOf($questionProgress)
+      : null;
+  function pctOf([done, total]) {
+    return total > 1 ? Math.min(100, Math.round((done / total) * 100)) : null;
+  }
   $: savingTranscript = $transcriptSaveState === 'saving';
   $: transcriptSaved = $transcriptSaveState === 'saved';
 
@@ -417,10 +433,10 @@
 
   <AudioPlayer />
 
-  {#if analyzing && !onSummaryTab}
-    <!-- Same rule as the question chip below: the Summary tab's phase card
-         already owns the narration; the chip earns its place once the user
-         leaves (another tab, the recorder). -->
+  {#if summaryChipVisible}
+    <!-- The invariant: a running summary is narrated either by the workspace's
+         phase card (its own meeting, Summary tab open) or by this chip —
+         never by neither. -->
     <div class="hint background-job">
       <Loader2 class="spin" size={15} />
       <span class="bg-copy">
@@ -433,7 +449,7 @@
         {/if}
       </span>
     </div>
-  {:else if asking && !onQuestionsTab}
+  {:else if questionChipVisible}
     <!-- While the Questions tab is open the tabs already show everything the
          chip could say; it only earns its place once the user leaves. -->
     <div class="hint background-job">

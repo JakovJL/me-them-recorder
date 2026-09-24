@@ -155,6 +155,10 @@ class HistoryMixin:
             # "running" workspace is always resolved by the job that owns it.
             self._put("analysis_done", self._last_analysis)
             self._put("analysis_saved", self._analysis_saved)
+            # A background job for another meeting keeps running across this
+            # load; the workspace's analysis_state above is THIS meeting's,
+            # so the sidebar chip needs the job's own signal to stay visible.
+            self._put("analysis_job", bool(getattr(self, "_analyzing", False)))
             self._put("analysis_state", self._analysis_state)
             self._put("analysis_error", "")
             self._put("question_restore", list(self._question_history))
@@ -293,6 +297,7 @@ class HistoryMixin:
             self._put("has_transcript", False)
             self._put("analysis_done", None)
             self._put("analysis_saved", False)
+            self._put("analysis_job", bool(getattr(self, "_analyzing", False)))
             self._put("analysis_state", "idle")
             self._put("question_reset", None)
         self._emit_meeting_history()

@@ -926,7 +926,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   not yet saved stays honestly `false`). The transcription-start reset and
   the cancel-retranscription snapshot/restore carry the flag too. The
   frontend uses it to disable the Summary Save button with a "Saved"
-  label instead of offering a meaningless second save.
+  label instead of offering a meaningless second save. The sibling
+  `analysis_job` boolean event (plus `analysis_job_running` in the
+  initial state) tracks the job itself across `load_meeting`, which
+  re-points `analysis_state` at the opened meeting: the sidebar progress
+  chip stays alive for a background summary while any other meeting is on
+  screen, and retires when the slot releases (finish, cancel, stale
+  hand-off to the autosave path).
 - **Groq transport** (`analysis/groq.py`): reuses the transcription
   `GROQ_API_KEY`; curated catalog (`config.GROQ_ANALYSIS_MODELS`):
   `groq/compound` (default), `groq/compound-mini`,
