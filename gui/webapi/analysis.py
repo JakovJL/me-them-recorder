@@ -743,7 +743,9 @@ class AnalysisMixin:
         self._last_analysis = None
         self._analysis_state = "idle"
         self._analysis_error = ""
+        self._analysis_saved = False
         self._put("analysis_done", None)
+        self._put("analysis_saved", False)
         self._put("analysis_state", "idle")
         self._put("analysis_error", "")
 
@@ -1170,11 +1172,15 @@ class AnalysisMixin:
                 # The auto-save status replaces "Резюме готово" — the summary
                 # is already on disk. A skipped or failed write (setting off,
                 # unsaved transcript, I/O error) falls back to the ordinary
-                # ready status and the manual Save.
-                if not (
-                    self.settings.auto_save_analysis
-                    and self._persist_fresh_analysis(result, job_stem)
-                ):
+                # ready status and the manual Save. The explicit saved event
+                # (not a status-key guess) is what the frontend's disabled
+                # Save button reads.
+                autosaved = self.settings.auto_save_analysis and (
+                    self._persist_fresh_analysis(result, job_stem)
+                )
+                self._analysis_saved = bool(autosaved)
+                self._put("analysis_saved", self._analysis_saved)
+                if not autosaved:
                     self._put("status", msg("status.analysisReady"))
                 self._finish_analysis("ready")
             except _root()._AnalysisCancelled:
@@ -1213,7 +1219,9 @@ class AnalysisMixin:
                 self._put("analysis_phase", {"phase": "idle"})
                 self._finish_analysis("error", _exception_msg(exc))
 
+        self._analysis_saved = False
         self._put("analysis_done", None)
+        self._put("analysis_saved", False)
         self._put("analysis_error", "")
         self._put("analysis_progress", (0, 0))
         self._put("analysis_phase", {"phase": "idle"})
@@ -1239,6 +1247,8 @@ class AnalysisMixin:
                 )
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        self._analysis_saved = True
+        self._put("analysis_saved", True)
         self._put("status", msg("status.savedFile", name=paths["summary"].name))
         self._emit_meeting_history()
         return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}

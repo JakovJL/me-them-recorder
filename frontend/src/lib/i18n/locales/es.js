@@ -529,6 +529,7 @@ export default {
   'transcript.draftFailedDesc': 'El borrador en vivo sigue disponible. Use «Transcribir de nuevo» para reintentar el procesamiento del audio de origen guardado.',
   'summary.refresh': 'Actualizar',
   'summary.save': 'Guardar',
+  'summary.saved': 'Guardado',
   'summary.createSummary': 'Crear resumen',
   'summary.reasoningOn': 'Razonamiento: activado',
   'summary.reasoningOff': 'Razonamiento: desactivado',

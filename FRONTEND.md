@@ -214,6 +214,7 @@ timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `live_question_state` / `live_question_progress` / `live_question_error` /
 `live_question_reset` / `live_question_done` family, `analysis_state`,
 `analysis_progress`, `analysis_phase`, `analysis_error`, `analysis_done`,
+`analysis_saved`,
 `question_state`, `question_progress`, `question_error`, `question_done`,
 `question_reset`, `question_restore`, `meeting_history`, `meeting_loaded`,
 `meeting_context`, `transcript_draft`, `draft_saved`, `transcript_quality`,
@@ -246,6 +247,12 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   Deltas are throttled to 4/s by the bridge; `lib/analysisPhases.js` folds
   them into the `analysisPhase` store and ignores unknown `type`/`phase`
   values.
+- `analysis_saved` (bool): whether the summary currently in `$analysis` is
+  already on disk. The backend seeds it on meeting load, on a successful
+  manual save, and with the fresh-run autosave outcome (so auto-save-on
+  with an unsaved transcript honestly reads unsaved); a new run start or a
+  workspace clear resets it to `false` (fail-open: Save stays possible).
+  The Summary actions row disables with a **Saved** label on `true`.
 - `done` accepts optional fourth metadata `{draft, finalizing, duration}`
   (legacy three-item payloads are final; the final duration lets a
   re-transcribed meeting replace its previous one). `partial` carries only
@@ -359,7 +366,8 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `store.js` — the writable stores (`settings`, `status`, `transcript`,
   `level`, `channelHealth`, `captureWarning`, `recState`,
   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
-  `transcriptDraft`, `transcriptSaveState`, `analysis`, `analysisState`,
+  `transcriptDraft`, `transcriptSaveState`, `analysis`, `analysisSaved`,
+`analysisState`,
   `analysisError`, `analysisProgress`, `analysisPhase`,
   `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
@@ -503,8 +511,8 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 
 **Shell and navigation**
 
-- `TopBar.svelte` — frameless title bar: the app identity (theme-aware
-  `Logo`, title, version), the persistent update badge, the message-log
+- `TopBar.svelte` — frameless title bar: the app identity (title, version),
+  the persistent update badge, the message-log
   chip (shown once the log is non-empty; opens `MessagesDialog`), native
   drag / minimize / × (× hides to tray; it never stops work). The tally
   lamp renders only while a session is actually live.
@@ -640,7 +648,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   plus a chip naming the Custom API profile that produced the summary
   (`summary.profile`, rendered only when the result recorded
   `profile_name` — old saved analyses and other providers show the model
-  line alone).
+  line alone). The actions row's primary button reads the `analysisSaved`
+  store: enabled **Save** while the shown summary is not on disk, disabled
+  **Saved** once it is (the providers' active-button pattern) — the
+  backend reports this via explicit `analysis_saved` events (autosave
+  outcome, manual save, loaded meeting), never inferred from statuses.
 - `QuestionsView.svelte` — chat-style grounded Q&A: the user's own recent
   questions as suggestions (`settings.recent_questions`, seeded at
   startup and folded after each ask) — only in the fully clean empty
@@ -679,7 +691,7 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   silk-screen mono labels with a lamp LED and one sliding accent plate
   over the rows (`lib/settings-nav.js`). Tracked controls compose the
   shared `.seg-control` / `.choice-chip` primitives; section switches
-  replay `.mount-fade`; the header shows the active section.
+  replay `.mount-fade`; the header is a bare title (no section subtitle).
   **Transcription** is management-only: the global glossary summary card
   (shared counter + `glossary.manage` → `GlossaryHubDialog`, the
   `glossary.autoApply` toggle), the "me" display-name input, per-model
@@ -828,16 +840,14 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   the entry's `{view, meetingTab}`; navigation obeys the capture/transcription
   lock; reachable from every view including History) and the four-second
   transient toast layer.
-- `EmptyState.svelte`, `Expandable.svelte`, `Dropdown.svelte`,
-  `Logo.svelte` — shared primitives: the tinted-icon empty state; the
-  reduced-motion-safe `grid-rows` collapsible; the themed listbox that
-  replaces every native `<select>` (options carry `icon` (download /
-  spinner), `badge`, `percent`; grouped options, check-mark, rotating
-  chevron, keyboard nav, click-outside, a `title` tooltip on the
-  trigger); and the in-app brand mark painted from live theme tokens
-  (`--accent-ink`, `--them-color`, `--record-color`). `src/assets/
-  logo.svg` is its source art; `logo.ico` is the multi-resolution
-  Windows window/shortcut/tray variant.
+- `EmptyState.svelte`, `Expandable.svelte`, `Dropdown.svelte` — shared
+  primitives: the tinted-icon empty state; the reduced-motion-safe
+  `grid-rows` collapsible; and the themed listbox that replaces every
+  native `<select>` (options carry `icon` (download / spinner), `badge`,
+  `percent`; grouped options, check-mark, rotating chevron, keyboard nav,
+  click-outside, a `title` tooltip on the trigger). `logo.ico` in
+  `src/assets/` remains the multi-resolution Windows window/shortcut/tray
+  icon; the in-app brand mark component is gone (removed from the UI).
 
 ## Theming
 
@@ -1037,5 +1047,4 @@ invocations are development diagnostics only.
   Custom catalogue when settings open or a restored model first needs
   capability resolution; meeting analysis; transcript questions) and
   update checks (installed builds: the public GitHub Releases catalogue
-  at most daily when enabled, or manually; source/dev builds never). The
-  logo SVG is bundled by Vite.
+  at most daily when enabled, or manually; source/dev builds never).

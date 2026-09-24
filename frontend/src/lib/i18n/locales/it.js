@@ -529,6 +529,7 @@ export default {
   'transcript.draftFailedDesc': 'La bozza live è ancora disponibile. Usi "Trascrivi di nuovo" per riprovare l\u0027elaborazione dell\u0027audio sorgente salvato.',
   'summary.refresh': 'Aggiorna',
   'summary.save': 'Salva',
+  'summary.saved': 'Salvato',
   'summary.createSummary': 'Crea riepilogo',
   'summary.reasoningOn': 'Ragionamento: attivo',
   'summary.reasoningOff': 'Ragionamento: disattivato',

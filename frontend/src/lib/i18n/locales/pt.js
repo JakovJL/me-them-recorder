@@ -529,6 +529,7 @@ export default {
   'transcript.draftFailedDesc': 'O rascunho ao vivo ainda está disponível. Use "Transcrever novamente" para tentar processar o áudio de origem salvo.',
   'summary.refresh': 'Atualizar',
   'summary.save': 'Salvar',
+  'summary.saved': 'Salvo',
   'summary.createSummary': 'Criar resumo',
   'summary.reasoningOn': 'Raciocínio: ligado',
   'summary.reasoningOff': 'Raciocínio: desligado',

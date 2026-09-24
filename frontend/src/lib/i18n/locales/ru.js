@@ -526,6 +526,7 @@ export default {
   'transcript.draftFailedDesc': 'Живой черновик остаётся доступен. Нажмите «Транскрибировать заново», чтобы повторить обработку сохранённого исходного аудио.',
   'summary.refresh': 'Обновить',
   'summary.save': 'Сохранить',
+  'summary.saved': 'Сохранено',
   'summary.createSummary': 'Создать резюме',
   'summary.reasoningOn': 'Размышления: вкл',
   'summary.reasoningOff': 'Размышления: выкл',

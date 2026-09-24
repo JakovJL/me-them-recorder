@@ -529,6 +529,7 @@ export default {
   'transcript.draftFailedDesc': 'Der Live-Entwurf ist weiterhin verfügbar. Verwenden Sie „Erneut transkribieren“, um die Verarbeitung des gespeicherten Quellaudios zu wiederholen.',
   'summary.refresh': 'Aktualisieren',
   'summary.save': 'Speichern',
+  'summary.saved': 'Gespeichert',
   'summary.createSummary': 'Zusammenfassung erstellen',
   'summary.reasoningOn': 'Denkprozess: ein',
   'summary.reasoningOff': 'Denkprozess: aus',

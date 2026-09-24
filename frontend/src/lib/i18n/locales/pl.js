@@ -529,6 +529,7 @@ export default {
   'transcript.draftFailedDesc': 'Wersja robocza na żywo jest nadal dostępna. Użyj „Transkrybuj ponownie", aby ponowić przetwarzanie zapisanego źródłowego audio.',
   'summary.refresh': 'Odśwież',
   'summary.save': 'Zapisz',
+  'summary.saved': 'Zapisano',
   'summary.createSummary': 'Utwórz podsumowanie',
   'summary.reasoningOn': 'Rozumowanie: włączone',
   'summary.reasoningOff': 'Rozumowanie: wyłączone',

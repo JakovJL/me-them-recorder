@@ -174,6 +174,7 @@ transcription_control_events = frozenset(
         "analysis_phase",
         "analysis_error",
         "analysis_done",
+        "analysis_saved",
         "question_state",
         "question_progress",
         "question_error",
@@ -261,6 +262,10 @@ class WebApi(
         self._analysis_state = "idle"
         self._analysis_error = ""
         self._last_analysis: Optional[dict] = None
+        # Whether the summary currently shown in the workspace is already on
+        # disk (autosaved fresh result, manual save, or a loaded meeting).
+        # Drives the frontend's disabled "nothing to save" state.
+        self._analysis_saved = False
         self._analysis_thread: Optional[threading.Thread] = None
         self._exit_finalizing = False
         self._exit_confirm_pending = False
@@ -555,6 +560,7 @@ class WebApi(
             "analysis_state": self._analysis_state,
             "analysis_error": self._analysis_error,
             "analysis": self._last_analysis,
+            "analysis_saved": getattr(self, "_analysis_saved", False),
             "question_state": self._question_state,
             "question_error": self._question_error,
             "question_history": self._question_history,
@@ -1708,6 +1714,7 @@ class WebApi(
                 "segments": copy.deepcopy(pre_segments),
                 "raw_segments": copy.deepcopy(pre_raw),
                 "analysis": copy.deepcopy(getattr(self, "_last_analysis", None)),
+                "analysis_saved": bool(getattr(self, "_analysis_saved", False)),
                 "analysis_state": getattr(self, "_analysis_state", "idle"),
                 "analysis_error": copy.deepcopy(getattr(self, "_analysis_error", "")),
                 "content_dirty": bool(
@@ -3130,6 +3137,7 @@ class WebApi(
             self._analysis_state = "idle"
             self._analysis_error = ""
             self._last_analysis = None
+            self._analysis_saved = False
             self._question_state = "idle"
             self._question_error = ""
             self._question_history = []
@@ -3140,6 +3148,7 @@ class WebApi(
         self._put("analysis_state", "idle")
         self._put("analysis_error", "")
         self._put("analysis_done", None)
+        self._put("analysis_saved", False)
         self._put("question_reset", None)
         self._put("question_state", "idle")
         self._put("question_error", "")
@@ -3204,6 +3213,9 @@ class WebApi(
                 ),
                 "has_transcript": bool(getattr(self, "_has_transcript", False)),
                 "analysis": copy.deepcopy(getattr(self, "_last_analysis", None)),
+                "analysis_saved": bool(
+                    getattr(self, "_analysis_saved", False)
+                ),
                 "analysis_state": getattr(self, "_analysis_state", "idle"),
                 "analysis_error": copy.deepcopy(
                     getattr(self, "_analysis_error", "")
@@ -3276,6 +3288,7 @@ class WebApi(
             self._has_transcript = bool(snapshot.get("has_transcript", bool(segments)))
             self._transcript_content_dirty = bool(snapshot.get("content_dirty", False))
             self._last_analysis = copy.deepcopy(snapshot.get("analysis"))
+            self._analysis_saved = bool(snapshot.get("analysis_saved", False))
             self._analysis_state = snapshot.get("analysis_state", "idle")
             self._analysis_error = copy.deepcopy(snapshot.get("analysis_error", ""))
             self._question_history = copy.deepcopy(snapshot.get("question_history", []))
@@ -3306,6 +3319,7 @@ class WebApi(
         )
         self._put("transcription_warning", self._transcription_warning)
         self._put("analysis_done", self._last_analysis)
+        self._put("analysis_saved", getattr(self, "_analysis_saved", False))
         self._put("analysis_state", self._analysis_state)
         self._put("analysis_error", self._analysis_error)
         self._put("question_restore", self._question_history)

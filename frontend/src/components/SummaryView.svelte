@@ -3,7 +3,7 @@
   import { onDestroy } from 'svelte';
   import { get } from 'svelte/store';
   import {
-    analysis, analysisState, analysisError, analysisProgress, analysisPhase,
+    analysis, analysisState, analysisSaved, analysisError, analysisProgress, analysisPhase,
     questionState, settingsOpen, settings, transcript, transcriptDraft,
     analysisFocus, ALL_ANALYSIS_SECTIONS,
   } from '../lib/store.js';
@@ -211,7 +211,11 @@
         disabled={analyzing}
       >{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
       <button class="btn btn-ghost" on:click={analyze} disabled={analyzing || asking || $transcriptDraft}>{$t('summary.refresh')}</button>
-      <button class="btn btn-primary" on:click={saveAnalysis} disabled={analyzing || asking}>{$t('summary.save')}</button>
+      <!-- Saved-on-disk state mirrors the providers' "Provider active" button:
+           disabled, but the label says why instead of silently dead-ending. -->
+      <button class="btn btn-primary" on:click={saveAnalysis} disabled={analyzing || asking || $analysisSaved}>
+        {$t($analysisSaved ? 'summary.saved' : 'summary.save')}
+      </button>
     </div>
   {/if}
 

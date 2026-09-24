@@ -918,6 +918,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   naming stream/stream_options/unknown parameter
   (`_stream_rejected`) gets exactly one automatic blocking retry without
   the stream keys.
+- **Saved state** — the bridge tracks `_analysis_saved` and publishes it
+  as the `analysis_saved` boolean event: `true` when the visible summary
+  is on disk (loaded meeting, successful `save_analysis`, fresh run whose
+  auto-save persisted), `false` when a run starts or the workspace clears,
+  and with the actual autosave outcome (auto-save on but the transcript
+  not yet saved stays honestly `false`). The transcription-start reset and
+  the cancel-retranscription snapshot/restore carry the flag too. The
+  frontend uses it to disable the Summary Save button with a "Saved"
+  label instead of offering a meaningless second save.
 - **Groq transport** (`analysis/groq.py`): reuses the transcription
   `GROQ_API_KEY`; curated catalog (`config.GROQ_ANALYSIS_MODELS`):
   `groq/compound` (default), `groq/compound-mini`,

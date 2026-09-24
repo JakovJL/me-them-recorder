@@ -529,6 +529,7 @@ export default {
   'transcript.draftFailedDesc': 'Чернетка наживо залишається доступною. Скористайтеся «Транскрибувати знову», щоб повторити обробку збереженого вихідного аудіо.',
   'summary.refresh': 'Оновити',
   'summary.save': 'Зберегти',
+  'summary.saved': 'Збережено',
   'summary.createSummary': 'Створити підсумок',
   'summary.reasoningOn': 'Міркування: увімк',
   'summary.reasoningOff': 'Міркування: вимк',

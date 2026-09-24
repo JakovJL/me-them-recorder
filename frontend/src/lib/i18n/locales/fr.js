@@ -529,6 +529,7 @@ export default {
   'transcript.draftFailedDesc': 'Le brouillon en direct est toujours disponible. Utilisez « Transcrire à nouveau » pour réessayer le traitement de l’audio source sauvegardé.',
   'summary.refresh': 'Actualiser',
   'summary.save': 'Sauvegarder',
+  'summary.saved': 'Enregistré',
   'summary.createSummary': 'Créer le résumé',
   'summary.reasoningOn': 'Raisonnement : activé',
   'summary.reasoningOff': 'Raisonnement : désactivé',

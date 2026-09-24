@@ -529,6 +529,7 @@ export default {
   'transcript.draftFailedDesc': 'ライブドラフトは引き続き利用可能です。「再文字起こし」を使用して保存済みソース音声の処理を再試行してください。',
   'summary.refresh': '更新',
   'summary.save': '保存',
+  'summary.saved': '保存済み',
   'summary.createSummary': '要約を作成',
   'summary.reasoningOn': '思考: オン',
   'summary.reasoningOff': '思考: オフ',

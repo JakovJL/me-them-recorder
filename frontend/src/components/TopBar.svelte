@@ -2,7 +2,6 @@
   import { call } from '../lib/bridge.js';
   import { settings, status, updateDialogOpen, updateStatus, recState, messages, messagesOpen, messagesUnread } from '../lib/store.js';
   import { t, msg } from '../lib/i18n.svelte.js';
-  import Logo from './Logo.svelte';
   import { AlertTriangle, Download } from 'lucide-svelte';
 
   // Tally lamp: like a camera's REC light, it stays lit for the whole
@@ -32,7 +31,6 @@
 
 <div class="titlebar pywebview-drag-region">
   <div class="identity">
-    <span class="logo"><Logo /></span>
     <span class="title">Me/Them Recorder</span>
     <span class="version">v{$settings.version}</span>
     {#if tallyOn}
@@ -85,7 +83,6 @@
     user-select: none;
   }
   .identity { display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; }
-  .logo { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; }
   .title {
     font-size: var(--font-size-body);
     font-weight: var(--font-weight-semibold);

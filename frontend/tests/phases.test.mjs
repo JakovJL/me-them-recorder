@@ -6,7 +6,7 @@ import { setupPywebviewMock } from './helpers.mjs';
 setupPywebviewMock();
 
 const { createPhaseState, applyPhaseEvent, visiblePhases, PHASES, REASONING_TAIL_CHARS } = await import('../src/lib/analysisPhases.js');
-const { analysisPhase } = await import('../src/lib/store.js');
+const { analysisPhase, analysisSaved } = await import('../src/lib/store.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 
 const WINDOW = 'x'.repeat(350);
@@ -183,5 +183,16 @@ describe('bridge analysis_phase wiring', () => {
     applyEvent({ kind: 'analysis_phase', payload: { phase: 'send', part: 1, parts: 1 } });
     applyEvent({ kind: 'analysis_done', payload: { summary: 'done' } });
     assert.equal(get(analysisPhase), null);
+  });
+});
+
+describe('analysisSaved flag', () => {
+  test('analysis_saved dispatch drives the store; anything non-true is unsaved', () => {
+    applyEvent({ kind: 'analysis_saved', payload: true });
+    assert.equal(get(analysisSaved), true);
+    applyEvent({ kind: 'analysis_saved', payload: false });
+    assert.equal(get(analysisSaved), false);
+    applyEvent({ kind: 'analysis_saved', payload: 1 });
+    assert.equal(get(analysisSaved), false);
   });
 });

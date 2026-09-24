@@ -529,6 +529,7 @@ export default {
   'transcript.draftFailedDesc': '实时草稿仍然可用。使用"重新转录"重试处理已保存的源音频。',
   'summary.refresh': '刷新',
   'summary.save': '保存',
+  'summary.saved': '已保存',
   'summary.createSummary': '生成摘要',
   'summary.reasoningOn': '思考：开',
   'summary.reasoningOff': '思考：关',

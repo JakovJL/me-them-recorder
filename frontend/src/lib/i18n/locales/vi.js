@@ -529,6 +529,7 @@ export default {
   'transcript.draftFailedDesc': 'Bản nháp trực tiếp vẫn khả dụng. Dùng “Phiên âm lại” để thử lại xử lý âm thanh nguồn đã lưu.',
   'summary.refresh': 'Làm mới',
   'summary.save': 'Lưu',
+  'summary.saved': 'Đã lưu',
   'summary.createSummary': 'Tạo tóm tắt',
   'summary.reasoningOn': 'Suy luận: bật',
   'summary.reasoningOff': 'Suy luận: tắt',

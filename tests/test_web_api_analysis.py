@@ -1026,8 +1026,13 @@ def test_fresh_analysis_autosaves_to_the_open_meeting(monkeypatch, tmp_path):
 
     assert api._analyzing is False
     assert api._last_analysis == payload  # still published to the workspace
+    assert api._analysis_saved is True
     assert (tmp_path / "meeting_left.analysis.json").is_file()
     assert (tmp_path / "meeting_left.summary.md").is_file()
+    assert any(
+        e["kind"] == "analysis_saved" and e["payload"] is True
+        for e in events
+    )
     assert any(
         e["kind"] == "status"
         and e["payload"] == {"key": "status.analysisSaved",
@@ -1056,11 +1061,47 @@ def test_fresh_analysis_autosave_disabled_keeps_manual_save(monkeypatch, tmp_pat
     events = api.poll()
 
     assert api._last_analysis is not None
+    assert api._analysis_saved is False
+    assert any(
+        e["kind"] == "analysis_saved" and e["payload"] is False
+        for e in events
+    )
     assert not (tmp_path / "meeting_left.analysis.json").exists()
     assert any(
         e["kind"] == "status"
         and e["payload"].get("key") == "status.analysisReady"
         for e in events
+    )
+
+
+def test_manual_save_analysis_emits_saved_flag(monkeypatch, tmp_path):
+    """The manual Save is what flips `analysis_saved` back to True when the
+    auto-save did not run — the frontend's disabled "nothing to save" state."""
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)
+    api.settings.auto_save_analysis = False
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    api.poll()
+    assert api._analysis_saved is False
+
+    assert api.save_analysis()["ok"] is True
+    save_events = api.poll()
+    assert api._analysis_saved is True
+    assert any(
+        e["kind"] == "analysis_saved" and e["payload"] is True
+        for e in save_events
     )
 
 

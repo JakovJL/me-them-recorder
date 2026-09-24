@@ -101,6 +101,10 @@ export const transcriptionProgress = writable([0, 0]);
 // granular progress of its own.
 export const transcriptionStage = writable('transcribing');
 export const analysis = writable(null);
+// Whether the summary in `$analysis` is already on disk (backend
+// `analysis_saved` events: autosave outcome, manual save, loaded meeting).
+// False = the Save action has something to write, so fail-open.
+export const analysisSaved = writable(false);
 export const analysisState = writable('idle');
 export const analysisError = writable('');
 export const analysisProgress = writable([0, 0]);
@@ -384,6 +388,7 @@ export function resetRecordingUi() {
   transcriptionError.set('');
   transcriptionWarning.set('');
   analysis.set(null);
+  analysisSaved.set(false);
   analysisState.set('idle');
   analysisError.set('');
   analysisProgress.set([0, 0]);

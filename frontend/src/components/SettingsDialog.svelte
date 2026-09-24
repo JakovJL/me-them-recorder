@@ -51,9 +51,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   let activeSection = 'models';
   // Row index of the active section for the left menu's sliding tonal plate.
   $: navIndex = settingsNavIndex(activeSection);
-  // The dialog header shows the active section as a console path
-  // (SETTINGS → MODELS) so you always know which bay you are in.
-  $: sectionLabel = $t(SETTINGS_NAV[navIndex].labelKey);
   let mcpClients = [];
   let mcpManualJson = '';
   let manualJsonOpen = false;
@@ -421,7 +418,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     size="xl"
     headBordered
     title={$t('settings.title')}
-    subtitle={sectionLabel}
     onClose={close}
     closeAriaLabel={$t('settings.close')}
   >

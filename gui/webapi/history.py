@@ -138,9 +138,12 @@ class HistoryMixin:
             if analysis_running_here:
                 self._last_analysis = None
                 self._analysis_state = "running"
+                self._analysis_saved = False
             else:
                 self._last_analysis = saved_analysis
                 self._analysis_state = "ready" if saved_analysis else "idle"
+                # Loaded from the meeting's sidecar files: already on disk.
+                self._analysis_saved = bool(saved_analysis)
             self._analysis_error = ""
             self._question_state = "running" if question_running_here else "idle"
             self._question_error = ""
@@ -151,6 +154,7 @@ class HistoryMixin:
             # goes — can emit its completion. That ordering is what guarantees a
             # "running" workspace is always resolved by the job that owns it.
             self._put("analysis_done", self._last_analysis)
+            self._put("analysis_saved", self._analysis_saved)
             self._put("analysis_state", self._analysis_state)
             self._put("analysis_error", "")
             self._put("question_restore", list(self._question_history))
@@ -281,12 +285,14 @@ class HistoryMixin:
             self._last_analysis = None
             self._analysis_state = "idle"
             self._analysis_error = ""
+            self._analysis_saved = False
             self._question_state = "idle"
             self._question_error = ""
             self._question_history = []
             self._put("done", (stem, [], "saved"))
             self._put("has_transcript", False)
             self._put("analysis_done", None)
+            self._put("analysis_saved", False)
             self._put("analysis_state", "idle")
             self._put("question_reset", None)
         self._emit_meeting_history()

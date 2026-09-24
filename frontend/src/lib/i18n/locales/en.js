@@ -526,6 +526,7 @@ export default {
   'transcript.draftFailedDesc': 'The live draft is still available. Use “Transcribe again” to retry processing the saved source audio.',
   'summary.refresh': 'Refresh',
   'summary.save': 'Save',
+  'summary.saved': 'Saved',
   'summary.createSummary': 'Create summary',
   'summary.reasoningOn': 'Reasoning: on',
   'summary.reasoningOff': 'Reasoning: off',

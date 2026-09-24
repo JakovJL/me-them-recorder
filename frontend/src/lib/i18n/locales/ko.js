@@ -529,6 +529,7 @@ export default {
   'transcript.draftFailedDesc': '실시간 초안은 계속 사용할 수 있습니다. "다시 전사"를 사용하여 저장된 원본 오디오 처리를 다시 시도하세요.',
   'summary.refresh': '새로 고침',
   'summary.save': '저장',
+  'summary.saved': '저장됨',
   'summary.createSummary': '요약 생성',
   'summary.reasoningOn': '추론: 켬',
   'summary.reasoningOff': '추론: 끔',

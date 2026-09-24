@@ -362,6 +362,7 @@ class GlossaryMixin:
                 getattr(self, "_last_segments_raw", []) or []
             ),
             "analysis": copy.deepcopy(getattr(self, "_last_analysis", None)),
+            "analysis_saved": bool(getattr(self, "_analysis_saved", False)),
             "analysis_state": getattr(self, "_analysis_state", "idle"),
             "analysis_error": copy.deepcopy(getattr(self, "_analysis_error", "")),
             "content_dirty": bool(
@@ -434,9 +435,11 @@ class GlossaryMixin:
                 snapshot["content_dirty"] or snapshot["saved_after_apply"]
             )
             self._last_analysis = copy.deepcopy(snapshot["analysis"])
+            self._analysis_saved = bool(snapshot.get("analysis_saved", False))
             self._analysis_state = snapshot["analysis_state"]
             self._analysis_error = copy.deepcopy(snapshot["analysis_error"])
         self._put("analysis_done", self._last_analysis)
+        self._put("analysis_saved", self._analysis_saved)
         self._put("analysis_state", self._analysis_state)
         self._put("analysis_error", self._analysis_error)
         self._clear_questions()

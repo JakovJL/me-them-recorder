@@ -529,6 +529,7 @@ export default {
   'transcript.draftFailedDesc': 'Draf langsung masih tersedia. Gunakan “Transkripsi lagi” untuk mencoba ulang pemrosesan audio sumber yang tersimpan.',
   'summary.refresh': 'Segarkan',
   'summary.save': 'Simpan',
+  'summary.saved': 'Tersimpan',
   'summary.createSummary': 'Buat ringkasan',
   'summary.reasoningOn': 'Penalaran: aktif',
   'summary.reasoningOff': 'Penalaran: nonaktif',
