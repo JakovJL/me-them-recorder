@@ -11,11 +11,60 @@
   // states like the Questions welcome that center their content vertically.
   // The wrapper is still collapsed to zero when closed, so it never squeezes
   // sibling content.
+  //
+  // Once the expand transition settles, the clip stops hiding overflow: an
+  // open Dropdown's absolutely-positioned option list must be able to escape
+  // the panel instead of being sliced at its bottom edge (the Cerebras
+  // reasoning dropdown hid its third option exactly there). Collapsing
+  // re-arms the clip immediately. Panels that mount already open never run
+  // the transition at all, so they settle on mount; under reduced motion no
+  // transitionend fires, so a zero transition duration settles too.
+  import { onMount } from 'svelte';
   export let open = false;
   export let stretch = false;
+
+  let settled = false;
+  let wrapper;
+  $: if (!open) settled = false;
+  $: if (open && wrapper && transitionsOff(wrapper)) settled = true;
+  onMount(() => {
+    // A panel mounted already open never runs its expand transition (the
+    // class is present at insertion, so no transitionstart/end fires) —
+    // there is nothing to wait for, so settle right away. Reachable after a
+    // view remount (e.g. the Recorder import card driven by module stores).
+    if (open) settled = true;
+  });
+  // Real browsers always report a used duration ('0s, 0s' when none,
+  // '0.22s, 0.22s' for our two properties); an empty string means the
+  // environment computes no transitions at all (test DOM) — both count as
+  // "no expand animation", so the settled state applies synchronously.
+  function transitionsOff(el) {
+    const d = getComputedStyle(el).transitionDuration;
+    return !d || d.split(',').every((v) => parseFloat(v) === 0);
+  }
+  function settle(event) {
+    // Only the wrapper's own expand may settle the clip. The collapse ends
+    // with the same property name — settling there would leave overflow
+    // visible on a closed (0fr) panel and bleed its content.
+    if (
+      open
+      && event.target === event.currentTarget
+      && event.propertyName === 'grid-template-rows'
+    ) {
+      settled = true;
+    }
+  }
 </script>
 
-<div class="expandable" class:open class:stretch inert={!open}>
+<div
+  class="expandable"
+  bind:this={wrapper}
+  class:open
+  class:stretch
+  class:settled
+  inert={!open}
+  on:transitionend={settle}
+>
   <div class="clip">
     <slot />
   </div>
@@ -39,6 +88,9 @@
   .clip {
     min-height: 0;
     overflow: hidden;
+  }
+  .expandable.settled .clip {
+    overflow: visible;
   }
   @media (prefers-reduced-motion: reduce) {
     .expandable { transition: none; }

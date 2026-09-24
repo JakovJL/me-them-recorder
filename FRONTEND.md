@@ -854,7 +854,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   transient toast layer.
 - `EmptyState.svelte`, `Expandable.svelte`, `Dropdown.svelte` — shared
   primitives: the tinted-icon empty state; the reduced-motion-safe
-  `grid-rows` collapsible; and the themed listbox that replaces every
+  `grid-rows` collapsible (its clip hides overflow only while
+  animating — once the expand settles it releases to `overflow: visible`,
+  so an open Dropdown list escapes the panel instead of being sliced at
+  its bottom edge, and collapse re-arms the clip); and the themed listbox
+  that replaces every
   native `<select>` (options carry `icon` (download / spinner), `badge`,
   `percent`; grouped options, check-mark, rotating chevron, keyboard nav,
   click-outside, a `title` tooltip on the trigger). `logo.ico` in

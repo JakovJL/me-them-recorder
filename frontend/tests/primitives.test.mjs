@@ -319,12 +319,42 @@ describe('Expandable', () => {
     }
   });
 
-  test('open: adds the open class and removes inert', () => {
+  test('open: adds the open class and removes inert', async () => {
     const { cleanup } = render(components.Expandable, { open: true });
     try {
       const wrap = document.querySelector('.expandable');
       assert.ok(wrap.classList.contains('open'), 'open class while expanded');
       assert.equal(wrap.inert, false, 'expanded content is focusable');
+      await tick();
+      // While the expand transition runs the clip still hides overflow
+      // (the grid-rows trick needs it); jsdom reports transitions as 0s,
+      // so the settled state is reached synchronously — exactly the
+      // reduced-motion path. The settled class is what releases
+      // `.expandable.settled .clip` to overflow: visible in theme terms;
+      // jsdom cannot cascade component styles, so the class is the proof.
+      assert.ok(wrap.classList.contains('settled'),
+        'zero-transition (reduced motion) settles immediately');
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('settled only comes from the expand end, never from a closed panel', async () => {
+    // The collapse transition ends with the same property name; settling on
+    // it would leave overflow visible on a closed (0fr) panel and bleed its
+    // content. (The harness cannot mutate a mounted component's props, so
+    // the open->closed re-arm is pinned through this guard instead: the same
+    // `open` check keeps a closed panel from ever gaining the class.)
+    const { cleanup } = render(components.Expandable, { open: false });
+    try {
+      await tick();
+      const wrap = document.querySelector('.expandable');
+      wrap.dispatchEvent(new window.TransitionEvent('transitionend', {
+        propertyName: 'grid-template-rows', bubbles: true,
+      }));
+      await tick();
+      assert.ok(!wrap.classList.contains('settled'),
+        'a closed panel must keep its clip (the 0fr track relies on it)');
     } finally {
       cleanup();
     }
