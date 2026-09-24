@@ -549,10 +549,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   compact source-audio
   player (`AudioPlayer.svelte`, fed by `get_meeting_audio`; the Call
   me/them tracks play in sync; hidden once the audio is gone) + the
-  background-job chip: the summary chip
-  pins for the whole run, the question chip appears only once the user is
-  actually away from the Questions tab (the workspace is the active view
-  AND the tab is selected), and an answer landing unseen turns it into an
+  background-job chip: the summary chip and the question chip both appear
+  only once the user is actually away from their tab (the workspace is the
+  active view AND the tab is selected — on the Summary tab the live phase
+  card already narrates the run), and an answer landing unseen turns the
+  question chip into an
   **answer ready** jump that reopens the meeting on the Questions tab.
   Recording transport lives ONLY in `Recorder.svelte`; a completed
   transcript can be saved while analysis/Q&A runs.

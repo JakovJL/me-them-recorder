@@ -39,6 +39,10 @@
   }
   $: questionReadyAway = $questionState === 'ready' && !$questionAnswerSeen
     && !onQuestionsTab;
+  // The running summary gets the same treatment as a running question: while
+  // the Summary tab is open, the live phase card in the workspace already tells
+  // the whole story and the sidebar chip would be a duplicate.
+  $: onSummaryTab = $view === 'transcript' && $meetingTab === 'summary';
 
   function openQuestions() {
     questionAnswerSeen.set(true);
@@ -413,7 +417,10 @@
 
   <AudioPlayer />
 
-  {#if analyzing}
+  {#if analyzing && !onSummaryTab}
+    <!-- Same rule as the question chip below: the Summary tab's phase card
+         already owns the narration; the chip earns its place once the user
+         leaves (another tab, the recorder). -->
     <div class="hint background-job">
       <Loader2 class="spin" size={15} />
       <span class="bg-copy">

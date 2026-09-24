@@ -78,7 +78,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1252 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 24 files, 545 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 24 files, 546 tests
 tools/review.sh                # review the staged diff before committing
 ```
 
@@ -89,10 +89,9 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 ## Status
 
-Current release: **v0.1.0-alpha.255** — the summary Save button now disables
-with a "Saved" label once the summary is on disk (explicit `analysis_saved`
-bridge events instead of guessing from statuses), the app logo left the UI
-chrome (window/tray/exe icons unchanged), and the Settings header lost its
-section subtitle. The single source of truth is `config.APP_VERSION` — keep
+Current release: **v0.1.0-alpha.256** — the running-summary chip in the
+right sidebar appears only away from the Summary tab: while the tab is
+open, its live phase card already narrates the run (same rule as the
+Questions chip). The single source of truth is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in
 [`docs/RELEASE_HISTORY.md`](./docs/RELEASE_HISTORY.md).

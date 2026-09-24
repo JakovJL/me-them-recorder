@@ -17,6 +17,7 @@ setupPywebviewMock({
 
 const {
   settings, questionHistory, questionState, questionAnswerSeen, meetingTab, view,
+  analysisState,
 } = await import('../src/lib/store.js');
 const { askQuestion } = await import('../src/lib/recorder.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
@@ -145,6 +146,31 @@ describe('sidebar question plate', () => {
     } finally {
       unmount(instance);
       applyEvent({ kind: 'question_state', payload: 'idle' });
+    }
+  });
+
+  test('running summary: plate hides on the Summary tab, shows elsewhere', async () => {
+    applyEvent({ kind: 'analysis_state', payload: 'running' });
+    view.set('transcript');
+    meetingTab.set('summary');
+    const instance = mountSidebar();
+    try {
+      await tick();
+      assert.equal(document.querySelectorAll('.background-job').length, 0,
+        'the workspace phase card already narrates the run on its own tab');
+      meetingTab.set('questions');
+      await tick();
+      assert.equal(document.querySelectorAll('.background-job').length, 1);
+      // Leaving through the nav (recorder) counts as away from the Summary
+      // tab even though meetingTab still points at it.
+      view.set('recorder');
+      meetingTab.set('summary');
+      await tick();
+      assert.equal(document.querySelectorAll('.background-job').length, 1,
+        'the recorder view must still show the running-summary plate');
+    } finally {
+      unmount(instance);
+      applyEvent({ kind: 'analysis_state', payload: 'idle' });
     }
   });
 
