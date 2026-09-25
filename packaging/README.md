@@ -218,6 +218,15 @@ pipeline; this list exists so the next person recognises the symptom.
   they are collected by PyInstaller's built-in hooks. Only add packages that
   genuinely need explicit collection (plugin loaders, model architectures,
   data-file readers like `lightning_fabric`).
+- **`ModuleNotFoundError: No module named 'pkg_resources'` at WhisperX/pyannote import.**
+  The pinned `ctranslate2==4.4.0` imports `pkg_resources`, which `setuptools>=81`
+  removed. Every environment the pipeline creates is capped with
+  `setuptools<80` (dev venv in `tools/install.ps1` + `requirements.txt`, CPU
+  runtime venv and the shared build venv in `tools/build_release.ps1`). If you
+  see this error, the venv was upgraded past the cap — run
+  `pip install "setuptools<80"` in it and rebuild. The GPU Local Runtime is
+  built from the shared dev venv, so an uncapped venv would freeze a broken
+  runtime archive.
 - **Smoke test times out at 300s with no `NameError`.** Check that
   `runtime_bootstrap.py` does not re-enable `sys.settrace` (it traced every
   runtime hook frame and made the frozen import pathologically slow). The hook

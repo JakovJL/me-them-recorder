@@ -18,6 +18,8 @@
 
 # --- GPU stack (torch installed separately via CUDA index) ---
 ctranslate2==4.4.0
+# ctranslate2 4.4.0 imports pkg_resources at import time; setuptools>=81 removed it.
+setuptools<80
 
 # --- Transcription ---
 faster-whisper==1.1.0          # whisperx requires >=1.0.3, resolves to 1.1.0

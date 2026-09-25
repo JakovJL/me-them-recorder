@@ -89,10 +89,11 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 ## Status
 
-Current release: **v0.1.0-alpha.258** — dropdown lists inside settings
-accordions (the Cerebras reasoning-effort picker hid its "High" option) are
-no longer sliced at the panel edge: an expanded accordion releases its
-overflow clip once the open animation settles. The single source of truth
+Current release: **v0.1.0-alpha.259** — local (WhisperX) transcription works
+again after pip tooling upgraded setuptools past 81, which removed
+`pkg_resources` that the pinned `ctranslate2` imports at startup; the installer
+and `requirements.txt` now cap `setuptools<80`, matching the release builder.
+The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in
 [`docs/RELEASE_HISTORY.md`](./docs/RELEASE_HISTORY.md).

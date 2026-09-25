@@ -473,6 +473,13 @@ try {
         Invoke-Checked "Собираем MCP-сервер" $Python $McpPyInstallerArguments
 
         if (-not $SkipRuntime) {
+            # The GPU runtime is built from the shared .venv. setuptools>=81
+            # removed pkg_resources, which the pinned ctranslate2 4.4.0 imports
+            # at import time - a build on such a venv would freeze a broken
+            # runtime. Enforce the cap before PyInstaller analysis touches it.
+            Invoke-Checked "Проверяем setuptools<80 в сборочном окружении" $Python @(
+                "-m", "pip", "install", "setuptools<80"
+            )
             $RuntimePyInstallerArguments = @(
                 "-m", "PyInstaller",
                 "--noconfirm",
