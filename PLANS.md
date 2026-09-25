@@ -622,6 +622,27 @@ Upstream-факты уточнены: whisperx 3.8.6 уже пинует `ctrans
   v4 + новая публикация обоих runtime-архивов; до тех пор пин `setuptools<80`
   остаётся правильной защитой. Сам venv возвращён на ct2 4.4.0 и верифицирован
   (импорт + GPU forward + 1254 теста).
+- Спайк Task 1 (2026-09-25, `scratch/v4spike`, go/no-go):
+  resolved-набор — torch 2.8.0+cu126 (cuDNN 9.10.02), whisperx 3.8.6,
+  ctranslate2 4.8.2, faster-whisper 1.2.1, pyannote.audio 4.0.7,
+  numpy 2.5.3, pandas 3.0.6, scipy 1.18.1, transformers 4.57.6,
+  torchcodec 0.7.0 (тянулся whisperx'ом). Probe 1: GPU-транскрипция
+  large-v3-turbo + align по русскому wav2vec2 — OK, пик VRAM 1.8 GB;
+  `transcribe()` → dict `{'segments','language'}`; align-модель ищется в
+  `model_dir=MODELS_CACHE` (корень `models/`, не `hub`) — наш вызов верен.
+  torchcodec без ffmpeg-DLL не работает, но для нас не нужен: диаризация
+  кормит pyannote in-memory waveform-dict, декодирования файлов нет; VAD
+  whisperx 3.8.6 грузит свой встроенный чекпойнт. Probe 2/3: классический
+  3.1-пайплайн на pyannote 4.0.x мёртв — 4.0.0/4.0.2 падают на torch-2.8
+  `weights_only` (старые чекпойнты с `TorchVersion`), 4.0.7 алиасит
+  `speaker-diarization-3.1` на гейтнутую `speaker-diarization-community-1`
+  (403 без принятия условий; токен из `.env` принимается). Allowlist-шима
+  отвергнута (перебор произвольных pickle-глобалов старых чекпойнтов).
+  **Итог спайка: условное GO** — транскрипционная ветка готова целиком;
+  диаризация v4 = community-1, единственный блокер — принятие условий
+  https://hf.co/pyannote/speaker-diarization-community-1 под аккаунтом
+  токена из `.env` (действие пользователя в браузере). После принятия:
+  Probe 2 онлайн + офлайн-репа, затем Task 2 (миграция venv).
 
 ## Рефакторинг: разбить крупные файлы (записано 2026-09-15, актуализировано 2026-09-20)
 
