@@ -338,11 +338,21 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 ## Local model management (`model_manager.py`, `transcribe/engine_pool.py`)
 
 - `MODEL_CATALOG`: frozen tuple of `ModelInfo` — four Whisper sizes
-  (small/medium/large-v3-turbo [default]/large-v3) + pyannote 3.1; each
+  (small/medium/large-v3-turbo [default]/large-v3) + pyannote; each
   carries the HF repo id, approximate size, speed/accuracy meters, a
   localized description key, and `languages` (`None` = all). The turbo
   checkpoint is hosted by `mobiuslabsgmbh` (Systran never published a
   CT2 turbo), so cache paths derive from the repo id, not a vendor prefix.
+  The pyannote entry keeps the stable `pyannote-3.1` id but its repo is the
+  community-1 pipeline: on a pyannote 4 stack, 4.0.7 aliases
+  `speaker-diarization-3.1` to `speaker-diarization-community-1`, and
+  `required_pyannote_repos()` therefore adds the community-1 repo (HF-gated —
+  one-time terms acceptance under the token's account is required). The
+  requirement is gated on the installed pyannote major (`pyannote_stack_major()`
+  — process metadata for source runs; for frozen apps the installed runtime
+  manifest's `dependencies.pyannote.audio`, written by `build_runtime_pack.py`,
+  memoized per process): a v3 install keeps working with only the classic
+  repos and is never told to fetch the gated one.
 - `scan_models(cache)` walks the HF layout: Whisper under
   `models--<repo with "/"→"--">/snapshots/*/`, pyannote under
   `hub/models--pyannote--*`; returns `{models, total_bytes, cache_path}`
@@ -1103,7 +1113,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `pyannote_diar.py`: `diarize(audio, min_speakers, max_speakers)` —
   soundfile decode, in-memory 16 kHz waveform to pyannote, turns back;
   `DiarizationError` on failure (the transcription layer converts it into
-  a warning-bearing partial success so usable text is retained).
+  a warning-bearing partial success so usable text is retained). The
+  pipeline loads by the stable `pyannote/speaker-diarization-3.1` name
+  (pyannote 4.0.7 resolves it to community-1) with `token=` — the v4
+  rename of the removed `use_auth_token=` — falling back for 3.x installs;
+  the v4 `DiarizeOutput` result is unwrapped through
+  `.exclusive_speaker_diarization` (a bare 3.x `Annotation` still works).
 - `merge.py`: `merge(segments, turns)` fuses turns into `Segment`s by
   timeline overlap.
 - `assign.py`: `assign_speaker_ids` (raw voices → stable

@@ -50,9 +50,23 @@ def _make_whisper_cache(
     return repo
 
 
-def _make_pyannote_cache(cache: Path) -> list[Path]:
+def _make_pyannote_cache(
+    cache: Path, monkeypatch=None, *, monkeypatch_major: int = 3
+) -> list[Path]:
+    """Build a complete pyannote cache for the required repo set.
+
+    ``monkeypatch_major`` pins the pyannote major the probe reports, so the
+    fixture is immune to the ambient venv: pass 3 for the classic repos, 4
+    to also fetch community-1. ``monkeypatch`` is the pytest fixture (needed
+    to install the pin); optional only so legacy callers can omit it when
+    they already pin the probe themselves.
+    """
+    if monkeypatch is not None:
+        monkeypatch.setattr(
+            model_manager, "pyannote_stack_major", lambda: monkeypatch_major
+        )
     repos = []
-    for name in model_manager.PYANNOTE_REPOS:
+    for name in model_manager.required_pyannote_repos():
         repo = cache / "hub" / f"models--{name.replace('/', '--')}"
         snap = repo / "snapshots" / "rev1"
         snap.mkdir(parents=True)
@@ -95,12 +109,40 @@ def test_is_whisper_downloaded_checks_required_files_and_marker(tmp_path):
     assert model_manager.is_whisper_downloaded("medium", tmp_path) is False
 
 
-def test_is_pyannote_downloaded_requires_all_repos(tmp_path):
+def test_is_pyannote_downloaded_requires_all_repos(tmp_path, monkeypatch):
     assert model_manager.is_pyannote_downloaded(tmp_path) is False
-    repos = _make_pyannote_cache(tmp_path)
+    repos = _make_pyannote_cache(tmp_path, monkeypatch, monkeypatch_major=3)
     assert model_manager.is_pyannote_downloaded(tmp_path) is True
     (repos[0] / "snapshots" / "rev1" / "config.yaml").write_bytes(b"truncated")
     assert model_manager.is_pyannote_downloaded(tmp_path) is False
+
+
+def test_is_pyannote_downloaded_v4_requires_community1(tmp_path, monkeypatch):
+    """A complete v3 cache must NOT count as installed on a v4 stack.
+
+    pyannote 4.0.7 resolves speaker-diarization-3.1 to community-1, so with
+    only the v3 dirs present the check has to say "not downloaded" — the
+    Settings tab must offer the community-1 download, not silently pass.
+    """
+    monkeypatch.setattr(model_manager, "pyannote_stack_major", lambda: 4)
+    for name in model_manager.PYANNOTE_REPOS:
+        repo = tmp_path / "hub" / f"models--{name.replace('/', '--')}"
+        snap = repo / "snapshots" / "rev1"
+        snap.mkdir(parents=True)
+        (snap / "config.yaml").write_bytes(b"a: 1")
+        _mark_complete(repo)
+    assert model_manager.is_pyannote_downloaded(tmp_path) is False
+
+    # Adding community-1 completes the v4 requirement set.
+    repo = (
+        tmp_path / "hub"
+        / "models--pyannote--speaker-diarization-community-1"
+    )
+    snap = repo / "snapshots" / "rev1"
+    snap.mkdir(parents=True)
+    (snap / "config.yaml").write_bytes(b"a: 1")
+    _mark_complete(repo)
+    assert model_manager.is_pyannote_downloaded(tmp_path) is True
 
 
 def test_dir_bytes_skips_symlinks_and_missing(tmp_path):
@@ -195,7 +237,7 @@ def test_delete_unknown_model_is_refused(tmp_path):
 
 
 def test_delete_pyannote_removes_all_repos_and_resets_cache(tmp_path, monkeypatch):
-    repos = _make_pyannote_cache(tmp_path)
+    repos = _make_pyannote_cache(tmp_path, monkeypatch, monkeypatch_major=3)
     expected_freed = sum(model_manager.dir_bytes(repo) for repo in repos)
     import diarize.pyannote_diar as pyannote_diar
 

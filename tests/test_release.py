@@ -112,7 +112,7 @@ def test_base_bundle_excludes_local_ml_and_runtime_bundle_collects_it():
 
     for package in ("torch", "torchaudio", "whisperx", "pyannote"):
         assert f'"{package}"' in base.split("excludes=[", 1)[1]
-    for package in ("whisperx", "ctranslate2", "pyannote.audio", "speechbrain"):
+    for package in ("whisperx", "ctranslate2", "pyannote.audio", "pyannoteai"):
         assert f'"{package}"' in runtime
     assert 'name="MeThemLocalRuntime"' in runtime
     assert "console=True" in runtime

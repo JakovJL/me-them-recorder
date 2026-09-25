@@ -84,11 +84,18 @@ def load_pipeline(use_token: Optional[str] = None) -> _CachedPipeline:
         device = _resolve_device()
         log.info("pyannote: loading %s on %s", PYANNOTE_MODEL, device)
         try:
+            import inspect
+
             with offline_hf(MODELS_CACHE / "hub"):
+                # pyannote 4 renamed use_auth_token -> token; pick the kwarg
+                # the installed version actually accepts (a TypeError retry
+                # would mask the real error with a bogus-kwarg message).
+                params = inspect.signature(Pipeline.from_pretrained).parameters
+                token_kwarg = "token" if "token" in params else "use_auth_token"
                 pipeline = Pipeline.from_pretrained(
                     PYANNOTE_MODEL,
-                    use_auth_token=token,
                     cache_dir=str(MODELS_CACHE / "hub"),
+                    **{token_kwarg: token},
                 )
             if pipeline is None:
                 raise RuntimeError("pyannote returned no pipeline")
@@ -101,7 +108,8 @@ def load_pipeline(use_token: Optional[str] = None) -> _CachedPipeline:
         except Exception as exc:
             raise DiarizationError(
                 f"Не удалось загрузить pyannote ({exc}). Проверьте HF_TOKEN и что "
-                f"вы приняли условия модели {PYANNOTE_MODEL}."
+                f"вы приняли условия модели {PYANNOTE_MODEL} (для pyannote 4 — "
+                f"speaker-diarization-community-1)."
             ) from exc
 
         _CACHE = _CachedPipeline(pipeline=pipeline, device=device)
@@ -131,12 +139,20 @@ def diarize(audio_path: Path, min_speakers: Optional[int] = None,
             "waveform": torch.from_numpy(samples).unsqueeze(0),
             "sample_rate": 16000,
         }
-        annotation = cached.pipeline(audio, **kwargs)
+        output = cached.pipeline(audio, **kwargs)
     except Exception as exc:
         raise DiarizationError(f"Диаризация не удалась: {exc}") from exc
 
+    # pyannote 4 returns a DiarizeOutput wrapper; its turn source is the
+    # exclusive-speaker Annotation. Older 3.x returned the Annotation itself.
+    annotation = (
+        output.exclusive_speaker_diarization
+        if hasattr(output, "exclusive_speaker_diarization")
+        else output
+    )
+
     turns: list[SpeakerTurn] = []
-    for turn, _, label in annotation.itertracks(yield_label=True):
+    for turn, _, label in annotation.itertracks(yield_label=True):  # noqa: B301
         turns.append(SpeakerTurn(start=float(turn.start), end=float(turn.end), speaker=str(label)))
     turns.sort(key=lambda t: t.start)
     log.info("pyannote: %d turns, speakers=%s",

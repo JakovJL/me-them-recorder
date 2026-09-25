@@ -26,7 +26,7 @@ for package in (
     "pyannote.database",
     "pyannote.metrics",
     "pyannote.pipeline",
-    "speechbrain",
+    "pyannoteai",
     "nltk",
     "pytorch_lightning",
     "lightning",

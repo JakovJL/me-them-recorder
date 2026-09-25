@@ -281,7 +281,9 @@ def test_diarizer_load_uses_managed_cache_explicitly(monkeypatch, tmp_path):
     diarizer = engine._get_diarizer()
 
     assert isinstance(diarizer, FakeDiarizationPipeline)
-    assert isinstance(diarizer.model, FakePipelineModel)
+    # The load site wraps the pipeline in _DiarizeOutputAdapter so whisperx's
+    # wrapper iterates the unwrapped Annotation on pyannote 3.x and 4.x alike.
+    assert isinstance(diarizer.model._pipeline, FakePipelineModel)
     assert captured["repo"] == "pyannote/speaker-diarization-3.1"
     assert captured["cache_dir"] == tmp_path / "hub"
     assert captured["use_auth_token"] == "hf_test"

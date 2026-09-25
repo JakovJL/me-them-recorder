@@ -108,8 +108,8 @@ def main() -> int:
     if "--smoke-test" in sys.argv:
         import ctranslate2  # noqa: F401
         import pyannote.audio  # noqa: F401
+        import pyannoteai  # noqa: F401  # pyannote 4 community-1 dependency
         import soundfile  # noqa: F401
-        import speechbrain  # noqa: F401
         import torch  # noqa: F401
         import torchaudio  # noqa: F401
         import whisperx  # noqa: F401

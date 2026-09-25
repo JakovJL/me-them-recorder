@@ -77,7 +77,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1254 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1265 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 24 files, 548 tests
 tools/review.sh                # review the staged diff before committing
 ```
@@ -89,10 +89,13 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 ## Status
 
-Current release: **v0.1.0-alpha.259** — local (WhisperX) transcription works
-again after pip tooling upgraded setuptools past 81, which removed
-`pkg_resources` that the pinned `ctranslate2` imports at startup; the installer
-and `requirements.txt` now cap `setuptools<80`, matching the release builder.
+Current release: **v0.1.0-alpha.260** — the diarization line moved to the
+pyannote community-1 pipeline (pyannote 4.0.7 aliases speaker-diarization-3.1
+to it; the model entry now downloads both repos and the HF terms acceptance
+is required once), with the pyannote-4 `token=` load contract and
+`DiarizeOutput` unwrapping; the runtime worker smoke and the Local Runtime
+spec track the v4 dependency set (`pyannoteai` replaces the dropped
+speechbrain).
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

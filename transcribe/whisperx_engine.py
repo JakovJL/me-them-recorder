@@ -464,14 +464,20 @@ class WhisperXEngine:
             return None
         configure_model_cache_environment(self.models_cache)
         try:
+            import inspect
             import torch  # type: ignore
             from pyannote.audio import Pipeline  # type: ignore
 
             with offline_hf(self.models_cache / "hub"):
+                # pyannote 4 renamed use_auth_token -> token; pick the kwarg
+                # the installed version actually accepts (a TypeError retry
+                # would mask the real error with a bogus-kwarg message).
+                params = inspect.signature(Pipeline.from_pretrained).parameters
+                token_kwarg = "token" if "token" in params else "use_auth_token"
                 model = Pipeline.from_pretrained(
                     "pyannote/speaker-diarization-3.1",
-                    use_auth_token=token,
                     cache_dir=self.models_cache / "hub",
+                    **{token_kwarg: token},
                 )
             if model is None:
                 raise RuntimeError("pyannote returned no pipeline")
@@ -483,11 +489,35 @@ class WhisperXEngine:
             diarizer = whisperx.DiarizationPipeline.__new__(
                 whisperx.DiarizationPipeline
             )
-            diarizer.model = model
+            # pyannote 4 returns a DiarizeOutput wrapper, but whisperx's
+            # DiarizationPipeline.__call__ iterates the result directly. The
+            # adapter exposes the exclusive-speaker Annotation on v4 and
+            # passes bare Annotations (3.x) through unchanged.
+            diarizer.model = _DiarizeOutputAdapter(model)
             return diarizer
         except Exception as exc:
             log.warning("whisperx: diarizer load failed (%s)", exc)
             return None
+
+class _DiarizeOutputAdapter:
+    """Normalize pyannote 3.x/4.x pipeline results for whisperx's wrapper.
+
+    whisperx's ``DiarizationPipeline.__call__`` iterates the pipeline result
+    (``itertracks``). On pyannote 4 the pipeline returns a ``DiarizeOutput``
+    whose turn source is ``exclusive_speaker_diarization``; unwrap it here so
+    the runtime and the worker never disagree about the result shape.
+    """
+
+    def __init__(self, pipeline: object) -> None:
+        self._pipeline = pipeline
+
+    def __call__(self, audio: object, **kwargs: object) -> object:
+        output = self._pipeline(audio, **kwargs)
+        return (
+            output.exclusive_speaker_diarization
+            if hasattr(output, "exclusive_speaker_diarization")
+            else output
+        )
 
 
 def _avg_logprob_as_conf(avg_logprob: Optional[float]) -> Optional[float]:

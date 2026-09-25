@@ -11,6 +11,8 @@ import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
+
+from config import IS_FROZEN
 from typing import Callable, Optional
 
 import requests
@@ -39,6 +41,75 @@ PYANNOTE_REPOS = (
     "pyannote/segmentation-3.0",
     "pyannote/wespeaker-voxceleb-resnet34-LM",
 )
+# pyannote 4.0.7 aliases speaker-diarization-3.1 to the gated community-1
+# pipeline (the classic 3.1 config is EOL on pyannote 4) and resolves the
+# plda files from it, so the v4 stack needs that repo too. The requirement
+# is gated on the installed pyannote major (see required_pyannote_repos):
+# a v3 install (pyannote 3.x, no alias) must not be told to re-download a
+# gated repo it never loads.
+PYANNOTE_REPOS_V4 = PYANNOTE_REPOS + (
+    "pyannote/speaker-diarization-community-1",
+)
+
+
+_STACK_MAJOR_CACHE: Optional[int] = None
+_STACK_MAJOR_KEY: Optional[tuple] = None
+
+
+def pyannote_stack_major() -> int:
+    """Major pyannote version of the stack that will run diarization.
+
+    Source runs load pyannote in-process, so the process metadata is right.
+    A frozen app excludes pyannote — diarization then runs inside the Local
+    Runtime, whose installed manifest records the dependency versions; the
+    app process has no pyannote metadata of its own to probe.
+
+    Frozen results are memoized per (runtime root, manifest mtime): a runtime
+    install or device switch changes the key, so an in-session install is
+    picked up instead of poisoning the managed download with a stale major.
+    A missing runtime is never cached — it can appear at any moment.
+    """
+    global _STACK_MAJOR_CACHE, _STACK_MAJOR_KEY
+    if not IS_FROZEN:
+        if _STACK_MAJOR_CACHE is None:
+            try:
+                from importlib.metadata import version
+
+                _STACK_MAJOR_CACHE = int(
+                    version("pyannote.audio").split(".")[0]
+                )
+            except Exception:  # noqa: BLE001 - probing must never break the scan
+                _STACK_MAJOR_CACHE = 3
+        return _STACK_MAJOR_CACHE
+    try:
+        from runtime_manager import (
+            RUNTIME_MANIFEST,
+            active_runtime_path,
+            _load_manifest,
+        )
+
+        root = active_runtime_path()
+        if root is None:
+            return 3
+        manifest_path = root / RUNTIME_MANIFEST
+        try:
+            key = (str(root), manifest_path.stat().st_mtime_ns)
+        except OSError:
+            key = (str(root), 0)
+        if _STACK_MAJOR_KEY == key and _STACK_MAJOR_CACHE is not None:
+            return _STACK_MAJOR_CACHE
+        manifest = _load_manifest(root, expected_version=root.name) or {}
+        dep = str(manifest.get("dependencies", {}).get("pyannote.audio", ""))
+        value = int(dep.split(".")[0])
+    except Exception:  # noqa: BLE001 - probing must never break the scan
+        return 3
+    _STACK_MAJOR_KEY, _STACK_MAJOR_CACHE = key, value
+    return value
+
+
+def required_pyannote_repos() -> tuple:
+    """Repos the installed pyannote stack actually needs."""
+    return PYANNOTE_REPOS_V4 if pyannote_stack_major() >= 4 else PYANNOTE_REPOS
 
 
 @dataclass(frozen=True)
@@ -105,7 +176,9 @@ MODEL_CATALOG: tuple[ModelInfo, ...] = (
     ModelInfo(
         id="pyannote-3.1",
         kind="pyannote",
-        repo="pyannote/speaker-diarization-3.1",
+        # Display/download name kept for settings continuity; on the v4 stack
+        # pyannote resolves it to the community-1 pipeline.
+        repo="pyannote/speaker-diarization-community-1",
         size_id="",
         approx_bytes=200 * 1024**2,
         speed=0,
@@ -132,7 +205,10 @@ def whisper_cache_dir(cache: Path, size: str) -> Path:
 
 def pyannote_dirs(cache: Path) -> list[Path]:
     hub = cache / "hub"
-    return [hub / f"models--{repo.replace('/', '--')}" for repo in PYANNOTE_REPOS]
+    return [
+        hub / f"models--{repo.replace('/', '--')}"
+        for repo in required_pyannote_repos()
+    ]
 
 
 def configure_model_cache_environment(cache: Path = MODELS_CACHE) -> None:
@@ -313,7 +389,12 @@ def delete_model(
         engine_pool.clear_engine_cache()
         return freed
     freed = 0
-    for path in pyannote_dirs(cache):
+    # Delete every pyannote repo either stack major may have fetched (a v3↔v4
+    # runtime switch flips the required set; stale dirs must not survive a
+    # delete while the UI reports their bytes as freed).
+    all_repos = sorted(set(PYANNOTE_REPOS) | set(PYANNOTE_REPOS_V4))
+    for repo in all_repos:
+        path = cache / "hub" / f"models--{repo.replace('/', '--')}"
         freed += dir_bytes(path)
         if path.exists():
             shutil.rmtree(path)
@@ -376,11 +457,13 @@ def offline_hf(cache_dir: Optional[Path] = None):
     patch(huggingface_hub, "snapshot_download", _offline_snapshot)
     patch(huggingface_hub, "hf_hub_download", _offline_download)
     # pyannote imports hf_hub_download directly at module scope. Patching only
-    # huggingface_hub leaves those aliases online, so patch every loaded owner.
+    # huggingface_hub leaves those aliases online, so patch every loaded owner
+    # (pyannote 4 routes pipeline/model hub access through utils.hf_hub).
     for module_name in (
         "pyannote.audio.core.pipeline",
         "pyannote.audio.core.model",
         "pyannote.audio.pipelines.speaker_verification",
+        "pyannote.audio.utils.hf_hub",
     ):
         module = sys.modules.get(module_name)
         if module is not None:
@@ -588,7 +671,7 @@ def download_model(
             base_done += done
             base_total += total
         else:
-            for repo in PYANNOTE_REPOS:
+            for repo in required_pyannote_repos():
                 _check_cancel(cancel)
                 done, total = _download_repo(
                     repo, "pyannote", cache, token, progress, cancel, base_done, base_total
@@ -599,7 +682,8 @@ def download_model(
             progress(base_done, base_total)
     except Exception as exc:  # noqa: BLE001
         if isinstance(exc, ModelError) and exc.reason == "cancelled":
-            for repo in [info.repo] if info.kind == "whisper" else list(PYANNOTE_REPOS):
+            repos = [info.repo] if info.kind == "whisper" else list(required_pyannote_repos())
+            for repo in repos:
                 repo_cache = _repo_cache_dir(cache, repo, info.kind)
                 if repo_cache.exists():
                     shutil.rmtree(repo_cache, ignore_errors=True)

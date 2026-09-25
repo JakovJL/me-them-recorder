@@ -92,6 +92,16 @@ def build(
     if not (source / "MeThemLocalRuntime.exe").is_file():
         raise SystemExit(f"Runtime worker is missing: {source}")
     files = sorted(path for path in source.rglob("*") if path.is_file())
+    # Dependency versions the frozen app cannot probe itself (its bundle
+    # excludes pyannote): the app reads these to decide whether the v4
+    # community-1 repo is required for the managed model download.
+    dependencies = {}
+    try:
+        from importlib.metadata import version as _version
+
+        dependencies["pyannote.audio"] = _version("pyannote.audio")
+    except Exception:  # noqa: BLE001 - manifest stays buildable regardless
+        pass
     manifest = {
         "runtime_version": runtime_version,
         "protocol_version": RUNTIME_PROTOCOL_VERSION,
@@ -101,6 +111,8 @@ def build(
             for path in files
         ],
     }
+    if dependencies:
+        manifest["dependencies"] = dependencies
     manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
     output_dir.mkdir(parents=True, exist_ok=True)
     target = output_dir / asset_name
