@@ -593,6 +593,12 @@ audio loss. Для каждой закрытой проблемы фиксиро
 смешивать с работой над Parakeet-движком — он Torch не требует (Call работает
 без него, Room использует текущий pyannote без изменений).
 
+**Статус 2026-09-25:** принят запуск; пошаговый план —
+[`docs/superpowers/plans/2026-09-25-local-runtime-v4.md`](docs/superpowers/plans/2026-09-25-local-runtime-v4.md).
+Upstream-факты уточнены: whisperx 3.8.6 уже пинует `ctranslate2>=4.5.0`,
+`pyannote-audio>=4.0`, `numpy>=2.1`, `torch~=2.8` — обновление снимает и
+временный пин `setuptools<80` (финальная задача плана).
+
 - Сейчас пиновано (`requirements.txt`): torch 2.3.1+cu121, whisperx 3.3.1,
   ctranslate2 4.4.0, faster-whisper 1.1.0, pyannote.audio 3.3.2.
 - Upstream: whisperx 3.8.6 (готовится 3.8.7), pyannote.audio 4.0.7 с пайплайном

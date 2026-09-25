@@ -1,0 +1,233 @@
+# Local Runtime v4 GPU-Stack Upgrade — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Move the local transcription/diarization stack from the 2024-era pins
+(torch 2.3.1+cu121 / whisperx 3.3.1 / ctranslate2 4.4.0 / pyannote.audio 3.3.2 /
+numpy 1.26) to the current upstream line (torch 2.8 + cuDNN 9 / whisperx 3.8.6 /
+ctranslate2 4.8.x / pyannote.audio 4.x / numpy 2.x), rebuild and republish both
+Local Runtime archives (`cu121-v4`/`cu126-v4` naming decided in Task 1), and —
+only after the new stack is verified — remove the `setuptools<80` cap that
+currently guards ctranslate2 4.4.0's `pkg_resources` import.
+
+**Why now:** whisperx 3.8.6 pins `ctranslate2>=4.5.0` (past the cuDNN 9
+boundary), so the setuptools workaround can never be lifted piecemeal. The
+2026-09-25 research (PLANS.md, "Local Runtime v4") proved by experiment that
+ct2 ≥4.5 silently kills GPU inference on cuDNN 8 — the two stacks cannot be
+mixed, which is why this plan moves everything at once.
+
+**Architecture:** The upgrade is deliberately runtime-first: everything lives
+behind the separately-published Local Runtime archive that the parent app
+drives through `local_runtime_client.py` (JSON-lines, frozen protocol). The
+parent bundle itself carries no ML code, so most of the risk is contained in
+`transcribe/whisperx_engine.py` (whisperx API changes), `diarize/` +
+`model_manager.py` (pyannote 4 pipeline model + HF gating), and
+`requirements.txt` (pins). `config.LOCAL_RUNTIME_*` constants bump to the v4
+compatibility line; the old v3 runtime stays published and installable for
+existing users until v4 is verified, at which point `runtime_manager`'s
+minimum-compatible selection is flipped.
+
+**Tech Stack:** Python 3.12, pip/PyPI (PyTorch cu126 index), pytest
+(1254 tests), node --test (548 tests), PyInstaller, Inno Setup, HF hub.
+
+**Spec:** research notes live in `PLANS.md` → "Обновление Torch-стека: Local
+Runtime v4" (2026-09-25 bullet); the `pkg_resources`/cuDNN-9 experiment is
+recorded there — do not re-derive it.
+
+## Global Constraints
+
+- **Never mix stacks.** ctranslate2 ≥4.5 requires cuDNN 9 (torch ≥2.5 wheel
+  line). Any intermediate state with new ct2 + old torch silently breaks GPU
+  transcription while unit tests stay green. The dev venv transitions in one
+  task (Task 2) or not at all; the `setuptools<80` cap is removed only in the
+  final task, after GPU verification.
+- **`config.APP_VERSION`** bumps with the first user-visible change (engine
+  code adapted to new APIs): `0.1.0-alpha.259` → `0.1.0-alpha.260` in Task 3;
+  README "Current release" and the AGENTS.md release line sync in the same
+commit. Runtime-line constants (`LOCAL_RUNTIME_VERSION` etc.) bump in Task 5,
+before any v4 build can run under the new names.
+- **Runtime protocol is frozen.** `local_runtime_client.py` JSON-lines protocol
+  and the `MeThemLocalRuntime.exe` entry contract must not change; if the
+  worker needs new fields, they are additive and versioned.
+- **Old runtime stays available.** Existing users on `cu121-v3` must keep
+  transcribing; `runtime_manager` compatibility selection only moves to v4
+  after Task 7 verification, and the v3 archives remain on the release repo.
+- **VRAM budget: 4 GB (RTX 3050 laptop).** large-v3-turbo int8_float16 +
+  wav2vec2 alignment + pyannote must still fit; measure in Task 5.
+- **HF gating:** pyannote 4 pipeline (`pyannote/community-1` or equivalent
+  speaker-diarization-3.1-compatible config) requires accepting new HF terms;
+  the app's managed-model download path must surface a human-readable error
+  when the user has not accepted them (existing `offline_hf` flow).
+- Windows: run the review gate from PowerShell (bash may be WSL; the bash
+  wrapper timed out on 2026-09-25 with an authenticated cmdc — use the
+  documented PowerShell reproduction). One gate run per diff; exit 2 findings
+  are advisory.
+- Commit messages: English, conventional, no AI/tool attribution.
+
+## Verified upstream facts (2026-09-25, do not re-research)
+
+- whisperx **3.3.1 → 3.4.5** (all versions) pin `ctranslate2<4.5.0`;
+  **3.8.6** pins `ctranslate2>=4.5.0`, `faster-whisper>=1.2.0`,
+  `pyannote-audio>=4.0.0`, `numpy>=2.1.0`, `torch~=2.8.0`,
+  `torchcodec>=0.6,<0.8` (Windows included), `transformers>=4.48.0`,
+  `huggingface-hub<1.0`, Python `<3.14,>=3.10`. Python 3.12 and
+  transformers 4.48.3 pass unchanged.
+- ctranslate2 4.5.0 release notes: "The Ctranslate2 Python package now
+  supports CUDNN 9 and is no longer compatible with CUDNN 8."
+- Experiment on this venv: ct2 4.5.0 + torch 2.3.1+cu121 imports fine and
+  passes all unit tests, but GPU model load fails with
+  `Could not locate cudnn_ops64_9.dll`; CPU forward works. Unit tests alone
+  cannot catch this — GPU probes below are mandatory.
+- whisperx 3.8.x `WhisperModel.transcribe()` returns an awaitable/result
+  object (`.result()`), not a tuple; alignment API and
+  `DiarizationPipeline.__new__` hack in `whisperx_engine.py` must be re-checked.
+- Our API surface in `transcribe/whisperx_engine.py`:
+  `whisperx.load_model`, `whisperx.load_align_model`, `whisperx.align`,
+  `whisperx.assign_word_speakers`, `whisperx.DiarizationPipeline`
+  (constructed via `__new__` with our own managed pipeline).
+
+---
+
+### Task 1: Spike — draft venv with the full new stack (go/no-go)
+
+**Files:** none in the repo (scratch venv only at `scratch/v4spike/` —
+already git-ignored via `scratch/`; never committed). Outcome is recorded in
+PLANS.md.
+
+- [ ] Create a scratch venv on Python 3.12 and install:
+      `pip install --index-url https://download.pytorch.org/whl/cu126 torch==2.8.* torchaudio==2.8.* torchvision==0.23.*`
+      then `pip install "whisperx==3.8.6"` and let pip resolve
+      ctranslate2/faster-whisper/numpy; record the resolved set.
+- [ ] GPU probe: load `large-v3-turbo` (int8_float16, `MODELS_CACHE`), run a
+      real forward on a synthetic wav — must not print cuDNN errors.
+- [ ] Align probe: `whisperx.load_align_model` with the Russian wav2vec2 model
+      already in `MODELS_CACHE`; check the return shape and the new
+      `transcribe()` result object; write a 10-line adaptation sketch for
+      `whisperx_engine.py`.
+- [ ] pyannote 4 probe: `pip install pyannote.audio>=4.0` and load the
+      speaker-diarization pipeline offline from `MODELS_CACHE` (or the new
+      community-1 pipeline if 3.1 config is not supported); confirm whether
+      torchcodec is importable without system ffmpeg on Windows, and whether
+      our in-process soundfile-path I/O survives (pyannote 4 I/O backend).
+- [ ] VRAM measurement of the full concurrent worst case on 4 GB.
+- [ ] Record go/no-go + resolved version table + any API deltas in PLANS.md
+      under the v4 section. **No-go criteria:** torchcodec requires system
+      ffmpeg; pyannote 4 cannot load offline from a local cache; VRAM > 4 GB
+      with any mitigation absent.
+
+### Task 2: Dev venv migration + requirements.txt (single commit)
+
+**Files:** `requirements.txt`, (maybe) `requirements-build.txt`.
+
+- [ ] Only after a go decision: upgrade the real `.venv` in one pass (torch
+      cu126 first, then `-r requirements.txt`), exactly mirroring the new pins.
+- [ ] Update `requirements.txt` pins + the tested-on header comment; keep the
+      install-order comment accurate (torch from the cu126 index).
+- [ ] `pip check` clean; import probes (whisperx, pyannote, ctranslate2) OK;
+      **real GPU forward** on large-v3-turbo OK; full pytest (1254 tests)
+      green. Remember: green tests ≠ GPU works; the forward probe is required.
+- [ ] Keep `setuptools<80` pinned for now (removal is Task 8, deliberately
+      last).
+
+### Task 3: Engine code adaptation (first user-visible change → bump α.260)
+
+**Files:** `transcribe/whisperx_engine.py`, `diarize/pyannote_diar.py`,
+`config.py`, `README.md`, `AGENTS.md`, `BACKEND.md`.
+
+- [ ] TDD: extend `tests/test_whisperx_engine.py` for the new transcribe
+      result-object shape (fake returning `.result()`), failing first.
+- [ ] Adapt `whisperx_engine.transcribe` to the 3.8.x result object; re-verify
+      `load_align_model`/`align`/`assign_word_speakers` signatures against the
+      installed 3.8.6 source; replace or re-validate the
+      `DiarizationPipeline.__new__` managed-pipeline hack.
+- [ ] Adapt `diarize/pyannote_diar.py` + `whisperx_engine._load_diarizer` for
+      pyannote 4: new pipeline config name, offline cache loading, HF-gating
+      error surfaced as a human-readable `DiarizationError`.
+- [ ] Bump `config.APP_VERSION` → `0.1.0-alpha.260`; sync README "Current
+      release" + AGENTS.md line; update `BACKEND.md` (stack pins + any API
+      notes) in the same commit.
+- [ ] Full pytest + real GPU end-to-end transcription of a sample recording
+      (me/them split through the actual pipeline, not the engine only).
+
+### Task 4: Model catalog / model_manager for pyannote 4
+
+**Files:** `model_manager.py`, `live_model_manager.py` (untouched if not
+affected), `tests/test_model_manager.py`, `BACKEND.md`, `README.md` (verified
+table).
+
+- [ ] Update the pyannote catalog entries (segmentation-3.0 → whatever
+      pyannote 4 requires; wespeaker embedding model pin), download/verify
+      paths, and `is_pyannote_downloaded` logic.
+- [ ] Keep the 3.1-model check honest: if the new pipeline needs different
+      files, `is_pyannote_downloaded` must say so (not silently pass).
+- [ ] Settings → Models must show the new model set without ghost entries;
+      i18n for any new user-facing string (all 15 locales).
+- [ ] Tests: download/delete/verify mocks for the new entries.
+
+### Task 5: Build pipeline — runtime constants and spec
+
+**Files:** `config.py`, `tools/build_release.ps1`, `packaging/LocalRuntime.spec`,
+`packaging/README.md`, `tools/build_runtime_pack.py` (if index fields change).
+
+- [ ] Bump `LOCAL_RUNTIME_VERSION` → `cu126-v4`, `LOCAL_RUNTIME_CPU_VERSION`
+      → `cpu-v4`, `LOCAL_RUNTIME_RELEASE_TAG` → `local-runtime-v4`; adjust the
+      size-budget table in `config.py` (new archive sizes from Task 2).
+- [ ] LocalRuntime.spec: ensure torchcodec's native bits and any new data files
+      are collected; keep scipy/numpy out of collect_all (runbook trap).
+- [ ] The `setuptools<80` enforcement added to build_release.ps1 (α.259) stays
+      during transition and is removed in Task 8 with the requirements cap.
+- [ ] `packaging/README.md` runbook: new archive names, new verified table row,
+      torchcodec trap note.
+
+### Task 6: Build, smoke, publish runtimes (manual gate)
+
+**Files:** none (produces `release/` artifacts + GitHub publication).
+
+- [ ] `BuildRuntime.cmd` full pass: CUDA + CPU runtimes, both indexes,
+      SHA256SUMS. Watch the smoke test for `pkg_resources`/cuDNN errors.
+- [ ] Add to the smoke checklist: **GPU import + forward probe inside the
+      frozen runtime** (see follow-up idea below; do it manually here if the
+      automated probe is not built first).
+- [ ] Publish with `tools/publish_runtime.ps1` to `local-runtime-v4` tag; do
+      NOT delete v3 archives.
+- [ ] Record asset names + sizes in the runbook.
+
+### Task 7: Flip compatibility selection + release the app
+
+**Files:** `runtime_manager.py`, `tests/test_runtime_manager.py`, `README.md`,
+`config.py` (if minimum-compatible constants live there), `docs/RELEASE_HISTORY.md`
+(unaffected — frozen).
+
+- [ ] Runtime manager prefers/selects v4 for new installs while still
+      accepting v3 for already-installed users; tests for both paths.
+- [ ] Release build `BuildRelease.cmd` (app α.260) reusing the published v4
+      runtime; standard app release flow (`tools/publish_release.ps1`).
+
+### Task 8: Remove the setuptools<80 cap (the original motivation)
+
+**Files:** `requirements.txt`, `tools/install.ps1`, `tools/build_release.ps1`,
+`packaging/README.md`, `PLANS.md`, `config.py` (if any doc line mentions the
+cap), tests if they assert the pin.
+
+- [ ] Only now: drop `setuptools<80` from `requirements.txt` and both PS1
+      scripts; ct2 4.8 no longer imports `pkg_resources`, so the cap lost its
+      purpose. Keep a plain `setuptools` floor only if pip needs one.
+- [ ] Update the packaging README trap entry (rewrite it as history: the cap
+      guarded ct2 ≤4.4; the v4 stack no longer needs it) and PLANS.md v4
+      section status.
+- [ ] Full pytest; a fresh-venv install rehearsal (`Install.cmd` on a scratch
+      venv) if time permits.
+- [ ] Commit as its own `fix:`/`refactor:` with a PATCH/prerelease bump per
+      the versioning policy (no user-visible behavior change beyond
+      environment setup).
+
+## Verification (plan-level)
+
+- [ ] Full pytest suite green at every task boundary; node --test untouched
+      unless i18n strings were added (Task 4).
+- [ ] Real GPU forward probe after every venv/stack-affecting task (Task 2, 3,
+      6) — recorded in the task notes, not assumed from unit tests.
+- [ ] Frozen-runtime smoke includes whisperx import + GPU probe (Task 6).
+- [ ] `pip check` clean; `requirements.txt` header reflects the tested set.
+- [ ] Review gate run once per diff (PowerShell form), findings triaged per
+      AGENTS.md.
