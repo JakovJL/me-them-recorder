@@ -218,15 +218,15 @@ pipeline; this list exists so the next person recognises the symptom.
   they are collected by PyInstaller's built-in hooks. Only add packages that
   genuinely need explicit collection (plugin loaders, model architectures,
   data-file readers like `lightning_fabric`).
-- **`ModuleNotFoundError: No module named 'pkg_resources'` at WhisperX/pyannote import.**
-  The pinned `ctranslate2==4.4.0` imports `pkg_resources`, which `setuptools>=81`
-  removed. Every environment the pipeline creates is capped with
-  `setuptools<80` (dev venv in `tools/install.ps1` + `requirements.txt`, CPU
-  runtime venv and the shared build venv in `tools/build_release.ps1`). If you
-  see this error, the venv was upgraded past the cap — run
-  `pip install "setuptools<80"` in it and rebuild. The GPU Local Runtime is
-  built from the shared dev venv, so an uncapped venv would freeze a broken
-  runtime archive.
+- **GPU model load fails with `Could not locate cudnn_ops64_9.dll` (or other cuDNN 9 errors).**
+  `ctranslate2>=4.5` requires cuDNN 9, which the `torch==2.8.0+cu126` wheels bundle.
+  This error is a version-mix symptom: an old torch 2.3.1+cu121 (cuDNN 8) sitting
+  next to a new ctranslate2. whisperx 3.8.6 additionally pins `torch~=2.8.0` +
+  `torchvision` and needs `numpy>=2.1`, so partial upgrades of the GPU stack break
+  it — keep the resolved set from `requirements.txt` together (torch first from the
+  cu126 index, then the rest). (The old `pkg_resources` trap is gone with
+  ctranslate2 4.4.0: nothing in the v4 set imports it, so `setuptools` needs no
+  upper cap anymore.)
 - **Smoke test times out at 300s with no `NameError`.** Check that
   `runtime_bootstrap.py` does not re-enable `sys.settrace` (it traced every
   runtime hook frame and made the frozen import pathologically slow). The hook

@@ -643,6 +643,19 @@ Upstream-факты уточнены: whisperx 3.8.6 уже пинует `ctrans
   https://hf.co/pyannote/speaker-diarization-community-1 под аккаунтом
   токена из `.env` (действие пользователя в браузере). После принятия:
   Probe 2 онлайн + офлайн-репа, затем Task 2 (миграция venv).
+- Миграция Task 2 (2026-09-27, α.261): **основной `.venv` переведён на v4**.
+  `requirements.txt` — новые пины (torch 2.8.0+cu126 ставится первым из
+  cu126-индекса, ct2 4.8.2, whisperx 3.8.6, faster-whisper 1.2.1,
+  pyannote 4.0.7, numpy 2.5.3, pandas 3.0.6, scipy 1.18.1, sklearn 1.9.1,
+  soundfile 0.14.0), speechbrain удалён (обходная зависимость pyannote 3),
+  **пин `setuptools<80` снят** (ct2 4.8 pkg_resources не импортирует, torch 2.8
+  сам требует setuptools без верхней границы). `tools/install.ps1` и
+  `tools/build_release.ps1` переведены на cu126/2.8 (+ torchvision: whisperx 3.8.6
+  требует его, в v3-рантайме его не было); ловушка pkg_resources в runbook
+  заменена на «версионную» (смешение cuDNN 8/9-стеков). Верификация: pip check
+  чист, PROBE1_OK на `.venv` (GPU-транскрипция+align, пик 1.78 ГБ), PROBE2_OK
+  офлайн (community-1, CUDA, 437 МБ), 1266 тестов зелёные. Осталось: константы
+  `cu121-v4`/`cpu-v4`, пересборка и публикация runtime-архивов (Task 5+).
 
 ## Рефакторинг: разбить крупные файлы (записано 2026-09-15, актуализировано 2026-09-20)
 

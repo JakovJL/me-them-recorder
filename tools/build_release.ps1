@@ -473,13 +473,6 @@ try {
         Invoke-Checked "Собираем MCP-сервер" $Python $McpPyInstallerArguments
 
         if (-not $SkipRuntime) {
-            # The GPU runtime is built from the shared .venv. setuptools>=81
-            # removed pkg_resources, which the pinned ctranslate2 4.4.0 imports
-            # at import time - a build on such a venv would freeze a broken
-            # runtime. Enforce the cap before PyInstaller analysis touches it.
-            Invoke-Checked "Проверяем setuptools<80 в сборочном окружении" $Python @(
-                "-m", "pip", "install", "setuptools<80"
-            )
             $RuntimePyInstallerArguments = @(
                 "-m", "PyInstaller",
                 "--noconfirm",
@@ -507,13 +500,14 @@ try {
                 throw "CPU runtime venv создан не на Python 3.12."
             }
             Invoke-Checked "Обновляем инструменты CPU runtime" $RuntimeCpuPython @(
-                "-m", "pip", "install", "--upgrade", "pip", "setuptools<80", "wheel"
+                "-m", "pip", "install", "--upgrade", "pip", "setuptools", "wheel"
             )
-            Invoke-Checked "Устанавливаем CPU torch и torchaudio" $RuntimeCpuPython @(
+            Invoke-Checked "Устанавливаем CPU torch, torchaudio и torchvision" $RuntimeCpuPython @(
                 "-m", "pip", "install",
                 "--index-url", "https://download.pytorch.org/whl/cpu",
-                "torch==2.3.1+cpu",
-                "torchaudio==2.3.1+cpu"
+                "torch==2.8.0+cpu",
+                "torchaudio==2.8.0+cpu",
+                "torchvision==0.23.0+cpu"
             )
             Invoke-Checked "Устанавливаем зависимости CPU runtime" $RuntimeCpuPython @(
                 "-m", "pip", "install", "-r", $Requirements

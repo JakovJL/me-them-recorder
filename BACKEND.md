@@ -721,8 +721,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   in-process via `soundfile` (no external `ffmpeg.exe`). Whisper/Torch/
   pyannote point at the app-owned cache; pyannote's imported HF aliases
   are forced offline during pipeline load. A cached tokenizer is discarded
-  when the explicitly forced language changes (avoids WhisperX 3.3.1's
-  numeric-task rebuild error without reloading the model); Auto starts
+  when the explicitly forced language changes (avoids WhisperX's numeric-task
+  tokenizer rebuild error, observed in 3.3.1, without reloading the model);
+  Auto starts
   with a fresh tokenizer per file/channel/live window so languages are
   detected independently.
 - `groq_engine.py`: `GroqEngine` — VAD-based chunking: adaptive 60-second
@@ -761,8 +762,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   global list; `set_meeting_glossary` is memory-only; the `prompt` flag
   travels through the shared normalize/serialize boundary — no dedicated
   bridge methods. The local engine applies the prompt to WhisperX's
-  `TranscriptionOptions` per call (3.3.1 does not accept `initial_prompt`
-  as a `transcribe` keyword), restoring the options afterward; a wrapper
+  `TranscriptionOptions` per call (WhisperX — verified on 3.3.1 and 3.8.6 —
+  does not accept `initial_prompt` as a `transcribe` keyword), restoring the
+  options afterward; a wrapper
   without compatible options omits it; Groq passes it as the
   OpenAI-compatible `prompt`; an empty glossary sends neither.
   `apply_entries` performs deterministic whole-word case-insensitive

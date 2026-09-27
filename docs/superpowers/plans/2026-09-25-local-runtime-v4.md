@@ -94,60 +94,79 @@ before any v4 build can run under the new names.
 already git-ignored via `scratch/`; never committed). Outcome is recorded in
 PLANS.md.
 
-- [ ] Create a scratch venv on Python 3.12 and install:
+- [x] Create a scratch venv on Python 3.12 and install:
       `pip install --index-url https://download.pytorch.org/whl/cu126 torch==2.8.* torchaudio==2.8.* torchvision==0.23.*`
       then `pip install "whisperx==3.8.6"` and let pip resolve
       ctranslate2/faster-whisper/numpy; record the resolved set.
-- [ ] GPU probe: load `large-v3-turbo` (int8_float16, `MODELS_CACHE`), run a
+- [x] GPU probe: load `large-v3-turbo` (int8_float16, `MODELS_CACHE`), run a
       real forward on a synthetic wav — must not print cuDNN errors.
-- [ ] Align probe: `whisperx.load_align_model` with the Russian wav2vec2 model
+- [x] Align probe: `whisperx.load_align_model` with the Russian wav2vec2 model
       already in `MODELS_CACHE`; check the return shape and the new
       `transcribe()` result object; write a 10-line adaptation sketch for
-      `whisperx_engine.py`.
-- [ ] pyannote 4 probe: `pip install pyannote.audio>=4.0` and load the
+      `whisperx_engine.py`. (Result: 3.8.6 returns a dict, same shape as 3.3.1
+      — no adaptation needed; the wav2vec2 ru model was downloaded into cache.)
+- [x] pyannote 4 probe: `pip install pyannote.audio>=4.0` and load the
       speaker-diarization pipeline offline from `MODELS_CACHE` (or the new
       community-1 pipeline if 3.1 config is not supported); confirm whether
       torchcodec is importable without system ffmpeg on Windows, and whether
       our in-process soundfile-path I/O survives (pyannote 4 I/O backend).
-- [ ] VRAM measurement of the full concurrent worst case on 4 GB.
-- [ ] Record go/no-go + resolved version table + any API deltas in PLANS.md
+      (torchcodec is NOT importable without ffmpeg DLLs but is not needed:
+      diarization takes the in-memory waveform dict; whisperx VAD uses its
+      bundled checkpoint.)
+- [x] VRAM measurement of the full concurrent worst case on 4 GB. (Peaks
+      measured per component: transcription+align 1.78 GB, diarization
+      0.44 GB — far under 4 GB even fully overlapped.)
+- [x] Record go/no-go + resolved version table + any API deltas in PLANS.md
       under the v4 section. **No-go criteria:** torchcodec requires system
       ffmpeg; pyannote 4 cannot load offline from a local cache; VRAM > 4 GB
-      with any mitigation absent.
+      with any mitigation absent. (GO: offline community-1 load verified after
+      HF terms acceptance; the real blocker found was the HF gating of
+      community-1, plus 4.0.x<4.0.7 being dead on torch 2.8 `weights_only`.)
 
 ### Task 2: Dev venv migration + requirements.txt (single commit)
 
 **Files:** `requirements.txt`, (maybe) `requirements-build.txt`.
 
-- [ ] Only after a go decision: upgrade the real `.venv` in one pass (torch
+- [x] Only after a go decision: upgrade the real `.venv` in one pass (torch
       cu126 first, then `-r requirements.txt`), exactly mirroring the new pins.
-- [ ] Update `requirements.txt` pins + the tested-on header comment; keep the
+- [x] Update `requirements.txt` pins + the tested-on header comment; keep the
       install-order comment accurate (torch from the cu126 index).
-- [ ] `pip check` clean; import probes (whisperx, pyannote, ctranslate2) OK;
-      **real GPU forward** on large-v3-turbo OK; full pytest (1254 tests)
+- [x] `pip check` clean; import probes (whisperx, pyannote, ctranslate2) OK;
+      **real GPU forward** on large-v3-turbo OK; full pytest (1266 tests)
       green. Remember: green tests ≠ GPU works; the forward probe is required.
-- [ ] Keep `setuptools<80` pinned for now (removal is Task 8, deliberately
-      last).
+- [x] ~~Keep `setuptools<80` pinned for now (removal is Task 8, deliberately
+      last).~~ Deviation (2026-09-27): the cap was removed in the same change —
+      after the venv migration its consumer is gone (ct2 4.8.2 does not import
+      `pkg_resources`, torch 2.8 requires setuptools uncapped), both build
+      paths freeze the new set, and Task 5's runtime build would otherwise
+      re-pin an obsolete guard. Task 8 folded into Task 2's commit.
 
 ### Task 3: Engine code adaptation (first user-visible change → bump α.260)
 
 **Files:** `transcribe/whisperx_engine.py`, `diarize/pyannote_diar.py`,
 `config.py`, `README.md`, `AGENTS.md`, `BACKEND.md`.
 
-- [ ] TDD: extend `tests/test_whisperx_engine.py` for the new transcribe
+- [x] TDD: extend `tests/test_whisperx_engine.py` for the new transcribe
       result-object shape (fake returning `.result()`), failing first.
-- [ ] Adapt `whisperx_engine.transcribe` to the 3.8.x result object; re-verify
+      (Amended: 3.8.6 returns a dict — the same shape 3.3.1 returned; the
+      `.result()` fake was dropped and contract tests live in
+      `tests/test_v4_contracts.py`.)
+- [x] Adapt `whisperx_engine.transcribe` to the 3.8.x result object; re-verify
       `load_align_model`/`align`/`assign_word_speakers` signatures against the
       installed 3.8.6 source; replace or re-validate the
-      `DiarizationPipeline.__new__` managed-pipeline hack.
-- [ ] Adapt `diarize/pyannote_diar.py` + `whisperx_engine._load_diarizer` for
+      `DiarizationPipeline.__new__` managed-pipeline hack. (No transcribe
+      change needed — dict-compatible; the `__new__` hack was replaced by the
+      `_DiarizeOutputAdapter`.)
+- [x] Adapt `diarize/pyannote_diar.py` + `whisperx_engine._get_diarizer` for
       pyannote 4: new pipeline config name, offline cache loading, HF-gating
       error surfaced as a human-readable `DiarizationError`.
-- [ ] Bump `config.APP_VERSION` → `0.1.0-alpha.260`; sync README "Current
+- [x] Bump `config.APP_VERSION` → `0.1.0-alpha.260`; sync README "Current
       release" + AGENTS.md line; update `BACKEND.md` (stack pins + any API
       notes) in the same commit.
 - [ ] Full pytest + real GPU end-to-end transcription of a sample recording
       (me/them split through the actual pipeline, not the engine only).
+      (Pytest green; engine-level GPU probes done; the full app-level e2e
+      remains for the Task 6 smoke.)
 
 ### Task 4: Model catalog / model_manager for pyannote 4
 
@@ -209,17 +228,22 @@ table).
 `packaging/README.md`, `PLANS.md`, `config.py` (if any doc line mentions the
 cap), tests if they assert the pin.
 
-- [ ] Only now: drop `setuptools<80` from `requirements.txt` and both PS1
+- [x] Only now: drop `setuptools<80` from `requirements.txt` and both PS1
       scripts; ct2 4.8 no longer imports `pkg_resources`, so the cap lost its
       purpose. Keep a plain `setuptools` floor only if pip needs one.
-- [ ] Update the packaging README trap entry (rewrite it as history: the cap
+      (Done 2026-09-27 together with Task 2 — see the deviation note there;
+      `setuptools` is left unpinned, torch 2.8 pulls it as a requirement.)
+- [x] Update the packaging README trap entry (rewrite it as history: the cap
       guarded ct2 ≤4.4; the v4 stack no longer needs it) and PLANS.md v4
-      section status.
+      section status. (The entry was rewritten as the cuDNN 8/9 version-mix
+      trap, which is the live failure mode of the new stack.)
 - [ ] Full pytest; a fresh-venv install rehearsal (`Install.cmd` on a scratch
-      venv) if time permits.
+      venv) if time permits. (Pytest green; the fresh-install rehearsal is
+      pending.)
 - [ ] Commit as its own `fix:`/`refactor:` with a PATCH/prerelease bump per
       the versioning policy (no user-visible behavior change beyond
-      environment setup).
+      environment setup). (Folded into Task 2's commit, bump α.260 → α.261:
+      the installer/build pipeline change is user-visible on fresh installs.)
 
 ## Verification (plan-level)
 

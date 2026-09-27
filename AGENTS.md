@@ -11,7 +11,7 @@ deeper docs before changing the relevant area.
 saves the text in a `me/them` speaker split. Think Granola / Tactiq, but
 local-first.
 
-- Current release: **v0.1.0-alpha.260**. The canonical number lives in
+- Current release: **v0.1.0-alpha.261**. The canonical number lives in
   `config.APP_VERSION` — that constant is the single source of truth; the
   version line here and the `README.md` "Status" section must match it. Do
   NOT grow release narratives in either file: the per-release story through
@@ -20,7 +20,8 @@ local-first.
   release documents itself through the version lines, the per-release
   `release-notes.md` (published with the Setup), `PLANS.md`, and commit
   messages.
-- Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.1 (RTX 3050 class).
+- Platform: Windows 11, Python 3.12, NVIDIA GPU with CUDA 12.6 (RTX 3050 class;
+  torch 2.8 wheels bundle cuDNN 9, required by ctranslate2 >= 4.5).
 
 ### Capability map (what exists today)
 
@@ -227,7 +228,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1265 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 1266 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
 ```
 
@@ -276,7 +277,7 @@ virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1265 tests); `frontend/tests/` has 24 Node test files (548 tests) |
+| `tests/` | pytest suite (1266 tests); `frontend/tests/` has 24 Node test files (548 tests) |
 | `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the per-feature superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |

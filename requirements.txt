@@ -1,15 +1,16 @@
-# Me/Them Recorder — pinned, known-good versions (Stage 5 freeze).
+# Me/Them Recorder — pinned, known-good versions (v4 GPU stack).
 #
-# Tested on: Python 3.12.0, Windows 11, NVIDIA RTX 3050 Ti Laptop (CUDA 12.1).
-# WhisperX pins faster-whisper to 1.1.0 and ctranslate2 to 4.4.0 itself; the
-# versions below match that resolved set so a fresh install is reproducible.
+# Tested on: Python 3.12.0, Windows 11, NVIDIA RTX 3050 Ti Laptop. The torch
+# 2.8.0+cu126 wheels bundle CUDA 12.6 + cuDNN 9.10, which ctranslate2 >= 4.5
+# requires (4.4.x was the last cuDNN 8 line). This resolved set is verified
+# end-to-end on GPU (transcription + alignment + community-1 diarization).
 #
 # ---- Install order (this matters) ----
 #   1. Create venv on Python 3.12:
 #        py -3.12 -m venv .venv && .venv\Scripts\activate
-#   2. Torch first, from the CUDA 12.1 index:
-#        pip install --index-url https://download.pytorch.org/whl/cu121 \
-#            torch==2.3.1+cu121 torchaudio==2.3.1+cu121
+#   2. Torch first, from the CUDA 12.6 index:
+#        pip install --index-url https://download.pytorch.org/whl/cu126 \
+#            torch==2.8.0+cu126 torchaudio==2.8.0+cu126 torchvision==0.23.0+cu126
 #   3. Then the rest:
 #        pip install -r requirements.txt
 #
@@ -17,38 +18,36 @@
 # below so a resolver change can't silently bump it.
 
 # --- GPU stack (torch installed separately via CUDA index) ---
-ctranslate2==4.4.0
-# ctranslate2 4.4.0 imports pkg_resources at import time; setuptools>=81 removed it.
-setuptools<80
+# ctranslate2 >= 4.5 removed the pkg_resources import, so setuptools needs no
+# upper pin anymore (the old setuptools<80 guard is gone with the cuDNN 8 line).
+ctranslate2==4.8.2
 
 # --- Transcription ---
-faster-whisper==1.1.0          # whisperx requires >=1.0.3, resolves to 1.1.0
-whisperx==3.3.1
-transformers==4.48.3           # 5.x requires torch>=2.4 (incompatible with CT2 4.4/cuDNN 8)
+faster-whisper==1.2.1          # whisperx requires >=1.2.0
+whisperx==3.8.6                # requires torch~=2.8.0, numpy>=2.1, ctranslate2>=4.5.0
+transformers==4.57.6
 
 # --- Model management (direct imports in model_manager.py) ---
 huggingface_hub==0.36.2          # snapshot_download for model pre-fetch
-tqdm==4.68.4                     # progress hook for downloads
+tqdm==4.70.1                     # progress hook for downloads
 
 # --- Diarization (only for "Room" mode) ---
-pyannote.audio==3.3.2          # also brings pyannote.core/database/metrics/pipeline
-pyannote.core==5.0.0
-pyannote.database==5.1.0
-pyannote.metrics==3.2.1
-pyannote.pipeline==3.0.1
-matplotlib==3.11.0             # required import-time by pyannote.audio.tasks
-# 1.1.0 lazy-imports optional k2 during Lightning's inspect.stack on Python 3.12.
-speechbrain==1.0.3
-scipy==1.13.1
-pandas==2.2.3
-scikit-learn==1.5.2
+pyannote.audio==4.0.7          # community-1 pipeline; brings pyannoteai-sdk, lightning, opentelemetry
+pyannote.core==6.0.1
+pyannote.database==6.1.1
+pyannote.metrics==4.1
+pyannote.pipeline==4.0.0
+matplotlib==3.11.2             # required by pyannote.audio
+scipy==1.18.1
+pandas==3.0.6
+scikit-learn==1.9.1
 
 # --- Cloud transcription ---
 groq==1.5.0
 
 # --- Audio capture ---
-numpy==1.26.4                  # torch 2.3 Windows wheels are built against NumPy 1.x
-soundfile==0.12.1
+numpy==2.5.3                   # torch 2.8 Windows wheels are built against NumPy 2.x
+soundfile==0.14.0              # numpy 2-compatible wheels (0.12.x predates them)
 soxr==1.1.0
 sounddevice==0.5.5
 # Native Windows WASAPI loopback (system audio).

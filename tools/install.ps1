@@ -90,15 +90,15 @@ $VenvVersion = [string](& $VenvPython -c "import sys; print(f'{sys.version_info.
 if ($LASTEXITCODE -ne 0 -or $VenvVersion.Trim() -ne "3.12") {
     throw "Существующая .venv создана не на Python 3.12. Удалите папку .venv и запустите Install.cmd снова."
 }
-# setuptools>=81 removed pkg_resources, which pinned ctranslate2 4.4.0 still imports.
-Invoke-Checked "Обновляем pip" $VenvPython @("-m", "pip", "install", "--upgrade", "pip", "setuptools<80", "wheel")
+Invoke-Checked "Обновляем pip" $VenvPython @("-m", "pip", "install", "--upgrade", "pip", "setuptools", "wheel")
 
-Write-Step 3 "Установка PyTorch с CUDA 12.1"
-Invoke-Checked "Устанавливаем torch и torchaudio" $VenvPython @(
+Write-Step 3 "Установка PyTorch с CUDA 12.6"
+Invoke-Checked "Устанавливаем torch, torchaudio и torchvision" $VenvPython @(
     "-m", "pip", "install",
-    "--index-url", "https://download.pytorch.org/whl/cu121",
-    "torch==2.3.1+cu121",
-    "torchaudio==2.3.1+cu121"
+    "--index-url", "https://download.pytorch.org/whl/cu126",
+    "torch==2.8.0+cu126",
+    "torchaudio==2.8.0+cu126",
+    "torchvision==0.23.0+cu126"
 )
 
 Write-Step 4 "Установка Python-зависимостей"
