@@ -49,7 +49,7 @@ partial build cannot be mistaken for the canonical profile.
 Normal app-release artifacts are the small
 `MeThemRecorder-<version>-Setup.exe`, `SHA256SUMS.txt`, and
 `release-manifest.json`. `BuildRuntime.cmd` additionally produces the
-two indexes — one for `cu121-v3` and one for `cpu-v3` — their ordered
+two indexes — one for `cu126-v4` and one for `cpu-v4` — their ordered
 `.tar.zst[.partNNN]` assets, and one cumulative `LOCAL_RUNTIME_SHA256SUMS.txt`.
 Each index records the full archive hash, installed size, protocol/device
 capabilities, and each part's size/SHA-256; parts are capped at 1.9 billion
@@ -87,7 +87,7 @@ The publisher requires a canonical manifest and passed CUDA and CPU smoke tests,
 verifies the cumulative checksum for both indexes and every archive part,
 enforces GitHub's 2 GiB per-asset ceiling, uploads both indexes and all parts
 together, and rejects an existing tag. Publish the runtime release first; only
-after `local-runtime-v3` is visible should the application release be published,
+after `local-runtime-v4` is visible should the application release be published,
 because a new app build cannot download a runtime that is not yet in GitHub.
 Never overwrite a published runtime release: if the worker protocol or packaged
 local stack changes incompatibly, increment
@@ -218,7 +218,7 @@ pipeline; this list exists so the next person recognises the symptom.
   they are collected by PyInstaller's built-in hooks. Only add packages that
   genuinely need explicit collection (plugin loaders, model architectures,
   data-file readers like `lightning_fabric`).
-- **GPU model load fails with `Could not locate cudnn_ops64_9.dll` (or other cuDNN 9 errors).**
+- **`Could not locate cudnn_ops64_9.dll` (or other cuDNN 9 errors).**
   `ctranslate2>=4.5` requires cuDNN 9, which the `torch==2.8.0+cu126` wheels bundle.
   This error is a version-mix symptom: an old torch 2.3.1+cu121 (cuDNN 8) sitting
   next to a new ctranslate2. whisperx 3.8.6 additionally pins `torch~=2.8.0` +
@@ -227,6 +227,12 @@ pipeline; this list exists so the next person recognises the symptom.
   cu126 index, then the rest). (The old `pkg_resources` trap is gone with
   ctranslate2 4.4.0: nothing in the v4 set imports it, so `setuptools` needs no
   upper cap anymore.)
+- **Frozen runtime fails on `libtorchcodec` / ffmpeg DLLs.** pyannote 4 imports
+  torchcodec for file decoding, but the wheel needs system ffmpeg DLLs that the
+  runtime deliberately does not bundle; the import is try/except-wrapped and the
+  app always feeds pyannote the in-memory waveform dict instead. The spec excludes
+  `torchcodec` entirely — if a future pyannote starts importing it unconditionally,
+  either bundle ffmpeg DLLs or pin pyannote back.
 - **Smoke test times out at 300s with no `NameError`.** Check that
   `runtime_bootstrap.py` does not re-enable `sys.settrace` (it traced every
   runtime hook frame and made the frozen import pathologically slow). The hook

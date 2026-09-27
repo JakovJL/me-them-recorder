@@ -32,6 +32,11 @@ for package in (
     "lightning",
     "lightning_fabric",
     "lightning_utilities",
+    # pyannote 4 hard-imports these (core.model -> telemetry -> OTLP exporter;
+    # einops in every pipeline module; metric learning in the embedding tasks).
+    "opentelemetry",
+    "einops",
+    "pytorch_metric_learning",
 ):
     package_datas, package_binaries, package_hidden = collect_all(package)
     datas += package_datas
@@ -47,7 +52,11 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["webview", "pyaudiowpatch", "sounddevice"],
+    # torchcodec ships ffmpeg-dependent DLLs that cannot run here and pyannote 4
+    # wraps its import in try/except, falling back to the in-memory waveform
+    # path the app always uses. Keep it out of the bundle entirely so the
+    # frozen import fails cleanly instead of half-loading native deps.
+    excludes=["webview", "pyaudiowpatch", "sounddevice", "torchcodec"],
     noarchive=False,
     optimize=0,
 )

@@ -188,15 +188,25 @@ table).
 **Files:** `config.py`, `tools/build_release.ps1`, `packaging/LocalRuntime.spec`,
 `packaging/README.md`, `tools/build_runtime_pack.py` (if index fields change).
 
-- [ ] Bump `LOCAL_RUNTIME_VERSION` → `cu126-v4`, `LOCAL_RUNTIME_CPU_VERSION`
+- [x] Bump `LOCAL_RUNTIME_VERSION` → `cu126-v4`, `LOCAL_RUNTIME_CPU_VERSION`
       → `cpu-v4`, `LOCAL_RUNTIME_RELEASE_TAG` → `local-runtime-v4`; adjust the
-      size-budget table in `config.py` (new archive sizes from Task 2).
-- [ ] LocalRuntime.spec: ensure torchcodec's native bits and any new data files
-      are collected; keep scipy/numpy out of collect_all (runbook trap).
-- [ ] The `setuptools<80` enforcement added to build_release.ps1 (α.259) stays
-      during transition and is removed in Task 8 with the requirements cap.
-- [ ] `packaging/README.md` runbook: new archive names, new verified table row,
-      torchcodec trap note.
+      size-budget table in `config.py` (measured: torch 2.8+cu126 is 6.3 GB
+      installed; v4 estimates 3.1 GB download / 7.8 GB disk, cpu-v4 1.1/2.7 GB
+      — re-check against the real archives in Task 6). The compatible list
+      keeps `cu121-v3`/`cpu-v3` so already-installed runtimes remain reusable;
+      downloads always target the tag of the current constants, so new users
+      only ever get v4.
+- [x] LocalRuntime.spec: pyannote 4's unconditional imports collected
+      (opentelemetry, einops, pytorch_metric_learning); **torchcodec excluded**
+      instead of collected — its import is try/except-wrapped in
+      `pyannote.audio.core.io` and the app always feeds the in-memory waveform
+      dict (verified in the spike). scipy/numpy stay out of collect_all
+      (runbook trap).
+- [x] ~~The `setuptools<80` enforcement added to build_release.ps1 (α.259)
+      stays during transition and is removed in Task 8 with the requirements
+      cap.~~ Already removed in Task 2's deviation fold-in (α.261).
+- [x] `packaging/README.md` runbook: new archive names, torchcodec trap note.
+      (No verified-table row yet — sizes/hashes land with the Task 6 build.)
 
 ### Task 6: Build, smoke, publish runtimes (manual gate)
 

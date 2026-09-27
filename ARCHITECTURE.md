@@ -443,9 +443,10 @@ BACKEND.md "Optional Local Runtime").
 PyInstaller bundle → base smoke → Inno Setup → isolated
 install/smoke/uninstall → SHA-256), reusing the published immutable Local
 Runtime. `BuildRuntime.cmd` owns the rare full runtime build (CUDA
-`cu121-v3` worker from the main environment + a separate CPU venv, both
-frozen and smoked, both archives and indexes for one `local-runtime-v3`
-release; the superseded V2 worker is not selected; `cu121-v1` remains a
+`cu126-v4` worker from the main environment + a separate CPU venv, both
+frozen and smoked, both archives and indexes for one `local-runtime-v4`
+release; already-installed `cu121-v3` workers stay compatible and the
+superseded V2 worker is not selected; `cu121-v1` remains a
 compatible fallback). The smoke installation uses a separate AppId and
 data root; diagnostic skip flags exist only when calling the PowerShell
 implementation directly and are recorded in the manifest. The base

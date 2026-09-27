@@ -93,17 +93,19 @@ LIVE_RUNTIME_VERSION = "transcribe-cpp-0.2.3-63a44d9-protocol-1-livefix3"
 
 # The optional local inference stack is shipped independently from the small
 # application installer.  Keeping these identifiers stable lets users reuse the
-# same Torch/WhisperX bundle across normal application updates.  V3 ships two
+# same Torch/WhisperX bundle across normal application updates.  V4 ships two
 # device variants from one release tag: a CUDA build for NVIDIA GPUs and a
 # CPU-only build (same WhisperX stack, CPU torch wheels) for machines without
 # an NVIDIA GPU.
-# V3 contains the live-prompt compatibility fix.  The previous V2 worker is
-# intentionally not selected by newer app builds because it crashes when a
-# live rolling-context prompt is present.
-LOCAL_RUNTIME_VERSION = "cu121-v3"
-LOCAL_RUNTIME_CPU_VERSION = "cpu-v3"
+# V4 is the pyannote-4 / community-1 GPU stack: torch 2.8.0+cu126 (bundled
+# cuDNN 9), whisperx 3.8.6, ctranslate2 4.8.2.  The previous V3 worker
+# (torch 2.3.1+cu121, pyannote 3.3.2) remains compatible for
+# already-installed users and is still listed below; V2 and V1 predate the
+# worker protocol and device split.
+LOCAL_RUNTIME_VERSION = "cu126-v4"
+LOCAL_RUNTIME_CPU_VERSION = "cpu-v4"
 LOCAL_RUNTIME_LEGACY_VERSION = "cu121-v1"
-LOCAL_RUNTIME_RELEASE_TAG = "local-runtime-v3"
+LOCAL_RUNTIME_RELEASE_TAG = "local-runtime-v4"
 
 
 def local_runtime_asset_name(version: str) -> str:
@@ -116,20 +118,29 @@ def local_runtime_index_name(version: str) -> str:
 
 LOCAL_RUNTIME_ASSET = local_runtime_asset_name(LOCAL_RUNTIME_VERSION)
 LOCAL_RUNTIME_INDEX_ASSET = local_runtime_index_name(LOCAL_RUNTIME_VERSION)
-# Ordered newest-first per device variant.  The legacy CUDA v1 stays listed so
-# already-installed builds keep working; the superseded V2 is deliberately
-# omitted because its worker cannot handle live rolling-context prompts.
+# Ordered newest-first per device variant.  The previous CUDA v3 line stays
+# listed so already-installed builds keep working (it is downloaded from its
+# own frozen release tag); the V2 and V1 workers predate the current protocol
+# and are kept only as the legacy fallback.
 LOCAL_RUNTIME_COMPATIBLE_VERSIONS = (
     LOCAL_RUNTIME_VERSION,
     LOCAL_RUNTIME_CPU_VERSION,
+    "cu121-v3",
+    "cpu-v3",
     LOCAL_RUNTIME_LEGACY_VERSION,
 )
 # Keep every GitHub Release asset comfortably below the strict 2 GiB limit.
 LOCAL_RUNTIME_PART_BYTES = 1_900_000_000
 # (download, disk) estimates per variant shown before the index is fetched.
+# v4 grew over v3: torch 2.8+cu126 bundles CUDA 12.6 + cuDNN 9 (~6.3 GB
+# installed vs ~4.4 GB), pushing the archive past the part size into a
+# multi-part download.  Adjusted against real asset sizes after the first
+# v4 build (Task 6).
 LOCAL_RUNTIME_SIZE_ESTIMATES = {
-    LOCAL_RUNTIME_VERSION: (1_920_000_000, 4_900_000_000),
-    LOCAL_RUNTIME_CPU_VERSION: (950_000_000, 2_300_000_000),
+    LOCAL_RUNTIME_VERSION: (3_100_000_000, 7_800_000_000),
+    LOCAL_RUNTIME_CPU_VERSION: (1_100_000_000, 2_700_000_000),
+    "cu121-v3": (1_920_000_000, 4_900_000_000),
+    "cpu-v3": (950_000_000, 2_300_000_000),
     "cu121-v2": (1_920_000_000, 4_900_000_000),
     "cpu-v2": (950_000_000, 2_300_000_000),
     LOCAL_RUNTIME_LEGACY_VERSION: (1_920_000_000, 4_900_000_000),

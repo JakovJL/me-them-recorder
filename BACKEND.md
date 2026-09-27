@@ -273,8 +273,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (up to 128 ordered archive parts + HTTPS mirrors; each part resumes and
   verifies independently; aggregate progress; extraction reads the parts as
   one stream). The single-asset `cu121-v1` release remains a supported
-  fallback; `cu121-v3`/`cpu-v3` require their indexes; the superseded V2
-  variants are never selected (they cannot handle rolling-context prompts).
+  fallback; `cu126-v4`/`cpu-v4` require their indexes; already-installed
+  `cu121-v3`/`cpu-v3` stay selectable from their frozen `local-runtime-v3`
+  tag; the superseded V2 variants are never selected (they cannot handle
+  rolling-context prompts).
   Installation rejects unsafe tar members, checks staging space, validates
   every manifest file size, and atomically swaps only the target version
   directory. After all parts land, every terminal outcome removes the
