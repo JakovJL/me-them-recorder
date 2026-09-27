@@ -727,7 +727,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   tokenizer rebuild error, observed in 3.3.1, without reloading the model);
   Auto starts
   with a fresh tokenizer per file/channel/live window so languages are
-  detected independently.
+  detected independently. Diarization fusion uses the engine-owned
+  `_ManagedDiarizer` (whisperx 3.8.6 removed the top-level
+  `DiarizationPipeline`): the offline app-managed pyannote pipeline is
+  wrapped by `_DiarizeOutputAdapter` (unwraps pyannote 4's `DiarizeOutput`)
+  and shaped into the `assign_word_speakers` DataFrame contract, with the
+  mono float array converted to pyannote's waveform mapping.
 - `groq_engine.py`: `GroqEngine` — VAD-based chunking: adaptive 60-second
   RMS windows with a 99.5th-percentile ceiling (isolated clicks do not
   mask quiet speech); nearby speech spans grouped into

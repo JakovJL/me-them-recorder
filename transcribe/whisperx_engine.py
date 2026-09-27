@@ -446,12 +446,11 @@ class WhisperXEngine:
         return model, meta
 
     def _get_diarizer(self):
-        """Load the WhisperX-bundled pyannote diarization pipeline.
+        """Load the app-managed pyannote diarization pipeline.
 
         Returns None if the managed pyannote bundle is unavailable; callers
         handle the missing case gracefully.
         """
-        import whisperx  # type: ignore
         token = os.environ.get("HF_TOKEN") or None
         from model_manager import (
             configure_model_cache_environment,
@@ -482,30 +481,24 @@ class WhisperXEngine:
             if model is None:
                 raise RuntimeError("pyannote returned no pipeline")
             model.to(torch.device(self.device_choice.device))
-            # WhisperX's wrapper does not expose pyannote's cache_dir and its
-            # constructor may therefore look in a default captured at import
-            # time. Build the tiny wrapper around our explicitly loaded local
-            # pipeline without running that constructor.
-            diarizer = whisperx.DiarizationPipeline.__new__(
-                whisperx.DiarizationPipeline
-            )
-            # pyannote 4 returns a DiarizeOutput wrapper, but whisperx's
-            # DiarizationPipeline.__call__ iterates the result directly. The
-            # adapter exposes the exclusive-speaker Annotation on v4 and
-            # passes bare Annotations (3.x) through unchanged.
-            diarizer.model = _DiarizeOutputAdapter(model)
-            return diarizer
+            # whisperx 3.8.6 removed DiarizationPipeline from the top-level
+            # namespace (it lives in whisperx.diarize and its __call__ expects
+            # pyannote 4's DiarizeOutput). Own thin wrapper here instead: it
+            # unwraps the v4 result via _DiarizeOutputAdapter and produces the
+            # exact DataFrame contract assign_word_speakers consumes on both
+            # whisperx lines (3.3.1 and 3.8.6), offline and dependency-free.
+            return _ManagedDiarizer(model, self.device_choice.device)
         except Exception as exc:
             log.warning("whisperx: diarizer load failed (%s)", exc)
             return None
 
 class _DiarizeOutputAdapter:
-    """Normalize pyannote 3.x/4.x pipeline results for whisperx's wrapper.
+    """Normalize pyannote 3.x/4.x pipeline results for our wrapper.
 
-    whisperx's ``DiarizationPipeline.__call__`` iterates the pipeline result
-    (``itertracks``). On pyannote 4 the pipeline returns a ``DiarizeOutput``
-    whose turn source is ``exclusive_speaker_diarization``; unwrap it here so
-    the runtime and the worker never disagree about the result shape.
+    On pyannote 4 the pipeline returns a ``DiarizeOutput`` whose turn source
+    is ``exclusive_speaker_diarization``; unwrap it here so the runtime and
+    the worker never disagree about the result shape. Bare Annotations (3.x)
+    pass through unchanged.
     """
 
     def __init__(self, pipeline: object) -> None:
@@ -518,6 +511,49 @@ class _DiarizeOutputAdapter:
             if hasattr(output, "exclusive_speaker_diarization")
             else output
         )
+
+
+class _ManagedDiarizer:
+    """Call the managed pyannote pipeline and shape the result for whisperx.
+
+    whisperx's own diarization wrapper expects pyannote 4's DiarizeOutput and
+    hides the cache_dir behind its constructor, so the engine builds speaker
+    turns from the app-managed offline pipeline itself. The result mirrors
+    what ``whisperx.diarize.DiarizationPipeline.__call__`` returns on both
+    supported whisperx lines: a pandas DataFrame with one row per speaker
+    turn (``segment``/``label``/``speaker``/``start``/``end``), which
+    ``assign_word_speakers`` consumes unchanged.
+    """
+
+    def __init__(self, pipeline: object, device: str) -> None:
+        self._pipeline = _DiarizeOutputAdapter(pipeline)
+        self._device = device
+
+    def __call__(self, audio: object, max_speakers: Optional[int] = None) -> object:
+        import numpy as np
+        import pandas as pd
+        import torch
+
+        kwargs = {"max_speakers": max_speakers} if max_speakers is not None else {}
+        # pyannote accepts a path or a Mapping; the engine hands us the mono
+        # 16 kHz float array that whisperx's wrapper used to reshape itself.
+        if isinstance(audio, np.ndarray):
+            audio = {
+                "waveform": torch.from_numpy(audio[None, :]),
+                "sample_rate": 16000,
+            }
+        annotation = self._pipeline(audio, **kwargs)
+        turns = list(annotation.itertracks(yield_label=True))
+        frame = pd.DataFrame(
+            turns, columns=["segment", "label", "speaker"]
+        )
+        if frame.empty:
+            frame["start"] = pd.Series(dtype="float64")
+            frame["end"] = pd.Series(dtype="float64")
+            return frame
+        frame["start"] = frame["segment"].apply(lambda x: x.start)
+        frame["end"] = frame["segment"].apply(lambda x: x.end)
+        return frame
 
 
 def _avg_logprob_as_conf(avg_logprob: Optional[float]) -> Optional[float]:

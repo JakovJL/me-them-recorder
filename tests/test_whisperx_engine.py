@@ -263,15 +263,10 @@ def test_diarizer_load_uses_managed_cache_explicitly(monkeypatch, tmp_path):
             captured.update(kwargs)
             return FakePipelineModel()
 
-    class FakeDiarizationPipeline:
-        pass
-
     fake_pyannote_audio = SimpleNamespace(Pipeline=FakePipeline)
     fake_torch = SimpleNamespace(device=lambda value: f"device:{value}")
-    fake_whisperx = SimpleNamespace(DiarizationPipeline=FakeDiarizationPipeline)
     monkeypatch.setitem(sys.modules, "pyannote.audio", fake_pyannote_audio)
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
-    monkeypatch.setitem(sys.modules, "whisperx", fake_whisperx)
     monkeypatch.setattr(model_manager, "is_pyannote_downloaded", lambda cache: True)
     monkeypatch.setattr(model_manager, "offline_hf", lambda *args: nullcontext())
     monkeypatch.setenv("HF_TOKEN", "hf_test")
@@ -280,10 +275,10 @@ def test_diarizer_load_uses_managed_cache_explicitly(monkeypatch, tmp_path):
     engine._device_choice = DeviceChoice("cpu", "int8", "test")
     diarizer = engine._get_diarizer()
 
-    assert isinstance(diarizer, FakeDiarizationPipeline)
-    # The load site wraps the pipeline in _DiarizeOutputAdapter so whisperx's
-    # wrapper iterates the unwrapped Annotation on pyannote 3.x and 4.x alike.
-    assert isinstance(diarizer.model._pipeline, FakePipelineModel)
+    # The engine owns the wrapper (whisperx 3.8.6 dropped the top-level
+    # DiarizationPipeline); the adapted pipeline unwraps the pyannote result.
+    assert type(diarizer).__name__ == "_ManagedDiarizer"
+    assert isinstance(diarizer._pipeline._pipeline, FakePipelineModel)
     assert captured["repo"] == "pyannote/speaker-diarization-3.1"
     assert captured["cache_dir"] == tmp_path / "hub"
     assert captured["use_auth_token"] == "hf_test"

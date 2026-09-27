@@ -234,15 +234,10 @@ def test_engine_diarizer_loads_community1_with_token_kwarg(monkeypatch, tmp_path
             captured["cache_dir"] = cache_dir
             return FakePipelineModel()
 
-    class FakeDiarizationPipeline:
-        pass
-
     fake_pyannote_audio = SimpleNamespace(Pipeline=FakePipeline)
     fake_torch = SimpleNamespace(device=lambda value: f"device:{value}")
-    fake_whisperx = SimpleNamespace(DiarizationPipeline=FakeDiarizationPipeline)
     monkeypatch.setitem(sys.modules, "pyannote.audio", fake_pyannote_audio)
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
-    monkeypatch.setitem(sys.modules, "whisperx", fake_whisperx)
     monkeypatch.setattr(model_manager, "is_pyannote_downloaded", lambda cache: True)
     monkeypatch.setattr(model_manager, "offline_hf", lambda *args: nullcontext())
     monkeypatch.setenv("HF_TOKEN", "hf_test")
@@ -251,10 +246,10 @@ def test_engine_diarizer_loads_community1_with_token_kwarg(monkeypatch, tmp_path
     engine._device_choice = DeviceChoice("cpu", "int8", "test")
     diarizer = engine._get_diarizer()
 
-    assert isinstance(diarizer, FakeDiarizationPipeline)
-    # The whisperx wrapper holds the adapter; the adapted pipeline unwraps
-    # DiarizeOutput (pyannote 4) before whisperx iterates it.
-    adapter = diarizer.model
+    # The engine owns the wrapper; inside it the adapter unwraps DiarizeOutput
+    # (pyannote 4) before the DataFrame shaping, mirroring whisperx's contract.
+    assert type(diarizer).__name__ == "_ManagedDiarizer"
+    adapter = diarizer._pipeline
     assert type(adapter).__name__ == "_DiarizeOutputAdapter"
     assert isinstance(adapter._pipeline, FakePipelineModel)
     # Stable 3.1 name at the load site; pyannote 4.0.7 aliases it to

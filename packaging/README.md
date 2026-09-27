@@ -49,7 +49,9 @@ partial build cannot be mistaken for the canonical profile.
 Normal app-release artifacts are the small
 `MeThemRecorder-<version>-Setup.exe`, `SHA256SUMS.txt`, and
 `release-manifest.json`. `BuildRuntime.cmd` additionally produces the
-two indexes — one for `cu126-v4` and one for `cpu-v4` — their ordered
+two indexes — one for `cu126-v4` (2.005 GB in two 1.9 GB parts, 4.34 GB
+installed) and one for `cpu-v4` (0.308 GB single asset, 0.92 GB installed) —
+their ordered
 `.tar.zst[.partNNN]` assets, and one cumulative `LOCAL_RUNTIME_SHA256SUMS.txt`.
 Each index records the full archive hash, installed size, protocol/device
 capabilities, and each part's size/SHA-256; parts are capped at 1.9 billion
@@ -233,6 +235,14 @@ pipeline; this list exists so the next person recognises the symptom.
   app always feeds pyannote the in-memory waveform dict instead. The spec excludes
   `torchcodec` entirely — if a future pyannote starts importing it unconditionally,
   either bundle ffmpeg DLLs or pin pyannote back.
+- **Diarization silently degrades to transcript-only in the frozen runtime.** The
+  build smoke only imports modules; it cannot catch contract drift. On the v4
+  stack whisperx 3.8.6 removed `DiarizationPipeline` from the top-level namespace,
+  and the first v4 build froze a worker whose diarization failed at request time.
+  Run the frozen-runtime protocol probe (`ping` / `transcribe` /
+  `align_and_diarize` against the built `MeThemLocalRuntime.exe`) before
+  publishing — see `scratch/v4spike/probe_frozen.py` for the reference driver.
+  The app-side fix (engine-owned `_ManagedDiarizer`) landed in α.261.
 - **Smoke test times out at 300s with no `NameError`.** Check that
   `runtime_bootstrap.py` does not re-enable `sys.settrace` (it traced every
   runtime hook frame and made the frozen import pathologically slow). The hook

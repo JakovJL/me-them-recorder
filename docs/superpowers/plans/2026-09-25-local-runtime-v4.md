@@ -212,14 +212,28 @@ table).
 
 **Files:** none (produces `release/` artifacts + GitHub publication).
 
-- [ ] `BuildRuntime.cmd` full pass: CUDA + CPU runtimes, both indexes,
+- [x] `BuildRuntime.cmd` full pass: CUDA + CPU runtimes, both indexes,
       SHA256SUMS. Watch the smoke test for `pkg_resources`/cuDNN errors.
-- [ ] Add to the smoke checklist: **GPU import + forward probe inside the
+      (Done 2026-09-27: no pkg_resources/cuDNN errors — the v4 stack removed
+      that class entirely. Build found a real bug: whisperx 3.8.6 dropped
+      `DiarizationPipeline` from the top-level namespace, so the frozen
+      worker's diarization silently degraded to transcript-only.
+      Fixed with the engine-owned `_ManagedDiarizer` + DataFrame contract in
+      α.261 and verified by rebuild + frozen probes.)
+- [x] Add to the smoke checklist: **GPU import + forward probe inside the
       frozen runtime** (see follow-up idea below; do it manually here if the
-      automated probe is not built first).
+      automated probe is not built first). (Done manually:
+      `scratch/v4spike/probe_frozen.py` drives the built exe over the worker
+      protocol — ping / transcribe / align_and_diarize on both variants —
+      exactly the check that caught the bug above. `FROZEN_GPU_OK` and
+      `FROZEN_CPU_OK` recorded; wire it into the pipeline later.)
 - [ ] Publish with `tools/publish_runtime.ps1` to `local-runtime-v4` tag; do
-      NOT delete v3 archives.
-- [ ] Record asset names + sizes in the runbook.
+      NOT delete v3 archives. (Pending a canonical full pass — the verified
+      rebuild ran with `-SkipInstaller`, so its manifest is `diagnostic` and
+      the publisher rejects it.)
+- [x] Record asset names + sizes in the runbook. (Measured: CUDA 2.005 GB in
+      two 1.9 GB parts, 4.34 GB installed; CPU 0.308 GB single asset, 0.92 GB
+      installed — budgets recalibrated in config.py.)
 
 ### Task 7: Flip compatibility selection + release the app
 

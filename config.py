@@ -132,13 +132,12 @@ LOCAL_RUNTIME_COMPATIBLE_VERSIONS = (
 # Keep every GitHub Release asset comfortably below the strict 2 GiB limit.
 LOCAL_RUNTIME_PART_BYTES = 1_900_000_000
 # (download, disk) estimates per variant shown before the index is fetched.
-# v4 grew over v3: torch 2.8+cu126 bundles CUDA 12.6 + cuDNN 9 (~6.3 GB
-# installed vs ~4.4 GB), pushing the archive past the part size into a
-# multi-part download.  Adjusted against real asset sizes after the first
-# v4 build (Task 6).
+# v4 measured against the built archives (2026-09-27): CUDA splits into two
+# parts at 1.9 GB each (2.005 GB total, 4.34 GB installed); CPU stays a
+# single 0.31 GB asset (0.92 GB installed).
 LOCAL_RUNTIME_SIZE_ESTIMATES = {
-    LOCAL_RUNTIME_VERSION: (3_100_000_000, 7_800_000_000),
-    LOCAL_RUNTIME_CPU_VERSION: (1_100_000_000, 2_700_000_000),
+    LOCAL_RUNTIME_VERSION: (2_100_000_000, 4_400_000_000),
+    LOCAL_RUNTIME_CPU_VERSION: (350_000_000, 950_000_000),
     "cu121-v3": (1_920_000_000, 4_900_000_000),
     "cpu-v3": (950_000_000, 2_300_000_000),
     "cu121-v2": (1_920_000_000, 4_900_000_000),
