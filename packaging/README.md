@@ -192,8 +192,13 @@ After Inno Setup finishes, the release pipeline silently installs that exact
 Setup into `build/installer-smoke-app`, repeats the frozen smoke test from the
 installed path with isolated user data, waits up to 15 seconds for Windows or
 antivirus scanning to release the installed executable, and runs the generated
-uninstaller. This bounded pre-uninstall check prevents a successful Inno
-process from leaving only a transiently locked `MeThemRecorder.exe` behind.
+uninstaller. It then polls for the installed executable to disappear for up to
+60 seconds: the uninstaller process can exit before its file deletions finish,
+and antivirus inspection of a just-executed image can stretch that window past
+any fixed sleep. The bounded pre-uninstall check prevents a successful Inno
+process from leaving only a transiently locked `MeThemRecorder.exe` behind; the
+post-uninstall poll fails the build only if the file never disappears (for
+example, when Windows defers the deletion to a reboot).
 The smoke AppId is distinct from the product AppId, and the pipeline verifies
 that the installed executable is gone before checksums and the release manifest
 are written.

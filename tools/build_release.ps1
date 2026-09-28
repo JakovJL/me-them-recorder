@@ -138,6 +138,21 @@ function Wait-FileUnlocked {
     }
 }
 
+function Wait-PathRemoved {
+    param(
+        [string]$Path,
+        [int]$TimeoutSeconds = 60
+    )
+    $Deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    while (Test-Path -LiteralPath $Path) {
+        if ([DateTime]::UtcNow -ge $Deadline) {
+            return $false
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    return $true
+}
+
 function Find-InnoCompiler {
     if ($env:ISCC_PATH -and (Test-Path -LiteralPath $env:ISCC_PATH)) {
         return $env:ISCC_PATH
@@ -283,12 +298,13 @@ function Invoke-InstallerSmoke {
         }
     }
 
-    # Inno Setup can finish the uninstaller process before the final file
-    # deletion becomes visible to the filesystem. Give that cleanup a short
-    # grace period before declaring the smoke test failed.
-    Start-Sleep -Seconds 2
+    # Inno Setup can exit its uninstaller process before the final file
+    # deletions complete, and antivirus inspection of a freshly executed image
+    # can delay the MeThemRecorder.exe removal by seconds. Poll until the file
+    # is gone instead of trusting a fixed grace period; a file that never
+    # disappears (e.g. deletion deferred to reboot) still fails the build.
     $InstalledExe = Join-Path $InstallerSmokeRoot "MeThemRecorder.exe"
-    if (Test-Path -LiteralPath $InstalledExe) {
+    if (-not (Wait-PathRemoved $InstalledExe -TimeoutSeconds 60)) {
         if ($null -eq $PrimaryError) {
             $PrimaryError = "Деинсталлятор не удалил приложение: $InstalledExe"
         }
