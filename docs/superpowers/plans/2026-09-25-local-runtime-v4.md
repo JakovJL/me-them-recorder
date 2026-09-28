@@ -174,14 +174,20 @@ PLANS.md.
 affected), `tests/test_model_manager.py`, `BACKEND.md`, `README.md` (verified
 table).
 
-- [ ] Update the pyannote catalog entries (segmentation-3.0 → whatever
+- [x] Update the pyannote catalog entries (segmentation-3.0 → whatever
       pyannote 4 requires; wespeaker embedding model pin), download/verify
       paths, and `is_pyannote_downloaded` logic.
-- [ ] Keep the 3.1-model check honest: if the new pipeline needs different
+- [x] Keep the 3.1-model check honest: if the new pipeline needs different
       files, `is_pyannote_downloaded` must say so (not silently pass).
-- [ ] Settings → Models must show the new model set without ghost entries;
+- [x] Settings → Models must show the new model set without ghost entries;
       i18n for any new user-facing string (all 15 locales).
-- [ ] Tests: download/delete/verify mocks for the new entries.
+- [x] Tests: download/delete/verify mocks for the new entries.
+
+(Done 2026-09-27, commit 0607a90: community-1 joins the required-repo set and
+the catalog entry on the v4 stack only; `speaker-diarization-3.1` stays the
+load name because pyannote 4.0.7 aliases it to community-1. No new UI strings
+were needed — the Models tab is data-driven. Tests:
+`tests/test_model_manager.py`, `tests/test_v4_contracts.py`.)
 
 ### Task 5: Build pipeline — runtime constants and spec
 
