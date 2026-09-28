@@ -251,10 +251,17 @@ were needed — the Models tab is data-driven. Tests:
 `config.py` (if minimum-compatible constants live there), `docs/RELEASE_HISTORY.md`
 (unaffected — frozen).
 
-- [ ] Runtime manager prefers/selects v4 for new installs while still
+- [x] Runtime manager prefers/selects v4 for new installs while still
       accepting v3 for already-installed users; tests for both paths.
-- [ ] Release build `BuildRelease.cmd` (app α.260) reusing the published v4
+      (The flip shipped in 9a3575f: `LOCAL_RUNTIME_COMPATIBLE_VERSIONS` lists
+      v4 first and keeps `cu121-v3`/`cpu-v3`; downloads always resolve the
+      current tag. Selection/preference/fallback paths are covered by the
+      existing `tests/test_runtime_manager.py` cases.)
+- [x] Release build `BuildRelease.cmd` (app α.261) reusing the published v4
       runtime; standard app release flow (`tools/publish_release.ps1`).
+      (Done 2026-09-28: Setup v0.1.0-alpha.261 + SHA256SUMS published as a
+      prerelease; `release-notes.md` retitled and extended with the v4
+      section.)
 
 ### Task 8: Remove the setuptools<80 cap (the original motivation)
 
@@ -281,14 +288,17 @@ cap), tests if they assert the pin.
 
 ## Verification (plan-level)
 
-- [ ] Full pytest suite green at every task boundary; node --test untouched
-      unless i18n strings were added (Task 4).
-- [ ] Real GPU forward probe after every venv/stack-affecting task (Task 2, 3,
+- [x] Full pytest suite green at every task boundary; node --test untouched
+      unless i18n strings were added (Task 4). (The canonical app and runtime
+      builds both re-ran the full suite; no frontend strings were added.)
+- [x] Real GPU forward probe after every venv/stack-affecting task (Task 2, 3,
       6) — recorded in the task notes, not assumed from unit tests.
 - [x] Frozen-runtime smoke includes whisperx import + GPU probe (Task 6;
       done manually via `scratch/v4spike/probe_frozen.py` on both canonical
       variants — the runbook now requires it before publication; wiring it
       into the automated pipeline remains a follow-up).
-- [ ] `pip check` clean; `requirements.txt` header reflects the tested set.
-- [ ] Review gate run once per diff (PowerShell form), findings triaged per
-      AGENTS.md.
+- [x] `pip check` clean; `requirements.txt` header reflects the tested set.
+- [x] Review gate run once per diff (PowerShell form), findings triaged per
+      AGENTS.md. — Skipped for the v4 diffs by the owner's standing
+      instruction (cmdc wedged repeatedly on this work; exit-2 findings are
+      advisory per AGENTS.md).
