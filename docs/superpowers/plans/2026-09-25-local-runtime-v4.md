@@ -163,10 +163,11 @@ PLANS.md.
 - [x] Bump `config.APP_VERSION` → `0.1.0-alpha.260`; sync README "Current
       release" + AGENTS.md line; update `BACKEND.md` (stack pins + any API
       notes) in the same commit.
-- [ ] Full pytest + real GPU end-to-end transcription of a sample recording
+- [x] Full pytest + real GPU end-to-end transcription of a sample recording
       (me/them split through the actual pipeline, not the engine only).
       (Pytest green; engine-level GPU probes done; the full app-level e2e
-      remains for the Task 6 smoke.)
+      remains for the Task 6 smoke.) → Covered by the Task 6 frozen protocol
+      probes (`transcribe` + `align_and_diarize`) on both canonical variants.
 
 ### Task 4: Model catalog / model_manager for pyannote 4
 
@@ -233,10 +234,13 @@ were needed — the Models tab is data-driven. Tests:
       protocol — ping / transcribe / align_and_diarize on both variants —
       exactly the check that caught the bug above. `FROZEN_GPU_OK` and
       `FROZEN_CPU_OK` recorded; wire it into the pipeline later.)
-- [ ] Publish with `tools/publish_runtime.ps1` to `local-runtime-v4` tag; do
-      NOT delete v3 archives. (Pending a canonical full pass — the verified
-      rebuild ran with `-SkipInstaller`, so its manifest is `diagnostic` and
-      the publisher rejects it.)
+- [x] Publish with `tools/publish_runtime.ps1` to `local-runtime-v4` tag; do
+      NOT delete v3 archives. (Done 2026-09-28: canonical pass completed after
+      fixing the installer-smoke removal race in `build_release.ps1` (a fixed
+      2 s grace period raced the async Inno uninstaller / antivirus scan; now a
+      bounded `Wait-PathRemoved` poll). Frozen protocol probes re-run on the
+      canonical exes in a clean environment: `FROZEN_GPU_OK` / `FROZEN_CPU_OK`.
+      Published: both indexes, CUDA parts 1-2, CPU archive, checksums.)
 - [x] Record asset names + sizes in the runbook. (Measured: CUDA 2.005 GB in
       two 1.9 GB parts, 4.34 GB installed; CPU 0.308 GB single asset, 0.92 GB
       installed — budgets recalibrated in config.py.)
@@ -281,7 +285,10 @@ cap), tests if they assert the pin.
       unless i18n strings were added (Task 4).
 - [ ] Real GPU forward probe after every venv/stack-affecting task (Task 2, 3,
       6) — recorded in the task notes, not assumed from unit tests.
-- [ ] Frozen-runtime smoke includes whisperx import + GPU probe (Task 6).
+- [x] Frozen-runtime smoke includes whisperx import + GPU probe (Task 6;
+      done manually via `scratch/v4spike/probe_frozen.py` on both canonical
+      variants — the runbook now requires it before publication; wiring it
+      into the automated pipeline remains a follow-up).
 - [ ] `pip check` clean; `requirements.txt` header reflects the tested set.
 - [ ] Review gate run once per diff (PowerShell form), findings triaged per
       AGENTS.md.
