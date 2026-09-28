@@ -1,8 +1,20 @@
-# Me/Them Recorder 0.1.0-alpha.254
+# Me/Them Recorder 0.1.0-alpha.261
 
-Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.254.
+Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.261.
 Local-first Windows recorder for microphone and system audio, transcription,
 speaker-aware meeting notes, summaries, and Q&A.
+
+## Local Runtime v4 (new local GPU stack)
+
+- **WhisperX transcription and pyannote diarization moved to the v4 stack:**
+  torch 2.8 on CUDA 12.6, whisperx 3.8.6, and pyannote.audio 4 with the
+  community-1 speaker-diarization pipeline — better speaker assignment and
+  faster diarization.
+- Frozen-runtime diarization was fixed for the new stack, so the packaged
+  worker returns speakers instead of a transcript-only fallback.
+- The v4 Local Runtime is an optional, consent-gated download; already
+  installed v3 runtimes keep working, and app updates keep reusing the
+  installed runtime instead of re-downloading it.
 
 ## Transcription engines
 
@@ -30,6 +42,8 @@ speaker-aware meeting notes, summaries, and Q&A.
   saved without requiring a live server, one consistent activate button per
   provider, and the active profile visible on the provider pill and in the
   summary footer.
+- **Summary Save state:** once the summary is on disk, the Save button shows
+  a `Saved` state and disables instead of inviting a redundant write.
 
 ## Glossary v2
 
