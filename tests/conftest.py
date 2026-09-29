@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import functools
+import inspect
 import json
 import threading
 from pathlib import Path
@@ -78,6 +80,70 @@ def make_whisper_cache(cache, size: str, payload: bytes = b"x" * 10, *, marker: 
             encoding="utf-8",
         )
     return repo
+
+
+@pytest.fixture()
+def isolated_output_dir(tmp_path):
+    """Per-test stand-in for the real ``output/`` history directory.
+
+    Both the suite-wide redirect below and the isolation regression tests in
+    ``tests/test_output_isolation.py`` use this directory, so a test can prove
+    a write landed in the sandbox instead of the developer's profile.
+    """
+    path = tmp_path / "output"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _redirect_default_out_dir(func, out_dir):
+    """Force ``out_dir`` to ``out_dir`` when the caller does not pass one."""
+    signature = inspect.signature(func)
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        bound = signature.bind_partial(*args, **kwargs)
+        if bound.arguments.get("out_dir") is None:
+            bound.arguments["out_dir"] = out_dir
+        return func(*bound.args, **bound.kwargs)
+
+    return wrapper
+
+
+@pytest.fixture(autouse=True)
+def _no_real_output_writes(monkeypatch, isolated_output_dir):
+    """No test writes transcripts/analysis into the developer's real output/.
+
+    ``output.py`` writers default ``out_dir`` to ``OUTPUT_DIR`` bound at import
+    time, and the bridge auto-save paths (``_auto_save_draft``,
+    ``_auto_save_transcript``, ``save_outputs``, analysis autosave) call them
+    without an explicit directory. Unprotected tests therefore dropped
+    pseudo-meetings (``meeting``, ``meeting_x``, ``rec_2``, ``meeting_left``)
+    with their sidecars into the developer's real history — the same class of
+    incident as the settings-save leak ``_no_real_settings_saves`` guards.
+    Every writer is wrapped to substitute the sandbox directory when the
+    caller passes no ``out_dir``; a test-level monkeypatch applies after this
+    fixture and still wins.
+    """
+    import output as output_module
+
+    monkeypatch.setattr(config_module, "OUTPUT_DIR", isolated_output_dir)
+    for name in (
+        "write_both",
+        "write_analysis",
+        "write_qa_history",
+        "export_markdown",
+        "delete_saved_meeting",
+        "delete_saved_analysis",
+        "save_meeting_title",
+        "save_transcription_metadata",
+    ):
+        monkeypatch.setattr(
+            output_module,
+            name,
+            _redirect_default_out_dir(
+                getattr(output_module, name), isolated_output_dir
+            ),
+        )
 
 
 @pytest.fixture(autouse=True)
