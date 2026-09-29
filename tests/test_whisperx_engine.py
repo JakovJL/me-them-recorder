@@ -8,10 +8,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 import soundfile as sf
 
 from transcribe.params import default_params
 from audio.io import load_audio_mono
+from transcribe.types import DiarizationFailure
 from transcribe.whisperx_engine import DeviceChoice, WhisperXEngine
 
 
@@ -239,7 +241,9 @@ def test_ensure_model_emits_loading_stage_only_when_cold(monkeypatch, tmp_path):
     engine._ensure_model(default_params("en"), stage=stages.append)
     assert stages == []
 
-    # The fused align+diarize entry lands on the diarizing phase after load.
+    # A non-default phase is passed through after the load; the fused
+    # align+diarize entry uses "transcribing" and emits "diarizing" itself
+    # later, right before pyannote starts.
     engine._model = None
     stages.clear()
     engine._ensure_model(default_params("en"), stage=stages.append, phase="diarizing")
@@ -338,3 +342,117 @@ def test_align_and_diarize_passes_full_result_to_whisperx(monkeypatch, tmp_path)
     assert seen["diarized"] == "diarized-frame"
     assert seen["max_speakers"] == 2
     assert segments[0].speaker == "SPEAKER_01"
+
+
+def _fused_pass_harness(monkeypatch, tmp_path, *, free_vram_bytes, diarizer):
+    """Wire an engine for align_and_diarize with fake ASR/align steps.
+
+    ``_free_vram_bytes`` is the seam under test: the fused pass must hand the
+    device to pyannote when the hot ASR + alignment residency would make the
+    diarizer spill into shared memory.
+    """
+    import audio.io
+
+    aligned = {
+        "segments": [
+            {"start": 0.0, "end": 1.0, "text": "hello", "avg_logprob": -0.2}
+        ]
+    }
+    fake_whisperx = SimpleNamespace(
+        align=lambda *args, **kwargs: aligned,
+        assign_word_speakers=lambda diarized, result: result,
+    )
+    monkeypatch.setitem(sys.modules, "whisperx", fake_whisperx)
+    monkeypatch.setattr(
+        audio.io,
+        "load_audio_mono",
+        lambda path: np.zeros(160, dtype=np.float32),
+    )
+
+    engine = WhisperXEngine(models_cache=tmp_path)
+    engine._device_choice = DeviceChoice("cuda", "int8_float16", "test")
+    engine._model = object()
+    engine._align_model_cache = {"en": (object(), {})}
+    engine._free_vram_bytes = lambda: free_vram_bytes
+    ensure_calls = []
+
+    def fake_ensure(params, stage=None, phase="transcribing"):
+        ensure_calls.append((stage, phase))
+        engine._model = object()
+
+    engine._ensure_model = fake_ensure
+    engine._transcribe_model = lambda audio, params: {
+        "language": "en",
+        "segments": [{"start": 0.0, "end": 1.0, "text": "hello"}],
+    }
+    engine._get_align_model = lambda language: (object(), {})
+    engine._get_diarizer = lambda: diarizer
+    return engine, ensure_calls
+
+
+def test_fused_pass_releases_vram_to_pyannote_when_tight(monkeypatch, tmp_path):
+    observed = {}
+
+    class RecordingDiarizer:
+        def __call__(self, audio, **kwargs):
+            observed["model"] = engine._model
+            observed["align_cache"] = dict(engine._align_model_cache)
+            return "diarized-frame"
+
+    engine, ensure_calls = _fused_pass_harness(
+        monkeypatch, tmp_path,
+        free_vram_bytes=512 * 1024 ** 2,
+        diarizer=RecordingDiarizer(),
+    )
+    stages = []
+    engine.align_and_diarize(
+        tmp_path / "room.wav", default_params("en"), stage=stages.append,
+    )
+
+    assert observed["model"] is None, "ASR residency must not survive into pyannote"
+    assert observed["align_cache"] == {}, "alignment must be released before pyannote"
+    assert stages == ["diarizing"]
+    assert ensure_calls[0][1] == "transcribing", ensure_calls
+    assert ensure_calls[1] == (None, "transcribing"), ensure_calls
+    assert engine._model is not None, "ASR must be re-warmed after diarization"
+    assert engine._align_model_cache == {}
+
+
+def test_fused_pass_keeps_asr_hot_when_vram_is_ample(monkeypatch, tmp_path):
+    observed = {}
+
+    class RecordingDiarizer:
+        def __call__(self, audio, **kwargs):
+            observed["model"] = engine._model
+            observed["align_cache"] = dict(engine._align_model_cache)
+            return "diarized-frame"
+
+    engine, ensure_calls = _fused_pass_harness(
+        monkeypatch, tmp_path,
+        free_vram_bytes=8 * 1024 ** 3,
+        diarizer=RecordingDiarizer(),
+    )
+    engine.align_and_diarize(tmp_path / "room.wav", default_params("en"))
+
+    assert observed["model"] is not None
+    assert set(observed["align_cache"]) == {"en"}
+    assert len(ensure_calls) == 1, ensure_calls
+    assert set(engine._align_model_cache) == {"en"}
+
+
+def test_fused_pass_rewarms_asr_even_when_diarization_fails(monkeypatch, tmp_path):
+    class BoomDiarizer:
+        def __call__(self, audio, **kwargs):
+            raise RuntimeError("CUDA error: out of memory")
+
+    engine, ensure_calls = _fused_pass_harness(
+        monkeypatch, tmp_path,
+        free_vram_bytes=512 * 1024 ** 2,
+        diarizer=BoomDiarizer(),
+    )
+    with pytest.raises(DiarizationFailure):
+        engine.align_and_diarize(tmp_path / "room.wav", default_params("en"))
+
+    assert len(ensure_calls) == 2, ensure_calls
+    assert engine._model is not None
+    assert engine._align_model_cache == {}

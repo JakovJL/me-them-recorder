@@ -323,6 +323,30 @@ def test_room_uses_injected_or_created_local_engine(monkeypatch):
     assert runtime_shutdowns == [True, True]
 
 
+def test_room_fused_stage_is_owned_by_the_engine():
+    """The pipeline must not label a fused pass as diarizing before the engine
+    has even started transcribing: the engine emits the stage itself once ASR
+    and alignment are done."""
+    stages = []
+
+    class FakeEngine:
+        def release_auxiliary_models(self):
+            pass
+
+        def align_and_diarize(self, path, params, progress=None, max_speakers=None, stage=None):
+            return [Segment(0.0, 1.0, "room", speaker="SPEAKER_00")]
+
+    pipeline.transcribe_room(
+        Path("room.wav"),
+        "local",
+        default_params("en"),
+        engine=FakeEngine(),
+        stage=stages.append,
+    )
+
+    assert stages == []
+
+
 def _write_audio(path: Path, samples) -> Path:
     import numpy as np
     import soundfile as sf

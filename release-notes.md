@@ -1,6 +1,6 @@
-# Me/Them Recorder 0.1.0-alpha.261
+# Me/Them Recorder 0.1.0-alpha.262
 
-Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.261.
+Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.262.
 Local-first Windows recorder for microphone and system audio, transcription,
 speaker-aware meeting notes, summaries, and Q&A.
 
@@ -15,6 +15,16 @@ speaker-aware meeting notes, summaries, and Q&A.
 - The v4 Local Runtime is an optional, consent-gated download; already
   installed v3 runtimes keep working, and app updates keep reusing the
   installed runtime instead of re-downloading it.
+
+## Performance
+
+- **Diarization on 4 GB GPUs no longer crawls:** the local Room/Online pass
+  now hands the device to pyannote before speaker separation (ASR and
+  alignment residency released first, ASR re-warmed afterwards) instead of
+  letting Windows page the diarizer into shared system memory — measured
+  24.7 min → ~1.3 min for the diarization step of a 25-minute track. The
+  "Separating speakers" phase also starts when separation actually begins,
+  not while the system track is still being transcribed.
 
 ## Transcription engines
 

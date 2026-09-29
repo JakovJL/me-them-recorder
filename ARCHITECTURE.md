@@ -164,8 +164,11 @@ native decode. Optional request fields (glossary prompt, right context)
 are sent only when the selected runtime manifest advertises the matching
 capability, preserving the immutable `cu121-v1` wire shape across
 reinstalls. Full source operations bound auxiliary GPU lifetime (alignment
-models dropped, CUDA blocks collected, the CTranslate2 ASR model retained);
-installed Room/Online diarization terminates the v3 worker afterward
+models dropped, CUDA blocks collected, the CTranslate2 ASR model retained —
+except right before local pyannote diarization, where tight free VRAM on the
+4 GB class unloads it too and re-warms it once the diarizer is gone; the
+`diarizing` stage is emitted at that hand-off). Installed Room/Online
+diarization terminates the v3 worker afterward
 because that protocol cannot selectively release its cached pyannote —
 details in BACKEND.md "Local model management".
 

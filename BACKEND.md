@@ -433,7 +433,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   pass: the pooled CTranslate2 ASR model stays hot, stale Wav2Vec2
   references are dropped, pyannote cycles collected, Torch's unused CUDA
   blocks returned — also in `finally` after cancellation, diarization
-  failure, or CUDA OOM. Published Local Runtime v3 has no auxiliary-release
+  failure, or CUDA OOM. The fused local Room/Online pass additionally stages
+  VRAM itself when free memory is tight (`DIARIZATION_MIN_FREE_BYTES`, the
+  4 GB class): before pyannote it drops the alignment cache and unloads the
+  CTranslate2 ASR model, then re-warms the ASR model after pyannote is gone —
+  otherwise Windows WDDM pages the diarizer into shared system memory
+  (~8x slower; measured 24.7 min → 78 s for a 25-minute track). With enough
+  free VRAM the hot ASR model is left untouched. The `diarizing` stage is
+  emitted at that same moment, so the label covers pyannote only, not the
+  system-track transcription. Published Local Runtime v3 has no auxiliary-release
   protocol and caches pyannote in-process, so Room/Online diarization
   terminates that worker afterward; the next operation starts a clean
   worker. Sequential Online/Room Improve passes thereby stay within a 4 GB

@@ -31,6 +31,14 @@ log = logging.getLogger(__name__)
 # Conservative floor: medium at int8_float16 needs ~2 GB; leave headroom.
 MIN_VRAM_BYTES = 2 * 1024 ** 3
 
+# pyannote community-1 peaks around 3 GB of VRAM (weights + per-chunk
+# activations). When the hot ASR model plus the alignment model leave less
+# than this free, Windows WDDM silently pages the diarizer into shared system
+# memory — measured ~8x slower on a 4 GB GPU (24.7 min vs 2.9 min for a
+# 25-minute track). Below this floor the fused pass drops the auxiliary
+# residency before pyannote and re-warms the ASR model afterwards.
+DIARIZATION_MIN_FREE_BYTES = 4 * 1024 ** 3
+
 
 @dataclass
 class DeviceChoice:
@@ -132,6 +140,66 @@ class WhisperXEngine:
             log.info(
                 "whisperx: released %d cached alignment model(s) from CUDA",
                 cached_align_models,
+            )
+
+    def _empty_cuda_cache(self) -> None:
+        """Drop Python references and return cached allocations to the driver."""
+        gc.collect()
+        try:
+            import torch  # type: ignore
+
+            torch.cuda.empty_cache()
+        except Exception:  # noqa: BLE001 - cleanup must never break a pass
+            log.debug("whisperx: cuda cache cleanup failed", exc_info=True)
+
+    def _free_vram_bytes(self) -> Optional[int]:
+        """Free CUDA memory in bytes, or None when CUDA is not in use."""
+        if self.device_choice.device != "cuda":
+            return None
+        try:
+            import torch  # type: ignore
+
+            return int(torch.cuda.mem_get_info()[0])
+        except Exception:  # noqa: BLE001 - probing must never break a pass
+            return None
+
+    def _unload_asr_model(self) -> None:
+        """Drop the hot CTranslate2 model so pyannote can own the device.
+
+        CTranslate2 models cannot migrate between devices, so releasing the
+        reference (and the allocator cache) is the only way to return their
+        VRAM; ``_ensure_model`` reloads the pipeline on the next use.
+        """
+        with self._model_lock:
+            self._model = None
+        self._empty_cuda_cache()
+
+    def _release_for_diarization(self) -> bool:
+        """Free ASR + alignment residency before pyannote when VRAM is tight.
+
+        Returns True when the ASR model was unloaded and must be re-warmed.
+        With enough free VRAM the pass is left untouched.
+        """
+        free = self._free_vram_bytes()
+        if free is None or free >= DIARIZATION_MIN_FREE_BYTES:
+            return False
+        log.info(
+            "whisperx: only %.1f GB VRAM free before diarization; releasing "
+            "ASR and alignment models so pyannote stays on the device",
+            free / 1024 ** 3,
+        )
+        self.release_auxiliary_models()
+        self._unload_asr_model()
+        return True
+
+    def _rewarm_asr_model(self, params: TranscribeParams) -> None:
+        """Best-effort reload of the hot ASR model after diarization."""
+        try:
+            self._ensure_model(params)
+        except Exception:  # noqa: BLE001 - the next pass can reload on demand
+            log.warning(
+                "whisperx: could not re-warm the ASR model after diarization",
+                exc_info=True,
             )
 
     @property
@@ -361,11 +429,14 @@ class WhisperXEngine:
         by diarize.assign.assign_me_them — this method only attaches the
         raw pyannote label (e.g. "SPEAKER_00").
 
-        ``stage`` reports ``loading_model`` while a cold model loads and
-        ``diarizing`` once it is ready (this call IS the speaker-separation
-        phase; WhisperX's fused path has no granular progress of its own).
+        ``stage`` reports ``loading_model`` while a cold model loads; the
+        engine emits ``diarizing`` itself right before pyannote starts, so the
+        stage never covers the system-track transcription/alignment. On GPUs
+        where the ASR + alignment residency would push pyannote into shared
+        system memory (4 GB class), the pass releases both before diarization
+        and re-warms the ASR model afterwards.
         """
-        self._ensure_model(params, stage=stage, phase="diarizing")
+        self._ensure_model(params, stage=stage)
         import whisperx  # type: ignore
 
         from audio.io import load_audio_mono
@@ -390,27 +461,40 @@ class WhisperXEngine:
 
         # Diarization uses only the managed local cache. The token is needed
         # for the explicit download, not for later offline inference.
-        diarize_pipeline = self._get_diarizer()
         diarization_error: Exception | None = None
-        if diarize_pipeline is not None:
-            try:
-                diar_kwargs = {}
-                if max_speakers is not None:
-                    diar_kwargs["max_speakers"] = max_speakers
-                diar_segments = diarize_pipeline(audio, **diar_kwargs)
-                assigned = whisperx.assign_word_speakers(diar_segments, aligned)
-                merged = assigned["segments"]
-            except Exception as exc:
-                log.warning(
-                    "whisperx: diarize failed (%s), keeping the transcript unlabeled",
-                    exc,
-                    exc_info=True,
-                )
-                diarization_error = exc
+        diarize_pipeline = None
+        rewarm_asr = False
+        if stage is not None:
+            stage("diarizing")
+        try:
+            rewarm_asr = self._release_for_diarization()
+            diarize_pipeline = self._get_diarizer()
+            if diarize_pipeline is not None:
+                try:
+                    diar_kwargs = {}
+                    if max_speakers is not None:
+                        diar_kwargs["max_speakers"] = max_speakers
+                    diar_segments = diarize_pipeline(audio, **diar_kwargs)
+                    assigned = whisperx.assign_word_speakers(diar_segments, aligned)
+                    merged = assigned["segments"]
+                except Exception as exc:
+                    log.warning(
+                        "whisperx: diarize failed (%s), keeping the transcript unlabeled",
+                        exc,
+                        exc_info=True,
+                    )
+                    diarization_error = exc
+                    merged = aligned["segments"]
+            else:
+                diarization_error = RuntimeError("managed pyannote pipeline is unavailable")
                 merged = aligned["segments"]
-        else:
-            diarization_error = RuntimeError("managed pyannote pipeline is unavailable")
-            merged = aligned["segments"]
+        finally:
+            # pyannote must be gone before the ASR reload, or the reload would
+            # spill into shared memory the same way the diarizer did.
+            diarize_pipeline = None
+            self._empty_cuda_cache()
+            if rewarm_asr:
+                self._rewarm_asr_model(params)
 
         segments: list[Segment] = []
         for seg in merged:

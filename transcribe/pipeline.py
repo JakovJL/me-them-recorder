@@ -375,11 +375,10 @@ def _room_segments(
                 _release_external_diarization_runtime(engine)
             merge_mod.merge(segments, turns)
             return segments
-        # WhisperX's fused path both aligns and separates speakers in one pass;
-        # there is no granular diarization progress to report, so flip to the
-        # diarizing stage before it starts.
-        if stage is not None:
-            stage("diarizing")
+        # WhisperX's fused path both aligns and separates speakers in one
+        # pass; the engine flips the stage to "diarizing" itself once ASR and
+        # alignment are done, so the label never covers the system-track
+        # transcription.
         return engine.align_and_diarize(
             mono_wav, params, progress=progress, max_speakers=max_speakers,
             stage=stage,
