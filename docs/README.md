@@ -23,13 +23,9 @@ implementation details:
 | [`testing/MANUAL_SCENARIOS.md`](testing/MANUAL_SCENARIOS.md) | Reusable manual test cases. |
 | [`testing/TRACEABILITY.md`](testing/TRACEABILITY.md) | Links between requirements, criteria, tests, and automation. |
 | [`PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`](PRODUCT_ROADMAP_KNOWLEDGE_BASE.md) | Proposed roadmap for turning the recorder into a local knowledge base. |
-| [`design/GLOSSARY_TEMPLATES.md`](design/GLOSSARY_TEMPLATES.md) | Implemented design for named glossary templates (canonical term + variants, apply before/after/re-transcribe). |
-| [`design/STREAMING_LIVE_TRANSCRIPTION.md`](design/STREAMING_LIVE_TRANSCRIPTION.md) | Proposed user-controlled quick transcript, native streaming runtime, model selection, and optional Whisper/Groq improvement. |
+| [`design/STREAMING_LIVE_TRANSCRIPTION.md`](design/STREAMING_LIVE_TRANSCRIPTION.md) | Implemented design for the user-controlled quick transcript, native streaming runtime, model selection, and optional Whisper/Groq improvement. |
 | [`CONFLUENCE_PUBLICATION_WORKFLOW.md`](CONFLUENCE_PUBLICATION_WORKFLOW.md) | Safe two-stage workflow for drafting, automating, verifying, and handing off Confluence articles without publishing them. |
-| [`audits/bug-hunt-2026-09-21.md`](audits/bug-hunt-2026-09-21.md) | Bug-hunt findings of 2026-09-21 (recorded only, not fixed): invalid-meeting data loss, `set_engine` bypass gaps, download-plate states, dead code, artifacts. |
-| [`audits/test-suite-review-2026-09-21.md`](audits/test-suite-review-2026-09-21.md) | Test-suite necessity review of 2026-09-21 (suite untouched): two files to remove later, false duplicates, brittle-but-keep guards. |
-| [`audits/dead-code-tails-2026-09-22.md`](audits/dead-code-tails-2026-09-22.md) | Dead-code tails audit of 2026-09-22 (recorded only, not removed): bridge methods the frontend no longer calls, backward-compat aliases, test-only Python helpers, and the tiered removal plan. |
-| [`superpowers/plans/2026-08-12-streaming-live-transcription.md`](superpowers/plans/2026-08-12-streaming-live-transcription.md) | Staged implementation plan for the quick-transcript lifecycle and native Call streaming. |
+| [`audits/README.md`](audits/README.md) | Consolidated audit registry: per-audit verdicts and open tails; architecture-review measurements and the live-streaming release gate kept as data. |
 
 ## Working rules
 

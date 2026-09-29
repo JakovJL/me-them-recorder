@@ -287,8 +287,8 @@ pins this).
 | `logger.py` | Rotating logs (`logs/app.log`) |
 | `tests/` | pytest suite (1272 tests); `frontend/tests/` has 24 Node test files (548 tests) |
 | `tools/` | Source installer, release builder, opt-in (on-request) review gate, and Windows metadata/shortcuts |
-| `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the per-feature superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
-| `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |
+| `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the consolidated audit registry (`audits/README.md`), the per-feature superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
+| `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12, compressed 2026-09-29 |
 | `PLANS.md` | **Working roadmap — the single source for "what's next"**: agreed feature priorities, user requests, research briefs, quick wins, and the per-feature process checklist (version bump, i18n, docs; review gate opt-in). When a planned feature enters development, its step-by-step implementation plan goes to `docs/superpowers/plans/` and its design spec to `docs/superpowers/specs/`; long-term product direction (knowledge base) lives in `docs/PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`. Update `PLANS.md` whenever priorities or user requests change. |
 
 ## Deeper docs (read all four before any non-trivial task)
