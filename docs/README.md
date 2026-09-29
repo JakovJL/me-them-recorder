@@ -25,6 +25,7 @@ implementation details:
 | [`PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`](PRODUCT_ROADMAP_KNOWLEDGE_BASE.md) | Proposed roadmap for turning the recorder into a local knowledge base. |
 | [`design/STREAMING_LIVE_TRANSCRIPTION.md`](design/STREAMING_LIVE_TRANSCRIPTION.md) | Implemented design for the user-controlled quick transcript, native streaming runtime, model selection, and optional Whisper/Groq improvement. |
 | [`CONFLUENCE_PUBLICATION_WORKFLOW.md`](CONFLUENCE_PUBLICATION_WORKFLOW.md) | Safe two-stage workflow for drafting, automating, verifying, and handing off Confluence articles without publishing them. |
+| [`transcription-artifacts.md`](transcription-artifacts.md) | Реестр ложных сегментов (галлюцинаций) из реальных встреч: титры, однословные артефакты, точки, мис-детект языка. Пока только запись — рантайм-фильтра нет. |
 | [`audits/README.md`](audits/README.md) | Consolidated audit registry: per-audit verdicts and open tails; architecture-review measurements and the live-streaming release gate kept as data. |
 
 ## Working rules
