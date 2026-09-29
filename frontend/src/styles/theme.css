@@ -669,7 +669,13 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   .check-row b { font-size: var(--font-size-control); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
-.spin { animation: spin 1s linear infinite; }
+/* Rotation must happen about the glyph's own center. A wrapper element keeps
+   its line box (13×16 for a 13px icon), so rotating the wrapper swings the
+   icon on a small orbit — the Dropdown and UpdateDialog spinners did exactly
+   that. Any non-SVG .spin therefore shrink-wraps its icon; SVG roots already
+   have their viewBox content centered in the CSS box. */
+.spin { animation: spin 1s linear infinite; transform-origin: center; }
+.spin:not(svg) { display: inline-flex; align-items: center; justify-content: center; }
 
 /* One thin rail app-wide: the hairline gauge line the side panels used to
    declare locally, with the thumb brightening under the pointer.

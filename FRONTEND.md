@@ -896,6 +896,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   controls highlight through the border: full accent for controls,
   `--accent-border-mid` for large cards, `--accent-border-soft` for
   passive chips.
+- **Spinners rotate about the glyph center:** `.spin` sets
+  `transform-origin: center` and shrink-wraps any non-SVG wrapper
+  (`display: inline-flex`), because rotating a wrapper's line box (13×16
+  for a 13px icon) swings the glyph on a small orbit. SVG roots are safe
+  as-is — their viewBox content is centered in the CSS box.
 - **Pressed controls sink one step in place:** the primary lamp dims to
   `--accent-active`, the quiet fill deepens to the strong one, ghost
   takes an accent wash, danger one more danger step; custom controls

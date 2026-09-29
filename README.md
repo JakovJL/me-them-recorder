@@ -78,7 +78,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1272 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 24 files, 548 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 24 files, 549 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -90,13 +90,10 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 ## Status
 
-Current release: **v0.1.0-alpha.262** — diarization no longer spills into
-shared system memory on 4 GB GPUs: the local Room/Online pass releases the
-ASR and alignment residency before pyannote runs and re-warms the ASR after
-(the same 25-minute track: diarization ~24.7 min → ~1.3 min, whole pass
-~4.3 min), and the "Separating speakers" phase now starts when separation
-actually begins instead of covering the system-track transcription.
-Verified on GPU: 1272 tests.
+Current release: **v0.1.0-alpha.263** — spinner glyphs now rotate about their
+own center everywhere: non-SVG wrappers shrink-wrap their icon, so the model
+dropdown and update-dialog loaders no longer swing on a small orbit. Verified:
+1272 Python tests, 549 frontend tests.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

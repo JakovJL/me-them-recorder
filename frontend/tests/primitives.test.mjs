@@ -577,6 +577,17 @@ describe('theme.css selection primitives', () => {
   });
 });
 
+// --- theme.css spinners -------------------------------------------------------
+
+describe('theme.css spinners', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('rotation happens about the glyph center, never the wrapper line box', () => {
+    assert.match(css, /\.spin \{[^}]*animation: spin 1s linear infinite;[^}]*transform-origin: center/);
+    assert.match(css, /\.spin:not\(svg\) \{[^}]*display: inline-flex/);
+  });
+});
+
 // --- theme.css status pills ---------------------------------------------------
 
 describe('theme.css status pills', () => {

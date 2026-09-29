@@ -1,6 +1,6 @@
-# Me/Them Recorder 0.1.0-alpha.262
+# Me/Them Recorder 0.1.0-alpha.263
 
-Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.262.
+Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.263.
 Local-first Windows recorder for microphone and system audio, transcription,
 speaker-aware meeting notes, summaries, and Q&A.
 
@@ -15,6 +15,12 @@ speaker-aware meeting notes, summaries, and Q&A.
 - The v4 Local Runtime is an optional, consent-gated download; already
   installed v3 runtimes keep working, and app updates keep reusing the
   installed runtime instead of re-downloading it.
+
+## UI polish
+
+- **Spinner glyphs rotate about their own center:** loader wrappers now
+  shrink-wrap the icon instead of inheriting the line box, so the model
+  dropdown and update-dialog spinners no longer swing on a small orbit.
 
 ## Performance
 
