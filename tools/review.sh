@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pre-commit review gate (plan v3 — process rule #2).
+# On-request review gate (run only when the user explicitly asks).
 #
 # Usage:
 #   tools/review.sh            # reviews staged diff (git diff --cached)

@@ -80,8 +80,13 @@ change and applying SemVer strictly. Never skip a bump, never round down.
 **Source of truth:** `config.APP_VERSION` only. After changing it, sync the
 same string into the human-readable spots (`README.md` "Status", and the
 version line in this file above). Do not edit those docs independently of the
-constant, and do not grow release narratives there — `docs/RELEASE_HISTORY.md`
-is a frozen archive; a release's user-facing notes go to `release-notes.md`.
+constant.
+
+**README `Status` is refreshed on every release:** replace the previous
+release's summary with the new one — the version plus 1–4 lines on what the
+release brings (user-visible changes, migrations, runtime/stack shifts). Do
+not accumulate history there: the per-release story lives in `release-notes.md`
+(published with the Setup), and the frozen archive is `docs/RELEASE_HISTORY.md`.
 
 **Format:** `MAJOR.MINOR.PATCH[-pre][.N]`
 (e.g. `0.1.0-alpha`, `0.1.0-alpha.2`, `0.2.0`, `1.0.0`).
@@ -161,9 +166,9 @@ matching doc in the same commit — no separate "docs catch-up" commit later:
 | the repo map (new/removed top-level file) | `AGENTS.md` "Repository map" + `README.md` "Structure" |
 
 **Self-check before committing:** re-read the sections of the docs that cover
-what you touched. If a doc says X and the code now does Y, fix the doc. The
-review gate (`tools/review.sh`) flags diffs with code-but-no-doc changes; do
-not silence it without updating the docs.
+what you touched. If a doc says X and the code now does Y, fix the doc. When
+the user asks for a review-gate run, it also flags diffs with code-but-no-doc
+changes; do not silence it without updating the docs.
 
 **Pure-docs commits** (only `.md` touched) are fine and need no version bump.
 
@@ -195,8 +200,8 @@ code.
   run + file read per broken site. Same for a contract change that breaks N
   tests: `grep` the shared setup pattern (e.g. `api._analysis_state = "idle"`)
   and patch all matches at once.
-- **One review-gate run per diff.** See the "Review gate" section: exit 2 is
-  advisory. Do not loop the gate to chase LGTM.
+- **One review-gate run per diff (when requested).** See the "Review gate"
+  section: exit 2 is advisory. Do not loop the gate to chase LGTM.
 
 ## Stack
 
@@ -228,7 +233,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1266 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 1268 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
 ```
 
@@ -237,7 +242,10 @@ node --test --test-concurrency=1 frontend/tests/*.test.mjs
 none of the pinned dependencies, so a bare `pytest` there fails on
 `import webview` / `torch` / etc. — that is an environment problem, not a code
 regression. The `node --test` suite (24 files, 548 tests) is independent of the
-virtualenv.
+virtualenv. Two autouse `conftest.py` guards keep the suite out of the
+developer's real profile: settings saves are stubbed and every `output` writer
+is redirected to a per-test temp directory (`tests/test_output_isolation.py`
+pins this).
 
 ## Repository map
 
@@ -277,11 +285,11 @@ virtualenv.
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1266 tests); `frontend/tests/` has 24 Node test files (548 tests) |
-| `tools/` | Source installer, release builder, review gate, and Windows metadata/shortcuts |
+| `tests/` | pytest suite (1268 tests); `frontend/tests/` has 24 Node test files (548 tests) |
+| `tools/` | Source installer, release builder, opt-in (on-request) review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the per-feature superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12 |
-| `PLANS.md` | **Working roadmap — the single source for "what's next"**: agreed feature priorities, user requests, research briefs, quick wins, and the per-feature process checklist (version bump, i18n, docs, review gate). When a planned feature enters development, its step-by-step implementation plan goes to `docs/superpowers/plans/` and its design spec to `docs/superpowers/specs/`; long-term product direction (knowledge base) lives in `docs/PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`. Update `PLANS.md` whenever priorities or user requests change. |
+| `PLANS.md` | **Working roadmap — the single source for "what's next"**: agreed feature priorities, user requests, research briefs, quick wins, and the per-feature process checklist (version bump, i18n, docs; review gate opt-in). When a planned feature enters development, its step-by-step implementation plan goes to `docs/superpowers/plans/` and its design spec to `docs/superpowers/specs/`; long-term product direction (knowledge base) lives in `docs/PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`. Update `PLANS.md` whenever priorities or user requests change. |
 
 ## Deeper docs (read all four before any non-trivial task)
 
@@ -295,17 +303,18 @@ and update the affected one(s) in the same commit as the code:
 - **Product requirements and QA:** [`docs/README.md`](./docs/README.md)
 - **Confluence article automation:** [`docs/CONFLUENCE_PUBLICATION_WORKFLOW.md`](./docs/CONFLUENCE_PUBLICATION_WORKFLOW.md) — read and follow before changing any Confluence article; draft approval and publication approval are separate gates.
 
-## Review gate (`cmdc`)
+## Review gate (`cmdc`) — only on the user's explicit request
 
-The pre-commit review gate is `tools/review.sh`: it pipes the staged diff into
-the **Command Code CLI** (`cmdc`) in non-interactive print mode and prints a
-verdict. `cmdc` is a dev/review prerequisite for committing in this repo — not
-an app dependency.
+The review gate is `tools/review.sh`: it pipes the staged diff into the
+**Command Code CLI** (`cmdc`) in non-interactive print mode and prints a
+verdict. It is **opt-in**: run it **only when the user explicitly asks for a
+review — never on your own initiative**, and commits without it are the norm.
+`cmdc` is a dev/review tool, not an app dependency.
 
-Prerequisite (one-time): `npm i -g command-code`, `cmdc login`, then verify
-with `cmdc status` (should say "Authenticated").
+Prerequisite when a review is requested (one-time): `npm i -g command-code`,
+`cmdc login`, then verify with `cmdc status` (should say "Authenticated").
 
-Run the gate before every commit:
+When requested, run it on the staged diff:
 
 ```bash
 tools/review.sh         # reviews the staged diff (git diff --cached)
@@ -380,7 +389,8 @@ provider check), `cmdc -p "query"` (one-shot non-interactive answer),
   New code uses English identifiers and English comments.
 - **Commit messages are English** with a conventional prefix:
   `feat: …`, `fix: …`, `docs: …`, `refactor: …`, `test: …`.
-- **Review gate:** run `tools/review.sh` on the staged diff before committing.
+- **Review gate:** opt-in — run `tools/review.sh` on the staged diff only when
+  the user explicitly asks; do not run it proactively.
 - **Never commit** `.venv/`, `models/`, `recordings/`, `output/`, `logs/`, or
   `.env` — they are git-ignored and very large.
 - **Don't force-push** `main` unless the user explicitly asks (history was

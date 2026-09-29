@@ -77,9 +77,9 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1266 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1268 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 24 files, 548 tests
-tools/review.sh                # review the staged diff before committing
+tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
 Verified stack: Windows 11, Python 3.12, NVIDIA CUDA 12.6 via the bundled
@@ -96,7 +96,7 @@ faster-whisper 1.2.1, numpy 2.5.3, pyannote 4.0.7), which retires the
 temporary `setuptools<80` cap (ctranslate2 no longer imports pkg_resources)
 and updates the installer/build pipelines to the cu126 index; speechbrain is
 gone (old pyannote workaround). Verified on GPU: transcription + alignment,
-offline community-1 diarization, 1266 tests.
+offline community-1 diarization, 1268 tests.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in
