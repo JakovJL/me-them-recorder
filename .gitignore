@@ -73,6 +73,8 @@ frontend/tests/.compiled/
 .freebuff/
 
 .zcode/
+.zcodeignore
+.commandcode/
 
 # --- External agent tooling artifacts ---
 .agents/
@@ -99,6 +101,7 @@ frontend/tests/.compiled.lock
 
 # --- Experiment scratch ---
 scratch/
+mockups/sticky-repro/
 settings.json.bak
 settings.json.bak2
 settings.rescued-*.json
