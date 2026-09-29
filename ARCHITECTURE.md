@@ -93,6 +93,12 @@ custom `speaker_name`). When a saved meeting is reopened and written again,
 its existing display names remain authoritative; the current meeting's
 ephemeral name is never inferred from another meeting's segments.
 
+The final pass also normalizes line granularity: `merge_fragments`
+(`transcribe/pipeline.py`) regroups same-speaker fragments into 20-30 s
+lines — break on a >0.8 s pause or the 30 s cap — so the improved
+transcript keeps the quick transcript's read instead of one line per 2-4 s
+recognizer fragment.
+
 ## Three modes
 
 | Mode | Input | Speaker split | Diarization |

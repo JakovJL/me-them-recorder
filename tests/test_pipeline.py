@@ -506,3 +506,111 @@ def test_probe_cloud_accepts_native_engine():
     from transcribe.fallback import probe_cloud
 
     assert probe_cloud("native").ok is True
+
+
+# --- final-pass fragment merging ---------------------------------------------
+# The final pass inherits Whisper's native segmentation (often a fragment per
+# 2-4 s); the live/quick transcript flushes at sentence boundaries. The merge
+# step restores sentence-level lines so the improved transcript reads like the
+# quick one the user already accepted.
+
+
+def test_merge_fragments_joins_mid_sentence_fragments():
+    segments = [
+        Segment(0.0, 2.0, "Ну ладно,", speaker="them"),
+        Segment(2.1, 3.5, "не важно.", speaker="them"),
+    ]
+
+    merged = pipeline.merge_fragments(segments)
+
+    assert len(merged) == 1
+    assert merged[0].start == 0.0
+    assert merged[0].end == 3.5
+    assert merged[0].text == "Ну ладно, не важно."
+
+
+def test_merge_fragments_joins_across_sentence_ends():
+    """A quick 30 s chunk carries several sentences, so punctuation alone
+    must not break a line."""
+    segments = [
+        Segment(0.0, 2.0, "Короче.", speaker="them"),
+        Segment(2.0, 3.0, "Так, смотрите.", speaker="them"),
+    ]
+
+    merged = pipeline.merge_fragments(segments)
+
+    assert len(merged) == 1
+    assert merged[0].text == "Короче. Так, смотрите."
+
+
+def test_merge_fragments_breaks_at_pause():
+    segments = [
+        Segment(0.0, 2.0, "Первая часть", speaker="them"),
+        Segment(2.9, 4.0, "вторая часть", speaker="them"),
+    ]
+
+    assert len(pipeline.merge_fragments(segments)) == 2
+
+
+def test_merge_fragments_never_crosses_speakers():
+    segments = [
+        Segment(0.0, 2.0, "Моя реплика", speaker="me"),
+        Segment(2.1, 4.0, "Их реплика", speaker="them"),
+    ]
+
+    assert len(pipeline.merge_fragments(segments)) == 2
+
+
+def test_merge_fragments_caps_at_thirty_seconds():
+    segments = [
+        Segment(index * 10.0, index * 10.0 + 9.9, f"часть {index}", speaker="them")
+        for index in range(4)
+    ]
+
+    merged = pipeline.merge_fragments(segments)
+
+    assert [round(segment.end - segment.start, 1) for segment in merged] == [29.9, 9.9]
+    assert merged[0].text == "часть 0 часть 1 часть 2"
+    assert merged[1].text == "часть 3"
+
+
+def test_merge_fragments_confidence_is_duration_weighted():
+    segments = [
+        Segment(0.0, 1.0, "короткая", speaker="them", confidence=0.2),
+        Segment(1.0, 3.0, "длинная", speaker="them", confidence=0.8),
+    ]
+
+    merged = pipeline.merge_fragments(segments)
+
+    assert len(merged) == 1
+    assert merged[0].confidence == pytest.approx((0.2 * 1 + 0.8 * 2) / 3)
+
+
+def test_merge_fragments_does_not_mutate_input():
+    first = Segment(0.0, 2.0, "фрагмент", speaker="them")
+    second = Segment(2.1, 3.0, "продолжение", speaker="them")
+
+    pipeline.merge_fragments([first, second])
+
+    assert first.text == "фрагмент"
+    assert first.end == 2.0
+    assert second.text == "продолжение"
+
+
+def test_call_final_pass_merges_engine_fragments():
+    class FakeEngine:
+        def transcribe(self, path, params, progress=None, stage=None):
+            return [
+                Segment(0.0, 1.0, "Раз", speaker=None),
+                Segment(1.1, 2.0, "два", speaker=None),
+            ]
+
+    result = pipeline.transcribe_call(
+        Path("me.wav"), Path("them.wav"), "groq", default_params("en"),
+        engine=FakeEngine(),
+    )
+
+    assert [(segment.speaker, segment.text) for segment in result] == [
+        ("me", "Раз два"),
+        ("them", "Раз два"),
+    ]

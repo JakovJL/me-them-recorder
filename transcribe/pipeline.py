@@ -5,11 +5,18 @@ finalized me/them Segments immediately. Room mode transcribes one stream and
 fuses pyannote speaker labels. Online mode is a hybrid: the mic channel is the
 local user ("me") while the system-audio channel is diarized so each remote
 participant gets a numbered identity.
+
+Every final pass ends with ``merge_fragments``: the recognizer's native
+segmentation is often a 2-4 s fragment, while the live/quick transcript the
+user already accepted flushes into 20-30 s lines. Merging same-speaker
+fragments back into those lines keeps the improved transcript from reading
+choppier than the quick one it replaces.
 """
 from __future__ import annotations
 
 import logging
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -30,6 +37,91 @@ _SILENCE_WINDOW_SECONDS = 1.0
 _SILENCE_FLOOR_DBFS = -50.0
 _SILENCE_MIN_RATIO = 0.01      # >= 1% of 1-second windows above the floor
 _SILENCE_MIN_SPEECH_SECONDS = 5.0  # ...or at least this much total speech
+
+# --- final-pass fragment merging --------------------------------------------
+# The final pass inherits the recognizer's native segmentation, which is often
+# a 2-4 s fragment. The live/quick transcript flushes at sentence boundaries
+# (transcribe/streaming.py), so the improved transcript used to read far
+# choppier than the quick one the user already accepted. Merge consecutive
+# same-speaker fragments back into sentence-level lines: break on a real pause
+# and on a hard duration cap matching the live chunk valve. Sentence
+# punctuation does NOT break a line — a quick 30 s chunk carries several
+# sentences, and breaking on every period reproduces the choppiness.
+_MERGE_PAUSE_SECONDS = 0.8
+_MERGE_MAX_SECONDS = 30.0
+# A small overlap between same-speaker fragments still merges (recognizers
+# occasionally emit touching/overlapping boundaries); a larger one is a
+# duplication, not a continuation.
+_MERGE_OVERLAP_TOLERANCE = 0.2
+
+
+def _merge_confidence(
+    current: Optional[float],
+    current_seconds: float,
+    added: Optional[float],
+    added_seconds: float,
+) -> Optional[float]:
+    parts = [
+        (value, seconds)
+        for value, seconds in (
+            (current, current_seconds), (added, added_seconds),
+        )
+        if value is not None and seconds > 0
+    ]
+    if not parts:
+        return current if current is not None else added
+    total = sum(seconds for _, seconds in parts)
+    return sum(value * seconds for value, seconds in parts) / total
+
+
+def merge_fragments(segments: list[Segment]) -> list[Segment]:
+    """Merge consecutive same-speaker fragments into sentence-level lines.
+
+    Fragments are grouped by speaker first: Call-mode channels interleave on
+    the shared timeline, so a plain list scan would never see two consecutive
+    fragments of the same track. Within a speaker's run, a fragment joins the
+    current line while no real pause separates them and the line stays within
+    the live-equivalent duration cap (a quick chunk carries several sentences,
+    so punctuation alone never breaks a line). Input segments are never
+    mutated (the caller's list stays intact), and the result is sorted back
+    onto the shared timeline.
+    """
+    by_speaker: dict[Optional[str], list[Segment]] = {}
+    for segment in segments:
+        by_speaker.setdefault(segment.speaker, []).append(segment)
+    merged: list[Segment] = []
+    for run in by_speaker.values():
+        merged.extend(_merge_speaker_run(run))
+    merged.sort(key=lambda s: s.start)
+    return merged
+
+
+def _merge_speaker_run(segments: list[Segment]) -> list[Segment]:
+    """Merge one speaker's ordered fragments into sentence-level lines."""
+    merged: list[Segment] = []
+    line: Optional[Segment] = None
+    for segment in segments:
+        if line is None:
+            line = replace(segment)
+            continue
+        gap = segment.start - line.end
+        combined_end = max(line.end, segment.end)
+        fits_cap = combined_end - line.start <= _MERGE_MAX_SECONDS
+        if -_MERGE_OVERLAP_TOLERANCE <= gap <= _MERGE_PAUSE_SECONDS and fits_cap:
+            line.confidence = _merge_confidence(
+                line.confidence, line.end - line.start,
+                segment.confidence, segment.end - segment.start,
+            )
+            line.text = f"{line.text} {segment.text}".strip()
+            line.end = combined_end
+            if line.language is None:
+                line.language = segment.language
+            continue
+        merged.append(line)
+        line = replace(segment)
+    if line is not None:
+        merged.append(line)
+    return merged
 
 
 @contextmanager
@@ -182,7 +274,7 @@ def transcribe_call(
 
     merged = me_segments + them_segments
     merged.sort(key=lambda s: s.start)
-    return merged
+    return merge_fragments(merged)
 
 
 def transcribe_room(
@@ -212,24 +304,24 @@ def transcribe_room(
     """
     if not with_diarization:
         if engine is not None:
-            return engine.transcribe(
+            return merge_fragments(engine.transcribe(
                 mono_wav, params, progress=progress, stage=stage,
-            )
-        return _run_engine(
+            ))
+        return merge_fragments(_run_engine(
             engine_key, mono_wav, params, progress,
             engine_model=engine_model,
             stage=stage,
-        )
+        ))
 
     shared_engine = engine
     if engine_key == "local":
         engine = engine or _create_engine(engine_key, engine_model)
     with _engine_operation_scope(engine, shared=shared_engine is not None):
-        return _room_segments(
+        return merge_fragments(_room_segments(
             mono_wav, engine_key, params, progress, max_speakers, engine,
             engine_model=engine_model,
             stage=stage,
-        )
+        ))
 
 
 def transcribe_online(
@@ -312,7 +404,7 @@ def transcribe_online(
                     segment.speaker = "them"
             merged = me_segments + list(exc.segments)
             merged.sort(key=lambda s: s.start)
-            raise DiarizationFailure(str(exc), merged) from exc
+            raise DiarizationFailure(str(exc), merge_fragments(merged)) from exc
 
     if them_segments and not any(
         segment.speaker and segment.speaker != "unknown"
@@ -323,7 +415,7 @@ def transcribe_online(
 
     merged = me_segments + them_segments
     merged.sort(key=lambda s: s.start)
-    return merged
+    return merge_fragments(merged)
 
 
 def _room_segments(

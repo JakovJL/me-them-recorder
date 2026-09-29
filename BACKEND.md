@@ -681,6 +681,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   segments — the importer path for a Groq/Call setup with no local models
   (readiness relaxes the Room-only checks while still validating the
   Local Whisper model and runtime).
+- **Fragment merging:** every final pass ends with `merge_fragments` — the
+  recognizer's native 2-4 s fragments are merged back into 20-30 s lines,
+  matching the granularity of the quick transcript the user already
+  accepted. Fragments are grouped by speaker first (Call channels interleave
+  on the shared timeline, so a plain list scan would never see two
+  consecutive fragments of one track), then merged while no real pause
+  (>0.8 s) separates them and the line stays within the 30 s cap;
+  punctuation alone never breaks a line because a quick chunk carries
+  several sentences. Same meeting: 375 → 158 lines, median 3.8 s → ~16 s.
+  Input segments are copied, never mutated, and the result is re-sorted onto
+  the shared timeline.
 - **Preflight:** before Call/Online ASR both raw channels get the same
   one-second energy preflight — tracks never exceeding −50 dBFS for ≥1%
   of windows (or five windows) are skipped to prevent silence

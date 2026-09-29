@@ -1,6 +1,6 @@
-# Me/Them Recorder 0.1.0-alpha.263
+# Me/Them Recorder 0.1.0-alpha.264
 
-Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.263.
+Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.264.
 Local-first Windows recorder for microphone and system audio, transcription,
 speaker-aware meeting notes, summaries, and Q&A.
 
@@ -33,6 +33,12 @@ speaker-aware meeting notes, summaries, and Q&A.
   not while the system track is still being transcribed.
 
 ## Transcription engines
+
+- **The improved transcript keeps the quick transcript's granularity:** the
+  final pass merges the recognizer's 2-4 s fragments into 20-30 s lines
+  (break on a real pause or the duration cap; punctuation alone no longer
+  chops a line), so a saved meeting reads like the quick transcript the user
+  already accepted instead of a pile of one-sentence lines.
 
 - **Nemotron streaming engine (new local engine):** live transcription with
   independent `Me`/`Them` decoder states that stays resident during recording,
