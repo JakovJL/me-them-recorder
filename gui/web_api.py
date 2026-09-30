@@ -4160,10 +4160,13 @@ class WebApi(
                 }
                 put("has_wav", bool(self._last_wavs))
                 put("storage", _recordings_storage_state())
-            self._emit_meeting_history()
             # The pending title lands on the transcript together with the
             # auto-save, so a meeting named before/during recording keeps its
-            # name in history without a separate manual save.
+            # name in history without a separate manual save. Write it before
+            # the history emit: the emitted snapshot is what the workspace
+            # header falls back to once the final pass clears the pending
+            # context, and a title written afterwards would only show up
+            # after reopening the meeting.
             pending_title = getattr(self, "_meeting_title", "")
             if pending_title:
                 try:
@@ -4171,6 +4174,7 @@ class WebApi(
                     save_meeting_title(stem, pending_title)
                 except (OSError, ValueError) as exc:
                     log.warning("auto-save meeting title failed: %s", exc)
+            self._emit_meeting_history()
         except Exception as exc:  # noqa: BLE001
             log.warning("auto-save transcript failed: %s", exc)
             return False

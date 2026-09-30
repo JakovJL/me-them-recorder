@@ -355,7 +355,9 @@ ephemeral glossary, `them_name`, and `meeting_title` survive the start of
 a recording/import so transcription can use them; the title and
 interlocutor name are editable in the right sidebar while idle, recording,
 or paused (meeting context, accepted during capture), freeze at Stop, and
-the pending title persists with the transcript when it is actually saved.
+the pending title persists with the transcript when it is actually saved
+(written before the history refresh, so the saved meeting's name survives
+the pending-context clear).
 Live-draft labels use the interlocutor name frozen at recording start
 (`liveThemName`), so typing mid-call never rewrites shown lines.
 Successful final transcription freezes display names and — once saved —

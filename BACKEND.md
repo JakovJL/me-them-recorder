@@ -192,8 +192,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (`{meeting_glossary, them_name, meeting_title, loaded, mode}`) after a
   successful final transcription or when another saved meeting loads. The
   pending title persists with the transcript (`_auto_save_transcript`
-  writes it via `save_meeting_title`; `save_outputs` falls back to it on an
-  empty frontend title). While a **saved meeting is open** (`_loaded_stem`,
+  writes it via `save_meeting_title` *before* emitting `meeting_history`, so
+  the refreshed snapshot — the workspace header's fallback once the pending
+  context clears — already carries it; `save_outputs` falls back to it on
+  an empty frontend title). While a **saved meeting is open** (`_loaded_stem`,
   set by `load_meeting`, cleared by any new capture/import/deletion) the
   same setters persist into that meeting: `set_meeting_title` writes
   `.meta.json` (the store `rename_meeting` uses); `set_them_name` renames

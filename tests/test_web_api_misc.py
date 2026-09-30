@@ -1055,6 +1055,77 @@ def test_auto_save_transcript_persists_pending_title(monkeypatch, tmp_path):
     )
 
 
+def test_auto_save_transcript_emits_history_with_pending_title(monkeypatch, tmp_path):
+    """The history snapshot emitted by auto-save already carries the title.
+
+    Regression (2026-09-30): ``_auto_save_transcript`` emitted
+    ``meeting_history`` before ``save_meeting_title`` ran, so the workspace
+    header fell back to the saved date until the meeting was reopened.
+    """
+    import gui.web_api as web_api
+    from output import list_saved_meetings
+    from output import save_meeting_title as real_save_title
+    from output import write_both as real_write_both
+    from settings import Settings
+    from transcribe.types import Segment
+
+    out_dir = tmp_path / "out"
+    monkeypatch.setattr(web_api, "OUTPUT_DIR", out_dir)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {"bytes": 0})
+
+    def fake_write_both(segments, stem, _out_dir=None, wav_paths=None, delete_wav=False, *, draft=False):
+        return real_write_both(
+            segments, stem, out_dir=out_dir,
+            wav_paths=wav_paths, delete_wav=delete_wav, draft=draft,
+        )
+
+    def fake_save_title(stem, title, _out_dir=None):
+        return real_save_title(stem, title, out_dir=out_dir)
+
+    monkeypatch.setattr("output.write_both", fake_write_both)
+    monkeypatch.setattr("output.save_meeting_title", fake_save_title)
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.session = None
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._gen_lock = threading.Lock()
+    api._gen = 0
+    api._content_gen = 0
+    api._output_lock = threading.Lock()
+    api._meeting_title = "План на квартал"
+    api._last_wavs = {}
+    api._them_name = ""
+    api._meeting_glossary = []
+    api._apply_role_display_names = lambda segments, preserve_existing=True: None
+
+    emitted = {}
+
+    def capture_emit():
+        # Mirror what the real _emit_meeting_history publishes: the saved
+        # meeting list as it exists on disk at that moment.
+        emitted["title"] = next(
+            (
+                item["title"]
+                for item in list_saved_meetings(out_dir=out_dir)
+                if item["stem"] == "meeting"
+            ),
+            None,
+        )
+
+    api._emit_meeting_history = capture_emit
+
+    ok = api._auto_save_transcript(
+        lambda kind, payload: None,
+        segments=[Segment(0, 1, "hi", speaker="me")],
+        stem="meeting",
+    )
+
+    assert ok is True
+    assert emitted["title"] == "План на квартал"
+
+
 def test_set_ui_language_returns_success_payload(monkeypatch):
     from settings import Settings
 
