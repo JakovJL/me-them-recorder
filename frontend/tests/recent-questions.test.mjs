@@ -110,6 +110,38 @@ describe('recent questions', () => {
       unmount(instance);
     }
   });
+
+  test('the composer asks while a summary runs', async () => {
+    analysisState.set('running');
+    questionState.set('idle');
+    questionHistory.set([]);
+    const calls = [];
+    const original = api.ask_transcript;
+    api.ask_transcript = async (question) => {
+      calls.push(question);
+      return { ok: true, recent_questions: [question] };
+    };
+    const instance = mount(components.QuestionsView, { target: document.body });
+    try {
+      await tick();
+      const textarea = document.querySelector('.composer textarea');
+      assert.equal(textarea.disabled, false,
+        'a running summary no longer freezes the composer');
+      const send = document.querySelector('.composer .send');
+      assert.equal(send.disabled, true, 'nothing to send yet');
+      textarea.value = 'Что решили по срокам?';
+      textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
+      await tick();
+      assert.equal(send.disabled, false);
+      send.click();
+      await tick();
+      assert.deepEqual(calls, ['Что решили по срокам?']);
+    } finally {
+      api.ask_transcript = original;
+      unmount(instance);
+      analysisState.set('idle');
+    }
+  });
 });
 
 describe('sidebar question plate', () => {

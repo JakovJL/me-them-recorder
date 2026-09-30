@@ -669,11 +669,15 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   **Saved** once it is (the providers' active-button pattern) — the
   backend reports this via explicit `analysis_saved` events (autosave
   outcome, manual save, loaded meeting), never inferred from statuses.
+  Create, Refresh, and Save stay enabled while a parallel question runs
+  (the two jobs no longer block each other, policy 2026-09-30).
 - `QuestionsView.svelte` — chat-style grounded Q&A: the user's own recent
   questions as suggestions (`settings.recent_questions`, seeded at
   startup and folded after each ask) — only in the fully clean empty
   state, never inside a conversation; a chip click refills the composer,
-  never sends. Fixed composer, retry state, per-answer model metadata,
+  never sends. Fixed composer (blocked only by its own running question or
+  a draft transcript — a parallel summary no longer freezes it), retry
+  state, per-answer model metadata,
   clickable evidence excerpts (`speakerLabel`), Cancel.
 - `ParticipationView.svelte` — read-only talk-time analytics computed
   purely in the frontend by `lib/talktime.js`: speech summary, timeline

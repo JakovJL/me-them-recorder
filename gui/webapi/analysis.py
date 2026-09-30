@@ -762,17 +762,19 @@ class AnalysisMixin:
         """Atomically claim the analysis slot and snapshot the workspace.
 
         Returns ``(job_gen, content_gen, stem, segments)`` on success, ``None``
-        when another job is running or the transcript disappeared. ``job_gen``
+        when another summary/transcription job is running or the transcript
+        disappeared. A question may run in parallel: the two jobs own separate
+        slots, snapshots, cancel events, and event families (policy
+        2026-09-30; provider rate limits are the user's call). ``job_gen``
         is the generation of this analysis slot; a worker whose result returns
-        after the slot was freed or reused (cancel / newer job) sees a mismatched
-        gen and discards. ``content_gen``+``stem`` let the worker decide whether
+        after the slot was freed or reused sees a mismatched gen
+        and discards. ``content_gen``+``stem`` let the worker decide whether
         to publish live or persist for its meeting (``_autosave_stale_analysis``).
         """
         with self._transcribe_state_lock:
             if (
                 getattr(self, "_transcribing", False)
                 or getattr(self, "_analyzing", False)
-                or getattr(self, "_asking_question", False)
             ):
                 return None
             if not self._last_segments or getattr(
@@ -1270,8 +1272,10 @@ class AnalysisMixin:
         """Atomically claim the question slot and snapshot the workspace.
 
         Returns ``(job_gen, content_gen, stem, segments, history)`` on success,
-        ``None`` when another job is running or the transcript disappeared.
-        ``job_gen`` is the generation of this question slot; a worker whose
+        ``None`` when another question/transcription job is running or the
+        transcript disappeared. A running summary does not block it; the two
+        jobs run in parallel by policy (2026-09-30). ``job_gen`` is the
+        generation of this question slot; a worker whose
         result returns after the slot was freed or reused sees a mismatched gen
         and discards. A question whose transcript the user has left is dropped
         on completion; if the user browsed away and back to the same meeting it
@@ -1280,7 +1284,6 @@ class AnalysisMixin:
         with self._transcribe_state_lock:
             if (
                 getattr(self, "_transcribing", False)
-                or getattr(self, "_analyzing", False)
                 or getattr(self, "_asking_question", False)
             ):
                 return None
@@ -1551,7 +1554,6 @@ class AnalysisMixin:
         with self._transcribe_state_lock:
             if (
                 getattr(self, "_asking_question", False)
-                or getattr(self, "_analyzing", False)
                 or self._live_question_state == "running"
             ):
                 return {"ok": False, "error": msg("error.waitCurrentOp")}

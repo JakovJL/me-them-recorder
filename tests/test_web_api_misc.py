@@ -527,6 +527,51 @@ def test_transcription_runs_alongside_background_analysis_and_question():
     assert api._begin_transcription() is False
 
 
+def test_analysis_and_question_run_alongside_each_other():
+    """A question may be asked while a summary runs, and vice versa.
+
+    Policy (2026-09-30): the two jobs own separate slots, snapshots, cancel
+    events, and event families, so they no longer serialize; provider rate
+    limits are the user's call. Same-kind jobs still keep a single slot.
+    """
+    from transcribe.types import Segment
+
+    api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
+    api._transcribe_state_lock = threading.Lock()
+    api._gen_lock = threading.Lock()
+    api._gen = 0
+    api._transcribing = False
+    api._analysis_state = "idle"
+    api._analysis_error = ""
+    api._last_analysis = None
+    api._asking_question = False
+    api._question_state = "idle"
+    api._question_error = ""
+    api._question_history = []
+    api._analysis_job_gen = 0
+    api._question_job_gen = 0
+    api._content_gen = 0
+    api._last_segments = [Segment(0, 1, "x", speaker="me")]
+    api._last_transcript_is_draft = False
+    api._last_stem = "meeting"
+
+    # A question is admitted while a summary runs...
+    api._analyzing = True
+    assert api._begin_question() is not None
+
+    # ...and a summary is admitted while a question runs.
+    api._analyzing = False
+    api._asking_question = True
+    assert api._begin_analysis() is not None
+
+    # Same-kind jobs still serialize: one question slot, one summary slot.
+    api._asking_question = True
+    assert api._begin_question() is None
+    api._analyzing = True
+    assert api._begin_analysis() is None
+
+
 def test_load_meeting_restores_workspace_and_emits_events(monkeypatch, tmp_path):
     import gui.web_api as web_api
     import output as output_module

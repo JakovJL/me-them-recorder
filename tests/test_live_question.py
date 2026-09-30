@@ -107,6 +107,25 @@ def test_ask_live_question_rejects_while_question_running(monkeypatch):
     assert result["error"]["key"] == "error.waitCurrentOp"
 
 
+def test_ask_live_question_runs_alongside_background_analysis(monkeypatch):
+    """A background summary no longer blocks a live-drawer question."""
+    api = _make_api(monkeypatch)
+    api._analyzing = True
+
+    def fake_answer(segments, key, question, base_url=None, model="",
+                    history=None, progress=None, cancel=None):
+        return {"answer": "В пятницу", "not_found": False, "evidence": [],
+                "model": "local-model", "provider": "custom", "parts": 1}
+
+    monkeypatch.setattr("analysis.custom_api.answer_question", fake_answer)
+
+    result = api.ask_live_question("Сроки?")
+
+    assert result["ok"] is True
+    assert api._asking_question is False
+    assert api._live_question_state == "ready"
+
+
 def test_ask_live_question_requires_segments(monkeypatch):
     api = _make_api(monkeypatch)
     api._live_segments = []

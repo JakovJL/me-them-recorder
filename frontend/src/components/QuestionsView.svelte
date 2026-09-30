@@ -1,7 +1,7 @@
 <script>
   import { ArrowUp, Clock3, MessageCircle } from 'lucide-svelte';
   import {
-    questionState, questionError, questionProgress, questionHistory, analysisState,
+    questionState, questionError, questionProgress, questionHistory,
     transcriptDraft, settings, themName,
   } from '../lib/store.js';
   import { speakerLabel } from '../lib/speaker.js';
@@ -23,14 +23,13 @@
   let questionInput;
 
   $: asking = $questionState === 'running';
-  $: analyzing = $analysisState === 'running';
   $: recents = ($settings.recent_questions || []).filter(
     (q) => typeof q === 'string' && q.trim()
   );
 
   async function submitQuestion(value = questionText) {
     const clean = value.trim();
-    if (!clean || asking || analyzing || $transcriptDraft) return;
+    if (!clean || asking || $transcriptDraft) return;
     lastSubmitted = clean;
     if (await askQuestion(clean)) questionText = '';
   }
@@ -127,9 +126,9 @@
         maxlength="2000"
         rows="2"
         placeholder={$t('questions.placeholder')}
-        disabled={asking || analyzing || $transcriptDraft}
+        disabled={asking || $transcriptDraft}
       ></textarea>
-      <button class="btn btn-primary send" on:click={() => submitQuestion()} disabled={asking || analyzing || $transcriptDraft || !questionText.trim()} aria-label={$t('questions.send')}><ArrowUp size={18} /></button>
+      <button class="btn btn-primary send" on:click={() => submitQuestion()} disabled={asking || $transcriptDraft || !questionText.trim()} aria-label={$t('questions.send')}><ArrowUp size={18} /></button>
     </div>
     <div class="hint questions-hint">{$t($transcriptDraft ? 'questions.draftHint' : 'questions.hint')}</div>
   </footer>

@@ -4,7 +4,7 @@
   import { get } from 'svelte/store';
   import {
     analysis, analysisState, analysisSaved, analysisError, analysisProgress, analysisPhase,
-    questionState, settingsOpen, settings, transcript, transcriptDraft,
+    settingsOpen, settings, transcript, transcriptDraft,
     analysisFocus, ALL_ANALYSIS_SECTIONS,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
@@ -17,7 +17,6 @@
   import { displayModel } from '../lib/format.js';
 
   $: analyzing = $analysisState === 'running';
-  $: asking = $questionState === 'running';
 
   // ---- Live phase card (mirrors mockups/summary-phases.html) ----
   // The stepper mirrors the reducer's PHASES order via visiblePhases();
@@ -210,10 +209,10 @@
         title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}
         disabled={analyzing}
       >{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
-      <button class="btn btn-ghost" on:click={analyze} disabled={analyzing || asking || $transcriptDraft}>{$t('summary.refresh')}</button>
+      <button class="btn btn-ghost" on:click={analyze} disabled={analyzing || $transcriptDraft}>{$t('summary.refresh')}</button>
       <!-- Saved-on-disk state mirrors the providers' "Provider active" button:
            disabled, but the label says why instead of silently dead-ending. -->
-      <button class="btn btn-primary" on:click={saveAnalysis} disabled={analyzing || asking || $analysisSaved}>
+      <button class="btn btn-primary" on:click={saveAnalysis} disabled={analyzing || $analysisSaved}>
         {$t($analysisSaved ? 'summary.saved' : 'summary.save')}
       </button>
     </div>
@@ -268,15 +267,15 @@
     <EmptyState iconVariant="danger" width="min(560px, 94%)" title={$t('summary.failed')} description={$msg($analysisError)}>
       <span slot="icon">!</span>
       <div class="empty-actions">
-        <button class="btn btn-primary" on:click={analyze} disabled={asking}>{$t('summary.retry')}</button>
+        <button class="btn btn-primary" on:click={analyze}>{$t('summary.retry')}</button>
         {#if showSettings}<button class="btn btn-ghost" on:click={() => settingsOpen.set(true)}>{$t('summary.settings')}</button>{/if}
       </div>
     </EmptyState>
   {:else if !$analysis}
     <EmptyState width="min(560px, 94%)" title={$t($transcriptDraft ? 'summary.draftTitle' : 'summary.emptyTitle')} description={$t($transcriptDraft ? 'summary.draftDesc' : 'summary.emptyDesc')}>
       <div class="start-row">
-        <button class="btn btn-ghost reasoning-toggle" class:off={!$settings.analysis_reasoning} on:click={toggleReasoning} aria-pressed={$settings.analysis_reasoning} title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')} disabled={asking}>{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
-        <button class="btn btn-primary create" on:click={analyze} disabled={asking || $transcriptDraft}>{$t('summary.createSummary')}</button>
+        <button class="btn btn-ghost reasoning-toggle" class:off={!$settings.analysis_reasoning} on:click={toggleReasoning} aria-pressed={$settings.analysis_reasoning} title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}>{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
+        <button class="btn btn-primary create" on:click={analyze} disabled={$transcriptDraft}>{$t('summary.createSummary')}</button>
       </div>
     </EmptyState>
   {:else}

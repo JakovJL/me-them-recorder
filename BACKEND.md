@@ -1121,8 +1121,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   after a temporary catalogue failure.
 - Job model: analysis has its own `idle`/`running`/`ready`/`error`
   state; analysis and Q&A run as background jobs (pure HTTP — they do
-  not block recording, browsing, or a new transcription) but are
-  exclusive with each other and block configuration mutations while
+  not block recording, browsing, a new transcription, or each other:
+  a summary and a question run in parallel by policy 2026-09-30, with
+  separate slots, snapshots, and cancel events; provider rate limits are
+  the user's call) and block configuration mutations while
   running. Each job snapshots the transcript, its meeting stem, and a
   content-generation token at start; the generation bumps only on real
   content change (new recording, fresh transcription, remap, deleting the

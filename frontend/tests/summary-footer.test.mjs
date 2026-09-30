@@ -18,6 +18,7 @@ dom.window.pywebview = {
 
 const {
   analysis, analysisState, analysisError, analysisPhase, analysisProgress,
+  analysisSaved, questionState,
   settings, transcript, transcriptDraft, settingsOpen,
 } = await import('../src/lib/store.js');
 
@@ -103,6 +104,43 @@ describe('the summary footer names the profile that ran it', () => {
       assert.equal(document.querySelector('footer.model') !== null, true);
     } finally {
       unmountAll(instance);
+    }
+  });
+});
+
+describe('a running question does not freeze the summary view', () => {
+  test('refresh and save stay enabled while a question runs', async () => {
+    analysis.set({ ...RESULT, provider: 'openrouter' });
+    analysisState.set('ready');
+    analysisSaved.set(false);
+    questionState.set('running');
+    const instance = render();
+    try {
+      await settle();
+      const buttons = [...document.querySelectorAll('.actions button')];
+      assert.equal(buttons.length, 3);
+      assert.ok(buttons.every((button) => !button.disabled),
+        'refresh and save stay available during a parallel question');
+    } finally {
+      unmountAll(instance);
+      questionState.set('idle');
+    }
+  });
+
+  test('the create button is available while a question runs', async () => {
+    analysis.set(null);
+    analysisState.set('idle');
+    questionState.set('running');
+    const instance = render();
+    try {
+      await settle();
+      const create = document.querySelector('.create');
+      assert.ok(create, 'the empty-state create button renders');
+      assert.equal(create.disabled, false,
+        'a running question no longer blocks starting a summary');
+    } finally {
+      unmountAll(instance);
+      questionState.set('idle');
     }
   });
 });
