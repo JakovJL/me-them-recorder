@@ -883,7 +883,12 @@ export function applyEvent(ev) {
     }
     case 'analysis_done':
       analysis.set(ev.payload || null);
-      analysisPhase.set(null);
+      // A null payload is not terminal: load_meeting re-emits it while the
+      // job for the opened meeting is still running — the phase stream
+      // continues, so the live card keeps its state. Every terminal path
+      // (success/error/cancel) also sends `phase: idle` or leaves `running`,
+      // which clears the phase via analysis_phase / analysis_state.
+      if (ev.payload) analysisPhase.set(null);
       if (ev.payload) {
         analysisError.set('');
         meetingTab.set('summary');

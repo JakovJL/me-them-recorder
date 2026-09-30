@@ -1948,6 +1948,35 @@ def test_analysis_phase_emits_windows_and_written_counter(monkeypatch, tmp_path)
     assert content[-1]["written"] == len("hello world")
 
 
+def test_analysis_phase_reasoning_carries_part_progress(monkeypatch, tmp_path):
+    """Reasoning deltas name the part they belong to, so a restored card can
+    meter the run even when the coarse `send` event predates it."""
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _phase_api(monkeypatch, tmp_path)
+    monkeypatch.setattr(web_api, "time", _FakeClock(step=1.0))
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None,
+                      focus=None, disable_reasoning=False, max_chunk_chars=None,
+                      on_event=None):
+        on_event({"phase": "send", "part": 2, "parts": 3})
+        on_event({"type": "reasoning", "text": "thinking"})
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    reasoning = [
+        p for p in _phase_payloads(api) if p.get("type") == "reasoning"
+    ]
+    assert reasoning
+    assert reasoning[-1]["part"] == 2
+    assert reasoning[-1]["parts"] == 3
+
+
 def test_analysis_phase_throttles_to_four_per_second(monkeypatch, tmp_path):
     import analysis as analysis_module
     import gui.web_api as web_api

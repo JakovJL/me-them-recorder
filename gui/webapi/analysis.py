@@ -992,7 +992,12 @@ class AnalysisMixin:
                             ):
                                 return
                             phase_state["last_emit"] = now
-                            payload = {"type": "reasoning", "text": window}
+                            payload = {
+                                "type": "reasoning",
+                                "text": window,
+                                "part": phase_state["part"],
+                                "parts": phase_state["parts"],
+                            }
                         elif kind == "content":
                             phase_state["written"] += len(
                                 str(event.get("text") or "")

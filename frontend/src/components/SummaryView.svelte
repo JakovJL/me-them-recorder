@@ -63,15 +63,20 @@
     : 18;
 
   // Elapsed clock: a component-local 100 ms interval that runs only while
-  // the analysis is live (same pattern as LivePanel's clock).
+  // the analysis is live (same pattern as LivePanel's clock). The origin
+  // lives in the phase state, so a workspace remount (leaving the meeting
+  // and coming back) resumes the run's real elapsed time instead of
+  // restarting at zero.
   let elapsedMs = 0;
   let elapsedTimer = null;
-  $: if (analyzing) startElapsed(); else stopElapsed();
-  function startElapsed() {
-    if (elapsedTimer) return;
-    elapsedMs = 0;
-    const startedAt = Date.now();
-    elapsedTimer = setInterval(() => { elapsedMs = Date.now() - startedAt; }, 100);
+  let elapsedOrigin = null;
+  $: if (analyzing) startElapsed(phaseState?.startedAt || Date.now()); else stopElapsed();
+  function startElapsed(origin) {
+    if (elapsedTimer && elapsedOrigin === origin) return;
+    if (elapsedTimer) clearInterval(elapsedTimer);
+    elapsedOrigin = origin;
+    elapsedMs = Math.max(0, Date.now() - origin);
+    elapsedTimer = setInterval(() => { elapsedMs = Date.now() - origin; }, 100);
   }
   function stopElapsed() {
     if (elapsedTimer) {

@@ -240,13 +240,20 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   is logged per session.
 - `analysis_phase` (two payload shapes): coarse dicts `{"phase":
   "send"|"merge"|"finalize"|"idle", "part"?, "parts"?}` and streaming
-  deltas — `{"type": "reasoning", "text"}` (the full ≤350-char window,
-  replaced each time, never a delta), `{"type": "content", "written",
-  "part", "parts"}` (cumulative accepted characters), `{"type": "reset"}`
+  deltas — `{"type": "reasoning", "text", "part", "parts"}` (the full
+  ≤350-char window, replaced each time, never a delta; the part pair lets a
+  restored card meter the run before the next coarse event),
+  `{"type": "content", "written", "part", "parts"}` (cumulative accepted
+  characters), `{"type": "reset"}`
   (a retry restarted: discard the tail; the counter stays cumulative).
   Deltas are throttled to 4/s by the bridge; `lib/analysisPhases.js` folds
   them into the `analysisPhase` store and ignores unknown `type`/`phase`
   values.
+- `analysis_done` with a **null** payload is not terminal: `load_meeting`
+  re-emits it while the opened meeting's job is still running, so the live
+  `analysisPhase` state — including the run's clock origin — survives the
+  workspace remount; a real result retires it, and terminal paths also
+  clear it via `phase: idle` / `analysis_state` leaving `running`.
 - `analysis_saved` (bool): whether the summary currently in `$analysis` is
   already on disk. The backend seeds it on meeting load, on a successful
   manual save, and with the fresh-run autosave outcome (so auto-save-on
@@ -446,9 +453,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   nothing can be named), and `effectivePostStopChoice`.
 - `analysisPhases.js` — the pure phase reducer behind the Summary loading
   card: canonical `PHASES` order, `visiblePhases` (merge only for
-  multi-part), `createPhaseState`, and `applyPhaseEvent` (folds one
-  `analysis_phase` payload per the contract above; unknown values are
-  ignored for forward compatibility).
+  multi-part), `createPhaseState` (stamps `startedAt`, the clock origin the
+  card resumes from after a workspace remount), and `applyPhaseEvent`
+  (folds one `analysis_phase` payload per the contract above; unknown
+  values are ignored for forward compatibility).
 - `analysis-providers.js` — `ANALYSIS_PROVIDERS`, the one provider list
   for the AI-models section (product labels untranslated by design so
   surfaces cannot drift).

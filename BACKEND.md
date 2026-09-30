@@ -946,7 +946,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `{"type": "reasoning"|"content", "text"}` events; the bridge publishes
   them as `analysis_phase`: reasoning accumulates into a rolling
   350-character window (`_ANALYSIS_REASONING_WINDOW_CHARS` — the full
-  window, never a delta), emissions throttled to 4/s
+  window, never a delta; each reasoning emission also names its current
+  `part`/`parts`, so a card restored after a workspace remount can meter
+  the run), emissions throttled to 4/s
   (`_ANALYSIS_PHASE_EMIT_INTERVAL`), the accepted-characters counter is
   cumulative across parts and the merge pass, coarse `send`/`merge`
   phases pass unthrottled, `{"phase": "finalize"}` follows the assembled

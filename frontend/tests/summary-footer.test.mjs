@@ -144,3 +144,26 @@ describe('a running question does not freeze the summary view', () => {
     }
   });
 });
+
+describe('the live card survives a remount', () => {
+  test('the clock resumes from the recorded phase start', async () => {
+    analysis.set(null);
+    analysisState.set('running');
+    analysisPhase.set({
+      parts: 2, phase: 'reason', part: 1, tail: '', written: 0,
+      startedAt: Date.now() - 65000,
+    });
+    const instance = render();
+    try {
+      await settle();
+      const clock = document.querySelector('.clock');
+      assert.ok(clock, 'the live card renders a clock');
+      assert.match(clock.textContent, /^01:0\d\.\d$/,
+        `the clock resumes from the stored origin, got ${clock.textContent}`);
+    } finally {
+      unmountAll(instance);
+      analysisState.set('idle');
+      analysisPhase.set(null);
+    }
+  });
+});

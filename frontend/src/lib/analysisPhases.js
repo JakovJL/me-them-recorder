@@ -24,10 +24,15 @@ export function visiblePhases(parts) {
 export const REASONING_TAIL_CHARS = 350;
 
 // Initial state for a run of `parts` requests. `part` is 1-based like the
-// bridge's `send` payloads.
+// bridge's `send` payloads. `startedAt` is the run's clock origin: the card
+// reads it back after a workspace remount so the elapsed counter resumes
+// instead of restarting at zero.
 export function createPhaseState(parts) {
   const total = Math.max(1, Math.floor(Number(parts) || 1));
-  return { parts: total, phase: 'send', part: 1, tail: '', written: 0 };
+  return {
+    parts: total, phase: 'send', part: 1, tail: '', written: 0,
+    startedAt: Date.now(),
+  };
 }
 
 // Fold one `analysis_phase` payload into the state, returning a new object
@@ -36,7 +41,8 @@ export function createPhaseState(parts) {
 // - {"phase": "merge"} / {"phase": "finalize"} — coarse, single-shot
 // - {"phase": "idle"}                          — run over: clears the state
 // - {"type": "reset", "text": ""}              — retry/new attempt: discard tail
-// - {"type": "reasoning", "text": <full window>} — phase 'reason', replace tail
+// - {"type": "reasoning", "text": <full window>, "part": N, "parts": M} —
+//   phase 'reason', replace tail, adopt the part pair when present
 // - {"type": "content", "written": N, "part": N, "parts": M} — phase 'write'
 // Unknown `type` or `phase` values are ignored (forward compatibility).
 export function applyPhaseEvent(state, event) {
@@ -54,11 +60,20 @@ export function applyPhaseEvent(state, event) {
   if (event.type === 'reasoning') {
     // The bridge sends the full window each time — replace, not append.
     // The merge pass may reason too; its deltas refresh the tail but must
-    // not pull the stepper back from Merging to Reasoning.
+    // not pull the stepper back from Merging to Reasoning. The part pair
+    // rides along so a card restored from a lost coarse state still meters
+    // the run correctly.
     const text = typeof event.text === 'string' ? event.text : '';
+    const parts = Math.max(1, Math.floor(Number(event.parts) || base.parts));
+    const part = Math.min(
+      Math.max(1, Math.floor(Number(event.part) || base.part)),
+      parts,
+    );
     return {
       ...base,
       phase: base.phase === 'merge' ? 'merge' : 'reason',
+      parts,
+      part,
       tail: text.slice(-REASONING_TAIL_CHARS),
     };
   }

@@ -12,8 +12,16 @@ const { applyEvent } = await import('../src/lib/bridge.js');
 const WINDOW = 'x'.repeat(350);
 
 describe('createPhaseState', () => {
-  test('seeds a send-phase state for N parts', () => {
-    assert.deepEqual(createPhaseState(3), { parts: 3, phase: 'send', part: 1, tail: '', written: 0 });
+  test('seeds a send-phase state for N parts with the run clock origin', () => {
+    const before = Date.now();
+    const state = createPhaseState(3);
+    assert.equal(state.parts, 3);
+    assert.equal(state.phase, 'send');
+    assert.equal(state.part, 1);
+    assert.equal(state.tail, '');
+    assert.equal(state.written, 0);
+    assert.ok(Number.isFinite(state.startedAt) && state.startedAt >= before,
+      'the state records when the run started');
   });
   test('single-part run seeds parts=1', () => {
     assert.equal(createPhaseState(1).parts, 1);
@@ -54,6 +62,21 @@ describe('applyPhaseEvent', () => {
     const state = applyPhaseEvent(createPhaseState(1), { type: 'reasoning', text: WINDOW });
     assert.equal(state.phase, 'reason');
     assert.equal(state.tail, WINDOW);
+  });
+  test('reasoning adopts part/parts when the bridge sends them', () => {
+    let state = applyPhaseEvent(createPhaseState(1), { phase: 'send', part: 1, parts: 3 });
+    state = applyPhaseEvent(state, { type: 'reasoning', text: 'r', part: 2, parts: 3 });
+    assert.equal(state.phase, 'reason');
+    assert.equal(state.part, 2);
+    assert.equal(state.parts, 3);
+  });
+  test('the run clock origin survives every folded event', () => {
+    let state = createPhaseState(2);
+    const origin = state.startedAt;
+    state = applyPhaseEvent(state, { phase: 'send', part: 1, parts: 2 });
+    state = applyPhaseEvent(state, { type: 'reasoning', text: 'r' });
+    state = applyPhaseEvent(state, { type: 'content', written: 10, part: 1, parts: 2 });
+    assert.equal(state.startedAt, origin);
   });
   test('reasoning REPLACES the tail — never appends', () => {
     let state = applyPhaseEvent(createPhaseState(1), { type: 'reasoning', text: 'first window' });
@@ -125,7 +148,12 @@ describe('applyPhaseEvent', () => {
   });
   test('a null state is seeded on the first real event', () => {
     const state = applyPhaseEvent(null, { phase: 'send', part: 1, parts: 4 });
-    assert.deepEqual(state, { parts: 4, phase: 'send', part: 1, tail: '', written: 0 });
+    assert.equal(state.parts, 4);
+    assert.equal(state.phase, 'send');
+    assert.equal(state.part, 1);
+    assert.equal(state.tail, '');
+    assert.equal(state.written, 0);
+    assert.ok(Number.isFinite(state.startedAt));
   });
   test('malformed events never throw nor mutate', () => {
     const state = createPhaseState(2);
@@ -134,7 +162,7 @@ describe('applyPhaseEvent', () => {
     const frozen = Object.freeze({ ...state });
     assert.deepEqual(
       applyPhaseEvent(frozen, { type: 'reasoning', text: 'w' }),
-      { parts: 2, phase: 'reason', part: 1, tail: 'w', written: 0 },
+      { parts: 2, phase: 'reason', part: 1, tail: 'w', written: 0, startedAt: state.startedAt },
     );
   });
 });
@@ -143,7 +171,13 @@ describe('bridge analysis_phase wiring', () => {
   test('analysis_phase folds payloads into the analysisPhase store', () => {
     applyEvent({ kind: 'analysis_state', payload: 'running' });
     applyEvent({ kind: 'analysis_phase', payload: { phase: 'send', part: 1, parts: 2 } });
-    assert.deepEqual(get(analysisPhase), { parts: 2, phase: 'send', part: 1, tail: '', written: 0 });
+    const state = get(analysisPhase);
+    assert.equal(state.parts, 2);
+    assert.equal(state.phase, 'send');
+    assert.equal(state.part, 1);
+    assert.equal(state.tail, '');
+    assert.equal(state.written, 0);
+    assert.ok(Number.isFinite(state.startedAt));
     applyEvent({ kind: 'analysis_phase', payload: { type: 'reasoning', text: WINDOW } });
     assert.equal(get(analysisPhase).phase, 'reason');
     assert.equal(get(analysisPhase).tail, WINDOW);
@@ -181,6 +215,19 @@ describe('bridge analysis_phase wiring', () => {
   test('analysis_done clears the phase', () => {
     applyEvent({ kind: 'analysis_state', payload: 'running' });
     applyEvent({ kind: 'analysis_phase', payload: { phase: 'send', part: 1, parts: 1 } });
+    applyEvent({ kind: 'analysis_done', payload: { summary: 'done' } });
+    assert.equal(get(analysisPhase), null);
+  });
+  test('analysis_done with a null payload keeps the live phase while running', () => {
+    // load_meeting re-emits analysis_done=None for a meeting whose job is
+    // still running; the phase stream continues, so the card must keep its
+    // live state (regression 2026-09-29).
+    applyEvent({ kind: 'analysis_state', payload: 'running' });
+    applyEvent({ kind: 'analysis_phase', payload: { phase: 'send', part: 1, parts: 2 } });
+    const before = get(analysisPhase);
+    applyEvent({ kind: 'analysis_done', payload: null });
+    assert.deepEqual(get(analysisPhase), before);
+    // A real result still retires the phase immediately.
     applyEvent({ kind: 'analysis_done', payload: { summary: 'done' } });
     assert.equal(get(analysisPhase), null);
   });
