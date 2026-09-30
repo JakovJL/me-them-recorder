@@ -78,7 +78,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1281 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 24 files, 549 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 24 files, 551 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -95,7 +95,7 @@ keeps the quick transcript's granularity: the recognizer's 2-4 s fragments
 are merged into 20-30 s lines (break on a >0.8 s pause or the 30 s cap, so
 punctuation alone never chops a line). The same 25-minute meeting goes from
 375 to 158 lines; the artifact registry for hallucinations lives in
-`docs/transcription-artifacts.md`. Verified: 1281 Python tests, 549 frontend
+`docs/transcription-artifacts.md`. Verified: 1281 Python tests, 551 frontend
 tests.
 The single source of truth
 is `config.APP_VERSION` — keep

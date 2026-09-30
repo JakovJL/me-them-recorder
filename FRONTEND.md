@@ -562,7 +562,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   only once the user is actually away from their tab (the workspace is the
   active view AND the tab is selected) — except that a summary job running
   for another meeting keeps its chip even on the Summary tab, whose phase
-  card covers only its own meeting's run (`analysis_job` signal). An
+  card covers only its own meeting's run (`analysis_job` signal). Each
+  running chip is text + a progress bar only (no spinner icon): determinate
+  at the backend ratio with the percent kept in the text, the shared
+  indeterminate shimmer while a single-request job has no meaningful
+  percent. An
   answer landing unseen turns the
   question chip into an
   **answer ready** jump that reopens the meeting on the Questions tab.

@@ -438,27 +438,22 @@
          phase card (its own meeting, Summary tab open) or by this chip —
          never by neither. -->
     <div class="hint background-job">
-      <Loader2 class="spin" size={15} />
       <span class="bg-copy">
         <span class="bg-text">{$t('rightbar.analysisInSummary')} {#if bgPct !== null}· {bgPct}%{/if}</span>
-        {#if bgPct === null}
-          <!-- A single-request job (total <= 1) has no meaningful percent; the
-               same indeterminate shimmer as the transcription card keeps it
-               visibly working instead of reading as a stuck 0%. -->
-          <span class="progress indeterminate bg-meter"><span class="progress-fill"></span></span>
-        {/if}
+        <!-- The bar is the chip's only processing signal: determinate when a
+             ratio is known, the shared indeterminate shimmer when a
+             single-request job (total <= 1) has no meaningful percent — it
+             keeps the chip visibly working instead of reading as a stuck 0%. -->
+        <span class="progress bg-meter" class:indeterminate={bgPct === null}><span class="progress-fill" style="width: {bgPct ?? 0}%"></span></span>
       </span>
     </div>
   {:else if questionChipVisible}
     <!-- While the Questions tab is open the tabs already show everything the
          chip could say; it only earns its place once the user leaves. -->
     <div class="hint background-job">
-      <Loader2 class="spin" size={15} />
       <span class="bg-copy">
         <span class="bg-text">{$t('rightbar.answerInQuestions')} {#if bgPct !== null}· {bgPct}%{/if}</span>
-        {#if bgPct === null}
-          <span class="progress indeterminate bg-meter"><span class="progress-fill"></span></span>
-        {/if}
+        <span class="progress bg-meter" class:indeterminate={bgPct === null}><span class="progress-fill" style="width: {bgPct ?? 0}%"></span></span>
       </span>
     </div>
   {:else if questionReadyAway}

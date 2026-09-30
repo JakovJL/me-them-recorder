@@ -17,7 +17,7 @@ setupPywebviewMock({
 
 const {
   settings, questionHistory, questionState, questionAnswerSeen, meetingTab, view,
-  analysisState, analysisJobRunning,
+  analysisState, analysisJobRunning, analysisProgress, questionProgress,
 } = await import('../src/lib/store.js');
 const { askQuestion } = await import('../src/lib/recorder.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
@@ -171,6 +171,57 @@ describe('sidebar question plate', () => {
     } finally {
       unmount(instance);
       applyEvent({ kind: 'analysis_state', payload: 'idle' });
+    }
+  });
+
+  test('running summary plate: no spinner, determinate bar with percent', async () => {
+    applyEvent({ kind: 'analysis_state', payload: 'running' });
+    analysisProgress.set([3, 8]);
+    view.set('transcript');
+    meetingTab.set('questions');
+    const instance = mountSidebar();
+    try {
+      await tick();
+      const chip = document.querySelector('.background-job');
+      assert.ok(chip, 'the running-summary plate is visible away from its tab');
+      assert.equal(chip.querySelectorAll('svg').length, 0,
+        'the plate carries no spinner icon — the bar is the only signal');
+      const bar = chip.querySelector('.progress');
+      assert.ok(bar, 'the bar is always present');
+      assert.equal(bar.classList.contains('indeterminate'), false,
+        'a known ratio renders the determinate bar');
+      assert.equal(bar.querySelector('.progress-fill').style.width, '38%');
+      assert.match(chip.textContent, /· 38%/,
+        'the percent stays in the text for a11y');
+    } finally {
+      unmount(instance);
+      applyEvent({ kind: 'analysis_state', payload: 'idle' });
+      analysisProgress.set([0, 0]);
+    }
+  });
+
+  test('running question plate: no spinner, indeterminate bar without percent', async () => {
+    applyEvent({ kind: 'question_state', payload: 'running' });
+    questionProgress.set([0, 0]);
+    view.set('transcript');
+    meetingTab.set('summary');
+    const instance = mountSidebar();
+    try {
+      await tick();
+      const chip = document.querySelector('.background-job');
+      assert.ok(chip, 'the running-question plate is visible away from its tab');
+      assert.equal(chip.querySelectorAll('svg').length, 0,
+        'the plate carries no spinner icon');
+      const bar = chip.querySelector('.progress');
+      assert.ok(bar, 'the bar is always present');
+      assert.equal(bar.classList.contains('indeterminate'), true,
+        'an unknown total renders the shimmer bar');
+      assert.doesNotMatch(chip.textContent, /%/,
+        'no percent text while the ratio is unknown');
+    } finally {
+      unmount(instance);
+      applyEvent({ kind: 'question_state', payload: 'idle' });
+      questionProgress.set([0, 0]);
     }
   });
 
