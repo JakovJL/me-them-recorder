@@ -301,7 +301,8 @@
         options={m.mode_values.map((v) => ({
           value: v,
           label: $t('mode.' + v),
-           disabled: ['room', 'online'].includes(v) && roomBlockedByDevice,
+          hint: $t('mode.' + v + '.hint'),
+          disabled: ['room', 'online'].includes(v) && roomBlockedByDevice,
         }))}
         disabled={locked}
         ariaLabel={$t('sidebar.mode')}

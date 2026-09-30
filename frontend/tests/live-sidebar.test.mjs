@@ -181,6 +181,88 @@ describe('sidebar type and model selector', () => {
   });
 });
 
+describe('mode dropdown: short labels with hints', () => {
+  test('rows carry the short label and a «!» hint for every mode', async () => {
+    const { cleanup } = render();
+    document.querySelector('#mode').click();
+    await tick();
+    const options = [...document.querySelectorAll('.list li[role="option"]')];
+    assert.deepEqual(
+      options.map((o) => o.querySelector('.opt-text').textContent),
+      ['Call', 'In-person', 'Group call'],
+      'long parenthetical labels are gone',
+    );
+    const expected = {
+      Call: 'Mic + system audio',
+      'In-person': 'One mic records everyone — voices are labeled',
+      'Group call': 'Mic + system audio — every speaker is labeled',
+    };
+    for (const option of options) {
+      const label = option.querySelector('.opt-text').textContent;
+      const bang = option.querySelector('.opt-hint');
+      assert.ok(bang, `«!» present for ${label}`);
+      assert.equal(bang.getAttribute('title'), expected[label]);
+      const described = option.getAttribute('aria-describedby');
+      assert.ok(described, `screen readers get the hint for ${label}`);
+      assert.equal(document.getElementById(described).textContent, expected[label]);
+    }
+    cleanup();
+  });
+
+  test('the chosen row carries no right-side check', async () => {
+    const { cleanup } = render();
+    document.querySelector('#mode').click();
+    await tick();
+    const chosen = document.querySelector('.list li[role="option"].chosen');
+    assert.ok(chosen, 'the selected mode row is marked');
+    assert.equal(
+      chosen.querySelectorAll('svg').length,
+      0,
+      'selection is color + weight, not a checkmark glyph',
+    );
+    assert.equal(document.querySelectorAll('.list svg').length, 0);
+    cleanup();
+  });
+
+  test('the trigger keeps the short selected label and no «!»', async () => {
+    const { cleanup } = render();
+    assert.equal(document.querySelector('#mode .trigger-text').textContent, 'Call');
+    assert.equal(
+      document.querySelector('#mode .opt-hint'),
+      null,
+      'the hint affordance lives in the list only',
+    );
+    cleanup();
+  });
+
+  test('a hint-less option renders without the «!» affordance', async () => {
+    const instance = mount(components.Dropdown, {
+      target: document.body,
+      props: {
+        id: 'plain',
+        value: 'x',
+        options: [
+          { value: 'x', label: 'X' },
+          { value: 'y', label: 'Y', hint: 'Only when needed' },
+        ],
+      },
+    });
+    try {
+      document.querySelector('#plain').click();
+      await tick();
+      const rows = [...document.querySelectorAll('.list li[role="option"]')];
+      assert.equal(rows[0].querySelector('.opt-hint'), null);
+      assert.ok(
+        rows[1].querySelector('.opt-hint'),
+        'the contract renders hints when passed',
+      );
+    } finally {
+      unmount(instance);
+      document.body.innerHTML = '';
+    }
+  });
+});
+
 describe('live drawer lag strip', () => {
   function renderPanel() {
     // The drawer only mounts while a Call/Online capture is live.

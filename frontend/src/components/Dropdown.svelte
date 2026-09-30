@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher, onMount, onDestroy } from 'svelte';
-  import { ChevronDown, Check, Download, Loader2 } from 'lucide-svelte';
+  import { ChevronDown, Download, Loader2 } from 'lucide-svelte';
 
   export let value = '';
   export let options = [];
@@ -22,7 +22,7 @@
                 value: child.value, label: child.label,
                 disabled: Boolean(child.disabled),
                 icon: child.icon || '', badge: child.badge || '',
-                percent: child.percent ?? null,
+                percent: child.percent ?? null, hint: child.hint || '',
               }
         ),
       ];
@@ -32,6 +32,7 @@
       : [{
           value: o.value, label: o.label, disabled: Boolean(o.disabled),
           icon: o.icon || '', badge: o.badge || '', percent: o.percent ?? null,
+          hint: o.hint || '',
         }];
   });
   $: selected = items.find((o) => o.value === value) || null;
@@ -151,6 +152,7 @@
             id={id ? `${id}-opt-${i}` : undefined}
             role="option"
             aria-selected={item.value === value}
+            aria-describedby={item.hint && id ? `${id}-hint-${i}` : undefined}
             class:active={i === activeIndex}
             class:chosen={item.value === value}
             class:option-disabled={item.disabled}
@@ -164,10 +166,15 @@
               {#if !item.icon}<span class="opt-icon-space" aria-hidden="true"></span>{/if}
               <span class="opt-text">{item.label}</span>
             </span>
+            {#if item.hint}
+              <span class="opt-hint-text" id={id ? `${id}-hint-${i}` : undefined}>{item.hint}</span>
+            {/if}
             <span class="opt-tail">
               {#if item.badge}<span class="opt-badge">{item.badge}</span>{/if}
               {#if item.percent != null}<span class="opt-percent">{item.percent}%</span>{/if}
-              {#if item.value === value}<Check size={14} class="opt-check" />{/if}
+              {#if item.hint}
+                <span class="opt-hint" title={item.hint} aria-hidden="true">!</span>
+              {/if}
             </span>
           </li>
         {/if}
@@ -250,7 +257,19 @@
   .opt-icon-space { width: 13px; flex: 0 0 auto; }
   .opt-badge { font-size: var(--font-size-micro); font-family: var(--font-mono); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 4px; color: var(--text-dim); }
   .opt-percent { font-family: var(--font-mono); font-size: var(--font-size-micro); color: var(--text-dim); }
-  .opt-check { flex: 0 0 auto; color: var(--accent); }
+  /* The «!» affordance: a hover tooltip plus a clipped text twin the option's
+     aria-describedby points at, so keyboard and screen-reader users get the
+     same explanation. */
+  .opt-hint {
+    flex: 0 0 auto; width: 14px; height: 14px; display: grid; place-items: center;
+    border: 1px solid var(--border); border-radius: var(--radius-full);
+    font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold);
+    line-height: 1; color: var(--text-dim); cursor: help;
+  }
+  .opt-hint-text {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
 
   @keyframes pop {
     from { opacity: 0; transform: translateY(-4px) scale(0.98); }

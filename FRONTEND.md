@@ -534,7 +534,8 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   drag / minimize / × (× hides to tray; it never stops work). The tally
   lamp renders only while a session is actually live.
 - `Sidebar.svelte` — nav + mode/language and mic/loopback selectors (all
-  themed `Dropdown`s, an explicit Auto system-output option) + the
+  themed `Dropdown`s, an explicit Auto system-output option; the mode rows
+  use short `mode.*` labels and a «!» hint from `mode.*.hint`) + the
   source-audio storage gauge (hue interpolates indigo → amber → red
   toward the 5 GiB warning, one border pulse over it; confirmed cleanup).
   Transcription selection is one flow: the **Type** segment (`.type-seg`,
@@ -876,7 +877,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   its bottom edge, and collapse re-arms the clip); and the themed listbox
   that replaces every
   native `<select>` (options carry `icon` (download / spinner), `badge`,
-  `percent`; grouped options, check-mark, rotating chevron, keyboard nav,
+  `percent`, `hint`; a hint renders a right-aligned «!» with a hover title
+  plus a clipped text twin wired through `aria-describedby`, so keyboard and
+  screen-reader users get it too; grouped options, the chosen row accented by
+  color + weight (no check glyph), rotating chevron, keyboard nav,
   click-outside, a `title` tooltip on the trigger). `logo.ico` in
   `src/assets/` remains the multi-resolution Windows window/shortcut/tray
   icon; the in-app brand mark component is gone (removed from the UI).
