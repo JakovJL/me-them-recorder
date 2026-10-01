@@ -69,6 +69,8 @@ release, and **P2** is useful but can be deferred.
 | APP-003 | P1 | A CPU local runtime supports Call mode and prevents an unsupported Room configuration. |
 | APP-004 | P1 | The user can configure global start/stop recording hotkeys that work while any other application has focus. |
 | APP-005 | P2 | A local read-only MCP server lets installed AI assistants (Claude Desktop, Cursor, and others) list, search, and read saved meetings; registration is explicit, one-click, with a config backup. |
+| APP-006 | P1 | The user can expand the frameless window to full screen and return: a title-bar toggle beside minimize/close, F11 as the keyboard shortcut, and Esc to leave full screen while no dialog is open (a dialog keeps Esc for closing the topmost dialog). Full screen adds space without resizing controls and never changes capture state or the timer. |
+| APP-007 | P1 | The full-screen choice is remembered across restarts and survives hiding to the tray, minimizing, and restoring; none of those actions changes capture state or the timer. |
 
 ## Non-functional requirements
 

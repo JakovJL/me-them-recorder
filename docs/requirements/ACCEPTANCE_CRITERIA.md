@@ -358,3 +358,27 @@ manual or automated tests without changing their meaning.
 - **And** installation is blocked while protected work is active.
 - **And** cancelling or interrupting the download leaves no falsely verified
   installer.
+
+### AC-APP-004 — Full screen mode
+
+**Covers:** APP-006, APP-007, NFR-003.
+
+- **Given** the app window is open
+- **When** the user clicks the full-screen toggle in the title bar or presses
+  F11
+- **Then** the window fills the current monitor and the toggle reflects the
+  state; repeating the action restores the previous window size and position.
+- **And** with full screen active, pressing Esc while no dialog is open leaves
+  full screen; while any dialog is open, Esc closes only the topmost dialog
+  and full screen stays.
+- **And** toggling full screen during recording, pause, save, transcription,
+  analysis, or Q&A changes none of those states: capture, timer, channel
+  indicators, and workers continue untouched (full screen is not a recording
+  mode).
+- **And** hiding the window to the tray, minimizing, and restoring it keep the
+  current full-screen state.
+- **And** restarting the app restores the full-screen state the user left;
+  changing the state persists it immediately.
+- **And** under Windows display scaling of 100 %, 125 %, 150 %, and 200 %, the
+  window fills the monitor with controls keeping their intended size — the
+  extra space goes to the content area, not to stretching controls.
