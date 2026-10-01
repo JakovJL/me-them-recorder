@@ -734,7 +734,7 @@ describe('mergeEngineSelection', () => {
   });
 });
 
-const { modelDownloadRelevant } = await import('../src/lib/local-models.js');
+const { modelDownloadRelevant, modelSelectionLocked } = await import('../src/lib/local-models.js');
 
 describe('modelDownloadRelevant', () => {
   const prewarm = { model_id: 'whisper-large-v3-turbo', state: 'prewarming' };
@@ -783,6 +783,23 @@ describe('modelDownloadRelevant', () => {
       true,
       'the live download tuple reports the quant as component, not model_id',
     );
+  });
+});
+
+describe('modelSelectionLocked', () => {
+  const prewarm = { model_id: 'whisper-large-v3-turbo', state: 'prewarming' };
+  const download = { model_id: 'whisper-medium', state: 'running' };
+
+  test('a prewarm never locks the model selector', () => {
+    assert.equal(modelSelectionLocked(prewarm, { engine: 'local', mode: 'call' }), false,
+      'the backend re-warms the newly chosen size when the current load lands');
+  });
+
+  test('a relevant running download still locks the model selector', () => {
+    assert.equal(modelSelectionLocked(download, { engine: 'local', mode: 'call' }), true);
+    assert.equal(modelSelectionLocked(download, { engine: 'groq', mode: 'call' }), false,
+      'an irrelevant download never locks the picker');
+    assert.equal(modelSelectionLocked(null, { engine: 'local', mode: 'call' }), false);
   });
 });
 

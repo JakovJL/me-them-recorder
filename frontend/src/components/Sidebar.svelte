@@ -11,7 +11,7 @@
   import { confirmDialog } from '../lib/confirm.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
-  import { modelDownloadRelevant, whisperModelOptions, liveModelOptions, nativeModelOptions, groqModelOptions, selectTranscriptionModel } from '../lib/local-models.js';
+  import { modelSelectionLocked, whisperModelOptions, liveModelOptions, nativeModelOptions, groqModelOptions, selectTranscriptionModel } from '../lib/local-models.js';
 
   export let collapsed = false;
 
@@ -23,11 +23,13 @@
   // view); configuration controls stay locked while any work runs.
   $: navLocked = ['saving', 'save_error'].includes($recState) || $transcriptionState === 'running';
   $: locked = navLocked || $analysisState === 'running' || $questionState === 'running';
-  // A background local prewarm must not lock the Groq model picker: the model
-  // selector only locks when the active download/prewarm is relevant to the
-  // selected engine/mode.
+  // A running download holds the download lock and rejects a competing
+  // selection, so the Model picker locks with it; a prewarm does not — the
+  // backend re-warms the newly chosen size when the current load lands
+  // (`models.py`), so switching models while one loads into memory is allowed.
+  // A live quant/runtime download locks its own engine's picker only.
   $: modelLocked = locked
-    || modelDownloadRelevant($modelDownload, $settings)
+    || modelSelectionLocked($modelDownload, $settings)
     || ((nemotronEngine || nativeEngine) && liveDownloading);
   $: roomBlockedByDevice = $modelsState.runtime?.active_device === 'cpu';
 

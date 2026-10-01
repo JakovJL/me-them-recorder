@@ -501,8 +501,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   failure); `selectWhisperModel` / `offerActiveWhisperDownload` /
   `whisperModelEntry` for the recorder's direct missing-Whisper offer and
   the guide's promised size; `modelDownloadRelevant` (a download/prewarm
-  blocks the UI only when it belongs to the selected engine/mode, so
-  Groq/Call records at once while a local model warms);
+  blocks recording/final passes only when it belongs to the selected
+  engine/mode, so Groq/Call records at once while a local model warms);
+  `modelSelectionLocked` (a running download locks the Model picker, a
+  prewarm never does — the backend re-warms the newly chosen size when the
+  current load lands);
   `modelCapabilityReadiness` (the Settings status strip);
   `improveOptions` / `defaultImproveChoice` / `improveChoiceCapabilities`
   (a Nemotron Improve choice disables glossary and diarization, a native
@@ -584,7 +587,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   Room/pyannote bundle opens Settings via `desiredSettingsSection`.
   `needs_local_setup` responses keep the previous selection and open the
   consent dialog — no silent auto-download path. The selector lock uses
-  `modelDownloadRelevant`. Nemotron/native engines carry their own hints
+  `modelSelectionLocked`: a running download locks the picker, while a
+  model prewarm does not, so the user can switch models while one is still
+  loading into memory (the backend warms the new pick after the current
+  load lands). Nemotron/native engines carry their own hints
   and Model groups; the live section shows Off | By chunks for
   Whisper/Groq, states always-on for Nemotron, and final-only for native.
   Room/Online options are disabled with a hint when the runtime is the

@@ -380,6 +380,18 @@ export function modelDownloadRelevant(download, flowSettings) {
   return false;
 }
 
+// Whether the Model selector must stay locked for the current flow. A running
+// download holds the download lock and rejects a competing selection, so it
+// locks the picker; a prewarm does not — the backend re-warms the newly chosen
+// size when the current load lands (models.py ``next_size``) and a
+// local-to-local switch never releases the pooled engine, so the user may
+// switch models while one is still loading into memory.
+export function modelSelectionLocked(download, flowSettings) {
+  return Boolean(download)
+    && download.state === 'running'
+    && modelDownloadRelevant(download, flowSettings);
+}
+
 // Readiness behind the four compact status items in Settings → Models.
 // Keep it pure so credentials and optional key semantics cannot drift between
 // the visual strip and focused tests. In particular, Groq transcription needs
