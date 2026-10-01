@@ -150,10 +150,20 @@ The agent MUST keep `ARCHITECTURE.md`, `FRONTEND.md`, `BACKEND.md`, and
 agents ship code changes without updating the docs that describe them, and the
 next agent trusts stale docs. Do not be that agent.
 
-**Read first (every non-trivial task):** before writing any code, read all four
-docs above in full (plus this file). They are short. You need the current
-contract — component list, bridge methods, pipeline shape — to avoid
-reintroducing removed features or contradicting the real architecture.
+**Read first (every non-trivial task):** this file, the requirement brief for
+the feature, and only the sections of `ARCHITECTURE.md` / `FRONTEND.md` /
+`BACKEND.md` / `README.md` that the change touches. The four docs remain the
+contract — component list, bridge methods, pipeline shape — but loading them
+whole per task dilutes attention and is not required. Feature specs and
+`PLANS.md` items name their requirement IDs at the top.
+
+**Requirements navigation:** requirement IDs are stable; the register lives in
+`docs/requirements/PRODUCT_REQUIREMENTS.md` (`python tools/req.py --list` shows
+every ID). `python tools/req.py APP-006` prints the requirement, its acceptance
+criteria, traceability row, manual scenarios, and where the ID is mentioned —
+use it instead of reading the register files in full. `--check` validates the
+links (unknown `Covers:` IDs, broken `TC-*` references, duplicates, requirements
+missing from traceability) and exits non-zero on drift.
 
 **Update in the same commit (every code change):** any commit that adds, removes,
 renames, or changes the behavior of one of the following MUST also update the
@@ -236,7 +246,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1292 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 1301 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
 ```
 
@@ -288,16 +298,17 @@ pins this).
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1292 tests); `frontend/tests/` has 25 Node test files (577 tests) |
-| `tools/` | Source installer, release builder, opt-in (on-request) review gate, and Windows metadata/shortcuts |
+| `tests/` | pytest suite (1301 tests); `frontend/tests/` has 25 Node test files (577 tests) |
+| `tools/` | Source installer, release builder, opt-in (on-request) review gate, Windows metadata/shortcuts, and `req.py` (requirement context pack + `--check` drift gate) |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the consolidated audit registry (`audits/README.md`), the per-feature superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12, compressed 2026-09-29 |
 | `PLANS.md` | **Working roadmap — the single source for "what's next"**: agreed feature priorities, user requests, research briefs, quick wins, and the per-feature process checklist (version bump, i18n, docs; review gate opt-in). When a planned feature enters development, its step-by-step implementation plan goes to `docs/superpowers/plans/` and its design spec to `docs/superpowers/specs/`; long-term product direction (knowledge base) lives in `docs/PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`. Update `PLANS.md` whenever priorities or user requests change. |
 
-## Deeper docs (read all four before any non-trivial task)
+## Deeper docs (read the sections the change touches)
 
-Per "Documentation currency" above, read these in full at the start of a task
-and update the affected one(s) in the same commit as the code:
+Per "Documentation currency" above, read the requirement brief and the sections
+of these docs your change touches, and update the affected one(s) in the same
+commit as the code:
 
 - **Architecture & data flow:** [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 - **GUI / frontend:** [`FRONTEND.md`](./FRONTEND.md)
