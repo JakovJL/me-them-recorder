@@ -407,3 +407,17 @@ manual or automated tests without changing their meaning.
   newest line.
 - **And** with the Animations toggle off, or the OS reduced-motion preference
   on, appearing content is shown instantly with identical state and content.
+
+### AC-APP-006 — Browsing while recording
+
+**Covers:** APP-009.
+
+- **Given** a recording or pause is active
+- **When** the user opens History or the meeting workspace from the sidebar
+- **Then** the view switches while capture and the timer continue untouched,
+  and the top bar still shows the recording state.
+- **And** returning to the recorder shows the live drawer with the lines
+  accumulated while the user was away.
+- **And** while saving, in the retryable save-error state, or during the final
+  transcription pass, the sidebar view navigation stays locked so the
+  retry/attention stays on the recorder.

@@ -39,6 +39,15 @@ describe('workspace tabs signal readiness without width-shifting pills', () => {
     assert.doesNotMatch(src, /formatBytes/, 'formatBytes is imported but never used');
   });
 
+  test('view navigation stays unlocked while recording or paused', () => {
+    const src = component('Sidebar.svelte');
+    assert.match(
+      src,
+      /navLocked = \['saving', 'save_error'\]\.includes\(\$recState\) \|\| \$transcriptionState === 'running'/,
+      'History stays reachable while capture continues; only saving/transcription lock the views',
+    );
+  });
+
 
   test('quant chips select through the engine result and carry delete', () => {
     const models = readFileSync(join(here, '..', 'src', 'lib', 'local-models.js'), 'utf8');

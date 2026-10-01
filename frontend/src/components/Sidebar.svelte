@@ -16,10 +16,12 @@
   export let collapsed = false;
 
   $: active = ['recording', 'paused', 'saving', 'save_error'].includes($recState);
-  // Navigation between views stays available while a summary/question runs in
-  // the background, so the user can reach the record button and start a new call;
-  // configuration controls stay locked (see ``locked``).
-  $: navLocked = active || $transcriptionState === 'running';
+  // View navigation stays available while capture runs: browsing history does
+  // not touch the recording, the top bar keeps the REC indicator, and the
+  // global hotkey still stops it. Only the save/retry moment and the final
+  // transcription keep the views locked (their retry lives on the recorder
+  // view); configuration controls stay locked while any work runs.
+  $: navLocked = ['saving', 'save_error'].includes($recState) || $transcriptionState === 'running';
   $: locked = navLocked || $analysisState === 'running' || $questionState === 'running';
   // A background local prewarm must not lock the Groq model picker: the model
   // selector only locks when the active download/prewarm is relevant to the

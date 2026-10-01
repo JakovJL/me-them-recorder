@@ -963,24 +963,25 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   (`display: inline-flex`), because rotating a wrapper's line box (13×16
   for a 13px icon) swings the glyph on a small orbit. SVG roots are safe
   as-is — their viewBox content is centered in the CSS box.
-- **Quiet entrances:** the shared `.mount-fade` (180 ms fade + 3px rise) is
-  the single entrance recipe: dialog panels (`Dialog.svelte`, with the
-  backdrop fading in under its own 140 ms keyframe), the ready summary
-  document, each new grounded Q&A answer, newly committed live transcript
-  rows (`LivePanel.svelte` — only rows the keyed `{#each}` creates; the
-  dimmed still-typing tail stays unanimated, so in-place updates never
-  replay the fade), transcript rows as they are published
-  (`TranscriptView.svelte`), the per-channel `.download-plate` panels and
-  the `.background-job` chips in `RightSidebar.svelte` (progress updates
-  mutate the mounted node and never replay), and the active
-  `MeetingWorkspace.svelte` pane — a permanent class whose animation
-  restarts when `display:none` flips to `flex`, so tab switches preserve
-  scroll, search, and selection without a remount; history rows stay
-  unanimated because every filter keystroke would replay them. Toasts rise
-  in with a local `toast-in` keyframe. New keyframes carry their own
-  `prefers-reduced-motion` guard (the OS preference is not folded into
-  `.motion-off`), and all entrances are entry-only — a closing animation
-  would need a deferred unmount.
+- **Quiet entrances:** containers use the shared `.mount-fade` (180 ms fade +
+  3px rise): dialog panels (`Dialog.svelte`, with the backdrop fading in
+  under its own 140 ms keyframe), the ready summary document, each new
+  grounded Q&A answer, the per-channel `.download-plate` panels and the
+  `.background-job` chips in `RightSidebar.svelte` (progress updates mutate
+  the mounted node and never replay), and the active `MeetingWorkspace.svelte`
+  pane — a permanent class whose animation restarts when `display:none` flips
+  to `flex`, so tab switches preserve scroll, search, and selection without a
+  remount; history rows stay unanimated because every filter keystroke would
+  replay them. **Text rows never blink:** newly committed live rows
+  (`LivePanel.svelte`, only rows the keyed `{#each}` creates) and published
+  transcript rows (`TranscriptView.svelte`) settle with `.line-settle` — a
+  150 ms brighten from a dim 0.45 opacity and no movement, because the words
+  may already be on screen as the dim still-typing tail when they commit, and
+  a rise in a stream of rows would twitch; the tail itself stays unanimated
+  and in-place updates never replay. Toasts rise in with a local `toast-in`
+  keyframe. New keyframes carry their own `prefers-reduced-motion` guard (the
+  OS preference is not folded into `.motion-off`), and all entrances are
+  entry-only — a closing animation would need a deferred unmount.
 - **Pressed controls sink one step in place:** the primary lamp dims to
   `--accent-active`, the quiet fill deepens to the strong one, ghost
   takes an accent wash, danger one more danger step; custom controls
@@ -1117,7 +1118,11 @@ invocations are development diagnostics only.
 - Recording, source-audio saving, retryable `save_error`, transcription,
   analysis, and Q&A are explicit, separate UI states. Transcription is
   exclusive; analysis and Q&A run in the background — view navigation,
-  Start, and history stay usable, and reopening a meeting whose summary is
+  Start, and history stay usable, and the views stay usable while a
+  recording or pause continues too (switching to History or a meeting never
+  touches capture; only saving, save-error, and the final transcription
+  pass lock the sidebar views, because their retry lives on the recorder
+  screen). Reopening a meeting whose summary is
   still generating shows the running state live (a job whose transcript
   the user left saves to that meeting and posts a notice; a stale answer
   is dropped). Configuration controls and meeting delete stay disabled

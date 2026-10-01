@@ -53,17 +53,29 @@ describe('quiet entrances', () => {
 });
 
 describe('quiet entrances for live content and sidebar plates', () => {
-  test('live committed rows reuse the shared fade while the typing tail stays unanimated', () => {
+  test('live committed rows settle from dim while the typing tail stays unanimated', () => {
     const src = component('LivePanel.svelte');
-    assert.match(src, /class="line \{[^"]*\} mount-fade" data-start=/, 'committed rows carry the shared fade');
-    assert.doesNotMatch(src, /class="line unstable[^"]*mount-fade/, 'the dimmed tail never animates');
+    assert.match(src, /class="line \{[^"]*\} line-settle" data-start=/, 'committed rows settle from dim, never blink');
+    assert.doesNotMatch(src, /class="line [^"]*mount-fade/, 'text rows never fade in from invisible');
+    assert.doesNotMatch(src, /class="line unstable[^"]*line-settle/, 'the dimmed tail never animates');
     assert.match(src, /\{#each \$liveTranscript as seg \(/, 'committed rows stay keyed so the entrance cannot replay on updates');
   });
 
-  test('transcript rows reuse the shared fade as they are published', () => {
+  test('transcript rows settle from dim as they are published', () => {
     assert.match(
       component('TranscriptView.svelte'),
-      /class="line \{speakerClass\(segment\.speaker\)\} mount-fade"/,
+      /class="line \{speakerClass\(segment\.speaker\)\} line-settle"/,
+    );
+  });
+
+  test('the line settle keyframe carries its own reduced-motion guard', () => {
+    const theme = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+    assert.match(theme, /@keyframes line-settle/);
+    assert.match(theme, /\.line-settle \{ animation: line-settle var\(--dur-fast\) ease-out; \}/);
+    assert.match(
+      theme,
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.line-settle \{ animation: none; \}\s*\}/,
+      'the line settle animation has its own reduced-motion guard',
     );
   });
 

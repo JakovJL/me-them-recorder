@@ -706,6 +706,20 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   .mount-fade { animation: none; }
 }
 
+/* --- Line settle -----------------------------------------------------------
+   Text rows never blink: a live row can already be on screen as the dim,
+   still-typing tail when its words are committed, so it brightens from a dim
+   state instead of fading in from invisible — and it does not move, so a
+   stream of rows cannot twitch. Add the class; opacity only, no layout. */
+.line-settle { animation: line-settle var(--dur-fast) ease-out; }
+@keyframes line-settle {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .line-settle { animation: none; }
+}
+
 /* App-level "Animations off" (Settings → Appearance): kills decorative CSS
    motion app-wide. Essential feedback survives — the ``.spin`` loaders are
    re-enabled below, and live meters / state colors are not animations. */
