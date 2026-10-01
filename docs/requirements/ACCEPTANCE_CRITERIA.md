@@ -383,3 +383,27 @@ manual or automated tests without changing their meaning.
 - **And** under Windows display scaling of 100 %, 125 %, 150 %, and 200 %, the
   window fills the work area with controls keeping their intended size — the
   extra space goes to the content area, not to stretching controls.
+
+### AC-APP-005 — Quiet content entrances
+
+**Covers:** APP-008.
+
+- **Given** the Animations toggle is on and the OS reduced-motion preference is
+  off
+- **When** a new committed live transcript line appears in the recording drawer
+- **Then** it enters once with a short fade and a small rise, while the
+  still-typing dimmed tail never animates and updating an existing line does not
+  replay its entrance.
+- **When** a model download plate or a background-job chip appears in the right
+  sidebar
+- **Then** it enters with the same fade and rise, and its progress updates do
+  not replay the entrance.
+- **When** the user switches workspace tabs
+- **Then** the newly active pane enters with the same fade and rise without
+  remounting — transcript scroll position, search text, and text selection
+  survive the switch.
+- **And** entrances are entry-only (closing is not animated) and move nothing in
+  layout (opacity and transform only), so live auto-follow stays anchored to the
+  newest line.
+- **And** with the Animations toggle off, or the OS reduced-motion preference
+  on, appearing content is shown instantly with identical state and content.

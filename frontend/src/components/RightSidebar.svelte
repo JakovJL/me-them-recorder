@@ -275,7 +275,7 @@
     </section>
   {/if}
   {#if modelDlPlate}
-    <section class="download-plate panel" role="status">
+    <section class="download-plate panel mount-fade" role="status">
       <div class="download-head">
         <span class="download-name">
           <Loader2 class="spin" size={12} aria-hidden="true" />
@@ -293,7 +293,7 @@
     </section>
   {/if}
   {#if liveDlPlate}
-    <section class="download-plate panel" role="status">
+    <section class="download-plate panel mount-fade" role="status">
       <div class="download-head">
         <span class="download-name">
           <Loader2 class="spin" size={12} aria-hidden="true" />
@@ -315,7 +315,7 @@
          sidebar: the Models tab may be closed for hours, and a toast is gone
          in four seconds. Cancel dismisses it backend-side, so the plate
          disappears with one click. -->
-    <section class="download-plate panel error" role="alert">
+    <section class="download-plate panel error mount-fade" role="alert">
       <div class="download-head">
         <span class="download-name">
           <AlertTriangle size={12} aria-hidden="true" />
@@ -437,7 +437,7 @@
     <!-- The invariant: a running summary is narrated either by the workspace's
          phase card (its own meeting, Summary tab open) or by this chip —
          never by neither. -->
-    <div class="hint background-job">
+    <div class="hint background-job mount-fade">
       <span class="bg-copy">
         <span class="bg-text">{$t('rightbar.analysisInSummary')} {#if bgPct !== null}· {bgPct}%{/if}</span>
         <!-- The bar is the chip's only processing signal: determinate when a
@@ -450,14 +450,14 @@
   {:else if questionChipVisible}
     <!-- While the Questions tab is open the tabs already show everything the
          chip could say; it only earns its place once the user leaves. -->
-    <div class="hint background-job">
+    <div class="hint background-job mount-fade">
       <span class="bg-copy">
         <span class="bg-text">{$t('rightbar.answerInQuestions')} {#if bgPct !== null}· {bgPct}%{/if}</span>
         <span class="progress bg-meter" class:indeterminate={bgPct === null}><span class="progress-fill" style="width: {bgPct ?? 0}%"></span></span>
       </span>
     </div>
   {:else if questionReadyAway}
-    <button class="hint background-job answer-ready" on:click={openQuestions}>
+    <button class="hint background-job answer-ready mount-fade" on:click={openQuestions}>
       <CheckCircle2 size={15} />
       <span class="bg-copy">
         <span class="bg-text">{$t('rightbar.answerReady')}</span>

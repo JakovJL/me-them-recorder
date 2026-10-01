@@ -1,4 +1,4 @@
-// Quiet entrances for dialogs, toasts, and finished results.
+// Quiet entrances for dialogs, toasts, finished results, and live content.
 //
 // The rules are checked on the same surfaces the user sees and through the
 // Svelte compiler (not raw source): a scoped animation declaration can be
@@ -49,5 +49,38 @@ describe('quiet entrances', () => {
 
   test('a new grounded answer reuses the shared mount fade', () => {
     assert.match(component('QuestionsView.svelte'), /class="answer-card panel mount-fade"/);
+  });
+});
+
+describe('quiet entrances for live content and sidebar plates', () => {
+  test('live committed rows reuse the shared fade while the typing tail stays unanimated', () => {
+    const src = component('LivePanel.svelte');
+    assert.match(src, /class="line \{[^"]*\} mount-fade" data-start=/, 'committed rows carry the shared fade');
+    assert.doesNotMatch(src, /class="line unstable[^"]*mount-fade/, 'the dimmed tail never animates');
+    assert.match(src, /\{#each \$liveTranscript as seg \(/, 'committed rows stay keyed so the entrance cannot replay on updates');
+  });
+
+  test('transcript rows reuse the shared fade as they are published', () => {
+    assert.match(
+      component('TranscriptView.svelte'),
+      /class="line \{speakerClass\(segment\.speaker\)\} mount-fade"/,
+    );
+  });
+
+  test('every sidebar download plate reuses the shared fade', () => {
+    const plates = component('RightSidebar.svelte').match(/class="download-plate panel[^"]*mount-fade"/g) || [];
+    assert.equal(plates.length, 3, 'running model, running live, and failed live plates');
+  });
+
+  test('every background-job chip reuses the shared fade', () => {
+    const chips = component('RightSidebar.svelte').match(/class="hint background-job[^"]*mount-fade"/g) || [];
+    assert.equal(chips.length, 3, 'summary chip, question chip, and ready answer button');
+  });
+
+  test('the active workspace pane replays the shared fade without remounting', () => {
+    const src = component('MeetingWorkspace.svelte');
+    const panes = src.match(/class="pane mount-fade" class:active=/g) || [];
+    assert.equal(panes.length, 4, 'every pane carries the shared entrance');
+    assert.doesNotMatch(src, /\{#key\b/, 'no {#key} block may remount a pane on tab switch');
   });
 });

@@ -517,7 +517,7 @@
   <div class="transcript-body" on:scroll={() => { if (quickReady && !nemotronEngine) quickDismissed = true; }}>
     {#each filtered as segment}
       <article
-        class="line {speakerClass(segment.speaker)}"
+        class="line {speakerClass(segment.speaker)} mount-fade"
         class:highlighted={highlighted === _hhmmss(segment.start)}
         class:decision={lineAnnotation(segment) === 'decision'}
         class:task={lineAnnotation(segment) === 'task'}

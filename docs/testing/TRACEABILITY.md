@@ -41,6 +41,7 @@ expanded.
 | APP-005 | AC-APP-003 | — | Automated: MCP queries/server/registration tests; manual client registration pass required |
 | APP-006 | AC-APP-004 | TC-APP-003 | Automated: bridge `set_fullscreen`/persistence/event tests, work-area placement state-machine tests, and pure frontend keyboard-helper + store-sync tests; manual window/tray coverage required |
 | APP-007 | AC-APP-004 | TC-APP-003, TC-APP-004 | Automated: settings round-trip/normalization and host placement-attachment tests; manual scaling coverage required |
+| APP-008 | AC-APP-005 | TC-APP-005 | Automated: shared entrance-recipe tests (Svelte compiler) in `appearance-animations.test.mjs`; manual live-recording and OS reduced-motion coverage required |
 | ANA-006 | AC-ANA-001 | — | Automated: analysis/question cancel tests |
 | ANA-007 | — | — | Automated: analysis/custom-provider tests |
 | ANA-008 | — | — | Automated: cancel/exit-confirm tests |

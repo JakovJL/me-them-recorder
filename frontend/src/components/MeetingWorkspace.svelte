@@ -109,16 +109,16 @@
   </div>
 
   <div class="panel">
-    <div class="pane" class:active={$meetingTab === 'transcript'} role="tabpanel">
+    <div class="pane mount-fade" class:active={$meetingTab === 'transcript'} role="tabpanel">
       <TranscriptView />
     </div>
-    <div class="pane" class:active={$meetingTab === 'summary'} role="tabpanel">
+    <div class="pane mount-fade" class:active={$meetingTab === 'summary'} role="tabpanel">
       <SummaryView />
     </div>
-    <div class="pane" class:active={$meetingTab === 'questions'} role="tabpanel">
+    <div class="pane mount-fade" class:active={$meetingTab === 'questions'} role="tabpanel">
       <QuestionsView />
     </div>
-    <div class="pane" class:active={$meetingTab === 'participation'} role="tabpanel">
+    <div class="pane mount-fade" class:active={$meetingTab === 'participation'} role="tabpanel">
       <ParticipationView />
     </div>
   </div>
