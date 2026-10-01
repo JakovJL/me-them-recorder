@@ -37,6 +37,7 @@ def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen)
             self.closing = FakeEvent()
             self.closed = FakeEvent()
             self.loaded = FakeEvent()
+            self.shown = FakeEvent()
 
     class FakeWindow:
         def __init__(self, **kwargs):
@@ -78,18 +79,43 @@ def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen)
     actions = []
     monkeypatch.setattr(host, "_hotkey_action", lambda _api, action: actions.append(action))
 
+    class FakePlacement:
+        def __init__(self, hwnd):
+            self.hwnd = hwnd
+            self.calls = []
+
+        def set(self, enabled):
+            self.calls.append(enabled)
+            return True
+
+    placements = []
+    monkeypatch.setattr(host, "_find_process_window", lambda _title: 4242)
+    monkeypatch.setattr(
+        host,
+        "WorkAreaMaximizer",
+        lambda hwnd: placements.append(FakePlacement(hwnd)) or placements[-1],
+    )
+
     original_start = fake_start
 
     def fake_start(func=None, args=None, **_kwargs):
         original_start(func, args, **_kwargs)
         assert actions == []
+        window_holder["window"].events.shown.fn()
         window_holder["window"].events.loaded.fn()
 
     monkeypatch.setattr(host.webview, "start", fake_start)
     host.run(dev=False)
     assert "js_api" in captured
     assert captured["js_api"] is not None
-    assert captured["fullscreen"] is persisted_fullscreen
+    # ``create_window`` must stay windowed (a create-time full screen would
+    # cover the taskbar and restore the native border on exit). The host
+    # attaches the work-area expander once shown and applies the persisted
+    # state through the ordinary bridge path.
+    assert "fullscreen" not in captured
+    assert [(p.hwnd, p.calls) for p in placements] == [
+        (4242, [True] if persisted_fullscreen else [])
+    ]
     assert started == {
         "func": host._window_started,
         "args": (f"Me/Them Recorder {host.APP_VERSION}",),

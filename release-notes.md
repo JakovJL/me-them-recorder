@@ -20,7 +20,8 @@ speaker-aware meeting notes, summaries, and Q&A.
 
 - **Full-screen window mode:** a title-bar toggle beside minimize/close, F11
   to switch, and Escape to leave full screen while no dialog is open (an open
-  dialog keeps Escape for itself). The mode survives hiding to the tray,
+  dialog keeps Escape for itself). The window fills the monitor's work area,
+  so the Windows taskbar stays visible. The mode survives hiding to the tray,
   minimizing, and restarts, is remembered in settings as
   `window_fullscreen`, and never touches capture, the timer, or workers;
   controls keep their size at any Windows display scaling.

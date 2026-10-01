@@ -80,7 +80,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1307 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1315 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 27 files, 590 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -95,9 +95,10 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 Current release: **v0.1.0-alpha.265** — full-screen window mode: a title-bar
 toggle beside minimize/close, F11 to switch, and Escape to leave full screen
-while no dialog is open. The mode survives tray hiding, minimizing, and
+while no dialog is open. The window fills the monitor's work area, so the
+Windows taskbar stays visible. The mode survives tray hiding, minimizing, and
 restarts (persisted as `window_fullscreen`), and never touches capture or
-the timer. Verified: 1307 Python tests, 590 frontend tests.
+the timer. Verified: 1315 Python tests, 590 frontend tests.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

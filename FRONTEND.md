@@ -35,8 +35,9 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
   State/events are pushed onto `self._events` (a `queue.Queue`). No tkinter.
 - **`gui/host.py`** — builds the frameless `pywebview` window (custom title
   bar), loads `frontend/dist/` (or the Vite dev server when
-  `ME_THEM_DEV=1`), registers `WebApi`, and wires native close events
-  through the tray controller. Frozen builds resolve the compiled frontend
+  `ME_THEM_DEV=1`), registers `WebApi`, wires native close events through
+  the tray controller, and attaches the work-area full-screen expander
+  (`gui/window_placement.py`) once the window is shown. Frozen builds resolve the compiled frontend
   and icon from the immutable PyInstaller resource root, independently of
   the writable data root; on Windows it assigns the stable
   `MeThemRecorder.Desktop` AppUserModelID and replaces pywebview's Python
@@ -186,9 +187,11 @@ The complete method list (grouped; every name is a real `WebApi` method):
 - **Updates / window / tray / MCP / contact / first-run:**
   `check_for_updates`, `download_update`, `cancel_update_download`,
   `install_update`, `set_automatic_update_checks`, `minimize_window`,
-  `close_window`, `set_fullscreen(enabled)` (persists `window_fullscreen`
-  and returns `{ok, fullscreen}`; a request matching the live state is a
-  no-op), `configure_tray`, `cancel_exit_confirm`,
+  `close_window`, `set_fullscreen(enabled)` (expands the window over the
+  monitor work area — the taskbar stays visible — persists
+  `window_fullscreen`, and returns `{ok, fullscreen}`; a matching request is
+  a no-op, and `{ok: false}` before the host attaches the window placement),
+  `configure_tray`, `cancel_exit_confirm`,
   `notify_exit_confirm` (opens the exit-confirm modal), `exit_now`,
   `exit_wait_and_save`, `prepare_close`, `analysis_in_flight()` (bool:
   background analysis or question still running; host/tray query),
@@ -1091,12 +1094,17 @@ invocations are development diagnostics only.
   `capture_warning` banner); Room mode hides the system meter, Online room
   shows it.
 - Full screen is a window state, never a recording mode: capture, timer,
-  channel indicators, and workers are untouched by the toggle. The host
-  creates the frameless window with the persisted `window_fullscreen`
-  setting; the title-bar toggle, F11, and Escape (only while no dialog is
-  open) call `set_fullscreen`. Tray hiding, minimizing, and restoring keep
-  the state, and controls keep their pixel sizes at every Windows display
-  scaling — full screen adds space to the content area instead.
+  channel indicators, and workers are untouched by the toggle. It is a
+  work-area expansion, not a monitor-covering full screen — the Windows
+  taskbar stays visible: the host attaches a `WorkAreaMaximizer`
+  (`gui/window_placement.py`) to the window handle once it is shown, and
+  `set_fullscreen` resizes to the current monitor's work area, restoring the
+  exact saved rectangle on exit. The persisted `window_fullscreen` state is
+  applied through the same path after the window is shown — never at create
+  time, where pywebview's full screen would cover the taskbar and restore the
+  native border (two title bars) on exit. Tray hiding, minimizing, and
+  restoring keep the state, and controls keep their pixel sizes at every
+  Windows display scaling — the extra space goes to the content area.
 - Recording, source-audio saving, retryable `save_error`, transcription,
   analysis, and Q&A are explicit, separate UI states. Transcription is
   exclusive; analysis and Q&A run in the background — view navigation,

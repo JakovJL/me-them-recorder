@@ -38,7 +38,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   models + reasoning effort, Custom API profiles); language; mic/
   loopback identity + Auto; source-audio format/deletion; both auto-save
   flags; theme + `theme_style`; `window_fullscreen` (the frameless window
-  opens in the last chosen full-screen state); `ui_language`; first-run keys
+  opens in the last chosen work-area full-screen state; the taskbar stays
+  visible); `ui_language`; first-run keys
   (`local_runtime_prompt_seen`, `first_run_guide_done` bool default false,
   `launch_count` int default 0); `local_device`; the global `glossary` and
   `me_name`; global hotkeys (empty disables); live method/model and

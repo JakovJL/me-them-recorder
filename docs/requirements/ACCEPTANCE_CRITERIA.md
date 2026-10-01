@@ -366,8 +366,9 @@ manual or automated tests without changing their meaning.
 - **Given** the app window is open
 - **When** the user clicks the full-screen toggle in the title bar or presses
   F11
-- **Then** the window fills the current monitor and the toggle reflects the
-  state; repeating the action restores the previous window size and position.
+- **Then** the window fills the current monitor's work area (the Windows
+  taskbar stays visible) and the toggle reflects the state; repeating the
+  action restores the previous window size and position.
 - **And** with full screen active, pressing Esc while no dialog is open leaves
   full screen; while any dialog is open, Esc closes only the topmost dialog
   and full screen stays.
@@ -380,5 +381,5 @@ manual or automated tests without changing their meaning.
 - **And** restarting the app restores the full-screen state the user left;
   changing the state persists it immediately.
 - **And** under Windows display scaling of 100 %, 125 %, 150 %, and 200 %, the
-  window fills the monitor with controls keeping their intended size — the
+  window fills the work area with controls keeping their intended size — the
   extra space goes to the content area, not to stretching controls.

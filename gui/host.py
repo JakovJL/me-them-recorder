@@ -15,6 +15,7 @@ import webview
 from config import APP_VERSION, RESOURCE_DIR, SETTINGS_FILE
 from gui.tray import TrayController
 from gui.web_api import WebApi
+from gui.window_placement import WorkAreaMaximizer
 from hotkey import HotkeyManager
 from settings import Settings, load
 from single_instance import acquire as acquire_single_instance
@@ -212,10 +213,28 @@ def run(dev: bool = False) -> None:
         frameless=True,
         easy_drag=False,
         text_select=True,
-        fullscreen=bool(settings.window_fullscreen),
     )
     tray.bind_window(window)
     api.set_tray_controller(tray)
+
+    # The window is only identified once it is shown, so the work-area
+    # expander is attached here; the persisted full-screen state is applied
+    # through the ordinary bridge path. Never pass ``fullscreen`` to
+    # ``create_window``: pywebview and a borderless WinForms maximize cover
+    # the taskbar, and the create-time style snapshot would restore the native
+    # border (two title bars) on exit.
+    def attach_window_placement() -> None:
+        hwnd = _find_process_window(title)
+        if not hwnd:
+            log.warning("could not find the application window for placement")
+            return
+        api.set_window_placement(WorkAreaMaximizer(hwnd))
+        if settings.window_fullscreen:
+            api.set_fullscreen(True)
+
+    shown_event = getattr(window.events, "shown", None)
+    if shown_event is not None:
+        shown_event += attach_window_placement
     if guard.primary:
         guard.start_waiter(tray.restore_window)
 

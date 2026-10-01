@@ -403,51 +403,60 @@ def test_window_controls_delegate_to_tray_controller():
     assert calls == [("configure", "Open", "Exit"), ("hide",)]
 
 
-def test_set_fullscreen_toggles_persists_and_emits(monkeypatch):
-    import gui.web_api as web_api
+def test_set_fullscreen_delegates_to_placement_persists_and_emits():
     from settings import Settings
 
-    calls = []
+    class FakePlacement:
+        def __init__(self):
+            self.calls = []
 
-    class FakeWindow:
-        def toggle_fullscreen(self):
-            calls.append("toggle")
+        def set(self, enabled):
+            self.calls.append(enabled)
+            return True
 
     api = WebApi.__new__(WebApi)
     api.settings = Settings()
     api._events = queue.Queue()
     api._settings_save_lock = threading.Lock()
-    monkeypatch.setattr(web_api.webview, "windows", [FakeWindow()])
-    monkeypatch.setattr(
-        web_api,
-        "save",
-        lambda settings, *args, **kwargs: calls.append(
-            ("save", settings.window_fullscreen)
-        ),
-        raising=False,
-    )
+    placement = FakePlacement()
+    api.set_window_placement(placement)
 
     assert api.set_fullscreen(True) == {"ok": True, "fullscreen": True}
+    assert placement.calls == [True]
     assert api.settings.window_fullscreen is True
-    assert calls == ["toggle", ("save", True)]
     assert api._events.get_nowait() == ("settings", {"window_fullscreen": True})
 
     assert api.set_fullscreen(True) == {"ok": True, "fullscreen": True}
-    assert calls.count("toggle") == 1
+    assert placement.calls == [True]
 
     assert api.set_fullscreen(False) == {"ok": True, "fullscreen": False}
     assert api.settings.window_fullscreen is False
-    assert calls.count("toggle") == 2
+    assert placement.calls == [True, False]
 
 
-def test_set_fullscreen_without_window_is_safe(monkeypatch):
-    import gui.web_api as web_api
+def test_set_fullscreen_without_placement_is_refused():
     from settings import Settings
 
     api = WebApi.__new__(WebApi)
     api.settings = Settings()
     api._events = queue.Queue()
-    monkeypatch.setattr(web_api.webview, "windows", [])
+
+    assert api.set_fullscreen(True) == {"ok": False, "fullscreen": False}
+    assert api.settings.window_fullscreen is False
+    assert api._events.empty()
+
+
+def test_set_fullscreen_reports_a_failed_move_without_persisting():
+    from settings import Settings
+
+    class FailingPlacement:
+        def set(self, enabled):
+            return False
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._events = queue.Queue()
+    api.set_window_placement(FailingPlacement())
 
     assert api.set_fullscreen(True) == {"ok": False, "fullscreen": False}
     assert api.settings.window_fullscreen is False

@@ -222,9 +222,10 @@ class WebApi(
         self.session = None
         self._closing = False
         self._tray_controller = None
-        # Live full-screen state of the frameless window; the host created it
-        # from the persisted setting, and ``set_fullscreen`` keeps both in sync.
-        self._fullscreen = bool(self.settings.window_fullscreen)
+        self._placement = None
+        # Live window state: the window starts windowed; the host attaches the
+        # work-area expander once shown and applies the persisted setting.
+        self._fullscreen = False
         self._hotkey_mgr = None
         self._events: queue.Queue = queue.Queue()
         self._recording_start_lock = threading.Lock()
@@ -4333,24 +4334,25 @@ class WebApi(
         except Exception:  # noqa: BLE001
             log.exception("window minimize failed")
 
-    def set_fullscreen(self, enabled: bool) -> dict:
-        """Expand the frameless window to full screen, or return from it.
+    def set_window_placement(self, controller) -> None:
+        """Attach the host-owned work-area expander (not exposed to JavaScript)."""
+        self._placement = controller
 
-        pywebview exposes only a toggle, and the host already created the
-        window from the persisted setting, so a request matching the live
-        state is a no-op. The new state is persisted immediately and published
-        as a ``settings`` event.
+    def set_fullscreen(self, enabled: bool) -> dict:
+        """Expand the frameless window over the monitor work area, or return.
+
+        The Windows taskbar stays visible — this is a work-area expansion, not
+        a monitor-covering full screen. The host owns the window handle and
+        attaches the expander once the window is shown; until then (or on a
+        lightweight host) the request is refused instead of pretending. The
+        new state is persisted immediately and published as a ``settings``
+        event.
         """
         target = bool(enabled)
         current = bool(getattr(self, "_fullscreen", self.settings.window_fullscreen))
-        window = webview.windows[0] if webview.windows else None
-        if window is None:
-            return {"ok": False, "fullscreen": current}
+        placement = getattr(self, "_placement", None)
         if target != current:
-            try:
-                window.toggle_fullscreen()
-            except Exception:  # noqa: BLE001
-                log.exception("window fullscreen toggle failed")
+            if placement is None or not placement.set(target):
                 return {"ok": False, "fullscreen": current}
             self._fullscreen = target
             self.settings.window_fullscreen = target
