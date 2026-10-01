@@ -21,6 +21,20 @@ def test_old_prefixed_groq_model_is_migrated(tmp_path):
     assert settings.validate() == []
 
 
+def test_window_fullscreen_round_trips_and_normalizes(tmp_path):
+    path = tmp_path / "settings.json"
+    save(Settings(window_fullscreen=True), path)
+    assert load(path).window_fullscreen is True
+
+    path.write_text(json.dumps({"window_fullscreen": "yes"}), encoding="utf-8")
+    assert load(path).window_fullscreen is False
+
+
+def test_window_fullscreen_validate_rejects_junk():
+    problems = Settings(window_fullscreen="yes").validate()
+    assert any("window_fullscreen" in problem for problem in problems)
+
+
 def test_save_round_trips_all_user_preferences(tmp_path):
     path = tmp_path / "settings.json"
     expected = Settings(

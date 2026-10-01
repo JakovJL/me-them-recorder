@@ -1,6 +1,6 @@
-# Me/Them Recorder 0.1.0-alpha.264
+# Me/Them Recorder 0.1.0-alpha.265
 
-Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.264.
+Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.265.
 Local-first Windows recorder for microphone and system audio, transcription,
 speaker-aware meeting notes, summaries, and Q&A.
 
@@ -18,6 +18,12 @@ speaker-aware meeting notes, summaries, and Q&A.
 
 ## UI polish
 
+- **Full-screen window mode:** a title-bar toggle beside minimize/close, F11
+  to switch, and Escape to leave full screen while no dialog is open (an open
+  dialog keeps Escape for itself). The mode survives hiding to the tray,
+  minimizing, and restarts, is remembered in settings as
+  `window_fullscreen`, and never touches capture, the timer, or workers;
+  controls keep their size at any Windows display scaling.
 - **Spinner glyphs rotate about their own center:** loader wrappers now
   shrink-wrap the icon instead of inheriting the line box, so the model
   dropdown and update-dialog spinners no longer swing on a small orbit.

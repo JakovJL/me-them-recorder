@@ -33,7 +33,7 @@ leaves the machine unless you explicitly pick a cloud engine.**
 - **Import & batch** — transcribe existing WAV/FLAC/OGG/Opus/MP3/M4A/AAC/WMA/AIFF
   files, singly or in batches, with optional speaker separation.
 - **15 interface languages**, dark/light themes, two visual styles, Windows
-  tray, global start/stop hotkeys, and completion chimes for a finished
+  tray, full-screen window mode, global start/stop hotkeys, and completion chimes for a finished
   summary, transcript, or answer (three selectable signals per event with a
   listen button, played only while the window is unfocused, with its own
   volume).
@@ -80,8 +80,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1301 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 25 files, 577 tests
+pytest tests/ -v               # 1307 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 26 files, 585 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -93,13 +93,11 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 ## Status
 
-Current release: **v0.1.0-alpha.264** — the improved (final) transcript now
-keeps the quick transcript's granularity: the recognizer's 2-4 s fragments
-are merged into 20-30 s lines (break on a >0.8 s pause or the 30 s cap, so
-punctuation alone never chops a line). The same 25-minute meeting goes from
-375 to 158 lines; the artifact registry for hallucinations lives in
-`docs/transcription-artifacts.md`. Verified: 1301 Python tests, 577 frontend
-tests.
+Current release: **v0.1.0-alpha.265** — full-screen window mode: a title-bar
+toggle beside minimize/close, F11 to switch, and Escape to leave full screen
+while no dialog is open. The mode survives tray hiding, minimizing, and
+restarts (persisted as `window_fullscreen`), and never touches capture or
+the timer. Verified: 1307 Python tests, 585 frontend tests.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

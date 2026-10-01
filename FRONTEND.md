@@ -51,7 +51,7 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
 ### Layout
 
 ```
-TopBar                                    (title + window controls: drag/min/hide-to-tray)
+TopBar                                    (title + window controls: drag/min/fullscreen/hide-to-tray)
 ┌──────────┬────────────────────────┬──────────┐
 │ Sidebar  │  content               │ Right    │
 │          │   ├─ Recorder (view)   │ Sidebar  │
@@ -186,7 +186,9 @@ The complete method list (grouped; every name is a real `WebApi` method):
 - **Updates / window / tray / MCP / contact / first-run:**
   `check_for_updates`, `download_update`, `cancel_update_download`,
   `install_update`, `set_automatic_update_checks`, `minimize_window`,
-  `close_window`, `configure_tray`, `cancel_exit_confirm`,
+  `close_window`, `set_fullscreen(enabled)` (persists `window_fullscreen`
+  and returns `{ok, fullscreen}`; a request matching the live state is a
+  no-op), `configure_tray`, `cancel_exit_confirm`,
   `notify_exit_confirm` (opens the exit-confirm modal), `exit_now`,
   `exit_wait_and_save`, `prepare_close`, `analysis_in_flight()` (bool:
   background analysis or question still running; host/tray query),
@@ -399,7 +401,7 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   `analysisError`, `analysisProgress`, `analysisPhase`,
   `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
-  `meetingTab`, `transcriptFocus`, `view`, `settingsOpen`,
+  `meetingTab`, `transcriptFocus`, `view`, `fullscreen`, `settingsOpen`,
   `liveTranscript`, `liveUnstable`, `liveLag` / `liveLagKnown`,
   `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`,
   `glossaryTemplates`, `themName`, `guideState`, `micTestLevel`, the
@@ -530,6 +532,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `motion.js` — `motionReduced()`: the reactive combination of
   `prefers-reduced-motion` and the persisted `settings.animations`
   preference.
+- `fullscreen.js` — the pure keyboard gate behind the title-bar toggle:
+  F11 toggles (even with a dialog open); Escape leaves full screen only
+  while no dialog owns the key.
 - `sound.js` — completion sounds synthesized with Web Audio (no assets):
   `SOUND_MOTIFS` (three distinct short variants per event, keys
   `SOUND_VARIANTS` 1..3; `normalizeVariant` / `resolveMotif` fall back to
@@ -558,7 +563,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `TopBar.svelte` — frameless title bar: the app identity (title, version),
   the persistent update badge, the message-log
   chip (shown once the log is non-empty; opens `MessagesDialog`), native
-  drag / minimize / × (× hides to tray; it never stops work). The tally
+  drag / minimize / × (× hides to tray; it never stops work), and the
+  full-screen toggle (F11; Escape leaves full screen while no dialog owns
+  the key; the state persists as `window_fullscreen`). The tally
   lamp renders only while a session is actually live.
 - `Sidebar.svelte` — nav + mode/language and mic/loopback selectors (all
   themed `Dropdown`s, an explicit Auto system-output option; the mode rows
@@ -1074,6 +1081,13 @@ invocations are development diagnostics only.
   `channel_health` drives both channel meters (plus the persistent
   `capture_warning` banner); Room mode hides the system meter, Online room
   shows it.
+- Full screen is a window state, never a recording mode: capture, timer,
+  channel indicators, and workers are untouched by the toggle. The host
+  creates the frameless window with the persisted `window_fullscreen`
+  setting; the title-bar toggle, F11, and Escape (only while no dialog is
+  open) call `set_fullscreen`. Tray hiding, minimizing, and restoring keep
+  the state, and controls keep their pixel sizes at every Windows display
+  scaling — full screen adds space to the content area instead.
 - Recording, source-audio saving, retryable `save_error`, transcription,
   analysis, and Q&A are explicit, separate UI states. Transcription is
   exclusive; analysis and Q&A run in the background — view navigation,

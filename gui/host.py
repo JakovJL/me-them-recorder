@@ -212,6 +212,7 @@ def run(dev: bool = False) -> None:
         frameless=True,
         easy_drag=False,
         text_select=True,
+        fullscreen=bool(settings.window_fullscreen),
     )
     tray.bind_window(window)
     api.set_tray_controller(tray)

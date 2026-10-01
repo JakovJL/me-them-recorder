@@ -403,6 +403,64 @@ def test_window_controls_delegate_to_tray_controller():
     assert calls == [("configure", "Open", "Exit"), ("hide",)]
 
 
+def test_set_fullscreen_toggles_persists_and_emits(monkeypatch):
+    import gui.web_api as web_api
+    from settings import Settings
+
+    calls = []
+
+    class FakeWindow:
+        def toggle_fullscreen(self):
+            calls.append("toggle")
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._events = queue.Queue()
+    api._settings_save_lock = threading.Lock()
+    monkeypatch.setattr(web_api.webview, "windows", [FakeWindow()])
+    monkeypatch.setattr(
+        web_api,
+        "save",
+        lambda settings, *args, **kwargs: calls.append(
+            ("save", settings.window_fullscreen)
+        ),
+        raising=False,
+    )
+
+    assert api.set_fullscreen(True) == {"ok": True, "fullscreen": True}
+    assert api.settings.window_fullscreen is True
+    assert calls == ["toggle", ("save", True)]
+    assert api._events.get_nowait() == ("settings", {"window_fullscreen": True})
+
+    assert api.set_fullscreen(True) == {"ok": True, "fullscreen": True}
+    assert calls.count("toggle") == 1
+
+    assert api.set_fullscreen(False) == {"ok": True, "fullscreen": False}
+    assert api.settings.window_fullscreen is False
+    assert calls.count("toggle") == 2
+
+
+def test_set_fullscreen_without_window_is_safe(monkeypatch):
+    import gui.web_api as web_api
+    from settings import Settings
+
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api._events = queue.Queue()
+    monkeypatch.setattr(web_api.webview, "windows", [])
+
+    assert api.set_fullscreen(True) == {"ok": False, "fullscreen": False}
+    assert api.settings.window_fullscreen is False
+    assert api._events.empty()
+
+
+def test_get_initial_state_returns_saved_window_fullscreen():
+    api = _api_with_initial_state(None)
+    api.settings.window_fullscreen = True
+
+    assert api.get_initial_state()["window_fullscreen"] is True
+
+
 def test_only_one_transcription_can_run_at_a_time():
     from settings import Settings
 
@@ -1494,7 +1552,8 @@ def test_get_initial_state_exposes_every_user_preference():
     for key in [
         "mode", "engine", "language", "recording_audio_format",
         "delete_wav_after", "auto_save_transcript", "auto_save_analysis",
-        "theme", "theme_style", "animations", "live_transcription",
+        "theme", "theme_style", "animations", "window_fullscreen",
+        "live_transcription",
         "live_transcription_method", "live_streaming_model", "native_model",
         "live_chunk_seconds", "post_stop_transcription",
         "global_hotkey_start", "global_hotkey_stop",

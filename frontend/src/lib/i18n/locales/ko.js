@@ -493,6 +493,8 @@ export default {
   'sidebar.liveRoomWarning': 'Room 모드에서는 실시간 전사가 실행되지 않습니다. Me/Them 실시간 텍스트에는 Call 또는 Online을 사용하세요.',
   'topbar.rec': '녹음 중',
   'topbar.minimize': '최소화',
+  'topbar.fullscreen': '전체 화면',
+  'topbar.exitFullscreen': '전체 화면 종료',
   'topbar.close': '닫기',
   'tray.open': 'Me/Them Recorder 열기',
   'tray.exit': '종료',

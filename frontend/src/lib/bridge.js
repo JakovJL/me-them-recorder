@@ -2,6 +2,7 @@ import { get } from 'svelte/store';
 import {
   settings, status, transcript, level, channelHealth, captureWarning,
   recState, hasWav, hasTranscript, transcriptDraft, transcriptQuality, transcriptSaveState, transcriptionState,
+  fullscreen,
   transcriptionError, transcriptionWarning, transcriptionProgress, transcriptionStage, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
   meetings, currentMeeting, meetingGlossary, glossaryTemplates, glossaryAutoApplied, themName, liveThemName, meetingTitle,
@@ -124,6 +125,7 @@ function installDevApi() {
     theme: 'dark',
     theme_style: 'studio',
     animations: true,
+    window_fullscreen: false,
     sound_notifications: true,
     sound_summary: true,
     sound_transcription: true,
@@ -674,6 +676,10 @@ function installDevApi() {
       transcribe_imported_batch: async () => ({ ok: true }),
       cancel_batch: async () => ({ ok: true }),
       minimize_window: async () => {},
+      set_fullscreen: async (enabled) => {
+        state.window_fullscreen = Boolean(enabled);
+        return { ok: true, fullscreen: state.window_fullscreen };
+      },
       close_window: async () => {},
       exit_wait_and_save: async () => {},
       exit_now: async () => {},
@@ -1040,7 +1046,12 @@ export function applyEvent(ev) {
     case 'theme_style':
       applyThemeStyle(ev.payload);
       break;
-    case 'settings': settings.update((s) => ({ ...s, ...ev.payload })); break;
+    case 'settings':
+      settings.update((s) => ({ ...s, ...ev.payload }));
+      if (ev.payload && 'window_fullscreen' in ev.payload) {
+        fullscreen.set(ev.payload.window_fullscreen === true);
+      }
+      break;
     case 'glossary_templates':
       glossaryTemplates.set(
         Array.isArray(ev.payload?.templates) ? ev.payload.templates : [],
@@ -1225,6 +1236,7 @@ export async function init() {
   const initialTheme = s.theme === 'light' ? 'light' : 'dark';
   const initialStyle = s.theme_style === 'indigo' ? 'indigo' : 'studio';
   settings.set({ ...s, theme: initialTheme, theme_style: initialStyle });
+  fullscreen.set(s.window_fullscreen === true);
   // Reflect the persisted "Animations" preference (Settings → Appearance) onto
   // <html>. The subscription covers the initial seed, SettingsDialog optimistic
   // updates, and backend ``settings`` events alike (it fires immediately).
@@ -1325,6 +1337,24 @@ async function pollLoop() {
 }
 
 export const call = (method, ...args) => api()[method](...args);
+
+// Optimistic full-screen toggle: the window is updated right away (it is a
+// window control, not configuration), and the store falls back to the state
+// the bridge reports — or to the previous state when the call fails.
+export async function setFullscreen(enabled) {
+  const target = Boolean(enabled);
+  const previous = get(fullscreen);
+  if (target === previous) return previous;
+  fullscreen.set(target);
+  try {
+    const result = await api().set_fullscreen(target);
+    if (result?.ok === false) fullscreen.set(previous);
+    else if (typeof result?.fullscreen === 'boolean') fullscreen.set(result.fullscreen);
+  } catch {
+    fullscreen.set(previous);
+  }
+  return get(fullscreen);
+}
 
 export async function setUiLanguage(value) {
   const result = await call('set_ui_language', value);

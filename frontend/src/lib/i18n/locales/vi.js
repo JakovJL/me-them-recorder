@@ -493,6 +493,8 @@ export default {
   'sidebar.liveRoomWarning': 'Phiên âm trực tiếp không chạy trong Room. Hãy dùng Call hoặc Online cho văn bản Me/Them trực tiếp.',
   'topbar.rec': 'Đang ghi âm',
   'topbar.minimize': 'Thu nhỏ',
+  'topbar.fullscreen': 'Toàn màn hình',
+  'topbar.exitFullscreen': 'Thoát toàn màn hình',
   'topbar.close': 'Đóng',
   'tray.open': 'Mở Me/Them Recorder',
   'tray.exit': 'Thoát',

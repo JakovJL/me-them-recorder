@@ -493,6 +493,8 @@ export default {
   'sidebar.liveRoomWarning': 'La trascrizione live non funziona in modalità Room. Usa Call o Online per il testo Me/Them.',
   'topbar.rec': 'Registrazione in corso',
   'topbar.minimize': 'Riduci a icona',
+  'topbar.fullscreen': 'Schermo intero',
+  'topbar.exitFullscreen': 'Esci da schermo intero',
   'topbar.close': 'Chiudi',
   'tray.open': 'Apri Me/Them Recorder',
   'tray.exit': 'Esci',

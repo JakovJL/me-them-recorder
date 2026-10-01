@@ -490,6 +490,8 @@ export default {
   'sidebar.liveRoomWarning': 'Live transcription does not run in Room mode. Use Call or Online for Me/Them live text.',
   'topbar.rec': 'Recording',
   'topbar.minimize': 'Minimize',
+  'topbar.fullscreen': 'Full screen',
+  'topbar.exitFullscreen': 'Exit full screen',
   'topbar.close': 'Close',
   'tray.open': 'Open Me/Them Recorder',
   'tray.exit': 'Exit',

@@ -493,6 +493,8 @@ export default {
   'sidebar.liveRoomWarning': 'Canlı transkripsiyon Room modunda çalışmaz. Me/Them canlı metni için Call veya Online kullanın.',
   'topbar.rec': 'Kayıt yapılıyor',
   'topbar.minimize': 'Küçült',
+  'topbar.fullscreen': 'Tam ekran',
+  'topbar.exitFullscreen': 'Tam ekrandan çık',
   'topbar.close': 'Kapat',
   'tray.open': 'Me/Them Recorder\u0027ı aç',
   'tray.exit': 'Çıkış',

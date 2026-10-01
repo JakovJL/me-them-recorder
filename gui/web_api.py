@@ -222,6 +222,9 @@ class WebApi(
         self.session = None
         self._closing = False
         self._tray_controller = None
+        # Live full-screen state of the frameless window; the host created it
+        # from the persisted setting, and ``set_fullscreen`` keeps both in sync.
+        self._fullscreen = bool(self.settings.window_fullscreen)
         self._hotkey_mgr = None
         self._events: queue.Queue = queue.Queue()
         self._recording_start_lock = threading.Lock()
@@ -512,6 +515,7 @@ class WebApi(
             "theme": self.settings.theme,
             "theme_style": self.settings.theme_style,
             "animations": self.settings.animations,
+            "window_fullscreen": self.settings.window_fullscreen,
             "sound_notifications": self.settings.sound_notifications,
             "sound_summary": self.settings.sound_summary,
             "sound_transcription": self.settings.sound_transcription,
@@ -4328,6 +4332,31 @@ class WebApi(
             webview.windows[0].minimize()
         except Exception:  # noqa: BLE001
             log.exception("window minimize failed")
+
+    def set_fullscreen(self, enabled: bool) -> dict:
+        """Expand the frameless window to full screen, or return from it.
+
+        pywebview exposes only a toggle, and the host already created the
+        window from the persisted setting, so a request matching the live
+        state is a no-op. The new state is persisted immediately and published
+        as a ``settings`` event.
+        """
+        target = bool(enabled)
+        current = bool(getattr(self, "_fullscreen", self.settings.window_fullscreen))
+        window = webview.windows[0] if webview.windows else None
+        if window is None:
+            return {"ok": False, "fullscreen": current}
+        if target != current:
+            try:
+                window.toggle_fullscreen()
+            except Exception:  # noqa: BLE001
+                log.exception("window fullscreen toggle failed")
+                return {"ok": False, "fullscreen": current}
+            self._fullscreen = target
+            self.settings.window_fullscreen = target
+            self._persist_settings()
+            self._put("settings", {"window_fullscreen": target})
+        return {"ok": True, "fullscreen": target}
 
     def close_window(self) -> Optional[bool]:
         controller = self._tray_controller

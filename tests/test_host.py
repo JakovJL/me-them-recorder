@@ -1,16 +1,29 @@
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_run_builds_window_with_api(monkeypatch, tmp_path):
+@pytest.mark.parametrize("persisted_fullscreen", [False, True])
+def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen):
     import gui.host as host
 
     # run() claims the per-root single-instance mutex before anything else:
     # against the real data root this test would collide with a live
     # instance (and fail while it runs). Sandbox the root instead.
     monkeypatch.setattr(host, "SETTINGS_FILE", tmp_path / "settings.json")
+
+    # `load()` binds its default path at definition time, so flip the field on
+    # the really loaded settings instead of redirecting the file.
+    real_load = host.load
+    monkeypatch.setattr(
+        host,
+        "load",
+        lambda: replace(real_load(), window_fullscreen=persisted_fullscreen),
+    )
 
     captured = {}
 
@@ -76,6 +89,7 @@ def test_run_builds_window_with_api(monkeypatch, tmp_path):
     host.run(dev=False)
     assert "js_api" in captured
     assert captured["js_api"] is not None
+    assert captured["fullscreen"] is persisted_fullscreen
     assert started == {
         "func": host._window_started,
         "args": (f"Me/Them Recorder {host.APP_VERSION}",),

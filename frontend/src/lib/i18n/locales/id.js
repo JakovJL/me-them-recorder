@@ -493,6 +493,8 @@ export default {
   'sidebar.liveRoomWarning': 'Transkripsi langsung tidak berjalan dalam mode Room. Gunakan Call atau Online untuk teks Me/Them langsung.',
   'topbar.rec': 'Sedang merekam',
   'topbar.minimize': 'Minimalkan',
+  'topbar.fullscreen': 'Layar penuh',
+  'topbar.exitFullscreen': 'Keluar dari layar penuh',
   'topbar.close': 'Tutup',
   'tray.open': 'Buka Me/Them Recorder',
   'tray.exit': 'Keluar',

@@ -14,6 +14,7 @@ export const settings = writable({
   theme: 'dark',
   theme_style: 'studio',
   animations: true,
+  window_fullscreen: false,
   sound_notifications: true,
   sound_summary: true,
   sound_transcription: true,
@@ -252,6 +253,9 @@ export const messagesOpen = writable(false);
 // bound. Older entries fall off the end.
 export const MESSAGE_LIMIT = 200;
 export const view = writable('recorder');
+// Live full-screen state of the frameless window (title-bar toggle / F11 /
+// Escape), mirrored from the backend's ``window_fullscreen`` setting.
+export const fullscreen = writable(false);
 export const settingsOpen = writable(false);
 // Section to navigate to when Settings opens (null = default 'models').
 // Set by Recorder's start_recording handler when the local model isn't

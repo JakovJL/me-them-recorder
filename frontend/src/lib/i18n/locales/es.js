@@ -493,6 +493,8 @@ export default {
   'sidebar.liveRoomWarning': 'La transcripción en vivo no funciona en Sala. Usa Llamada u Online para el texto Me/Them en vivo.',
   'topbar.rec': 'Grabando',
   'topbar.minimize': 'Minimizar',
+  'topbar.fullscreen': 'Pantalla completa',
+  'topbar.exitFullscreen': 'Salir de pantalla completa',
   'topbar.close': 'Cerrar',
   'tray.open': 'Abrir Me/Them Recorder',
   'tray.exit': 'Salir',

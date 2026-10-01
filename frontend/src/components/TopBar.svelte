@@ -1,8 +1,8 @@
 <script>
-  import { call } from '../lib/bridge.js';
-  import { settings, status, updateDialogOpen, updateStatus, recState, messages, messagesOpen, messagesUnread } from '../lib/store.js';
+  import { call, setFullscreen } from '../lib/bridge.js';
+  import { settings, status, updateDialogOpen, updateStatus, recState, messages, messagesOpen, messagesUnread, fullscreen } from '../lib/store.js';
   import { t, msg } from '../lib/i18n.svelte.js';
-  import { AlertTriangle, Download } from 'lucide-svelte';
+  import { AlertTriangle, Download, Maximize2, Minimize2 } from 'lucide-svelte';
 
   // Tally lamp: like a camera's REC light, it stays lit for the whole
   // session wherever the user navigates (history, workspace, settings).
@@ -22,6 +22,10 @@
   // bridge, because pywebview does not expose window control to JS.
   function minimize() {
     call('minimize_window');
+  }
+
+  function toggleFullscreen() {
+    setFullscreen(!$fullscreen);
   }
 
   function close() {
@@ -66,6 +70,16 @@
   {/if}
   <div class="btns">
     <button class="tb" on:mousedown|stopPropagation on:click={minimize} title={$t('topbar.minimize')} aria-label={$t('topbar.minimize')}>–</button>
+    <button
+      class="tb"
+      on:mousedown|stopPropagation
+      on:click={toggleFullscreen}
+      title={$fullscreen ? $t('topbar.exitFullscreen') : $t('topbar.fullscreen')}
+      aria-label={$fullscreen ? $t('topbar.exitFullscreen') : $t('topbar.fullscreen')}
+      aria-pressed={$fullscreen}
+    >
+      {#if $fullscreen}<Minimize2 size={13} />{:else}<Maximize2 size={13} />{/if}
+    </button>
     <button class="tb close" on:mousedown|stopPropagation on:click={close} title={$t('topbar.close')} aria-label={$t('topbar.close')}>✕</button>
   </div>
 </div>
@@ -142,6 +156,9 @@
   .tb {
     width: 30px;
     height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: transparent;
     color: var(--text-dim);
     font-size: var(--font-size-subheading);

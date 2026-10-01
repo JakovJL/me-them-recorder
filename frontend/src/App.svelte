@@ -2,11 +2,12 @@
   import { onMount } from 'svelte';
   import {
     view, recState, settingsOpen, localSetupDialog, guideState,
-    messagesOpen, updateDialogOpen, exitConfirmOpen,
+    messagesOpen, updateDialogOpen, exitConfirmOpen, fullscreen,
   } from './lib/store.js';
   import { confirmRequest } from './lib/confirm.js';
   import { spaceShortcutAllowed } from './lib/shortcuts.js';
-  import { init } from './lib/bridge.js';
+  import { fullscreenShortcut } from './lib/fullscreen.js';
+  import { init, setFullscreen } from './lib/bridge.js';
   import { start, stop } from './lib/recorder.js';
   import TopBar from './components/TopBar.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -26,12 +27,25 @@
   onMount(() => init());
 
   function onKeydown(event) {
-    if (event.code !== 'Space' || event.repeat) return;
     // Any open modal owns the keyboard: the focused control behind it would
     // otherwise receive Space and start/stop a recording the user cannot see.
     const modalOpen = $settingsOpen || $localSetupDialog.open || $guideState.open
       || $messagesOpen || $updateDialogOpen || $exitConfirmOpen
       || Boolean($confirmRequest);
+    // F11 toggles the window; Escape leaves full screen only while no dialog
+    // owns the key (an open dialog closes its topmost instance instead).
+    const action = fullscreenShortcut(event, { fullscreen: $fullscreen, modalOpen });
+    if (action === 'toggle') {
+      event.preventDefault();
+      setFullscreen(!$fullscreen);
+      return;
+    }
+    if (action === 'exit') {
+      event.preventDefault();
+      setFullscreen(false);
+      return;
+    }
+    if (event.code !== 'Space' || event.repeat) return;
     if (!spaceShortcutAllowed(event.target, modalOpen)) return;
     event.preventDefault();
     if ($recState === 'recording' || $recState === 'paused') stop('keyboard');

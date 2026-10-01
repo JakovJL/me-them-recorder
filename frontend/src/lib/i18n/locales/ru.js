@@ -490,6 +490,8 @@ export default {
   'sidebar.liveRoomWarning': 'В режиме «Комната» живая транскрипция не работает. Для Me/Them в реальном времени используйте «Звонок» или «Онлайн».',
   'topbar.rec': 'Идёт запись',
   'topbar.minimize': 'Свернуть',
+  'topbar.fullscreen': 'Полный экран',
+  'topbar.exitFullscreen': 'Выйти из полноэкранного режима',
   'topbar.close': 'Закрыть',
   'tray.open': 'Открыть Me/Them Recorder',
   'tray.exit': 'Выйти',

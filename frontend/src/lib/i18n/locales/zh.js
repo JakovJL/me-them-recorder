@@ -493,6 +493,8 @@ export default {
   'sidebar.liveRoomWarning': 'Room 模式不运行实时转录。请使用 Call 或 Online 查看 Me/Them 实时文本。',
   'topbar.rec': '正在录音',
   'topbar.minimize': '最小化',
+  'topbar.fullscreen': '全屏',
+  'topbar.exitFullscreen': '退出全屏',
   'topbar.close': '关闭',
   'tray.open': '打开 Me/Them Recorder',
   'tray.exit': '退出',

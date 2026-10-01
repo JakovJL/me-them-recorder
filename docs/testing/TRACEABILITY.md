@@ -39,8 +39,8 @@ expanded.
 | APP-003 | AC-TRN-004 | TC-TRN-004 | Automated: device/mode guard tests |
 | APP-004 | AC-APP-003 | — | Automated: hotkey manager tests; manual global-focus coverage required |
 | APP-005 | AC-APP-003 | — | Automated: MCP queries/server/registration tests; manual client registration pass required |
-| APP-006 | AC-APP-004 | TC-APP-003 | Target: bridge `set_fullscreen` tests and pure frontend keyboard-helper tests; manual window/tray coverage required |
-| APP-007 | AC-APP-004 | TC-APP-003, TC-APP-004 | Target: settings persistence test and host fullscreen parameter test; manual scaling coverage required |
+| APP-006 | AC-APP-004 | TC-APP-003 | Automated: bridge `set_fullscreen`/persistence/event tests and pure frontend keyboard-helper + store-sync tests; manual window/tray coverage required |
+| APP-007 | AC-APP-004 | TC-APP-003, TC-APP-004 | Automated: settings round-trip/normalization and host fullscreen-parameter tests; manual scaling coverage required |
 | ANA-006 | AC-ANA-001 | — | Automated: analysis/question cancel tests |
 | ANA-007 | — | — | Automated: analysis/custom-provider tests |
 | ANA-008 | — | — | Automated: cancel/exit-confirm tests |

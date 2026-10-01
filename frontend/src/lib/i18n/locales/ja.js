@@ -493,6 +493,8 @@ export default {
   'sidebar.liveRoomWarning': 'Room モードではライブ文字起こしは動作しません。Me/Them のライブ表示には Call または Online を使ってください。',
   'topbar.rec': '録音中',
   'topbar.minimize': '最小化',
+  'topbar.fullscreen': '全画面',
+  'topbar.exitFullscreen': '全画面を終了',
   'topbar.close': '閉じる',
   'tray.open': 'Me/Them Recorder を開く',
   'tray.exit': '終了',

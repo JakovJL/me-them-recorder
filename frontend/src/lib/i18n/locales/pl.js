@@ -493,6 +493,8 @@ export default {
   'sidebar.liveRoomWarning': 'Transkrypcja na żywo nie działa w trybie Room. Użyj Call lub Online dla tekstu Me/Them.',
   'topbar.rec': 'Trwa nagrywanie',
   'topbar.minimize': 'Minimalizuj',
+  'topbar.fullscreen': 'Pełny ekran',
+  'topbar.exitFullscreen': 'Wyjdź z pełnego ekranu',
   'topbar.close': 'Zamknij',
   'tray.open': 'Otwórz Me/Them Recorder',
   'tray.exit': 'Zakończ',

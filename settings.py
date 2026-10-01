@@ -298,6 +298,10 @@ class Settings:
     # reduced-motion mode (an in-app override of prefers-reduced-motion,
     # default on). Essential feedback (spinners, meters, state colors) stays.
     animations: bool = True
+    # Whether the frameless window opens full screen (title-bar toggle or
+    # F11). Saved when the user toggles it; the host creates the next window
+    # with this value. Tray hiding and minimizing never change it.
+    window_fullscreen: bool = False
     # Completion sounds: the master switch plus one flag per finishing event
     # (see webapi/settings.py's sound-event allowlist). The signals are
     # synthesized in the frontend and played only while the window is
@@ -491,6 +495,8 @@ class Settings:
             problems.append(f"Неизвестный стиль темы: {self.theme_style!r}")
         if not isinstance(self.animations, bool):
             problems.append("animations должно быть true или false")
+        if not isinstance(self.window_fullscreen, bool):
+            problems.append("window_fullscreen должно быть true или false")
         for name in (
             "sound_notifications",
             "sound_summary",
@@ -823,6 +829,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["theme_style"] = "studio"
     if not isinstance(merged.get("animations"), bool):
         merged["animations"] = True
+    if not isinstance(merged.get("window_fullscreen"), bool):
+        merged["window_fullscreen"] = False
     for name in (
         "sound_notifications",
         "sound_summary",

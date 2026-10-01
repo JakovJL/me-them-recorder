@@ -493,6 +493,8 @@ export default {
   'sidebar.liveRoomWarning': 'La transcription en direct ne fonctionne pas en mode Salle. Utilisez Appel ou En ligne pour le texte Me/Them.',
   'topbar.rec': 'Enregistrement en cours',
   'topbar.minimize': 'Réduire',
+  'topbar.fullscreen': 'Plein écran',
+  'topbar.exitFullscreen': 'Quitter le plein écran',
   'topbar.close': 'Fermer',
   'tray.open': 'Ouvrir Me/Them Recorder',
   'tray.exit': 'Quitter',

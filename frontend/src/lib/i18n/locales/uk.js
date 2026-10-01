@@ -493,6 +493,8 @@ export default {
   'sidebar.liveRoomWarning': 'У режимі Room транскрипція наживо не працює. Для тексту Me/Them використовуйте Call або Online.',
   'topbar.rec': 'Йде запис',
   'topbar.minimize': 'Згорнути',
+  'topbar.fullscreen': 'Повний екран',
+  'topbar.exitFullscreen': 'Вийти з повноекранного режиму',
   'topbar.close': 'Закрити',
   'tray.open': 'Відкрити Me/Them Recorder',
   'tray.exit': 'Вийти',
