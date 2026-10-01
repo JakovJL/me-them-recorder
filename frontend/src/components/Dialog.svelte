@@ -59,7 +59,7 @@
     <div class="backdrop" aria-hidden="true"></div>
   {/if}
   <div
-    class="modal modal-{size}"
+    class="modal modal-{size} mount-fade"
     class:head-bordered={headBordered}
     bind:this={modalEl}
     role="dialog"
@@ -89,7 +89,16 @@
 
 <style>
   .overlay { position: fixed; inset: 0; display: grid; place-items: center; }
-  .backdrop { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; background: rgba(0, 0, 0, 0.62); }
+  /* The veil fades in with the panel's mount fade above it; entry only (a
+     close animation would need a deferred unmount). */
+  .backdrop { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; background: rgba(0, 0, 0, 0.62); animation: dialog-backdrop 0.14s ease-out; }
+  @keyframes dialog-backdrop {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .backdrop { animation: none; }
+  }
   .modal {
     position: relative;
     width: min(560px, calc(100vw - 40px));

@@ -284,7 +284,7 @@
       </div>
     </EmptyState>
   {:else}
-    <div class="summary-content">
+    <div class="summary-content mount-fade">
       <article class="summary-document">
         <section class="summary-section">
           <h4>{$t('summary.summary')}</h4>

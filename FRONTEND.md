@@ -960,6 +960,15 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   (`display: inline-flex`), because rotating a wrapper's line box (13×16
   for a 13px icon) swings the glyph on a small orbit. SVG roots are safe
   as-is — their viewBox content is centered in the CSS box.
+- **Quiet entrances:** the shared `.mount-fade` (180 ms fade + 3px rise) is
+  reused by dialog panels (`Dialog.svelte`, with the backdrop fading in
+  under its own 140 ms keyframe), the ready summary document, and each new
+  grounded Q&A answer; toasts rise in with a local `toast-in` keyframe. New
+  keyframes carry their own `prefers-reduced-motion` guard (the OS
+  preference is not folded into `.motion-off`), and all entrances are
+  entry-only — a closing animation would need a deferred unmount. Live
+  transcript lines are deliberately not animated: the node is reused while
+  text streams, so a fade would replay or stall mid-line.
 - **Pressed controls sink one step in place:** the primary lamp dims to
   `--accent-active`, the quiet fill deepens to the strong one, ghost
   takes an accent wash, danger one more danger step; custom controls

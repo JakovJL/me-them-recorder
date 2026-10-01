@@ -73,7 +73,7 @@
         <div class="user-row"><div class="user-bubble">{item.question}</div></div>
         <div class="assistant-row">
           <div class="assistant-mark"><MessageCircle size={15} /></div>
-          <div class="answer-card panel" class:not-found={item.answer.not_found}>
+          <div class="answer-card panel mount-fade" class:not-found={item.answer.not_found}>
             {#if item.draft}<span class="draft-badge">{$t('questions.draftBadge')}</span>{/if}
             <div class="eyebrow accent answer-label">{$t('questions.answerLabel')}</div>
             <div class="answer-text">{item.answer.answer}</div>
