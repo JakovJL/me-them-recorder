@@ -521,6 +521,99 @@ def test_animations_defaults_on_and_invalid_saved_value_migrates(tmp_path):
     assert load(path).animations is False
 
 
+def test_sound_notification_defaults_and_validation():
+    settings = Settings()
+
+    assert settings.sound_notifications is True
+    assert settings.sound_summary is True
+    assert settings.sound_transcription is True
+    assert settings.sound_qa is True
+    assert settings.sound_volume == 0.6
+    assert settings.sound_summary_variant == 1
+    assert settings.sound_transcription_variant == 1
+    assert settings.sound_qa_variant == 1
+    assert settings.validate() == []
+    assert Settings(sound_summary_variant=3, sound_qa_variant=2).validate() == []
+    assert Settings(sound_summary_variant=0).validate()
+    assert Settings(sound_transcription_variant=4).validate()
+    assert Settings(sound_qa_variant="2").validate()
+    assert Settings(sound_qa_variant=True).validate()
+    assert Settings(sound_notifications=False, sound_summary=False).validate() == []
+    assert Settings(sound_notifications="yes").validate()
+    assert Settings(sound_summary=1).validate()
+    assert Settings(sound_transcription=None).validate()
+    assert Settings(sound_qa="on").validate()
+    assert Settings(sound_volume="loud").validate()
+    assert Settings(sound_volume=float("nan")).validate()
+    assert Settings(sound_volume=1.5).validate()
+    assert Settings(sound_volume=True).validate()
+
+
+def test_sound_settings_invalid_saved_values_migrate(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({
+            "sound_notifications": "yes",
+            "sound_summary": 1,
+            "sound_transcription": False,
+            "sound_qa": None,
+            "sound_volume": "loud",
+        }),
+        encoding="utf-8",
+    )
+
+    loaded = load(path)
+
+    assert loaded.sound_notifications is True
+    assert loaded.sound_summary is True
+    assert loaded.sound_transcription is False
+    assert loaded.sound_qa is True
+    assert loaded.sound_volume == 0.6
+    assert loaded.validate() == []
+
+
+def test_sound_volume_clamps_to_the_unit_range(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"sound_volume": 4.5}), encoding="utf-8")
+    assert load(path).sound_volume == 1.0
+
+    path.write_text(json.dumps({"sound_volume": -2}), encoding="utf-8")
+    assert load(path).sound_volume == 0.0
+
+
+def test_sound_variants_round_trip_and_invalid_values_migrate(tmp_path):
+    path = tmp_path / "settings.json"
+    settings = Settings(
+        sound_summary_variant=2,
+        sound_transcription_variant=3,
+        sound_qa_variant=1,
+    )
+    save(settings, path)
+    loaded = load(path)
+    assert (
+        loaded.sound_summary_variant,
+        loaded.sound_transcription_variant,
+        loaded.sound_qa_variant,
+    ) == (2, 3, 1)
+    assert loaded.validate() == []
+
+    path.write_text(
+        json.dumps({
+            "sound_summary_variant": 9,
+            "sound_transcription_variant": "2",
+            "sound_qa_variant": None,
+        }),
+        encoding="utf-8",
+    )
+    migrated = load(path)
+    assert (
+        migrated.sound_summary_variant,
+        migrated.sound_transcription_variant,
+        migrated.sound_qa_variant,
+    ) == (1, 1, 1)
+    assert migrated.validate() == []
+
+
 def test_live_draft_settings_defaults_and_validation():
     settings = Settings()
 

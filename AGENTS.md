@@ -65,7 +65,10 @@ local-first.
   and refuses normal exit until persistence succeeds.
 - **Platform shell** — Windows tray flow (× hides the window, work
   continues), global start/stop hotkeys, UI localized in 15 languages,
-  durable in-app message log, user-approved GitHub-Releases updates with
+  focus-gated completion chimes for a finished summary / transcript / Q&A
+  answer (Web Audio, three variants per event with a listen button, per-event
+  switches and volume), durable in-app message
+  log, user-approved GitHub-Releases updates with
   SHA-256 verification, a deterministic one-command installer, verified
   resumable Local/Live Runtime and model downloads, a local read-only MCP
   server for external agents, and a WinINET proxy bootstrap
@@ -233,7 +236,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1284 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 1292 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
 ```
 
@@ -241,7 +244,7 @@ node --test --test-concurrency=1 frontend/tests/*.test.mjs
 `.venv\Scripts\python.exe -m pytest tests/ -v` directly. The system Python has
 none of the pinned dependencies, so a bare `pytest` there fails on
 `import webview` / `torch` / etc. — that is an environment problem, not a code
-regression. The `node --test` suite (24 files, 549 tests) is independent of the
+regression. The `node --test` suite (25 files, 577 tests) is independent of the
 virtualenv. Two autouse `conftest.py` guards keep the suite out of the
 developer's real profile: settings saves are stubbed and every `output` writer
 is redirected to a per-test temp directory (`tests/test_output_isolation.py`
@@ -285,7 +288,7 @@ pins this).
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1284 tests); `frontend/tests/` has 24 Node test files (562 tests) |
+| `tests/` | pytest suite (1292 tests); `frontend/tests/` has 25 Node test files (577 tests) |
 | `tools/` | Source installer, release builder, opt-in (on-request) review gate, and Windows metadata/shortcuts |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the consolidated audit registry (`audits/README.md`), the per-feature superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12, compressed 2026-09-29 |

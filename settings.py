@@ -298,6 +298,19 @@ class Settings:
     # reduced-motion mode (an in-app override of prefers-reduced-motion,
     # default on). Essential feedback (spinners, meters, state colors) stays.
     animations: bool = True
+    # Completion sounds: the master switch plus one flag per finishing event
+    # (see webapi/settings.py's sound-event allowlist). The signals are
+    # synthesized in the frontend and played only while the window is
+    # unfocused; ``sound_volume`` is the 0..1 level.
+    sound_notifications: bool = True
+    sound_summary: bool = True
+    sound_transcription: bool = True
+    sound_qa: bool = True
+    sound_volume: float = 0.6
+    # Per-event motif choice (1..3) among the frontend's audible variants.
+    sound_summary_variant: int = 1
+    sound_transcription_variant: int = 1
+    sound_qa_variant: int = 1
     # Output directory override; None = config.OUTPUT_DIR.
     output_dir: Any = None
     # Live (semi-streaming) transcription: transcribe Call/Online audio in
@@ -478,6 +491,29 @@ class Settings:
             problems.append(f"Неизвестный стиль темы: {self.theme_style!r}")
         if not isinstance(self.animations, bool):
             problems.append("animations должно быть true или false")
+        for name in (
+            "sound_notifications",
+            "sound_summary",
+            "sound_transcription",
+            "sound_qa",
+        ):
+            if not isinstance(getattr(self, name), bool):
+                problems.append(f"{name} должно быть true или false")
+        if (
+            isinstance(self.sound_volume, bool)
+            or not isinstance(self.sound_volume, (int, float))
+            or not math.isfinite(self.sound_volume)
+            or not 0.0 <= self.sound_volume <= 1.0
+        ):
+            problems.append("sound_volume должно быть числом от 0 до 1")
+        for name in (
+            "sound_summary_variant",
+            "sound_transcription_variant",
+            "sound_qa_variant",
+        ):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value not in (1, 2, 3):
+                problems.append(f"{name} должно быть числом 1, 2 или 3")
         if self.ui_language not in UI_LANGUAGES:
             problems.append("Неизвестный язык интерфейса: %r" % (self.ui_language,))
         return problems
@@ -787,6 +823,31 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["theme_style"] = "studio"
     if not isinstance(merged.get("animations"), bool):
         merged["animations"] = True
+    for name in (
+        "sound_notifications",
+        "sound_summary",
+        "sound_transcription",
+        "sound_qa",
+    ):
+        if not isinstance(merged.get(name), bool):
+            merged[name] = True
+    volume = merged.get("sound_volume")
+    if (
+        isinstance(volume, bool)
+        or not isinstance(volume, (int, float))
+        or not math.isfinite(volume)
+    ):
+        merged["sound_volume"] = 0.6
+    else:
+        merged["sound_volume"] = min(1.0, max(0.0, float(volume)))
+    for name in (
+        "sound_summary_variant",
+        "sound_transcription_variant",
+        "sound_qa_variant",
+    ):
+        value = merged.get(name)
+        if isinstance(value, bool) or not isinstance(value, int) or value not in (1, 2, 3):
+            merged[name] = 1
     if not isinstance(merged.get("glossary_auto_apply"), bool):
         merged["glossary_auto_apply"] = False
     if not isinstance(merged.get("live_transcription"), bool):

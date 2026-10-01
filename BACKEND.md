@@ -105,6 +105,22 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   reject the field. On, Cerebras additionally sends the persisted
   `cerebras_reasoning_effort` (`low`/`medium`/`high`). Q&A always keeps
   reasoning.
+- Completion sounds: `sound_notifications` (master, default `true`), one
+  flag per finishing event (`sound_summary`, `sound_transcription`,
+  `sound_qa`; all default `true`), a per-event motif choice
+  (`sound_summary_variant`, `sound_transcription_variant`,
+  `sound_qa_variant`; integer 1..3, default `1`; anything else migrates to
+  `1`), and `sound_volume` (0..1, default `0.6`, clamped to the range on
+  load; unusable values migrate to the default). The frontend owns the Web
+  Audio motifs, the focus check (signals play only while the window is
+  unfocused), the multi-job cooldown, and the settings ▶ preview (which
+  bypasses focus and the switches but honors the volume).
+  `set_sound_event` accepts only the three event keys
+  (`error.invalidSoundEvent` otherwise); `set_sound_variant` accepts only
+  an integer 1..3 (`error.invalidSoundVariant` otherwise);
+  `set_sound_volume` clamps numeric input and refuses junk
+  (`error.invalidSoundVolume`). Like `set_animations`, these setters
+  deliberately skip the work lock — mute UI feedback is not configuration.
 - `glossary_auto_apply` (default `false`) runs the deterministic post pass
   (`apply_entries` over the combined entries) right after a Quick/final/
   Improved transcript commits — **before** the auto-save disk write, so the

@@ -1504,6 +1504,9 @@ def test_get_initial_state_exposes_every_user_preference():
         "openrouter_allow_data_collection",
         "ui_language", "glossary", "me_name", "local_engine",
         "glossary_auto_apply",
+        "sound_notifications", "sound_summary", "sound_transcription",
+        "sound_qa", "sound_volume", "sound_summary_variant",
+        "sound_transcription_variant", "sound_qa_variant",
     ]:
         assert key in state, f"{key} is missing from get_initial_state()"
 

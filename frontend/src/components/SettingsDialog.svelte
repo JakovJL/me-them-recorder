@@ -1,6 +1,6 @@
 <script>
   import { settingsOpen, settings, updateDialogOpen, updateStatus, desiredSettingsSection, glossaryTemplates, guideState, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState } from '../lib/store.js';
-  import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle } from '../lib/bridge.js';
+  import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle, previewCompletionSound } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
 import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask } from '../lib/format.js';
@@ -23,6 +23,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     Loader,
     Mail,
     MessageCircle,
+    Play,
     Plug2,
     RefreshCw,
     Save,
@@ -288,6 +289,58 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     const enabled = e.target.checked;
     settings.update((s) => ({ ...s, animations: enabled }));
     call('set_animations', enabled);
+  }
+
+  // ---- completion sounds (General) ----------------------------------------
+  // The player gates on the window focus; Settings only owns the switches and
+  // the level. The slider moves its local readout while dragged and persists
+  // on release, so dragging never floods settings.json with writes.
+  let soundVolumeInput = 0.6;
+  $: soundVolumeInput = Number($settings.sound_volume ?? 0.6);
+
+  function setSoundNotifications(e) {
+    const enabled = e.target.checked;
+    settings.update((s) => ({ ...s, sound_notifications: enabled }));
+    call('set_sound_notifications', enabled);
+  }
+
+  function setSoundEvent(event, e) {
+    const enabled = e.target.checked;
+    const field = {
+      summary: 'sound_summary',
+      transcription: 'sound_transcription',
+      qa: 'sound_qa',
+    }[event];
+    settings.update((s) => ({ ...s, [field]: enabled }));
+    call('set_sound_event', event, enabled).then((result) => {
+      if (result?.ok === false) showToast($msg(result.error), 'error');
+    });
+  }
+
+  const soundVariantFields = {
+    summary: 'sound_summary_variant',
+    transcription: 'sound_transcription_variant',
+    qa: 'sound_qa_variant',
+  };
+
+  function setSoundVariant(event, variant) {
+    settings.update((s) => ({ ...s, [soundVariantFields[event]]: variant }));
+    call('set_sound_variant', event, variant).then((result) => {
+      if (result?.ok === false) showToast($msg(result.error), 'error');
+    });
+    // Picking a variant auditions it right away.
+    previewCompletionSound(event, variant);
+  }
+
+  function previewSoundVolume(e) {
+    soundVolumeInput = Number(e.target.value) / 100;
+  }
+
+  async function commitSoundVolume() {
+    const value = soundVolumeInput;
+    settings.update((s) => ({ ...s, sound_volume: value }));
+    const result = await call('set_sound_volume', value);
+    if (result?.ok === false) showToast($msg(result.error), 'error');
   }
 
 
@@ -838,6 +891,71 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               </div>
 
               <div class="pref-group">
+                <span class="eyebrow strong pref-group-label">{$t('settings.sectionNotifications')}</span>
+                <div class="preference-card panel horizontal">
+                  <div>
+                    <strong>{$t('settings.soundNotifications')}</strong>
+                    <span class="hint">{$t('settings.soundNotificationsDesc')}</span>
+                  </div>
+                  <label class="check-row checkbox compact">
+                    <input type="checkbox" checked={$settings.sound_notifications !== false} on:change={setSoundNotifications} />
+                    <span class="check-state">{$settings.sound_notifications !== false ? $t('common.yes') : $t('common.no')}</span>
+                  </label>
+                </div>
+                <div class="preference-card panel sound-events" class:off={$settings.sound_notifications === false}>
+                  {#each [{ id: 'transcription', labelKey: 'settings.soundTranscription' }, { id: 'summary', labelKey: 'settings.soundSummary' }, { id: 'qa', labelKey: 'settings.soundQa' }] as event (event.id)}
+                    {@const selectedVariant = $settings[soundVariantFields[event.id]] ?? 1}
+                    <div class="sound-event-row">
+                      <label class="check-row checkbox compact">
+                        <input
+                          type="checkbox"
+                          checked={$settings[`sound_${event.id}`] !== false}
+                          disabled={$settings.sound_notifications === false}
+                          on:change={(e) => setSoundEvent(event.id, e)}
+                        />
+                        <span>{$t(event.labelKey)}</span>
+                      </label>
+                      <div class="sound-event-tools">
+                        <button
+                          type="button"
+                          class="btn btn-ghost btn-icon sound-preview"
+                          title={$t('settings.soundPreview')}
+                          aria-label={`${$t('settings.soundPreview')}: ${$t(event.labelKey)}`}
+                          on:click={() => previewCompletionSound(event.id, selectedVariant)}
+                        >
+                          <Play size={13} />
+                        </button>
+                        <div class="seg-control sound-variant" role="radiogroup" aria-label={$t('settings.soundVariant')}>
+                          {#each [1, 2, 3] as variant (variant)}
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={selectedVariant === variant}
+                              class:active={selectedVariant === variant}
+                              disabled={$settings.sound_notifications === false}
+                              on:click={() => setSoundVariant(event.id, variant)}
+                            >{variant}</button>
+                          {/each}
+                        </div>
+                      </div>
+                    </div>
+                  {/each}
+                  <div class="sound-volume">
+                    <span class="hint">{$t('settings.soundVolume')}</span>
+                    <input
+                      type="range" min="0" max="100" step="5"
+                      value={Math.round(soundVolumeInput * 100)}
+                      disabled={$settings.sound_notifications === false}
+                      on:input={previewSoundVolume}
+                      on:change={commitSoundVolume}
+                      aria-label={$t('settings.soundVolume')}
+                    />
+                    <span class="sound-volume-value">{Math.round(soundVolumeInput * 100)}%</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="pref-group">
                 <span class="eyebrow strong pref-group-label">{$t('settings.sectionHotkeys')}</span>
                 <label class="preference-card panel horizontal">
                   <div>
@@ -1168,6 +1286,24 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .checkbox.compact { flex: 0 0 auto; }
   .live-interval { display: flex; align-items: center; gap: 10px; }
   .live-interval input[type="range"] { flex: 1; accent-color: var(--accent); }
+  /* Completion sounds: the per-event switches and the volume slider dim while
+     the master switch is off (they stay visible so the shape is discoverable). */
+  .sound-events.off { opacity: 0.55; }
+  /* The prefixed selector beats the generic `.preference-card > div:first-child`
+     column rule, which would otherwise stack the first event row. */
+  .preference-card.sound-events > .sound-event-row {
+    display: flex; flex-direction: row; align-items: center;
+    justify-content: space-between; gap: 12px; min-width: 0;
+  }
+  .sound-event-tools { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  .sound-preview { width: 28px; height: 28px; }
+  .sound-variant button { min-height: 26px; padding: 3px 9px; }
+  .sound-volume { display: flex; align-items: center; gap: 10px; }
+  .sound-volume input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .sound-volume-value {
+    min-width: 38px; text-align: right; color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+  }
   .live-interval-num { width: 72px; height: 36px; }
   .live-interval-unit { color: var(--text-dim); font-size: var(--font-size-control); }
   .live-quality-warning { margin-top: -2px; }

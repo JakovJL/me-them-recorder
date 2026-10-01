@@ -7,6 +7,7 @@ import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import modelsFeature from './models-feature.js';
+import soundFeature from './sound-feature.js';
 
 export default {
   ...liveFeature.pl,
@@ -18,6 +19,7 @@ export default {
   ...participationFeature.pl,
   ...messagesFeature.pl,
   ...modelsFeature.pl,
+  ...soundFeature.pl,
   'dialog.cancel': 'Anuluj',
   'dialog.download': 'Pobierz',
   'dialog.delete': 'Usuń',

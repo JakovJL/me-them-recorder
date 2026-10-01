@@ -194,7 +194,14 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `disconnect_mcp_client`, `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact` / `copy_email_contact` (allowlisted copy of only
   the configured contacts), `set_theme`, `set_theme_style`,
-  `set_animations`, `set_recording_audio_format`, `set_delete_wav`,
+  `set_animations`, `set_sound_notifications` (completion-sound master),
+  `set_sound_event(event, enabled)` (allowlist `summary` /
+  `transcription` / `qa`; `error.invalidSoundEvent` otherwise),
+  `set_sound_volume(value)` (0..1, clamps numbers,
+  `error.invalidSoundVolume` for junk),
+  `set_sound_variant(event, variant)` (per-event motif 1..3;
+  `error.invalidSoundVariant` otherwise),
+  `set_recording_audio_format`, `set_delete_wav`,
   `set_auto_save_transcript`, `set_auto_save_analysis`,
   `set_global_hotkey_start` / `set_global_hotkey_stop` (empty disables),
   `set_ui_language`, `complete_first_run_guide` (persists
@@ -321,7 +328,12 @@ chosen `mic` / `loopback` and `loopback_auto`; `ui_language` (one of the
 15 locales — English until an explicitly saved choice exists);
 `animations` (default `true`; `false` applies the app-wide `motion-off`
 decorative-motion kill — spinners, progress, meters, and state colors
-always keep working); analysis fields (`analysis_provider`,
+always keep working); `sound_notifications` (master, default `true`),
+`sound_summary` / `sound_transcription` / `sound_qa` (per-event, all
+default `true`), `sound_volume` (0..1, default `0.6`),
+`sound_summary_variant` / `sound_transcription_variant` /
+`sound_qa_variant` (per-event motif 1..3, default `1`); analysis fields
+(`analysis_provider`,
 `openrouter_model`, `custom_api_base_url`, `custom_api_model`,
 `custom_api_profiles` + `custom_api_active_id` — the profile list the panel
 edits, while the two single fields above remain the ACTIVE profile's
@@ -518,6 +530,21 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `motion.js` — `motionReduced()`: the reactive combination of
   `prefers-reduced-motion` and the persisted `settings.animations`
   preference.
+- `sound.js` — completion sounds synthesized with Web Audio (no assets):
+  `SOUND_MOTIFS` (three distinct short variants per event, keys
+  `SOUND_VARIANTS` 1..3; `normalizeVariant` / `resolveMotif` fall back to
+  variant 1 for anything else), `shouldPlaySound` (the pure gate: master
+  switch, per-event flag, window focus, non-zero volume),
+  `soundEventForBridgeEvent` (maps only real completions: `analysis_done`
+  with a payload, `done` without `finalizing`, `question_done` /
+  `live_question_done`), and `createSoundPlayer` (injectable
+  `AudioContext` factory / focus probe / clock; lazily creates and
+  resumes the context, selects the persisted `sound_<event>_variant`,
+  enforces a 2 s cooldown so simultaneous jobs produce one signal, and
+  exposes `preview` for the settings ▶ buttons — bypassing switches,
+  focus, and cooldown while still honoring the volume). The bridge holds
+  one shared player, calls it at the top of `applyEvent`, and exports
+  `previewCompletionSound(kind, variant)`.
 - `focus-trap.js`, `shortcuts.js`, `settings-nav.js`, `talktime.js` —
   first-control/Tab-cycle/focus-restore primitives; the pure
   `spaceShortcutAllowed` gate (any open modal, text field, or
@@ -733,8 +760,13 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   spinning), and the update card. **API keys**: per-key cards with verify
   (empty field resolves to the stored token; the stored key is only
   revealed on eye-click). **General**: Recording (format, deletion,
-  auto-save), Hotkeys, Updates, and Support groups (allowlisted contact
-  copies), plus **Run setup again** (`settings.runSetupAgain` re-opens
+  auto-save), Notifications (the completion-sound master switch; one row
+  per event with its switch, a ▶ audition button, and three variant chips
+  — picking a variant selects and auditions it; plus the volume slider —
+  the dependent controls are disabled while the master is off, the slider
+  previews while dragged and persists on release, and ▶ always plays so a
+  signal can be heard before the feature is enabled), Hotkeys, Updates,
+  and Support groups (allowlisted contact copies), plus **Run setup again** (`settings.runSetupAgain` re-opens
   the first-run guide with `variant: 'settings'`, wizard above the
   dialog).
 - `SettingsModelsSection.svelte` (+ `ComputeCard.svelte`,
@@ -981,11 +1013,13 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   "component CSS survives the compile" block in
   `frontend/tests/primitives.test.mjs` compiles those files and fails if
   the rotation rule stops being emitted.
-- Checkboxes and radios are drawn by the app, not the OS (16px box with
-  check glyph; ring with lit center), working in all four theme
-  combinations; rows compose `.check-row` (`.multi` with description)
-  and a toggling yes/no label keeps its text in a fixed `.check-state`
-  slot so the box cannot shift under the pointer.
+- Checkboxes and radios are drawn by the app, not the OS (16px box; ring
+  with lit center), working in all four theme combinations; the check is
+  the lucide tick as an SVG stroke mask, so both arms keep one even
+  weight at fractional Windows scaling (the former rotated-border L
+  rasterized chunky there). Rows compose `.check-row` (`.multi` with
+  description) and a toggling yes/no label keeps its text in a fixed
+  `.check-state` slot so the box cannot shift under the pointer.
 - Daylight surfaces are deliberately flat: in light themes `--panel-bg`
   and `--bar-bg` collapse to `--bg` (no smudge-shades), recessed wells
   (`.primary-nav`, `.seg-control`) become a transparent hairline frame,

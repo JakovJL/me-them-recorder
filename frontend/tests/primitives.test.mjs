@@ -730,7 +730,11 @@ describe('theme.css check and radio controls', () => {
 
   test('draws one checkbox and radio recipe', () => {
     assert.match(css, /input\[type="checkbox"\],\s*input\[type="radio"\] \{[\s\S]{0,260}?appearance: none;/);
-    assert.match(css, /input\[type="checkbox"\]:checked::after/);
+    // The tick is a masked SVG stroke (lucide check geometry) so both arms
+    // keep one even weight at fractional Windows scaling; the old
+    // rotated-border L rasterized chunky there.
+    assert.match(css, /input\[type="checkbox"\]:checked::after \{[\s\S]{0,900}?mask-image: url\("data:image\/svg\+xml/);
+    assert.doesNotMatch(css, /border-width: 0 2px 2px 0/);
     assert.match(css, /input\[type="radio"\]:checked::after/);
     assert.doesNotMatch(css, /accent-color: var\(--accent\)/);
   });

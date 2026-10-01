@@ -44,6 +44,15 @@ def _root():
 
 log = logging.getLogger(__name__)
 
+# Completion-sound events accepted by ``set_sound_event`` mapped to their
+# Settings fields. The frontend owns the motifs and the focus check; this
+# allowlist only keeps the persisted keys honest.
+SOUND_EVENT_KEYS = {
+    "summary": "sound_summary",
+    "transcription": "sound_transcription",
+    "qa": "sound_qa",
+}
+
 
 class SettingsMixin:
     """Settings persistence plus engine, device, appearance, and hotkey picks."""
@@ -395,6 +404,53 @@ class SettingsMixin:
         self.settings.animations = bool(enabled)
         self._persist_settings()
         self._put("settings", {"animations": bool(enabled)})
+
+    def set_sound_notifications(self, enabled: bool) -> None:
+        """Master switch for the completion sounds (no work lock: it is mute
+        UI feedback, not configuration)."""
+        self.settings.sound_notifications = bool(enabled)
+        self._persist_settings()
+        self._put("settings", {"sound_notifications": bool(enabled)})
+
+    def set_sound_event(self, event: str, enabled: bool) -> dict:
+        """Per-event override (summary / transcription / qa)."""
+        field = SOUND_EVENT_KEYS.get(str(event or "").strip().lower())
+        if field is None:
+            return {"ok": False, "error": msg("error.invalidSoundEvent")}
+        setattr(self.settings, field, bool(enabled))
+        self._persist_settings()
+        self._put("settings", {field: bool(enabled)})
+        return {"ok": True, "event": event, "enabled": bool(enabled)}
+
+    def set_sound_volume(self, value) -> dict:
+        """Signal level 0..1; numbers clamp, junk is refused."""
+        try:
+            volume = float(value)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": msg("error.invalidSoundVolume")}
+        if isinstance(value, bool) or not math.isfinite(volume):
+            return {"ok": False, "error": msg("error.invalidSoundVolume")}
+        volume = min(1.0, max(0.0, volume))
+        self.settings.sound_volume = volume
+        self._persist_settings()
+        self._put("settings", {"sound_volume": volume})
+        return {"ok": True, "value": volume}
+
+    def set_sound_variant(self, event: str, variant) -> dict:
+        """Per-event motif choice: an integer 1..3, anything else refused."""
+        field = SOUND_EVENT_KEYS.get(str(event or "").strip().lower())
+        if field is None:
+            return {"ok": False, "error": msg("error.invalidSoundEvent")}
+        if (
+            isinstance(variant, bool)
+            or not isinstance(variant, int)
+            or variant not in (1, 2, 3)
+        ):
+            return {"ok": False, "error": msg("error.invalidSoundVariant")}
+        setattr(self.settings, f"{field}_variant", variant)
+        self._persist_settings()
+        self._put("settings", {f"{field}_variant": variant})
+        return {"ok": True, "event": event, "variant": variant}
 
     def set_delete_wav(self, value: bool) -> None:
         if self._reject_locked_configuration():

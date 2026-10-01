@@ -1304,6 +1304,84 @@ def test_set_animations_persists_and_emits_settings_event(monkeypatch):
     )
 
 
+def test_sound_setters_persist_and_emit_settings_events(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    api.set_sound_notifications(False)
+    assert api.settings.sound_notifications is False
+    assert (
+        {"kind": "settings", "payload": {"sound_notifications": False}}
+        in api.poll()
+    )
+
+    result = api.set_sound_event("summary", False)
+    assert result["ok"] is True
+    assert api.settings.sound_summary is False
+    assert (
+        {"kind": "settings", "payload": {"sound_summary": False}}
+        in api.poll()
+    )
+
+    result = api.set_sound_volume(0.25)
+    assert result == {"ok": True, "value": 0.25}
+    assert api.settings.sound_volume == 0.25
+    assert {"kind": "settings", "payload": {"sound_volume": 0.25}} in api.poll()
+
+
+def test_set_sound_event_rejects_unknown_event(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    result = api.set_sound_event("bogus", True)
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.invalidSoundEvent"
+    assert api.poll() == []
+
+
+def test_set_sound_volume_clamps_and_rejects_non_numbers(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    assert api.set_sound_volume(9)["value"] == 1.0
+    assert api.settings.sound_volume == 1.0
+    assert api.set_sound_volume(-3)["value"] == 0.0
+    assert api.settings.sound_volume == 0.0
+
+    result = api.set_sound_volume("loud")
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.invalidSoundVolume"
+    assert api.settings.sound_volume == 0.0
+
+
+def test_set_sound_variant_persists_and_rejects_bad_input(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    result = api.set_sound_variant("summary", 3)
+    assert result == {"ok": True, "event": "summary", "variant": 3}
+    assert api.settings.sound_summary_variant == 3
+    assert (
+        {"kind": "settings", "payload": {"sound_summary_variant": 3}}
+        in api.poll()
+    )
+
+    result = api.set_sound_variant("bogus", 2)
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.invalidSoundEvent"
+
+    for bad in (0, 4, "2", True, None, 2.5):
+        result = api.set_sound_variant("qa", bad)
+        assert result["ok"] is False, bad
+        assert result["error"]["key"] == "error.invalidSoundVariant"
+    assert api.settings.sound_qa_variant == 1
+
+
 def test_live_draft_setters_persist_and_emit_settings(monkeypatch):
     monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = _api_with_settings(monkeypatch)

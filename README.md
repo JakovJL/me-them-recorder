@@ -33,7 +33,10 @@ leaves the machine unless you explicitly pick a cloud engine.**
 - **Import & batch** — transcribe existing WAV/FLAC/OGG/Opus/MP3/M4A/AAC/WMA/AIFF
   files, singly or in batches, with optional speaker separation.
 - **15 interface languages**, dark/light themes, two visual styles, Windows
-  tray, and global start/stop hotkeys.
+  tray, global start/stop hotkeys, and completion chimes for a finished
+  summary, transcript, or answer (three selectable signals per event with a
+  listen button, played only while the window is unfocused, with its own
+  volume).
 - **Local-first integrity** — atomic writes for everything saved, draft
   recovery, resumable SHA-256-verified downloads, and a local read-only MCP
   server so Claude Desktop, Cursor, ZCode, OpenCode, or Codex can search your
@@ -77,8 +80,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1284 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 24 files, 562 tests
+pytest tests/ -v               # 1292 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 25 files, 577 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -95,7 +98,7 @@ keeps the quick transcript's granularity: the recognizer's 2-4 s fragments
 are merged into 20-30 s lines (break on a >0.8 s pause or the 30 s cap, so
 punctuation alone never chops a line). The same 25-minute meeting goes from
 375 to 158 lines; the artifact registry for hallucinations lives in
-`docs/transcription-artifacts.md`. Verified: 1284 Python tests, 562 frontend
+`docs/transcription-artifacts.md`. Verified: 1292 Python tests, 577 frontend
 tests.
 The single source of truth
 is `config.APP_VERSION` — keep

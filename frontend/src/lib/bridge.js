@@ -22,6 +22,7 @@ import {
 import { tNow, initLocale } from './i18n.svelte.js';
 import { applyPhaseEvent } from './analysisPhases.js';
 import { motionReduced } from './motion.js';
+import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
 
 const POLL_MS = 120;
 // localStorage cache of the last theme so index.html can set data-theme before
@@ -84,6 +85,19 @@ export function applyMotion(enabled) {
 let unsubMeetingGlossary = null;
 let unsubMotion = null;
 let liveGeneration = null;
+// Completion signals (Settings → General). The player owns every gate —
+// master/per-event switches, focus, volume, and the multi-job cooldown — so
+// the event pump below only asks for the sound kind.
+const soundPlayer = createSoundPlayer();
+function maybePlayCompletionSound(ev) {
+  const kind = soundEventForBridgeEvent(ev);
+  if (kind) soundPlayer.play(kind, get(settings));
+}
+// Settings preview (the ▶ buttons): plays even when the window is focused or
+// the feature is off, so the signals can be auditioned before enabling them.
+export function previewCompletionSound(kind, variant) {
+  soundPlayer.preview(kind, variant, get(settings));
+}
 // Whether this recording already reported that live text is falling behind.
 // One warning per recording: the condition is a property of the machine and
 // the call, not a new event each second it persists.
@@ -110,6 +124,14 @@ function installDevApi() {
     theme: 'dark',
     theme_style: 'studio',
     animations: true,
+    sound_notifications: true,
+    sound_summary: true,
+    sound_transcription: true,
+    sound_qa: true,
+    sound_volume: 0.6,
+    sound_summary_variant: 1,
+    sound_transcription_variant: 1,
+    sound_qa_variant: 1,
     openrouter_model: 'openrouter/free',
     openrouter_allow_data_collection: false,
     analysis_provider: 'openrouter',
@@ -257,6 +279,39 @@ function installDevApi() {
       set_animations: async (value) => {
         state.animations = Boolean(value);
         return { ok: true, value: state.animations };
+      },
+      set_sound_notifications: async (value) => {
+        state.sound_notifications = Boolean(value);
+        return { ok: true, value: state.sound_notifications };
+      },
+      set_sound_event: async (event, value) => {
+        const fields = {
+          summary: 'sound_summary',
+          transcription: 'sound_transcription',
+          qa: 'sound_qa',
+        };
+        const field = fields[String(event || '').toLowerCase()];
+        if (!field) return { ok: false, error: { key: 'error.invalidSoundEvent', params: {} } };
+        state[field] = Boolean(value);
+        return { ok: true, event, enabled: state[field] };
+      },
+      set_sound_volume: async (value) => {
+        const volume = Math.min(1, Math.max(0, Number(value)));
+        if (!Number.isFinite(volume)) return { ok: false, error: { key: 'error.invalidSoundVolume', params: {} } };
+        state.sound_volume = volume;
+        return { ok: true, value: volume };
+      },
+      set_sound_variant: async (event, variant) => {
+        const fields = {
+          summary: 'sound_summary_variant',
+          transcription: 'sound_transcription_variant',
+          qa: 'sound_qa_variant',
+        };
+        const field = fields[String(event || '').toLowerCase()];
+        if (!field) return { ok: false, error: { key: 'error.invalidSoundEvent', params: {} } };
+        if (![1, 2, 3].includes(variant)) return { ok: false, error: { key: 'error.invalidSoundVariant', params: {} } };
+        state[field] = variant;
+        return { ok: true, event, variant };
       },
       set_recording_audio_format: async (value) => {
         state.recording_audio_format = value;
@@ -670,6 +725,7 @@ export function applyFirstRunOffer(offer) {
 }
 
 export function applyEvent(ev) {
+  maybePlayCompletionSound(ev);
   switch (ev.kind) {
     case 'status': {
       // The right sidebar stage card owns transcription progress end to end;
