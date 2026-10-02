@@ -91,6 +91,14 @@ release brings (user-visible changes, migrations, runtime/stack shifts). Do
 not accumulate history there: the per-release story lives in `release-notes.md`
 (published with the Setup), and the frozen archive is `docs/RELEASE_HISTORY.md`.
 
+**`release-notes.md` is the diff, not a history:** it MUST describe only the
+changes in the current version relative to the previously released version —
+the release body is this file, published verbatim with the Setup. On every
+release, replace its contents with the new delta (features, fixes,
+migrations, stack shifts) and state the base version in the file ("Changes
+since …"); never accumulate old sections. The full history stays in git and
+on past release pages.
+
 **Format:** `MAJOR.MINOR.PATCH[-pre][.N]`
 (e.g. `0.1.0-alpha`, `0.1.0-alpha.2`, `0.2.0`, `1.0.0`).
 
