@@ -1,6 +1,6 @@
-# Me/Them Recorder 0.1.0-alpha.266
+# Me/Them Recorder 0.1.0-alpha.268
 
-Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.266.
+Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.268.
 Local-first Windows recorder for microphone and system audio, transcription,
 speaker-aware meeting notes, summaries, and Q&A.
 
@@ -48,8 +48,25 @@ speaker-aware meeting notes, summaries, and Q&A.
   installed v3 runtimes keep working, and app updates keep reusing the
   installed runtime instead of re-downloading it.
 
+## Installer and data cleanup
+
+- **Uninstall no longer leaves hidden gigabytes behind.** The WebView2
+  profile now lives in the user data root instead of next to the installed
+  executable, uninstall always removes a legacy
+  `MeThemRecorder.exe.WebView2` folder, and it asks — in the installer's
+  language, with "keep" preselected — whether to also delete
+  `%LOCALAPPDATA%\MeThemRecorder` (settings, meetings, recordings, downloaded
+  models and runtimes). Silent uninstall keeps user data, and reinstalling
+  after a full cleanup starts fresh with the setup guide.
+
 ## UI polish
 
+- **The first-run guide is icon-free and quieter:** the path cards carry a
+  title plus a one-line description instead of an icon and a run-on label,
+  a "Step N of 3" counter with a three-segment track frames the wizard, a
+  Back button moves between steps without clearing the mic/path facts, and
+  a finished path shows an explicit ready line. The local-component
+  consent dialog drops its icon set too (text-only rows, one size line).
 - **Full-screen window mode:** a title-bar toggle beside minimize/close, F11
   to switch, and Escape to leave full screen while no dialog is open (an open
   dialog keeps Escape for itself). The window fills the monitor's work area,

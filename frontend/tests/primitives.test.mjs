@@ -1143,3 +1143,17 @@ describe('theme.css pressed states and motion tokens', () => {
     assert.doesNotMatch(css, /transition: [^;]*0\.18s/);
   });
 });
+
+// --- first-run surfaces stay icon-free ----------------------------------------
+
+describe('first-run surfaces stay icon-free', () => {
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('the guide and local-setup dialogs import no icon components', () => {
+    for (const name of ['FirstRunGuide.svelte', 'LocalSetupDialog.svelte']) {
+      const src = component(name);
+      assert.doesNotMatch(src, /lucide-svelte/, `${name} must not import lucide icons`);
+      assert.doesNotMatch(src, /<[A-Z][A-Za-z]* size=/, `${name} must not render an icon component`);
+    }
+  });
+});

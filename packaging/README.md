@@ -31,7 +31,12 @@ Companion build tooling lives in `tools/`:
 ## How to build
 
 One command, from the project root, after the dev environment (`Install.cmd`)
-is in place and Inno Setup 6/7 is installed:
+is in place and Inno Setup 6/7 is installed. On this machine Inno Setup 7 is
+installed per-user at `%LOCALAPPDATA%\Programs\Inno Setup 7\` with the
+command-line compiler `ISCC.exe` in it; `tools/build_release.ps1`
+(`Find-InnoCompiler`) resolves it in this order: `$env:ISCC_PATH`, then
+`%LOCALAPPDATA%\Programs\Inno Setup 7|6\ISCC.exe`, then the same under
+`Program Files`, then `ISCC.exe` on `PATH`.
 
 ```powershell
 .\BuildRelease.cmd
@@ -125,6 +130,13 @@ Inno Setup defaults:
 - the normal AppId remains stable across releases.
 - `/UPDATEFROMAPP=1` skips the interactive wizard, reuses the existing install
   directory, and relaunches the app after a verified in-app update.
+- the WebView2 profile is created under the writable data root (`gui/host.py`
+  passes `storage_path` to `webview.start`), so the installation folder holds
+  only Setup-installed files;
+- uninstall always removes a legacy `{app}\MeThemRecorder.exe.WebView2`
+  profile and asks, in the Setup language and with "keep" as the default,
+  before deleting `%LOCALAPPDATA%\MeThemRecorder`; a silent uninstall
+  (including the release smoke uninstall) keeps user data (APP-010).
 
 For post-build validation, the final Setup accepts the internal
 `/RELEASESMOKE=1` switch. That selects a separate smoke AppId and suppresses

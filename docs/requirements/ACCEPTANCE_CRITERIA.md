@@ -421,3 +421,23 @@ manual or automated tests without changing their meaning.
 - **And** while saving, in the retryable save-error state, or during the final
   transcription pass, the sidebar view navigation stays locked so the
   retry/attention stays on the recorder.
+
+### AC-APP-007 — Clean uninstall boundaries
+
+**Covers:** APP-010.
+
+- **Given** the app has run from an installed build
+- **Then** the WebView2 profile is created under the writable data root, and
+  the installation folder holds only Setup-installed program files.
+- **When** the user uninstalls the app
+- **Then** any app-generated `MeThemRecorder.exe.WebView2` folder in the
+  installation directory is removed, including leftovers from builds made
+  before the profile moved.
+- **And** an interactive uninstall asks, in the Setup language, whether to also
+  delete `%LOCALAPPDATA%\MeThemRecorder` (settings, meetings, recordings,
+  downloaded models and runtimes, logs, tokens, updates) and defaults to
+  keeping the data, so an accidental confirm never deletes meetings.
+- **And** a silent uninstall, including the release smoke uninstall, never
+  deletes the data root.
+- **And** after a confirmed data deletion the next launch is a fresh install:
+  the first-run offer appears and no keys or meetings are restored.

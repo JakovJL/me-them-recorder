@@ -65,6 +65,15 @@ is SHA-256 verified before launch.
 confidence), plus optional `.summary.md`, `.analysis.json`, and one-file
 `.export.md`. Cloud keys live in a private, git-ignored `.env`.
 
+## Where your data lives
+
+Installed builds keep everything writable under
+`%LOCALAPPDATA%\MeThemRecorder` — settings, credentials, logs, recordings,
+downloaded models/runtimes, and `output/`. Uninstalling removes the program
+folder completely; it asks separately (default: keep) before deleting this
+data folder, so an uninstall never silently drops your meetings. Reinstalling
+after that cleanup starts fresh with the first-run guide.
+
 ## Support and feedback
 
 Contact **Naliahach Yakau**: Telegram [@Jkstons](https://t.me/Jkstons) or
@@ -80,8 +89,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1322 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 27 files, 613 tests
+pytest tests/ -v               # 1323 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 27 files, 614 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -93,14 +102,13 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 ## Status
 
-Current release: **v0.1.0-alpha.266** — a bug-fix batch: model/language
-pickers stay live during a summary or Q&A, live-drawer scrolling and the lag
-readout tell the truth, sidebar downloads show one indicator, and the
-recorder screen keeps a single recording signal. Also: the manual-setup JSON
-no longer bleeds past the settings dialog, a failed live question gets a
-Retry card, the draft hint is gone, and live recordings keep the
-meeting-details fields and navigation.
-Verified: 1322 Python tests, 613 frontend tests.
+Current release: **v0.1.0-alpha.268** — first-run and uninstall cleanup: the
+setup guide and local-component consent are icon-free (step counter,
+title + description cards, Back, explicit ready line), and uninstalling now
+removes the app-generated WebView2 cache and offers, defaulting to No, to
+delete the user-data root (settings, meetings, recordings, downloaded
+models). A reinstall after that cleanup starts fresh with the setup guide.
+Verified: 1323 Python tests, 614 frontend tests.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

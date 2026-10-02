@@ -55,9 +55,11 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 english.CreateDesktopIcon=Create a desktop shortcut
 english.AdditionalShortcuts=Additional shortcuts:
 english.LaunchApp=Launch {#AppName}
+english.UninstallDataPrompt=Also delete Me/Them user data?%n%nYes removes settings, saved meetings, recordings, downloaded models and runtimes from:%n%1%n%nChoose No to keep them.
 russian.CreateDesktopIcon=Создать ярлык на рабочем столе
 russian.AdditionalShortcuts=Дополнительные ярлыки:
 russian.LaunchApp=Запустить {#AppName}
+russian.UninstallDataPrompt=Удалить также данные Me/Them?%n%n«Да» удалит настройки, сохранённые встречи, записи, скачанные модели и runtime из:%n%1%n%n«Нет» — оставить их.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalShortcuts}"; Flags: unchecked
@@ -72,6 +74,12 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent; Check: not IsReleaseSmoke and not IsAppUpdate
 Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: IsAppUpdate and not IsReleaseSmoke
+
+[UninstallDelete]
+; pywebview used to create its WebView2 profile next to the executable (older
+; builds). It is app-generated cache, not a Setup-installed file, so the
+; uninstaller must remove it explicitly (APP-010).
+Type: filesandordirs; Name: "{app}\MeThemRecorder.exe.WebView2"
 
 [Code]
 function IsReleaseSmoke(): Boolean;
@@ -122,4 +130,25 @@ begin
   ShellExec('open', 'taskkill', '/IM "' + APP_EXE + '" /F', '',
     SW_HIDE, ewNoWait, ResultCode);
   Sleep(1000);
+end;
+
+// Uninstall boundary (APP-010): the program folder ends up without
+// app-generated files (the WebView2 profile is removed through
+// [UninstallDelete]), while the per-user data root — settings, meetings,
+// recordings, downloaded models and runtimes — is deleted only after an
+// explicit confirmation. SuppressibleMsgBox returns the default button in a
+// silent uninstall, so /VERYSILENT (and the release smoke uninstall) always
+// keeps user data.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataRoot: String;
+begin
+  if CurUninstallStep <> usUninstall then
+    Exit;
+  DataRoot := ExpandConstant('{localappdata}\MeThemRecorder');
+  if not DirExists(DataRoot) then
+    Exit;
+  if SuppressibleMsgBox(FmtMessage(CustomMessage('UninstallDataPrompt'), [DataRoot]),
+       mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+    DelTree(DataRoot, True, True, True);
 end;

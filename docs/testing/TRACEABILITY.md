@@ -43,6 +43,7 @@ expanded.
 | APP-007 | AC-APP-004 | TC-APP-003, TC-APP-004 | Automated: settings round-trip/normalization and host placement-attachment tests; manual scaling coverage required |
 | APP-008 | AC-APP-005 | TC-APP-005 | Automated: shared entrance-recipe tests (Svelte compiler) in `appearance-animations.test.mjs`; manual live-recording and OS reduced-motion coverage required |
 | APP-009 | AC-APP-006 | TC-APP-006 | Automated: sidebar nav-lock contract (`workspace-tabs.test.mjs`); manual recording-while-browsing coverage required |
+| APP-010 | AC-APP-007 | TC-APP-007 | Automated: installer-text assertions (`tests/test_release.py`) and host WebView2 storage-path test; manual install/uninstall pass required |
 | ANA-006 | AC-ANA-001 | — | Automated: analysis/question cancel tests |
 | ANA-007 | — | — | Automated: analysis/custom-provider tests |
 | ANA-008 | — | — | Automated: cancel/exit-confirm tests |

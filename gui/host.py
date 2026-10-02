@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 
 import webview
 
-from config import APP_VERSION, RESOURCE_DIR, SETTINGS_FILE
+from config import APP_VERSION, DATA_DIR, RESOURCE_DIR, SETTINGS_FILE
 from gui.tray import TrayController
 from gui.web_api import WebApi
 from gui.window_placement import WorkAreaMaximizer
@@ -180,6 +180,18 @@ def _frontend_url(base: str, settings: Settings) -> str:
     return f"{base}#{fragment}"
 
 
+def webview_storage_path() -> str:
+    """Keep the WebView2 profile inside the writable data root.
+
+    pywebview defaults to a ``<exe>.WebView2`` folder next to the installed
+    executable. That profile is app-generated cache the Inno uninstaller
+    cannot know about, so it survived uninstalls. Pointing ``storage_path``
+    at the data root keeps the installation folder to Setup-installed files
+    and lets the uninstaller treat the profile as part of the data root.
+    """
+    return str(DATA_DIR / "webview")
+
+
 def run(dev: bool = False) -> None:
     # One process per data root, claimed before any persistent state loads: a
     # second launch would hold a second settings snapshot whose saves delete
@@ -275,7 +287,11 @@ def run(dev: bool = False) -> None:
     window.events.closed += api.prepare_close
     try:
         hotkey_mgr.start()
-        webview.start(_window_started, args=(title,))
+        webview.start(
+            _window_started,
+            args=(title,),
+            storage_path=webview_storage_path(),
+        )
     finally:
         hotkey_mgr.stop()
         tray.stop()

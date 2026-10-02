@@ -37,7 +37,10 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
   bar), loads `frontend/dist/` (or the Vite dev server when
   `ME_THEM_DEV=1`), registers `WebApi`, wires native close events through
   the tray controller, and attaches the work-area full-screen expander
-  (`gui/window_placement.py`) once the window is shown. Frozen builds resolve the compiled frontend
+  (`gui/window_placement.py`) once the window is shown. It points
+  `webview.start(storage_path=…)` at `<data root>/webview`, so the WebView2
+  profile never lands next to the installed executable (APP-010). Frozen
+  builds resolve the compiled frontend
   and icon from the immutable PyInstaller resource root, independently of
   the writable data root; on Windows it assigns the stable
   `MeThemRecorder.Desktop` AppUserModelID and replaces pywebview's Python
@@ -863,7 +866,8 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `ExitConfirmDialog.svelte` — Keep working / Exit now / Wait and save,
   with initial focus on Keep working, focus trap, Escape, and focus
   restore.
-- `LocalSetupDialog.svelte` — the mandatory component-and-size consent:
+- `LocalSetupDialog.svelte` — the mandatory icon-free component-and-size
+  consent (text-only rows, one size line):
   missing components, combined sizes, local-privacy and Groq-upload
   disclosures, HF-token notes, stage progress, cancellation, localized
   errors. First-run **Later** calls `defer_local_setup`, switches to
@@ -871,22 +875,27 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   dismissing a repeat prompt preserves the working selection; a failed
   settings persist restores the previous engine/mode and reports the
   error instead of claiming success.
-- `FirstRunGuide.svelte` — the mic → path → personalize wizard on the
-  pure `lib/guide.js` machine (mic step: the `test_microphone_*` probe
-  with a live meter, `micSeen` at the first level above 0.02). The path
-  step is hardware-matched: NVIDIA machines get the Whisper-small card
-  (its "Download" consent performs `set_engine('local', 'small')` —
-  selecting and persisting the promised size before any plan is built —
-  then `set_model('small')` + `download_model('whisper-small')`);
-  processor-only machines get the light Nemotron card (~570 MB, no Torch,
-  no keys), keeping an already-downloaded quant
-  (`guideNemotronQuant`); a reveal toggle swaps either way. The footer
-  language `<select>` applies and persists the UI language immediately.
-  Needs-local-setup responses close the guide first, then fall back to
-  the shared `LocalSetupDialog`. The personalize step never gates: theme
-  swatches (applied live), summary auto-save, source-audio keep/delete,
-  and the "me" display name. Finishing calls
-  `complete_first_run_guide` and sets the Recorder hand-off.
+- `FirstRunGuide.svelte` — the icon-free mic → path → personalize wizard
+  on the pure `lib/guide.js` machine, framed by a "Step N of 3" counter
+  with a three-segment track and a Back button (returning never clears
+  `micSeen`/`pathReady`, so moving forward again is instant; a return to
+  the mic step restarts the probe). Mic step: the `test_microphone_*`
+  probe with a live meter, `micSeen` at the first level above 0.02. The
+  path step is hardware-matched: NVIDIA machines get the Whisper-small
+  card (a title + size line; its "Download" consent performs
+  `set_engine('local', 'small')` — selecting and persisting the promised
+  size before any plan is built — then `set_model('small')` +
+  `download_model('whisper-small')`); processor-only machines get the
+  light Nemotron card (~570 MB, no Torch, no keys), keeping an
+  already-downloaded quant (`guideNemotronQuant`); a reveal link swaps
+  either way, and a finished path shows a ready line instead of a
+  vanishing button. The footer language dropdown applies and persists
+  the UI language immediately. Needs-local-setup responses close the
+  guide first, then fall back to the shared `LocalSetupDialog`. The
+  personalize step never gates: theme swatches (applied live), summary
+  auto-save, source-audio keep/delete, and the "me" display name.
+  Finishing calls `complete_first_run_guide` and sets the Recorder
+  hand-off.
 - `ImproveTranscriptDialog.svelte` — keeps Quick visible while the user
   chooses no glossary / meeting glossary / template, optional supported
   diarization, and the **Improve with** picker (cards: every downloaded

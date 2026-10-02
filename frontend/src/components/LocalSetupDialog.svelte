@@ -1,5 +1,4 @@
 <script>
-  import { AlertTriangle, Cloud, Cpu, Download, HardDrive, Loader, ShieldCheck } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
   import { call, showToast } from '../lib/bridge.js';
   import {
@@ -91,46 +90,27 @@
     closeAriaLabel={$t('localSetup.close')}
     backdropAriaLabel={$t('localSetup.close')}
   >
-    <svelte:fragment slot="icon"><Cpu size={22} /></svelte:fragment>
-
       <section class="components" aria-label={$t('localSetup.components')}>
         {#each $localSetup.components as component}
           <div class="component panel">
-            <div class="component-icon">
-              {#if component.id === 'runtime'}<Cpu size={18} />{:else}<HardDrive size={18} />{/if}
-            </div>
-            <div>
-              <strong>{componentName(component)}</strong>
-              <span>{formatBytes(component.download_bytes, $t)}</span>
-            </div>
+            <strong>{componentName(component)}</strong>
+            <span>{formatBytes(component.download_bytes, $t)}</span>
           </div>
         {/each}
       </section>
 
       <div class="totals">
-        <span class="status-pill"><Download size={16} /> {$t('localSetup.downloadTotal', { size: formatBytes($localSetup.download_bytes, $t) })}</span>
-        <span class="status-pill"><HardDrive size={16} /> {$t('localSetup.diskTotal', { size: formatBytes($localSetup.disk_bytes, $t) })}</span>
+        <span>{$t('localSetup.downloadTotal', { size: formatBytes($localSetup.download_bytes, $t) })}</span>
+        <span>{$t('localSetup.diskTotal', { size: formatBytes($localSetup.disk_bytes, $t) })}</span>
       </div>
 
-      <div class="privacy notice success" role="note">
-        <ShieldCheck size={18} />
-        <span>{$t('localSetup.localPrivacy')}</span>
-      </div>
-      <div class="cloud notice" role="note">
-        <Cloud size={18} />
-        <span>{$t('localSetup.groqDisclosure')}</span>
-      </div>
+      <div class="privacy notice success" role="note">{$t('localSetup.localPrivacy')}</div>
+      <div class="cloud notice" role="note">{$t('localSetup.groqDisclosure')}</div>
       {#if $localSetup.components.some((component) => component.needs_hf_token)}
-        <div class="warning notice warn" role="note">
-          <AlertTriangle size={18} />
-          <span>{$t('localSetup.hfTokenNeeded')}</span>
-        </div>
+        <div class="warning notice warn" role="note">{$t('localSetup.hfTokenNeeded')}</div>
       {/if}
       {#if ['room', 'online'].includes($localSetupDialog.targetMode)}
-        <div class="warning notice warn" role="note">
-          <AlertTriangle size={18} />
-          <span>{$t('localSetup.roomNotice')}</span>
-        </div>
+        <div class="warning notice warn" role="note">{$t('localSetup.roomNotice')}</div>
       {/if}
 
       {#if running}
@@ -153,7 +133,6 @@
           {$t(initial ? 'localSetup.laterGroq' : ($settings.engine === 'groq' ? 'localSetup.stayGroq' : 'localSetup.stayCurrent'))}
         </button>
         <button class="btn btn-primary" on:click={download}>
-          <Download size={16} />
           {$t(initial ? 'localSetup.downloadEnable' : 'localSetup.downloadSwitch', {
             size: formatBytes($localSetup.download_bytes, $t),
           })}
@@ -164,13 +143,11 @@
 {/if}
 
 <style>
-  .components { display: grid; gap: 8px; margin-top: 18px; }
-  .component { display: flex; align-items: center; gap: 10px; padding: 11px 12px; }
-  .component-icon { display: grid; place-items: center; color: var(--accent-ink); }
-  .component > div:last-child { flex: 1; display: flex; justify-content: space-between; gap: 12px; }
+  .components { display: grid; gap: 8px; margin-top: 16px; }
+  .component { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 11px 12px; }
   .component span { color: var(--text-dim); font-variant-numeric: tabular-nums; }
-  .totals { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-  .privacy, .cloud, .warning { display: flex; align-items: flex-start; gap: 9px; margin-top: 9px; padding: 10px 12px; font-size: var(--font-size-control); }
+  .totals { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 2px 2px; color: var(--text-dim); font-size: var(--font-size-control); }
+  .privacy, .cloud, .warning { margin-top: 9px; padding: 9px 12px; font-size: var(--font-size-control); }
   .download-progress { margin-top: 16px; }
   .download-progress > div:first-child { display: flex; justify-content: space-between; gap: 12px; }
   .track { margin: 7px 0 5px; }

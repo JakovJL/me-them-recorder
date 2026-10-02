@@ -442,7 +442,8 @@ once created; `templates.local.json` overlays without mutating the shared
 store). Torch/CUDA/WhisperX/pyannote live in independently versioned
 Local Runtime archives installed only after consent under
 `%LOCALAPPDATA%/MeThemRecorder/runtime/<runtime>`; settings, credentials,
-logs, recordings, saved meetings, and model caches live beside it.
+logs, recordings, saved meetings, model caches, and the WebView2 profile
+live beside it.
 `ME_THEM_DATA_DIR` overrides the root for portable diagnostics and frozen
 smoke tests. One application process per data root: `gui.host.run()`
 claims a per-root single-instance mutex first (`single_instance.py`), and a
@@ -477,8 +478,10 @@ Room/Online (this release requires a GPU for pyannote). Protocol
 capabilities gate optional request fields; a protocol/runtime change
 requires a new immutable version. Inno installs per-user under
 `%LOCALAPPDATA%/Programs/MeThemRecorder`, registers Start-menu/uninstall
-integration, always shows the destination selection, and leaves the data
-root intact.
+integration, always shows the destination selection, and keeps the data
+root intact on upgrade; uninstall removes the program folder (including a
+legacy WebView2 profile left next to the executable by older builds) and
+asks, with "keep" preselected, before deleting the data root (APP-010).
 
 Installed releases have an explicit, user-approved update path: a daemon
 check queries the public binary-only GitHub Releases repository at most

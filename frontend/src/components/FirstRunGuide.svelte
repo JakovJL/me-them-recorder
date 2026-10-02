@@ -6,11 +6,16 @@
   // local-setup disclosure, the cloud key field) and the bridge calls that
   // produce each step's one fact (mic seen, path ready).
   import { get } from 'svelte/store';
-  import { Cloud, Loader, ShieldCheck, Zap } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
   import { applyTheme, call, showToast, setUiLanguage } from '../lib/bridge.js';
-  import { canAdvance, nextStep, guideLocalCardKind, guideNemotronQuant } from '../lib/guide.js';
+  import {
+    canAdvance,
+    nextStep,
+    guideLocalCardKind,
+    guideNemotronQuant,
+    GUIDE_STEPS,
+  } from '../lib/guide.js';
   import { formatBytes } from '../lib/format.js';
   import { applyLocale, locale, msg, t } from '../lib/i18n.svelte.js';
   import { UI_LANGUAGES } from '../lib/i18n/index.js';
@@ -42,6 +47,7 @@
   $: stuckCard = $guideState.variant === 'stuck'
     && $guideState.step === 'mic'
     && !acceptedStuck;
+  $: guideStepIndex = Math.max(0, GUIDE_STEPS.indexOf($guideState.step));
   $: cloudDone = $guideState.pathKind === 'cloud' && $guideState.pathReady;
   $: meterPct = Math.round(Math.min(100, Math.max(8, $micTestLevel * 100)));
   $: download = $modelDownload;
@@ -179,6 +185,17 @@
     }
     if (state.step === 'mic') stopMicTest();
     guideState.update((cur) => ({ ...cur, step: nextStep(cur.step) }));
+    if (get(guideState).step === 'mic') await startMicTest();
+  }
+
+  async function goBack() {
+    // Back never clears a fact: micSeen/pathReady stay true, so moving
+    // forward again is instant. Returning to the mic step restarts the
+    // probe advance() stopped.
+    const state = get(guideState);
+    const index = GUIDE_STEPS.indexOf(state.step);
+    if (index <= 0) return;
+    guideState.update((cur) => ({ ...cur, step: GUIDE_STEPS[index - 1] }));
     if (get(guideState).step === 'mic') await startMicTest();
   }
 
@@ -423,7 +440,18 @@
         <button class="btn btn-primary" on:click={acceptStuck}>{$t('guide.continue')}</button>
         <button class="btn btn-ghost" on:click={declineStuck}>{$t('guide.stuckNo')}</button>
       </div>
-    {:else if $guideState.step === 'mic'}
+    {:else}
+      <div class="step-head">
+        <span class="eyebrow">{$t('guide.step', { current: guideStepIndex + 1, total: GUIDE_STEPS.length })}</span>
+        <div class="step-track" aria-hidden="true">
+          {#each GUIDE_STEPS as _step, index}
+            <span class="step-seg" class:done={index <= guideStepIndex}></span>
+          {/each}
+        </div>
+      </div>
+      {#key $guideState.step}
+      <div class="step mount-fade">
+      {#if $guideState.step === 'mic'}
       <p class="lead">{$t('guide.micLead')}</p>
       <div class="mic-row">
         <div class="meter" aria-hidden="true">
@@ -442,7 +470,7 @@
           {/if}
         </div>
       </div>
-    {:else if $guideState.step === 'path'}
+      {:else if $guideState.step === 'path'}
       <p class="lead">{$t('guide.pathLead')}</p>
       <div class="hw-verdict">
         <span class="hint hw-text">{$t(nvidia ? 'guide.detectedGpu' : 'guide.detectedCpu')}</span>
@@ -458,8 +486,10 @@
             class:selected={$guideState.pathKind === 'local' && selectedLocal === 'whisper'}
             on:click={pickLocal}
           >
-            <span class="choice-icon"><ShieldCheck size={18} /></span>
-            <span class="choice-copy"><strong>{$t('guide.pathLocal')}</strong></span>
+            <span class="choice-copy">
+              <strong>{$t('guide.pathLocal')}</strong>
+              <small class="hint">{$t('guide.pathLocalDesc')}</small>
+            </span>
           </button>
           {#if $guideState.pathKind === 'local' && selectedLocal === 'whisper'}
             <p class="hint choice-note">{$t('guide.pathLocalQuality')}</p>
@@ -475,10 +505,15 @@
             {/if}
             {#if localProgress}
               <div class="download">
-                <div class="download-head"><Loader size={14} /><span>{downloadPct}%</span></div>
+                <div class="download-head">
+                  <span>{$t('guide.downloading')}</span>
+                  <strong>{downloadPct}%</strong>
+                </div>
                 <div class="progress progress-lg"><div class="progress-fill" style={`width:${downloadPct}%`}></div></div>
               </div>
-            {:else if !$guideState.pathReady}
+            {:else if $guideState.pathReady}
+              <p class="hint ready">{$t('guide.pathReady')}</p>
+            {:else}
               <button
                 class="btn btn-primary dl-btn"
                 disabled={localBusy}
@@ -497,11 +532,12 @@
               class:selected={$guideState.pathKind === 'local' && selectedLocal === 'nemotron'}
               on:click={pickNemotron}
             >
-              <span class="choice-icon"><Zap size={18} /></span>
-              <span class="choice-copy"><strong>{$t('guide.nemotronTitle')}</strong></span>
+              <span class="choice-copy">
+                <strong>{$t('guide.nemotronTitle')}</strong>
+                <small class="hint">{$t('guide.nemotronDesc')}</small>
+              </span>
             </button>
             {#if $guideState.pathKind === 'local' && selectedLocal === 'nemotron'}
-              <p class="hint choice-note">{$t('guide.nemotronDesc')}</p>
               {#if plan && plan.components && plan.components.length}
                 <ul class="plan">
                   {#each plan.components as component}
@@ -512,7 +548,9 @@
                   {/each}
                 </ul>
               {/if}
-              {#if !$guideState.pathReady}
+              {#if $guideState.pathReady}
+                <p class="hint ready">{$t('guide.pathReady')}</p>
+              {:else}
                 <button
                   class="btn btn-primary dl-btn"
                   disabled={localBusy}
@@ -533,8 +571,10 @@
             class:selected={$guideState.pathKind === 'cloud'}
             on:click={pickCloud}
           >
-            <span class="choice-icon"><Cloud size={18} /></span>
-            <span class="choice-copy"><strong>{$t('guide.pathCloud')}</strong></span>
+            <span class="choice-copy">
+              <strong>{$t('guide.pathCloud')}</strong>
+              <small class="hint">{$t('guide.pathCloudDesc')}</small>
+            </span>
           </button>
           {#if $guideState.pathKind === 'cloud'}
             <div class="cloud-key">
@@ -555,13 +595,16 @@
                 {cloudBusy ? $t('settings.verifying') : $t('settings.verifyOnly')}
               </button>
             </div>
+            {#if cloudDone}
+              <p class="hint ready">{$t('guide.pathReady')}</p>
+            {/if}
             {#if cloudError}
               <p class="card-error notice danger" role="alert">{$msg(cloudError, 'error.unexpected')}</p>
             {/if}
           {/if}
         </div>
       </div>
-    {:else if $guideState.step === 'personalize'}
+      {:else if $guideState.step === 'personalize'}
       <p class="lead">{$t('guide.personalizeLead')}</p>
       <div class="pers">
         <div class="pers-row">
@@ -631,6 +674,9 @@
           />
         </div>
       </div>
+      {/if}
+      </div>
+      {/key}
     {/if}
     <svelte:fragment slot="footer">
       <div class="guide-lang">
@@ -642,6 +688,9 @@
         />
       </div>
       {#if !stuckCard}
+        {#if guideStepIndex > 0}
+          <button class="btn btn-ghost" on:click={goBack}>{$t('guide.back')}</button>
+        {/if}
         <button
           class="btn btn-primary"
           disabled={!micError && (localBusy || !canAdvance($guideState.step, $guideState))}
@@ -656,6 +705,13 @@
 
 <style>
   .lead { margin: 2px 0 12px; color: var(--text); }
+
+  /* Step header: a mono counter and a three-segment track — the wizard's
+     only progress chrome. */
+  .step-head { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+  .step-track { display: flex; flex: 1; gap: 4px; }
+  .step-seg { height: 3px; flex: 1; border-radius: 2px; background: var(--border); }
+  .step-seg.done { background: var(--accent); }
 
   /* Personalize step: label + control rows, everything preselected so the
      step never blocks. Selection highlights with the action color like the
@@ -682,22 +738,20 @@
     justify-content: space-between;
     gap: 10px;
     margin: 0 0 12px;
-    padding: 7px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-elev-2);
+    padding: 0 2px;
   }
   .hw-toggle {
-    padding: 3px 8px;
+    padding: 0;
     border: none;
-    border-radius: var(--radius-full);
-    background: rgba(var(--accent-rgb), 0.17);
+    background: none;
     color: var(--accent-ink);
     font-size: var(--font-size-caption);
+    text-decoration: underline;
+    text-underline-offset: 2px;
     cursor: pointer;
     white-space: nowrap;
   }
-  .hw-toggle:hover { filter: brightness(1.1); }
+  .hw-toggle:hover { filter: brightness(1.15); }
   .hw-toggle:active { filter: brightness(0.92); }
 
   .guide-lang { margin-right: auto; }
@@ -712,11 +766,7 @@
 
   .choice-card {
     width: 100%;
-    min-height: 48px;
-    padding: 10px 12px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
+    padding: 11px 13px;
     text-align: left;
     color: var(--text);
     cursor: pointer;
@@ -727,27 +777,27 @@
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 8%, var(--card-bg));
   }
-  .choice-icon {
-    display: grid; place-items: center;
-    width: 33px; height: 33px; flex: 0 0 33px;
-    border-radius: var(--radius-sm);
-    background: rgba(var(--accent-rgb), 0.17);
-    color: var(--accent-ink);
-  }
-  .choice-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+  .choice-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .choice-copy strong {
     font-size: var(--font-size-body);
     line-height: var(--line-height-tight);
     font-weight: var(--font-weight-semibold);
     color: var(--text);
   }
+  .choice-copy small { margin: 0; }
+
+  .hint.ready { color: var(--success-text); }
 
   .plan { margin: 0; padding: 0 12px; list-style: none; display: grid; gap: 4px; }
   .plan li { display: flex; justify-content: space-between; gap: 12px; }
   .plan small { font-variant-numeric: tabular-nums; }
 
   .download { display: flex; flex-direction: column; gap: 5px; padding: 0 12px; }
-  .download-head { display: flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--font-size-caption); }
+  .download-head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    color: var(--text-dim); font-size: var(--font-size-caption);
+  }
+  .download-head strong { color: var(--text); font-variant-numeric: tabular-nums; }
 
   .cloud-key { display: flex; gap: 9px; }
   .cloud-key input { flex: 1; min-width: 0; height: 44px; }

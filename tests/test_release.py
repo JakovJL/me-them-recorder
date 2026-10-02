@@ -201,3 +201,24 @@ def test_mcp_server_is_built_and_shipped_in_the_bundle():
     assert "McpServer.spec" in pipeline
     assert "MeThemRecorder-mcp.exe" in pipeline
     assert "Copy-Item -Path $McpBundleExe -Destination $BundleDir" in pipeline
+
+
+def test_uninstaller_removes_app_files_and_gates_user_data():
+    script = (PROJECT_ROOT / "packaging" / "installer.iss").read_text(
+        encoding="utf-8"
+    )
+
+    # The WebView2 profile is app-generated cache, not a Setup-installed file:
+    # uninstall must remove it explicitly, including leftovers from builds made
+    # before the profile moved into the data root (APP-010).
+    assert "[UninstallDelete]" in script
+    assert 'Type: filesandordirs; Name: "{app}\\MeThemRecorder.exe.WebView2"' in script
+    # The data root (settings, meetings, recordings, models, runtimes) is
+    # deleted only after an explicit confirmation that defaults to "keep", so
+    # an accidental Enter and every silent uninstall preserve user data.
+    assert "procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);" in script
+    assert "CustomMessage('UninstallDataPrompt')" in script
+    assert "MB_DEFBUTTON2, IDNO" in script
+    assert "DelTree(DataRoot, True, True, True)" in script
+    assert "english.UninstallDataPrompt=" in script
+    assert "russian.UninstallDataPrompt=" in script

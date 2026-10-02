@@ -36,6 +36,9 @@ live-runtimes/
 live-downloads/
 ~/.cache/
 
+# WebView2 profile (source runs; installed builds keep it in the data root)
+webview/
+
 # Secrets
 .env
 *.key

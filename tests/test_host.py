@@ -55,8 +55,8 @@ def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen)
     monkeypatch.setattr(host.webview, "create_window", fake_create_window)
     started = {}
 
-    def fake_start(func=None, args=None, **_kwargs):
-        started.update(func=func, args=args)
+    def fake_start(func=None, args=None, **kwargs):
+        started.update(func=func, args=args, **kwargs)
 
     monkeypatch.setattr(host, "_set_windows_app_id", lambda: None)
     monkeypatch.setattr(host.webview, "start", fake_start)
@@ -119,7 +119,12 @@ def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen)
     assert started == {
         "func": host._window_started,
         "args": (f"Me/Them Recorder {host.APP_VERSION}",),
+        # The WebView2 profile stays in the writable data root, never next to
+        # the installed executable (APP-010).
+        "storage_path": host.webview_storage_path(),
     }
+    assert Path(started["storage_path"]).parent == host.DATA_DIR
+    assert Path(started["storage_path"]).name == "webview"
     assert host.APP_ICON.exists()
     assert actions == ["start"]
 
