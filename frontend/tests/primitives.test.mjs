@@ -1110,6 +1110,18 @@ describe('component CSS survives the compile', () => {
       assert.match(css, pattern, `${name} rotates the chevron while its row is open`);
     }
   });
+
+  test('Expandable caps its grid column at the container width', () => {
+    // The implicit `auto` column inflated to the max-content width of a long
+    // unbreakable path inside the manual-JSON <pre>, pushing the panel past
+    // the settings dialog and clipping the Copy button; the inner
+    // overflow-x never engaged because the track itself was the scroller.
+    // The explicit minmax(0, 1fr) column keeps the track at the available
+    // width so scrollers inside the slot work.
+    const css = cssFor('Expandable.svelte');
+    assert.match(css, /\.expandable[^{]*\{[^}]*grid-template-columns: minmax\(0, 1fr\)/,
+      'Expandable constrains its implicit column');
+  });
 });
 
 describe('theme.css pressed states and motion tokens', () => {

@@ -80,8 +80,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1315 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 27 files, 599 tests
+pytest tests/ -v               # 1322 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 27 files, 613 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -93,12 +93,14 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 ## Status
 
-Current release: **v0.1.0-alpha.265** — full-screen window mode: a title-bar
-toggle beside minimize/close, F11 to switch, and Escape to leave full screen
-while no dialog is open. The window fills the monitor's work area, so the
-Windows taskbar stays visible. The mode survives tray hiding, minimizing, and
-restarts (persisted as `window_fullscreen`), and never touches capture or
-the timer. Verified: 1315 Python tests, 599 frontend tests.
+Current release: **v0.1.0-alpha.266** — a bug-fix batch: model/language
+pickers stay live during a summary or Q&A, live-drawer scrolling and the lag
+readout tell the truth, sidebar downloads show one indicator, and the
+recorder screen keeps a single recording signal. Also: the manual-setup JSON
+no longer bleeds past the settings dialog, a failed live question gets a
+Retry card, the draft hint is gone, and live recordings keep the
+meeting-details fields and navigation.
+Verified: 1322 Python tests, 613 frontend tests.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

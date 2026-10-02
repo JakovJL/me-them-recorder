@@ -1,8 +1,40 @@
-# Me/Them Recorder 0.1.0-alpha.265
+# Me/Them Recorder 0.1.0-alpha.266
 
-Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.265.
+Cumulative alpha release from 0.1.0-alpha.152 through 0.1.0-alpha.266.
 Local-first Windows recorder for microphone and system audio, transcription,
 speaker-aware meeting notes, summaries, and Q&A.
+
+## Fixes
+
+- **The model picker stays live during a summary or Q&A.** Engine, model, and
+  language changes only shape the next transcription, so the sidebar selectors
+  are no longer greyed out while an analysis job runs; the running job keeps
+  its own snapshot. Mode and device changes still wait for the capture chain.
+  Choosing an undownloaded model can start its download mid-analysis.
+- **Live recordings keep the meeting-details fields and navigation.** The
+  live worker no longer marks the final transcription state as running (it
+  has its own live state), so the title/interlocutor fields stay editable and
+  Recorder/History navigation works for the whole live recording; both lock
+  only for the actual final pass after Stop.
+- **The live-drawer lag strip tells the truth.** It now measures captured
+  audio that has not reached the recognizer yet against the recording clock
+  instead of resetting on every partial update, so a slow runtime shows the
+  real tens of seconds rather than a fake 0.2 s.
+- **The live drawer scrolls during recording.** Wheel-up and scrollbar drags
+  stop auto-follow synchronously, so the next incoming line cannot yank the
+  list back to the bottom; scrolling back to the bottom resumes following.
+- **Sidebar download plates show one indicator.** The spinner above the
+  progress bar is gone; an unknown total renders the shared indeterminate
+  shimmer without a fake 0%.
+- **Live Q&A failures are visible.** A failed question shows an alert card in
+  the drawer with a Retry button instead of silently disappearing; the draft
+  disclaimer under the composer is gone, and the composer field carries a
+  proper focus halo.
+- **The manual-setup JSON panel no longer bleeds past the settings dialog,**
+  and its Copy button is fully visible at narrow window widths.
+- **The recorder screen shows a single recording signal** (the transport):
+  the title-bar REC tally and the sidebar recording plate now narrate the
+  other views, where the transport is not visible.
 
 ## Local Runtime v4 (new local GPU stack)
 

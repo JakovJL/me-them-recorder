@@ -340,7 +340,10 @@ and back included); a job whose transcript the user left persists its
 analysis to the original meeting's saved files with a
 `status.analysisAutosaved` notice, while a stale Q&A result is dropped.
 Loading a meeting whose summary is still generating shows the running
-state. Configuration mutations stay rejected while any job runs. A
+state. Configuration mutations stay rejected while any job runs — except the
+transcription pick (engine/model/language) and model downloads, which only
+shape the next pass and may change mid-run (`ignore_analysis_jobs`); mode,
+devices, and credentials stay locked. A
 monotonic generation token (`self._gen`) additionally prevents stale
 transcription events or output writes from leaking into a newer recording;
 cancelling an active transcription marks the generation stale immediately,

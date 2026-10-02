@@ -22,13 +22,19 @@
   // transcription keep the views locked (their retry lives on the recorder
   // view); configuration controls stay locked while any work runs.
   $: navLocked = ['saving', 'save_error'].includes($recState) || $transcriptionState === 'running';
+  // A running summary/question locks the workspace-level configuration (mode,
+  // devices, Settings) but NOT the transcription pick: engine, model, and
+  // language only shape the NEXT transcription, and the running job snapshots
+  // its provider/model/key at admission — the same exemption the analysis
+  // setters have always had (`ignore_analysis_jobs`).
   $: locked = navLocked || $analysisState === 'running' || $questionState === 'running';
+  $: selectionLocked = navLocked;
   // A running download holds the download lock and rejects a competing
   // selection, so the Model picker locks with it; a prewarm does not — the
   // backend re-warms the newly chosen size when the current load lands
   // (`models.py`), so switching models while one loads into memory is allowed.
   // A live quant/runtime download locks its own engine's picker only.
-  $: modelLocked = locked
+  $: modelLocked = selectionLocked
     || modelSelectionLocked($modelDownload, $settings)
     || ((nemotronEngine || nativeEngine) && liveDownloading);
   $: roomBlockedByDevice = $modelsState.runtime?.active_device === 'cpu';
@@ -55,8 +61,8 @@
     call('set_devices', mic, value.name);
   }
 
-  async function changeSetting(method, key, value) {
-    if (locked) return;
+  async function changeSetting(method, key, value, lock = locked) {
+    if (lock) return;
     const result = await call(method, value);
     if (result?.needs_local_setup) {
       showLocalSetup(result.local_setup, 'selection');
@@ -111,11 +117,11 @@
       ];
 
   async function setType(value) {
-    if (locked || type === value) return;
+    if (selectionLocked || type === value) return;
     const target = value === 'cloud'
       ? 'groq'
       : (['nemotron', 'native'].includes(m.local_engine) ? m.local_engine : 'local');
-    changeSetting('set_engine', 'engine', target);
+    changeSetting('set_engine', 'engine', target, selectionLocked);
   }
 
   async function changeModel(value) {
@@ -322,13 +328,13 @@
       <div class="seg-control type-seg" role="group" aria-label={$t('sidebar.type')}>
         <button
           class:active={type === 'local'}
-          disabled={locked}
+          disabled={selectionLocked}
           aria-pressed={type === 'local'}
           on:click={() => setType('local')}
         >{$t('sidebar.typeLocal')}</button>
         <button
           class:active={type === 'cloud'}
-          disabled={locked}
+          disabled={selectionLocked}
           aria-pressed={type === 'cloud'}
           on:click={() => setType('cloud')}
         >{$t('sidebar.typeCloud')}</button>
@@ -358,9 +364,9 @@
         id="language"
         value={m.language}
         options={languageOptions}
-        disabled={locked}
+        disabled={selectionLocked}
         ariaLabel={$t('sidebar.language')}
-        on:change={(e) => changeSetting('set_language', 'language', e.detail)}
+        on:change={(e) => changeSetting('set_language', 'language', e.detail, selectionLocked)}
       />
     </div>
   </section>

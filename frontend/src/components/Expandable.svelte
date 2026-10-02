@@ -73,6 +73,12 @@
 <style>
   .expandable {
     display: grid;
+    /* Explicit constrained column: with the implicit `auto` track, a wide
+       min-content child (the long unbreakable path in the manual-JSON <pre>)
+       inflates the track past the container — the panel bleeds out and its
+       own overflow-x never engages. minmax(0, 1fr) caps the track at the
+       available width so any inner scroller works. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0fr;
     opacity: 0;
     transition: grid-template-rows 0.22s ease, opacity 0.22s ease;

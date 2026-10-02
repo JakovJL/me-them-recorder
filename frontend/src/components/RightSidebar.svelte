@@ -22,6 +22,11 @@
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
+  // Single-signal rule on the recorder screen: the central transport already
+  // shows the red record state (and pause); the stage card's recording branch
+  // has no actions of its own, so the plate hides entirely there. On every
+  // other view the plate is the only recording signal and stays.
+  $: stageCardHidden = $view === 'recorder' && (recording || paused);
   $: saving = $recState === 'saving';
   $: saveError = $recState === 'save_error';
   $: transcribing = $transcriptionState === 'running';
@@ -105,9 +110,12 @@
   $: liveDlPlate = !$settingsOpen && !!liveDl && liveDl.state === 'running';
   $: liveDlErrorPlate = !$settingsOpen && !!liveDl && liveDl.state === 'error';
   function platePct(download) {
+    // null = ratio unknown (server sent no total yet): the plate shows no
+    // percent and the bar runs the shared indeterminate shimmer instead of a
+    // stuck 0%.
     return download && download.total_bytes
       ? Math.min(100, Math.round((download.done_bytes / download.total_bytes) * 100))
-      : 0;
+      : null;
   }
   function cancelPlateDownload() {
     // A cancel also clears a live error on the backend, so the ✕ on the
@@ -278,10 +286,11 @@
     <section class="download-plate panel mount-fade" role="status">
       <div class="download-head">
         <span class="download-name">
-          <Loader2 class="spin" size={12} aria-hidden="true" />
           {modelDlName ? $t('rightbar.modelDownloading', { name: modelDlName }) : $t('rightbar.downloadingGeneric')}
         </span>
-        <span class="download-pct">{platePct(modelDl)}%</span>
+        {#if platePct(modelDl) !== null}
+          <span class="download-pct">{platePct(modelDl)}%</span>
+        {/if}
         <button
           class="download-cancel"
           on:click={cancelModelDownload}
@@ -289,17 +298,18 @@
           title={$t('settings.localModelsCancel')}
         ><X size={13} /></button>
       </div>
-      <div class="progress progress-sm"><span class="progress-fill" style="width: {platePct(modelDl)}%"></span></div>
+      <div class="progress progress-sm" class:indeterminate={platePct(modelDl) === null}><span class="progress-fill" style="width: {platePct(modelDl) ?? 0}%"></span></div>
     </section>
   {/if}
   {#if liveDlPlate}
     <section class="download-plate panel mount-fade" role="status">
       <div class="download-head">
         <span class="download-name">
-          <Loader2 class="spin" size={12} aria-hidden="true" />
           {liveDlName ? $t('rightbar.modelDownloading', { name: liveDlName }) : $t('rightbar.downloadingGeneric')}
         </span>
-        <span class="download-pct">{platePct(liveDl)}%</span>
+        {#if platePct(liveDl) !== null}
+          <span class="download-pct">{platePct(liveDl)}%</span>
+        {/if}
         <button
           class="download-cancel"
           on:click={cancelPlateDownload}
@@ -307,7 +317,7 @@
           title={$t('settings.localModelsCancel')}
         ><X size={13} /></button>
       </div>
-      <div class="progress progress-sm"><span class="progress-fill" style="width: {platePct(liveDl)}%"></span></div>
+      <div class="progress progress-sm" class:indeterminate={platePct(liveDl) === null}><span class="progress-fill" style="width: {platePct(liveDl) ?? 0}%"></span></div>
     </section>
   {/if}
   {#if liveDlErrorPlate}
@@ -332,6 +342,7 @@
       <button class="btn btn-danger btn-sm retry" on:click={retryLiveDownload}>{$t('recorder.retry')}</button>
     </section>
   {/if}
+  {#if !stageCardHidden}
   <section class="stage-card panel" aria-live="polite">
     {#key stage}
       <div class="stage-body">
@@ -430,6 +441,7 @@
       </div>
     {/key}
   </section>
+  {/if}
 
   <AudioPlayer />
 

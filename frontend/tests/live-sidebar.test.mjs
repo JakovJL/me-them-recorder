@@ -26,10 +26,13 @@ dom.window.pywebview = {
     download_live_runtime: async () => ({ ok: true }),
     download_live_model: async () => ({ ok: true }),
     cancel_live_download: async () => ({ ok: true }),
+    ask_live_question: async (question) => ({ ok: true, recent_questions: [question] }),
   },
 };
 
-const { settings, settingsOpen, desiredSettingsSection, modelsState, liveLag, liveLagKnown, recState } = await import('../src/lib/store.js');
+const { settings, settingsOpen, desiredSettingsSection, modelsState, liveLag, liveLagKnown, recState,
+  liveQuestionState, liveQuestionError, liveQuestionHistory, analysisState,
+  liveTranscript } = await import('../src/lib/store.js');
 
 let components;
 before(async () => {
@@ -178,6 +181,31 @@ describe('sidebar type and model selector', () => {
     assert.equal(get(settingsOpen), true);
     assert.equal(get(desiredSettingsSection), 'transcription');
     cleanup();
+  });
+
+  test('a running analysis keeps engine/model/language selectable', async () => {
+    // The reported bug: while a summary ran, the model picker was greyed out,
+    // so the user could not pick the model for the next recording. The pick
+    // only affects the NEXT transcription (the running job snapshots its
+    // provider/model/key at admission); mode and devices stay locked.
+    analysisState.set('running');
+    const { cleanup } = render();
+    try {
+      const typeButtons = [...document.querySelectorAll('.type-seg button')];
+      assert.equal(typeButtons.every((b) => !b.disabled), true,
+        'the Type segment stays live during a summary');
+      assert.equal(document.querySelector('#model').disabled, false,
+        'the model picker stays live during a summary');
+      assert.equal(document.querySelector('#language').disabled, false,
+        'the language picker stays live during a summary');
+      assert.equal(document.querySelector('#mode').disabled, true,
+        'mode still touches the workspace flow and stays locked');
+      assert.equal(document.querySelector('#mic').disabled, true);
+      assert.equal(document.querySelector('#loopback').disabled, true);
+    } finally {
+      cleanup();
+      analysisState.set('idle');
+    }
   });
 });
 
@@ -335,5 +363,206 @@ describe('live drawer lag strip', () => {
     assert.ok(strip, 'the reading stays visible');
     assert.equal(strip.classList.contains('live-behind'), false);
     cleanup();
+  });
+});
+
+describe('live drawer questions', () => {
+  function renderPanel() {
+    settings.update((s) => ({
+      ...s, mode: 'call', live_transcription: true, live_transcription_method: 'streaming',
+    }));
+    recState.set('recording');
+    liveQuestionState.set('idle');
+    liveQuestionError.set('');
+    liveQuestionHistory.set([]);
+    const instance = mount(components.LivePanel, { target: document.body });
+    return {
+      cleanup() {
+        unmount(instance);
+        recState.set('idle');
+        liveQuestionState.set('idle');
+        liveQuestionError.set('');
+        liveQuestionHistory.set([]);
+        document.body.innerHTML = '';
+      },
+    };
+  }
+
+  test('the retired draft note no longer renders in the drawer', async () => {
+    const { cleanup } = renderPanel();
+    await tick();
+    assert.equal(document.querySelector('.qa-hint'), null, 'the hint element is gone');
+    assert.doesNotMatch(document.body.textContent, /Draft — recognition/i,
+      'the draft disclaimer must not come back through another path');
+    cleanup();
+  });
+
+  test('a failed live question shows an alert card with a working Retry', async () => {
+    const calls = [];
+    const original = dom.window.pywebview.api.ask_live_question;
+    dom.window.pywebview.api.ask_live_question = async (question) => {
+      calls.push(question);
+      return { ok: true, recent_questions: [question] };
+    };
+    const { cleanup } = renderPanel();
+    try {
+      await tick();
+      const textarea = document.querySelector('.qa-composer textarea');
+      textarea.value = 'Что решили по срокам?';
+      textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
+      await tick();
+      document.querySelector('.qa-send').click();
+      await tick();
+      await tick();
+      assert.deepEqual(calls, ['Что решили по срокам?'], 'the ask reached the bridge');
+
+      // The backend fails asynchronously after the ask returned.
+      liveQuestionError.set({ key: 'error.unexpected', params: { message: 'boom' } });
+      liveQuestionState.set('error');
+      await tick();
+      const card = document.querySelector('.qa-error.notice.danger');
+      assert.ok(card, 'the silent failure now leaves a card in the thread');
+      assert.equal(card.getAttribute('role'), 'alert');
+      assert.match(card.textContent, /boom/, 'the provider message is shown');
+      const retry = card.querySelector('button');
+      assert.ok(retry, 'Retry is offered for the last submitted question');
+      retry.click();
+      await tick();
+      await tick();
+      assert.deepEqual(calls, ['Что решили по срокам?', 'Что решили по срокам?'],
+        'Retry re-asks the last question');
+    } finally {
+      dom.window.pywebview.api.ask_live_question = original;
+      cleanup();
+    }
+  });
+
+  test('the composer is a rounded field inside a bordered footer', async () => {
+    // Variant A of the focus fix: the halo must have 12px of inset to draw
+    // in, and the field (not the full-width strip) owns the border.
+    const { cleanup } = renderPanel();
+    await tick();
+    const wrap = document.querySelector('.qa-composer-wrap');
+    assert.ok(wrap && wrap.querySelector('.qa-composer.focus-halo textarea'),
+      'round field with focus-halo lives inside the footer');
+    cleanup();
+  });
+});
+
+describe('live drawer scroll', () => {
+  function renderPanel() {
+    settings.update((s) => ({
+      ...s, mode: 'call', live_transcription: true, live_transcription_method: 'streaming',
+    }));
+    recState.set('recording');
+    liveTranscript.set([{ speaker: 'me', start: 0, end: 1, text: 'one' }]);
+    const instance = mount(components.LivePanel, { target: document.body });
+    return {
+      cleanup() {
+        unmount(instance);
+        recState.set('idle');
+        liveTranscript.set([]);
+        document.body.innerHTML = '';
+      },
+    };
+  }
+
+  // jsdom computes no layout: pin the metrics the auto-follow math reads.
+  function mockMetrics(el) {
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 500 });
+    Object.defineProperty(el, 'clientHeight', { configurable: true, value: 200 });
+  }
+
+  function addLine() {
+    liveTranscript.update((items) => [
+      ...items,
+      { speaker: 'them', start: items.length + 1, end: items.length + 2, text: `line ${items.length + 1}` },
+    ]);
+  }
+
+  test('wheel up wins the race against auto-follow', async () => {
+    // The bug: updates land several times a second, and the async scroll
+    // event let the next afterUpdate re-pin the list before `following`
+    // flipped, so a manual scroll looked frozen.
+    const { cleanup } = renderPanel();
+    try {
+      await tick();
+      const list = document.querySelector('.live-list');
+      mockMetrics(list);
+      list.scrollTop = 300;
+      list.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -120, bubbles: true }));
+
+      addLine();
+      await tick();
+
+      assert.equal(list.scrollTop, 300,
+        'a new committed line must not re-pin the list after wheel-up');
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('scrolling back to the bottom re-arms auto-follow', async () => {
+    const { cleanup } = renderPanel();
+    try {
+      await tick();
+      const list = document.querySelector('.live-list');
+      mockMetrics(list);
+      list.scrollTop = 300;
+      list.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -120, bubbles: true }));
+      addLine();
+      await tick();
+      assert.equal(list.scrollTop, 300);
+
+      // Within the 24px return threshold: the scroll handler re-arms follow
+      // and snaps to the newest line.
+      list.scrollTop = 310;
+      list.dispatchEvent(new window.Event('scroll'));
+      assert.equal(list.scrollTop, 500, 'returning to the bottom snaps to the newest line');
+
+      addLine();
+      await tick();
+      assert.equal(list.scrollTop, 500, 'follow stays on for later lines');
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('pointerdown on the scrollbar strip stops following immediately', async () => {
+    const { cleanup } = renderPanel();
+    try {
+      await tick();
+      const list = document.querySelector('.live-list');
+      mockMetrics(list);
+      list.scrollTop = 300;
+      list.dispatchEvent(new window.PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true }));
+
+      addLine();
+      await tick();
+
+      assert.equal(list.scrollTop, 300,
+        'dragging the scrollbar must not be yanked back to the bottom');
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('clicking a line does not stop following', async () => {
+    const { cleanup } = renderPanel();
+    try {
+      await tick();
+      const list = document.querySelector('.live-list');
+      mockMetrics(list);
+      const line = list.querySelector('.line');
+      line.dispatchEvent(new window.PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true }));
+
+      addLine();
+      await tick();
+
+      assert.equal(list.scrollTop, 500,
+        'selecting text is not a scroll intent: follow keeps the newest line visible');
+    } finally {
+      cleanup();
+    }
   });
 });

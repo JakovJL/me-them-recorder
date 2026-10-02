@@ -722,7 +722,6 @@ export default {
   'live.copy': 'Copiar texto',
   'live.empty': 'Aguardando os primeiros trechos de fala…',
   'live.askPlaceholder': 'Pergunte sobre o rascunho…',
-  'live.askHint': 'Rascunho — o reconhecimento pode conter erros',
   'live.askYou': 'Você',
   'live.processing': 'Processando áudio… {{seconds}} s',
   'live.processingSlow': 'O reconhecimento está mais lento que o tempo real',

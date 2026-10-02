@@ -1,12 +1,17 @@
 <script>
   import { call, setFullscreen } from '../lib/bridge.js';
-  import { settings, status, updateDialogOpen, updateStatus, recState, messages, messagesOpen, messagesUnread, fullscreen } from '../lib/store.js';
+  import { settings, status, updateDialogOpen, updateStatus, recState, messages, messagesOpen, messagesUnread, fullscreen, view } from '../lib/store.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { AlertTriangle, Download, Maximize2, Minimize2 } from 'lucide-svelte';
 
   // Tally lamp: like a camera's REC light, it stays lit for the whole
   // session wherever the user navigates (history, workspace, settings).
-  $: tallyOn = ['recording', 'paused', 'saving'].includes($recState);
+  // On the recorder screen itself the central transport (red Stop, timer,
+  // Pause) is the one recording signal; a second REC chip there was a third
+  // duplicate next to the sidebar plate, so the tally stays for the other
+  // views only.
+  $: tallyOn = ['recording', 'paused', 'saving'].includes($recState)
+    && $view !== 'recorder';
   // Rendered only while actually lit: an unlit "REC" chip read as a brand
   // sticker in idle and diluted the one indicator that must never be ignored.
   // No lamp means not recording.

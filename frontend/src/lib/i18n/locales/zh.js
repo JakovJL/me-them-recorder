@@ -722,7 +722,6 @@ export default {
   'live.copy': '复制文本',
   'live.empty': '等待第一段语音…',
   'live.askPlaceholder': '询问草稿内容…',
-  'live.askHint': '草稿——识别可能包含错误',
   'live.askYou': '您',
   'live.processing': '正在处理音频… {{seconds}} 秒',
   'live.processingSlow': '识别速度慢于实时',

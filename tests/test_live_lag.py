@@ -125,6 +125,61 @@ def test_lag_recovers_when_commits_catch_up():
     assert coordinator.lag_seconds() < behind
 
 
+def test_slow_feeding_grows_lag_even_while_partial_text_keeps_arriving():
+    """The reported lie: every batch produced *some* text (a partial update),
+    so the old voiced-only metric reset to ~0 while the drawer was tens of
+    seconds behind the speech. The capture-clock gap must keep growing."""
+    now = [0.0]
+    coordinator = StreamingCoordinator(
+        _LagClient(commit=True),
+        lambda event: None,
+        generation=0,
+        clock=lambda: now[0],
+    )
+    coordinator.start("model", backend="auto", language="en")
+
+    for _ in range(10):
+        now[0] += 1.0  # a 320 ms batch takes a full second: slower than real time
+        coordinator.feed("me", VOICED, 16000, timeline_start=0.0)
+
+    # 10 s of capture clock against 3.2 s fed: the text is 6.8 s behind.
+    assert coordinator.lag_seconds() == pytest.approx(6.8, abs=0.1)
+    # The explicit recording clock (pause-excluded session time) is the
+    # production path and must give the same answer.
+    assert coordinator.lag_seconds(elapsed=10.0) == pytest.approx(6.8, abs=0.1)
+
+
+def test_lag_stays_zero_when_feeding_keeps_real_time():
+    """The counterpart guard: a recognizer that consumes each batch in less
+    than the audio's own duration must not accumulate a fake backlog."""
+    now = [0.0]
+    coordinator = StreamingCoordinator(
+        _LagClient(commit=True),
+        lambda event: None,
+        generation=0,
+        clock=lambda: now[0],
+    )
+    coordinator.start("model", backend="auto", language="en")
+
+    for _ in range(10):
+        now[0] += 0.32
+        coordinator.feed("me", VOICED, 16000, timeline_start=0.0)
+
+    assert coordinator.lag_seconds() == pytest.approx(0.0, abs=0.05)
+
+
+def test_lag_is_measured_against_the_session_clock_not_the_wall_clock():
+    """While paused the capture clock freezes; a wall-clock reading would
+    count the pause as backlog forever after. The caller passes the
+    pause-excluded session elapsed, and the metric follows it."""
+    coordinator = _coordinator(_LagClient(commit=True))
+
+    _feed(coordinator, VOICED, 10)
+
+    assert coordinator.lag_seconds(elapsed=3.2) == pytest.approx(0.0, abs=0.05)
+    assert coordinator.lag_seconds(elapsed=40.0) == pytest.approx(36.8, abs=0.1)
+
+
 def test_lag_starts_at_zero_before_any_audio():
     coordinator = _coordinator(_LagClient(commit=False))
 

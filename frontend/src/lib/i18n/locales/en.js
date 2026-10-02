@@ -719,7 +719,6 @@ export default {
   'live.copy': 'Copy text',
   'live.empty': 'Waiting for the first speech fragments…',
   'live.askPlaceholder': 'Ask about the draft…',
-  'live.askHint': 'Draft — recognition may contain errors',
   'live.askYou': 'You',
   'live.processing': 'Processing audio… {{seconds}} s',
   'live.processingSlow': 'Recognition is slower than real time',

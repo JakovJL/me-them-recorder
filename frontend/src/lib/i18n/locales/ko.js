@@ -722,7 +722,6 @@ export default {
   'live.copy': '텍스트 복사',
   'live.empty': '첫 번째 음성 조각을 기다리는 중…',
   'live.askPlaceholder': '초안에 대해 질문…',
-  'live.askHint': '초안 — 인식에 오류가 있을 수 있습니다',
   'live.askYou': '나',
   'live.processing': '오디오 처리 중… {{seconds}}초',
   'live.processingSlow': '인식이 실시간보다 느립니다',

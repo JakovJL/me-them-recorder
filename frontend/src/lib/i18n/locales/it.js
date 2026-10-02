@@ -722,7 +722,6 @@ export default {
   'live.copy': 'Copia testo',
   'live.empty': 'In attesa dei primi frammenti di parlato…',
   'live.askPlaceholder': 'Chiedi sulla bozza…',
-  'live.askHint': 'Bozza: il riconoscimento può contenere errori',
   'live.askYou': 'Lei',
   'live.processing': 'Elaborazione audio… {{seconds}} s',
   'live.processingSlow': 'Il riconoscimento è più lento del tempo reale',

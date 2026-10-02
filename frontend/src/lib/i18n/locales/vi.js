@@ -722,7 +722,6 @@ export default {
   'live.copy': 'Sao chép văn bản',
   'live.empty': 'Đang chờ các đoạn giọng nói đầu tiên…',
   'live.askPlaceholder': 'Hỏi về bản nháp…',
-  'live.askHint': 'Bản nháp — nhận dạng có thể chứa lỗi',
   'live.askYou': 'Bạn',
   'live.processing': 'Đang xử lý âm thanh… {{seconds}} s',
   'live.processingSlow': 'Nhận dạng chậm hơn thời gian thực',

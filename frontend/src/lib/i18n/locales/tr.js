@@ -722,7 +722,6 @@ export default {
   'live.copy': 'Metni kopyala',
   'live.empty': 'İlk konuşma parçaları bekleniyor…',
   'live.askPlaceholder': 'Taslak hakkında sorun…',
-  'live.askHint': 'Taslak — tanıma hatalar içerebilir',
   'live.askYou': 'Siz',
   'live.processing': 'Ses işleniyor… {{seconds}} s',
   'live.processingSlow': 'Tanıma, gerçek zamandan daha yavaş',

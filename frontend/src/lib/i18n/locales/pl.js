@@ -722,7 +722,6 @@ export default {
   'live.copy': 'Kopiuj tekst',
   'live.empty': 'Oczekiwanie na pierwsze fragmenty mowy…',
   'live.askPlaceholder': 'Zapytaj o wersję roboczą…',
-  'live.askHint': 'Wersja robocza — rozpoznawanie może zawierać błędy',
   'live.askYou': 'Ty',
   'live.processing': 'Przetwarzanie dźwięku… {{seconds}} s',
   'live.processingSlow': 'Rozpoznawanie jest wolniejsze niż w czasie rzeczywistym',

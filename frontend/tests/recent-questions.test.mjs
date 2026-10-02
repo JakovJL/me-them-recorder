@@ -18,6 +18,7 @@ setupPywebviewMock({
 const {
   settings, questionHistory, questionState, questionAnswerSeen, meetingTab, view,
   analysisState, analysisJobRunning, analysisProgress, questionProgress,
+  modelDownload, modelsState, recState,
 } = await import('../src/lib/store.js');
 const { askQuestion } = await import('../src/lib/recorder.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
@@ -38,6 +39,7 @@ before(async () => {
     'components/Expandable.svelte',
     'components/RightSidebar.svelte',
     'components/AudioPlayer.svelte',
+    'components/TopBar.svelte',
   ]);
 });
 
@@ -308,6 +310,136 @@ describe('sidebar question plate', () => {
       applyEvent({ kind: 'question_state', payload: 'idle' });
       questionAnswerSeen.set(true);
       view.set('recorder');
+    }
+  });
+});
+
+describe('sidebar download plates', () => {
+  // Same rule as the background-job chips (a0b54f7): the bar is the plate's
+  // only processing signal. A spinner above a progress bar showed two
+  // contradicting indicators at once.
+  function mountSidebar() {
+    return mount(components.RightSidebar, { target: document.body });
+  }
+
+  function runningDownload(overrides = {}) {
+    return {
+      model_id: 'whisper-small', state: 'running',
+      done_bytes: 0, total_bytes: 0, speed_bps: 0, eta_seconds: 0, error: null,
+      ...overrides,
+    };
+  }
+
+  test('unknown total: no spinner, indeterminate shimmer, no fake 0%', async () => {
+    modelsState.update((s) => ({
+      ...s,
+      models: [{ id: 'whisper-small', name: 'Whisper small' }],
+    }));
+    modelDownload.set(runningDownload());
+    const instance = mountSidebar();
+    try {
+      await tick();
+      const plate = document.querySelector('.download-plate');
+      assert.ok(plate, 'the running model download plate renders');
+      assert.equal(plate.querySelectorAll('.spin').length, 0,
+        'no spinner above the bar — the bar is the only signal');
+      const bar = plate.querySelector('.progress');
+      assert.ok(bar, 'the bar is always present');
+      assert.equal(bar.classList.contains('indeterminate'), true,
+        'an unknown total renders the shared shimmer');
+      assert.equal(bar.querySelector('.progress-fill').style.width, '0%');
+      assert.doesNotMatch(plate.textContent, /%/,
+        'no percent text while the ratio is unknown');
+    } finally {
+      unmount(instance);
+      modelDownload.set(null);
+    }
+  });
+
+  test('known ratio: determinate bar with real percent, still no spinner', async () => {
+    modelsState.update((s) => ({
+      ...s,
+      models: [{ id: 'whisper-small', name: 'Whisper small' }],
+    }));
+    modelDownload.set(runningDownload({ done_bytes: 250, total_bytes: 1000 }));
+    const instance = mountSidebar();
+    try {
+      await tick();
+      const plate = document.querySelector('.download-plate');
+      assert.ok(plate);
+      assert.equal(plate.querySelectorAll('.spin').length, 0,
+        'the determinate plate carries no spinner either');
+      const bar = plate.querySelector('.progress');
+      assert.equal(bar.classList.contains('indeterminate'), false);
+      assert.equal(bar.querySelector('.progress-fill').style.width, '25%');
+      assert.match(plate.textContent, /25%/,
+        'the known percent stays in the text');
+    } finally {
+      unmount(instance);
+      modelDownload.set(null);
+    }
+  });
+
+  test('the live channel plate follows the same recipe', async () => {
+    modelsState.update((s) => ({
+      ...s,
+      live_streaming: {
+        ...s.live_streaming,
+        models: [{ id: 'nemotron', display_name: 'Nemotron' }],
+        download: {
+          component: 'nemotron', state: 'running',
+          done_bytes: 0, total_bytes: 0,
+        },
+      },
+    }));
+    const instance = mountSidebar();
+    try {
+      await tick();
+      const plate = document.querySelector('.download-plate');
+      assert.ok(plate, 'the running live download plate renders');
+      assert.equal(plate.querySelectorAll('.spin').length, 0,
+        'no spinner above the live download bar');
+      const bar = plate.querySelector('.progress');
+      assert.equal(bar.classList.contains('indeterminate'), true);
+      assert.doesNotMatch(plate.textContent, /%/);
+    } finally {
+      unmount(instance);
+      modelsState.update((s) => ({
+        ...s,
+        live_streaming: { ...s.live_streaming, models: [], download: null },
+      }));
+    }
+  });
+});
+
+describe('one recording signal per view', () => {
+  test('recorder view drops the tally and the recording plate; other views keep them', async () => {
+    // Three equal-volume "recording" signals (REC chip, transport, sidebar
+    // plate) once coexisted on the recorder screen. The transport owns that
+    // screen; the tally and the plate narrate the other views.
+    const topbar = mount(components.TopBar, { target: document.body });
+    const sidebar = mount(components.RightSidebar, { target: document.body });
+    try {
+      recState.set('recording');
+      view.set('recorder');
+      await tick();
+      assert.equal(document.querySelector('.tally'), null,
+        'no REC chip on the recorder screen');
+      assert.equal(document.querySelector('.stage-card'), null,
+        'no recording plate while the central transport shows the state');
+
+      view.set('transcript');
+      await tick();
+      assert.ok(document.querySelector('.tally'), 'the tally carries the state elsewhere');
+      const card = document.querySelector('.stage-card');
+      assert.ok(card, 'the plate remains the recording signal away from the recorder');
+      assert.match(card.textContent, /Recording in progress/);
+    } finally {
+      unmount(sidebar);
+      unmount(topbar);
+      recState.set('idle');
+      view.set('recorder');
+      document.body.innerHTML = '';
     }
   });
 });

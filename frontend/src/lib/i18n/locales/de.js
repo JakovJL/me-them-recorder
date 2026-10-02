@@ -722,7 +722,6 @@ export default {
   'live.copy': 'Text kopieren',
   'live.empty': 'Warten auf die ersten Sprachfragmente…',
   'live.askPlaceholder': 'Fragen Sie zum Entwurf…',
-  'live.askHint': 'Entwurf — die Erkennung kann Fehler enthalten',
   'live.askYou': 'Sie',
   'live.processing': 'Audio wird verarbeitet… {{seconds}} s',
   'live.processingSlow': 'Die Erkennung ist langsamer als in Echtzeit',

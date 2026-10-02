@@ -722,7 +722,6 @@ export default {
   'live.copy': 'Копіювати текст',
   'live.empty': 'Очікування перших фрагментів мовлення…',
   'live.askPlaceholder': 'Запитайте про чернетку…',
-  'live.askHint': 'Чернетка — розпізнавання може містити помилки',
   'live.askYou': 'Ви',
   'live.processing': 'Обробка аудіо… {{seconds}} с',
   'live.processingSlow': 'Розпізнавання повільніше реального часу',

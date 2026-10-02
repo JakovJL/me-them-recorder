@@ -1924,7 +1924,11 @@ class WebApi(
         # A fresh recording starts with an empty live-draft thread; the drawer
         # must not inherit questions asked during the previous recording.
         self._put("live_question_reset", None)
-        self._put("transcription_state", "running")
+        # Live transcription has its own state (`live_state` / `live_delta`).
+        # It must NOT impersonate the final transcription pass: emitting
+        # `transcription_state=running` here hid the meeting-meta fields and
+        # locked view navigation for the whole live recording (the final pass
+        # emits its own running state when it actually starts after Stop).
         self._put("has_transcript", False)
         target = (
             self._run_streaming_live
@@ -2016,7 +2020,10 @@ class WebApi(
                 now = time.monotonic()
                 if now - last_lag_at >= 1.0:
                     last_lag_at = now
-                    last_lag = coordinator.lag_seconds()
+                    # The capture clock (pause-excluded) is the reference the
+                    # lag is measured against: the recognizer is synchronous,
+                    # so captured-but-not-yet-fed audio is the real backlog.
+                    last_lag = coordinator.lag_seconds(elapsed=session.elapsed())
                     peak_lag = max(peak_lag, last_lag)
                     self._put("live_lag", round(last_lag, 1))
                 drained = (me_start, them_start) != before

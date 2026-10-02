@@ -722,7 +722,6 @@ export default {
   'live.copy': 'Copier le texte',
   'live.empty': 'En attente des premiers fragments de parole…',
   'live.askPlaceholder': 'Posez une question sur le brouillon…',
-  'live.askHint': 'Brouillon — la reconnaissance peut contenir des erreurs',
   'live.askYou': 'Vous',
   'live.processing': 'Traitement de l’audio… {{seconds}} s',
   'live.processingSlow': 'La reconnaissance est plus lente que le temps réel',

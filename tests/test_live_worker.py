@@ -410,6 +410,27 @@ def test_run_live_publishes_processing_and_streaming_phases(monkeypatch):
         assert before != after, f"consecutive duplicate phase: {phases}"
 
 
+def test_live_start_does_not_impersonate_the_final_transcription(monkeypatch):
+    """Live has its own state (`live_state` / `live_delta`).
+
+    Emitting `transcription_state=running` at live start hid the meeting-meta
+    fields in the right sidebar and locked view navigation for the whole live
+    recording (the final pass emits its own running state after Stop).
+    """
+    api = _make_api(monkeypatch)
+    api.settings.live_transcription = True
+    api.session = _RecordingSession()
+    monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+
+    api._start_live_worker("meeting_live")
+    events = api.poll()
+
+    assert not any(e["kind"] == "transcription_state" for e in events), events
+    assert any(
+        e["kind"] == "has_transcript" and e["payload"] is False for e in events
+    ), "the stale transcript state is still cleared at live start"
+
+
 def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_path):
     """A drained streaming batch must not pay the old 100-ms polling tax."""
     api = _make_api(monkeypatch)
@@ -418,6 +439,7 @@ def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_pa
     api.session = SimpleNamespace(
         state=SessionState.RECORDING,
         loopback=object(),
+        elapsed=lambda: 0.0,
     )
     model_path = tmp_path / "model.gguf"
     model_path.write_bytes(b"model")
@@ -460,7 +482,7 @@ def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_pa
         def model_backend(self):
             return ""
 
-        def lag_seconds(self):
+        def lag_seconds(self, **_kwargs):
             return 0.0
 
         def start(self, _path, *, backend, language):
@@ -491,7 +513,7 @@ def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_pa
     api.settings.live_transcription_method = "streaming"
     api.settings.live_streaming_model = "nemotron-3.5-asr-streaming-0.6b-Q4_K_M"
     api._live_gen = 1
-    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object())
+    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object(), elapsed=lambda: 0.0)
     model_path = tmp_path / "model.gguf"
     model_path.write_bytes(b"model")
     api._live_validated_model = (api.settings.live_streaming_model, model_path)
@@ -519,7 +541,7 @@ def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_pa
         def model_backend(self):
             return "cpu"
 
-        def lag_seconds(self):
+        def lag_seconds(self, **_kwargs):
             return 12.5
 
         def start(self, _path, *, backend, language):
@@ -573,7 +595,7 @@ def test_streaming_failure_before_first_sample_publishes_no_lag(
     api = _make_api(monkeypatch)
     api.settings.live_transcription_method = "streaming"
     api._live_gen = 1
-    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object())
+    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object(), elapsed=lambda: 0.0)
     model_path = tmp_path / "model.gguf"
     model_path.write_bytes(b"model")
     api._live_validated_model = (api.settings.live_streaming_model, model_path)
@@ -1031,7 +1053,7 @@ def test_stale_streaming_worker_cannot_touch_new_recording(monkeypatch, tmp_path
     api._live_failed = False
     api.settings.live_transcription_method = "streaming"
     api._live_gen = 1
-    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object())
+    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object(), elapsed=lambda: 0.0)
     model_path = tmp_path / "model.gguf"
     model_path.write_bytes(b"m")
     api._live_validated_model = (api.settings.live_streaming_model, model_path)
@@ -1053,7 +1075,7 @@ def test_stale_streaming_worker_cannot_touch_new_recording(monkeypatch, tmp_path
         def model_backend(self):
             return ""
 
-        def lag_seconds(self):
+        def lag_seconds(self, **_kwargs):
             return 0.0
 
         def start(self, *_args, **_kwargs):
@@ -1115,7 +1137,7 @@ def test_stale_streaming_worker_failure_does_not_flag_new_recording(
     api._live_failed = False
     api.settings.live_transcription_method = "streaming"
     api._live_gen = 1
-    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object())
+    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object(), elapsed=lambda: 0.0)
     model_path = tmp_path / "model.gguf"
     model_path.write_bytes(b"m")
     api._live_validated_model = (api.settings.live_streaming_model, model_path)
@@ -1136,7 +1158,7 @@ def test_stale_streaming_worker_failure_does_not_flag_new_recording(
         def model_backend(self):
             return ""
 
-        def lag_seconds(self):
+        def lag_seconds(self, **_kwargs):
             return 0.0
 
         def start(self, *_args, **_kwargs):

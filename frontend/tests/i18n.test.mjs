@@ -432,4 +432,10 @@ describe('stage panel', () => {
       }
     }
   });
+  test('live.askHint retired with the drawer draft note is removed from both locales', () => {
+    for (const lang of ['en', 'ru']) {
+      assert.equal(translate(lang, 'live.askHint'), 'live.askHint',
+        'the removed draft note must not resolve');
+    }
+  });
 });

@@ -722,7 +722,6 @@ export default {
   'live.copy': 'Salin teks',
   'live.empty': 'Menunggu fragmen ucapan pertama…',
   'live.askPlaceholder': 'Tanyakan tentang draf…',
-  'live.askHint': 'Draf — pengenalan dapat mengandung kesalahan',
   'live.askYou': 'Anda',
   'live.processing': 'Memproses audio… {{seconds}} s',
   'live.processingSlow': 'Pengenalan lebih lambat dari waktu nyata',

@@ -72,6 +72,34 @@ def test_download_model_runs_worker_and_emits_events(monkeypatch, tmp_path):
     assert final["download"] is None
 
 
+def test_download_model_gate_ignores_analysis_but_not_transcription(monkeypatch, tmp_path):
+    """Choosing an undownloaded model for the NEXT pass mid-analysis must be
+    able to start its fetch; the capture-chain lock (transcription/recording)
+    still refuses. ``find_model`` is stubbed to None so the test stops right
+    after the lock gate without starting a real download thread."""
+    api = _models_api(monkeypatch, tmp_path)
+    monkeypatch.setattr("model_manager.find_model", lambda model_id: None)
+
+    api._analyzing = True
+    result = api.download_model("whisper-small")
+    assert result["error"]["key"] == "error.modelNotFound", "analysis must not block the fetch"
+
+    api._analyzing = False
+    api._transcribing = True
+    result = api.download_model("whisper-small")
+    assert result["error"]["key"] == "error.modelsBusy", "capture work still locks downloads"
+
+
+def test_download_live_model_gate_ignores_analysis(monkeypatch, tmp_path):
+    api = _models_api(monkeypatch, tmp_path)
+    monkeypatch.setattr("live_model_manager.find_live_model", lambda model_id: None)
+
+    api._analyzing = True
+    result = api.download_live_model("nemotron-3.5-asr-streaming-0.6b-Q4_K_M")
+
+    assert result["error"]["key"] == "error.modelNotFound", "analysis must not block the fetch"
+
+
 def test_downloaded_active_whisper_model_is_prewarmed(monkeypatch, tmp_path):
     import gui.web_api as web_api
 

@@ -1867,3 +1867,39 @@ def test_initial_state_exposes_recent_questions(monkeypatch):
     state = api.get_initial_state()
 
     assert state["recent_questions"] == ["Вопрос один?", "Вопрос два?"]
+
+
+def test_analysis_jobs_do_not_lock_the_transcription_pick(monkeypatch):
+    """A running summary/question snapshots its provider/model/key at
+    admission, so engine/model/language changes only shape the NEXT pass and
+    must go through — the reported bug was a frozen model selector during a
+    summary. Recording still locks the whole capture chain."""
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.session = None
+    api._transcribing = False
+    api._saving_recording = False
+    api._batch_running = False
+
+    api._analyzing = True
+    assert api.set_engine("groq")["ok"] is True
+    assert api.settings.engine == "groq"
+
+    api._analyzing = False
+    api._asking_question = True
+    api.set_model("whisper-large-v3-turbo")
+    assert api.settings.groq_model == "whisper-large-v3-turbo"
+
+    api._asking_question = False
+    api._analyzing = True
+    api.set_language("ru")
+    assert api.settings.language == "ru"
+
+    # A recording is a real capture-chain change: the pick stays frozen.
+    api._analyzing = False
+    api.session = object()
+    assert api.set_engine("local")["ok"] is False
+    assert api.settings.engine == "groq"
+    api.set_language("de")
+    assert api.settings.language == "ru"

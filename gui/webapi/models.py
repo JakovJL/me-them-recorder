@@ -159,7 +159,11 @@ class ModelsMixin:
         # The nemotron local-setup worker drives these downloads from the
         # setup thread itself; it is the configuration lock holder by
         # definition, so only callers outside that worker are refused.
-        if self._configuration_locked() and threading.current_thread() is not getattr(
+        # A running analysis job does not lock a download: selecting a model
+        # for the next pass may need to fetch it while the summary finishes.
+        if self._configuration_locked(
+            ignore_analysis_jobs=True
+        ) and threading.current_thread() is not getattr(
             self, "_local_setup_thread", None
         ):
             return {"ok": False, "error": msg("error.modelsBusy")}
@@ -940,7 +944,10 @@ class ModelsMixin:
         return {"ok": True}
 
     def download_model(self, model_id: str) -> dict:
-        if self._configuration_locked():
+        # Recording/transcription still lock downloads; an analysis job does
+        # not — the sidebar may pick an undownloaded model for the next pass
+        # while a summary or Q&A finishes.
+        if self._configuration_locked(ignore_analysis_jobs=True):
             return {"ok": False, "error": msg("error.modelsBusy")}
         info = model_manager.find_model(model_id)
         if info is None:

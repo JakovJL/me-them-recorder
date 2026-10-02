@@ -722,7 +722,6 @@ export default {
   'live.copy': 'テキストをコピー',
   'live.empty': '最初の音声断片を待機中…',
   'live.askPlaceholder': '下書きについて質問…',
-  'live.askHint': '下書き — 認識に誤りが含まれる場合があります',
   'live.askYou': 'あなた',
   'live.processing': '音声を処理中… {{seconds}} 秒',
   'live.processingSlow': '認識がリアルタイムより遅いです',

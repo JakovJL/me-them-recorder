@@ -158,6 +158,7 @@ class StreamingCoordinator:
         self.emit = emit
         self.generation = generation
         self.clock = clock
+        self._started_at = clock()
         self._states = {"me": _StreamState(), "them": _StreamState()}
         self._segments: list[Segment] = []
         self._lock = threading.RLock()
@@ -193,26 +194,50 @@ class StreamingCoordinator:
         """Backend the runtime actually selected (``vulkan`` / ``cpu`` / "")."""
         return str(self.backend_info.get("backend") or "")
 
-    def lag_seconds(self) -> float:
-        """How much speech has been fed that the drawer has no text for yet.
+    def lag_seconds(self, *, elapsed: float | None = None) -> float:
+        """How far the drawer's text is behind the recording clock.
 
-        Both counters move only on speech: ``voiced_ms`` grows as voiced batches
-        are fed, ``text_voiced_ms`` jumps when the recognizer answers. Their
-        difference is therefore a *duration of speech*, not a distance along the
-        stream — measuring from the raw fed position counted every silent second
-        of a call as backlog, and even a voiced-position difference carried the
-        silence sitting between the last text and the newest words. Audio still
-        in ``pending`` has not reached the recognizer and is added as-is. The
-        worst stream wins: a call is only as live as its slower channel.
+        The recognizer runs synchronously inside ``feed``: when a batch
+        returns, its text covers the audio handed over so far. What the old
+        voiced-only metric missed is everything *captured but not yet fed* —
+        on a slow CPU each synchronous feed takes longer than the audio it
+        consumes, the drain loop falls behind the capture clock, and the text
+        for a batch arrives when that audio is already tens of seconds old.
+        That distance is ``elapsed - fed position``, the true backlog, and a
+        micro partial update cannot zero it. ``stalled`` (voiced audio fed
+        that produced no text at all) is added on top for a recognizer that
+        answers nothing.
+
+        ``elapsed`` is the recording clock in seconds (pause-excluded, the
+        session's own timeline). Callers with a live session pass
+        ``session.elapsed()``; the fallback is the injected monotonic clock
+        so standalone tests stay deterministic. The worst stream wins: a call
+        is only as live as its slower channel.
         """
+        if elapsed is None:
+            elapsed = self.clock() - self._started_at
         worst = 0.0
         with self._lock:
+            # The newest audio position the recognizer has received. The
+            # shared capture clock minus this position is the backlog both
+            # channels are behind by; each stream's own start offset lives in
+            # its timeline_start, so the max hides a late-opened stream
+            # instead of counting its offset as lag.
+            fed_edge = max(
+                (state.timeline_start or 0.0) + state.fed_ms / 1000.0
+                for state in self._states.values()
+            )
+            backlog_s = max(0.0, elapsed - fed_edge)
             for state in self._states.values():
                 stalled_s = max(
                     0.0, state.voiced_ms - state.text_voiced_ms
                 ) / 1000.0
                 pending_s = state.pending.size / MODEL_SAMPLE_RATE
-                worst = max(worst, stalled_s + pending_s)
+                # ``pending`` is already inside the backlog gap; the max keeps
+                # unfed audio visible even if a caller passes a skewed clock.
+                worst = max(
+                    worst, backlog_s + stalled_s, pending_s + stalled_s
+                )
         return worst
 
     def start(
@@ -230,6 +255,10 @@ class StreamingCoordinator:
         except Exception:
             self.client.unload_model()
             raise
+        # The clock fallback starts counting after the model load: load time
+        # is not audio backlog (the first drain collects the audio captured
+        # during it in one go).
+        self._started_at = self.clock()
         self._active = True
 
     @staticmethod

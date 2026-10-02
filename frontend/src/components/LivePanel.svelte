@@ -4,7 +4,7 @@
     liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   } from '../lib/store.js';
   import { speakerLabel } from '../lib/speaker.js';
-  import { t } from '../lib/i18n.svelte.js';
+  import { t, msg } from '../lib/i18n.svelte.js';
   import { buildTranscriptText, copyText } from '../lib/clipboard.js';
   import { afterUpdate, onMount, onDestroy } from 'svelte';
   import { ArrowUp, Clock3, Copy, Loader2, MessageCircle, X } from 'lucide-svelte';
@@ -51,6 +51,7 @@
   let qaText = '';
   let lastSubmitted = '';
   let lastQaCount = 0;
+  let lastQaError = false;
   $: liveAsking = $liveQuestionState === 'running';
 
   $: if (visible) following = true;
@@ -63,11 +64,31 @@
     if (following) listEl.scrollTop = listEl.scrollHeight;
   }
 
+  function onWheel(event) {
+    // The scroll event arrives asynchronously while live updates land several
+    // times a second: without a synchronous intent signal the next
+    // afterUpdate re-pinned the list before `following` could flip, and a
+    // manual wheel scroll looked frozen. Wheel-up is that intent signal.
+    if (event.deltaY < 0) following = false;
+  }
+
+  function onPointerDown(event) {
+    // Scrollbar drags and touch gestures never fire a wheel event; the
+    // pointerdown is the earliest synchronous intent. Only the list itself
+    // (the scrollbar strip) and touch count — clicking a line or the evidence
+    // buttons must not silently stop following. Returning to the bottom
+    // re-arms following through onScroll.
+    if (event.pointerType === 'touch' || event.target === listEl) following = false;
+  }
+
   afterUpdate(() => {
     if (visible && following && listEl &&
-        ($liveTranscript.length !== lastCount || $liveQuestionHistory.length !== lastQaCount)) {
+        ($liveTranscript.length !== lastCount
+          || $liveQuestionHistory.length !== lastQaCount
+          || !!$liveQuestionError !== lastQaError)) {
       lastCount = $liveTranscript.length;
       lastQaCount = $liveQuestionHistory.length;
+      lastQaError = !!$liveQuestionError;
       listEl.scrollTop = listEl.scrollHeight;
     }
   });
@@ -94,6 +115,13 @@
     if (!clean || liveAsking) return;
     lastSubmitted = clean;
     if (await askLiveQuestion(clean)) qaText = '';
+  }
+
+  async function retryLiveQuestion() {
+    // The composer text is already cleared after a successful ask; the last
+    // submitted question is the only copy left for the Retry card.
+    if (!lastSubmitted || liveAsking) return;
+    await askLiveQuestion(lastSubmitted);
   }
 
   function qaKeydown(event) {
@@ -143,7 +171,7 @@
         <span>{$t('live.behind', { seconds: lagDisplay })}</span>
       </div>
     {/if}
-    <div class="live-list" bind:this={listEl} on:scroll={onScroll}>
+    <div class="live-list" bind:this={listEl} on:scroll={onScroll} on:wheel={onWheel} on:pointerdown={onPointerDown}>
       {#each $liveTranscript as seg (`${seg.speaker}@${seg.start}@${seg.text}`)}
         <div class="line {seg.speaker === 'me' ? 'me' : seg.speaker === 'them' ? 'them' : 'unknown'} line-settle" data-start={seg.start}>
           <span class="speaker">{speakerLabel(seg, $settings.me_name, $liveThemName)}:</span>
@@ -161,7 +189,7 @@
       {#if $liveTranscript.length === 0 && !$liveUnstable.me && !$liveUnstable.them && !modelLoading && !processing}
         <div class="hint live-empty">{$t('live.empty')}</div>
       {/if}
-      {#if $liveQuestionHistory.length || liveAsking}
+      {#if $liveQuestionHistory.length || liveAsking || $liveQuestionError}
         <div class="qa-thread">
           {#each $liveQuestionHistory as item}
             <div class="qa-exchange">
@@ -198,21 +226,31 @@
               </div>
             </div>
           {/if}
+          {#if $liveQuestionError}
+            <!-- The async failure has no other home: the drawer stays open
+                 while the user watches the transcript, so the card sits in
+                 the thread with the same Retry affordance as QuestionsView. -->
+            <div class="qa-error notice danger" role="alert">
+              <div><strong>{$t('questions.failed')}</strong><span>{$msg($liveQuestionError)}</span></div>
+              {#if lastSubmitted}<button class="btn btn-ghost btn-sm" on:click={retryLiveQuestion} disabled={liveAsking}>{$t('questions.retry')}</button>{/if}
+            </div>
+          {/if}
         </div>
       {/if}
     </div>
-    <div class="qa-composer focus-halo">
-      <textarea
-        bind:value={qaText}
-        on:keydown={qaKeydown}
-        maxlength="2000"
-        rows="1"
-        placeholder={$t('live.askPlaceholder')}
-        disabled={liveAsking}
-      ></textarea>
-      <button class="btn btn-primary qa-send" on:click={submitLiveQuestion} disabled={liveAsking || !qaText.trim()} aria-label={$t('questions.send')}><ArrowUp size={16} /></button>
-    </div>
-    <div class="hint qa-hint">{$t('live.askHint')}</div>
+    <footer class="qa-composer-wrap">
+      <div class="qa-composer focus-halo">
+        <textarea
+          bind:value={qaText}
+          on:keydown={qaKeydown}
+          maxlength="2000"
+          rows="1"
+          placeholder={$t('live.askPlaceholder')}
+          disabled={liveAsking}
+        ></textarea>
+        <button class="btn btn-primary qa-send" on:click={submitLiveQuestion} disabled={liveAsking || !qaText.trim()} aria-label={$t('questions.send')}><ArrowUp size={16} /></button>
+      </div>
+    </footer>
   </div>
 {/if}
 
@@ -273,11 +311,19 @@
   .qa-source-text { min-width: 0; color: var(--text-dim); font-size: var(--font-size-control); line-height: var(--line-height-body); }
   .qa-source-text strong { color: var(--text); }
   .qa-model { margin-top: 8px; }
-  .qa-composer { display: flex; align-items: flex-end; gap: 7px; padding: 7px 7px 7px 11px; border-top: 1px solid var(--border); background: var(--bg-elev-2); }
+  /* Same recipe as the Questions composer (variant A): the footer carries the
+     top border and 12px side insets, the rounded field inside owns the
+     focus-halo. A full-width borderless strip had its halo sliced by the
+     drawer's overflow:hidden and lost its accent border to the shared
+     .focus-halo:focus-within rule (equal specificity, later bundle order). */
+  .qa-composer-wrap { flex: 0 0 auto; padding: 8px 12px 10px; border-top: 1px solid var(--border); }
+  .qa-composer { display: flex; align-items: flex-end; gap: 8px; padding: 7px 7px 7px 11px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev-2); }
   .qa-composer textarea { min-height: 32px; max-height: 84px; flex: 1; resize: none; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .qa-send { width: 32px; height: 32px; flex: 0 0 32px; display: grid; place-items: center; }
   .qa-send:disabled { opacity: 0.42; cursor: default; }
-  .qa-hint { padding: 0 12px 7px; text-align: right; }
+  .qa-error { margin-top: 2px; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--font-size-control); }
+  .qa-error div { display: flex; flex-direction: column; gap: 2px; }
+  .qa-error button { padding: 7px 9px; }
   /* Status strip: model warmup and in-flight window processing. The live
      elapsed counter is what tells a user on a slow CPU the app is working,
      not hung. */

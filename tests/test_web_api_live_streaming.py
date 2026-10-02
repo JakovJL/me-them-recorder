@@ -49,7 +49,7 @@ def test_live_model_download_reports_progress_and_final_snapshot(monkeypatch):
     import live_model_manager
 
     api = _api()
-    api._configuration_locked = lambda: False
+    api._configuration_locked = lambda **_kwargs: False
     monkeypatch.setattr(
         live_model_manager,
         "download_model",

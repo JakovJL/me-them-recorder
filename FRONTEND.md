@@ -244,10 +244,18 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   cannot look frozen at its last percentage. `transcription_warning` is the
   persistent payload when text succeeded but the speaker-separation pass
   failed (also part of initial state).
-- `live_lag` (streaming worker only): seconds of voiced speech without text
-  back. `liveLag` / `liveLagKnown` distinguish "caught up" from "not
-  measured" (the chunked worker never sends one); the drawer warns once per
-  recording past 10 s through the message log, shows the reading
+- `transcription_state` describes the **final** transcription pass only
+  (running/ready/error for retries and post-Stop finals). Live recording has
+  its own `live_state` / `live_delta`; the live worker never marks
+  `transcription_state=running`, so the meeting-meta fields and view
+  navigation stay available for the whole live recording (only the actual
+  final pass hides the fields and locks the views).
+- `live_lag` (streaming worker only): seconds the drawer's text is behind
+  the recording clock — captured-but-not-yet-fed audio plus voiced audio fed
+  without text back, so a slow runtime grows honestly instead of resetting on
+  partial updates. `liveLag` / `liveLagKnown` distinguish "caught up" from
+  "not measured" (the chunked worker never sends one); the drawer warns once
+  per recording past 10 s through the message log, shows the reading
   continuously, and switches to a warning tone past 5 s; one summary line
   is logged per session.
 - `analysis_phase` (two payload shapes): coarse dicts `{"phase":
@@ -572,7 +580,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   drag / minimize / × (× hides to tray; it never stops work), and the
   full-screen toggle (F11; Escape leaves full screen while no dialog owns
   the key; the state persists as `window_fullscreen`). The tally
-  lamp renders only while a session is actually live.
+  lamp renders only while a session is actually live — and only outside the
+  recorder view, where the central transport is the single recording signal
+  (on the recorder screen the tally and the sidebar recording plate would be
+  duplicate announcements of the same state).
 - `Sidebar.svelte` — nav + mode/language and mic/loopback selectors (all
   themed `Dropdown`s, an explicit Auto system-output option; the mode rows
   use short `mode.*` labels and a «!» hint from `mode.*.hint`) + the
@@ -590,7 +601,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   `modelSelectionLocked`: a running download locks the picker, while a
   model prewarm does not, so the user can switch models while one is still
   loading into memory (the backend warms the new pick after the current
-  load lands). Nemotron/native engines carry their own hints
+  load lands). A running summary/Q&A does not lock the Type, Model, or
+  language selectors either — the pick only shapes the NEXT transcription
+  and the job snapshots its provider/model/key at admission; mode, devices,
+  and Settings keep the full lock (`selectionLocked` vs `locked`).
+  Nemotron/native engines carry their own hints
   and Model groups; the live section shows Off | By chunks for
   Whisper/Groq, states always-on for Nemotron, and final-only for native.
   Room/Online options are disabled with a hint when the runtime is the
@@ -604,9 +619,13 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   body cross-fades idle → recording → paused → saving → save-error →
   model download → download error → prewarm → transcribing (+ Cancel) →
   error → result passport → source-ready; `modelDownload`/`modelPrewarm`
-  stages are `modelDownloadRelevant`-gated) + the per-channel download
+  stages are `modelDownloadRelevant`-gated; on the recorder view the
+  recording/paused branch hides entirely — the central transport already
+  shows it and the branch has no actions) + the per-channel download
   plates (see the styling note below: one running plate per channel, plus
-  a live-failure plate with Retry, all muted while Settings is open) + the
+  a live-failure plate with Retry, all muted while Settings is open; a
+  running plate is text + percent + bar, no spinner, and an unknown total
+  renders the shared indeterminate shimmer without a fake 0%) + the
   compact source-audio
   player (`AudioPlayer.svelte`, fed by `get_meeting_audio`; the Call
   me/them tracks play in sync; hidden once the audio is gone) + the
@@ -656,7 +675,15 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   lines), auto-follow that pauses when the user scrolls up and resumes at
   the bottom, dimmed `aria-hidden` streaming tails from `liveUnstable`, a
   header copy button, and the continuous lag readout (warning tone past
-  5 s). Rendered only while `liveActive`, in normal flex flow; no
+  5 s). Auto-follow takes the scroll intent synchronously — `wheel`-up and a
+  scrollbar/touch `pointerdown` flip `following` off before the async scroll
+  event and the next `afterUpdate` could re-pin the list, so manual
+  scrolling works while lines keep arriving. The composer is the Questions
+  recipe (a bordered footer holding a rounded `focus-halo` field, so the
+  halo is never sliced by the drawer's `overflow: hidden`); the retired
+  draft note is gone. A failed live question renders a `notice danger`
+  card in the thread with Retry (re-asks the last submitted question).
+  Rendered only while `liveActive`, in normal flex flow; no
   separate recording indicator. Mounted by `Recorder.svelte`.
 - `HistoryView.svelte` — searchable, newest-first ledger: text/date
   search, provenance chips (`transcriptionModelLabel`, omitted without
@@ -922,7 +949,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   `grid-rows` collapsible (its clip hides overflow only while
   animating — once the expand settles it releases to `overflow: visible`,
   so an open Dropdown list escapes the panel instead of being sliced at
-  its bottom edge, and collapse re-arms the clip); and the themed listbox
+  its bottom edge, and collapse re-arms the clip; its grid column is
+  `minmax(0, 1fr)`, so a wide min-content child — the long unbreakable path
+  in the manual-setup JSON `<pre>` — cannot inflate the track past the
+  container and push panels/buttons out of the dialog); and the themed listbox
   that replaces every
   native `<select>` (options carry `icon` (download / spinner), `badge`,
   `percent`, `hint`; a hint renders a right-aligned «!» with a hover title

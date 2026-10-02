@@ -719,7 +719,6 @@ export default {
   'live.copy': 'Копировать текст',
   'live.empty': 'Ожидаем первые фрагменты речи…',
   'live.askPlaceholder': 'Спросите о черновике…',
-  'live.askHint': 'Черновик — распознавание может содержать ошибки',
   'live.askYou': 'Вы',
   'live.processing': 'Обработка аудио… {{seconds}} с',
   'live.processingSlow': 'Распознавание медленнее реального времени',

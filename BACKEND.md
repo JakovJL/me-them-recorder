@@ -474,7 +474,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   a newer Start can neither drain the new session, append to or overwrite
   its draft, flag it failed, nor clear the new worker's handles; with no
   newer worker active (e.g. a save-error stop) its late finalization still
-  enriches the retained draft.
+  enriches the retained draft. `_start_live_worker` clears the stale
+  transcript state (`has_transcript=false`) but never emits
+  `transcription_state=running`: live has its own `live_state` /
+  `live_delta`, and marking the final pass running hid the meeting-meta
+  fields and locked view navigation for the whole live recording.
 
 ## Native Live Runtime (`live_*`, `transcribe/streaming.py`, `transcribe/offline.py`)
 
@@ -542,11 +546,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   non-empty snapshot (10 ms between available batches; 100 ms when idle),
   avoiding a fixed polling delay per inference and preventing small
   per-window deficits from accumulating into multi-second lag.
-- `lag_seconds()`: how much **speech** (not stream distance) has been fed
-  without text back — the difference between voiced audio fed and that
-  counter's value when the recognizer last produced text, plus `pending`,
-  worse of `me`/`them`. Published as `live_lag` at most once a second;
-  reset on start/exit; one log line per recording
+- `lag_seconds(elapsed=None)`: how far the drawer's text is behind the
+  recording clock. The recognizer runs synchronously inside `feed`, so the
+  real backlog is everything captured but not yet fed — `elapsed` (the
+  pause-excluded session clock; the caller passes `session.elapsed()`, the
+  fallback is the coordinator's monotonic clock) minus the newest fed audio
+  position (`timeline_start + fed_ms`, max across `me`/`them`). `stalled`
+  (voiced audio fed without any text back) is added on top, so a recognizer
+  that answers each batch with a micro partial update cannot zero the
+  reading while the capture clock runs ahead. A healthy real-time session
+  reads only the capture-buffer latency; a runtime slower than real time
+  grows honestly. Worse of `me`/`them`. Published as `live_lag` at most
+  once a second; reset on start/exit; one log line per recording
   (`live: streaming lag peak=… final=…`). The chunked worker has no
   equivalent. `backend_info` keeps what `load_model` reported:
   `model_backend` (`vulkan`/`cpu`) is the only place that knows whether
@@ -1144,8 +1155,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   not block recording, browsing, a new transcription, or each other:
   a summary and a question run in parallel by policy 2026-09-30, with
   separate slots, snapshots, and cancel events; provider rate limits are
-  the user's call) and block configuration mutations while
-  running. Each job snapshots the transcript, its meeting stem, and a
+  the user's call) and keep the workspace-level configuration locked while
+  running — with one deliberate exemption: the transcription pick
+  (`set_engine`/`set_model`/`set_language`) and model downloads may change
+  mid-run through `_configuration_locked(ignore_analysis_jobs=True)`,
+  because they only shape the NEXT transcription and each job snapshots its
+  provider, model, and key at admission. Mode, devices, credentials, and
+  the other configuration setters keep the full lock. Each job snapshots
+  the transcript, its meeting stem, and a
   content-generation token at start; the generation bumps only on real
   content change (new recording, fresh transcription, remap, deleting the
   current meeting), not on opening another meeting — so a job publishes

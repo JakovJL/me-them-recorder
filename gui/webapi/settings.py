@@ -97,8 +97,8 @@ class SettingsMixin:
             and self._effective_runtime_device() == "cpu"
         )
 
-    def _reject_locked_configuration(self) -> bool:
-        if not self._configuration_locked():
+    def _reject_locked_configuration(self, *, ignore_analysis_jobs: bool = False) -> bool:
+        if not self._configuration_locked(ignore_analysis_jobs=ignore_analysis_jobs):
             return False
         self._put(
             "warn",
@@ -220,7 +220,11 @@ class SettingsMixin:
         return payload
 
     def set_engine(self, value: str, model: Optional[str] = None) -> dict:
-        if self._reject_locked_configuration():
+        # A running summary/question snapshots its provider, model, and key at
+        # admission, so the transcription pick may change underneath it: it
+        # only affects the NEXT transcription. Recording/transcription still
+        # lock the selection like any other capture-chain change.
+        if self._reject_locked_configuration(ignore_analysis_jobs=True):
             return {"ok": False, "error": msg("warn.settingsLocked")}
         if value not in {e.key for e in ENGINES}:
             self._put("error", msg("error.unknownEngine", value=repr(value)))
@@ -369,7 +373,9 @@ class SettingsMixin:
         return {"ok": True, "value": value}
 
     def set_model(self, value: str) -> None:
-        if self._reject_locked_configuration():
+        # Same analysis-job exemption as set_engine: the model only shapes the
+        # next transcription, and an in-flight analysis keeps its snapshot.
+        if self._reject_locked_configuration(ignore_analysis_jobs=True):
             return
         if self.settings.engine == "groq":
             self.settings.groq_model = value
@@ -381,7 +387,9 @@ class SettingsMixin:
             self._prewarm_local_engine(value)
 
     def set_language(self, value: str) -> None:
-        if self._reject_locked_configuration():
+        # Transcription language shapes the next pass only — analysis jobs
+        # snapshot their inputs at admission.
+        if self._reject_locked_configuration(ignore_analysis_jobs=True):
             return
         self.settings.language = value
         self._persist_settings()
