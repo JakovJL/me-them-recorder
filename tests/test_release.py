@@ -80,6 +80,12 @@ def test_publish_script_requires_canonical_smoked_release_and_size_gate():
     assert "function Test-GhReleaseExists" in script
     assert '$ErrorActionPreference = "Continue"' in script
     assert "if (Test-GhReleaseExists $Tag $Repository)" in script
+    # A release tag must attach to a fresh commit, not the stale bootstrap
+    # head: the script commits the notes into the releases repository before
+    # `gh release create` runs.
+    assert "release-notes/$Tag.md" in script
+    assert "contents/$NotesRelative" in script
+    assert "Get-RepoContentSha" in script
 
 
 def test_official_release_command_cannot_skip_release_gates():

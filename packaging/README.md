@@ -79,6 +79,15 @@ result, Setup filename, and SHA-256 before contacting GitHub. It creates a draft
 uploads the Setup and `SHA256SUMS.txt`, and publishes only after both assets are
 present. Alpha versions become prereleases. Publishing warns at 1.8 GiB and
 fails before GitHub's per-asset 2 GiB ceiling. A duplicate tag is rejected.
+Before creating the release, the script commits the notes as
+`release-notes/<tag>.md` on the releases repository's default branch, so the
+new tag points at a fresh commit and the repository's tags page shows the real
+release date instead of the bootstrap commit's date.
+Never delete or move a tag that has a published release: GitHub converts that
+release back to a **draft** (hiding it from the updater and public page), and
+republishing resets its public date (`published_at`) to the republish moment —
+the API has no way to set it back. The publish script never touches an
+existing tag; it only advances the branch before `gh release create`.
 
 ## Publish the Local Runtime
 

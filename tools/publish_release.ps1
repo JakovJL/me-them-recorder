@@ -38,6 +38,21 @@ function Test-GhReleaseExists {
     return $LASTEXITCODE -eq 0
 }
 
+function Get-RepoContentSha {
+    param(
+        [string]$ReleaseRepository,
+        [string]$Path
+    )
+    # Absent content is the expected first-publish path; isolate the probe
+    # from the global Stop preference exactly like Test-GhReleaseExists.
+    $ErrorActionPreference = "Continue"
+    $Sha = & gh api "repos/$ReleaseRepository/contents/$Path" --jq ".sha" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        return $null
+    }
+    return ($Sha | Select-Object -First 1)
+}
+
 if (-not (Get-Command "gh" -ErrorAction SilentlyContinue)) {
     throw "GitHub CLI (gh) не найден."
 }
@@ -119,6 +134,26 @@ $Tag = "v$Version"
 if (Test-GhReleaseExists $Tag $Repository) {
     throw "Release $Tag уже существует в $Repository"
 }
+
+# Advance the releases repository with this release's notes before the tag is
+# created. A release tag that attaches to a stale default-branch head makes
+# every tag page show the bootstrap commit's date; committing the notes first
+# gives each tag a fresh, truthful date and keeps the published notes in the
+# repository. Re-publishing the same tag updates the same file.
+$NotesRelative = "release-notes/$Tag.md"
+$NotesBase64 = [Convert]::ToBase64String(
+    [System.IO.File]::ReadAllBytes($NotesPath)
+)
+$ContentArguments = @(
+    "api", "-X", "PUT", "repos/$Repository/contents/$NotesRelative",
+    "-f", "message=release: $Tag",
+    "-f", "content=$NotesBase64"
+)
+$ExistingNotesSha = Get-RepoContentSha -ReleaseRepository $Repository -Path $NotesRelative
+if ($ExistingNotesSha) {
+    $ContentArguments += @("-f", "sha=$ExistingNotesSha")
+}
+Invoke-Gh $ContentArguments
 
 $CreateArguments = @(
     "release", "create", $Tag,
