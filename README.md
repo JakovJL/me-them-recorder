@@ -90,7 +90,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1335 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 30 files, 667 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 31 files, 680 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -102,10 +102,10 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 ## Status
 
-Current release: **v0.1.0-alpha.275** — animated question answering:
-a search lens reads conversation fragments as a reply takes shape.
-Completed answers for saved meetings persist immediately and survive reopening;
-new answers unfold, with a static alternative when animations are disabled.
+Current release: **v0.1.0-alpha.277** — Participation as a conversation score:
+speech shares sit beside aligned speaker lanes on the real meeting timeline.
+A short entrance unfolds the score; its responsive panel fills the workspace.
+Detailed metrics and a keyboard-accessible text timeline preserve the full view.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

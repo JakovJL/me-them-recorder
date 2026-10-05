@@ -849,16 +849,43 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   intersection observer are cleaned up on unmount. Cancel stays outside the
   movement, using the shared button recipe and a 32px minimum height.
 - `ParticipationView.svelte` — read-only talk-time analytics computed
-  purely in the frontend by `lib/talktime.js`: speech summary, timeline
-  ribbon, one aligned row per speaker with share of total speech (sums
-  to 100%), talk time, words/min, phrase count, average phrase length.
+  purely in the frontend by `lib/talktime.js`: a speech/silence headline,
+  large speaker shares alongside a multi-lane conversation score on one
+  real time axis, then a full-width semantic metrics table (share, talk time,
+  words/min, phrase count, average phrase length). Percentages/counts use
+  the active locale; timestamps keep their existing digital format. Long
+  names wrap; the inline-size query container explicitly flexes to fill the
+  workspace's horizontal pane (containment removes its intrinsic width).
+  Container queries stack the charts on narrow panels, with a
+  keyboard-scrollable table region. A native speech-interval disclosure
+  lazily renders a chronological text equivalent including unreliable spans;
+  Space scrolls both readouts without reaching the recording shortcut.
+  A 2.4-second entrance runs on the first visible visit to each meeting,
+  not hidden mounting: score unfolds, each lane reveals its real intervals,
+  and the share bars fill. One clip per lane avoids a layer per segment.
+  Data/numbers are final immediately; tab changes, document hiding, OS reduced
+  motion and Animations off settle the scene. Returns/renames/locale changes
+  do not replay it; a bounded 32-meeting session set is never persisted.
+  Timer/media/visibility listeners are cleaned up. Charts are hidden from AT;
+  names and metrics remain in native row/column headers, without live regions.
   Long low-density fragments (≥60 s under 30 words/min) are excluded as
   unreliable. Every diarized `speaker_id` takes its own stable palette
   hue (`participationColor` in `talktime.js`, checked before the role so
   a diarized voice never collapses into the shared them-blue); role-only
-  buckets keep the transcript colors. Nothing is written to disk, sent
+  buckets keep the transcript colors, with contrast outlines in light themes.
+  Unreliable spans have their own hatched lane and translated explanation;
+  an all-unreliable transcript has no invented share bars. Speakerless data
+  uses the shared EmptyState. Nothing is written to disk, sent
   over the bridge, or included in analysis prompts/exports by
   construction.
+  `tools/check_participation_layout.ps1` checks actual `frontend/dist` geometry
+  through an isolated fake bridge in Chromium: three window widths, all four
+  style/theme combinations and long names. It requires PowerShell 7,
+  `agent-browser` and a
+  loopback Vite dev server (`npm run dev -- --host 127.0.0.1`); run the script
+  after `npm run build`, optionally passing `-BaseUrl http://127.0.0.1:PORT`.
+  This supplements jsdom tests, which cannot detect collapsed flex geometry;
+  it does not replace live WebView2/NVDA acceptance.
 
 **Dialogs**
 
