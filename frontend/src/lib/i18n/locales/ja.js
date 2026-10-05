@@ -584,6 +584,7 @@ export default {
 'summary.phaseWrittenOne': '{{written}} 文字を受理',
 'summary.phaseWrittenFew': '{{written}} 文字を受理',
 'summary.phaseWrittenMany': '{{written}} 文字を受理',
+'summary.motionLabel': '要約を作成中',
 'summary.phaseIdle': 'モデルが考えています…',
 'summary.phaseSend': '送信',
 'summary.phaseReason': '推論',

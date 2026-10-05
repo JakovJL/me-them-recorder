@@ -584,6 +584,7 @@ export default {
 'summary.phaseWrittenOne': 'przyjęto {{written}} znak',
 'summary.phaseWrittenFew': 'przyjęto {{written}} znaki',
 'summary.phaseWrittenMany': 'przyjęto {{written}} znaków',
+'summary.motionLabel': 'Tworzenie podsumowania',
 'summary.phaseIdle': 'Model myśli…',
 'summary.phaseSend': 'Wysyłanie',
 'summary.phaseReason': 'Rozumowanie',

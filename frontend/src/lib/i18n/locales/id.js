@@ -584,6 +584,7 @@ export default {
 'summary.phaseWrittenOne': '{{written}} karakter diterima',
 'summary.phaseWrittenFew': '{{written}} karakter diterima',
 'summary.phaseWrittenMany': '{{written}} karakter diterima',
+'summary.motionLabel': 'Membuat ringkasan',
 'summary.phaseIdle': 'Model sedang berpikir…',
 'summary.phaseSend': 'Kirim',
 'summary.phaseReason': 'Penalaran',

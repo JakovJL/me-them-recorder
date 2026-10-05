@@ -494,6 +494,12 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `analysis-providers.js` — `ANALYSIS_PROVIDERS`, the one provider list
   for the AI-models section (product labels untranslated by design so
   surfaces cannot drift).
+- `summary-connections.js` — SVG connection geometry and the scene action:
+  both endpoints and curve tangents follow the cards' and sheet's actual
+  transform matrices. Six paths and their signal overlays update in the same
+  animation frame as CSS motion, without Svelte state writes. The frame loop
+  stops on unmount, document/scene hiding, OS reduced motion and app Animations
+  off; static phase changes and returning to the pane refresh its connections.
 - `models-view.js` — the one store-free module deciding what a model is
   called and how models are grouped (Models tab, history chips, and
   sidebar builders all import from here): `quantShort` /
@@ -755,13 +761,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `SummaryView.svelte` — empty / loading / ready states. Empty: title +
   description + one icon-free action row (the **Reasoning: on/off**
   toggle persisting `analysis_reasoning`, and Create). Loading: the live
-  phase card — silk-screen stepper (`merge` only when `parts > 1`),
-  crossfading phase icons with a breathing glow, the model's live
-  reasoning tail, a shimmer skeleton with the plural-aware
-  accepted-characters counter, the parts meter and elapsed clock (runs
-  only while `analysisState === 'running'`); all motion disabled under
-  reduced motion; the danger-styled **Cancel** (backend frees the slot at
-  once and emits `analysis_state=idle` + cancellation status). Ready: one continuous
+  `SummaryProgress` scene (described below), with a stable **Cancel** button
+  (backend frees the slot at once and emits `analysis_state=idle` + cancellation
+  status). Ready: one continuous
   document with inline timestamp links; the focus panel (`Expandable`)
   with sections/emphasis/instructions saved via
   `set_analysis_focus_default`; the footer shows the human-friendly model
@@ -780,6 +782,33 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   indeterminate. Clock, reasoning and prose are outside live regions. After a
   failed refresh the previous result appears with a compact Retry/error notice;
   cancellation restores the previous result without an error.
+- `SummaryProgress.svelte` — an original SVG/CSS conversation-to-document scene:
+  fragments, signal paths and a central sheet reflect actual send/reason/write/
+  merge/finalize phases. The scene and Cancel keep their DOM identity across
+  token updates. Phase changes orchestrate a fragment fan-out, a working sheet,
+  a three-sheet merge and a local outline pulse; no full-screen flashes.
+  Connections follow both paper transforms, including rotation and scaling.
+  A bounded drift keeps reasoning alive after
+  its entrance. Finished pose animations release their transforms (`backwards`
+  fill), allowing the next CSS transition to move the fragments smoothly.
+  Writing keeps the source cards visible, with flowing signals and repeated
+  line reveals, so a provider without reasoning also gets continuous activity.
+  Successful results unfold over 1.8 seconds with a perspective entrance and section
+  reveals; controls, captions and the clock stay outside the large movement.
+  A recorded clock origin survives remounts; reasoning is selectable and follows
+  the newest lines unless the user scrolls back. Accepted characters and part
+  counts use existing localized strings; the scene label exists in all 15 locales.
+  The shared `ProgressBar` exposes only real multi-part progress; its unknown
+  track is subdued and static because the scene already conveys activity.
+  No fabricated completion percentage, text or minimum waiting time. Motion
+  pauses when the document is hidden and stops under OS reduced motion or
+  app Animations off. The result enters once for a successful replacement in
+  the same meeting; opening saved results, cancellation and failure do not
+  trigger that effect. Its 2-second lifetime is consumed even in a hidden pane,
+  preventing a replay on tab return. The scene cannot flex-shrink into clipped
+  content; the hosting view scrolls, and summary action rows wrap in small windows.
+  All illustrative SVG content is hidden from AT; phase
+  announcements still come from the central feedback channel.
 - `QuestionsView.svelte` — chat-style grounded Q&A: the user's own recent
   questions as suggestions (`settings.recent_questions`, seeded at
   startup and folded after each ask) — only in the fully clean empty

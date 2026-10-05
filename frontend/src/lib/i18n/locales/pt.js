@@ -584,6 +584,7 @@ export default {
 'summary.phaseWrittenOne': '{{written}} caractere aceito',
 'summary.phaseWrittenFew': '{{written}} caracteres aceitos',
 'summary.phaseWrittenMany': '{{written}} caracteres aceitos',
+'summary.motionLabel': 'Criando o resumo',
 'summary.phaseIdle': 'O modelo está pensando…',
 'summary.phaseSend': 'Envio',
 'summary.phaseReason': 'Raciocínio',

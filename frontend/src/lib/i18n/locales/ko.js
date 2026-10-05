@@ -584,6 +584,7 @@ export default {
 'summary.phaseWrittenOne': '{{written}}자 수신됨',
 'summary.phaseWrittenFew': '{{written}}자 수신됨',
 'summary.phaseWrittenMany': '{{written}}자 수신됨',
+'summary.motionLabel': '요약 작성 중',
 'summary.phaseIdle': '모델이 생각하는 중…',
 'summary.phaseSend': '전송',
 'summary.phaseReason': '추론',

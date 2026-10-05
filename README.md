@@ -90,7 +90,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1326 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 28 files, 649 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 29 files, 658 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -102,11 +102,10 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 ## Status
 
-Current release: **v0.1.0-alpha.270** — readable notifications and calmer progress:
-toasts support dismissal and pause while being read, including inside dialogs.
-Screen-reader announcements follow meaningful stages; unknown progress stays
-indeterminate. Cancelling or failing a summary refresh preserves the previous result.
-Verified: 1326 Python tests, 649 frontend tests.
+Current release: **v0.1.0-alpha.273** — a new summary creation scene:
+conversation cards feed a living document, including without reasoning;
+connecting paths follow both moving endpoints, and the ready summary unfolds
+over 1.8 seconds. Results are never delayed; reduced motion disables the effects.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

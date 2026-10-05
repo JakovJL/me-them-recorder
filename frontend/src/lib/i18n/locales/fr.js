@@ -584,6 +584,7 @@ export default {
 'summary.phaseWrittenOne': '{{written}} caractère accepté',
 'summary.phaseWrittenFew': '{{written}} caractères acceptés',
 'summary.phaseWrittenMany': '{{written}} caractères acceptés',
+'summary.motionLabel': 'Création du résumé',
 'summary.phaseIdle': 'Le modèle réfléchit…',
 'summary.phaseSend': 'Envoi',
 'summary.phaseReason': 'Raisonnement',

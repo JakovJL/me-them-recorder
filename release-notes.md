@@ -1,23 +1,21 @@
-# Me/Them Recorder 0.1.0-alpha.270
+# Me/Them Recorder 0.1.0-alpha.273
 
-Changes since **0.1.0-alpha.269**.
+Changes since **0.1.0-alpha.270**.
 
-## Notifications and background work
+## A new summary creation scene
 
-- Notifications have a readable severity label, icon, and keyboard-accessible
-  dismiss button. Long messages wrap within the window. Their four-second
-  timer pauses during hover or keyboard focus; errors and warnings remain in
-  the current session’s Messages log after dismissal.
-- Notifications and their announcement regions remain accessible inside the
-  active dialog, including nested windows, without moving focus on arrival.
-- Summary, Q&A and live transcript containers no longer announce every token,
-  clock tick or lag update. A separate channel reports stages, completion and
-  errors; pending obsolete stages are replaced by the latest state.
-- Download, setup and analysis progress have accessible names and real values.
-  Unknown totals use an indeterminate indicator instead of a misleading 0%.
-  Async errors stay visible beside recovery actions.
-- A summary refresh keeps the previous result until the replacement succeeds.
-  Cancel, provider failure and reopening the meeting preserve its saved summary.
+- A conversation-to-document scene reflects real sending, reasoning, writing,
+  merging and finalizing stages. The scene and Cancel keep their identity
+  across streaming updates, and reasoning remains selectable and scrollable.
+- Writing keeps the conversation cards active, with flowing signals and
+  recurring line reveals, including when the model has no reasoning stream.
+- Connecting curves follow both moving paper edges through rotation, drift
+  and phase changes, keeping the cards visibly attached to the document.
+- Phase transitions open the cards, press the writing sheet, and merge three
+  pages. A successful summary unfolds over 1.8 seconds with sequential section
+  reveals; ready data is available immediately. Saved results, cancelled or
+  failed refreshes do not replay the success effect.
+- Reduced motion and app Animations off stop the connection tracking loop;
+  hiding the document pauses it and closing the scene cleans it up.
 
-Both visual styles and both themes are retained. New notification text is
-translated into all 15 interface languages. No settings or file-format migration.
+No new interface strings, provider changes or settings/data migration.

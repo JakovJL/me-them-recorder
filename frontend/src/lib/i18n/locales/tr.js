@@ -584,6 +584,7 @@ export default {
 'summary.phaseWrittenOne': '{{written}} karakter alındı',
 'summary.phaseWrittenFew': '{{written}} karakter alındı',
 'summary.phaseWrittenMany': '{{written}} karakter alındı',
+'summary.motionLabel': 'Özet oluşturuluyor',
 'summary.phaseIdle': 'Model düşünüyor…',
 'summary.phaseSend': 'Gönderme',
 'summary.phaseReason': 'Akıl Yürütme',

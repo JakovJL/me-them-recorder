@@ -581,6 +581,7 @@ export default {
 'summary.phaseWrittenOne': 'принято {{written}} знак',
 'summary.phaseWrittenFew': 'принято {{written}} знака',
 'summary.phaseWrittenMany': 'принято {{written}} знаков',
+'summary.motionLabel': 'Создаём резюме',
 'summary.phaseIdle': 'Модель думает…',
 'summary.phaseSend': 'Отправка',
 'summary.phaseReason': 'Рассуждение',

@@ -11,7 +11,7 @@ deeper docs before changing the relevant area.
 saves the text in a `me/them` speaker split. Think Granola / Tactiq, but
 local-first.
 
-- Current release: **v0.1.0-alpha.270**. The canonical number lives in
+- Current release: **v0.1.0-alpha.273**. The canonical number lives in
   `config.APP_VERSION` — that constant is the single source of truth; the
   version line here and the `README.md` "Status" section must match it. Do
   NOT grow release narratives in either file: the per-release story through
@@ -262,7 +262,7 @@ node --test --test-concurrency=1 frontend/tests/*.test.mjs
 `.venv\Scripts\python.exe -m pytest tests/ -v` directly. The system Python has
 none of the pinned dependencies, so a bare `pytest` there fails on
 `import webview` / `torch` / etc. — that is an environment problem, not a code
-regression. The `node --test` suite (28 files, 649 tests) is independent of the
+regression. The `node --test` suite (29 files, 658 tests) is independent of the
 virtualenv. Two autouse `conftest.py` guards keep the suite out of the
 developer's real profile: settings saves are stubbed and every `output` writer
 is redirected to a per-test temp directory (`tests/test_output_isolation.py`
@@ -306,7 +306,7 @@ pins this).
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1326 tests); `frontend/tests/` has 28 Node test files (649 tests) |
+| `tests/` | pytest suite (1326 tests); `frontend/tests/` has 29 Node test files (658 tests) |
 | `tools/` | Source installer, release builder, opt-in (on-request) review gate, Windows metadata/shortcuts, and `req.py` (requirement context pack + `--check` drift gate) |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the consolidated audit registry (`audits/README.md`), the per-feature superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12, compressed 2026-09-29 |

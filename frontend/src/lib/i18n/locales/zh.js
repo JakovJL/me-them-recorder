@@ -584,6 +584,7 @@ export default {
 'summary.phaseWrittenOne': '已接受 {{written}} 个字符',
 'summary.phaseWrittenFew': '已接受 {{written}} 个字符',
 'summary.phaseWrittenMany': '已接受 {{written}} 个字符',
+'summary.motionLabel': '正在生成摘要',
 'summary.phaseIdle': '模型思考中…',
 'summary.phaseSend': '发送',
 'summary.phaseReason': '推理',

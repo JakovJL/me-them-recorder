@@ -584,6 +584,7 @@ export default {
 'summary.phaseWrittenOne': '{{written}} Zeichen akzeptiert',
 'summary.phaseWrittenFew': '{{written}} Zeichen akzeptiert',
 'summary.phaseWrittenMany': '{{written}} Zeichen akzeptiert',
+'summary.motionLabel': 'Zusammenfassung entsteht',
 'summary.phaseIdle': 'Modell überlegt…',
 'summary.phaseSend': 'Senden',
 'summary.phaseReason': 'Nachdenken',

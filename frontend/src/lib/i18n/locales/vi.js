@@ -584,6 +584,7 @@ export default {
 'summary.phaseWrittenOne': 'đã nhận {{written}} ký tự',
 'summary.phaseWrittenFew': 'đã nhận {{written}} ký tự',
 'summary.phaseWrittenMany': 'đã nhận {{written}} ký tự',
+'summary.motionLabel': 'Đang tạo bản tóm tắt',
 'summary.phaseIdle': 'Mô hình đang suy nghĩ…',
 'summary.phaseSend': 'Gửi',
 'summary.phaseReason': 'Suy luận',

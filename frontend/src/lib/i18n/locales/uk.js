@@ -584,6 +584,7 @@ export default {
 'summary.phaseWrittenOne': 'прийнято {{written}} знак',
 'summary.phaseWrittenFew': 'прийнято {{written}} знаки',
 'summary.phaseWrittenMany': 'прийнято {{written}} знаків',
+'summary.motionLabel': 'Створюємо підсумок',
 'summary.phaseIdle': 'Модель думає…',
 'summary.phaseSend': 'Надсилання',
 'summary.phaseReason': 'Міркування',
