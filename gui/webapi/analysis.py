@@ -784,7 +784,8 @@ class AnalysisMixin:
             self._analyzing = True
             self._analysis_state = "running"
             self._analysis_error = ""
-            self._last_analysis = None
+            # Keep the previous result until a replacement succeeds. Cancel
+            # and provider failure must not discard an already usable summary.
             self._analysis_job_stem = self._last_stem
             self._analysis_job_gen += 1
             return (
@@ -1238,9 +1239,6 @@ class AnalysisMixin:
                 self._put("analysis_phase", {"phase": "idle"})
                 self._finish_analysis("error", _exception_msg(exc))
 
-        self._analysis_saved = False
-        self._put("analysis_done", None)
-        self._put("analysis_saved", False)
         self._put("analysis_job", True)
         self._put("analysis_error", "")
         self._put("analysis_progress", (0, 0))
@@ -1807,4 +1805,3 @@ class AnalysisMixin:
             self._put("question_state", "idle")
             self._put("status", msg("status.questionCancelled"))
         return {"ok": True}
-

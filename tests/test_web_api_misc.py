@@ -976,6 +976,39 @@ def test_load_meeting_emits_the_background_job_signal(monkeypatch, tmp_path):
     assert any(e["kind"] == "analysis_job" and e["payload"] is True for e in events)
 
 
+def test_load_meeting_keeps_saved_summary_during_refresh(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+    import output as output_module
+    from transcribe.types import Segment
+
+    saved = {"summary": "Existing summary", "model": "test", "model_name": "Test"}
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    monkeypatch.setattr(output_module, "load_saved_meeting", lambda stem: {
+        "stem": stem, "segments": [Segment(0, 5, "Text", speaker="me")],
+        "analysis": saved if stem == "refreshing" else None,
+        "saved_at": "2026-10-04T10:00:00+00:00",
+    })
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._transcribing = False
+    api._analyzing = True
+    api._analysis_job_stem = "refreshing"
+    api._asking_question = False
+    api._transcribe_state_lock = threading.Lock()
+    api._content_gen = 0
+    api._events = queue.Queue()
+    api._meeting_history = lambda: []
+
+    assert api.load_meeting("refreshing")["ok"] is True
+    assert api._analysis_state == "running"
+    assert api._last_analysis == saved
+    assert api._analysis_saved is True
+    assert any(event["kind"] == "analysis_done" and event["payload"] == saved for event in api.poll())
+    assert api.load_meeting("other")["ok"] is True
+    assert api._last_analysis is None, "the retained summary belongs only to its meeting"
+    assert api._analysis_state == "idle"
+
+
 def test_load_other_meeting_keeps_its_own_analysis_state(monkeypatch, tmp_path):
     import gui.web_api as web_api
     import output as output_module

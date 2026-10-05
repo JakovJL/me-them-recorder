@@ -4,6 +4,7 @@
   import { call, showToast } from '../lib/bridge.js';
   import { msg, t } from '../lib/i18n.svelte.js';
   import Dialog from './Dialog.svelte';
+  import { announce } from '../lib/feedback.js';
 
   // Manual external-AI draft flow: the app shows the paste-ready prompt,
   // the user runs it through ANY external AI and pastes the JSON answer
@@ -67,6 +68,7 @@
       }
       errorMessage = result?.error ? $msg(result.error) : '';
       errorDetail = String(result?.detail || '');
+      announce(errorMessage || { key: 'error.draftImportFailed' }, { urgent: true, channel: 'glossary-import' });
     } finally {
       importing = false;
     }
@@ -108,7 +110,7 @@
       ></textarea>
     </div>
     {#if errorMessage || errorDetail}
-      <div class="ext-error">
+      <div class="ext-error notice danger">
         <span class="ext-error-title">{errorMessage || $t('error.draftImportFailed')}</span>
         <span class="ext-label">{$t('glossary.externalErrorHint')}</span>
         {#if errorDetail}

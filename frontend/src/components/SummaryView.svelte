@@ -13,6 +13,7 @@
   import { visiblePhases } from '../lib/analysisPhases.js';
   import EmptyState from './EmptyState.svelte';
   import Expandable from './Expandable.svelte';
+  import ProgressBar from './ProgressBar.svelte';
   import { t, nt, msg } from '../lib/i18n.svelte.js';
   import { displayModel } from '../lib/format.js';
 
@@ -56,11 +57,6 @@
     ? $t('summary.phaseParts', { part: livePart, parts: liveParts })
     : livePhase === 'merge' ? $t('summary.phaseMerge')
     : $t('summary.phaseFinalize');
-  // The parts bar keeps the old loading branch's behavior: an indeterminate
-  // single-request run holds a quiet 18% instead of a stuck 0%.
-  $: meterPercent = $analysisProgress[1]
-    ? Math.min(100, ($analysisProgress[0] / $analysisProgress[1]) * 100)
-    : 18;
 
   // Elapsed clock: a component-local 100 ms interval that runs only while
   // the analysis is live (same pattern as LivePanel's clock). The origin
@@ -167,7 +163,7 @@
   }
 </script>
 
-<section class="summary-view" aria-live="polite">
+<section class="summary-view">
   <div class="focus-bar">
     <button class="btn btn-ghost focus-toggle" on:click={() => focusOpen = !focusOpen} aria-expanded={focusOpen}>
       {$t('summary.focusTitle')}
@@ -260,7 +256,7 @@
 
       <div class="meter">
         <span class="label">{meterLabel}</span>
-        <div class="track"><div class="fill" style={`width: ${meterPercent}%`}><div class="flow"></div></div></div>
+        <div class="track"><ProgressBar label={$t('status.analyzing')} done={$analysisProgress[0]} total={$analysisProgress[1] > 1 ? $analysisProgress[1] : 0} /></div>
         <span class="clock">{clockLabel(elapsedMs)}</span>
       </div>
 
@@ -268,7 +264,7 @@
         <button class="btn btn-danger cancel" on:click={cancelAnalysis} title={$t('summary.cancel')}>{$t('summary.cancel')}</button>
       </div>
     </div>
-  {:else if $analysisError}
+  {:else if $analysisError && !$analysis}
     <EmptyState iconVariant="danger" width="min(560px, 94%)" title={$t('summary.failed')} description={$msg($analysisError)}>
       <span slot="icon">!</span>
       <div class="empty-actions">
@@ -283,7 +279,17 @@
         <button class="btn btn-primary create" on:click={analyze} disabled={$transcriptDraft}>{$t('summary.createSummary')}</button>
       </div>
     </EmptyState>
-  {:else}
+  {/if}
+  {#if $analysisError && $analysis && !analyzing}
+    <div class="summary-error notice danger">
+      <div><strong>{$t('summary.failed')}</strong><span>{$msg($analysisError)}</span></div>
+      <div class="error-actions">
+        <button class="btn btn-ghost btn-sm" on:click={analyze}>{$t('summary.retry')}</button>
+        {#if showSettings}<button class="btn btn-ghost btn-sm" on:click={() => settingsOpen.set(true)}>{$t('summary.settings')}</button>{/if}
+      </div>
+    </div>
+  {/if}
+  {#if $analysis && !analyzing}
     <div class="summary-content mount-fade">
       <article class="summary-document">
         <section class="summary-section">
@@ -507,20 +513,16 @@
     font-family: var(--font-mono); font-size: var(--font-size-micro); letter-spacing: 0.1em;
     color: var(--text-dim); text-transform: uppercase; white-space: nowrap;
   }
-  .track { flex: 1; height: 4px; border-radius: var(--radius-full); background: rgba(200, 205, 212, 0.14); position: relative; overflow: hidden; }
-  .fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); transition: width 0.5s; }
-  .fill .flow {
-    position: absolute; inset: 0 auto 0 0; width: 60px; border-radius: inherit;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
-    animation: flow 1.1s linear infinite;
-  }
-  @keyframes flow { from { left: -60px; } to { left: 100%; } }
+  .track { flex: 1; min-width: 32px; }
   .clock { font-family: var(--font-mono); font-size: var(--font-size-caption); color: var(--text-dim); font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; }
   .cardfoot { display: flex; align-items: center; gap: 10px; margin-top: 13px; }
   .cardfoot .cancel { margin-left: auto; }
   @media (prefers-reduced-motion: reduce) {
-    .phase-icon.busy, .step.current .dot, .fill .flow, .writing div, .tail .caret { animation: none; }
+    .phase-icon.busy, .step.current .dot, .writing div, .tail .caret { animation: none; }
   }
+  .summary-error { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 12px; overflow-wrap: anywhere; }
+  .summary-error > div:first-child { min-width: 0; flex: 1 1 180px; display: flex; flex-direction: column; gap: 4px; }
+  .error-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .summary-content { flex: 1; min-height: 120px; margin-top: 16px; padding-right: 6px; user-select: text; }
   .summary-document { width: min(760px, 100%); margin: 0 auto; }
   .summary-section { padding: 18px 2px; border-top: 1px solid var(--border); }

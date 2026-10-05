@@ -22,6 +22,8 @@ import {
 
 import { tNow, initLocale } from './i18n.svelte.js';
 import { applyPhaseEvent } from './analysisPhases.js';
+import { announce, clearAnnouncement } from './feedback.js';
+import { decodeTranscriptionProgress, transcriptionLabelKey } from './transcription.js';
 import { motionReduced } from './motion.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
 
@@ -40,6 +42,19 @@ const MOTION_STORAGE_KEY = 'me-them-motion';
 // Overall percent for the titlebar status line from a (done, total) pair.
 function pctOf([done, total]) {
   return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+}
+
+function announceDownload(previous, next, channel) {
+  if (next?.error && JSON.stringify(next.error) !== JSON.stringify(previous?.error)) {
+    announce(next.error, { urgent: true, channel });
+  } else if (next?.state === 'running' && previous?.state !== 'running') {
+    announce({ key: 'rightbar.downloadingGeneric' }, { channel });
+  }
+}
+
+function transcriptionAnnouncement(stage, progress) {
+  const { phase, phaseTotal } = decodeTranscriptionProgress(...progress);
+  return `rightbar.${transcriptionLabelKey(stage, phase, phaseTotal)}`;
 }
 
 // Apply the theme attribute and remember it for the next launch.
@@ -702,9 +717,7 @@ function api() {
 export function showToast(message, kind = 'info', target = null) {
   const id = Date.now() + Math.random();
   toasts.update((t) => [...t, { id, message, kind }]);
-  setTimeout(() => {
-    toasts.update((t) => t.filter((x) => x.id !== id));
-  }, 4000);
+  announce(message, { urgent: kind === 'error' });
   if (kind === 'error' || kind === 'warn') {
     pushMessage({ kind, message, target });
   }
@@ -740,6 +753,16 @@ export function applyEvent(ev) {
       // freeze there for the whole pass.
       const key = ev.payload && typeof ev.payload === 'object' ? ev.payload.key : '';
       if (key === 'status.transcribing') break;
+      const channel = {
+        'status.analysisReady': 'summary', 'status.analysisAutosaved': 'summary', 'status.analysisSaved': 'summary',
+        'status.analysisCancelled': 'summary', 'status.questionReady': 'question',
+        'status.questionCancelled': 'question',
+        'status.transcriptionCancelled': 'transcription',
+        'status.savedRecording': 'recording',
+      }[key];
+      // These statuses originate at terminal job paths, unlike *_done events
+      // which are also replayed when opening saved meetings.
+      if (channel && JSON.stringify(ev.payload) !== JSON.stringify(get(status))) announce(ev.payload, { channel });
       status.set(ev.payload || '');
       break;
     }
@@ -760,6 +783,10 @@ export function applyEvent(ev) {
     }
     case 'devices': devices.set(ev.payload); break;
     case 'state':
+      if (ev.payload !== get(recState)) {
+        const key = { recording: 'status.recording', paused: 'status.paused', saving: 'status.savingWav' }[ev.payload];
+        if (key) announce({ key }, { channel: 'recording' });
+      }
       recState.set(ev.payload);
       if (ev.payload === 'recording') {
         // Freeze the interlocutor name for live-draft labels: a name typed
@@ -805,6 +832,9 @@ export function applyEvent(ev) {
       break;
     case 'timer': recordingElapsed.set(ev.payload); break;
     case 'transcription_stage':
+      if (ev.payload !== get(transcriptionStage)) {
+        announce({ key: transcriptionAnnouncement(ev.payload, [0, 0]) }, { channel: 'transcription' });
+      }
       transcriptionStage.set(ev.payload || 'transcribing');
       // A stage transition marks the beginning of work whose completion
       // cannot be measured yet (model load, diarization, or a long cloud
@@ -816,10 +846,15 @@ export function applyEvent(ev) {
       transcriptionProgress.set([0, 0]);
       break;
     case 'progress':
+      if (transcriptionAnnouncement(get(transcriptionStage), ev.payload) !== transcriptionAnnouncement(get(transcriptionStage), get(transcriptionProgress))) {
+        announce({ key: transcriptionAnnouncement(get(transcriptionStage), ev.payload) }, { channel: 'transcription' });
+      }
       transcriptionProgress.set(ev.payload);
       break;
     case 'warn': showToast(ev.payload, 'warn'); break;
     case 'error': {
+      clearAnnouncement('transcription');
+      clearAnnouncement('recording');
       transcriptionError.set(ev.payload || '');
       // The recorder stage panel (right sidebar) carries the retry for a failed
       // save or transcription, so the log entry points back at the recorder.
@@ -849,6 +884,9 @@ export function applyEvent(ev) {
       }
       break;
     case 'transcription_state':
+      if (ev.payload === 'running' && get(transcriptionState) !== 'running') {
+        announce({ key: 'rightbar.transcribing' }, { channel: 'transcription' });
+      }
       transcriptionState.set(ev.payload);
       if (ev.payload === 'running') {
         // The capture timer is deliberately left alone here. It freezes at its
@@ -907,6 +945,9 @@ export function applyEvent(ev) {
       break;
     }
     case 'analysis_state':
+      if (ev.payload === 'running' && get(analysisState) !== 'running') {
+        announce({ key: 'status.analyzing' }, { channel: 'summary' });
+      }
       analysisState.set(ev.payload);
       if (ev.payload === 'running') meetingTab.set('summary');
       // Leaving the running state (success, error, cancel) ends the live
@@ -930,27 +971,40 @@ export function applyEvent(ev) {
       }
       break;
     }
-    case 'analysis_phase':
+    case 'analysis_phase': {
       // Live summary-generation phase stream. The reducer enforces the
       // consumer rules: `reset` discards the accumulated tail and written
       // counter, unknown event types are ignored, and `reasoning` replaces
       // (never appends to) the tail — the bridge sends the full window each
       // time. `idle` clears the state outright.
-      analysisPhase.update((state) => applyPhaseEvent(state, ev.payload));
+      const previous = get(analysisPhase);
+      const next = applyPhaseEvent(previous, ev.payload);
+      analysisPhase.set(next);
+      if (next && (next.phase !== previous?.phase || next.part !== previous?.part || next.parts !== previous?.parts)) {
+        const keys = { reason: 'summary.phaseReasonTitle', write: 'summary.phaseWriteTitle', merge: 'summary.phaseMergeTitle', finalize: 'summary.phaseFinalizeTitle' };
+        const message = next.phase === 'send'
+          ? { key: next.parts > 1 ? 'summary.phaseSendTitle' : 'summary.phaseSendSingleTitle', params: { part: next.part, parts: next.parts } }
+          : { key: keys[next.phase] };
+        announce(message, { channel: 'summary' });
+      }
       break;
+    }
     case 'analysis_error': {
+      const changed = JSON.stringify(get(analysisError)) !== JSON.stringify(ev.payload || '');
       analysisError.set(ev.payload || '');
-      if (ev.payload) showToast(ev.payload, 'error');
+      if (ev.payload && changed) {
+        clearAnnouncement('summary');
+        showToast(ev.payload, 'error', { view: 'transcript', meetingTab: 'summary' });
+      }
       break;
     }
     case 'analysis_done':
       analysis.set(ev.payload || null);
-      // A null payload is not terminal: load_meeting re-emits it while the
-      // job for the opened meeting is still running — the phase stream
-      // continues, so the live card keeps its state. Every terminal path
+      // This event is also a workspace snapshot: load_meeting may re-emit
+      // the previous saved summary while its replacement is still running.
+      // The phase stream continues until a terminal state. Every terminal path
       // (success/error/cancel) also sends `phase: idle` or leaves `running`,
       // which clears the phase via analysis_phase / analysis_state.
-      if (ev.payload) analysisPhase.set(null);
       if (ev.payload) {
         analysisError.set('');
         meetingTab.set('summary');
@@ -963,6 +1017,9 @@ export function applyEvent(ev) {
       analysisJobRunning.set(ev.payload === true);
       break;
     case 'question_state':
+      if (ev.payload === 'running' && get(questionState) !== 'running') {
+        announce({ key: 'questions.searching' }, { channel: 'question' });
+      }
       questionState.set(ev.payload);
       if (ev.payload === 'running') {
         meetingTab.set('questions');
@@ -980,8 +1037,12 @@ export function applyEvent(ev) {
       break;
     }
     case 'question_error': {
+      const changed = JSON.stringify(get(questionError)) !== JSON.stringify(ev.payload || '');
       questionError.set(ev.payload || '');
-      if (ev.payload) showToast(ev.payload, 'error');
+      if (ev.payload && changed) {
+        clearAnnouncement('question');
+        showToast(ev.payload, 'error', { view: 'transcript', meetingTab: 'questions' });
+      }
       break;
     }
     case 'question_done':
@@ -1000,15 +1061,23 @@ export function applyEvent(ev) {
       questionHistory.set(Array.isArray(ev.payload) ? ev.payload : []);
       break;
     case 'live_question_state':
+      if (ev.payload !== get(liveQuestionState)) {
+        if (ev.payload === 'running') announce({ key: 'questions.searching' }, { channel: 'live-question' });
+        else if (ev.payload === 'idle' && get(liveQuestionState) === 'running') announce({ key: 'status.questionCancelled' }, { channel: 'live-question' });
+      }
       liveQuestionState.set(ev.payload);
       break;
     case 'live_question_error':
+      if (ev.payload && JSON.stringify(ev.payload) !== JSON.stringify(get(liveQuestionError))) {
+        announce(ev.payload, { urgent: true, channel: 'live-question' });
+      }
       liveQuestionError.set(ev.payload);
       break;
     case 'live_question_progress':
       liveQuestionProgress.set(ev.payload || [0, 0]);
       break;
     case 'live_question_done':
+      if (ev.payload && get(liveQuestionState) === 'running') announce({ key: 'status.questionReady' }, { channel: 'live-question' });
       liveQuestionHistory.update((items) => [...items, ev.payload].slice(-50));
       liveQuestionState.set('ready');
       liveQuestionError.set('');
@@ -1074,8 +1143,17 @@ export function applyEvent(ev) {
     case 'update': {
       const previous = get(updateStatus);
       updateStatus.set(ev.payload);
+      const next = ev.payload;
+      if (next?.error && JSON.stringify(next.error) !== JSON.stringify(previous?.error)) {
+        announce(next.error, { urgent: true, channel: 'update' });
+      } else if (next?.installing && !previous?.installing) {
+        announce({ key: 'update.verifying' }, { channel: 'update' });
+      } else if (next?.state !== previous?.state) {
+        const key = { downloading: 'update.downloading', cancelled: 'error.updateCancelled', ...(previous?.state === 'downloading' ? { ready: 'feedback.updateReady' } : {}) }[next?.state];
+        if (key) announce({ key }, { channel: 'update' });
+      }
       if (
-        ['available', 'ready'].includes(ev.payload?.state)
+        ['available', 'ready'].includes(ev.payload?.state) && previous?.state !== 'downloading'
         && !['available', 'ready'].includes(previous?.state)
       ) {
         showToast(tNow('update.availableToast', { version: ev.payload.available_version }), 'info');
@@ -1092,6 +1170,9 @@ export function applyEvent(ev) {
       // in the running state so the quick-card keeps its Cancel action.
       const finalizing = Boolean(meta.finalizing);
       const quality = draft ? '' : (meta.quality || 'improved');
+      if (!finalizing && ev.payload[2] !== 'saved' && get(transcriptionState) === 'running') {
+        announce({ key: 'status.savedSegments', params: { count: ev.payload[1].length } }, { channel: 'transcription' });
+      }
       transcriptSaveState.set('idle');
       transcript.set(ev.payload[1]);
       transcriptMode.set(ev.payload[2]);
@@ -1174,6 +1255,8 @@ export function applyEvent(ev) {
     }
     case 'models_state': {
       const previousDownload = get(modelDownload);
+      announceDownload(previousDownload, ev.payload?.download, 'model-download');
+      announceDownload(get(modelsState)?.live_streaming?.download, ev.payload?.live_streaming?.download, 'live-download');
       modelsState.set(ev.payload);
       modelDownload.set(ev.payload?.download ?? null);
       if (previousDownload?.state === 'running' && !ev.payload?.download) {
@@ -1185,9 +1268,11 @@ export function applyEvent(ev) {
       break;
     }
     case 'model_download':
+      announceDownload(get(modelDownload), ev.payload, 'model-download');
       modelDownload.set(ev.payload);
       break;
     case 'live_download':
+      announceDownload(get(modelsState)?.live_streaming?.download, ev.payload, 'live-download');
       modelsState.update((state) => ({
         ...state,
         live_streaming: {
@@ -1197,8 +1282,18 @@ export function applyEvent(ev) {
       }));
       break;
     case 'local_setup': {
+      const previous = get(localSetup)?.job;
+      const job = ev.payload?.job;
       localSetup.set(ev.payload);
-      if (ev.payload?.job?.state === 'complete') {
+      if (job?.error && JSON.stringify(job.error) !== JSON.stringify(previous?.error)) {
+        announce(job.error, { urgent: true, channel: 'setup' });
+      } else if (job?.state === 'running' && (previous?.state !== 'running' || job.stage !== previous?.stage)) {
+        announce({ key: `localSetup.stage.${job.stage || 'starting'}` }, { channel: 'setup' });
+      } else if (job?.state === 'cancelled' && previous?.state !== 'cancelled') {
+        announce({ key: 'error.localRuntimeCancelled' }, { channel: 'setup' });
+      }
+      if (job?.state === 'complete' && previous?.state !== 'complete') {
+        clearAnnouncement('setup');
         localSetupDialog.update((dialog) => ({ ...dialog, open: false }));
         showToast(tNow('localSetup.complete'), 'ok');
       }

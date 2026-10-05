@@ -1171,7 +1171,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   when that transcript exists) with `status.analysisAutosaved`, while a
   stale Q&A result is dropped; with `auto_save_analysis` a live result
   is written at once under `status.analysisSaved`. `load_meeting`
-  reflects a still-running job as `running`. Questions keep ≤50 runtime
+  reflects a still-running job as `running`, while retaining that meeting's
+  saved summary. Starting a refresh preserves `_last_analysis` and its saved
+  flag; only successful replacement changes them. Cancel/error therefore leave
+  the previous result usable (ANA-006), including after browsing away and back.
+  Job generations and cancellation admission remain unchanged. Questions keep ≤50 runtime
   history entries; the last six exchanges are follow-up context but
   never factual evidence. Neither cloud action starts automatically;
   starting recording/transcription or remapping resets the visible

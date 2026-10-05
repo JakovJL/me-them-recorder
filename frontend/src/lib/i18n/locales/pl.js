@@ -1,3 +1,4 @@
+import feedbackFeature from './feedback-feature.js';
 import liveFeature from './live-feature.js';
 import nemotronFeature from './nemotron-feature.js';
 import nativeFeature from './native-feature.js';
@@ -10,6 +11,7 @@ import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 
 export default {
+  ...feedbackFeature.pl,
   ...liveFeature.pl,
   ...nemotronFeature.pl,
   ...nativeFeature.pl,

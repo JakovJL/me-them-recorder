@@ -301,6 +301,13 @@ single-threaded; all state crosses the bridge one way. Startup waits for
 `pywebviewready`; the plain-browser fake API is Vite-dev-only, compiled
 out of production.
 
+Frontend announcements use a separate feedback queue: coarse stages and terminal
+statuses are spoken, while streaming prose, clocks and numeric progress remain
+readable without repeated announcements. The feedback host follows the active
+modal's accessible subtree. Summary refreshes keep the prior result until a new
+one succeeds; cancellation/error does not clear it or its saved flag, and meeting
+load restores the saved result even when a replacement job is still running.
+
 **Recording start** has one non-blocking backend admission lock, and the
 frontend shares one in-flight Start promise across button, Space-key, and
 global-hotkey intents — two bridge threads cannot both create competing

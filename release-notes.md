@@ -1,23 +1,23 @@
-# Me/Them Recorder 0.1.0-alpha.269
+# Me/Them Recorder 0.1.0-alpha.270
 
-Changes since **0.1.0-alpha.268**.
+Changes since **0.1.0-alpha.269**.
 
-## Dialogs and keyboard navigation
+## Notifications and background work
 
-- All shared dialogs keep Tab and Shift+Tab inside the active window. Nested
-  dialogs make the background inactive and restore focus to the parent and
-  then the opener. Hidden, disabled and removed controls are handled safely.
-- Rename prompts start in the text field and include it in the Tab cycle;
-  confirmations start on Cancel. Busy/setup dismissal guards remain in force.
-- Dropdowns focus an explicitly named listbox, support arrows, Home/End,
-  Enter/Space and type-ahead, and skip unavailable options. Escape closes the
-  list first; the next Escape closes the dialog. Lists fit the window edges
-  and escape scrolling-panel clipping, with a visible active-option outline.
-- Transcript actions use a keyboard-accessible disclosure with focus return.
-  Space on a button or listbox no longer triggers the recording shortcut.
-- History search uses the shared focus halo; solid keyboard outlines use the
-  readable accent in both light and dark themes. Dialog descriptions and default
-  close labels reuse translations available in all 15 interface languages.
+- Notifications have a readable severity label, icon, and keyboard-accessible
+  dismiss button. Long messages wrap within the window. Their four-second
+  timer pauses during hover or keyboard focus; errors and warnings remain in
+  the current session’s Messages log after dismissal.
+- Notifications and their announcement regions remain accessible inside the
+  active dialog, including nested windows, without moving focus on arrival.
+- Summary, Q&A and live transcript containers no longer announce every token,
+  clock tick or lag update. A separate channel reports stages, completion and
+  errors; pending obsolete stages are replaced by the latest state.
+- Download, setup and analysis progress have accessible names and real values.
+  Unknown totals use an indeterminate indicator instead of a misleading 0%.
+  Async errors stay visible beside recovery actions.
+- A summary refresh keeps the previous result until the replacement succeeds.
+  Cancel, provider failure and reopening the meeting preserve its saved summary.
 
-Both visual styles and both themes are preserved. No settings migration or
-transcript format change is required.
+Both visual styles and both themes are retained. New notification text is
+translated into all 15 interface languages. No settings or file-format migration.

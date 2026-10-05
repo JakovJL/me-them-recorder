@@ -47,7 +47,7 @@
   }
 </script>
 
-<section class="questions-view" aria-live="polite">
+<section class="questions-view">
   <div class="conversation">
     <Expandable open={$questionHistory.length === 0 && !asking && !$questionError} stretch>
       <EmptyState fill title={$t('questions.welcome')} description={$t($transcriptDraft ? 'questions.draftDesc' : 'questions.welcomeDesc')}>
@@ -103,14 +103,14 @@
         <div class="answer-card panel">
           <div class="eyebrow accent answer-label">{$t('questions.searching')}</div>
           <div class="typing"><span></span><span></span><span></span></div>
-          {#if $questionProgress[1]}<div class="question-progress">{$t('questions.processed', { done: $questionProgress[0], total: $questionProgress[1] })}</div>{/if}
+          {#if $questionProgress[1] > 0}<div class="question-progress" role="progressbar" aria-label={$t('questions.searching')} aria-valuemin="0" aria-valuemax={$questionProgress[1]} aria-valuenow={Math.min($questionProgress[1], Math.max(0, $questionProgress[0]))}>{$t('questions.processed', { done: $questionProgress[0], total: $questionProgress[1] })}</div>{/if}
           <button class="btn btn-danger btn-sm cancel-question" on:click={cancelQuestion} title={$t('questions.cancel')}>{$t('questions.cancel')}</button>
         </div>
       </div>
     {/if}
 
     <Expandable open={!!$questionError}>
-      <div class="question-error notice danger" role="alert">
+      <div class="question-error notice danger">
         <div><strong>{$t('questions.failed')}</strong><span>{$msg($questionError)}</span></div>
         {#if lastSubmitted}<button class="btn btn-ghost btn-sm" on:click={() => submitQuestion(lastSubmitted)} disabled={asking}>{$t('questions.retry')}</button>{/if}
       </div>
@@ -164,8 +164,8 @@
   .model { margin-top: 9px; }
   .question-progress { color: var(--text-dim); font-size: var(--font-size-caption); }
   .cancel-question { align-self: flex-start; margin-top: 8px; }
-  .question-error { margin: 10px 0; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--font-size-control); }
-  .question-error div { display: flex; flex-direction: column; gap: 2px; }
+  .question-error { margin: 10px 0; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; font-size: var(--font-size-control); overflow-wrap: anywhere; }
+  .question-error div { min-width: 0; flex: 1 1 180px; display: flex; flex-direction: column; gap: 2px; }
   .question-error button { padding: 7px 9px; }
   .composer-wrap { flex: 0 0 auto; padding-top: 11px; border-top: 1px solid var(--border); }
   .composer { display: flex; align-items: flex-end; gap: 8px; padding: 7px 7px 7px 11px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev-2); }

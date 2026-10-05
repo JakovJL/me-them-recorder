@@ -135,15 +135,14 @@ class HistoryMixin:
             question_running_here = (
                 self._asking_question and self._question_job_stem == loaded_stem
             )
-            if analysis_running_here:
-                self._last_analysis = None
-                self._analysis_state = "running"
-                self._analysis_saved = False
-            else:
-                self._last_analysis = saved_analysis
-                self._analysis_state = "ready" if saved_analysis else "idle"
-                # Loaded from the meeting's sidecar files: already on disk.
-                self._analysis_saved = bool(saved_analysis)
+            self._last_analysis = saved_analysis
+            self._analysis_state = (
+                "running" if analysis_running_here else
+                "ready" if saved_analysis else "idle"
+            )
+            # Even during a refresh, the sidecar remains the usable previous
+            # result until the active worker publishes its replacement.
+            self._analysis_saved = bool(saved_analysis)
             self._analysis_error = ""
             self._question_state = "running" if question_running_here else "idle"
             self._question_error = ""
@@ -441,4 +440,3 @@ class HistoryMixin:
             log.warning("copy saved meeting failed: %s", exc)
             return {"ok": False, "error": msg("error.copyFailed", message=str(exc))}
         return {"ok": True}
-

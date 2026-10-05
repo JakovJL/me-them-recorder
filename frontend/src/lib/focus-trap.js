@@ -50,9 +50,19 @@ const inertBefore = new Map();
 let sequence = 0;
 let observer;
 let focusRecovery;
+const modalSubscribers = new Set();
+let currentModalElement = null;
 export function nextDialogOrder() { return ++sequence; }
 export function hasOpenDialog() { return modals.length > 0; }
 const topModal = () => modals[modals.length - 1];
+
+// Global feedback belongs to the active dialog's accessible subtree. Notify
+// before making body siblings inert, including when a nested dialog closes.
+export function subscribeModal(callback) {
+  modalSubscribers.add(callback);
+  callback(topModal()?.element || null);
+  return () => modalSubscribers.delete(callback);
+}
 
 function setInert(element, value) {
   if (Boolean(element.inert) !== value) element.inert = value;
@@ -61,8 +71,13 @@ function setInert(element, value) {
 
 function syncLayers() {
   const top = topModal();
+  const active = top?.element || null;
+  if (active !== currentModalElement) {
+    currentModalElement = active;
+    for (const callback of modalSubscribers) callback(active);
+  }
   for (const [element, value] of inertBefore) {
-    if (!top || element === top.layer) {
+    if (!top || element === top.layer || element.parentElement !== top.layer.ownerDocument.body) {
       setInert(element, value);
       inertBefore.delete(element);
     }

@@ -272,16 +272,16 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   Deltas are throttled to 4/s by the bridge; `lib/analysisPhases.js` folds
   them into the `analysisPhase` store and ignores unknown `type`/`phase`
   values.
-- `analysis_done` with a **null** payload is not terminal: `load_meeting`
-  re-emits it while the opened meeting's job is still running, so the live
-  `analysisPhase` state — including the run's clock origin — survives the
-  workspace remount; a real result retires it, and terminal paths also
-  clear it via `phase: idle` / `analysis_state` leaving `running`.
+- `analysis_done` is also a workspace snapshot: `load_meeting` can re-emit
+  either null or a previous saved result during a refresh. Neither retires
+  `analysisPhase` or its clock origin; terminal paths clear it via `phase:
+  idle` / `analysis_state` leaving `running`. Refresh start preserves the
+  previous result; success replaces it, error/cancel keeps it available.
 - `analysis_saved` (bool): whether the summary currently in `$analysis` is
   already on disk. The backend seeds it on meeting load, on a successful
   manual save, and with the fresh-run autosave outcome (so auto-save-on
-  with an unsaved transcript honestly reads unsaved); a new run start or a
-  workspace clear resets it to `false` (fail-open: Save stays possible).
+  with an unsaved transcript honestly reads unsaved). A workspace clear resets
+  it to `false`; a refresh keeps the previous result's saved flag until success.
   The Summary actions row disables with a **Saved** label on `true`.
 - `analysis_job` (bool) / `analysisJobRunning`: whether a summary job is
   running anywhere, independent of `analysis_state` — `load_meeting`
@@ -386,12 +386,18 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 
 - `bridge.js` — wraps `window.pywebview.api`: the `poll()` loop and event
   dispatch into stores; `showToast(message, kind, target)` (the
-  four-second banner; `error`/`warn` also record into the session message
+  banner with four seconds of unpaused reading time; `error`/`warn` also record into the session message
   log via `pushMessage`; `target` = `{view, meetingTab}` jump for the
   log); theme/style/motion/locale application; startup waits for the real
   `pywebviewready` event before reading initial settings. The fake browser
   API exists only behind Vite's compile-time `DEV` flag, so it never ships
   in production bundles.
+- `feedback.js` — independent polite/urgent announcement queues, latest pending
+  stage per operation channel, locale-at-delivery translation, and pauseable
+  toast lifetime (independent pointer/focus reasons). Bridge events announce
+  coarse state changes, not token/clock/byte ticks; terminal summary/Q&A statuses
+  distinguish actual completion from replaying a saved meeting. Inline errors
+  remain readable but do not repeat the shared alert. No focus is moved by speech.
 - `i18n/` — **single source of truth** for all UI text: `index.js` (public
   API: `messages`, `UI_LANGUAGES`, `translate`, `translatePlural`,
   `translateMsg`), `interpolate.js` (`{{param}}`, numeric `{{#if n > 1}}`,
@@ -571,6 +577,8 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   radio-group order, initial focus, topmost Escape, background `inert`, and
   restoration. A mutation observer keeps focus inside when a control is
   removed, hidden or disabled; a modal with no available controls owns focus.
+  `subscribeModal` moves global feedback into the active dialog before its
+  background becomes inert, then restores it through the nested lifecycle.
 - `popup.js` — shared viewport placement for Dropdown and transcript actions:
   flips above the trigger, clamps width/height to the viewport, tracks resize
   and scrolling. Native manual popovers preserve DOM/AT ancestry while escaping
@@ -694,6 +702,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   halo is never sliced by the drawer's `overflow: hidden`); the retired
   draft note is gone. A failed live question renders a `notice danger`
   card in the thread with Retry (re-asks the last submitted question).
+  The transcript/lag/clock are not a live region; the bridge announces job
+  changes and Q&A errors through global feedback. Real processed-part counts
+  expose a named progressbar, without repeatedly speaking the transcript.
   Rendered only while `liveActive`, in normal flex flow; no
   separate recording indicator. Mounted by `Recorder.svelte`.
 - `HistoryView.svelte` — searchable, newest-first ledger: text/date
@@ -750,7 +761,7 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   accepted-characters counter, the parts meter and elapsed clock (runs
   only while `analysisState === 'running'`); all motion disabled under
   reduced motion; the danger-styled **Cancel** (backend frees the slot at
-  once and emits `analysis_state=idle` + toast). Ready: one continuous
+  once and emits `analysis_state=idle` + cancellation status). Ready: one continuous
   document with inline timestamp links; the focus panel (`Expandable`)
   with sections/emphasis/instructions saved via
   `set_analysis_focus_default`; the footer shows the human-friendly model
@@ -765,6 +776,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   outcome, manual save, loaded meeting), never inferred from statuses.
   Create, Refresh, and Save stay enabled while a parallel question runs
   (the two jobs no longer block each other, policy 2026-09-30).
+  The parts meter uses `ProgressBar`; a single request or unknown total is
+  indeterminate. Clock, reasoning and prose are outside live regions. After a
+  failed refresh the previous result appears with a compact Retry/error notice;
+  cancellation restores the previous result without an error.
 - `QuestionsView.svelte` — chat-style grounded Q&A: the user's own recent
   questions as suggestions (`settings.recent_questions`, seeded at
   startup and folded after each ask) — only in the fully clean empty
@@ -888,7 +903,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `UpdateDialog.svelte` — plain-text release notes (never rendered as
   HTML), version/date/size metadata, SHA-256 and unsigned-SmartScreen
   notices, resumable download progress/cancel, explicit
-  install-and-restart.
+  install-and-restart. `ProgressBar` exposes real download percentages only
+  when the total is known; unknown totals are indeterminate. Phase/error
+  announcements are shared with toasts, with inline error text kept for recovery.
 - `ExitConfirmDialog.svelte` — Keep working / Exit now / Wait and save,
   with initial focus on Keep working, focus trap, Escape, and focus
   restore.
@@ -901,6 +918,8 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   dismissing a repeat prompt preserves the working selection; a failed
   settings persist restores the previous engine/mode and reports the
   error instead of claiming success.
+  Stage changes use the shared announcer; byte ticks do not. Named download
+  progress is indeterminate until the backend reports a total.
 - `FirstRunGuide.svelte` — the icon-free mic → path → personalize wizard
   on the pure `lib/guide.js` machine, framed by a "Step N of 3" counter
   with a three-segment track and a Back button (returning never clears
@@ -978,7 +997,16 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   (newest-first, per-kind coloring, empty state, Clear, click-through to
   the entry's `{view, meetingTab}`; navigation obeys the capture/transcription
   lock; reachable from every view including History) and the four-second
-  transient toast layer.
+  transient toast layer. Toasts have localized severity text plus icons, wrap
+  long content within the viewport, pause their timer on hover/focus, and dismiss
+  by ID without clearing the log. Dismissal preserves keyboard focus. Two empty
+  announcement regions mount before events; only the changed message is spoken.
+  The feedback host follows the active modal's DOM/AT subtree, while a native
+  manual popover keeps visible toasts above clipping and modal layers (fixed
+  positioning fallback on older runtimes). The log remains session-only.
+- `ProgressBar.svelte` — shared named `progressbar`, 0–100 range and a clamped
+  value only for known totals; unknown progress omits `aria-valuenow`. Uses the
+  `theme.css` progress recipe with OS/app reduced-motion support.
 - `EmptyState.svelte`, `Expandable.svelte`, `Dropdown.svelte` — shared
   primitives: the tinted-icon empty state; the reduced-motion-safe
   `grid-rows` collapsible (its clip hides overflow only while

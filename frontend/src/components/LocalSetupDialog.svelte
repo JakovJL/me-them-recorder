@@ -1,5 +1,7 @@
 <script>
   import Dialog from './Dialog.svelte';
+  import ProgressBar from './ProgressBar.svelte';
+  import { progressPercent } from '../lib/feedback.js';
   import { call, showToast } from '../lib/bridge.js';
   import {
     desiredSettingsSection,
@@ -15,7 +17,7 @@
   $: running = job.state === 'running';
   $: total = Number(job.total_bytes || 0);
   $: done = Number(job.done_bytes || 0);
-  $: progress = total > 0 ? Math.min(100, Math.max(0, done / total * 100)) : 0;
+  $: progress = progressPercent(done, total);
   $: initial = $localSetupDialog.context === 'initial';
 
   function close() {
@@ -116,14 +118,14 @@
 
       {#if running}
         <div class="download-progress">
-          <div><span>{stageLabel(job.stage)}</span><strong>{Math.round(progress)}%</strong></div>
-          <div class="progress progress-lg track"><div class="progress-fill" style={`width:${progress}%`}></div></div>
+          <div><span>{stageLabel(job.stage)}</span>{#if progress !== null}<strong>{Math.round(progress)}%</strong>{/if}</div>
+          <div class="track"><ProgressBar label={stageLabel(job.stage)} {done} {total} large /></div>
           {#if total > 0}<small>{formatBytes(done, $t)} / {formatBytes(total, $t)}</small>{/if}
         </div>
       {/if}
 
       {#if job.error}
-        <div class="error">{$msg(job.error)}</div>
+        <div class="error notice danger"><strong>{$t('feedback.error')}</strong><span>{$msg(job.error)}</span></div>
       {/if}
 
     <svelte:fragment slot="footer">
@@ -151,7 +153,8 @@
   .privacy, .cloud, .warning { margin-top: 9px; padding: 9px 12px; font-size: var(--font-size-control); }
   .download-progress { margin-top: 16px; }
   .download-progress > div:first-child { display: flex; justify-content: space-between; gap: 12px; }
+  .download-progress strong { flex-shrink: 0; font-variant-numeric: tabular-nums; }
   .track { margin: 7px 0 5px; }
   .download-progress small { color: var(--text-dim); }
-  .error { margin-top: 12px; padding: 10px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); color: var(--danger-text); }
+  .error { margin-top: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; user-select: text; }
 </style>

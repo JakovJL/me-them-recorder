@@ -422,7 +422,7 @@ describe('live drawer questions', () => {
       await tick();
       const card = document.querySelector('.qa-error.notice.danger');
       assert.ok(card, 'the silent failure now leaves a card in the thread');
-      assert.equal(card.getAttribute('role'), 'alert');
+      assert.equal(card.getAttribute('role'), null, 'the global announcer owns this error, not a second nested alert');
       assert.match(card.textContent, /boom/, 'the provider message is shown');
       const retry = card.querySelector('button');
       assert.ok(retry, 'Retry is offered for the last submitted question');
