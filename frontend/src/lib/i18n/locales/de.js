@@ -70,6 +70,7 @@ export default {
   'status.savedFile': '{{name}} gespeichert',
   'warn.settingsLocked': 'Die Einstellungen sind während Aufnahme, Speichern, Transkription, Analyse oder Antwort gesperrt.',
   'warn.settingsSaveFailed': 'Einstellungen konnten nicht gespeichert werden. Die Änderung gilt nur bis zum Schließen der App.',
+  'warn.questionSaveFailed': 'Der Fragenverlauf konnte nicht gespeichert werden. Die Antwort bleibt verfügbar. Speichern Sie das Transkript, bevor Sie diese Besprechung verlassen.',
   'warn.cloudEngine': 'Cloud-Engine: Audio wird an den Groq-Server gesendet.',
   'localSetup.titleInitial': 'Lokale Transkription vorbereiten?',
   'localSetup.titleRepeat': 'Lokale Transkription ist noch nicht installiert',

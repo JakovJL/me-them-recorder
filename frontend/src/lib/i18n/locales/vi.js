@@ -70,6 +70,7 @@ export default {
   'status.savedFile': 'Đã lưu {{name}}',
   'warn.settingsLocked': 'Cài đặt bị khóa trong khi ghi, lưu, phiên âm, phân tích hoặc trả lời.',
   'warn.settingsSaveFailed': 'Không thể lưu cài đặt. Thay đổi chỉ áp dụng cho đến khi ứng dụng đóng.',
+  'warn.questionSaveFailed': 'Không thể lưu lịch sử câu hỏi. Câu trả lời vẫn còn. Hãy lưu bản chép lời trước khi rời cuộc họp này.',
   'warn.cloudEngine': 'Công cụ đám mây: âm thanh được gửi đến máy chủ Groq.',
   'localSetup.titleInitial': 'Chuẩn bị phiên âm cục bộ?',
   'localSetup.titleRepeat': 'Phiên âm cục bộ chưa được cài đặt',

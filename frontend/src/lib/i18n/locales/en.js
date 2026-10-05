@@ -64,6 +64,7 @@ export default {
   'status.draftSaved': 'Draft saved: {{name}}',
   'warn.settingsLocked': 'Settings are locked during recording, saving, transcription, analysis, or answering.',
   'warn.settingsSaveFailed': 'Could not save settings. Change applies only until the app closes.',
+  'warn.questionSaveFailed': 'Could not save the question history. The answer is still available. Save the transcript before leaving this meeting.',
   'warn.cloudEngine': 'Cloud engine: audio is sent to the Groq server.',
   'localSetup.titleInitial': 'Prepare local transcription?',
   'localSetup.titleRepeat': 'Local transcription is not installed yet',

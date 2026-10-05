@@ -70,6 +70,7 @@ export default {
   'status.savedFile': 'Tersimpan {{name}}',
   'warn.settingsLocked': 'Pengaturan terkunci selama perekaman, penyimpanan, transkripsi, analisis, atau penjawaban.',
   'warn.settingsSaveFailed': 'Tidak dapat menyimpan pengaturan. Perubahan hanya berlaku hingga aplikasi ditutup.',
+  'warn.questionSaveFailed': 'Riwayat pertanyaan tidak dapat disimpan. Jawaban masih tersedia. Simpan transkrip sebelum meninggalkan rapat ini.',
   'warn.cloudEngine': 'Mesin cloud: audio dikirim ke server Groq.',
   'localSetup.titleInitial': 'Siapkan transkripsi lokal?',
   'localSetup.titleRepeat': 'Transkripsi lokal belum terpasang',

@@ -1309,11 +1309,15 @@ class AnalysisMixin:
 
     def _finish_question(self, state: str, error: str | dict = "") -> None:
         with self._transcribe_state_lock:
-            self._asking_question = False
-            self._question_job_stem = None
-            self._question_thread = None
-            self._question_state = state
-            self._question_error = error
+            self._finish_question_locked(state, error)
+
+    def _finish_question_locked(self, state: str, error: str | dict = "") -> None:
+        """Retire the slot and publish its state while holding the state lock."""
+        self._asking_question = False
+        self._question_job_stem = None
+        self._question_thread = None
+        self._question_state = state
+        self._question_error = error
         self._put("question_error", error)
         self._put("question_state", state)
 
@@ -1465,22 +1469,40 @@ class AnalysisMixin:
                         self._asking_question = False
                         self._question_job_stem = None
                         self._question_thread = None
-                if not publish:
-                    # The user left this transcript while the request was in
-                    # flight; the answer belongs to a meeting that is no longer
-                    # current (browsing back to the same meeting still publishes).
-                    return
-                # Drop the answer if the user cancelled while the last in-flight
-                # request was finishing (no history append, no UI update).
-                if cancel.is_set():
-                    self._finish_question("idle")
-                    self._put("status", msg("status.questionCancelled"))
-                    return
-                self._question_history.append(entry)
-                self._question_history = self._question_history[-50:]
-                self._put("question_done", entry)
-                self._put("status", msg("status.questionReady"))
-                self._finish_question("ready")
+                        return
+                    # Keep cancellation, persistence and publication in one
+                    # state-lock transaction. A concurrent load/cancel cannot
+                    # replace the chat or retire this slot halfway through.
+                    if cancel.is_set():
+                        self._finish_question_locked("idle")
+                        self._put("status", msg("status.questionCancelled"))
+                        return
+                    completed_history = (self._question_history + [entry])[-50:]
+                    save_failed = False
+                    saved = False
+                    from config import OUTPUT_DIR
+                    from output import write_qa_history
+
+                    with self._output_guard():
+                        # An unsaved transcript still uses the explicit Save
+                        # flow. Never create an orphan chat for a missing file.
+                        if job_stem and (OUTPUT_DIR / f"{job_stem}.json").is_file():
+                            try:
+                                write_qa_history(
+                                    completed_history, job_stem, out_dir=OUTPUT_DIR
+                                )
+                                saved = True
+                            except Exception:  # noqa: BLE001
+                                log.exception("could not save Q&A for %s", job_stem)
+                                save_failed = True
+                    self._question_history = completed_history
+                    self._put("question_done", entry)
+                    self._put("status", msg("status.questionReady"))
+                    self._finish_question_locked("ready")
+                    if save_failed:
+                        self._put("warn", msg("warn.questionSaveFailed"))
+                if saved:
+                    self._emit_meeting_history()
             except _root()._AnalysisCancelled:
                 # Explicit user cancel observed at a checkpoint: the cancel
                 # handler may have already released the slot and bumped the gen

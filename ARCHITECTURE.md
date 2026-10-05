@@ -387,8 +387,13 @@ composer snapshots `_live_segments` and answers through the same transport
 adopts the live thread into the workspace history
 (`_adopt_live_questions`). Q&A chat persists with the meeting as
 `<stem>.qa.json` (`output.write_qa_history` / `load_qa_history`), is
-restored on load via `question_restore`, and is deleted with the meeting;
-unlike analysis it survives transcript content changes because it is a
+restored on load via `question_restore`, and is deleted with the meeting.
+Each completed question for the current saved meeting writes this sidecar
+atomically before its answer is published. Completion and the sidecar re-read
+on load share the state → output lock order, so reopening cannot restore an
+older chat snapshot. A failed write preserves the previous file and the live
+answer, with a localized warning and retry through transcript Save.
+Unlike analysis it survives transcript content changes because it is a
 chat log. History lists `has_qa` alongside `has_analysis`.
 
 **Analysis/Q&A behavior** (transports, catalogs, streaming, usage, and

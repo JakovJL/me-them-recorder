@@ -70,6 +70,7 @@ export default {
   'status.savedFile': '{{name}} を保存しました',
   'warn.settingsLocked': '録音、保存、文字起こし、分析、または回答中は設定がロックされます。',
   'warn.settingsSaveFailed': '設定を保存できませんでした。変更はアプリを閉じるまで有効です。',
+  'warn.questionSaveFailed': '質問履歴を保存できませんでした。回答は引き続き表示されています。この会議を離れる前に文字起こしを保存してください。',
   'warn.cloudEngine': 'クラウドエンジン：音声が Groq サーバーに送信されます。',
   'localSetup.titleInitial': 'ローカル文字起こしを準備しますか？',
   'localSetup.titleRepeat': 'ローカル文字起こしがまだインストールされていません',

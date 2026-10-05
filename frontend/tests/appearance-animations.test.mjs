@@ -47,8 +47,9 @@ describe('quiet entrances', () => {
     assert.doesNotMatch(component('SummaryView.svelte'), /class="summary-content mount-fade"/);
   });
 
-  test('a new grounded answer reuses the shared mount fade', () => {
-    assert.match(component('QuestionsView.svelte'), /class="answer-card panel mount-fade"/);
+  test('answer entrances belong to fresh completions rather than mounting saved history', () => {
+    assert.doesNotMatch(component('QuestionsView.svelte'), /class="answer-card panel mount-fade"/);
+    assert.match(component('QuestionsView.svelte'), /class:fresh=\{item === completedItem\}/);
   });
 });
 

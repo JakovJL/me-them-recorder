@@ -70,6 +70,7 @@ export default {
   'status.savedFile': '{{name}}이(가) 저장되었습니다',
   'warn.settingsLocked': '녹음, 저장, 전사, 분석 또는 답변 중에는 설정이 잠깁니다.',
   'warn.settingsSaveFailed': '설정을 저장할 수 없습니다. 변경 사항은 앱을 닫을 때까지만 적용됩니다.',
+  'warn.questionSaveFailed': '질문 기록을 저장하지 못했습니다. 답변은 계속 확인할 수 있습니다. 이 회의를 나가기 전에 녹취록을 저장하세요.',
   'warn.cloudEngine': '클라우드 엔진: 오디오가 Groq 서버로 전송됩니다.',
   'localSetup.titleInitial': '로컬 전사를 준비하시겠습니까?',
   'localSetup.titleRepeat': '로컬 전사가 아직 설치되지 않았습니다',

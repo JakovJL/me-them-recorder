@@ -70,6 +70,7 @@ export default {
   'status.savedFile': '{{name}} kaydedildi',
   'warn.settingsLocked': 'Ayarlar; kayıt, kaydetme, transkripsiyon, analiz veya yanıtlama sırasında kilitlidir.',
   'warn.settingsSaveFailed': 'Ayarlar kaydedilemedi. Değişiklik yalnızca uygulama kapanana kadar geçerlidir.',
+  'warn.questionSaveFailed': 'Soru geçmişi kaydedilemedi. Yanıt hâlâ kullanılabilir. Bu toplantıdan ayrılmadan önce transkripti kaydedin.',
   'warn.cloudEngine': 'Bulut motoru: ses Groq sunucusuna gönderilir.',
   'localSetup.titleInitial': 'Yerel transkripsiyon hazırlansın mı?',
   'localSetup.titleRepeat': 'Yerel transkripsiyon henüz yüklü değil',

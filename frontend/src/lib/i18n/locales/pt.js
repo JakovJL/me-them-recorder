@@ -70,6 +70,7 @@ export default {
   'status.savedFile': 'Salvo {{name}}',
   'warn.settingsLocked': 'As configurações estão bloqueadas durante gravação, salvamento, transcrição, análise ou resposta.',
   'warn.settingsSaveFailed': 'Não foi possível salvar as configurações. A alteração se aplica apenas até fechar o aplicativo.',
+  'warn.questionSaveFailed': 'Não foi possível guardar o histórico de perguntas. A resposta continua disponível. Guarde a transcrição antes de sair desta reunião.',
   'warn.cloudEngine': 'Motor na nuvem: o áudio é enviado ao servidor Groq.',
   'localSetup.titleInitial': 'Preparar transcrição local?',
   'localSetup.titleRepeat': 'A transcrição local ainda não está instalada',

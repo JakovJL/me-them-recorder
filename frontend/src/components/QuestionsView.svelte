@@ -1,8 +1,9 @@
 <script>
+  import { onDestroy } from 'svelte';
   import { ArrowUp, Clock3, MessageCircle } from 'lucide-svelte';
   import {
-    questionState, questionError, questionProgress, questionHistory,
-    transcriptDraft, settings, themName,
+    questionState, questionError, questionProgress, questionHistory, questionCompletion,
+    transcriptDraft, settings, themName, currentMeeting,
   } from '../lib/store.js';
   import { speakerLabel } from '../lib/speaker.js';
   import { askQuestion, cancelQuestion } from '../lib/recorder.js';
@@ -11,6 +12,7 @@
   import { displayModel } from '../lib/format.js';
   import EmptyState from './EmptyState.svelte';
   import Expandable from './Expandable.svelte';
+  import QuestionProgress from './QuestionProgress.svelte';
 
   const suggestionKeys = [
     'questions.sugDecisions',
@@ -21,8 +23,34 @@
   let questionText = '';
   let lastSubmitted = '';
   let questionInput;
+  let loadingRow;
+  let showSubmitted = false;
 
   $: asking = $questionState === 'running';
+  let completedItem = null;
+  let completionTimer;
+  $: revealAnswer($questionCompletion, $questionState, $currentMeeting?.stem);
+  $: revealRequest(asking, loadingRow, showSubmitted);
+  function revealRequest(running, row, requested) {
+    if (!running || !row || !requested) return;
+    showSubmitted = false;
+    // Only a user's new submission reveals its card; progress never scrolls
+    // someone away from earlier answers they chose to read.
+    queueMicrotask(() => { if (row.isConnected) row.scrollIntoView?.({ block: 'nearest', behavior: 'auto' }); });
+  }
+  function revealAnswer(marker, state, stem) {
+    clearTimeout(completionTimer);
+    const remaining = marker ? marker.at + 2000 - Date.now() : 0;
+    completedItem = state === 'ready' && marker?.stem === stem && remaining > 0
+      && !marker.entry.answer?.not_found ? marker.entry : null;
+    // Wall-clock expiry consumes hidden/off completions as well as visible ones.
+    if (completedItem) completionTimer = setTimeout(() => { completedItem = null; }, remaining);
+  }
+  onDestroy(() => clearTimeout(completionTimer));
+  function settleAnswer(item) {
+    // Keyboard interaction makes the source fully visible and stationary.
+    if (item === completedItem) questionCompletion.set(null);
+  }
   $: recents = ($settings.recent_questions || []).filter(
     (q) => typeof q === 'string' && q.trim()
   );
@@ -31,7 +59,9 @@
     const clean = value.trim();
     if (!clean || asking || $transcriptDraft) return;
     lastSubmitted = clean;
+    showSubmitted = true;
     if (await askQuestion(clean)) questionText = '';
+    else showSubmitted = false;
   }
 
   function questionKeydown(event) {
@@ -73,7 +103,7 @@
         <div class="user-row"><div class="user-bubble">{item.question}</div></div>
         <div class="assistant-row">
           <div class="assistant-mark"><MessageCircle size={15} /></div>
-          <div class="answer-card panel mount-fade" class:not-found={item.answer.not_found}>
+          <div class="answer-card panel" class:fresh={item === completedItem} class:not-found={item.answer.not_found}>
             {#if item.draft}<span class="draft-badge">{$t('questions.draftBadge')}</span>{/if}
             <div class="eyebrow accent answer-label">{$t('questions.answerLabel')}</div>
             <div class="answer-text">{item.answer.answer}</div>
@@ -81,7 +111,7 @@
               <div class="evidence">
                 <div class="evidence-title">{$t('questions.evidenceTitle')}</div>
                 {#each item.answer.evidence as source}
-                  <button class="source" on:click={() => goToTranscript(source)} title={$t('common.openInTranscript')}>
+                  <button class="source" on:focus={() => settleAnswer(item)} on:click={() => goToTranscript(source)} title={$t('common.openInTranscript')}>
                     <span class="source-time"><Clock3 size={12} />{itemTimestamp(source)}</span>
                     <span class="source-text">{#if source.speaker}<strong>{speakerLabel(source, $settings.me_name, $themName)}:</strong>{/if} «{source.excerpt}»</span>
                   </button>
@@ -98,13 +128,10 @@
     {/each}
 
     {#if asking}
-      <div class="assistant-row loading-answer">
+      <div class="assistant-row loading-answer" bind:this={loadingRow}>
         <div class="assistant-mark"><MessageCircle size={15} /></div>
         <div class="answer-card panel">
-          <div class="eyebrow accent answer-label">{$t('questions.searching')}</div>
-          <div class="typing"><span></span><span></span><span></span></div>
-          {#if $questionProgress[1] > 0}<div class="question-progress" role="progressbar" aria-label={$t('questions.searching')} aria-valuemin="0" aria-valuemax={$questionProgress[1]} aria-valuenow={Math.min($questionProgress[1], Math.max(0, $questionProgress[0]))}>{$t('questions.processed', { done: $questionProgress[0], total: $questionProgress[1] })}</div>{/if}
-          <button class="btn btn-danger btn-sm cancel-question" on:click={cancelQuestion} title={$t('questions.cancel')}>{$t('questions.cancel')}</button>
+          <QuestionProgress progress={$questionProgress} onCancel={cancelQuestion} />
         </div>
       </div>
     {/if}
@@ -151,6 +178,20 @@
   .assistant-mark { width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center; border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); }
   .answer-card { min-width: 0; flex: 1; padding: 12px; border-radius: var(--radius-sm) 12px 12px 12px; }
   .answer-card.not-found .answer-text { color: var(--text-dim); }
+  .answer-card.fresh { position: relative; transform-origin: 20% 0; animation: answer-unfold 1800ms cubic-bezier(0.22, 0.68, 0.26, 1) both; }
+  .answer-card.fresh::before { content: ''; position: absolute; top: -1px; left: 12px; right: 12px; height: 2px; background: var(--accent-ink); transform-origin: left; pointer-events: none; animation: answer-streak 1200ms ease-out both; }
+  .fresh .answer-text { animation: answer-text-arrive 950ms cubic-bezier(0.22, 0.68, 0.26, 1) both; }
+  .fresh .evidence { animation: answer-text-arrive 950ms cubic-bezier(0.22, 0.68, 0.26, 1) 240ms both; }
+  .fresh .model { animation: answer-text-arrive 950ms cubic-bezier(0.22, 0.68, 0.26, 1) 420ms both; }
+  @keyframes answer-unfold { from { opacity: 0.2; transform: perspective(900px) rotateX(-10deg) translateY(22px) scale(0.96); } to { opacity: 1; transform: perspective(900px) rotateX(0) translateY(0) scale(1); } }
+  @keyframes answer-text-arrive { from { opacity: 0; transform: translateY(10px); clip-path: inset(0 0 100% 0); } to { opacity: 1; transform: translateY(0); clip-path: inset(0); } }
+  @keyframes answer-streak { 0% { opacity: 0; transform: scaleX(0); } 30% { opacity: 0.75; } 80% { transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(1); } }
+  @media (prefers-reduced-motion: reduce) {
+    .answer-card.fresh, .fresh .answer-text, .fresh .evidence, .fresh .model { animation: none !important; }
+    .answer-card.fresh::before { display: none; }
+  }
+  :global(.motion-off) .answer-card.fresh, :global(.motion-off) .fresh .answer-text, :global(.motion-off) .fresh .evidence, :global(.motion-off) .fresh .model { animation: none !important; }
+  :global(.motion-off) .answer-card.fresh::before { display: none; }
   .draft-badge { display: inline-block; margin-bottom: 6px; padding: 3px 8px; border: 1px solid rgba(var(--accent-rgb), 0.4); border-radius: 999px; color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); }
   .answer-text { margin-top: 6px; white-space: pre-wrap; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .evidence { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--border); }
@@ -162,8 +203,6 @@
   .source-text { min-width: 0; color: var(--text-dim); font-size: var(--font-size-control); line-height: var(--line-height-body); }
   .source-text strong { color: var(--text); }
   .model { margin-top: 9px; }
-  .question-progress { color: var(--text-dim); font-size: var(--font-size-caption); }
-  .cancel-question { align-self: flex-start; margin-top: 8px; }
   .question-error { margin: 10px 0; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; font-size: var(--font-size-control); overflow-wrap: anywhere; }
   .question-error div { min-width: 0; flex: 1 1 180px; display: flex; flex-direction: column; gap: 2px; }
   .question-error button { padding: 7px 9px; }

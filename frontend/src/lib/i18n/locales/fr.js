@@ -70,6 +70,7 @@ export default {
   'status.savedFile': '{{name}} sauvegardé',
   'warn.settingsLocked': 'Les paramètres sont verrouillés pendant l’enregistrement, la sauvegarde, la transcription, l’analyse ou la réponse.',
   'warn.settingsSaveFailed': 'Impossible de sauvegarder les paramètres. Le changement s’applique uniquement jusqu’à la fermeture de l’application.',
+  'warn.questionSaveFailed': 'Impossible d’enregistrer l’historique des questions. La réponse reste disponible. Enregistrez la transcription avant de quitter cette réunion.',
   'warn.cloudEngine': 'Moteur cloud : l’audio est envoyé au serveur Groq.',
   'localSetup.titleInitial': 'Préparer la transcription locale ?',
   'localSetup.titleRepeat': 'La transcription locale n’est pas encore installée',

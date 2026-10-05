@@ -9,7 +9,7 @@ import {
   meetingMetaLoaded, meetingMetaMode,
   importChoice, batchChoice, batch,
   analysis, analysisState, analysisSaved, analysisJobRunning, analysisError, analysisProgress, analysisFocus, analysisPhase,
-  questionState, questionError, questionProgress, questionHistory, questionAnswerSeen,
+  questionState, questionError, questionProgress, questionHistory, questionCompletion, questionAnswerSeen,
   liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   meetingTab, transcriptFocus,
   liveTranscript, liveUnstable, liveState, liveLag, liveLagKnown,
@@ -798,6 +798,7 @@ export function applyEvent(ev) {
         analysisState.set('idle');
         analysisError.set('');
         questionHistory.set([]);
+        questionCompletion.set(null);
         questionState.set('idle');
         questionError.set('');
         meetingTab.set('transcript');
@@ -916,6 +917,7 @@ export function applyEvent(ev) {
         analysisState.set('idle');
         analysisError.set('');
         questionHistory.set([]);
+        questionCompletion.set(null);
         questionState.set('idle');
         questionError.set('');
         meetingTab.set('transcript');
@@ -1018,8 +1020,10 @@ export function applyEvent(ev) {
       break;
     case 'question_state':
       if (ev.payload === 'running' && get(questionState) !== 'running') {
+        questionCompletion.set(null);
         announce({ key: 'questions.searching' }, { channel: 'question' });
       }
+      if (ev.payload !== 'running' && ev.payload !== 'ready') questionCompletion.set(null);
       questionState.set(ev.payload);
       if (ev.payload === 'running') {
         meetingTab.set('questions');
@@ -1040,6 +1044,7 @@ export function applyEvent(ev) {
       const changed = JSON.stringify(get(questionError)) !== JSON.stringify(ev.payload || '');
       questionError.set(ev.payload || '');
       if (ev.payload && changed) {
+        questionCompletion.set(null);
         clearAnnouncement('question');
         showToast(ev.payload, 'error', { view: 'transcript', meetingTab: 'questions' });
       }
@@ -1047,17 +1052,22 @@ export function applyEvent(ev) {
     }
     case 'question_done':
       if (ev.payload) {
+        if (get(questionState) === 'running') {
+          questionCompletion.set({ entry: ev.payload, stem: get(currentMeeting)?.stem, at: Date.now() });
+        }
         questionHistory.update((items) => [...items, ev.payload].slice(-50));
         questionError.set('');
         meetingTab.set('questions');
       }
       break;
     case 'question_reset':
+      questionCompletion.set(null);
       questionHistory.set([]);
       questionState.set('idle');
       questionError.set('');
       break;
     case 'question_restore':
+      questionCompletion.set(null);
       questionHistory.set(Array.isArray(ev.payload) ? ev.payload : []);
       break;
     case 'live_question_state':
@@ -1380,6 +1390,7 @@ export async function init() {
     });
   }
   questionHistory.set(s.question_history || []);
+  questionCompletion.set(null);
   questionState.set(s.question_state || 'idle');
   questionError.set(s.question_error || '');
   storage.set(s.storage || {

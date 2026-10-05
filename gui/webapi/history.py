@@ -55,8 +55,10 @@ class HistoryMixin:
 
         Browsing stays available while an analysis or question runs in the
         background: the in-flight job detects the workspace change on completion
-        and persists its result for the meeting it belongs to. Recording, saving,
-        and transcription still block loading (they mutate the workspace live).
+        and a summary persists for its original meeting; an unfinished question
+        publishes only if its meeting is current again. Completed answers are
+        saved before publication. Recording, saving, and transcription still
+        block loading (they mutate the workspace live).
         """
         if (
             getattr(self, "_saving_recording", False)
@@ -77,7 +79,6 @@ class HistoryMixin:
         # Resolve the saved analysis (and its display model name) before taking
         # the state lock so the lock is held only briefly.
         saved_analysis = loaded["analysis"]
-        saved_qa = list(loaded.get("qa_history", []))
         if isinstance(saved_analysis, dict):
             # Analyses saved before provider selection were necessarily OpenRouter.
             saved_analysis.setdefault("provider", "openrouter")
@@ -87,6 +88,15 @@ class HistoryMixin:
                     str(saved_analysis["model"]),
                 )
         with self._transcribe_state_lock:
+            # A question can finish after the initial disk read but before
+            # this lock is acquired. Re-read its sidecar under the same locks
+            # as completion so reopening never replaces a fresh answer with
+            # an older snapshot. Lock order is state -> output, as on delete.
+            from config import OUTPUT_DIR
+            from output import load_qa_history
+
+            with self._output_guard():
+                saved_qa = load_qa_history(loaded_stem, out_dir=OUTPUT_DIR)
             # Opening a meeting deliberately does NOT bump ``_content_gen``: a
             # background job that belongs to this very meeting stays live and
             # publishes its result here on completion, so returning to a meeting

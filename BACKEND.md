@@ -1175,8 +1175,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   saved summary. Starting a refresh preserves `_last_analysis` and its saved
   flag; only successful replacement changes them. Cancel/error therefore leave
   the previous result usable (ANA-006), including after browsing away and back.
-  Job generations and cancellation admission remain unchanged. Questions keep ≤50 runtime
-  history entries; the last six exchanges are follow-up context but
+  Job generations and cancellation admission remain unchanged. A completed
+  question for the current saved meeting atomically writes `<stem>.qa.json`
+  before publishing `question_done`, independently of `auto_save_analysis`.
+  Completion checks cancellation/generation, saves, appends and retires the
+  slot in one state-lock transaction (lock order: state → output, as on delete).
+  `load_meeting` re-reads that sidecar under the same locks, preventing an older
+  initial disk snapshot from replacing a just-completed answer. Failed writes
+  leave the previous file intact, retain the answer in memory and emit localized
+  `warn.questionSaveFailed`; explicit transcript Save retries the chat write.
+  Unsaved/missing transcripts create no orphan chat; they retain explicit Save.
+  Questions keep ≤50 history entries; the last six exchanges are follow-up context but
   never factual evidence. Neither cloud action starts automatically;
   starting recording/transcription or remapping resets the visible
   analysis and Q&A state.

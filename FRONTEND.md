@@ -272,6 +272,17 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   Deltas are throttled to 4/s by the bridge; `lib/analysisPhases.js` folds
   them into the `analysisPhase` store and ignores unknown `type`/`phase`
   values.
+- `question_done` appends `{question, answer}` to the 50-entry history. For a
+  saved transcript, the backend atomically writes its `.qa.json` before this
+  event, independently of summary autosave. Failed writes retain the answer
+  and emit localized `warn.questionSaveFailed`; the transcript's Save retries
+  the chat write. Reopening reads the latest sidecar under the completion locks.
+  Only
+  completion of an active request creates the frontend-only `questionCompletion`
+  marker `{entry, stem, at}`; it is neither persisted nor a new bridge payload.
+  Restore/reset, startup hydration, workspace changes, a new request, error
+  and cancellation clear it. The Questions view uses its identity and expiry
+  to distinguish a fresh result from saved history without delaying ready.
 - `analysis_done` is also a workspace snapshot: `load_meeting` can re-emit
   either null or a previous saved result during a refresh. Neither retires
   `analysisPhase` or its clock origin; terminal paths clear it via `phase:
@@ -816,7 +827,27 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   never sends. Fixed composer (blocked only by its own running question or
   a draft transcript — a parallel summary no longer freezes it), retry
   state, per-answer model metadata,
-  clickable evidence excerpts (`speakerLabel`), Cancel.
+  clickable evidence excerpts (`speakerLabel`), Cancel. Loading uses
+  `QuestionProgress`; a user's new submission reveals its card in the scrollable
+  conversation once, while progress updates preserve the reading position and
+  focused Cancel. A newly completed supported answer unfolds over 1.8 seconds,
+  with sources and model metadata appearing in sequence. Only a real ready
+  result for the same meeting qualifies; history restore, cancellation, error
+  and not-found remain still. The 2-second completion window expires even
+  while hidden/off, preventing a later tab return from replaying it.
+  Focusing evidence consumes the reveal immediately so the source remains
+  fully visible and stationary for keyboard interaction.
+- `QuestionProgress.svelte` — the optical search scene: a magnifying lens passes
+  over illustrative transcript strips; signals travel along fixed attached
+  curves into a reply bubble, whose lines appear continuously. All geometry
+  keeps its DOM identity across progress updates; no RAF/canvas loop or new
+  dependency. Existing strings cover all 15 locales. The shared `ProgressBar`
+  reports only real multi-part percentages; unknown/single requests use a
+  neutral rail. SVG is hidden from AT and announcements stay in `feedback.js`.
+  OS reduced motion/app Animations off give static poses without light signals;
+  hidden/offscreen scenes pause CSS cycles. Visibility subscriptions and the
+  intersection observer are cleaned up on unmount. Cancel stays outside the
+  movement, using the shared button recipe and a 32px minimum height.
 - `ParticipationView.svelte` — read-only talk-time analytics computed
   purely in the frontend by `lib/talktime.js`: speech summary, timeline
   ribbon, one aligned row per speaker with share of total speech (sums

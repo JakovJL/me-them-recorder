@@ -70,6 +70,7 @@ export default {
   'status.savedFile': 'Zapisano {{name}}',
   'warn.settingsLocked': 'Ustawienia są zablokowane podczas nagrywania, zapisu, transkrypcji, analizy lub odpowiedzi.',
   'warn.settingsSaveFailed': 'Nie udało się zapisać ustawień. Zmiana obowiązuje tylko do zamknięcia aplikacji.',
+  'warn.questionSaveFailed': 'Nie udało się zapisać historii pytań. Odpowiedź jest nadal dostępna. Zapisz transkrypcję przed opuszczeniem tego spotkania.',
   'warn.cloudEngine': 'Silnik chmurowy: audio jest wysyłane na serwer Groq.',
   'localSetup.titleInitial': 'Przygotować lokalną transkrypcję?',
   'localSetup.titleRepeat': 'Lokalna transkrypcja nie jest jeszcze zainstalowana',

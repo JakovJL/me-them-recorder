@@ -143,6 +143,9 @@ export const questionState = writable('idle');
 export const questionError = writable('');
 export const questionProgress = writable([0, 0]);
 export const questionHistory = writable([]);
+// Ephemeral identity and timestamp of a real active-job completion. Restored
+// history never creates this marker, and it is not saved in settings or output.
+export const questionCompletion = writable(null);
 // Whether the user has laid eyes on the latest answer: false while a question
 // runs, true once the Questions tab is open at ready time. Drives the
 // sidebar's "answer ready" plate.
@@ -417,6 +420,7 @@ export function resetRecordingUi() {
   questionError.set('');
   questionProgress.set([0, 0]);
   questionHistory.set([]);
+  questionCompletion.set(null);
   meetingTab.set('transcript');
   transcriptFocus.set(null);
   transcriptMode.set(null);

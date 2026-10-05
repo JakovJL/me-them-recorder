@@ -35,6 +35,8 @@ let components;
 before(async () => {
   components = await loadComponents([
     'components/QuestionsView.svelte',
+    'components/QuestionProgress.svelte',
+    'components/ProgressBar.svelte',
     'components/EmptyState.svelte',
     'components/Expandable.svelte',
     'components/RightSidebar.svelte',

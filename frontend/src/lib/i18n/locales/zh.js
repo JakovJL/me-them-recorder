@@ -70,6 +70,7 @@ export default {
   'status.savedFile': '已保存 {{name}}',
   'warn.settingsLocked': '录音、保存、转录、分析或回答期间设置已锁定。',
   'warn.settingsSaveFailed': '无法保存设置。更改仅在应用关闭前有效。',
+  'warn.questionSaveFailed': '无法保存提问历史。回答仍然可用。离开此会议前，请保存转录文本。',
   'warn.cloudEngine': '云端引擎：音频将发送至 Groq 服务器。',
   'localSetup.titleInitial': '是否准备本地转录？',
   'localSetup.titleRepeat': '本地转录尚未安装',
