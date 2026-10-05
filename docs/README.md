@@ -24,6 +24,7 @@ implementation details:
 | [`testing/TRACEABILITY.md`](testing/TRACEABILITY.md) | Links between requirements, criteria, tests, and automation. |
 | [`PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`](PRODUCT_ROADMAP_KNOWLEDGE_BASE.md) | Proposed roadmap for turning the recorder into a local knowledge base. |
 | [`design/STREAMING_LIVE_TRANSCRIPTION.md`](design/STREAMING_LIVE_TRANSCRIPTION.md) | Implemented design for the user-controlled quick transcript, native streaming runtime, model selection, and optional Whisper/Groq improvement. |
+| [`superpowers/plans/2026-10-03-ui-design-a11y-consolidated.md`](superpowers/plans/2026-10-03-ui-design-a11y-consolidated.md) | Single queue reconciling three frontend reviews, with source IDs, disputed claims and eight acceptance stages. Stage 1 is implemented in α.269 and awaits user verification/commit; section 7 records verdicts, automated/WebView2 evidence and remaining AT checks. |
 | [`CONFLUENCE_PUBLICATION_WORKFLOW.md`](CONFLUENCE_PUBLICATION_WORKFLOW.md) | Safe two-stage workflow for drafting, automating, verifying, and handing off Confluence articles without publishing them. |
 | [`transcription-artifacts.md`](transcription-artifacts.md) | Реестр ложных сегментов (галлюцинаций) из реальных встреч: титры, однословные артефакты, точки, мис-детект языка. Пока только запись — рантайм-фильтра нет. |
 | [`audits/README.md`](audits/README.md) | Consolidated audit registry: per-audit verdicts and open tails; architecture-review measurements and the live-streaming release gate kept as data. |

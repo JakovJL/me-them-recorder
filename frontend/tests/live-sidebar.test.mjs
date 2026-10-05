@@ -86,7 +86,7 @@ function render() {
 }
 
 function modelRoot() {
-  return document.querySelector('#model').closest('.dropdown');
+  return document.getElementById(document.querySelector('#model').getAttribute('aria-controls'));
 }
 
 describe('sidebar type and model selector', () => {

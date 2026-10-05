@@ -86,6 +86,7 @@
     size="lg"
     zIndex={160}
     closeHidden={initial || running}
+    closeDisabled={initial || running}
     backdropClickable={!(initial || running)}
     closeAriaLabel={$t('localSetup.close')}
     backdropAriaLabel={$t('localSetup.close')}

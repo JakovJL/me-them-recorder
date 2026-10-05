@@ -90,7 +90,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1323 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 27 files, 614 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 27 files, 636 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -102,13 +102,11 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 ## Status
 
-Current release: **v0.1.0-alpha.268** — first-run and uninstall cleanup: the
-setup guide and local-component consent are icon-free (step counter,
-title + description cards, Back, explicit ready line), and uninstalling now
-removes the app-generated WebView2 cache and offers, defaulting to No, to
-delete the user-data root (settings, meetings, recordings, downloaded
-models). A reinstall after that cleanup starts fresh with the setup guide.
-Verified: 1323 Python tests, 614 frontend tests.
+Current release: **v0.1.0-alpha.269** — shared modal focus and keyboard controls:
+nested dialogs isolate the background and restore focus; dropdowns support
+complete keyboard selection and stay within the window. Transcript actions
+use a simple disclosure, and history search has a visible focus halo.
+Verified: 1323 Python tests, 636 frontend tests.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

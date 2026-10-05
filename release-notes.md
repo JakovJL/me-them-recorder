@@ -1,25 +1,23 @@
-# Me/Them Recorder 0.1.0-alpha.268
+# Me/Them Recorder 0.1.0-alpha.269
 
-Changes since the previous release, **0.1.0-alpha.266**.
-Local-first Windows recorder for microphone and system audio, transcription,
-speaker-aware meeting notes, summaries, and Q&A.
+Changes since **0.1.0-alpha.268**.
 
-## Installer and data cleanup
+## Dialogs and keyboard navigation
 
-- **Uninstall no longer leaves hidden gigabytes behind.** The WebView2
-  profile now lives in the user data root instead of next to the installed
-  executable, uninstall always removes a legacy
-  `MeThemRecorder.exe.WebView2` folder, and it asks — in the installer's
-  language, with "keep" preselected — whether to also delete
-  `%LOCALAPPDATA%\MeThemRecorder` (settings, meetings, recordings, downloaded
-  models and runtimes). Silent uninstall keeps user data, and reinstalling
-  after a full cleanup starts fresh with the setup guide.
+- All shared dialogs keep Tab and Shift+Tab inside the active window. Nested
+  dialogs make the background inactive and restore focus to the parent and
+  then the opener. Hidden, disabled and removed controls are handled safely.
+- Rename prompts start in the text field and include it in the Tab cycle;
+  confirmations start on Cancel. Busy/setup dismissal guards remain in force.
+- Dropdowns focus an explicitly named listbox, support arrows, Home/End,
+  Enter/Space and type-ahead, and skip unavailable options. Escape closes the
+  list first; the next Escape closes the dialog. Lists fit the window edges
+  and escape scrolling-panel clipping, with a visible active-option outline.
+- Transcript actions use a keyboard-accessible disclosure with focus return.
+  Space on a button or listbox no longer triggers the recording shortcut.
+- History search uses the shared focus halo; solid keyboard outlines use the
+  readable accent in both light and dark themes. Dialog descriptions and default
+  close labels reuse translations available in all 15 interface languages.
 
-## UI polish
-
-- **The first-run guide is icon-free and quieter:** the path cards carry a
-  title plus a one-line description instead of an icon and a run-on label,
-  a "Step N of 3" counter with a three-segment track frames the wizard, a
-  Back button moves between steps without clearing the mic/path facts, and
-  a finished path shows an explicit ready line. The local-component
-  consent dialog drops its icon set too (text-only rows, one size line).
+Both visual styles and both themes are preserved. No settings migration or
+transcript format change is required.

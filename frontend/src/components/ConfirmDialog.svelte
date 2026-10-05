@@ -1,13 +1,11 @@
 <script>
-  import { tick } from 'svelte';
   import Dialog from './Dialog.svelte';
-  import { firstActionableIndex, focusCycleIndex, restoreFocus } from '../lib/focus-trap.js';
 
   // Themed replacement for window.confirm / window.prompt. Renders through the
   // shared Dialog shell (CSS variables, so it follows the studio/indigo visual
   // style and the dark/light theme) with a message, an optional single-line
   // input (prompt mode, e.g. rename), and Cancel / Confirm footer buttons.
-  // Owns focus trapping and Escape-to-close, like the other app dialogs.
+  // The shell owns focus; prompts start at the input, confirmations at Cancel.
   export let open = false;
   export let title = '';
   export let message = '';
@@ -29,54 +27,15 @@
   export let onCancel = null;
 
   let value = initialValue;
-  let modal;
-  let inputEl;
-  let opener = null;
   let wasOpen = false;
 
   $: if (open && !wasOpen) {
     wasOpen = true;
     value = initialValue;
-    opener = document.activeElement;
-    tick().then(() => {
-      if (!open || !modal) return;
-      if (prompt && inputEl) {
-        inputEl.focus();
-      } else {
-        const controls = actionableControls();
-        const index = firstActionableIndex(controls);
-        (controls[index] || controls[controls.length - 1])?.focus();
-      }
-    });
   }
 
   $: if (!open && wasOpen) {
     wasOpen = false;
-    restoreFocus(opener);
-    opener = null;
-  }
-
-  function actionableControls() {
-    return modal
-      ? [...modal.querySelectorAll('button:not([disabled])')]
-      : [];
-  }
-
-  // Escape-to-close is owned by the Dialog shell (calls cancel, which respects
-  // ``busy``); this handler only cycles focus. Enter on a focused button fires
-  // the native click, and the input owns its own Enter-to-confirm, so no
-  // global Enter handling is needed here.
-  function handleKeydown(event) {
-    if (event.key !== 'Tab') return;
-    const controls = actionableControls();
-    if (!controls.length) return;
-    const next = focusCycleIndex(
-      controls.indexOf(document.activeElement),
-      controls.length,
-      event.shiftKey,
-    );
-    event.preventDefault();
-    controls[next].focus();
   }
 
   function confirm() {
@@ -98,15 +57,13 @@
     closeDisabled={busy}
     closeAriaLabel={cancelLabel}
     backdropClickable={!busy}
-    bind:modalEl={modal}
-    onModalKeydown={handleKeydown}
-    modalTabindex={-1}
+    initialFocus={prompt ? '.dialog-input' : '[data-dialog-cancel]'}
   >
     {#if message}<div class="message">{message}</div>{/if}
     {#if prompt}
       <input
         class="input dialog-input"
-        bind:this={inputEl}
+        aria-label={title}
         bind:value={value}
         {placeholder}
         {maxlength}
@@ -120,7 +77,7 @@
       />
     {/if}
     <svelte:fragment slot="footer">
-      <button class="btn btn-ghost" on:click={cancel} disabled={busy}>{cancelLabel}</button>
+      <button data-dialog-cancel class="btn btn-ghost" on:click={cancel} disabled={busy}>{cancelLabel}</button>
       <button class={danger ? 'btn btn-danger' : 'btn btn-primary'} on:click={confirm} disabled={busy}>{confirmLabel}</button>
     </svelte:fragment>
   </Dialog>
@@ -133,6 +90,7 @@
     font-size: var(--font-size-control);
     line-height: var(--line-height-body);
     white-space: pre-line;
+    overflow-wrap: anywhere;
   }
   .dialog-input { margin-top: 14px; }
 </style>

@@ -1,19 +1,11 @@
-<script context="module">
-  // Topmost-dialog guard: with nested modals (e.g. the glossary hub opening
-  // a draft sub-dialog), Escape must close only the dialog on top of the
-  // stack — a per-instance window handler would fire for every mounted
-  // dialog at once.
-  const escapeStack = [];
-  let escapeSeq = 0;
-</script>
-
 <script>
-  import { onDestroy } from 'svelte';
+  import { onMount } from 'svelte';
   import { X } from 'lucide-svelte';
+  import { t } from '../lib/i18n.svelte.js';
+  import { nextDialogOrder, registerModal } from '../lib/focus-trap.js';
 
   // Shared modal shell: overlay + backdrop + header (icon/title/subtitle/close)
-  // + body slot + optional footer slot. Owns Escape-to-close and exposes the
-  // modal element via bind:modalEl so callers can run focus traps on it.
+  // + body slot + optional footer slot. Owns focus and dismissal as one stack.
   export let title = '';
   export let subtitle = '';
   export let onClose = null;
@@ -28,33 +20,34 @@
   export let closeAriaLabel = '';
   export let backdropAriaLabel = '';
   export let modalEl = undefined;
-  // Optional keydown handler forwarded to the modal element (focus traps).
+  // Optional extra key handling; Tab and Escape belong to the shared stack.
   export let onModalKeydown = null;
-  // Set to -1 when the modal itself must be programmatically focusable.
-  export let modalTabindex = null;
+  export let modalTabindex = -1;
+  // Modal-local selector or getter returning a preferred focus target.
+  export let initialFocus = null;
+  export let returnFocus = null;
 
-  const titleId = `dialog-title-${Math.random().toString(36).slice(2, 8)}`;
+  const order = nextDialogOrder();
+  const titleId = `dialog-title-${order}`;
+  const descriptionId = `dialog-description-${order}`;
+  const opener = typeof document === 'undefined' ? null : document.activeElement;
+  let layer;
 
-  const escapeToken = ++escapeSeq;
-  escapeStack.push(escapeToken);
-  onDestroy(() => {
-    const index = escapeStack.indexOf(escapeToken);
-    if (index >= 0) escapeStack.splice(index, 1);
-  });
+  onMount(() => registerModal(layer, modalEl, {
+    order, zIndex, opener,
+    initialFocus: () => typeof initialFocus === 'function' ? initialFocus() : initialFocus,
+    returnFocus: () => typeof returnFocus === 'function' ? returnFocus() : returnFocus,
+    close: requestClose,
+  }));
 
-  function onKeydown(event) {
-    if (event.key !== 'Escape' || !onClose) return;
-    if (escapeStack[escapeStack.length - 1] !== escapeToken) return;
-    event.preventDefault();
-    onClose();
+  function requestClose() {
+    if (!closeDisabled) onClose?.();
   }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
-
-<div class="overlay" style={`z-index: ${zIndex}`}>
+<div class="overlay" bind:this={layer} style={`z-index: ${zIndex}`}>
   {#if backdropClickable}
-    <button class="backdrop" on:click={onClose} aria-label={backdropAriaLabel}></button>
+    <button type="button" class="backdrop" on:click={requestClose} aria-hidden="true" tabindex="-1"></button>
   {:else}
     <div class="backdrop" aria-hidden="true"></div>
   {/if}
@@ -65,19 +58,20 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby={title ? titleId : undefined}
+    aria-describedby={subtitle ? descriptionId : undefined}
     on:keydown={onModalKeydown}
-    tabindex={modalTabindex}
+    tabindex={modalTabindex ?? -1}
   >
     <header class="head">
       {#if $$slots.icon}<span class="head-icon"><slot name="icon" /></span>{/if}
       {#if title || subtitle}
         <div class="head-copy">
           <h2 id={titleId}>{title}</h2>
-          {#if subtitle}<p>{subtitle}</p>{/if}
+          {#if subtitle}<p id={descriptionId}>{subtitle}</p>{/if}
         </div>
       {/if}
       {#if !closeHidden && onClose}
-        <button class="btn btn-icon close" on:click={onClose} disabled={closeDisabled} aria-label={closeAriaLabel}><X size={18} /></button>
+        <button type="button" class="btn btn-icon close" on:click={requestClose} disabled={closeDisabled} aria-label={closeAriaLabel || backdropAriaLabel || $t('dialog.cancel')}><X size={18} /></button>
       {/if}
     </header>
     <div class="body"><slot /></div>
@@ -104,6 +98,7 @@
     width: min(560px, calc(100vw - 40px));
     max-height: calc(100vh - 48px);
     overflow: auto;
+    overscroll-behavior: contain;
     padding: 22px;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
@@ -128,11 +123,11 @@
     color: var(--accent-ink);
     background: color-mix(in srgb, var(--accent) 15%, transparent);
   }
-  .head-copy { flex: 1; min-width: 0; }
+  .head-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   h2 { margin: 0; color: var(--text); font-size: var(--font-size-heading); letter-spacing: var(--tracking-head); line-height: var(--line-height-tight); }
   .head p { margin: 4px 0 0; color: var(--text-dim); }
   .close { margin-left: auto; align-self: flex-start; }
-  .body { display: flex; flex-direction: column; }
+  .body { display: flex; flex-direction: column; min-width: 0; overscroll-behavior: contain; }
   .modal-xl .body { flex: 1; min-height: 0; }
   .foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
   /* A slot that renders nothing (conditional footer content) must not add a gap. */

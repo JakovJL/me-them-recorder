@@ -11,7 +11,9 @@ import {
   firstActionableIndex,
   focusCycleIndex,
   restoreFocus,
+  tabbableControls,
 } from '../src/lib/focus-trap.js';
+import { popupPlacement } from '../src/lib/popup.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -30,6 +32,7 @@ dom.window.pywebview = {
 
 const {
   exitConfirmOpen, messagesOpen, pushMessage, clearMessages,
+  transcript, transcriptDraft, transcriptQuality,
 } = await import('../src/lib/store.js');
 const { motionReduced } = await import('../src/lib/motion.js');
 const { spaceShortcutAllowed } = await import('../src/lib/shortcuts.js');
@@ -39,11 +42,285 @@ let components;
 before(async () => {
   components = await loadComponents([
     'components/Dialog.svelte',
+    'components/ConfirmDialog.svelte',
+    'components/Dropdown.svelte',
+    'components/TranscriptView.svelte',
+    'components/TemplatePickerDialog.svelte',
+    'components/ImproveTranscriptDialog.svelte',
     'components/EmptyState.svelte',
     'components/ExitConfirmDialog.svelte',
     'components/Expandable.svelte',
     'components/MessagesDialog.svelte',
   ]);
+});
+
+describe('modal and listbox keyboard regressions', () => {
+  test('tab order includes native fields/links and one radio per group, excluding hidden/inert/disabled controls', () => {
+    document.body.innerHTML = `<div id="scope">
+      <input id="text"><select id="select"></select><textarea id="area"></textarea><a id="link" href="#">Help</a>
+      <input type="radio" name="r" id="r1"><input type="radio" name="r" id="r2" checked>
+      <input hidden><div style="display:none"><button>Hidden</button></div>
+      <fieldset disabled><input></fieldset><div inert><input></div><button tabindex="-1">Skip</button>
+    </div>`;
+    assert.deepEqual(tabbableControls(document.getElementById('scope')).map((el) => el.id), ['text', 'select', 'area', 'link', 'r2']);
+    document.getElementById('r2').checked = false;
+    assert.equal(tabbableControls(document.getElementById('scope')).at(-1).id, 'r1');
+    document.body.innerHTML = '';
+  });
+
+  test('disabling every control while open transfers focus to the modal', async () => {
+    const { cleanup } = render(components.Dialog, { title: 'Working', onClose: () => {} });
+    try {
+      await tick();
+      document.querySelector('.close').disabled = true;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.equal(document.activeElement, document.querySelector('.modal'));
+      keydown('Tab');
+      assert.equal(document.activeElement, document.querySelector('.modal'));
+    } finally { cleanup(); }
+  });
+
+  test('pre-existing inert content stays inert after the last dialog closes', async () => {
+    document.body.innerHTML = '<section inert><button>Hidden panel</button></section><button id="start">Open</button>';
+    document.getElementById('start').focus();
+    const instance = mount(components.Dialog, { target: document.body, props: { title: 'Test' } });
+    await tick(); await unmount(instance);
+    assert.ok(document.querySelector('section').hasAttribute('inert'));
+    assert.equal(document.activeElement.id, 'start');
+    document.body.innerHTML = '';
+  });
+
+  test('placement flips above and clamps to the right edge and narrow viewport', () => {
+    const bottomRight = popupPlacement({ left: 720, right: 920, top: 570, bottom: 610, width: 200 }, 240, { width: 800, height: 620 });
+    assert.equal(bottomRight.left + bottomRight.width, 792);
+    assert.equal(bottomRight.top + bottomRight.maxHeight, 566);
+    const narrow = popupPlacement({ left: 4, right: 284, top: 50, bottom: 90, width: 280 }, 800, { width: 250, height: 200 });
+    assert.equal(narrow.width, 234);
+    assert.ok(narrow.left >= 8 && narrow.top + narrow.maxHeight <= 192);
+  });
+
+  test('transcript actions are a disclosure; Escape and child-dialog close restore its trigger', async () => {
+    transcript.set([{ text: 'Test meeting', start: 0, end: 1, speaker: 'me' }]);
+    transcriptDraft.set(false); transcriptQuality.set('final');
+    const { cleanup } = render(components.TranscriptView);
+    try {
+      await tick();
+      const trigger = document.querySelector('.more > button');
+      trigger.focus(); trigger.click(); await tick();
+      const panel = document.getElementById(trigger.getAttribute('aria-controls'));
+      assert.equal(panel.getAttribute('role'), 'group');
+      assert.equal(trigger.getAttribute('aria-haspopup'), null);
+      panel.querySelector('button').focus(); keydown('Escape'); await tick();
+      assert.equal(document.activeElement, trigger);
+      assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+      trigger.click(); await tick();
+      document.querySelector('.more-item').click(); await tick();
+      assert.ok(document.querySelector('[role="dialog"]'), 'template picker opens');
+      keydown('Escape'); await tick();
+      assert.equal(document.activeElement, trigger, 'the vanished action is not the restore target');
+    } finally { cleanup(); transcript.set([]); }
+  });
+
+  test('Tab leaves a listbox via its trigger to the next dialog control', async () => {
+    const dialog = mount(components.Dialog, { target: document.body, props: { title: 'Settings', onClose: () => {} } });
+    await tick();
+    const body = document.querySelector('.body');
+    const dropdown = mount(components.Dropdown, { target: body, props: { options: ['One', 'Two'] } });
+    await tick();
+    const next = document.createElement('button'); next.textContent = 'Next'; body.append(next);
+    try {
+      document.querySelector('.trigger').click(); await tick();
+      keydown('Tab'); await tick();
+      assert.equal(document.activeElement, next);
+      assert.equal(document.querySelector('[role="listbox"]'), null);
+    } finally { await unmount(dropdown); await unmount(dialog); document.body.innerHTML = ''; }
+  });
+
+  test('unknown reverse Tab starts at the last control', () => {
+    assert.equal(focusCycleIndex(-1, 3, true), 2);
+  });
+
+  test('prompt input participates in the complete Tab cycle', async () => {
+    const { cleanup } = render(components.ConfirmDialog, {
+      open: true, title: 'Rename', prompt: true, initialValue: 'Meeting',
+      cancelLabel: 'Cancel', confirmLabel: 'Save',
+    });
+    try {
+      await tick();
+      const input = document.querySelector('input');
+      assert.equal(document.activeElement, input);
+      keydown('Tab', { shiftKey: true });
+      assert.equal(document.activeElement, document.querySelector('.close'));
+      keydown('Tab');
+      assert.equal(document.activeElement, input, 'input must not be skipped');
+      keydown('Tab');
+      assert.equal(document.activeElement.textContent, 'Cancel');
+    } finally { cleanup(); }
+  });
+
+  test('confirmation starts on Cancel and all-disabled busy stays on the modal', async () => {
+    const safe = render(components.ConfirmDialog, {
+      open: true, title: 'Delete', danger: true, cancelLabel: 'Cancel', confirmLabel: 'Delete',
+    });
+    await tick();
+    try { assert.equal(document.activeElement.textContent, 'Cancel'); }
+    finally { safe.cleanup(); }
+    const busy = render(components.ConfirmDialog, { open: true, title: 'Saving', busy: true });
+    try {
+      await tick();
+      const modal = document.querySelector('.modal');
+      assert.equal(document.activeElement, modal);
+      keydown('Tab');
+      assert.equal(document.activeElement, modal);
+      keydown('Tab', { shiftKey: true });
+      assert.equal(document.activeElement, modal);
+    } finally { busy.cleanup(); }
+  });
+
+  test('disabled close blocks Escape and pointer dismiss; backdrop is not a tab stop', async () => {
+    let closed = 0;
+    const { cleanup } = render(components.Dialog, {
+      title: 'Busy', onClose: () => closed++, closeDisabled: true,
+    });
+    try {
+      await tick();
+      keydown('Escape');
+      document.querySelector('.backdrop').click();
+      assert.equal(closed, 0);
+      const backdrop = document.querySelector('.backdrop');
+      assert.equal(backdrop.getAttribute('aria-hidden'), 'true');
+      assert.equal(backdrop.tabIndex, -1);
+    } finally { cleanup(); }
+  });
+
+  test('clicking a non-focusable backdrop cannot leave focus on the document body', async () => {
+    const { cleanup } = render(components.Dialog, {
+      title: 'Downloading', onClose: () => {}, closeHidden: true,
+      closeDisabled: true, backdropClickable: false,
+    });
+    try {
+      await tick();
+      const modal = document.querySelector('.modal');
+      // Native Chromium blurs to body without sending body a focusin event.
+      modal.blur();
+      assert.equal(document.activeElement, document.body);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.equal(document.activeElement, modal);
+    } finally { cleanup(); }
+  });
+
+  test('nested dialogs isolate the background, close only the top and restore parent then opener', async () => {
+    document.body.innerHTML = '<main><button id="opener">Settings</button></main>';
+    const opener = document.getElementById('opener');
+    opener.focus();
+    let parentClosed = 0;
+    let childClosed = 0;
+    const parent = mount(components.Dialog, { target: document.querySelector('main'), props: {
+      title: 'Parent', onClose: () => parentClosed++,
+    } });
+    await tick();
+    const parentModal = document.querySelector('.modal');
+    const parentButton = parentModal.querySelector('.close');
+    const child = mount(components.Dialog, { target: parentModal.querySelector('.body'), props: {
+      title: 'Child', onClose: () => childClosed++,
+    } });
+    try {
+      await tick();
+      const childModal = [...document.querySelectorAll('.modal')].find((el) => el !== parentModal);
+      assert.ok(document.querySelector('main').inert);
+      assert.ok(parentModal.closest('.overlay').inert);
+      assert.equal(childModal.closest('[inert]'), null, 'the child has no inert ancestor');
+      opener.focus();
+      assert.ok(childModal.contains(document.activeElement), 'programmatic focus cannot escape');
+      keydown('Escape');
+      assert.equal(childClosed, 1);
+      assert.equal(parentClosed, 0);
+      await unmount(child);
+      assert.equal(document.activeElement, parentButton);
+      await unmount(parent);
+      assert.equal(document.activeElement, opener);
+      assert.equal(document.querySelector('main').inert, false);
+    } finally {
+      await unmount(child); await unmount(parent); document.body.innerHTML = '';
+    }
+  });
+
+  test('removing an opener returns focus to a useful main control', async () => {
+    document.body.innerHTML = '<main><button id="next">Next meeting</button><button id="gone">Delete</button></main>';
+    document.getElementById('gone').focus();
+    const instance = mount(components.Dialog, { target: document.body, props: { title: 'Delete', onClose: () => {} } });
+    await tick();
+    document.getElementById('gone').remove();
+    await unmount(instance);
+    assert.equal(document.activeElement.id, 'next');
+    document.body.innerHTML = '';
+  });
+
+  test('subtitle describes the dialog and the default close button has a name', async () => {
+    const { cleanup } = render(components.Dialog, { title: 'Title', subtitle: 'Description', onClose: () => {} });
+    try {
+      await tick();
+      const modal = document.querySelector('.modal');
+      assert.equal(document.getElementById(modal.getAttribute('aria-describedby'))?.textContent, 'Description');
+      assert.ok(document.querySelector('.close').getAttribute('aria-label'));
+    } finally { cleanup(); }
+  });
+
+  test('listbox owns focus and stable IDs; navigation skips disabled options and supports type-ahead', async () => {
+    const { cleanup } = render(components.Dropdown, {
+      ariaLabel: 'Model', value: 'Alpha', options: [
+        { label: 'Local', options: ['Alpha', { value: 'Beta', label: 'Beta', disabled: true }, 'Gamma', 'Delta'] },
+      ],
+    });
+    try {
+      await tick(); document.querySelector('.trigger').click(); await tick();
+      const list = document.querySelector('[role="listbox"]');
+      assert.equal(document.activeElement, list);
+      assert.equal(document.querySelector('.trigger').getAttribute('aria-controls'), list.id);
+      const activeText = () => document.getElementById(list.getAttribute('aria-activedescendant'))?.textContent.trim();
+      assert.equal(activeText(), 'Alpha');
+      keydown('ArrowDown'); await tick(); assert.equal(activeText(), 'Gamma');
+      keydown('End'); await tick(); assert.equal(activeText(), 'Delta');
+      keydown('Home'); await tick(); assert.equal(activeText(), 'Alpha');
+      keydown('g'); await tick(); assert.equal(activeText(), 'Gamma');
+      keydown(' '); await tick();
+      assert.equal(document.querySelector('[role="listbox"]'), null);
+      assert.equal(document.activeElement, document.querySelector('.trigger'));
+    } finally { cleanup(); }
+  });
+
+  test('first Escape closes a listbox, second Escape closes its dialog', async () => {
+    let closed = 0;
+    const dialog = mount(components.Dialog, { target: document.body, props: { title: 'Settings', onClose: () => closed++ } });
+    await tick();
+    const dropdown = mount(components.Dropdown, { target: document.querySelector('.body'), props: {
+      ariaLabel: 'Language', options: ['English', 'Deutsch'], value: 'English',
+    } });
+    try {
+      await tick(); document.querySelector('.trigger').click(); await tick();
+      keydown('Escape'); await tick();
+      assert.equal(closed, 0);
+      assert.equal(document.querySelector('[role="listbox"]'), null);
+      assert.equal(document.activeElement, document.querySelector('.trigger'));
+      keydown('Escape'); assert.equal(closed, 1);
+    } finally { await unmount(dropdown); await unmount(dialog); document.body.innerHTML = ''; }
+  });
+
+  test('all-disabled options have no active descendant and pointer selection returns focus', async () => {
+    const empty = render(components.Dropdown, { options: [{ value: 'x', label: 'Unavailable', disabled: true }] });
+    try {
+      await tick(); document.querySelector('.trigger').click(); await tick();
+      assert.equal(document.querySelector('[role="listbox"]').getAttribute('aria-activedescendant'), null);
+      keydown('ArrowUp'); keydown('Home'); keydown('End'); await tick();
+      assert.equal(document.querySelector('[role="listbox"]').getAttribute('aria-activedescendant'), null);
+    } finally { empty.cleanup(); }
+    const pick = render(components.Dropdown, { options: ['One', 'Two'] });
+    try {
+      await tick(); document.querySelector('.trigger').click(); await tick();
+      document.querySelectorAll('[role="option"]')[1].click(); await tick();
+      assert.equal(document.activeElement, document.querySelector('.trigger'));
+    } finally { pick.cleanup(); }
+  });
 });
 
 function render(Component, props = {}) {
@@ -413,7 +690,7 @@ describe('ExitConfirmDialog focus trap', () => {
   test('focuses the first control on open and cycles with Tab / Shift+Tab', async () => {
     exitConfirmOpen.set(false);
     await tick();
-    render(components.ExitConfirmDialog, {});
+    const { cleanup } = render(components.ExitConfirmDialog, {});
     await tick();
 
     exitConfirmOpen.set(true);
@@ -449,13 +726,13 @@ describe('ExitConfirmDialog focus trap', () => {
 
     exitConfirmOpen.set(false);
     await tick();
-    document.body.innerHTML = '';
+    cleanup();
   });
 
   test('Escape closes the dialog via the Dialog shell', async () => {
     exitConfirmOpen.set(false);
     await tick();
-    render(components.ExitConfirmDialog, {});
+    const { cleanup } = render(components.ExitConfirmDialog, {});
     await tick();
 
     exitConfirmOpen.set(true);
@@ -467,7 +744,7 @@ describe('ExitConfirmDialog focus trap', () => {
     assert.equal(get(exitConfirmOpen), false, 'Escape cancels the exit confirm');
     assert.equal(document.querySelector('.modal'), null, 'dialog unmounts');
 
-    document.body.innerHTML = '';
+    cleanup();
   });
 });
 
@@ -485,7 +762,7 @@ describe('MessagesDialog focus trap', () => {
     document.body.appendChild(opener);
     opener.focus();
 
-    render(components.MessagesDialog, {});
+    const { cleanup } = render(components.MessagesDialog, {});
     await tick();
     messagesOpen.set(true);
     await tick();
@@ -516,7 +793,7 @@ describe('MessagesDialog focus trap', () => {
     assert.equal(document.activeElement, opener, 'focus returns to the opener');
 
     clearMessages();
-    document.body.innerHTML = '';
+    cleanup();
   });
 });
 
@@ -550,6 +827,13 @@ describe('shortcuts.js', () => {
 
   test('blocks Space while any modal is open', () => {
     assert.equal(spaceShortcutAllowed(element('DIV'), true), false);
+  });
+
+
+  test('Space activates native buttons and listboxes without starting a recording', () => {
+    for (const tag of ['BUTTON', 'A', 'SUMMARY']) assert.equal(spaceShortcutAllowed(element(tag), false), false);
+    const list = document.createElement('ul'); list.setAttribute('role', 'listbox');
+    assert.equal(spaceShortcutAllowed(list, false), false);
   });
 
   test('blocks Space when a text field or contenteditable owns the key', () => {
@@ -680,13 +964,13 @@ describe('theme.css focus indicators', () => {
   const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
 
   test('one keyboard ring for controls', () => {
-    assert.match(css, /:focus-visible \{[\s\S]{0,80}?outline: 2px solid color-mix\(in srgb, var\(--accent\) 70%, transparent\)/);
+    assert.match(css, /:focus-visible \{[\s\S]{0,80}?outline: 2px solid var\(--accent-ink\)/);
     assert.doesNotMatch(component('Dropdown.svelte'), /\.trigger:focus-visible/);
     assert.doesNotMatch(component('Recorder.svelte'), /\.import-btn:focus-visible/);
   });
 
   test('one field halo for text fields and composers', () => {
-    assert.match(css, /\.focus-halo:focus,\s*\.focus-halo:focus-within \{[\s\S]{0,140}?box-shadow: 0 0 0 3px color-mix\(in srgb, var\(--accent\) 22%, transparent\)/);
+    assert.match(css, /\.focus-halo:focus,\s*\.focus-halo:focus-within \{[\s\S]{0,140}?box-shadow: 0 0 0 3px color-mix\(in srgb, var\(--accent-ink\) 22%, transparent\)/);
     for (const name of [
       'Dropdown.svelte', 'GlossaryEditor.svelte',
       'TranscriptView.svelte', 'QuestionsView.svelte', 'LivePanel.svelte',

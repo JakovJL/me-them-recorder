@@ -236,7 +236,7 @@
     </div>
   </MeetingsCalendar>
 
-  <div class="toolbar panel">
+  <div class="toolbar panel focus-halo">
     <Search size={16} />
     <input value={search} on:input={onSearchInput} placeholder={$t('history.searchPlaceholder')} aria-label={$t('history.searchPlaceholder')} />
     <span>{$t('history.savedCount', { count: $meetings.length })}</span>

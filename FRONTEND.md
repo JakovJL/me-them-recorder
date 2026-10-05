@@ -567,11 +567,19 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   focus, and cooldown while still honoring the volume). The bridge holds
   one shared player, calls it at the top of `applyEvent`, and exports
   `previewCompletionSound(kind, variant)`.
-- `focus-trap.js`, `shortcuts.js`, `settings-nav.js`, `talktime.js` —
-  first-control/Tab-cycle/focus-restore primitives; the pure
-  `spaceShortcutAllowed` gate (any open modal, text field, or
-  contenteditable owns the Space key); the Settings nav row order; the
-  Participation-tab analytics (pure, frontend-only).
+- `focus-trap.js` — the shared modal stack: available/tabbable controls,
+  radio-group order, initial focus, topmost Escape, background `inert`, and
+  restoration. A mutation observer keeps focus inside when a control is
+  removed, hidden or disabled; a modal with no available controls owns focus.
+- `popup.js` — shared viewport placement for Dropdown and transcript actions:
+  flips above the trigger, clamps width/height to the viewport, tracks resize
+  and scrolling. Native manual popovers preserve DOM/AT ancestry while escaping
+  clipping; older runtimes fall back to a portal in the owning modal layer
+  (with `aria-owns`) or body.
+- `shortcuts.js`, `settings-nav.js`, `talktime.js` — the pure
+  `spaceShortcutAllowed` gate (any open modal, text field, contenteditable or
+  native interactive control owns Space, including its icon descendants);
+  the Settings nav row order; Participation analytics (pure, frontend-only).
 
 ### `src/components/`
 
@@ -689,7 +697,7 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   Rendered only while `liveActive`, in normal flex flow; no
   separate recording indicator. Mounted by `Recorder.svelte`.
 - `HistoryView.svelte` — searchable, newest-first ledger: text/date
-  search, provenance chips (`transcriptionModelLabel`, omitted without
+  search with the shared `focus-halo` wrapper, provenance chips (`transcriptionModelLabel`, omitted without
   provenance), excerpt and badges, copy/rename/delete revealed on row
   hover or keyboard focus, themed `ConfirmDialog` for rename (prompt) and
   delete (danger). The calendar panel and the rolling recency segment
@@ -728,7 +736,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   exists), `quality=final` is explained at the moment of decision inside
   `ImproveTranscriptDialog` (`improve.finalDraftHint`) with no persistent
   card, and improved is head-row only. Controls disable during
-  recording/transcription/save and while analysis or Q&A runs.
+  recording/transcription/save and while analysis or Q&A runs. More actions
+  is a disclosure (`aria-expanded`/`aria-controls`) containing a named group
+  of ordinary buttons: Tab navigation, Escape/outside dismissal, viewport
+  placement via `popup.js`. Opening a picker restores its trigger first, so
+  closing the picker returns to More actions.
 - `SummaryView.svelte` — empty / loading / ready states. Empty: title +
   description + one icon-free action row (the **Reasoning: on/off**
   toggle persisting `analysis_reasoning`, and Create). Loading: the live
@@ -776,11 +788,25 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 **Dialogs**
 
 - `Dialog.svelte` — the shared modal shell (title/subtitle, icon, footer
-  slots, backdrop/close wiring, focus handling); an empty footer slot
-  renders no strip.
+  slots). The shell owns initial focus, Tab/Shift+Tab, topmost Escape,
+  background/lower-dialog `inert`, and focus restoration through
+  `focus-trap.js`. Layers mount under `body`, outside scrolling/transformed
+  ancestors; only the newest layer is interactive. `initialFocus` accepts a
+  modal-local selector or an element getter; otherwise the first available
+  control (or the modal itself) receives focus. `returnFocus` optionally
+  supplies an element getter; the default is the opener, then the parent's
+  last control, then a useful control in main. Disconnected/hidden/disabled
+  targets are ignored. `onClose`, `closeDisabled`, `backdropClickable`,
+  `bind:modalEl`, `modalTabindex` and `onModalKeydown` remain supported;
+  the latter is an optional extra handler, not a second Tab trap.
+  `closeDisabled` guards every dismissal path. Backdrops are pointer-only;
+  close names fall back to localized Cancel and subtitles describe the dialog.
+  An empty footer slot renders no strip.
 - `ConfirmDialog.svelte` + `ConfirmHost.svelte` — the themed replacements
   for `window.confirm` / `window.prompt` (shared `Dialog` shell, optional
-  prompt input, danger variant, focus trap, Escape). The history view
+  prompt input, danger variant, shared focus lifecycle). Prompts initially
+  focus their named input; other confirmations start on Cancel. Busy states
+  retain focus even when every button is disabled. The history view
   drives it through component state; the programmatic `confirmDialog()`
   (via `lib/confirm.js`) renders above every other modal and backs all
   remaining confirms — model-download suggestions, source-audio cleanup,
@@ -957,8 +983,7 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   primitives: the tinted-icon empty state; the reduced-motion-safe
   `grid-rows` collapsible (its clip hides overflow only while
   animating — once the expand settles it releases to `overflow: visible`,
-  so an open Dropdown list escapes the panel instead of being sliced at
-  its bottom edge, and collapse re-arms the clip; its grid column is
+  and collapse re-arms the clip; its grid column is
   `minmax(0, 1fr)`, so a wide min-content child — the long unbreakable path
   in the manual-setup JSON `<pre>` — cannot inflate the track past the
   container and push panels/buttons out of the dialog); and the themed listbox
@@ -967,8 +992,15 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   `percent`, `hint`; a hint renders a right-aligned «!» with a hover title
   plus a clipped text twin wired through `aria-describedby`, so keyboard and
   screen-reader users get it too; grouped options, the chosen row accented by
-  color + weight (no check glyph), rotating chevron, keyboard nav,
-  click-outside, a `title` tooltip on the trigger). `logo.ico` in
+  color + weight (no check glyph), rotating chevron, a `title` tooltip on
+  the trigger). Each Dropdown has stable generated IDs when no `id` is
+  provided. The named listbox owns focus and `aria-activedescendant`;
+  arrows/Home/End/typeahead skip headers and disabled options. Native
+  Enter/Space opens once, Enter/Space selects, Tab closes and advances,
+  Escape closes only the list and restores the trigger. Outside pointer or
+  focus dismissal preserves the next control's focus. `popup.js` keeps the
+  list visible at window edges and inside scrolling dialogs; option text
+  wraps and scrolling stays within the list. `logo.ico` in
   `src/assets/` remains the multi-resolution Windows window/shortcut/tray
   icon; the in-app brand mark component is gone (removed from the UI).
 
@@ -1074,8 +1106,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   `.progress-fill` (+ `.progress-sm` / `.progress-lg`) for model,
   transcription, update, local-setup, and batch meters; `.btn-link` for
   text actions; `.btn btn-icon` for icon-only actions; `.focus-halo`
-  (text fields and their wrappers) beside the plain `:focus-visible`
-  ring; `.typing` (the waiting indicator shared by QuestionsView and the
+  (text fields and their wrappers) uses the readable `--accent-ink` border
+  and a soft pointer-focus halo. Keyboard focus uses a solid 2px
+  `--accent-ink` outline with a 2px offset in all four style/theme
+  combinations; a field wrapper owns the outline without a duplicate on
+  its inner input. `.typing` (the waiting indicator shared by QuestionsView and the
   live drawer); the thin 6px hairline scrollbar rail; the silk-screen
   `.eyebrow` family (`.strong`, `.accent`) for section/group/field
   labels; `.hint` (+ `.warn` / `.danger`) for caption prose; `.input` for

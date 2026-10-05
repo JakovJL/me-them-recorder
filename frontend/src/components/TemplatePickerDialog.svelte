@@ -62,7 +62,7 @@
   .template-list {
     margin: 14px 0 0; padding: 0; list-style: none;
     display: flex; flex-direction: column; gap: 8px;
-    max-height: 46vh; overflow-y: auto;
+    max-height: 46vh; overflow-y: auto; overscroll-behavior: contain;
   }
   .template-option {
     width: 100%; display: flex; flex-direction: column; gap: 4px;

@@ -7,6 +7,7 @@ export function spaceShortcutAllowed(target, modalOpen = false) {
   if (modalOpen) return false;
   if (!target) return false;
   const tag = target.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
+  if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A', 'SUMMARY'].includes(tag)) return false;
+  if (target.closest?.('button, a[href], summary, [role="listbox"], [role="button"], [role="checkbox"], [role="radio"], [role="tab"]')) return false;
   return !target.isContentEditable;
 }

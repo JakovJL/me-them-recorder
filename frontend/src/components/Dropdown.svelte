@@ -1,6 +1,11 @@
+<script context="module">
+  let sequence = 0;
+</script>
+
 <script>
-  import { createEventDispatcher, onMount, onDestroy } from 'svelte';
+  import { createEventDispatcher, tick } from 'svelte';
   import { ChevronDown, Download, Loader2 } from 'lucide-svelte';
+  import { floatingPopup } from '../lib/popup.js';
 
   export let value = '';
   export let options = [];
@@ -9,6 +14,9 @@
   export let ariaLabel = '';
 
   const dispatch = createEventDispatcher();
+  const generatedId = `dropdown-${++sequence}`;
+  $: triggerId = id || generatedId;
+  $: listId = `${triggerId}-list`;
 
   $: items = options.flatMap((o) => {
     if (o && typeof o === 'object' && Array.isArray(o.options)) {
@@ -39,21 +47,39 @@
 
   let open = false;
   let rootEl;
+  let triggerEl;
+  let listEl;
   let activeIndex = -1;
+  let typed = '';
+  let typedAt = 0;
+  $: if (open && disabled) close();
+  $: if (open && (!items[activeIndex] || items[activeIndex].disabled)) activeIndex = firstEnabledIndex();
+  $: if (open) revealActive(activeIndex);
 
-  function toggle() {
+  async function toggle() {
     if (disabled) return;
-    open = !open;
-    if (open) {
-      activeIndex = items.findIndex((o) => o.value === value);
-      if (activeIndex < 0 || items[activeIndex]?.disabled) {
-        activeIndex = firstEnabledIndex();
-      }
+    if (open) { close(); return; }
+    typed = '';
+    activeIndex = items.findIndex((o) => o.value === value && !o.disabled);
+    if (activeIndex < 0) activeIndex = firstEnabledIndex();
+    open = true;
+    await tick();
+    if (open) listEl?.focus({ preventScroll: true });
+  }
+
+  async function revealActive(index) {
+    await tick();
+    const option = listEl?.querySelector(`[id="${triggerId}-opt-${index}"]`);
+    if (!option) return;
+    if (option.offsetTop < listEl.scrollTop) listEl.scrollTop = option.offsetTop;
+    else if (option.offsetTop + option.offsetHeight > listEl.scrollTop + listEl.clientHeight) {
+      listEl.scrollTop = option.offsetTop + option.offsetHeight - listEl.clientHeight;
     }
   }
 
-  function close() {
+  function close(restore = true) {
     open = false;
+    if (restore) triggerEl?.focus({ preventScroll: true });
   }
 
   function firstEnabledIndex(start = 0) {
@@ -79,13 +105,15 @@
 
   function choose(item) {
     if (item.disabled) return;
-    if (item.value !== value) dispatch('change', item.value);
+    // Restore before dispatch: a change can synchronously open a confirmation.
     close();
+    if (item.value !== value) dispatch('change', item.value);
   }
 
   function onKeydown(e) {
     if (!open) {
-      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+      // Enter/Space are the button's native click, exactly once.
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         toggle();
       }
@@ -93,6 +121,7 @@
     }
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       close();
       return;
     }
@@ -102,28 +131,50 @@
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       moveActive(-1);
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      activeIndex = e.key === 'Home' ? firstEnabledIndex() : items.findLastIndex((item) => !item.disabled);
+    } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       if (activeIndex >= 0 && activeIndex < items.length) choose(items[activeIndex]);
+    } else if (e.key === 'Tab') {
+      // Restore the anchor synchronously; native Tab (or Dialog) then advances
+      // from the trigger. Do not steal focus from the next control.
+      close();
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+      e.preventDefault();
+      const now = Date.now();
+      typed = now - typedAt < 700 ? typed + e.key : e.key;
+      typedAt = now;
+      const query = [...typed].every((letter) => letter === typed[0]) ? typed[0] : typed;
+      const language = document.documentElement.lang || 'en';
+      for (let offset = query.length > 1 ? 0 : 1; offset <= items.length; offset++) {
+        const index = (Math.max(activeIndex, 0) + offset) % items.length;
+        if (!items[index]?.disabled && String(items[index]?.label).toLocaleLowerCase(language).startsWith(query.toLocaleLowerCase(language))) {
+          activeIndex = index;
+          break;
+        }
+      }
     }
   }
 
   function onWindowClick(e) {
-    if (open && rootEl && !rootEl.contains(e.target)) close();
+    if (open && rootEl && !rootEl.contains(e.target) && !listEl?.contains(e.target)) close(e.type === 'mousedown');
   }
-
-  onMount(() => window.addEventListener('mousedown', onWindowClick));
-  onDestroy(() => window.removeEventListener('mousedown', onWindowClick));
 </script>
+
+<svelte:window on:mousedown={onWindowClick} on:focusin={onWindowClick} />
 
 <div class="dropdown" class:open class:disabled bind:this={rootEl}>
   <button
     type="button"
-    {id}
+    id={triggerId}
+    bind:this={triggerEl}
     class="trigger focus-halo"
     {disabled}
     aria-haspopup="listbox"
     aria-expanded={open}
+    aria-controls={open ? listId : undefined}
     aria-label={ariaLabel || undefined}
     /* Truncated selected labels (long device names) stay readable on hover. */
     title={selected?.label || undefined}
@@ -143,16 +194,20 @@
   </button>
 
   {#if open}
-    <ul class="list" role="listbox" aria-activedescendant={id ? `${id}-opt-${activeIndex}` : undefined}>
+    <ul class="list" id={listId} bind:this={listEl} use:floatingPopup={{ anchor: triggerEl, minWidth: 240 }}
+      role="listbox" tabindex="-1" aria-labelledby={triggerId} on:keydown={onKeydown}
+      aria-activedescendant={activeIndex >= 0 ? `${triggerId}-opt-${activeIndex}` : undefined}>
       {#each items as item, i}
         {#if item.header}
           <li class="eyebrow strong opt-group" role="presentation">{item.label}</li>
         {:else}
+          <!-- Keyboard focus and all option keys belong to the listbox. -->
+          <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
-            id={id ? `${id}-opt-${i}` : undefined}
+            id={`${triggerId}-opt-${i}`}
             role="option"
             aria-selected={item.value === value}
-            aria-describedby={item.hint && id ? `${id}-hint-${i}` : undefined}
+            aria-describedby={item.hint ? `${triggerId}-hint-${i}` : undefined}
             class:active={i === activeIndex}
             class:chosen={item.value === value}
             class:option-disabled={item.disabled}
@@ -167,7 +222,7 @@
               <span class="opt-text">{item.label}</span>
             </span>
             {#if item.hint}
-              <span class="opt-hint-text" id={id ? `${id}-hint-${i}` : undefined}>{item.hint}</span>
+              <span class="opt-hint-text" id={`${triggerId}-hint-${i}`}>{item.hint}</span>
             {/if}
             <span class="opt-tail">
               {#if item.badge}<span class="opt-badge">{item.badge}</span>{/if}
@@ -213,11 +268,9 @@
   .chevron.rotated { transform: rotate(180deg); }
 
   .list {
-    position: absolute;
+    position: fixed;
     z-index: 30;
-    top: calc(100% + 4px);
-    left: 0;
-    right: 0;
+    inset: auto;
     margin: 0;
     padding: 4px;
     list-style: none;
@@ -227,6 +280,7 @@
     box-shadow: var(--shadow);
     max-height: 240px;
     overflow-y: auto;
+    overscroll-behavior: contain;
     transform-origin: top center;
     animation: pop 0.14s ease-out;
   }
@@ -243,14 +297,14 @@
     cursor: pointer;
     transition: background var(--dur-fast) ease;
   }
-  .list li.active { background: var(--surface-chip); }
-  .list li.chosen { color: var(--accent); font-weight: var(--font-weight-semibold); }
+  .list li.active { background: var(--surface-chip); outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+  .list li.chosen { color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
   .list li.opt-group { padding: 7px 8px 3px; cursor: default; }
   .list li.option-disabled { color: var(--text-dim); opacity: 0.45; cursor: not-allowed; }
   .list li.option-disabled.active { background: transparent; }
 
   .opt-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .opt-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .opt-text { overflow-wrap: anywhere; }
   .opt-tail { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
   .opt-icon { color: var(--text-dim); flex: 0 0 auto; }
   .opt-icon.spin { animation: opt-spin 1s linear infinite; }
