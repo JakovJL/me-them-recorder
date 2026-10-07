@@ -11,7 +11,7 @@ import os
 import threading
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from config import APP_VERSION
 
@@ -29,6 +29,14 @@ _PROBE_TIMEOUT = 6.0
 _USER_AGENT = f"MeThemRecorder/{APP_VERSION}"
 
 _MODELS_URL = "https://api.groq.com/openai/v1/models"
+
+
+def _msg(key: str, **params) -> dict:
+    """Locale-agnostic message payload, the same shape gui.webapi._common.msg
+    builds. Duplicated here so the transcription layer never imports gui;
+    the frontend i18n dictionaries own every human-readable string.
+    """
+    return {"key": key, "params": params}
 
 
 def _http_probe(api_key: str) -> int:
@@ -49,10 +57,16 @@ def _http_probe(api_key: str) -> int:
 
 @dataclass
 class CloudProbe:
-    """Result of a cloud-engine readiness check."""
+    """Result of a cloud-engine readiness check.
+
+    ``message`` is the locale-agnostic UI payload (i18n key + params) shown
+    when ok is False; ``reason`` is an English detail string for logs only
+    and is never surfaced raw to the user.
+    """
 
     ok: bool
-    reason: str  # human-friendly, shown to the user when ok is False
+    message: dict = field(default_factory=dict)
+    reason: str = ""
 
 
 def probe_cloud(engine_key: str) -> CloudProbe:
@@ -70,52 +84,50 @@ def probe_cloud(engine_key: str) -> CloudProbe:
     engine).
     """
     if engine_key in ("local", "native"):
-        return CloudProbe(True, "локальный движок")
+        return CloudProbe(True, reason="local engine")
 
     if engine_key != "groq":
-        return CloudProbe(False, f"неизвестный движок {engine_key!r}")
+        return CloudProbe(
+            False,
+            message=_msg("error.unknownEngine", value=engine_key),
+            reason=f"unknown engine {engine_key!r}",
+        )
 
     api_key = os.environ.get("GROQ_API_KEY")
     if not api_key:
         return CloudProbe(
             False,
-            "Нет Groq API key. Введите его в приложении, нажмите «Сохранить ключи» "
-            "или переключитесь на локальный движок.",
+            message=_msg("error.groqKeyMissing"),
+            reason="no GROQ_API_KEY",
         )
 
-    result = {"ok": False, "reason": "превышен таймаут проверки сети"}
+    result = CloudProbe(False, message=_msg("error.cloudUnreachable"),
+                        reason="probe join timeout")
 
     def _probe():
         try:
             status = _http_probe(api_key)
         except OSError as exc:
-            result["ok"] = False
-            result["reason"] = (
-                f"Нет соединения с api.groq.com ({exc}). "
-                f"Переключитесь на локальный движок."
-            )
+            result.ok = False
+            result.message = _msg("error.cloudUnreachable")
+            result.reason = f"connection failed: {exc}"
             return
         if status == 401:
-            result["ok"] = False
-            result["reason"] = (
-                "Groq API отклонил ключ (401). Проверьте ключ в приложении "
-                "или переключитесь на локальный движок."
-            )
+            result.ok = False
+            result.message = _msg("error.cloudKeyRejected")
+            result.reason = "API key rejected (401)"
         elif status == 403:
-            result["ok"] = False
-            result["reason"] = (
-                "Groq запрещает доступ из этой сети/региона (403) — облачная "
-                "расшифровка не заработает. Переключитесь на локальный движок "
-                "или настройте прокси."
-            )
+            result.ok = False
+            result.message = _msg("error.cloudRegionBlocked")
+            result.reason = "access denied (403), region or network block"
         else:
             # 200 — available. 5xx is transient: the endpoint was reached,
             # and the engine's own retries handle it far better than a
             # preflight that blocks recording on a blip.
-            result["ok"] = True
-            result["reason"] = "Groq доступен"
+            result.ok = True
+            result.reason = f"HTTP {status}"
 
     t = threading.Thread(target=_probe, name="cloud-probe", daemon=True)
     t.start()
     t.join(timeout=_PROBE_TIMEOUT)
-    return CloudProbe(result["ok"], result["reason"])
+    return result

@@ -373,7 +373,8 @@ class SettingsMixin:
         is after the recording: a region-blocked Groq must be known at
         selection time. probe_cloud blocks up to its join timeout, so it
         runs in a daemon thread and never stalls the bridge call; the
-        failure surfaces as a second warn next to warn.cloudEngine.
+        failure surfaces as a second, localized warn next to
+        warn.cloudEngine.
         """
         if not getattr(self, "_groq_key", ""):
             # No key: the selection stands, and the worker's probe (or the
@@ -390,10 +391,7 @@ class SettingsMixin:
 
                 probe = probe_cloud("groq")
                 if not probe.ok:
-                    # error.unexpected is the pass-through "{{message}}"
-                    # template — the same channel the batch driver uses to
-                    # surface probe reasons.
-                    self._put("warn", msg("error.unexpected", message=probe.reason))
+                    self._put("warn", probe.message)
             finally:
                 self._cloud_probe_active = False
 

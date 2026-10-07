@@ -121,10 +121,11 @@ def test_cloud_selection_probe_pushes_reason_on_failure(monkeypatch):
     api._events = queue.Queue()
     api._groq_key = "k"
     calls = []
+    blocked = {"key": "error.cloudRegionBlocked", "params": {}}
 
     def _blocked(engine):
         calls.append(engine)
-        return CloudProbe(False, "регион заблокирован (403)")
+        return CloudProbe(False, blocked)
 
     monkeypatch.setattr(fallback, "probe_cloud", _blocked)
 
@@ -133,9 +134,7 @@ def test_cloud_selection_probe_pushes_reason_on_failure(monkeypatch):
 
     assert calls == ["groq"]
     warns = [ev["payload"] for ev in api.poll() if ev["kind"] == "warn"]
-    assert warns == [
-        {"key": "error.unexpected", "params": {"message": "регион заблокирован (403)"}}
-    ]
+    assert warns == [blocked]
 
 
 def test_cloud_selection_probe_silent_when_available(monkeypatch):
@@ -146,7 +145,7 @@ def test_cloud_selection_probe_silent_when_available(monkeypatch):
     api = _api_with_settings(monkeypatch)
     api._events = queue.Queue()
     api._groq_key = "k"
-    monkeypatch.setattr(fallback, "probe_cloud", lambda engine: CloudProbe(True, "ok"))
+    monkeypatch.setattr(fallback, "probe_cloud", lambda engine: CloudProbe(True))
 
     api._warn_if_cloud_unreachable()
     _wait_cloud_probe_done(api)
@@ -198,8 +197,9 @@ def test_set_engine_groq_runs_the_selection_probe(monkeypatch):
     api = _api_with_settings(monkeypatch)
     api._events = queue.Queue()
     api._groq_key = "k"
+    blocked = {"key": "error.cloudRegionBlocked", "params": {}}
     monkeypatch.setattr(
-        fallback, "probe_cloud", lambda engine: CloudProbe(False, "регион (403)")
+        fallback, "probe_cloud", lambda engine: CloudProbe(False, blocked)
     )
 
     assert api.set_engine("groq")["ok"] is True
@@ -207,10 +207,7 @@ def test_set_engine_groq_runs_the_selection_probe(monkeypatch):
 
     warns = [ev["payload"] for ev in api.poll() if ev["kind"] == "warn"]
     assert {"key": "warn.cloudEngine", "params": {}} in warns
-    assert {
-        "key": "error.unexpected",
-        "params": {"message": "регион (403)"},
-    } in warns
+    assert blocked in warns
 
 
 def test_switching_away_from_local_releases_the_local_engine(monkeypatch):

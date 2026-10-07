@@ -514,7 +514,7 @@ def test_probe_cloud_groq_requires_key(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     probe = probe_cloud("groq")
     assert probe.ok is False
-    assert "key" in probe.reason.lower()
+    assert probe.message == {"key": "error.groqKeyMissing", "params": {}}
 
 
 def test_probe_cloud_groq_region_blocked(monkeypatch):
@@ -524,8 +524,7 @@ def test_probe_cloud_groq_region_blocked(monkeypatch):
     monkeypatch.setattr(fallback, "_http_probe", lambda key: 403)
     probe = fallback.probe_cloud("groq")
     assert probe.ok is False
-    assert "403" in probe.reason
-    assert "региона" in probe.reason
+    assert probe.message == {"key": "error.cloudRegionBlocked", "params": {}}
 
 
 def test_probe_cloud_groq_bad_key(monkeypatch):
@@ -535,7 +534,7 @@ def test_probe_cloud_groq_bad_key(monkeypatch):
     monkeypatch.setattr(fallback, "_http_probe", lambda key: 401)
     probe = fallback.probe_cloud("groq")
     assert probe.ok is False
-    assert "401" in probe.reason
+    assert probe.message == {"key": "error.cloudKeyRejected", "params": {}}
 
 
 def test_probe_cloud_groq_ok_on_200(monkeypatch):
@@ -565,7 +564,7 @@ def test_probe_cloud_groq_connection_error(monkeypatch):
     monkeypatch.setattr(fallback, "_http_probe", _down)
     probe = fallback.probe_cloud("groq")
     assert probe.ok is False
-    assert "Нет соединения" in probe.reason
+    assert probe.message == {"key": "error.cloudUnreachable", "params": {}}
 
 
 # --- final-pass fragment merging ---------------------------------------------

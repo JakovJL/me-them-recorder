@@ -109,9 +109,9 @@ The complete method list (grouped; every name is a real `WebApi` method):
   therefore keeps the dialog when the remembered model is missing instead of
   silently activating an engine with nothing to run. Picking Groq also fires
   a background cloud probe: next to the `warn.cloudEngine` toast a failed
-  probe pushes a second `warn` (the `error.unexpected` pass-through with
-  the raw reason), so a region-blocked Groq is known at pick time, before
-  any recording — `set_model`,
+  probe pushes a second localized `warn` (`error.cloudRegionBlocked` /
+  `error.cloudKeyRejected` / `error.cloudUnreachable`), so a region-blocked
+  Groq is known at pick time, before any recording — `set_model`,
   `set_language`
   (the **transcription** language;
   `set_ui_language` is the interface locale), `set_local_device`

@@ -2763,7 +2763,7 @@ class WebApi(
             if not probe.ok:
                 return {
                     "ok": False,
-                    "error": msg("error.unexpected", message=probe.reason),
+                    "error": probe.message,
                 }
             model_error = self._check_required_models_ready(
                 engine_key=self.settings.engine,
@@ -3096,7 +3096,7 @@ class WebApi(
             raise BatchFileError(msg("error.keysFailed", message=str(exc))) from exc
         probe = probe_cloud(engine_key)
         if not probe.ok:
-            raise BatchFileError(msg("error.unexpected", message=probe.reason))
+            raise BatchFileError(probe.message)
         model_error = self._check_required_models_ready(
             engine_key=engine_key,
             mode_key="room",
@@ -3689,10 +3689,7 @@ class WebApi(
                     from transcribe.fallback import probe_cloud
                     probe = probe_cloud(engine_key)
                     if not probe.ok:
-                        put(
-                            "error",
-                            msg("error.unexpected", message=probe.reason),
-                        )
+                        put("error", probe.message)
                         put("status", msg("status.transcriptionError"))
                         self._finish_transcription(
                             "error", has_draft, put,
