@@ -1,7 +1,7 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, recState, displayDuration, transcriptionState, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState } from '../lib/store.js';
+  import { level, channelHealth, recState, displayDuration, transcriptionState, transcriptionStage, transcriptionProgress, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { start, stop, retrySave, pause, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
   import { recordingReadout } from '../lib/format.js';
@@ -16,6 +16,8 @@
   import GlossaryHubDialog from './GlossaryHubDialog.svelte';
   import { addGlossaryEntry } from '../lib/glossary.js';
   import TemplatePickerDialog from './TemplatePickerDialog.svelte';
+  import TranscriptionProgress from './TranscriptionProgress.svelte';
+  import { transcriptionSession, batchTranscriptionSession, postTranscriptionRunning } from '../lib/transcription-presentation.js';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -28,6 +30,7 @@
   $: capturing = recording || paused;
   // Under reduced motion the loop parks while idle; capture must wake it.
   $: if (capturing) wakeDial();
+  $: if (!tapeVisible) wakeDial();
   $: levelPct = capturing ? Math.min(1, $level) : 0;
   $: live = $liveActive;
   // The explicit bridge state keeps progress/error/ready UI independent from
@@ -42,8 +45,12 @@
   // ``transcribing`` is also true during live recording, so both derived
   // states explicitly exclude recording/paused.
   $: preparing = modelPreparing && !recording && !paused && !saveError;
-  $: processing = transcribing && !recording && !paused && !saving && !saveError;
-  $: idle = !recording && !paused && !saving && !saveError && !transcribing && !modelPreparing;
+  $: processing = postTranscriptionRunning($transcriptionState, $recState);
+  $: currentBatchJob = $batch.state === 'running' && $batch.current !== null
+    ? $batch.jobs[$batch.current] : null;
+  $: tapeVisible = processing || !!currentBatchJob;
+  $: idle = !recording && !paused && !saving && !saveError && !transcribing && !modelPreparing
+    && $batch.state !== 'running';
   // Prewarm is the no-progress half of model preparation (weights being
   // loaded into memory); a download has real progress and keeps the plain
   // spinner. Prewarm gets the "Spark": the lens filament breathes while an
@@ -639,7 +646,7 @@
     if (was && !reducedMotion) wakeDial();
   }
   function wakeDial() {
-    if (dialRaf) return;
+    if (dialRaf || tapeVisible) return;
     dialLastT = null;
     dialRaf = requestAnimationFrame(dialFrame);
   }
@@ -716,7 +723,7 @@
     // motion disabled (the reduced-motion signal), the only remaining job of
     // this loop is the live level ring, which matters only while capturing.
     // Idle → zero frames. Capture start or re-enabling animations wakes it.
-    if (reducedMotion && !capturing) {
+    if (tapeVisible || (reducedMotion && !capturing)) {
       dialRaf = 0;
     } else {
       dialRaf = requestAnimationFrame(dialFrame);
@@ -724,7 +731,18 @@
   }
 </script>
 
-<section class="recorder" class:live>
+<section class="recorder" class:live={live && !tapeVisible}>
+  {#if processing && $transcriptionSession}
+    <TranscriptionProgress session={$transcriptionSession} stage={$transcriptionStage} progress={$transcriptionProgress} />
+  {:else if currentBatchJob && $batchTranscriptionSession}
+    <TranscriptionProgress
+      session={$batchTranscriptionSession}
+      progress={currentBatchJob.progress || [0, 0]}
+      title={$batch.current_name || currentBatchJob.name}
+      cancellable={false}
+    />
+  {/if}
+  {#if !tapeVisible}
   <div class="topbar">
   <div class="recbar">
   <div class="console">
@@ -916,7 +934,9 @@
   {/if}
   </div>
 
-  {#if idle}
+  {/if}
+  {#if idle || $batch.state !== 'idle'}
+    {#if idle}
     {#if ['room', 'online'].includes($settings.mode) && !$importChoice}
       <label class="hint speaker-limit">
         <span>{$t('diarization.maxSpeakers')}</span>
@@ -957,6 +977,7 @@
       open={glossaryEditorOpen}
       onClose={() => (glossaryEditorOpen = false)}
     />
+    {/if}
 
     <div class="import-block">
       <Expandable open={!$importChoice && !$batchChoice && $batch.state === 'idle'}>

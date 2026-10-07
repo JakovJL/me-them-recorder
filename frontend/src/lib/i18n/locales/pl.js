@@ -625,6 +625,7 @@ export default {
   'rightbar.resume': 'Wznów',
   'rightbar.stop': 'Zatrzymaj',
   'rightbar.transcribing': 'Rozpoznawanie nagrania…',
+  'transcription.cassette': 'Kaseta {{number}}',
   'rightbar.transcribeAgain': 'Transkrybuj ponownie',
   'rightbar.transcribeAgainHint': 'Ponów z bieżącymi ustawieniami silnika',
   'rightbar.cancelTranscription': 'Anuluj transkrypcję',

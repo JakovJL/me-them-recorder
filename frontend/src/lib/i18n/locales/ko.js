@@ -625,6 +625,7 @@ export default {
   'rightbar.resume': '계속',
   'rightbar.stop': '중지',
   'rightbar.transcribing': '녹음 인식 중…',
+  'transcription.cassette': '카세트 {{number}}',
   'rightbar.transcribeAgain': '다시 전사',
   'rightbar.transcribeAgainHint': '현재 엔진 설정으로 다시 실행',
   'rightbar.cancelTranscription': '전사 취소',

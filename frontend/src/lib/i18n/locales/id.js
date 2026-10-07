@@ -625,6 +625,7 @@ export default {
   'rightbar.resume': 'Lanjutkan',
   'rightbar.stop': 'Stop',
   'rightbar.transcribing': 'Mengenali rekaman…',
+  'transcription.cassette': 'Kaset {{number}}',
   'rightbar.transcribeAgain': 'Transkripsi lagi',
   'rightbar.transcribeAgainHint': 'Jalankan ulang dengan pengaturan mesin saat ini',
   'rightbar.cancelTranscription': 'Batalkan transkripsi',

@@ -19,6 +19,7 @@
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
   import AudioPlayer from './AudioPlayer.svelte';
+  import { transcriptionSceneOwnsProgress } from '../lib/transcription-presentation.js';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -26,7 +27,10 @@
   // shows the red record state (and pause); the stage card's recording branch
   // has no actions of its own, so the plate hides entirely there. On every
   // other view the plate is the only recording signal and stays.
-  $: stageCardHidden = $view === 'recorder' && (recording || paused);
+  $: stageCardHidden = ($view === 'recorder' && (recording || paused))
+    || (stage === 'transcribing' && transcriptionSceneOwnsProgress(
+      $view, $meetingTab, $transcriptionState, $recState,
+    ));
   $: saving = $recState === 'saving';
   $: saveError = $recState === 'save_error';
   $: transcribing = $transcriptionState === 'running';

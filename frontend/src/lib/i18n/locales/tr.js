@@ -625,6 +625,7 @@ export default {
   'rightbar.resume': 'Devam et',
   'rightbar.stop': 'Durdur',
   'rightbar.transcribing': 'Kayıt tanınıyor…',
+  'transcription.cassette': 'Kaset {{number}}',
   'rightbar.transcribeAgain': 'Yeniden transkripte et',
   'rightbar.transcribeAgainHint': 'Mevcut motor ayarlarıyla yeniden çalıştır',
   'rightbar.cancelTranscription': 'Transkripsiyonu iptal et',

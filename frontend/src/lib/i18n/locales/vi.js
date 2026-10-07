@@ -625,6 +625,7 @@ export default {
   'rightbar.resume': 'Tiếp tục',
   'rightbar.stop': 'Dừng',
   'rightbar.transcribing': 'Đang nhận dạng bản ghi…',
+  'transcription.cassette': 'Băng {{number}}',
   'rightbar.transcribeAgain': 'Phiên âm lại',
   'rightbar.transcribeAgainHint': 'Chạy lại với cài đặt công cụ hiện tại',
   'rightbar.cancelTranscription': 'Hủy phiên âm',

@@ -625,6 +625,7 @@ export default {
   'rightbar.resume': 'Fortsetzen',
   'rightbar.stop': 'Stopp',
   'rightbar.transcribing': 'Aufnahme wird erkannt…',
+  'transcription.cassette': 'Kassette {{number}}',
   'rightbar.transcribeAgain': 'Erneut transkribieren',
   'rightbar.transcribeAgainHint': 'Mit den aktuellen Engine-Einstellungen erneut ausführen',
   'rightbar.cancelTranscription': 'Transkription abbrechen',

@@ -1,4 +1,20 @@
 :root {
+  /* Cassette material roles: one recipe follows both styles and themes. */
+  --tape-card: var(--bg-elev);
+  --tape-metal1: color-mix(in srgb, var(--bg-elev-2), var(--text-dim) 14%);
+  --tape-metal2: var(--bg-elev-2);
+  --tape-line: var(--border);
+  --tape-recess: var(--bg);
+  --tape-dark: color-mix(in srgb, var(--bg), #10100f 62%);
+  --tape-muted: var(--text-dim);
+  --tape-accent: var(--accent);
+  --tape-head-light: color-mix(in srgb, var(--text-dim), var(--text) 35%);
+  --tape-head-shadow: color-mix(in srgb, var(--border), var(--bg) 45%);
+  --tape-engraving: var(--text-dim);
+  --tape-tape: #76654b;
+  --tape-film-edge: #b49b72;
+  --tape-film-shadow: #40382a;
+  --tape-sheen: color-mix(in srgb, var(--tape-film-edge), #fff 34%);
   /* ------------------------------------------------------------------
      Studio-console design language.
      The product is a two-channel meeting recorder: its UI is a recording

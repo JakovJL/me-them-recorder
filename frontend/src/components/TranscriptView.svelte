@@ -5,6 +5,7 @@
     transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
     transcriptDraft, transcriptQuality, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
     glossaryTemplates, glossaryAutoApplied, hasWav, modelsState, localSetup,
+    recState, transcriptionStage, transcriptionProgress, view, meetingTab,
   } from '../lib/store.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
   import { glossaryAutoApplyVisible } from '../lib/glossary.js';
@@ -21,6 +22,8 @@
   import TemplatePickerDialog from './TemplatePickerDialog.svelte';
   import ImproveTranscriptDialog from './ImproveTranscriptDialog.svelte';
   import { floatingPopup } from '../lib/popup.js';
+  import TranscriptionProgress from './TranscriptionProgress.svelte';
+  import { transcriptionSession, postTranscriptionRunning } from '../lib/transcription-presentation.js';
 
   let namesOpen = false;
   let namesSaving = false;
@@ -41,8 +44,8 @@
   // The "Quick transcript is ready" notice behaves like a notification: it
   // auto-dismisses after a few seconds (or on the first transcript scroll or
   // the manual ×), while the persistent "Improve" action stays in the head row
-  // so the capability is never lost. While an improvement runs, the same strip
-  // switches to progress + Cancel and never auto-hides.
+  // so the capability is never lost. The common cassette card owns progress
+  // and Cancel while an improvement/final pass runs; the text stays available.
   let quickDismissed = false;
   let quickTimer;
   let moreOpen = false;
@@ -71,7 +74,7 @@
   }
 
   $: quickReady = $transcriptQuality === 'quick' && $transcriptionState !== 'running';
-  $: quickImproving = $transcriptQuality === 'quick' && $transcriptionState === 'running';
+  $: processing = postTranscriptionRunning($transcriptionState, $recState);
   // Nemotron provenance: its quick draft can still be upgraded by a fast
   // offline full-file decode (``transcribe_last`` re-runs the saved sources
   // through the settings engine), so the quick notice carries that action
@@ -129,11 +132,6 @@
     }
     improveOpen = false;
     showToast($t('improve.started'), 'info');
-  }
-
-  async function cancelImprovement() {
-    const result = await call('cancel_transcription');
-    if (!result?.ok) showToast($msg(result?.error), 'error');
   }
 
   function openTemplatePicker() {
@@ -504,18 +502,6 @@
       </div>
     {/if}
   </Expandable>
-  <Expandable open={quickImproving}>
-    {#if quickImproving}
-      <div class="quick-notice notice accent" role="status">
-        <div class="quick-copy">
-          <strong>{$t('quick.improvingTitle')}</strong>
-          <span>{$t('quick.improvingDesc')}</span>
-        </div>
-        <button class="btn btn-ghost" on:click={cancelImprovement}>{$t('quick.cancel')}</button>
-      </div>
-    {/if}
-  </Expandable>
-
   <!-- The glossary auto-apply card: the deterministic post pass rewrote
        spelling variants after the last commit (the backend applies before
        the disk write, so this card, the workspace, and the saved files
@@ -543,6 +529,14 @@
   </Expandable>
 
   <div class="transcript-body" on:scroll={() => { if (quickReady && !nemotronEngine) quickDismissed = true; }}>
+    <!-- Share the existing scroller with the text. A short window must not
+         let the cassette collapse the usable transcript area to zero. -->
+    {#if processing && $transcriptionSession}
+      <TranscriptionProgress
+        compact session={$transcriptionSession} stage={$transcriptionStage} progress={$transcriptionProgress}
+        active={$view === 'transcript' && $meetingTab === 'transcript'}
+      />
+    {/if}
     {#each filtered as segment}
       <article
         class="line {speakerClass(segment.speaker)} line-settle"

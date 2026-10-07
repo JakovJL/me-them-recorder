@@ -89,8 +89,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1335 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 31 files, 680 tests
+pytest tests/ -v               # 1361 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 33 files, 708 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -102,10 +102,14 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 
 ## Status
 
-Current release: **v0.1.0-alpha.277** — Participation as a conversation score:
-speech shares sit beside aligned speaker lanes on the real meeting timeline.
-A short entrance unfolds the score; its responsive panel fills the workspace.
-Detailed metrics and a keyboard-accessible text timeline preserve the full view.
+Current release: **v0.1.0-alpha.285** — A magnetic cassette accompanies final
+transcription after Stop, audio import and transcript improvement. A continuous
+tape winds through three varied constructions with localized engraving, shown
+as an open scene that scales the complete mechanism together.
+Real progress and Cancel stay independent; reduced motion gives a static view.
+Fixed: final-only native transcription no longer hallucinates a speaking "me"
+on silent microphone channels, and the Nemotron replay now feeds the runtime
+only speech spans (silence-gated, never peak-normalized whole-file).
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

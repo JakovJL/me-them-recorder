@@ -622,6 +622,7 @@ export default {
   'rightbar.resume': 'Продолжить',
   'rightbar.stop': 'Стоп',
   'rightbar.transcribing': 'Распознаём запись…',
+  'transcription.cassette': 'Кассета {{number}}',
   'rightbar.transcribeAgain': 'Транскрибировать заново',
   'rightbar.transcribeAgainHint': 'Повторный прогон с текущими настройками движка',
   'rightbar.cancelTranscription': 'Остановить транскрибацию',

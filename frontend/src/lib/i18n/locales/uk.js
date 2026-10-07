@@ -625,6 +625,7 @@ export default {
   'rightbar.resume': 'Відновити',
   'rightbar.stop': 'Зупинити',
   'rightbar.transcribing': 'Розпізнавання запису…',
+  'transcription.cassette': 'Касета {{number}}',
   'rightbar.transcribeAgain': 'Транскрибувати знову',
   'rightbar.transcribeAgainHint': 'Повторити з поточними налаштуваннями рушія',
   'rightbar.cancelTranscription': 'Скасувати транскрипцію',

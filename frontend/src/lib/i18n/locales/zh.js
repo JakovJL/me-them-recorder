@@ -625,6 +625,7 @@ export default {
   'rightbar.resume': '继续',
   'rightbar.stop': '停止',
   'rightbar.transcribing': '正在识别录音…',
+  'transcription.cassette': '磁带 {{number}}',
   'rightbar.transcribeAgain': '重新转录',
   'rightbar.transcribeAgainHint': '使用当前引擎设置重新运行',
   'rightbar.cancelTranscription': '取消转录',

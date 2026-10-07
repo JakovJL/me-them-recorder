@@ -7,14 +7,14 @@ expanded.
 
 | Requirement | Acceptance criteria | Manual cases | Automation status |
 |---|---|---|---|
-| REC-001, TRN-001, TRN-002 | AC-REC-001 | TC-REC-001 | Automated: bridge/engine tests; manual device coverage required |
+| REC-001, TRN-001, TRN-002 | AC-REC-001 | TC-REC-001, TC-TRN-009 | Automated: bridge/engine tests and post-Stop cassette lifecycle/geometry; manual device coverage required |
 | REC-002 | AC-REC-004 | TC-REC-006 | Automated: Room/import maximum-speaker propagation, WhisperX result-shape regression, warned diarization fallback, and 3+ identity/name persistence; manual audio-quality flow required |
 | REC-003 | — | TC-REC-002 | Automated: recording state tests |
 | REC-004 | AC-REC-002 | TC-REC-001 | Automated: Stop state tests; manual device coverage required |
 | REC-005 | AC-REC-003 | TC-REC-005 | Automated: transcription failure/retry tests |
 | CAP-001 | AC-CAP-001 | TC-REC-003 | Automated: missing/silent and final compact-timeline interruption warnings; manual device recovery coverage required |
-| TRN-003, TRN-007 | AC-REC-005 | TC-REC-004, TC-REC-007, TC-REC-008 | Automated: settings migration, live delta, Quick lifecycle, Improve/cancel/failure tests; native timing/audio quality manual coverage required |
-| TRN-010, TRN-011 | AC-TRN-007 | — | Automated: importer/batch WebApi tests |
+| TRN-003, TRN-007 | AC-REC-005 | TC-REC-004, TC-REC-007, TC-REC-008, TC-TRN-009 | Automated: settings migration, live delta, Quick lifecycle, Improve/cancel/failure, preserved text/focus/selection and hidden-scene tests; native timing/audio quality manual coverage required |
+| TRN-010, TRN-011 | AC-TRN-007 | TC-TRN-009 | Automated: importer/batch WebApi tests and per-file session/current-progress/reachable queue-cancel regressions in `transcription-tape-motion.test.mjs` |
 | TRN-012, TRN-008 | AC-TRN-008 | — | Automated: settings coupling, sidebar model tests; manual hardware pass required |
 | OUT-006 | — | — | Automated: provenance/meta sidecar tests |
 | OUT-007, TRN-006 | AC-OUT-006 | TC-SET-001 | Automated: glossary/template store tests |
@@ -41,7 +41,7 @@ expanded.
 | APP-005 | AC-APP-003 | — | Automated: MCP queries/server/registration tests; manual client registration pass required |
 | APP-006 | AC-APP-004 | TC-APP-003 | Automated: bridge `set_fullscreen`/persistence/event tests, work-area placement state-machine tests, and pure frontend keyboard-helper + store-sync tests; manual window/tray coverage required |
 | APP-007 | AC-APP-004 | TC-APP-003, TC-APP-004 | Automated: settings round-trip/normalization and host placement-attachment tests; manual scaling coverage required |
-| APP-008 | AC-APP-005 | TC-APP-005 | Automated: shared entrance-recipe tests (Svelte compiler) in `appearance-animations.test.mjs`; manual live-recording and OS reduced-motion coverage required |
+| APP-008 | AC-APP-005 | TC-APP-005, TC-TRN-009 | Automated: shared entrance recipes plus cassette stage/tab/visibility/app/OS motion lifecycle and cleanup; manual live-recording and actual OS preference coverage required |
 | APP-009 | AC-APP-006 | TC-APP-006 | Automated: sidebar nav-lock contract (`workspace-tabs.test.mjs`); manual recording-while-browsing coverage required |
 | APP-010 | AC-APP-007 | TC-APP-007 | Automated: installer-text assertions (`tests/test_release.py`) and host WebView2 storage-path test; manual install/uninstall pass required |
 | ANA-006 | AC-ANA-001 | — | Automated: analysis/question cancel tests |
@@ -50,7 +50,7 @@ expanded.
 | NFR-001, NFR-002 | AC-TRN-002, AC-OUT-001 | TC-TRN-003, TC-OUT-001 | Automated: atomic write/download tests |
 | NFR-003 | AC-REC-002, AC-APP-001 | TC-REC-001, TC-APP-001 | Automated: worker/state-lock tests; manual shutdown coverage required |
 | NFR-004 | AC-OUT-002 | TC-OUT-002, TC-TRN-006 | Automated: schema compatibility tests |
-| NFR-005, NFR-007 | AC-ANA-002, AC-SET-001 | TC-ANA-003, TC-SET-002 | Automated: message-key/i18n tests; manual privacy pass required |
+| NFR-005, NFR-007 | AC-ANA-002, AC-SET-001 | TC-ANA-003, TC-SET-002, TC-TRN-009 | Automated: message-key/i18n and localized cassette-engraving tests; manual privacy and full locale pass required |
 | NFR-006 | — | BuildRelease smoke path | Automated by release build pipeline |
 
 ## Gaps to close first

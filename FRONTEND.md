@@ -500,6 +500,34 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   `Parakeet TDT 0.6B v3 · Q5`; derives the engine from `method` /
   `model_id` for meetings saved before provenance existed, `''` when
   nothing can be named), and `effectivePostStopChoice`.
+- `transcription-presentation.js` — one post-capture session per actual worker,
+  including optimistic single-file admission and a separate session per current
+  batch file. Its seed, elapsed-clock origin and decorative transport position
+  survive workspace remounts, locale/theme changes and resize. Live capture and
+  source saving do not start this clock. Shared predicates decide when the
+  main scene owns the sidebar's progress feedback.
+- `tape-mechanics.js` — pure cassette geometry and an unbounded transport cycle.
+  A single Archimedean ribbon conserves material across both packs and the
+  exposed span; the capstan controls transport, with coherent reel rotation,
+  acceleration/braking and ordered cassette exchange (fling out, decelerating
+  seat with one bounded settle rebound before the pinch closes). Three seeded
+  constructions share the same drive socket. This clock never estimates job
+  progress. `rotationFade` turns per-paint rotation into an honest motion blur:
+  periodic details that would alias (read as false slow/reverse spin) fade to
+  ghosts right at their aliasing threshold.
+- `tape-deck.js` — the SVG action rendering two cassette bodies (current/incoming),
+  continuous film, moving guides and fixed deck hardware. Ejection carries the
+  complete ribbon out with its casing. Localized engraving wraps at a fixed type
+  size. A geometry world bounded at 660 px scales the complete mechanism and
+  engraving together in wider presentations. Instance-specific gradient IDs
+  avoid collisions. The capstan/pinch turning basis accumulates across cycles
+  so no exchange teleports their rotation; the read head follows the pinch arm
+  with a short mechanical lag. Material-anchored texture (fine grain plus two
+  long-period sheen bands wider than the per-paint tape advance) makes the
+  ribbon flow readable without strobing. At most 30 paints/s;
+  hidden panes/documents, zero-width scenes, OS reduced motion, Animations off
+  and non-recognition stages park the loop. Unmount removes all observers,
+  listeners and frames; returning never catches up for hidden time.
 - `analysisPhases.js` — the pure phase reducer behind the Summary loading
   card: canonical `PHASES` order, `visiblePhases` (merge only for
   multi-part), `createPhaseState` (stamps `startedAt`, the clock origin the
@@ -661,7 +689,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   error → result passport → source-ready; `modelDownload`/`modelPrewarm`
   stages are `modelDownloadRelevant`-gated; on the recorder view the
   recording/paused branch hides entirely — the central transport already
-  shows it and the branch has no actions) + the per-channel download
+  shows it and the branch has no actions; the transcribing branch also hides
+  while `TranscriptionProgress` is visible on Recorder or the active Transcript
+  tab. Other tabs retain the sidebar progress/Cancel fallback; download failures,
+  prewarm, source-save errors and result passports keep their existing owners)
+  + the per-channel download
   plates (see the styling note below: one running plate per channel, plus
   a live-failure plate with Retry, all muted while Settings is open; a
   running plate is text + percent + bar, no spinner, and an unknown total
@@ -693,8 +725,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   ambient attention meter; the mechanical latch snap and all decorative
   motion are disabled under `prefers-reduced-motion`, and the loop parks
   entirely while idle under reduced motion. **Red strictly means
-  capturing** — prewarm and the post-stop pass keep the standby lens with
-  a spinner at full opacity. The button is disabled (with loader) only
+  capturing** — prewarm keeps the standby lens with a spinner; post-Stop and
+  single-file processing replace that transport with `TranscriptionProgress`.
+  The old dial loop parks while the cassette scene owns the screen. Batch
+  processing shows the same scene for the current file, with cancellation owned
+  by the existing queue card. The button is disabled (with loader) only
   while a `modelDownloadRelevant` download/prewarm runs. A source-save
   failure replaces the lens with retry and mounts the `status.saveError`
   alert; it never relights the recording controls. While live
@@ -797,6 +832,26 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   indeterminate. Clock, reasoning and prose are outside live regions. After a
   failed refresh the previous result appears with a compact Retry/error notice;
   cancellation restores the previous result without an error.
+- `TranscriptionProgress.svelte` — one open cassette/progress scene for post-Stop,
+  single-file/current-batch import and a compact variant beside an existing
+  draft or quick transcript. The normal scene has a centered status above the
+  enlarged mechanism and progress/time/Cancel below, without an outer card or
+  duplicate Transcript/Audio tape captions. The compact scene retains a smaller
+  height and left-aligned status. Loading a model and separating speakers park the
+  deck; only recognition winds the tape. Real stage labels and the shared
+  `ProgressBar` use bridge progress; unknown work never shows a fabricated ratio.
+  Engraving uses all 15 locales. The illustrative SVG
+  and elapsed clock are outside AT; central feedback remains the only live
+  announcer. Cancel uses the existing bridge, blocks repeats while accepted,
+  and recovers from refusal; a batch keeps its existing queue Cancel control.
+  Worker completion/error/cancellation removes the scene immediately, without
+  waiting for an exchange or implying that restored text is a new result.
+  The existing draft remains searchable/copyable. The compact scene shares its
+  existing text scroller, preserving usable height in small windows; the search
+  and action row stays outside it. The scene cannot flex-shrink; Recorder scrolls
+  oversized content and keeps batch queue cancellation reachable throughout
+  admission/processing. Cassette material roles (`--tape-*`) are one `theme.css`
+  recipe derived from existing surfaces/ink in studio and indigo, dark/light.
 - `SummaryProgress.svelte` — an original SVG/CSS conversation-to-document scene:
   fragments, signal paths and a central sheet reflect actual send/reason/write/
   merge/finalize phases. The scene and Cancel keep their DOM identity across

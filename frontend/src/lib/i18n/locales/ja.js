@@ -625,6 +625,7 @@ export default {
   'rightbar.resume': '再開',
   'rightbar.stop': '停止',
   'rightbar.transcribing': '録音を認識中…',
+  'transcription.cassette': 'カセット {{number}}',
   'rightbar.transcribeAgain': '再文字起こし',
   'rightbar.transcribeAgainHint': '現在のエンジン設定で再実行',
   'rightbar.cancelTranscription': '文字起こしをキャンセル',

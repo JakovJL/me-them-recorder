@@ -622,6 +622,7 @@ export default {
   'rightbar.resume': 'Resume',
   'rightbar.stop': 'Stop',
   'rightbar.transcribing': 'Recognizing recording…',
+  'transcription.cassette': 'Cassette {{number}}',
   'rightbar.transcribeAgain': 'Transcribe again',
   'rightbar.transcribeAgainHint': 'Re-run with current engine settings',
   'rightbar.cancelTranscription': 'Cancel transcription',
