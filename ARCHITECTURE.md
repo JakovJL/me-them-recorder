@@ -223,9 +223,10 @@ R=0), capability-gated so a preserved runtime still decodes at R=0; the
 `native` engine decodes through the same sidecar's buffered `offline_*`
 protocol (span chunking and timeout scaling in BACKEND.md). Since α.281
 the replay feeds only speech spans, gated on raw levels by the shared
-`transcribe/silence.py` helpers (both offline engines): silence never
-reaches the runtime, each span is normalized on its own, and the decoded
-timestamps are mapped back onto the true timeline. The gate's floor is
+`transcribe/silence.py` helpers (both offline engines, and since α.282
+the WhisperX file paths too): silence never reaches the decoder, each
+span is normalized on its own, and the decoded timestamps are mapped back
+onto the true timeline. The gate's floor is
 track-adaptive (window-RMS p20 + 10 dB, clamped to −60…−50 dBFS) so a
 quiet microphone's real speech survives while flat noise stays out.
 
@@ -292,10 +293,11 @@ each raw channel is checked without peak normalization: digital silence
 and very low room tone skip ASR/diarization (hallucination guard), while
 the −50 dBFS boundary, short files, and a final partial window preserve
 quiet or closing speech (BACKEND.md "Transcription" has the exact
-preflight). The native engine's own span split follows the same raw-level
-rule (α.280): its silence floor sees the un-normalized signal, each
-selected span is normalized on its own before the decode, and a flat
-below-floor track saves an empty transcript instead of decoded noise.
+preflight). The native engine's span split (α.280) and the WhisperX file
+paths (α.282) follow the same raw-level rule: the silence floor sees the
+un-normalized signal, each selected span is normalized on its own before
+the decode, and a flat below-floor track saves an empty transcript
+instead of decoded noise.
 
 ## Threading model (important)
 

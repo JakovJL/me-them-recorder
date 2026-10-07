@@ -584,13 +584,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   source audio. `gui.web_api` wraps it as the post-Stop
   `nemotron_final` worker (progress as fed-seconds/total) and reuses it
   for imports.
-- `transcribe/silence.py` — the shared raw-level silence gate for both
-  offline engines (native spans + the replay above): 1-second window RMS
+- `transcribe/silence.py` — the shared raw-level silence gate for every
+  engine's file path (native spans, the replay above, and the WhisperX
+  `transcribe`/`align_and_diarize` passes): 1-second window RMS
   against a track-adaptive floor clamped to −60…−50 dBFS
   (`min(−50, max(−60, p20 + 10 dB))`). The absolute −50 alone gated away
   ~34% of a live quiet-mic meeting's real speech (α.281); the clamp keeps
   the silent-observer case collapsed while quiet talkers keep their
   speech, and dense loud recordings keep the absolute floor unchanged.
+  `prepare_speech_feed`/`remap_segment` live here too: they build the
+  normalized span-concatenated feed plus its fed→true timestamp map (and
+  map decoded segments back through it), shared by the nemotron replay
+  and the WhisperX file paths.
 - Native sidecar policy: live streams pin the right-context `R` to 0 (no
   lookahead); `begin`'s optional `context_right` is restricted to the
   trained values {0, 3, 6, 13} so an offline decode can trade latency for
@@ -797,7 +802,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   path's provenance.
 - `whisperx_engine.py`: `WhisperXEngine` — local GPU inference,
   `int8_float16` with VRAM-aware fallback. App-owned WAV/FLAC/Opus decode
-  in-process via `soundfile` (no external `ffmpeg.exe`). Whisper/Torch/
+  in-process via `soundfile` (no external `ffmpeg.exe`). Both file entry
+  points (`transcribe` and the fused `align_and_diarize`) gate the track on
+  raw levels via `transcribe.silence.prepare_speech_feed` (α.282): only
+  spans that clear the adaptive floor are normalized — per span — and fed,
+  alignment and diarization both see the same span-concatenated audio, and
+  the decoded timestamps are mapped back onto the true timeline; a flat
+  silent track returns an honest empty transcript instead of a peak-
+  normalized decode that hallucinated a fluent speaker (54 lines / 953
+  words on a silent observer's interview). The live `transcribe_array`
+  keeps whole-buffer normalization: short live windows have no track
+  context to gate against. Whisper/Torch/
   pyannote point at the app-owned cache; pyannote's imported HF aliases
   are forced offline during pipeline load. A cached tokenizer is discarded
   when the explicitly forced language changes (avoids WhisperX's numeric-task

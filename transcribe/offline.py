@@ -25,24 +25,16 @@ import numpy as np
 import soundfile as sf
 
 from audio.io import load_audio_mono
-from audio.preprocess import robust_normalize
 from live_model_manager import LiveModelError, validate_model
 from live_runtime_client import get_live_runtime_client
 from live_runtime_manager import supports_offline_context
-from transcribe.silence import flat_dynamics, split_silence_spans
+from transcribe.silence import prepare_speech_feed, remap_segment
 from transcribe.streaming import StreamingCoordinator
 from transcribe.types import Segment
 
 _FEED_SECONDS = 1.0
 _SAMPLE_RATE = 16_000
 _OFFLINE_CONTEXT_RIGHT = 13
-# Spans are concatenated and streamed; only guard the runtime's own offline
-# buffer against absurdly long unbroken runs.
-_MAX_SPAN_SECONDS = 3600.0
-# A segment whose fed start and end straddle a removed silence gap must not
-# absorb the gap's duration: cap its end just past its span (mirrors the
-# coordinator's commit-tail pad for delayed recognizer commits).
-_SPAN_TAIL_PAD_S = 1.5
 
 
 class OfflineDecodeError(RuntimeError):
@@ -51,53 +43,6 @@ class OfflineDecodeError(RuntimeError):
 
 class OfflineDecodeCancelled(Exception):
     pass
-
-
-def _prepare_feed(samples: np.ndarray) -> tuple[np.ndarray, list[tuple[float, float, float]]] | None:
-    """Gate a raw track and build the audio the runtime will hear.
-
-    Returns ``(pcm, span_map)`` where ``pcm`` is the normalized concatenation
-    of the speech spans and ``span_map`` maps fed seconds to true timeline
-    seconds as contiguous ``(fed_start, true_start, true_end)`` triples, or
-    ``None`` when the track is flat silence/noise with no decodable speech.
-    """
-    raw = np.asarray(samples, dtype=np.float32)
-    spans = split_silence_spans(raw, max_seconds=_MAX_SPAN_SECONDS)
-    if not spans:
-        if flat_dynamics(raw):
-            return None
-        # Real but very quiet speech: decode the whole track, normalized.
-        spans = [(0, int(raw.size))]
-    pieces = []
-    span_map: list[tuple[float, float, float]] = []
-    fed_seconds = 0.0
-    for start, end in spans:
-        piece = robust_normalize(raw[start:end])
-        pieces.append(piece)
-        true_start = start / _SAMPLE_RATE
-        true_end = end / _SAMPLE_RATE
-        span_map.append((fed_seconds, true_start, true_end))
-        fed_seconds += piece.size / _SAMPLE_RATE
-    return np.concatenate(pieces) if len(pieces) > 1 else pieces[0], span_map
-
-
-def _map_fed_time(seconds: float, span_map: list[tuple[float, float, float]]) -> float:
-    for fed_start, true_start, true_end in span_map:
-        if seconds <= fed_start + (true_end - true_start) + 1e-9:
-            return min(true_start + max(0.0, seconds - fed_start), true_end)
-    return span_map[-1][2]
-
-
-def _remap_segment(segment: Segment, span_map: list[tuple[float, float, float]]) -> Segment:
-    start = _map_fed_time(segment.start, span_map)
-    end = _map_fed_time(segment.end, span_map)
-    for fed_start, true_start, true_end in span_map:
-        if fed_start <= segment.start <= fed_start + (true_end - true_start) + 1e-9:
-            end = min(end, true_end + _SPAN_TAIL_PAD_S)
-            break
-    segment.start = start
-    segment.end = max(start, end)
-    return segment
 
 
 def decode_recording(
@@ -149,7 +94,7 @@ def decode_recording(
                     raise OfflineDecodeCancelled()
                 if pcm.size:
                     saw_audio = True
-                prepared = _prepare_feed(pcm) if pcm.size else None
+                prepared = prepare_speech_feed(pcm) if pcm.size else None
                 pcm = None
                 if prepared is None or not prepared[0].size:
                     # Flat silence/noise: contribute nothing, but keep the
@@ -198,7 +143,7 @@ def decode_recording(
         # (or never present) has no timeline to map onto, and any result the
         # runtime still reports for it is decode noise, not meeting speech.
         return [
-            _remap_segment(segment, span_maps[segment.speaker])
+            remap_segment(segment, span_maps[segment.speaker])
             for segment in segments
             if segment.speaker in span_maps
         ]

@@ -17,7 +17,12 @@ while a quiet talker recovers ~34% of its real speech (α.281).
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
+
+if TYPE_CHECKING:
+    from transcribe.types import Segment
 
 SAMPLE_RATE = 16_000
 SILENCE_WINDOW_SECONDS = 1.0
@@ -106,3 +111,70 @@ def flat_dynamics(samples: np.ndarray) -> bool:
     median = float(np.percentile(data, 50.0))
     dynamic_range_db = 20.0 * np.log10((peak + 1e-12) / (median + 1e-12))
     return dynamic_range_db < QUIET_SPEECH_DYNAMIC_RANGE_DB
+
+
+# Guard against absurdly long unbroken runs in the concatenated feed.
+MAX_SPAN_SECONDS = 3600.0
+# A segment whose fed start and end straddle a removed silence gap must not
+# absorb the gap's duration: cap its end just past its span (mirrors the
+# streaming coordinator's commit-tail pad for delayed recognizer commits).
+SPAN_TAIL_PAD_S = 1.5
+
+
+def prepare_speech_feed(
+    samples: np.ndarray,
+    max_span_seconds: float = MAX_SPAN_SECONDS,
+) -> tuple[np.ndarray, list[tuple[float, float, float]]] | None:
+    """Gate a raw track and build the audio a decoder should hear.
+
+    Returns ``(feed, span_map)`` where ``feed`` is the normalized
+    concatenation of the speech spans and ``span_map`` maps feed seconds to
+    true timeline seconds as contiguous ``(fed_start, true_start, true_end)``
+    triples; decode timestamps mapped back through :func:`remap_segment`
+    land on the true meeting timeline. Returns ``None`` when the track is
+    flat silence/noise: nothing clears the floor and the loudest tail barely
+    rises over the median, so a normalized decode could only hallucinate.
+    """
+    from audio.preprocess import robust_normalize
+
+    raw = np.asarray(samples, dtype=np.float32)
+    spans = split_silence_spans(raw, max_seconds=max_span_seconds)
+    if not spans:
+        if flat_dynamics(raw):
+            return None
+        # Real but very quiet speech: decode the whole track, normalized.
+        spans = [(0, int(raw.size))]
+    pieces = []
+    span_map: list[tuple[float, float, float]] = []
+    fed_seconds = 0.0
+    for start, end in spans:
+        piece = robust_normalize(raw[start:end])
+        pieces.append(piece)
+        true_start = start / SAMPLE_RATE
+        true_end = end / SAMPLE_RATE
+        span_map.append((fed_seconds, true_start, true_end))
+        fed_seconds += piece.size / SAMPLE_RATE
+    return np.concatenate(pieces) if len(pieces) > 1 else pieces[0], span_map
+
+
+def map_fed_time(seconds: float, span_map: list[tuple[float, float, float]]) -> float:
+    """Translate a feed-timeline position back to the true timeline."""
+    for fed_start, true_start, true_end in span_map:
+        if seconds <= fed_start + (true_end - true_start) + 1e-9:
+            return min(true_start + max(0.0, seconds - fed_start), true_end)
+    return span_map[-1][2]
+
+
+def remap_segment(
+    segment: "Segment", span_map: list[tuple[float, float, float]]
+) -> "Segment":
+    """Move a decoded segment from feed time onto the true timeline."""
+    start = map_fed_time(segment.start, span_map)
+    end = map_fed_time(segment.end, span_map)
+    for fed_start, true_start, true_end in span_map:
+        if fed_start <= segment.start <= fed_start + (true_end - true_start) + 1e-9:
+            end = min(end, true_end + SPAN_TAIL_PAD_S)
+            break
+    segment.start = start
+    segment.end = max(start, end)
+    return segment
