@@ -565,15 +565,32 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   whether a local engine is still resident.
 - `transcribe/offline.py` — the nemotron offline replay:
   `decode_recording(paths, model_id, language, context_right=13,
-  progress, cancel)` validates the live model, decodes each saved track
-  via `audio.io.load_audio_mono`, runs a fresh `StreamingCoordinator` at
-  `context_right=13` (0 when the runtime lacks `offline-context`), feeds
-  1-second chunks faster than real time with cooperative cancel checks,
-  and returns `finalize()`'s segments. Failures collapse into
-  `OfflineDecodeError`; cancellation raises `OfflineDecodeCancelled` so
-  Stop keeps the quick transcript and the source audio. `gui.web_api`
-  wraps it as the post-Stop `nemotron_final` worker (progress as
-  fed-seconds/total) and reuses it for imports.
+  progress, cancel)` validates the live model, gates each saved track on
+  raw levels (`transcribe.silence.split_silence_spans`), normalizes each
+  selected span on its own, concatenates the spans into one continuous
+  feed, and runs a fresh `StreamingCoordinator` at `context_right=13`
+  (0 when the runtime lacks `offline-context`), feeding 1-second chunks
+  faster than real time with cooperative cancel checks; the decoded
+  timestamps are mapped back onto the true meeting timeline through the
+  span map. Silence never reaches the runtime — feeding a whole
+  normalized track (up to +30 dB on a quiet mic) made the streaming
+  decode hallucinate a fluent speaking "me" across minutes of room noise
+  (α.281; the α.280 native-offline bug class). A below-floor track whose
+  peaks still rise far over its noise floor decodes whole (quiet real
+  speech); a flat one (silence/constant noise) contributes nothing, and
+  a meeting where every channel is flat saves an honest empty transcript.
+  Failures collapse into `OfflineDecodeError`; cancellation raises
+  `OfflineDecodeCancelled` so Stop keeps the quick transcript and the
+  source audio. `gui.web_api` wraps it as the post-Stop
+  `nemotron_final` worker (progress as fed-seconds/total) and reuses it
+  for imports.
+- `transcribe/silence.py` — the shared raw-level silence gate for both
+  offline engines (native spans + the replay above): 1-second window RMS
+  against a track-adaptive floor clamped to −60…−50 dBFS
+  (`min(−50, max(−60, p20 + 10 dB))`). The absolute −50 alone gated away
+  ~34% of a live quiet-mic meeting's real speech (α.281); the clamp keeps
+  the silent-observer case collapsed while quiet talkers keep their
+  speech, and dense loud recordings keep the absolute floor unchanged.
 - Native sidecar policy: live streams pin the right-context `R` to 0 (no
   lookahead); `begin`'s optional `context_right` is restricted to the
   trained values {0, 3, 6, 13} so an offline decode can trade latency for

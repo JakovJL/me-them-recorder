@@ -23,18 +23,14 @@ from audio.io import load_audio_mono
 from audio.preprocess import robust_normalize
 from live_model_manager import LiveModelError, find_live_model, validate_model
 from transcribe.params import TranscribeParams
+from transcribe.silence import (
+    flat_dynamics as _flat_dynamics,
+    split_silence_spans,
+)
 from transcribe.types import Segment
 
 _SAMPLE_RATE = 16_000
 _FEED_SECONDS = 20.0
-_SILENCE_WINDOW_SECONDS = 1.0
-_SILENCE_FLOOR = 10.0 ** (-50.0 / 20.0)
-_MIN_SPAN_SECONDS = 0.5
-# A fallback track (nothing clears the silence floor) is decoded only when
-# its loudest tail clearly rises over the median level. Real speech, however
-# quiet, peaks far above the noise floor; a flat profile is constant noise
-# or digital silence, where a normalized decode only hallucinates.
-_QUIET_SPEECH_DYNAMIC_RANGE_DB = 15.0
 # The runtime's offline encoder/decoder buffers scale with the span length,
 # and on Vulkan a single multi-minute span asks for gigabytes of device
 # memory (a 3050-class 4 GiB GPU fails the ~3 GiB allocation and the worker
@@ -74,58 +70,6 @@ def language_hint_for(model_id: str, requested: Optional[str]) -> tuple[str, boo
     if requested:
         return "", True
     return "", False
-
-
-def split_silence_spans(samples: np.ndarray, max_seconds: float) -> list[tuple[int, int]]:
-    """Split audio into speech runs no longer than ``max_seconds``.
-
-    Silence-delimited runs are kept whole, so the split never cuts through a
-    pause; a single run longer than the cap is hard-split.
-    """
-    if samples.size and samples.size < int(_SAMPLE_RATE * _MIN_SPAN_SECONDS):
-        return [(0, int(samples.size))]
-    window = max(1, int(_SAMPLE_RATE * _SILENCE_WINDOW_SECONDS))
-    max_samples = max(1, int(_SAMPLE_RATE * max_seconds))
-    runs: list[tuple[int, int]] = []
-    start: int | None = None
-    count = (samples.size + window - 1) // window
-    for index in range(count):
-        frame = np.asarray(
-            samples[index * window:min(samples.size, (index + 1) * window)],
-            dtype=np.float32,
-        )
-        loud = float(np.sqrt(np.mean(np.square(frame)))) > _SILENCE_FLOOR
-        if loud and start is None:
-            start = index * window
-        if not loud and start is not None:
-            end = index * window
-            if end - start >= int(_SAMPLE_RATE * _MIN_SPAN_SECONDS):
-                runs.append((start, end))
-            start = None
-    if start is not None:
-        end = min(samples.size, count * window)
-        if end - start >= int(_SAMPLE_RATE * _MIN_SPAN_SECONDS):
-            runs.append((start, end))
-    if not runs:
-        return []
-    spans: list[tuple[int, int]] = []
-    for run_start, run_end in runs:
-        for offset in range(run_start, run_end, max_samples):
-            spans.append((offset, min(run_end, offset + max_samples)))
-    return spans
-
-
-def _flat_dynamics(samples: np.ndarray) -> bool:
-    """Return True when the loudest tail barely rises over the median level."""
-    data = np.abs(np.asarray(samples, dtype=np.float32))
-    if data.size == 0:
-        return True
-    peak = float(np.percentile(data, 99.9))
-    if peak < 1e-6:
-        return True
-    median = float(np.percentile(data, 50.0))
-    dynamic_range_db = 20.0 * np.log10((peak + 1e-12) / (median + 1e-12))
-    return dynamic_range_db < _QUIET_SPEECH_DYNAMIC_RANGE_DB
 
 
 class NativeOfflineEngine:

@@ -187,11 +187,12 @@ def test_engine_quiet_dynamic_track_still_decodes_when_scoped(tmp_path, monkeypa
         "transcribe.native_engine.validate_model",
         lambda model_id: tmp_path / info.filename,
     )
-    # Speech bursts at -54 dBFS never clear the -50 dBFS silence floor, but
-    # the 30+ dB gap over the -90 dBFS floor marks the track as real speech.
+    # Speech bursts at -66 dBFS clear neither the absolute -50 dBFS floor
+    # nor the adaptive one (it never drops below -60 dBFS), but the 25+ dB
+    # gap over the -90 dBFS floor marks the track as real speech.
     samples = np.full(16000 * 200, 3e-5, dtype=np.float32)
-    samples[16000 * 10 : 16000 * 12] = 2e-3
-    samples[16000 * 100 : 16000 * 102] = 2e-3
+    samples[16000 * 10 : 16000 * 12] = 5e-4
+    samples[16000 * 100 : 16000 * 102] = 5e-4
     monkeypatch.setattr(
         "transcribe.native_engine.load_audio_mono",
         lambda path, **kwargs: samples,

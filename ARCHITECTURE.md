@@ -221,7 +221,13 @@ pairing code (not a second ASR implementation) at `context_right=13`
 (Nemotron's trained maximum: −5…−7 pp WER and a faster decode versus live
 R=0), capability-gated so a preserved runtime still decodes at R=0; the
 `native` engine decodes through the same sidecar's buffered `offline_*`
-protocol (span chunking and timeout scaling in BACKEND.md).
+protocol (span chunking and timeout scaling in BACKEND.md). Since α.281
+the replay feeds only speech spans, gated on raw levels by the shared
+`transcribe/silence.py` helpers (both offline engines): silence never
+reaches the runtime, each span is normalized on its own, and the decoded
+timestamps are mapped back onto the true timeline. The gate's floor is
+track-adaptive (window-RMS p20 + 10 dB, clamped to −60…−50 dBFS) so a
+quiet microphone's real speech survives while flat noise stays out.
 
 **Stop and after.** Stop freezes capture and the timer, performs the last
 live drain/finalize, saves the uninterrupted source tracks, and commits
