@@ -748,8 +748,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `native_engine.py`: `NativeOfflineEngine(model_id)` — the final-only
   Parakeet/GigaAM engine over `offline_*`. It validates the catalog file
   (`live_model_manager.validate_model`), decodes via
-  `audio.io.load_audio_mono`, and resolves the language with
-  `language_hint_for`: single-language models always get their own code
+  `audio.io.load_audio_mono` at **raw levels** (`normalize=False`), and
+  resolves the language with `language_hint_for`: single-language models
+  always get their own code
   (`en` v2/110M, `ru` GigaAM); multilingual v3 takes the app language when
   supported and no hint for `auto`; an explicit unsupported language
   sends no hint and surfaces `warn.nativeLanguageFallback` instead of
@@ -760,7 +761,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   shared timeline); the Parakeets (chunk_seconds 0) are split by the same
   helper at a 120-second cap — the runtime's Vulkan decode buffers scale
   with span length, and a multi-minute span asks for gigabytes of device
-  memory a 4 GiB GPU cannot allocate (`NativeOfflineError`). It feeds 16
+  memory a 4 GiB GPU cannot allocate (`NativeOfflineError`). Silence
+  gating always sees the raw signal: normalizing a near-silent track
+  first adds up to +30 dB, lifts its noise floor above the −50 dBFS
+  floor, and the decoder hallucinates fluent speech across what is really
+  a silent room (a silent observer's mic produced 204 phantom `me` lines
+  before α.280); each selected span is normalized on its own just before
+  the decode, and a track where nothing clears the floor is decoded whole
+  only when its 99.9th percentile rises ≥15 dB over the median (real but
+  very quiet speech) — a flat profile is silence or constant noise and
+  saves an honest empty transcript. The engine feeds 16
   kHz PCM16 in bounded 20-second requests, emits `stage="transcribing"`
   and **span-count** progress (raw sample counts would read as thousands
   of phases after the per-1000 phase encoding), and returns `Segment`s

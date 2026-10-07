@@ -286,7 +286,10 @@ each raw channel is checked without peak normalization: digital silence
 and very low room tone skip ASR/diarization (hallucination guard), while
 the −50 dBFS boundary, short files, and a final partial window preserve
 quiet or closing speech (BACKEND.md "Transcription" has the exact
-preflight).
+preflight). The native engine's own span split follows the same raw-level
+rule (α.280): its silence floor sees the un-normalized signal, each
+selected span is normalized on its own before the decode, and a flat
+below-floor track saves an empty transcript instead of decoded noise.
 
 ## Threading model (important)
 
