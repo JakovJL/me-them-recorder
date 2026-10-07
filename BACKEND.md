@@ -875,7 +875,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   probe passed and the raw SDK 403 only surfaced after the recording.
   401/403 stop the engine before recording starts with a concrete reason;
   transient 5xx and network errors keep the old semantics (fail or retry
-  in the engine, which already retries 429/5xx).
+  in the engine, which already retries 429/5xx). Selecting Groq in the
+  sidebar (`set_engine`) fires the same probe in a background thread right
+  after the pick and pushes the reason as a second warn next to
+  `warn.cloudEngine`, so a blocked region is known before any recording.
 - `groq_engine.py` failure contract: any non-retryable API error is
   re-raised as `GroqError` carrying the HTTP status ("Groq API отклонил
   запрос (403): …") instead of a raw SDK exception, so callers and logs

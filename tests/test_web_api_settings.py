@@ -103,6 +103,116 @@ def test_set_engine_updates_model_values(monkeypatch):
     assert events["settings"]["model"] in WHISPER_MODELS
 
 
+# --- selection-time cloud probe -------------------------------------------
+
+
+def _wait_cloud_probe_done(api, timeout=2.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and getattr(api, "_cloud_probe_active", False):
+        time.sleep(0.005)
+
+
+def test_cloud_selection_probe_pushes_reason_on_failure(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    from transcribe import fallback
+    from transcribe.fallback import CloudProbe
+
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._groq_key = "k"
+    calls = []
+
+    def _blocked(engine):
+        calls.append(engine)
+        return CloudProbe(False, "регион заблокирован (403)")
+
+    monkeypatch.setattr(fallback, "probe_cloud", _blocked)
+
+    api._warn_if_cloud_unreachable()
+    _wait_cloud_probe_done(api)
+
+    assert calls == ["groq"]
+    warns = [ev["payload"] for ev in api.poll() if ev["kind"] == "warn"]
+    assert warns == [
+        {"key": "error.unexpected", "params": {"message": "регион заблокирован (403)"}}
+    ]
+
+
+def test_cloud_selection_probe_silent_when_available(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    from transcribe import fallback
+    from transcribe.fallback import CloudProbe
+
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._groq_key = "k"
+    monkeypatch.setattr(fallback, "probe_cloud", lambda engine: CloudProbe(True, "ok"))
+
+    api._warn_if_cloud_unreachable()
+    _wait_cloud_probe_done(api)
+
+    assert api.poll() == []
+
+
+def test_cloud_selection_probe_skipped_without_key(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    from transcribe import fallback
+
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+
+    def _forbidden(engine):
+        raise AssertionError("probe must not run without a key")
+
+    monkeypatch.setattr(fallback, "probe_cloud", _forbidden)
+
+    api._warn_if_cloud_unreachable()
+    assert api.poll() == []
+    assert getattr(api, "_cloud_probe_active", False) is False
+
+
+def test_cloud_selection_probe_debounces_while_active(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    from transcribe import fallback
+
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._groq_key = "k"
+    api._cloud_probe_active = True
+
+    def _forbidden(engine):
+        raise AssertionError("probe must not run while one is active")
+
+    monkeypatch.setattr(fallback, "probe_cloud", _forbidden)
+
+    api._warn_if_cloud_unreachable()
+    api._cloud_probe_active = False
+    assert api.poll() == []
+
+
+def test_set_engine_groq_runs_the_selection_probe(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    from transcribe import fallback
+    from transcribe.fallback import CloudProbe
+
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._groq_key = "k"
+    monkeypatch.setattr(
+        fallback, "probe_cloud", lambda engine: CloudProbe(False, "регион (403)")
+    )
+
+    assert api.set_engine("groq")["ok"] is True
+    _wait_cloud_probe_done(api)
+
+    warns = [ev["payload"] for ev in api.poll() if ev["kind"] == "warn"]
+    assert {"key": "warn.cloudEngine", "params": {}} in warns
+    assert {
+        "key": "error.unexpected",
+        "params": {"message": "регион (403)"},
+    } in warns
+
+
 def test_switching_away_from_local_releases_the_local_engine(monkeypatch):
     monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = _api_with_settings(monkeypatch)
