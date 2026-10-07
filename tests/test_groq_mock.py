@@ -249,7 +249,7 @@ def test_retry_on_429_then_success(monkeypatch, tmp_path):
     assert segs[0].text == "ок"
 
 
-def test_non_retryable_4xx_raises(monkeypatch, tmp_path):
+def test_non_retryable_4xx_raises_groq_error(monkeypatch, tmp_path):
     monkeypatch.setenv("GROQ_API_KEY", "test")
     import soundfile as sf
     wav = tmp_path / "a.wav"
@@ -261,11 +261,12 @@ def test_non_retryable_4xx_raises(monkeypatch, tmp_path):
     )]
     monkeypatch.setattr("time.sleep", lambda _s: None)
 
-    class _BadRequest(Exception):
-        status_code = 400
+    class _Forbidden(Exception):
+        status_code = 403
 
-    eng._make_client = lambda key: _FakeClient(_BadRequest())  # type: ignore
-    with pytest.raises(_BadRequest):
+    eng._make_client = lambda key: _FakeClient(_Forbidden())  # type: ignore
+    from transcribe.groq_engine import GroqError
+    with pytest.raises(GroqError, match="403"):
         eng.transcribe(wav, default_params("ru"))
 
 

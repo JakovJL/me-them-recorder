@@ -371,7 +371,15 @@ class GroqEngine:
             except Exception as exc:
                 last_exc = exc
                 if not self._is_retryable(exc):
-                    # Non-retryable (4xx etc.): surface immediately.
+                    # Non-retryable (4xx etc.): surface immediately as
+                    # GroqError — the documented failure contract of this
+                    # module — carrying the API status in the message
+                    # instead of a raw SDK exception type.
+                    status = getattr(exc, "status_code", None)
+                    if status is not None:
+                        raise GroqError(
+                            f"Groq API отклонил запрос ({int(status)}): {exc}"
+                        ) from exc
                     raise
                 if attempt == GROQ_MAX_RETRIES - 1:
                     # Retryable but out of attempts: break to the GroqError.

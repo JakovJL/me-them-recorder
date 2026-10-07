@@ -508,6 +508,66 @@ def test_probe_cloud_accepts_native_engine():
     assert probe_cloud("native").ok is True
 
 
+def test_probe_cloud_groq_requires_key(monkeypatch):
+    from transcribe.fallback import probe_cloud
+
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    probe = probe_cloud("groq")
+    assert probe.ok is False
+    assert "key" in probe.reason.lower()
+
+
+def test_probe_cloud_groq_region_blocked(monkeypatch):
+    from transcribe import fallback
+
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    monkeypatch.setattr(fallback, "_http_probe", lambda key: 403)
+    probe = fallback.probe_cloud("groq")
+    assert probe.ok is False
+    assert "403" in probe.reason
+    assert "региона" in probe.reason
+
+
+def test_probe_cloud_groq_bad_key(monkeypatch):
+    from transcribe import fallback
+
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    monkeypatch.setattr(fallback, "_http_probe", lambda key: 401)
+    probe = fallback.probe_cloud("groq")
+    assert probe.ok is False
+    assert "401" in probe.reason
+
+
+def test_probe_cloud_groq_ok_on_200(monkeypatch):
+    from transcribe import fallback
+
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    monkeypatch.setattr(fallback, "_http_probe", lambda key: 200)
+    assert fallback.probe_cloud("groq").ok is True
+
+
+def test_probe_cloud_groq_transient_5xx_does_not_block(monkeypatch):
+    from transcribe import fallback
+
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    monkeypatch.setattr(fallback, "_http_probe", lambda key: 503)
+    assert fallback.probe_cloud("groq").ok is True
+
+
+def test_probe_cloud_groq_connection_error(monkeypatch):
+    from transcribe import fallback
+
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+
+    def _down(key):
+        raise OSError("no route to host")
+
+    monkeypatch.setattr(fallback, "_http_probe", _down)
+    probe = fallback.probe_cloud("groq")
+    assert probe.ok is False
+    assert "Нет соединения" in probe.reason
+
+
 # --- final-pass fragment merging ---------------------------------------------
 # The final pass inherits Whisper's native segmentation (often a fragment per
 # 2-4 s); the live/quick transcript flushes at sentence boundaries. The merge

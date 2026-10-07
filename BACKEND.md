@@ -868,7 +868,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   OpenAI-compatible `prompt`; an empty glossary sends neither.
   `apply_entries` performs deterministic whole-word case-insensitive
   canonical replacement on copied segments, returning per-term stats.
-- `fallback.py`: `probe_cloud(engine_key)` — network/token readiness.
+- `fallback.py`: `probe_cloud(engine_key)` — network/token readiness. For
+  groq the probe is one authenticated `GET /models` (proper User-Agent,
+  like the analysis transport) run under a hard join timeout, not a bare
+  TCP connect: Groq's region blocks answer on the HTTP layer, so a socket
+  probe passed and the raw SDK 403 only surfaced after the recording.
+  401/403 stop the engine before recording starts with a concrete reason;
+  transient 5xx and network errors keep the old semantics (fail or retry
+  in the engine, which already retries 429/5xx).
+- `groq_engine.py` failure contract: any non-retryable API error is
+  re-raised as `GroqError` carrying the HTTP status ("Groq API отклонил
+  запрос (403): …") instead of a raw SDK exception, so callers and logs
+  see one failure type.
 - `types.py`: `Segment` — engine-agnostic unit. `speaker` is the stable
   role key (`me`/`them`/`unknown`) driving compatibility; diarized
   segments additionally carry optional stable `speaker_id`
