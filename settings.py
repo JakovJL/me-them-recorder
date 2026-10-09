@@ -315,8 +315,6 @@ class Settings:
     sound_summary_variant: int = 1
     sound_transcription_variant: int = 1
     sound_qa_variant: int = 1
-    # Output directory override; None = config.OUTPUT_DIR.
-    output_dir: Any = None
     # Live (semi-streaming) transcription: transcribe Call/Online audio in
     # ~live chunks during the recording instead of only after stopping.
     live_transcription: bool = False

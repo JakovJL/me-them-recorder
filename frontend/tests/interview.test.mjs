@@ -321,8 +321,8 @@ describe('job admission guard', () => {
   test('a synchronous refusal lands in the visible snapshot', async () => {
     window.pywebview.api.ask_interview_answer = async () => ({
       ok: false,
-      error: { key: 'error.interviewNoApiKey', params: {} },
-      session: { enabled: true, session_id: 's', state: 'error', error: { key: 'error.interviewNoApiKey', params: {} } },
+      error: { key: 'error.interviewNoQuestion', params: {} },
+      session: { enabled: true, session_id: 's', state: 'error', error: { key: 'error.interviewNoQuestion', params: {} } },
     });
     const { askInterviewAnswer } = interview;
     const reply = await askInterviewAnswer('Q?');
@@ -535,13 +535,13 @@ describe('interview i18n contract', () => {
     'interview.charCount', 'interview.frozenNote',
     'interview.requireCall', 'interview.requireLive', 'interview.requireNative',
     'interview.openTranscriptionSettings', 'interview.configLocked',
-    'interview.questionLabel', 'interview.questionPlaceholder',
+    'interview.questionPlaceholder',
     'interview.useLatest', 'interview.transcriptHint',
     'interview.manualQuestion', 'interview.manualHint',
     'interview.getAnswer', 'interview.asking',
     'interview.cancel', 'interview.retry', 'interview.retrySave',
     'interview.answerLabel', 'interview.detailsLabel', 'interview.historyTitle',
-    'interview.submittedLabel', 'interview.emptyQuestion', 'interview.waitTranscript',
+    'interview.submittedLabel', 'interview.waitTranscript',
     'interview.ready', 'interview.cancelled',
     'interview.errorTitle', 'interview.saveErrorTitle', 'interview.emptyHistory',
     'interview.historyModel', 'interview.tab', 'interview.readonlyHint',
@@ -549,9 +549,8 @@ describe('interview i18n contract', () => {
     'error.interviewCvTooLong', 'error.interviewPositionTooLong',
     'error.interviewInstructionsTooLong', 'error.interviewLanguageUnsupported',
     'error.interviewNoQuestion', 'error.interviewQuestionTooLong',
-    'error.interviewBusy', 'error.interviewNoSession',
-    'error.interviewContextTooLong', 'error.interviewProviderError',
-    'error.interviewNoApiKey', 'error.interviewSaveFailed',
+    'error.interviewProviderError',
+    'error.interviewSaveFailed',
     'error.interviewProfileInvalid',
   ];
 

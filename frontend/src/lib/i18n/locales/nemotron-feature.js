@@ -34,7 +34,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Live streaming is always on for Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (offline)',
     'sidebar.modelGroupNemotron': 'Nemotron (streaming)',
-    'sidebar.singleLanguage': 'Only {{language}}',
     'settings.livePerModelNote': 'Nemotron always streams live. Whisper and Groq can run live in chunks or stay off; the model in the sidebar decides.',
   },
   ru: {
@@ -70,7 +69,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Потоковая транскрипция для Nemotron включена всегда.',
     'sidebar.modelGroupWhisper': 'WhisperX (офлайн)',
     'sidebar.modelGroupNemotron': 'Nemotron (потоково)',
-    'sidebar.singleLanguage': 'Только {{language}}',
     'settings.livePerModelNote': 'Nemotron всегда работает потоково. Whisper и Groq могут работать вживую блоками или быть выключены; решает модель в боковой панели.',
   },
   de: {
@@ -106,7 +104,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Live-Streaming ist bei Nemotron immer aktiv.',
     'sidebar.modelGroupWhisper': 'WhisperX (offline)',
     'sidebar.modelGroupNemotron': 'Nemotron (Streaming)',
-    'sidebar.singleLanguage': 'Nur {{language}}',
     'settings.livePerModelNote': 'Nemotron streamt immer live. Whisper und Groq können live in Blöcken laufen oder aus bleiben; das Modell in der Seitenleiste entscheidet.',
   },
   es: {
@@ -142,7 +139,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'El streaming en vivo está siempre activo con Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (sin conexión)',
     'sidebar.modelGroupNemotron': 'Nemotron (streaming)',
-    'sidebar.singleLanguage': 'Solo {{language}}',
     'settings.livePerModelNote': 'Nemotron siempre transmite en vivo. Whisper y Groq pueden ejecutarse en vivo por fragmentos o permanecer desactivados; lo decide el modelo de la barra lateral.',
   },
   fr: {
@@ -178,7 +174,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'La transcription en direct est toujours active avec Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (hors ligne)',
     'sidebar.modelGroupNemotron': 'Nemotron (flux continu)',
-    'sidebar.singleLanguage': 'Uniquement {{language}}',
     'settings.livePerModelNote': 'Nemotron diffuse toujours en direct. Whisper et Groq peuvent fonctionner en direct par segments ou rester désactivés ; le modèle choisi dans la barre latérale décide.',
   },
   pt: {
@@ -214,7 +209,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'O streaming ao vivo está sempre ativo no Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (offline)',
     'sidebar.modelGroupNemotron': 'Nemotron (streaming)',
-    'sidebar.singleLanguage': 'Apenas {{language}}',
     'settings.livePerModelNote': 'O Nemotron transmite sempre ao vivo. O Whisper e o Groq podem funcionar ao vivo em blocos ou ficar desligados; o modelo na barra lateral decide.',
   },
   ja: {
@@ -250,7 +244,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Nemotron ではライブストリーミングが常に有効です。',
     'sidebar.modelGroupWhisper': 'WhisperX（オフライン）',
     'sidebar.modelGroupNemotron': 'Nemotron（ストリーミング）',
-    'sidebar.singleLanguage': '{{language}} のみ',
     'settings.livePerModelNote': 'Nemotron は常にライブでストリーミングします。Whisper と Groq はチャンク単位のライブ実行もオフも選べます。決めるのはサイドバーのモデルです。',
   },
   zh: {
@@ -286,7 +279,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Nemotron 的实时流式转录始终开启。',
     'sidebar.modelGroupWhisper': 'WhisperX（离线）',
     'sidebar.modelGroupNemotron': 'Nemotron（流式）',
-    'sidebar.singleLanguage': '仅 {{language}}',
     'settings.livePerModelNote': 'Nemotron 始终实时流式转录。Whisper 和 Groq 可以按块实时运行，也可以保持关闭；由侧边栏中的模型决定。',
   },
   ko: {
@@ -322,7 +314,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Nemotron에서는 실시간 스트리밍이 항상 켜져 있습니다.',
     'sidebar.modelGroupWhisper': 'WhisperX(오프라인)',
     'sidebar.modelGroupNemotron': 'Nemotron(스트리밍)',
-    'sidebar.singleLanguage': '{{language}} 전용',
     'settings.livePerModelNote': 'Nemotron은 항상 실시간으로 스트리밍합니다. Whisper와 Groq는 청크 단위로 실시간 실행하거나 꺼둘 수 있으며, 사이드바의 모델이 결정합니다.',
   },
   tr: {
@@ -358,7 +349,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Nemotron için canlı akış her zaman açıktır.',
     'sidebar.modelGroupWhisper': 'WhisperX (çevrimdışı)',
     'sidebar.modelGroupNemotron': 'Nemotron (akış)',
-    'sidebar.singleLanguage': 'Yalnızca {{language}}',
     'settings.livePerModelNote': 'Nemotron her zaman canlı akış yapar. Whisper ve Groq parçalar hâlinde canlı çalışabilir ya da kapalı kalabilir; kararı kenar çubuğundaki model verir.',
   },
   it: {
@@ -394,7 +384,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Lo streaming live è sempre attivo con Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (offline)',
     'sidebar.modelGroupNemotron': 'Nemotron (streaming)',
-    'sidebar.singleLanguage': 'Solo {{language}}',
     'settings.livePerModelNote': 'Nemotron trasmette sempre in diretta. Whisper e Groq possono funzionare in diretta a blocchi o restare disattivati; decide il modello nella barra laterale.',
   },
   pl: {
@@ -430,7 +419,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Strumieniowanie na żywo jest zawsze włączone w Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (offline)',
     'sidebar.modelGroupNemotron': 'Nemotron (strumieniowo)',
-    'sidebar.singleLanguage': 'Tylko {{language}}',
     'settings.livePerModelNote': 'Nemotron zawsze strumieniuje na żywo. Whisper i Groq mogą działać na żywo w blokach lub pozostać wyłączone; decyduje model na pasku bocznym.',
   },
   uk: {
@@ -466,7 +454,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Потокова транскрипція для Nemotron завжди увімкнена.',
     'sidebar.modelGroupWhisper': 'WhisperX (офлайн)',
     'sidebar.modelGroupNemotron': 'Nemotron (потоково)',
-    'sidebar.singleLanguage': 'Лише {{language}}',
     'settings.livePerModelNote': 'Nemotron завжди працює потоково. Whisper і Groq можуть працювати наживо блоками або бути вимкненими; вирішує модель на бічній панелі.',
   },
   id: {
@@ -502,7 +489,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Streaming langsung selalu aktif untuk Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (offline)',
     'sidebar.modelGroupNemotron': 'Nemotron (streaming)',
-    'sidebar.singleLanguage': 'Hanya {{language}}',
     'settings.livePerModelNote': 'Nemotron selalu streaming langsung. Whisper dan Groq dapat berjalan langsung per potongan atau tetap nonaktif; model di bilah samping yang menentukan.',
   },
   vi: {
@@ -538,7 +524,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Luồng trực tiếp luôn bật với Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (ngoại tuyến)',
     'sidebar.modelGroupNemotron': 'Nemotron (luồng trực tiếp)',
-    'sidebar.singleLanguage': 'Chỉ {{language}}',
     'settings.livePerModelNote': 'Nemotron luôn phát trực tiếp. Whisper và Groq có thể chạy trực tiếp theo từng đoạn hoặc tắt hẳn; mô hình trên thanh bên quyết định.',
   },
 };

@@ -11,7 +11,7 @@ deeper docs before changing the relevant area.
 saves the text in a `me/them` speaker split. Think Granola / Tactiq, but
 local-first.
 
-- Current release: **v0.1.0-alpha.289**. The canonical number lives in
+- Current release: **v0.1.0-alpha.290**. The canonical number lives in
   `config.APP_VERSION` — that constant is the single source of truth; the
   version line here and the `README.md` "Status" section must match it. Do
   NOT grow release narratives in either file: the per-release story through
@@ -303,6 +303,7 @@ pins this).
 | `live-runtime/` | Pinned transcribe.cpp C++ sidecar source and CMake build |
 | `packaging/` | PyInstaller onedir spec + Inno Setup definition; `packaging/README.md` is the release build runbook (read before changing the pipeline) |
 | `requirements-build.txt` | Pinned release-only build tooling |
+| `pytest.ini` | pytest config (`pythonpath = tests` so test modules resolve their imports) |
 | `gui/` | `host.py` (pywebview window), `tray.py` (Windows tray), and `web_api.py` (js_api bridge composition root) plus `webapi/` (per-domain mixin modules: `_common`, `history`, `updates`, `models`, `glossary`, `settings`, `analysis`, `interview`), no tkinter |
 | `mcp/` | Read-only saved-meeting queries (`queries.py`), dependency-free stdio MCP JSON-RPC server (`server.py`, `__main__.py`), cwd-independent spawn launcher (`stdio.py`), and client registration for Claude Desktop, Cursor, ZCode, OpenCode (JSON) and Codex (TOML with parse-verify + rollback) (`registration.py`) |
 | `hotkey.py` | Windows `RegisterHotKey` manager for configurable global recording shortcuts |

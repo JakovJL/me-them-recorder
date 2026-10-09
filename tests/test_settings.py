@@ -63,7 +63,6 @@ def test_save_round_trips_all_user_preferences(tmp_path):
         delete_wav_after=True,
         theme="light",
         theme_style="indigo",
-        output_dir="custom-output",
     )
 
     save(expected, path)

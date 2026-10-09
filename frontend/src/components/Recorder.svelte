@@ -894,7 +894,7 @@
         on:click={pause}
         aria-label={$t(paused ? 'rightbar.resume' : 'rightbar.pause')}
       >
-        {#if paused}<Play size={16} color="#fff" />{:else}<Pause size={16} color="#fff" />{/if}
+        {#if paused}<Play size={16} />{:else}<Pause size={16} />{/if}
         {$t(paused ? 'rightbar.resume' : 'rightbar.pause')}
       </button>
     </div>

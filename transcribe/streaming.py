@@ -10,10 +10,10 @@ from typing import Callable
 import numpy as np
 
 from audio.preprocess import resample_linear
+from config import MODEL_SAMPLE_RATE
 from live_runtime_client import LiveRuntimeClient, LiveRuntimeWorkerError
 from transcribe.types import Segment
 
-MODEL_SAMPLE_RATE = 16_000
 BATCH_MS = 320
 BATCH_SAMPLES = MODEL_SAMPLE_RATE * BATCH_MS // 1000
 LANGUAGE_LOCALES = {

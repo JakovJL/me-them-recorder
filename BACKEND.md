@@ -43,8 +43,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (`local_runtime_prompt_seen`, `first_run_guide_done` bool default false,
   `launch_count` int default 0);   `local_device`; the global `glossary` and
   `me_name`; global hotkeys (empty disables); live method/model and
-  post-Stop action; the interview scenario keys below; the optional
-  `output_dir` override.
+  post-Stop action; the interview scenario keys below.
 - **Interview scenario (INT-001)** — additive only: `interview_enabled:
   bool = False` (explicit opt-in; enabling alone starts no cloud request,
   model download, or provider switch) and `interview_profile: dict`

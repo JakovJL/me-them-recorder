@@ -21,10 +21,11 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from config import MODEL_SAMPLE_RATE as SAMPLE_RATE
+
 if TYPE_CHECKING:
     from transcribe.types import Segment
 
-SAMPLE_RATE = 16_000
 SILENCE_WINDOW_SECONDS = 1.0
 FLOOR_ABS_DB = -50.0
 FLOOR_MIN_DB = -60.0

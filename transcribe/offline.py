@@ -25,6 +25,7 @@ import numpy as np
 import soundfile as sf
 
 from audio.io import load_audio_mono
+from config import MODEL_SAMPLE_RATE as _SAMPLE_RATE
 from live_model_manager import LiveModelError, validate_model
 from live_runtime_client import get_live_runtime_client
 from live_runtime_manager import supports_offline_context
@@ -33,7 +34,6 @@ from transcribe.streaming import StreamingCoordinator
 from transcribe.types import Segment
 
 _FEED_SECONDS = 1.0
-_SAMPLE_RATE = 16_000
 _OFFLINE_CONTEXT_RIGHT = 13
 
 

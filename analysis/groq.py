@@ -20,17 +20,12 @@ from collections.abc import Callable
 from typing import Any
 
 from analysis import core
-from config import APP_VERSION, DEFAULT_GROQ_ANALYSIS_MODEL, groq_analysis_model
+from config import DEFAULT_GROQ_ANALYSIS_MODEL, USER_AGENT, groq_analysis_model
 from transcribe.types import Segment
 
 log = logging.getLogger(__name__)
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-# Groq's API sits behind Cloudflare, which 403s (error 1010) the bare
-# python-urllib signature before the request ever reaches the API. The
-# transcription engine never noticed because the official groq SDK sends
-# its own User-Agent; the raw transport must do the same.
-USER_AGENT = f"MeThemRecorder/{APP_VERSION}"
 
 AnalysisCancelled = core.AnalysisCancelled
 AnalysisError = core.AnalysisError

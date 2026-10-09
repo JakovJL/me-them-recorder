@@ -21,6 +21,7 @@ import numpy as np
 
 from audio.io import load_audio_mono
 from audio.preprocess import robust_normalize
+from config import MODEL_SAMPLE_RATE as _SAMPLE_RATE
 from live_model_manager import LiveModelError, find_live_model, validate_model
 from transcribe.params import TranscribeParams
 from transcribe.silence import (
@@ -29,7 +30,6 @@ from transcribe.silence import (
 )
 from transcribe.types import Segment
 
-_SAMPLE_RATE = 16_000
 _FEED_SECONDS = 20.0
 # The runtime's offline encoder/decoder buffers scale with the span length,
 # and on Vulkan a single multi-minute span asks for gigabytes of device

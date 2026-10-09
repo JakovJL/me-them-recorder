@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 
-from config import APP_VERSION
+from config import USER_AGENT
 
 log = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ _PROBE_TIMEOUT = 6.0
 # Same rule as analysis/groq.py: the API sits behind Cloudflare, which
 # rejects the bare python-urllib signature (error 1010) before the request
 # ever reaches the API.
-_USER_AGENT = f"MeThemRecorder/{APP_VERSION}"
+_USER_AGENT = USER_AGENT
 
 _MODELS_URL = "https://api.groq.com/openai/v1/models"
 

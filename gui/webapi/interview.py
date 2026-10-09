@@ -50,7 +50,7 @@ _INTERVIEW_DELTA_MIN_INTERVAL = 0.25
 # completion, and Stop always force a save.
 _INTERVIEW_AUTOSAVE_MIN_INTERVAL = 1.0
 # Fallback input guard when the model context is unknown (core INT-003 rule).
-_INTERVIEW_MAX_PROMPT_CHARS = 128000
+_INTERVIEW_MAX_PROMPT_CHARS = _interview_core.DEFAULT_MAX_PROMPT_CHARS
 
 
 def _default_profile() -> dict[str, str]:
