@@ -3,6 +3,7 @@
   import {
     meetingTab, transcript, analysis,
     questionHistory, currentMeeting, meetings, meetingTitle,
+    interviewSession,
   } from '../lib/store.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
   import { formatDateTime } from '../lib/format.js';
@@ -12,8 +13,17 @@
   import SummaryView from './SummaryView.svelte';
   import QuestionsView from './QuestionsView.svelte';
   import ParticipationView from './ParticipationView.svelte';
+  import InterviewPanel from './InterviewPanel.svelte';
 
   $: questionCount = $questionHistory.length;
+  // The Interview tab exists only for a restored/completed interview session
+  // with saved suggestions — a plain meeting never grows this tab, and a
+  // stale session is cleared on meeting load (bridge `meeting_loaded`).
+  $: interviewCount = ($interviewSession.history || []).length;
+  $: interviewTab = interviewCount > 0;
+  // A plain meeting restore clears the stale session while the tab is open:
+  // fall back to the transcript instead of stranding an empty tab.
+  $: if (!interviewTab && $meetingTab === 'interview') meetingTab.set('transcript');
 
   // The workspace title names the open meeting exactly like history does:
   // the explicit title wins, otherwise the saved date/time becomes the name.
@@ -98,6 +108,17 @@
     >
       {$t('workspace.questions')}
     </button>
+    {#if interviewTab}
+      <button
+        class:active={$meetingTab === 'interview'}
+        class:ready={interviewCount > 0}
+        aria-selected={$meetingTab === 'interview'}
+        role="tab"
+        on:click={() => meetingTab.set('interview')}
+      >
+        {$t('interview.tab')}
+      </button>
+    {/if}
     <button
       class:active={$meetingTab === 'participation'}
       aria-selected={$meetingTab === 'participation'}
@@ -118,6 +139,11 @@
     <div class="pane mount-fade" class:active={$meetingTab === 'questions'} role="tabpanel">
       <QuestionsView />
     </div>
+    {#if interviewTab}
+      <div class="pane mount-fade interview-pane" class:active={$meetingTab === 'interview'} role="tabpanel">
+        <InterviewPanel readonly />
+      </div>
+    {/if}
     <div class="pane mount-fade" class:active={$meetingTab === 'participation'} role="tabpanel">
       <ParticipationView />
     </div>
@@ -165,4 +191,7 @@
   .panel { flex: 1; min-height: 0; overflow: hidden; }
   .pane { display: none; width: 100%; height: 100%; min-height: 0; }
   .pane.active { display: flex; }
+  /* Read-only interview history reads like the Questions view: padded pane,
+     the panel's own body scroller owns overflow. */
+  .interview-pane.active { padding: 18px 18px 12px; overflow-y: auto; }
 </style>

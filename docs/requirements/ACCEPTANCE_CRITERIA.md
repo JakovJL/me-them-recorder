@@ -313,6 +313,45 @@ manual or automated tests without changing their meaning.
 - **And** a summary started without any customization keeps all sections, as
   before.
 
+### AC-INT-001 — Interview preparation and one-click question
+
+**Covers:** INT-001, INT-002, SET-001, NFR-007.
+
+- **Given** a Call-compatible setup with an interview profile (optional CV text, position, instructions, answer language `auto` or supported code)
+- **When** the user saves preparation, enables interview, and starts recording
+- **Then** old settings without interview keys keep working, enabling interview starts no cloud request, model download, or provider switch, and the profile is frozen for the session at Start.
+- **And** the committed interviewer transcript owns readiness: the latest contiguous block of committed `them` segments after the last `me` speech (joined neighbors, split by the other side or a pause over 15 s, `?` not required, unstable tails excluded). The optional clarification starts blank and closed, is never auto-filled from speech, persists across speech/closing/remount, and resets via the Use-conversation action (shown only with a manual edit) back to null; empty/whitespace manual input falls back to conversation mode. The 4 000-char bound applies to the explicit manual text only: over-limit manual input blocks Get and its error stays visible even when the details block is closed; a long automatic turn never blocks, and empty is refused only with neither committed `them` speech nor manual text.
+- **And** one press freezes the question, profile, request mode, and full-conversation snapshot; a missing AI key blocks only generation, never local recording.
+
+### AC-INT-002 — Full session context and honest suggestion
+
+**Covers:** INT-003, INT-004, ANA-004, NFR-005.
+
+- **Given** an interview session with committed `me`/`them` speech and prior successful suggestions
+- **When** the user asks for an answer after more than six exchanges (including a real candidate reply between two interviewer questions)
+- **Then** the provider request carries the full sorted committed conversation (`me` = candidate, `them` = interviewer) plus every successful suggestion tagged explicitly as not spoken, with no `history[-6:]` truncation or silent compaction.
+- **And** the answer is a short first-person text plus expandable details, `auto` follows the current question language, an explicit language is independent of UI/recognition, CV facts are never invented, transcript content never overrides system instructions, and the streamed text never shows raw JSON.
+- **And** the result reports the real model and provider-reported usage; the app never silently switches provider or model after a failure.
+
+### AC-INT-003 — Interview cancel, retry, and isolation
+
+**Covers:** INT-005, ANA-006, NFR-003.
+
+- **Given** an interview generation is in flight for one meeting session
+- **When** the user cancels, retries after an error, presses Stop, opens another meeting, or starts a new recording
+- **Then** cancel cooperatively frees the interview slot at the next checkpoint without deleting history, a late cancelled answer never modifies a newer request, and retry reuses the same snapshot, question, and profile unless the user asks anew for fresh speech.
+- **And** Stop cancels only the unfinished suggestion while keeping finished suggestions and the full drained live conversation; another meeting or a new recording invalidates the old UI task so no answer attaches to the wrong meeting.
+
+### AC-INT-004 — Interview sidecar persistence and export
+
+**Covers:** INT-006, INT-007, NFR-001.
+
+- **Given** an interview session with a profile, committed segments, and successful suggestions
+- **When** the user asks, receives an answer, live speech accrues, or Stop finalizes
+- **Then** `<stem>.interview.json` (`version: 1`) is written atomically with profile, segments, history, and per-snapshot time/boundary, throttled for live saves, with save errors reported distinctly from provider errors and a retry path that keeps the in-memory session.
+- **And** history never lists the sidecar as a meeting, a corrupt sidecar warns without blocking the transcript, delete removes the sidecar, and Markdown export includes questions and AI suggestions without repeating CV/preparation.
+- **And** during recording the current question and ready answer stay readable next to the transcript without losing the question on error and without resetting scroll or text selection.
+
 ### AC-SET-001 — Settings persistence and language switching
 
 **Covers:** SET-001, SET-002, NFR-005.

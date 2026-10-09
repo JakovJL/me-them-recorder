@@ -54,6 +54,16 @@ export const settings = writable({
   // mirrors the active one. The key values live in credentials.customProfiles.
   custom_api_profiles: [],
   custom_api_active_id: '',
+  // Interview scenario (INT-001): explicit opt-in plus the persisted
+  // preparation profile. Seeded from initial state; old settings without
+  // these keys load with interview disabled and the default empty profile.
+  interview_enabled: false,
+  interview_profile: {
+    cv_text: '',
+    position: '',
+    instructions: '',
+    language: 'auto',
+  },
   ui_language: 'en',
   me_name: '',
   contact: {
@@ -89,6 +99,43 @@ export const liveQuestionState = writable('idle');
 export const liveQuestionError = writable('');
 export const liveQuestionProgress = writable([0, 0]);
 export const liveQuestionHistory = writable([]);
+// Interview scenario (INT-001..007): the full backend snapshot — enabled,
+// session_id, active, profile, state (idle/running/ready/error), the
+// automatic question choice, the frozen submitted_question job label, job_id,
+// streaming draft, replaced-wholesale history, and the separate error /
+// save_error payloads. Snapshots replace; deltas only fill the draft.
+export const interviewSession = writable({
+  enabled: false,
+  session_id: '',
+  active: false,
+  profile: { cv_text: '', position: '', instructions: '', language: 'auto' },
+  state: 'idle',
+  question: '',
+  submitted_question: '',
+  job_id: '',
+  draft: { answer: '', details: '' },
+  history: [],
+  error: '',
+  save_error: '',
+});
+// Manual question correction: null follows the automatic choice, a string is
+// the user's frozen text. Snapshots and transcript events never touch this —
+// only an explicit edit or "Use latest turn" (reset to null) changes it, so a
+// typed correction survives new lines, errors, and stale deltas.
+export const interviewEdit = writable(null);
+// Local admission guard mirror: true while a profile save or an answer job
+// admission is in flight (see lib/interview.js). Buttons disable on this in
+// addition to the backend session state.
+export const interviewPending = writable(false);
+// One revision for authoritative events, hydration and explicit local
+// clears. A delayed bridge reply must never restore an older session view.
+let interviewRevision = 0;
+export function getInterviewRevision() {
+  return interviewRevision;
+}
+export function bumpInterviewRevision() {
+  interviewRevision += 1;
+}
 export const devices = writable({ mic_values: [], loopback_values: [], mic: '', loopback: '', loopback_auto: true });
 export const level = writable(0);
 export const channelHealth = writable({ mode: 'call', me: null, them: null });
@@ -386,6 +433,7 @@ export function resetRecordingUi() {
     || get(transcriptionState) === 'running'
     || get(analysisState) === 'running'
     || get(questionState) === 'running'
+    || get(interviewSession).state === 'running'
   ) {
     return false;
   }
@@ -432,6 +480,30 @@ export function resetRecordingUi() {
   liveQuestionError.set('');
   liveQuestionProgress.set([0, 0]);
   liveQuestionHistory.set([]);
+  // An unsaved interview session (sidecar write failed) survives the explicit
+  // reset: wiping it would discard the in-memory session the Retry action
+  // still has to persist. The authoritative Start clear below (bridge
+  // `state: recording`) owns the fresh-session reset after capture is
+  // accepted.
+  if (!get(interviewSession).save_error) {
+    bumpInterviewRevision();
+    interviewSession.set({
+      enabled: false,
+      session_id: '',
+      active: false,
+      profile: { cv_text: '', position: '', instructions: '', language: 'auto' },
+      state: 'idle',
+      question: '',
+      submitted_question: '',
+      job_id: '',
+      draft: { answer: '', details: '' },
+      history: [],
+      error: '',
+      save_error: '',
+    });
+    interviewEdit.set(null);
+  }
+  interviewPending.set(false);
   meetingGlossary.set([]);
   glossaryAutoApplied.set(null);
   meetingTitle.set('');

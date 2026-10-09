@@ -9,6 +9,7 @@ import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
+import interviewFeature from './interview-feature.js';
 
 export default {
   ...feedbackFeature.vi,
@@ -22,6 +23,7 @@ export default {
   ...messagesFeature.vi,
   ...modelsFeature.vi,
   ...soundFeature.vi,
+  ...interviewFeature.vi,
   'dialog.cancel': 'Hủy',
   'dialog.download': 'Tải xuống',
   'dialog.delete': 'Xóa',
@@ -439,7 +441,6 @@ export default {
   'recorder.themNamePlaceholder': 'Tên người đối thoại (tùy chọn)',
   'recorder.transcribeFile': 'Phiên âm nhiều tệp âm thanh',
   'recorder.transcribeFileAria': 'Phiên âm các tệp âm thanh hiện có',
-  'recorder.importHint': 'Phiên âm bản ghi âm được tạo trong ứng dụng khác.',
   'import.title': 'Phiên âm tệp âm thanh',
   'import.selectedFile': 'Đã chọn: {{name}}',
   'import.splitSpeakers': 'Tách người nói',

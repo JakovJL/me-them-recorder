@@ -9,6 +9,7 @@ import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
+import interviewFeature from './interview-feature.js';
 
 export default {
   ...feedbackFeature.ja,
@@ -22,6 +23,7 @@ export default {
   ...messagesFeature.ja,
   ...modelsFeature.ja,
   ...soundFeature.ja,
+  ...interviewFeature.ja,
   'dialog.cancel': 'キャンセル',
   'dialog.download': 'ダウンロード',
   'dialog.delete': '削除',
@@ -439,7 +441,6 @@ export default {
   'recorder.themNamePlaceholder': '相手の名前（任意）',
   'recorder.transcribeFile': '複数の音声ファイルを文字起こし',
   'recorder.transcribeFileAria': '既存の音声ファイルをまとめて文字起こし',
-  'recorder.importHint': '別のアプリで作成した録音を文字起こし。',
   'import.title': '音声ファイルを文字起こし',
   'import.selectedFile': '選択：{{name}}',
   'import.splitSpeakers': '話者を分離',

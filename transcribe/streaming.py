@@ -45,10 +45,9 @@ _PAUSE_MS = 700.0
 _MIN_PAUSE_WORDS = 2
 # ...but Call-mode local turns are routinely a single word ("yes", "ok"), and
 # stranding them in the gray tail until the channel's next utterance (or Stop)
-# made the me channel visibly lag behind them. A pause this much deeper than
-# _PAUSE_MS flushes a short buffer too: by then several silent feeds have
-# produced agreeing hypotheses, so a recognizer fragment that was still
-# extending has already committed its completion.
+# made the me channel visibly lag behind them. A deeper pause also flushes
+# an already-committed short buffer. Native terminal words still need the
+# live gate's decoder finalization below; silence alone never commits them.
 _PAUSE_DEEP_MS = 1400.0
 # The recognizer commits a stable prefix with a large, growing delay: on a
 # slow CPU it can report ``input_ms`` tens of seconds ahead of the audio the
@@ -59,6 +58,31 @@ _PAUSE_DEEP_MS = 1400.0
 # actually occurred (voiced batches it fed), so it caps ``end`` at the last
 # voiced position plus this small tail for the recognizer's closing words.
 _COMMIT_TAIL_PAD_S = 1.5
+# Conservative live silence-gate floor (RAW PCM16, opt-in live only): −60 dBFS
+# with a 4x peak guard. Deliberately far below ``_VOICE_RMS`` (which stays
+# the pause/onset detector when the gate is off): quiet speech must always
+# reopen the gate, while digital silence and very low room tone stay gated
+# so a silent channel pays no native inference until it speaks.
+_LIVE_GATE_FLOOR_RMS = 32768.0 * (10.0 ** (-60.0 / 20.0))
+_LIVE_GATE_PEAK = _LIVE_GATE_FLOOR_RMS * 4.0
+# Quiet batches retained as pre-roll (2 x 320 ms = 640 ms) and the minimum
+# trailing quiet fed after every speech batch (6 x 320 ms = 1920 ms).
+_LIVE_GATE_PREROLL_BATCHES = 2
+_LIVE_GATE_TRAILING_BATCHES = 6
+
+
+def _is_live_gate_quiet(batch: np.ndarray) -> bool:
+    """Whether a 16 kHz PCM16 batch is quiet enough to gate (live only)."""
+    if batch.size == 0:
+        return True
+    flat = np.asarray(batch, dtype=np.float32).reshape(-1)
+    if flat.size == 0:
+        return True
+    rms = float(np.sqrt(np.mean(flat ** 2)))
+    if rms > _LIVE_GATE_FLOOR_RMS:
+        return False
+    peak = float(np.max(np.abs(flat))) if flat.size else 0.0
+    return peak <= _LIVE_GATE_PEAK
 
 
 def _buffer_units(text: str) -> int:
@@ -109,7 +133,7 @@ class _StreamState:
     # fragments that split a word rejoin exactly as the recognizer wrote them.
     buffer_text: str = ""
     # Cumulative input_ms fed to the recognizer (energy bookkeeping).
-    fed_ms: int = 0
+    fed_ms: float = 0.0
     # Cumulative *voiced* audio fed so far, and the value it had when the
     # recognizer last produced text. Both counters advance only on speech, so
     # their difference is "how much speech has no text yet" — a duration that
@@ -141,6 +165,22 @@ class _StreamState:
     # this silence run (re-armed when speech resumes).
     pause_flush_done: bool = False
     flushed_once: bool = False
+    # --- opt-in live silence gate (default off for offline replay) --------
+    # Original captured/processed cursor in ms (advances for every consumed
+    # batch, including skipped quiet). ``fed_ms`` stays the compressed native
+    # input counter (advances only for batches actually fed). Their difference
+    # is the total skipped quiet; ``fed_orig_starts``/``fed_durations`` map
+    # every fed batch back onto the true session timeline.
+    orig_ms: float = 0.0
+    gate_open: bool = False
+    trailing_quiet_batches: int = 0
+    preroll: list[tuple[np.ndarray, float]] = field(default_factory=list)
+    fed_orig_starts: list[float] = field(default_factory=list)
+    fed_durations: list[float] = field(default_factory=list)
+    native_input_base_ms: float = 0.0
+    native_text_prefix: str = ""
+    decoder_finalized: bool = False
+    quiet_unchanged_updates: int = 0
 
 
 class StreamingCoordinator:
@@ -153,11 +193,17 @@ class StreamingCoordinator:
         *,
         generation: int,
         clock: Callable[[], float] = time.monotonic,
+        enable_live_gate: bool = False,
     ) -> None:
         self.client = client
         self.emit = emit
         self.generation = generation
         self.clock = clock
+        # Offline replay retains its continuous decoder. Only the live
+        # worker opts into skipping quiet and finalizing individual turns.
+        self._live_gate = bool(enable_live_gate)
+        self._language_locale: str | None = None
+        self._context_right = 0
         self._started_at = clock()
         self._states = {"me": _StreamState(), "them": _StreamState()}
         self._segments: list[Segment] = []
@@ -203,38 +249,44 @@ class StreamingCoordinator:
         on a slow CPU each synchronous feed takes longer than the audio it
         consumes, the drain loop falls behind the capture clock, and the text
         for a batch arrives when that audio is already tens of seconds old.
-        That distance is ``elapsed - fed position``, the true backlog, and a
-        micro partial update cannot zero it. ``stalled`` (voiced audio fed
-        that produced no text at all) is added on top for a recognizer that
+        That distance is ``elapsed - processed position``, the true backlog,
+        and a micro partial update cannot zero it. ``stalled`` (voiced audio
+        fed without any text back) is added on top for a recognizer that
         answers nothing.
 
         ``elapsed`` is the recording clock in seconds (pause-excluded, the
         session's own timeline). Callers with a live session pass
         ``session.elapsed()``; the fallback is the injected monotonic clock
-        so standalone tests stay deterministic. The worst stream wins: a call
-        is only as live as its slower channel.
+        so standalone tests stay deterministic. The worst *started* stream
+        wins: a call is only as live as its slower channel, a never-started
+        channel contributes nothing, and quiet audio consumed by the live
+        gate advances the processed cursor honestly so skipping silence never
+        fabricates lag.
         """
         if elapsed is None:
             elapsed = self.clock() - self._started_at
         worst = 0.0
         with self._lock:
-            # The newest audio position the recognizer has received. The
-            # shared capture clock minus this position is the backlog both
-            # channels are behind by; each stream's own start offset lives in
-            # its timeline_start, so the max hides a late-opened stream
-            # instead of counting its offset as lag.
-            fed_edge = max(
-                (state.timeline_start or 0.0) + state.fed_ms / 1000.0
-                for state in self._states.values()
-            )
-            backlog_s = max(0.0, elapsed - fed_edge)
             for state in self._states.values():
+                if state.timeline_start is None:
+                    # Never-started channels (no audio consumed yet) are not
+                    # behind; the old max(fed edges) hid a lagging THEM behind
+                    # a caught-up ME, so each started channel is measured on
+                    # its own capture-clock backlog.
+                    continue
+                processed_s = (state.timeline_start or 0.0) + state.orig_ms / 1000.0
+                backlog_s = max(0.0, elapsed - processed_s)
                 stalled_s = max(
                     0.0, state.voiced_ms - state.text_voiced_ms
                 ) / 1000.0
                 pending_s = state.pending.size / MODEL_SAMPLE_RATE
                 # ``pending`` is already inside the backlog gap; the max keeps
                 # unfed audio visible even if a caller passes a skewed clock.
+                # In-flight native audio (already removed from ``pending``
+                # but still inside the synchronous ``feed`` call) cannot be
+                # observed here — the same lock guards both — so it is never
+                # counted as already processed: ``orig_ms``/``fed_ms`` advance
+                # only around the actual native call (see ``feed``).
                 worst = max(
                     worst, backlog_s + stalled_s, pending_s + stalled_s
                 )
@@ -246,6 +298,8 @@ class StreamingCoordinator:
         locale = LANGUAGE_LOCALES.get(language)
         if locale is None:
             raise ValueError(f"unsupported streaming language: {language}")
+        self._language_locale = locale
+        self._context_right = context_right
         self.client.hello()
         loaded = self.client.load_model(model_path, backend)
         self.backend_info = dict(loaded) if isinstance(loaded, dict) else {}
@@ -280,6 +334,176 @@ class StreamingCoordinator:
             value = np.clip(np.rint(resampled), -32768, 32767).astype(np.int16)
         return value
 
+    def _map_fed_to_orig(self, state: _StreamState, input_ms: int) -> float:
+        """Map a native (compressed) ``input_ms`` back onto the true timeline.
+
+        When the live gate is off the mapping is the identity (every batch
+        is fed, so ``orig`` == ``fed``). When it is on, each fed batch
+        remembers the original captured offset it came from; skipped quiet
+        never enters the table, so arbitrarily long gaps stay collapsed in
+        the native counter but land on true session time here. Never counts
+        pre-roll twice: replayed batches map to the offsets they were first
+        retained at, not to a second copy.
+        """
+        if not self._live_gate:
+            return float(max(0, input_ms))
+        if not state.fed_orig_starts:
+            return 0.0
+        target = max(0, int(input_ms))
+        # Current native input is the common case. Resolve it in constant
+        # time instead of rebuilding the complete meeting's feed table.
+        if target >= state.fed_ms:
+            return float(state.fed_orig_starts[-1]) + float(state.fed_durations[-1])
+        # The native pointer is monotonic and almost always the current total,
+        # so search backwards: the common case resolves in one step even for
+        # hour-long tables.
+        cumulative = 0.0
+        totals: list[float] = []
+        for duration in state.fed_durations:
+            cumulative += float(duration)
+            totals.append(cumulative)
+        for index in range(len(totals) - 1, -1, -1):
+            start_fed = totals[index] - float(state.fed_durations[index])
+            if target >= start_fed:
+                offset = target - start_fed
+                return float(state.fed_orig_starts[index]) + offset
+        return float(state.fed_orig_starts[0])
+
+    def _note_voiced_batch(
+        self, state: _StreamState, orig_start_ms: float, duration_ms: float,
+        *, is_voiced: bool, lag_voiced: bool,
+    ) -> None:
+        """Update onset/pause/lag bookkeeping for one fed batch.
+
+        Positions are always true-timeline (original) offsets: when the gate
+        is off ``orig`` == ``fed`` so this is byte-identical to the old
+        ``fed_ms``-based bookkeeping. When the gate is on, ``is_voiced`` uses
+        the conservative live floor (not ``_VOICE_RMS``) so quiet speech that
+        reopened the gate still owns its onset and its last-voiced cap.
+        ``lag_voiced`` retains the stronger speech threshold: low-level room
+        noise may deserve inference without being evidence of missing words.
+        Retained quiet pre-roll is never voiced, so it never becomes backlog.
+        """
+        if is_voiced:
+            if state.voiced_start_ms is None:
+                state.voiced_start_ms = float(orig_start_ms)
+            if (
+                state.run_voiced_start_ms is None
+                or state.silence_ms >= _PAUSE_MS
+            ):
+                state.run_voiced_start_ms = float(orig_start_ms)
+            state.silence_ms = 0.0
+            state.pause_flush_done = False
+            state.last_voiced_end_ms = float(orig_start_ms) + float(duration_ms)
+            if lag_voiced:
+                state.voiced_ms += float(duration_ms)
+        else:
+            state.silence_ms += float(duration_ms)
+
+    def _maybe_pause_flush(self, stream_id: str, result: dict) -> None:
+        state = self._states[stream_id]
+        units = _buffer_units(state.buffer_text)
+        if (
+            state.silence_ms >= _PAUSE_MS
+            and state.buffer_text
+            and units
+            and not state.pause_flush_done
+            and (
+                units >= _MIN_PAUSE_WORDS
+                or state.silence_ms >= _PAUSE_DEEP_MS
+            )
+        ):
+            state.pause_flush_done = True
+            fallback_ms = int(result.get("input_ms") or 0) or int(state.fed_ms)
+            self._apply_result(
+                stream_id,
+                {
+                    "committed": state.committed_text,
+                    "unstable": state.unstable_text,
+                    "input_ms": fallback_ms,
+                },
+                force=True,
+            )
+
+    def _feed_native_batch(
+        self,
+        stream_id: str,
+        state: _StreamState,
+        batch: np.ndarray,
+        orig_start_ms: float,
+        *,
+        is_voiced: bool,
+        advance_original: bool = True,
+        pause_flush: bool = True,
+    ) -> None:
+        # Only a returned native call has processed this audio. Keeping the
+        # counters behind an in-flight call also makes reentrant diagnostics
+        # honest; the coordinator lock alone cannot provide that guarantee.
+        previous_text = (state.committed_text, state.unstable_text)
+        result = self._native_result(state, self.client.feed(stream_id, batch))
+        duration_ms = batch.size * 1000.0 / MODEL_SAMPLE_RATE
+        lag_voiced = is_voiced
+        if self._live_gate and is_voiced:
+            # The conservative gate floor preserves quiet speech, but cannot
+            # distinguish it from room tone. Counting all such input as
+            # unrecognized speech fabricated minutes of lag on a quiet mic.
+            rms = float(np.sqrt(np.mean(batch.astype(np.float32) ** 2)))
+            lag_voiced = rms >= _VOICE_RMS
+        self._note_voiced_batch(
+            state, orig_start_ms, duration_ms,
+            is_voiced=is_voiced, lag_voiced=lag_voiced,
+        )
+        state.fed_ms += duration_ms
+        if self._live_gate:
+            state.fed_orig_starts.append(float(orig_start_ms))
+            state.fed_durations.append(duration_ms)
+        if advance_original:
+            state.orig_ms = float(orig_start_ms) + duration_ms
+        self._apply_result(stream_id, result)
+        if pause_flush:
+            self._maybe_pause_flush(stream_id, result)
+        if self._live_gate:
+            if not is_voiced and previous_text == (
+                state.committed_text, state.unstable_text,
+            ):
+                state.quiet_unchanged_updates += 1
+            else:
+                state.quiet_unchanged_updates = 0
+
+    def _native_result(self, state: _StreamState, result: dict) -> dict:
+        if not self._live_gate:
+            return result
+        return {
+            **result,
+            "committed": state.native_text_prefix + str(result.get("committed") or ""),
+            "input_ms": state.native_input_base_ms + float(result.get("input_ms") or 0),
+        }
+
+    def _reopen_decoder(self, stream_id: str, state: _StreamState) -> None:
+        if state.decoder_finalized:
+            self.client.begin(
+                stream_id, self._language_locale,
+                context_right=self._context_right or None,
+            )
+            state.decoder_finalized = False
+            state.quiet_unchanged_updates = 0
+
+    def _finish_decoder_turn(self, stream_id: str, state: _StreamState) -> None:
+        # The installed runtime only commits a word when a later whitespace
+        # boundary appears. Its final word can remain tentative forever even
+        # across quiet feeds. Finalize the actual decoder after a deep pause
+        # and agreeing hypotheses instead of inventing a local commitment.
+        result = self._native_result(state, self.client.finalize(stream_id))
+        self._apply_result(stream_id, result, force=True)
+        prefix = state.committed_text
+        if prefix and not prefix[-1].isspace():
+            prefix += " "
+        state.native_text_prefix = prefix
+        state.native_input_base_ms = state.fed_ms
+        state.decoder_finalized = True
+        state.gate_open = False
+        state.quiet_unchanged_updates = 0
+
     def feed(
         self,
         stream_id: str,
@@ -304,54 +528,60 @@ class StreamingCoordinator:
             while state.pending.size >= BATCH_SAMPLES:
                 batch = state.pending[:BATCH_SAMPLES]
                 state.pending = state.pending[BATCH_SAMPLES:]
-                rms = float(
-                    np.sqrt(np.mean(batch.astype(np.float32) ** 2))
+                if not self._live_gate:
+                    orig_start = float(state.orig_ms)
+                    rms = float(
+                        np.sqrt(np.mean(batch.astype(np.float32) ** 2))
+                    )
+                    self._feed_native_batch(
+                        stream_id, state, batch, orig_start,
+                        is_voiced=rms >= _VOICE_RMS,
+                    )
+                    continue
+                # --- opt-in live gate ------------------------------------
+                # Conservative RAW floor: quiet needs both low RMS and low
+                # peak; anything above either reopens the gate (occasional mic
+                # speech and quiet speech below the old _VOICE_RMS still get
+                # through, while digital silence never pays inference).
+                is_quiet = _is_live_gate_quiet(batch)
+                orig_start = float(state.orig_ms)
+                if not state.gate_open:
+                    if is_quiet:
+                        # Closed: retain bounded pre-roll, advance the honest
+                        # original cursor, never touch the native stream.
+                        state.orig_ms += float(BATCH_MS)
+                        state.preroll.append((batch.copy(), orig_start))
+                        if len(state.preroll) > _LIVE_GATE_PREROLL_BATCHES:
+                            del state.preroll[0]
+                        continue
+                    # Speech while closed: open and replay the retained quiet
+                    # in original order before the speech itself.
+                    self._reopen_decoder(stream_id, state)
+                    state.gate_open = True
+                    state.trailing_quiet_batches = 0
+                    for pr_batch, pr_orig in list(state.preroll):
+                        self._feed_native_batch(
+                            stream_id, state, pr_batch, float(pr_orig),
+                            is_voiced=False, advance_original=False,
+                        )
+                    state.preroll.clear()
+                # Gate is open here (was open, or just opened above).
+                if is_quiet:
+                    self._feed_native_batch(
+                        stream_id, state, batch, orig_start, is_voiced=False,
+                    )
+                    state.trailing_quiet_batches += 1
+                    if (
+                        state.trailing_quiet_batches >= _LIVE_GATE_TRAILING_BATCHES
+                        and state.quiet_unchanged_updates >= 3
+                    ):
+                        self._finish_decoder_turn(stream_id, state)
+                    continue
+                # Speech while open: always fed; trailing quiet restarts.
+                self._feed_native_batch(
+                    stream_id, state, batch, orig_start, is_voiced=True,
                 )
-                if rms >= _VOICE_RMS:
-                    if state.voiced_start_ms is None:
-                        state.voiced_start_ms = state.fed_ms
-                    if state.run_voiced_start_ms is None or state.silence_ms >= _PAUSE_MS:
-                        # Speech resuming after a real pause starts a new
-                        # utterance run (also the very first run).
-                        state.run_voiced_start_ms = state.fed_ms
-                    state.silence_ms = 0.0
-                    state.pause_flush_done = False
-                    state.last_voiced_end_ms = state.fed_ms + BATCH_MS
-                    state.voiced_ms += BATCH_MS
-                else:
-                    state.silence_ms += BATCH_MS
-                state.fed_ms += BATCH_MS
-                result = self.client.feed(stream_id, batch)
-                self._apply_result(stream_id, result)
-                units = _buffer_units(state.buffer_text)
-                if (
-                    state.silence_ms >= _PAUSE_MS
-                    and state.buffer_text
-                    and units
-                    and not state.pause_flush_done
-                    and (
-                        units >= _MIN_PAUSE_WORDS
-                        # A much deeper pause is itself evidence the short
-                        # buffer was the whole utterance, not a fragment.
-                        or state.silence_ms >= _PAUSE_DEEP_MS
-                    )
-                ):
-                    # A real speech gap ended the utterance: flush the text
-                    # committed so far (including the recognizer's delayed
-                    # commits that arrive during the silence) so the live
-                    # transcript breaks into lines at pauses even when the
-                    # recognizer never commits sentence punctuation.
-                    state.pause_flush_done = True
-                    self._apply_result(
-                        stream_id,
-                        {
-                            "committed": state.committed_text,
-                            "unstable": state.unstable_text,
-                            "input_ms": int(result.get("input_ms") or 0)
-                            or state.fed_ms,
-                        },
-                        force=True,
-                    )
+                state.trailing_quiet_batches = 0
 
     def _apply_result(self, stream_id: str, result: dict, *, force: bool = False) -> None:
         state = self._states[stream_id]
@@ -372,8 +602,18 @@ class StreamingCoordinator:
             # The recognizer answered for everything voiced it has been fed.
             state.text_voiced_ms = state.voiced_ms
         input_ms = max(0, int(result.get("input_ms") or 0))
+        if self._live_gate:
+            # Native ``input_ms`` counts compressed fed audio; segments must
+            # land on the true session timeline (original captured positions
+            # for every actual feed, replayed pre-roll, residual, finalize).
+            input_ms = int(round(self._map_fed_to_orig(state, input_ms)))
         if suffix:
             if not state.buffer_text.strip():
+                if self._live_gate:
+                    # A delayed stable suffix can arrive after a prior pause
+                    # flush. It must get its own flush opportunity, otherwise
+                    # an unresolved tail keeps the gate open indefinitely.
+                    state.pause_flush_done = False
                 # The buffer's first delta: remember where the speech that
                 # produced this run began so the flushed line starts there
                 # even when the channel was silent for a long time before.
@@ -474,12 +714,63 @@ class StreamingCoordinator:
             })
             state.pending_committed.clear()
 
+    def _finalize_stream_gated(self, stream_id: str, state: _StreamState) -> None:
+        """Stop-time drain for one gated stream (lock already held).
+
+        Never drops voiced audio: a residual partial containing speech (or a
+        non-empty committed/unstable tail that still needs its stable-prefix
+        flush) is always fed, with retained pre-roll replayed first in
+        original order. A completely quiet stream finalizes empty without
+        decoding its retained noise. Skipped quiet advances the honest
+        original cursor but never enters the fed→orig table, so onsets and
+        last-voiced caps stay on the true session timeline.
+        """
+        residual = state.pending
+        residual_ms = (
+            float(residual.size) * 1000.0 / float(MODEL_SAMPLE_RATE)
+            if residual.size
+            else 0.0
+        )
+        if residual.size:
+            is_quiet_residual = _is_live_gate_quiet(residual)
+            needs_text = bool(
+                state.buffer_text.strip() or state.unstable_text.strip()
+            )
+            if not is_quiet_residual or needs_text:
+                if not is_quiet_residual:
+                    self._reopen_decoder(stream_id, state)
+                    for pr_batch, pr_orig in state.preroll:
+                        self._feed_native_batch(
+                            stream_id, state, pr_batch, float(pr_orig),
+                            is_voiced=False, advance_original=False,
+                            pause_flush=False,
+                        )
+                state.preroll.clear()
+                state.pending = np.zeros(0, dtype=np.int16)
+                # Keep the residual and finalize result together so a native
+                # closing word split across them still becomes one line.
+                self._feed_native_batch(
+                    stream_id, state, residual, float(state.orig_ms),
+                    is_voiced=not is_quiet_residual, pause_flush=False,
+                )
+            else:
+                state.orig_ms += float(residual_ms)
+                state.pending = np.zeros(0, dtype=np.int16)
+        state.preroll.clear()
+        if state.decoder_finalized:
+            return
+        result = self._native_result(state, self.client.finalize(stream_id))
+        self._apply_result(stream_id, result, force=True)
+
     def finalize(self) -> list[Segment]:
         with self._lock:
             if not self._active:
                 return list(self._segments)
             try:
                 for stream_id, state in self._states.items():
+                    if self._live_gate:
+                        self._finalize_stream_gated(stream_id, state)
+                        continue
                     if state.pending.size:
                         result = self.client.feed(stream_id, state.pending)
                         state.pending = np.zeros(0, dtype=np.int16)

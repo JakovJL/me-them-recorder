@@ -66,6 +66,13 @@ class HistoryMixin:
             or getattr(self, "_transcribing", False)
         ):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
+        # An unsaved interview RAM session is flushed first; when persistence
+        # still fails the open is refused and the old RAM session is kept.
+        # A successful switch invalidates in-flight interview jobs so a late
+        # answer can never attach to the wrong meeting.
+        interview_block = self._interview_check_switch_for_load()
+        if interview_block is not None:
+            return {"ok": False, "error": interview_block}
         try:
             from output import load_saved_meeting
 
@@ -268,6 +275,12 @@ class HistoryMixin:
         self._put("transcription_warning", "")
         self._put("meeting_loaded", meeting)
         self._put("status", msg("status.openedMeeting", stem=self._last_stem))
+        # Restore the read-only interview session for this meeting. A missing
+        # sidecar resets the viewing state (prep config untouched); a
+        # malformed one warns and still leaves the transcript open.
+        self._interview_ensure()
+        with self._interview_lock:
+            self._interview_restore_for_stem(loaded_stem)
         return {"ok": True, "meeting": meeting}
 
     def delete_meeting(self, stem: str) -> dict:
@@ -293,6 +306,9 @@ class HistoryMixin:
                     self._transcript_content_dirty = False
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        # The sidecar leaves with the meeting (``output`` also deletes
+        # ``.interview.json``); the RAM session drops only after that success.
+        self._interview_discard_for_deleted(stem)
         if current:
             self._has_transcript = False
             self._last_analysis = None

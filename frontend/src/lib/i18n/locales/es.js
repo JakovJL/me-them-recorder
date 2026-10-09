@@ -9,6 +9,7 @@ import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
+import interviewFeature from './interview-feature.js';
 
 export default {
   ...feedbackFeature.es,
@@ -22,6 +23,7 @@ export default {
   ...messagesFeature.es,
   ...modelsFeature.es,
   ...soundFeature.es,
+  ...interviewFeature.es,
   'dialog.cancel': 'Cancelar',
   'dialog.download': 'Descargar',
   'dialog.delete': 'Eliminar',
@@ -439,7 +441,6 @@ export default {
   'recorder.themNamePlaceholder': 'Nombre del interlocutor (opcional)',
   'recorder.transcribeFile': 'Transcribir archivos de audio',
   'recorder.transcribeFileAria': 'Transcribir archivos de audio existentes',
-  'recorder.importHint': 'Transcribe una grabación hecha en otra aplicación.',
   'import.title': 'Transcribir archivo de audio',
   'import.selectedFile': 'Seleccionado: {{name}}',
   'import.splitSpeakers': 'Separar hablantes',

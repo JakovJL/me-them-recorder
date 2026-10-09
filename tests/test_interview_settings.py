@@ -1,0 +1,166 @@
+"""Tests for additive interview settings (INT-001, SET-001)."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from settings import Settings, SettingsClobberError, load, save
+
+
+def test_defaults_disabled_empty_profile():
+    settings = Settings()
+    assert settings.interview_enabled is False
+    assert settings.interview_profile == {
+        "cv_text": "", "position": "", "instructions": "", "language": "auto",
+    }
+    assert settings.validate() == []
+
+
+def test_old_file_without_keys_loads_safely(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"mode": "call"}), encoding="utf-8")
+    settings = load(path)
+    assert settings.interview_enabled is False
+    assert settings.interview_profile["language"] == "auto"
+    assert not any("interview" in problem for problem in settings.validate())
+
+
+def test_malformed_types_fall_back_safely(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"interview_enabled": "yes", "interview_profile": ["bad"]}),
+        encoding="utf-8",
+    )
+    settings = load(path)
+    assert settings.interview_enabled is False
+    assert settings.interview_profile["language"] == "auto"
+
+
+def test_missing_profile_fields_default_safely(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"interview_profile": {"position": "Dev"}}), encoding="utf-8")
+    settings = load(path)
+    assert settings.interview_profile["position"] == "Dev"
+    assert settings.interview_profile["cv_text"] == ""
+    assert settings.interview_profile["language"] == "auto"
+
+
+def test_over_limit_profile_flagged_not_clipped(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"interview_profile": {"cv_text": "x" * 40001}}), encoding="utf-8"
+    )
+    settings = load(path)
+    # Load keeps user data so nothing is silently lost...
+    assert settings.interview_profile["cv_text"] == "x" * 40001
+    # ...but validation rejects it for the write API/bridge.
+    assert any("interview_profile" in problem for problem in settings.validate())
+    bad = Settings(interview_profile={"cv_text": "x" * 40001, "position": "",
+                                       "instructions": "", "language": "auto"})
+    assert any("interview_profile" in problem for problem in bad.validate())
+
+
+def test_unknown_language_flagged(tmp_path):
+    settings = Settings(interview_profile={"cv_text": "", "position": "",
+                                            "instructions": "", "language": "xx"})
+    assert any("interview_profile" in problem for problem in settings.validate())
+
+
+def test_roundtrip_enabled_profile(tmp_path):
+    path = tmp_path / "settings.json"
+    expected = Settings(
+        interview_enabled=True,
+        interview_profile={"cv_text": "Python", "position": "Dev",
+                           "instructions": "Be concise", "language": "en"},
+    )
+    save(expected, path)
+    assert load(path) == expected
+
+
+def _interview_disk_payload(**overrides):
+    payload = {
+        "launch_count": 0,
+        "interview_enabled": False,
+        "interview_profile": {"cv_text": "", "position": "",
+                              "instructions": "", "language": "auto"},
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_fresh_snapshot_refused_over_interview_only_file(tmp_path):
+    # An interview-only lived-in file (no launch_count history, no glossary,
+    # no me_name) must survive a default first-launch clobber.
+    cases = [
+        _interview_disk_payload(interview_enabled=True),
+        _interview_disk_payload(interview_profile={
+            "cv_text": "Python dev, 5 years", "position": "",
+            "instructions": "", "language": "auto"}),
+        _interview_disk_payload(interview_profile={
+            "cv_text": "", "position": "Backend",
+            "instructions": "", "language": "auto"}),
+        _interview_disk_payload(interview_profile={
+            "cv_text": "", "position": "",
+            "instructions": "Be concise", "language": "auto"}),
+        _interview_disk_payload(interview_profile={
+            "cv_text": "", "position": "",
+            "instructions": "", "language": "en"}),
+    ]
+    for index, disk in enumerate(cases):
+        path = tmp_path / f"settings_{index}.json"
+        path.write_text(json.dumps(disk), encoding="utf-8")
+        with pytest.raises(SettingsClobberError):
+            save(Settings(), path)
+        assert json.loads(path.read_text(encoding="utf-8")) == disk
+
+
+def test_interview_only_first_launch_save_allowed(tmp_path):
+    # A valid interview-only first-launch snapshot counts as configured
+    # incoming, so it may overwrite a lived-in file instead of being refused.
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"launch_count": 12, "me_name": "Яков"}), encoding="utf-8"
+    )
+    incoming_cases = [
+        Settings(launch_count=1, interview_enabled=True),
+        Settings(launch_count=1, interview_profile={
+            "cv_text": "Python dev", "position": "",
+            "instructions": "", "language": "auto"}),
+        Settings(launch_count=1, interview_profile={
+            "cv_text": "", "position": "",
+            "instructions": "", "language": "en"}),
+    ]
+    for incoming in incoming_cases:
+        save(incoming, path)
+    on_disk = json.loads(path.read_text(encoding="utf-8"))
+    assert on_disk["interview_profile"]["language"] == "en"
+
+
+def test_mangled_interview_values_do_not_count_as_configured(tmp_path):
+    # Mangled booleans/profiles/types read as garbage, never as user data:
+    # a fresh snapshot may still replace such a file.
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({
+            "launch_count": 0,
+            "interview_enabled": "yes",
+            "interview_profile": {"cv_text": 42, "position": "",
+                                  "instructions": "", "language": "xx"},
+        }),
+        encoding="utf-8",
+    )
+    save(Settings(launch_count=1), path)
+    assert json.loads(path.read_text(encoding="utf-8"))["launch_count"] == 1
+
+    # And a mangled incoming snapshot is still fresh: it cannot overwrite a
+    # lived-in file.
+    lived_in = tmp_path / "lived_in.json"
+    lived_in.write_text(
+        json.dumps({"launch_count": 12, "me_name": "Яков"}), encoding="utf-8"
+    )
+    mangled_incoming = Settings(launch_count=1)
+    mangled_incoming.interview_enabled = "yes"  # type: ignore[assignment]
+    mangled_incoming.interview_profile = ["bad"]  # type: ignore[assignment]
+    with pytest.raises(SettingsClobberError):
+        save(mangled_incoming, lived_in)

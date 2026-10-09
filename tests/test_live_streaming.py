@@ -5,8 +5,10 @@ import pytest
 
 from live_runtime_client import LiveRuntimeWorkerError
 from transcribe.streaming import (
+    BATCH_MS,
     BATCH_SAMPLES,
     _COMMIT_TAIL_PAD_S,
+    _LIVE_GATE_FLOOR_RMS,
     StreamingCoordinator,
 )
 
@@ -865,3 +867,548 @@ def test_streaming_finalize_rejoins_word_split_across_pending_feed(tmp_path):
     assert [item.text for item in segments] == ["hello world."]
     assert len(segments) == 1
     assert segments[0].end > segments[0].start
+
+
+def _native_word_boundary(text: str, size: int) -> int:
+    """Faithful copy of ``complete_word_boundary`` (live-runtime/src/main.cpp:278).
+
+    The commit position always backs to whitespace: with agreeing full
+    hypotheses but no whitespace inside the agreed prefix, the result is 0,
+    so the last word stays tentative until ``finalize``. (The legacy sim in
+    test_live_streaming_latency.py returns ``len(text)`` at end-of-text and
+    is labeled as such there; it does not model this.)
+    """
+    size = min(size, len(text))
+    while size > 0 and not text[size - 1].isspace():
+        size -= 1
+    return size
+
+
+def _native_common_prefix(texts: list[str]) -> int:
+    limit = min((len(text) for text in texts), default=0)
+    for index in range(limit):
+        if len({text[index] for text in texts}) > 1:
+            return index
+    return limit
+
+
+class _GateScriptClient:
+    """Faithful stand-in for the installed native decoder turn lifecycle.
+
+    Per stream it plays a script of full-hypothesis texts (one consumed per
+    ``feed`` call, the last repeating once exhausted) and commits exactly
+    like ``snapshot`` in live-runtime/src/main.cpp: only the stable prefix
+    over the last three hypotheses, backed to whitespace — so a terminal
+    word (especially a one-word reply) stays ``unstable`` across silent
+    feeds until another word arrives or ``finalize`` runs.
+
+    ``finalize`` commits the full current hypothesis (committed+unstable
+    joined) and clears unstable; an optional per-stream ``finals`` script
+    models the tail decode completing the closing word. ``begin`` resets
+    the per-decoder hypothesis and ``input_ms`` counter, like the runtime
+    replacing the session and its view. Every call is recorded so tests
+    assert the mid-recording finalize/begin turn lifecycle, not just text.
+    """
+
+    def __init__(
+        self,
+        fulls: dict[str, list[str]],
+        finals: dict[str, list[str]] | None = None,
+    ) -> None:
+        self._fulls = {key: list(value) for key, value in fulls.items()}
+        self._finals = {
+            key: list(value) for key, value in (finals or {}).items()
+        }
+        self._full: dict[str, str] = {}
+        self._committed: dict[str, str] = {}
+        self._history: dict[str, list[str]] = {}
+        self._input_ms: dict[str, int] = {}
+        self.feeds: list[tuple[str, int, float, float]] = []
+        self.feed_results: list[tuple[str, str, str]] = []
+        self.finalize_calls: list[str] = []
+        self.finalize_results: list[tuple[str, str, int]] = []
+        self.begin_calls: list[tuple[str, str, object]] = []
+
+    def hello(self):
+        pass
+
+    def load_model(self, _path, _backend):
+        pass
+
+    def begin(self, stream, language, context_right=None):
+        self.begin_calls.append((stream, language, context_right))
+        self._full[stream] = ""
+        self._committed[stream] = ""
+        self._history[stream] = []
+        self._input_ms[stream] = 0
+
+    def _script_next(self, stream) -> str:
+        queue = self._fulls.get(stream, [])
+        if queue:
+            self._full[stream] = queue.pop(0)
+        return self._full.get(stream, "")
+
+    def feed(self, stream, samples):
+        flat = np.asarray(samples, dtype=np.float32).reshape(-1)
+        rms = float(np.sqrt(np.mean(flat ** 2))) if flat.size else 0.0
+        peak = float(np.max(np.abs(flat))) if flat.size else 0.0
+        self.feeds.append((stream, int(len(samples)), rms, peak))
+        full = self._script_next(stream)
+        history = self._history.setdefault(stream, [])
+        history.append(full)
+        if len(history) > 3:
+            del history[0]
+        committed = self._committed.get(stream, "")
+        if len(history) == 3:
+            candidate = _native_word_boundary(
+                full, _native_common_prefix(history)
+            )
+            if candidate > len(committed) and full.startswith(committed):
+                committed = full[:candidate]
+                self._committed[stream] = committed
+        unstable = (
+            full[len(committed):] if full.startswith(committed) else full
+        )
+        duration_ms = int(round(len(samples) * 1000.0 / 16_000))
+        self._input_ms[stream] = self._input_ms.get(stream, 0) + duration_ms
+        self.feed_results.append((stream, committed, unstable))
+        return {
+            "committed": committed,
+            "unstable": unstable,
+            "input_ms": self._input_ms[stream],
+        }
+
+    def queue_final(self, stream, full: str) -> None:
+        """Stage the full hypothesis a later ``finalize`` decodes to.
+
+        Models the tail decode completing the closing word (the runtime's
+        ``transcribe_stream_finalize`` runs inference past the last feed's
+        hypothesis). Staged per call because every finalize — a
+        mid-recording turn close or Stop — consumes one entry.
+        """
+        self._finals.setdefault(stream, []).append(full)
+
+    def finalize(self, stream):
+        self.finalize_calls.append(stream)
+        queue = self._finals.get(stream, [])
+        if queue:
+            full = queue.pop(0)
+            self._full[stream] = full
+        else:
+            full = self._full.get(stream, "")
+        # Like snapshot(finalized=true): the tail decode lands in the
+        # history and the whole hypothesis becomes committed at once.
+        history = self._history.setdefault(stream, [])
+        history.append(full)
+        if len(history) > 3:
+            del history[0]
+        self._committed[stream] = full
+        self.finalize_results.append(
+            (stream, full, self._input_ms.get(stream, 0))
+        )
+        return {
+            "committed": full,
+            "unstable": "",
+            "input_ms": self._input_ms.get(stream, 0),
+        }
+
+    def unload_model(self):
+        pass
+
+
+def _gated(
+    tmp_path, client, *, language: str = "en", context_right: int = 0
+) -> StreamingCoordinator:
+    coordinator = StreamingCoordinator(
+        client, lambda _event: None, generation=1, enable_live_gate=True,
+    )
+    coordinator.start(
+        tmp_path / "model.gguf", backend="auto", language=language,
+        context_right=context_right,
+    )
+    return coordinator
+
+
+def test_live_gate_skips_leading_silence_without_native_inference(tmp_path):
+    """Continuous quiet ME pays no native inference throughout leading silence."""
+    client = _GateScriptClient({"me": []})
+    coordinator = _gated(tmp_path, client)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+
+    for _ in range(20):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+
+    assert client.feeds == []
+    assert coordinator.segments == []
+    segments = coordinator.finalize()
+    assert segments == []
+    # A completely quiet gated stream finalizes empty without decoding its
+    # retained noise: still no native feeds at all.
+    assert client.feeds == []
+
+
+def test_live_gate_replays_preroll_before_speech_in_order(tmp_path):
+    client = _GateScriptClient({"me": ["", "", ""]})
+    coordinator = _gated(tmp_path, client)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+
+    for _ in range(5):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    assert client.feeds == []
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+
+    # Two retained quiet batches replay first, then the speech itself.
+    assert len(client.feeds) == 3
+    assert client.feeds[0][2] <= _LIVE_GATE_FLOOR_RMS + 1e-6
+    assert client.feeds[1][2] <= _LIVE_GATE_FLOOR_RMS + 1e-6
+    assert client.feeds[2][2] > _LIVE_GATE_FLOOR_RMS
+    coordinator.finalize()
+
+
+def test_live_gate_finalizes_terminal_word_before_stop(tmp_path):
+    """A one-word reply becomes durable at a real pause, not at Stop.
+
+    Regression for the Q4/Vulkan finding: ``complete_word_boundary``
+    (live-runtime/src/main.cpp:278) always backs to whitespace, so three
+    agreeing ``yes`` hypotheses still commit nothing — the terminal word
+    stays ``unstable`` across silent feeds. The earlier pause-flush-only
+    gate never closed such a turn (its committed buffer stayed empty), so
+    quiet kept paying inference and ``yes`` became durable only at Stop.
+    The settled lifecycle finalizes the actual decoder after >= 6 trailing
+    quiet batches (1920 ms) with >= 3 unchanged native responses, so the
+    reply is durable before Stop and further quiet pays no feeds. Every
+    feed response here commits nothing pre-finalize; against the pre-fix
+    implementation this test fails (no mid-recording finalize call, feeds
+    keep growing, nothing durable before Stop).
+    """
+    client = _GateScriptClient({"me": ["", "", "yes"] + ["yes"] * 6})
+    coordinator = _gated(tmp_path, client)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+
+    for _ in range(10):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    assert client.feeds == []
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(6):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+
+    # The native side never committed the terminal word pre-finalize…
+    assert client.feed_results, "the word must reach native at least once"
+    assert all(committed == "" for _, committed, _ in client.feed_results)
+    assert any(unstable == "yes" for _, _, unstable in client.feed_results)
+    # …but the pause closed the turn through a real mid-recording finalize.
+    assert client.finalize_calls == ["me"]
+    # The one-word reply is durable with its true onset (10 x 320 ms of
+    # skipped leading silence), not at the stream start.
+    assert [item.text for item in coordinator.segments] == ["yes"]
+    assert coordinator.segments[0].start == pytest.approx(10 * BATCH_MS / 1000.0)
+    # After the close, further long quiet pays no native inference.
+    feeds_before = len(client.feeds)
+    for _ in range(10):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    assert len(client.feeds) == feeds_before
+    segments = coordinator.finalize()
+    assert [item.text for item in segments] == ["yes"]
+    # Stop does not re-finalize the already finalized turn (only the quiet,
+    # never-fed them decoder still finalizes empty).
+    assert client.finalize_calls == ["me", "them"]
+
+
+def test_live_gate_late_suffix_settles_before_gate_closes(tmp_path):
+    """An evolving hypothesis defers the turn close until it settles.
+
+    The recognizer keeps revising the tail (``yes`` -> ``yes indeed`` ->
+    ``yes indeed.``) across the long pause: every change resets the
+    >= 3-unchanged rule, so the gate keeps feeding quiet past the 1920 ms
+    minimum instead of stranding the suffix. Once the hypothesis genuinely
+    settles, one real finalize closes the turn and further quiet pays no
+    feeds. Asserts relative feed counts only — no absolute totals carried
+    over from older closure semantics.
+    """
+    fulls = (
+        ["yes", "yes", "yes"]
+        + ["yes indeed"] * 3
+        + ["yes indeed."] * 4
+    )
+    client = _GateScriptClient({"me": fulls})
+    coordinator = _gated(tmp_path, client)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(9):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+
+    # Durable before Stop despite the mid-pause revisions: exactly one
+    # mid-recording finalize closed the turn once the tail settled.
+    before = " ".join(item.text for item in coordinator.segments)
+    assert before == "yes indeed.", f"late suffix must be durable, got {before!r}"
+    assert client.finalize_calls == ["me"]
+    feeds_before = len(client.feeds)
+    # After settling, further long quiet is skipped again.
+    for _ in range(10):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    assert len(client.feeds) == feeds_before
+    segments = coordinator.finalize()
+    after = " ".join(item.text for item in segments if item.speaker == "me")
+    assert after == "yes indeed."
+
+
+def test_live_gate_feeds_quiet_speech_below_old_voice_threshold(tmp_path):
+    """Speech at RMS 100 (below _VOICE_RMS=300) still reopens the gate."""
+    client = _GateScriptClient({"me": ["quiet hello"]})
+    coordinator = _gated(tmp_path, client)
+    soft = np.full(BATCH_SAMPLES, 100, dtype=np.int16)
+    assert float(np.sqrt(np.mean(soft.astype(np.float32) ** 2))) < 300.0
+    assert float(np.sqrt(np.mean(soft.astype(np.float32) ** 2))) > _LIVE_GATE_FLOOR_RMS
+
+    coordinator.feed("me", soft, 16_000, timeline_start=0.0)
+    assert len(client.feeds) == 1
+    segments = coordinator.finalize()
+    assert [item.text for item in segments] == ["quiet hello"]
+    assert segments[0].start == pytest.approx(0.0)
+
+
+def test_live_gate_second_reply_reopens_only_its_stream(tmp_path):
+    """After a long skipped gap a later reply reopens only its own stream.
+
+    Turn 1 closed mid-recording through a real finalize; the gap pays no
+    inference on either channel; new speech reopens ONLY me through a fresh
+    ``begin`` with the original locale/context. Both words stay durable
+    with true original timestamps — no duplicates, no missing words — even
+    though the native ``input_ms`` counter restarted at the reopen.
+    """
+    fulls = (
+        ["", "", "yes"] + ["yes"] * 6
+        + ["", "", "ok"] + ["ok"] * 6
+    )
+    client = _GateScriptClient({"me": fulls})
+    coordinator = _gated(tmp_path, client)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+
+    for _ in range(10):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(6):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    assert [item.text for item in coordinator.segments] == ["yes"]
+    assert client.finalize_calls == ["me"]
+
+    # Long skipped gap on both channels: no inference anywhere.
+    feeds_before = len(client.feeds)
+    for _ in range(20):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+        coordinator.feed("them", quiet, 16_000, timeline_start=0.0)
+    assert len(client.feeds) == feeds_before
+    assert client.finalize_calls == ["me"]
+
+    # A later reply on me only, then its own settling pause.
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(6):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    assert client.finalize_calls == ["me", "me"]
+    # Initial begins plus exactly one reopen, me only, original locale.
+    assert client.begin_calls == [
+        ("me", "en-US", None),
+        ("them", "en-US", None),
+        ("me", "en-US", None),
+    ]
+    assert client.feeds, "the second reply must reach native"
+    assert all(stream == "me" for stream, *_ in client.feeds)
+
+    first, second = coordinator.segments
+    assert [item.text for item in coordinator.segments] == ["yes", "ok"]
+    assert first.start == pytest.approx(10 * BATCH_MS / 1000.0)
+    # Onset stays on the true session timeline after the skipped gap…
+    expected_onset = (10 + 1 + 6 + 20) * BATCH_MS / 1000.0
+    assert second.start == pytest.approx(expected_onset)
+    assert second.start > first.end
+    # …and the end is capped at the last voiced audio, never stretched to
+    # the compressed native counter or the recording end.
+    assert second.end > second.start
+    cap = expected_onset + BATCH_MS / 1000.0 + _COMMIT_TAIL_PAD_S
+    assert second.end <= cap + 0.05
+    segments = coordinator.finalize()
+    assert [item.text for item in segments] == ["yes", "ok"]
+
+
+def test_live_gate_stop_completes_voiced_residual_after_finalized_turn(tmp_path):
+    """Voiced audio pending at Stop after an already-finalized turn survives.
+
+    Turn 1 (``yes``) closed mid-recording through a real finalize; a later
+    voiced partial (< 1 batch) is still pending when Stop arrives. Stop
+    must reopen ONLY that stream through a fresh ``begin`` (native counters
+    reset), decode the residual with its retained pre-roll, and let the
+    closing word join intact — never a duplicate, never dropped.
+    """
+    client = _GateScriptClient(
+        {"me": ["", "", "yes"] + ["yes"] * 6 + ["", "", "good"]},
+    )
+    coordinator = _gated(tmp_path, client)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+
+    for _ in range(10):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(6):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    assert [item.text for item in coordinator.segments] == ["yes"]
+    assert client.finalize_calls == ["me"]
+    for _ in range(10):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+
+    # The Stop tail decode completes the closing word past the last feed's
+    # hypothesis ("good" -> "goodbye"), staged only now so the already
+    # finalized turn 1 kept its own text.
+    client.queue_final("me", "goodbye")
+
+    # A short voiced fragment that never fills a batch: no native call yet.
+    coordinator.feed("me", voiced[:200], 16_000, timeline_start=0.0)
+    assert client.finalize_calls == ["me"]
+
+    segments = coordinator.finalize()
+    me_texts = [item.text for item in segments if item.speaker == "me"]
+    assert me_texts == ["yes", "goodbye"]
+    closing = [item for item in segments if item.speaker == "me"][-1]
+    assert closing.end > closing.start
+    # Exactly one reopen (initial begins + the Stop residual), then the
+    # Stop finalize for the reopened turn plus the quiet them stream.
+    assert client.begin_calls == [
+        ("me", "en-US", None),
+        ("them", "en-US", None),
+        ("me", "en-US", None),
+    ]
+    assert client.finalize_calls == ["me", "me", "them"]
+
+
+@pytest.mark.parametrize("gated", [False, True])
+def test_streaming_reentrant_lag_includes_inflight_quiet(tmp_path, gated):
+    """In-flight quiet audio is still backlog while the native call runs.
+
+    Counters advance only after ``client.feed`` returns (``_feed_native_batch``):
+    during the trailing quiet feed the processed edge is still 0.32 s, so lag
+    at elapsed 0.64 must read 0.32 s. Advancing before the call falsely read
+    zero. The coordinator lock is reentrant, so the injected callback can call
+    back into ``lag_seconds`` with no sleeps; the assertion is on the
+    observable lag, not on private counters.
+    """
+    holder: dict = {}
+
+    class ReentrantLagClient:
+        """Per-stream cumulative recognizer that measures lag mid-feed."""
+
+        def __init__(self) -> None:
+            self.fed: dict[str, int] = {"me": 0, "them": 0}
+            self.text: dict[str, str] = {"me": "", "them": ""}
+            self.me_feeds = 0
+
+        def hello(self):
+            pass
+
+        def load_model(self, _path, _backend):
+            return {}
+
+        def begin(self, _stream, _language, context_right=None):
+            pass
+
+        def feed(self, stream, samples):
+            duration_ms = int(np.asanyarray(samples).size * 1000 // 16_000)
+            if stream == "me":
+                self.me_feeds += 1
+                if self.me_feeds == 1:
+                    # First voiced batch commits text (per-stream cumulative).
+                    self.fed[stream] += duration_ms
+                    self.text[stream] = "hello "
+                    return {
+                        "committed": self.text[stream],
+                        "unstable": "",
+                        "input_ms": self.fed[stream],
+                    }
+                if self.me_feeds == 2:
+                    # Trailing quiet still in flight: the previous processed
+                    # edge is only 0.32 s, so elapsed 0.64 must report 0.32.
+                    coordinator = holder.get("coord")
+                    assert coordinator is not None
+                    holder["lag"] = coordinator.lag_seconds(elapsed=0.64)
+                    self.fed[stream] += duration_ms
+                    return {
+                        "committed": self.text[stream],
+                        "unstable": "",
+                        "input_ms": self.fed[stream],
+                    }
+            self.fed[stream] = self.fed.get(stream, 0) + duration_ms
+            return {
+                "committed": self.text.get(stream, ""),
+                "unstable": "",
+                "input_ms": self.fed.get(stream, 0),
+            }
+
+        def finalize(self, stream):
+            return {
+                "committed": self.text.get(stream, ""),
+                "unstable": "",
+                "input_ms": self.fed.get(stream, 0),
+            }
+
+        def unload_model(self):
+            pass
+
+    client = ReentrantLagClient()
+    coordinator = StreamingCoordinator(
+        client, lambda _event: None, generation=1, enable_live_gate=gated,
+    )
+    holder["coord"] = coordinator
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+
+    assert client.me_feeds == 2
+    assert "lag" in holder
+    assert holder["lag"] == pytest.approx(0.32, abs=0.05)
+    coordinator.finalize()
+
+
+def test_live_gate_reopen_uses_original_locale_and_context(tmp_path):
+    """A reopened turn re-begins with the original locale/context only.
+
+    ``begin`` must carry the session's original language locale and offline
+    context on every per-utterance reopen (never a default), and the carried
+    transcript prefix must neither duplicate nor drop words across turns.
+    """
+    fulls = (
+        ["", "", "da"] + ["da"] * 4
+        + ["", "", "net"] + ["net"] * 6
+    )
+    client = _GateScriptClient({"me": fulls})
+    coordinator = _gated(tmp_path, client, language="ru", context_right=13)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(6):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    assert [item.text for item in coordinator.segments] == ["da"]
+    for _ in range(10):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(6):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+
+    assert client.begin_calls == [
+        ("me", "ru-RU", 13),
+        ("them", "ru-RU", 13),
+        ("me", "ru-RU", 13),
+    ]
+    assert client.finalize_calls == ["me", "me"]
+    combined = " ".join(item.text for item in coordinator.segments)
+    assert combined == "da net", f"no duplicated or missing words, got {combined!r}"
+
+    segments = coordinator.finalize()
+    assert [item.text for item in segments] == ["da", "net"]

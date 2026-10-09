@@ -154,6 +154,7 @@ from gui.webapi.models import ModelsMixin  # noqa: E402,F401
 from gui.webapi.glossary import GlossaryMixin  # noqa: E402,F401
 from gui.webapi.settings import SettingsMixin  # noqa: E402,F401
 from gui.webapi.analysis import AnalysisMixin  # noqa: E402,F401
+from gui.webapi.interview import InterviewMixin  # noqa: E402,F401
 
 transcription_control_events = frozenset(
     {
@@ -185,6 +186,9 @@ transcription_control_events = frozenset(
         "meeting_history",
         "meeting_loaded",
         "update",
+        "interview_session",
+        "interview_delta",
+        "interview_question",
     }
 )
 _TRANSCRIPTION_CONTROL_EVENTS = transcription_control_events  # compat alias
@@ -213,6 +217,7 @@ class WebApi(
     GlossaryMixin,
     SettingsMixin,
     AnalysisMixin,
+    InterviewMixin,
 ):
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or load()
@@ -285,6 +290,34 @@ class WebApi(
         self._live_question_thread: Optional[threading.Thread] = None
         self._live_question_cancel = threading.Event()
         self._live_gen = 0
+        # --- interview session (one Call recording = one session) ----
+        # Dedicated slot: own lock/epoch/cancel so a suggestion never mixes
+        # with workspace Q&A. The mixin keeps these usable even when a test
+        # builds the bridge via ``__new__`` (see ``_interview_ensure``).
+        self._interview_lock = threading.RLock()
+        self._interview_job_gen = 0
+        self._interview_cancel = threading.Event()
+        self._interview_thread: Optional[threading.Thread] = None
+        self._interview_session_id = ""
+        self._interview_stem = ""
+        self._interview_active = False
+        self._interview_profile = {
+            "cv_text": "", "position": "", "instructions": "", "language": "auto",
+        }
+        self._interview_question = ""
+        self._interview_submitted_question = ""
+        self._interview_job_id = 0
+        self._interview_draft = {"answer": "", "details": ""}
+        self._interview_history: list[dict] = []
+        self._interview_error = ""
+        self._interview_save_error = ""
+        self._interview_state = "idle"
+        self._interview_segments: list = []
+        self._interview_retry = None
+        self._interview_last_save_at = 0.0
+        self._interview_last_delta_at = 0.0
+        self._interview_entry_seq = 0
+        self._interview_dirty = False
         self._has_transcript = False
         # Legacy internal/bridge naming is retained for settings and frontend
         # compatibility; values may point to WAV, FLAC, or Ogg Opus tracks.
@@ -590,6 +623,13 @@ class WebApi(
             "glossary_templates": self._templates_snapshot(),
             "meeting_glossary": list(getattr(self, "_meeting_glossary", [])),
             "me_name": self.settings.me_name,
+            "interview_enabled": bool(self.settings.interview_enabled),
+            "interview_profile": copy.deepcopy(self.settings.interview_profile)
+            if isinstance(self.settings.interview_profile, dict)
+            else {
+                "cv_text": "", "position": "", "instructions": "", "language": "auto",
+            },
+            "interview_session": self._interview_initial_snapshot(),
         }
 
     # ---------------------------------------------------------- updates
@@ -1170,6 +1210,16 @@ class WebApi(
             normalized_max_speakers = self._normalize_max_speakers(max_speakers)
         except ValueError:
             return {"ok": False, "error": msg("error.invalidSpeakerLimit")}
+        # Interview preflight runs before any capture or workspace reset: an
+        # incompatible Call/live/engine choice or an unsaved previous session
+        # refuses Start without touching recording config, models, or RAM.
+        interview_block = self._interview_check_start()
+        if interview_block is not None:
+            return {
+                "ok": False,
+                "error": interview_block,
+                "interview_session": self._interview_initial_snapshot(),
+            }
         from audio.capture import CaptureError, RecordingSession
 
         if mode_key not in ("room", "online"):
@@ -1247,6 +1297,11 @@ class WebApi(
         self._recording_stem = time.strftime(
             "meeting_%Y-%m-%d_%H-%M-%S", time.localtime()
         )
+        # One Call recording is one interview session: open it only after
+        # capture has started and the stem exists, before the live worker
+        # starts. The preparation snapshot freezes here; later edits target
+        # the next recording.
+        self._interview_handle_start_begin(self._recording_stem)
         # Reset live-transcription state and, for opted-in Call/Online capture,
         # start the worker that drains/transcribes audio during recording.
         self._live_running = False
@@ -1400,6 +1455,10 @@ class WebApi(
                 getattr(getattr(session, "state", None), "name", "") == "STOPPED"
             )
             self._saving_recording = True
+            # Cancel a pending interview suggestion at Stop admission; the
+            # completed history stays readable and the final drain below still
+            # archives committed speech for this stem.
+            self._interview_handle_stop_begin(stem)
             live_attempted = bool(getattr(self, "_live_attempted", False))
             # Publish the transition before any potentially slow device close,
             # live inference, or source-audio I/O. The frontend mirrors this state
@@ -1485,6 +1544,9 @@ class WebApi(
                 self._put("has_wav", True)
                 self._update_tray_tooltip(f"Me/Them Recorder {APP_VERSION}")
             self._put("storage", _recordings_storage_state())
+        # Force-archive the final committed drain even when the source-audio
+        # write failed; a retryable audio Stop never resets interview history.
+        self._interview_handle_stop_archive(stem, live_draft)
         if save_error or not paths:
             error = (
                 msg("error.saveFailed", message=save_error)
@@ -1971,11 +2033,15 @@ class WebApi(
                 self._live_segments = coordinator.segments
             if self._live_running and self._live_gen == generation:
                 self._put("live_delta", event)
+            # Interview archives committed speech only, after the live lock is
+            # released; the hook drops stale stems/generations and never raises.
+            self._interview_on_live_commit(stem, generation)
 
         coordinator = StreamingCoordinator(
             get_live_runtime_client(),
             emit_delta,
             generation=generation,
+            enable_live_gate=True,
         )
         coordinator_holder["value"] = coordinator
         self._streaming_coordinator = coordinator
@@ -2041,17 +2107,33 @@ class WebApi(
                     break
             # Stop freezes capture before signalling the worker, so the final
             # drain consumes a stable snapshot without adding late audio.
+            # Bounded slices need repeated drains to reach exhaustion: one
+            # pass only moves ~320 ms per channel, so loop until neither
+            # index advances. The generation/session guards are re-checked
+            # every pass so a stale worker never drains a newer recording.
             if self._live_gen == generation and self.session is session:
-                me_start, them_start = self._streaming_drain_once(
-                    session,
-                    coordinator,
-                    me_start,
-                    them_start,
-                )
+                while True:
+                    if (
+                        self._live_gen != generation
+                        or self.session is not session
+                    ):
+                        break
+                    new_me, new_them = self._streaming_drain_once(
+                        session,
+                        coordinator,
+                        me_start,
+                        them_start,
+                    )
+                    if (new_me, new_them) == (me_start, them_start):
+                        break
+                    me_start, them_start = new_me, new_them
             segments = coordinator.finalize()
             if not (self._live_running and self._live_gen != generation):
                 with self._live_segments_lock:
                     self._live_segments = segments
+                # Final drain lands here after Stop signalled the worker; the
+                # same-stem archive still accepts it (see the Stop hooks).
+                self._interview_on_live_commit(stem, generation)
         except Exception:  # noqa: BLE001
             log.exception("live: streaming runtime failed")
             try:
@@ -2172,13 +2254,24 @@ class WebApi(
         them_start: int,
     ) -> tuple[int, int]:
         from audio.io import collect_chunk_samples
+        from transcribe.streaming import BATCH_MS
 
         mic = session.mic.stream
         loopback = session.loopback.stream
         me_offset = self._stream_timeline_start(mic, me_start)
         them_offset = self._stream_timeline_start(loopback, them_start)
-        me_samples, me_next = collect_chunk_samples(mic, me_start)
-        them_samples, them_next = collect_chunk_samples(loopback, them_start)
+        # Bounded alternating slices: ~320 ms of whole capture chunks per
+        # channel per pass, never sliced or discarded. One channel's backlog
+        # can no longer monopolize the loop while the other starves; the
+        # outer worker (and the Stop exhaustion loop) revisits until caught
+        # up. Index continuity is preserved by collect_chunk_samples.
+        bound_s = BATCH_MS / 1000.0
+        me_samples, me_next = collect_chunk_samples(
+            mic, me_start, max_duration_s=bound_s,
+        )
+        them_samples, them_next = collect_chunk_samples(
+            loopback, them_start, max_duration_s=bound_s,
+        )
         if me_samples.size:
             coordinator.feed(
                 "me",
@@ -2408,6 +2501,9 @@ class WebApi(
                                 "call",
                             ),
                         )
+                # Interview archives the committed extension after the live lock
+                # is released; stale stems/generations are dropped inside.
+                self._interview_on_live_commit(stem, generation)
         return me_next, them_next
 
     def _stop_live_worker(self) -> None:
@@ -4471,6 +4567,13 @@ class WebApi(
                 # save_error state so the user can free space and retry.
                 self._closing = False
                 return False
+        # Exit cancels interview generation and force-saves after the last
+        # capture drain. A failed save keeps the RAM session: reset _closing
+        # and refuse the close, like the audio save-error path above. Hiding
+        # to tray is unchanged (the tray only hides the window).
+        if not self._interview_handle_prepare_close():
+            self._closing = False
+            return False
         self._local_setup_cancel.set()
         # A batch finishes its current file, then stops; already-saved results
         # stay in history, so a close mid-batch never loses completed work.

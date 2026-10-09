@@ -9,6 +9,7 @@ import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
+import interviewFeature from './interview-feature.js';
 
 export default {
   ...feedbackFeature.id,
@@ -22,6 +23,7 @@ export default {
   ...messagesFeature.id,
   ...modelsFeature.id,
   ...soundFeature.id,
+  ...interviewFeature.id,
   'dialog.cancel': 'Batal',
   'dialog.download': 'Unduh',
   'dialog.delete': 'Hapus',
@@ -439,7 +441,6 @@ export default {
   'recorder.themNamePlaceholder': 'Nama lawan bicara (opsional)',
   'recorder.transcribeFile': 'Transkripsi beberapa file audio',
   'recorder.transcribeFileAria': 'Transkripsi beberapa file audio yang sudah ada',
-  'recorder.importHint': 'Transkripsi rekaman yang dibuat di aplikasi lain.',
   'import.title': 'Transkripsi file audio',
   'import.selectedFile': 'Dipilih: {{name}}',
   'import.splitSpeakers': 'Pisahkan pembicara',

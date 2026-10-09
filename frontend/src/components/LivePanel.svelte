@@ -2,6 +2,7 @@
   import {
     liveTranscript, liveUnstable, liveActive, settings, liveThemName, transcriptionStage, liveState, liveLag, liveLagKnown,
     liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
+    interviewSession,
   } from '../lib/store.js';
   import { speakerLabel } from '../lib/speaker.js';
   import { t, msg } from '../lib/i18n.svelte.js';
@@ -13,6 +14,11 @@
   import { displayModel } from '../lib/format.js';
 
   $: visible = $liveActive;
+  // Interview scenario owns its own question flow (InterviewPanel): the
+  // ordinary live Q&A thread and composer hide while the scenario is on, so
+  // two answer threads never compete. Transcript, tails, lag, and clock are
+  // untouched — the drawer keeps showing the conversation either way.
+  $: ordinaryQa = !$interviewSession.enabled;
   // A cold local engine loads its model on the first chunk; the backend
   // reports it as the loading_model stage so the drawer says what is
   // actually happening instead of "Waiting for the first speech…".
@@ -189,7 +195,7 @@
       {#if $liveTranscript.length === 0 && !$liveUnstable.me && !$liveUnstable.them && !modelLoading && !processing}
         <div class="hint live-empty">{$t('live.empty')}</div>
       {/if}
-      {#if $liveQuestionHistory.length || liveAsking || $liveQuestionError}
+      {#if ordinaryQa && ($liveQuestionHistory.length || liveAsking || $liveQuestionError)}
         <div class="qa-thread">
           {#each $liveQuestionHistory as item}
             <div class="qa-exchange">
@@ -238,6 +244,7 @@
         </div>
       {/if}
     </div>
+    {#if ordinaryQa}
     <footer class="qa-composer-wrap">
       <div class="qa-composer focus-halo">
         <textarea
@@ -251,6 +258,7 @@
         <button class="btn btn-primary qa-send" on:click={submitLiveQuestion} disabled={liveAsking || !qaText.trim()} aria-label={$t('questions.send')}><ArrowUp size={16} /></button>
       </div>
     </footer>
+    {/if}
   </div>
 {/if}
 

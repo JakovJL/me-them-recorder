@@ -25,7 +25,8 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
 - **`gui/web_api.py`** — the `pywebview` js_api composition root: it keeps
   `__init__`, the event pump, and cross-domain plumbing, and inherits the
   domain mixins from `gui/webapi/` (`HistoryMixin`, `UpdatesMixin`,
-  `ModelsMixin`, `GlossaryMixin`, `SettingsMixin`, `AnalysisMixin`; shared
+  `ModelsMixin`, `GlossaryMixin`, `SettingsMixin`, `AnalysisMixin`,
+  `InterviewMixin`; shared
   helpers in `gui/webapi/_common.py`). The public js_api contract is
   unchanged by the split — every method stays reachable on the same
   `WebApi` object, so frontend, tray, and tests are unaffected. Every
@@ -154,6 +155,33 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `set_analysis_reasoning`, `ask_transcript` (→ `{ok, recent_questions}` on
   admission — the freshly updated ring the caller folds into the settings
   store), `cancel_question`, `ask_live_question`, `cancel_live_question`.
+- **Interview (INT-001..007):** `set_interview_profile(profile, enabled)`
+  (explicit preparation save; over-limit text / unknown language rejected,
+  never clipped; the scenario toggle refused while capture/save/
+  transcription/batch owns the workspace), `get_interview_session()`,
+  `ask_interview_answer(question="")` (one-click conversation mode: empty
+  means the model finds the latest interviewer request in the frozen
+  full conversation — no separate extraction call; only non-blank
+  explicit clarification, ≤4 000 chars, travels as `current_question`
+  while a long automatic turn never blocks; one press freezes
+  question/profile/full-conversation snapshot; a second press while
+  running admits nothing),
+  `retry_interview_answer()` (re-runs the frozen failed snapshot),
+  `cancel_interview_answer()` (frees the slot, history survives),
+  `save_interview_session()` (retries a failed sidecar write, RAM
+  survives). Every reply is `{ok, error?, session?}` with the full
+  snapshot (`enabled, session_id, active, profile, state
+  idle/running/ready/error, question, submitted_question, job_id,
+  draft{answer,details}, history, error, save_error`); even a synchronous
+  refusal carries the snapshot so it has a visible place. Errors are the
+  same locale-agnostic `{key, params}` payloads (`error.interview*` /
+  `warn.interviewSidecarIgnored`, new keys translated in all 15 locales).
+  Requires Call mode with live transcription on; the final-only `native`
+  engine is refused (`error.interviewEngineFinalOnly`) — never an
+  automatic switch, download, or provider change. The thin wrappers live
+  in `lib/interview.js` with one shared in-flight job promise, so a
+  double press of Get answer / Retry creates exactly one backend job
+  (Cancel always passes through).
 - **Providers / credentials:** `set_analysis_provider`,
   `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`,
@@ -235,7 +263,8 @@ timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `analysis_progress`, `analysis_phase`, `analysis_error`, `analysis_done`,
 `analysis_saved`, `analysis_job`,
 `question_state`, `question_progress`, `question_error`, `question_done`,
-`question_reset`, `question_restore`, `meeting_history`, `meeting_loaded`,
+`question_reset`, `question_restore`, `interview_session`,
+`interview_delta`, `interview_question`, `meeting_history`, `meeting_loaded`,
 `meeting_context`, `transcript_draft`, `draft_saved`, `transcript_quality`,
 `glossary_auto_applied`, `update`, `models_state`, `model_download`,
 `live_download`, `local_setup`, `glossary_templates`, `mic_test_level`,
@@ -258,11 +287,16 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   navigation stay available for the whole live recording (only the actual
   final pass hides the fields and locks the views).
 - `live_lag` (streaming worker only): seconds the drawer's text is behind
-  the recording clock — captured-but-not-yet-fed audio plus voiced audio fed
-  without text back, so a slow runtime grows honestly instead of resetting on
-  partial updates. `liveLag` / `liveLagKnown` distinguish "caught up" from
-  "not measured" (the chunked worker never sends one); the drawer warns once
-  per recording past 10 s through the message log, shows the reading
+  the recording clock — the worst started channel's own capture-clock backlog
+  (captured-but-not-yet-processed, with gated quiet counted as processed so
+  skipping silence never fabricates lag; never-started channels ignored) plus
+  definite voiced audio fed without text back (the stronger RMS speech
+  threshold, separately from the conservative silence gate), so low-level
+  room tone does not accumulate as missing speech. A slow runtime grows honestly instead
+  of resetting on partial updates and a lagging `them` can no longer hide
+  behind a caught-up `me`. `liveLag` / `liveLagKnown` distinguish "caught up"
+  from "not measured" (the chunked worker never sends one); the drawer warns
+  once per recording past 10 s through the message log, shows the reading
   continuously, and switches to a warning tone past 5 s; one summary line
   is logged per session.
 - `analysis_phase` (two payload shapes): coarse dicts `{"phase":
@@ -347,6 +381,21 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   recording (`loaded` false) from editing the open saved meeting
   (prefilled, persisted straight into it). `exit_confirm` opens the
   exit-confirm modal while analysis or Q&A runs.
+- `interview_session` replaces the whole `interviewSession` store
+  (`lib/interview.js:normalizeInterviewSnapshot` accepts the direct
+  snapshot or the `{ok, session}` wrapper; unknown states fall back to
+  `idle`). `interview_delta` (`{session_id, job_id, draft}`) only fills
+  the draft when it matches the CURRENT running job
+  (`matchInterviewDelta`: same session AND job ids while still running —
+  a late answer of a cancelled task can never revive it or start a new
+  one). `interview_question` (`{session_id, question}`) updates the
+  automatic choice for the current session only and never touches the
+  manual edit store (`matchInterviewQuestion`); a typed correction
+  survives new lines, errors, and stale snapshots until "Use conversation"
+  resets it. On `state: recording` the frontend authoritatively clears to
+  an empty session (keeping the toggle + saved preparation); a plain
+  meeting restore clears the stale tab while a restored interview meeting
+  follows with its own `interview_session` event.
 
 ### Initial state
 
@@ -369,7 +418,11 @@ default `true`), `sound_volume` (0..1, default `0.6`),
 `custom_api_profiles` + `custom_api_active_id` — the profile list the panel
 edits, while the two single fields above remain the ACTIVE profile's
 projection — `analysis_focus`); `local_setup`; the global hotkeys; the global
-`glossary` and the ephemeral, non-persisted `meeting_glossary`; the fixed
+`glossary` and the ephemeral, non-persisted `meeting_glossary`; the
+interview preparation (`interview_enabled`, `interview_profile` with
+`cv_text`/`position`/`instructions`/`language`) and the full
+`interview_session` snapshot (direct snapshot or `{ok, session}`
+wrapper); the fixed
 public `contact` payload; `transcript_is_draft`; `first_run_offer`
 (`"fresh"` / `"stuck"` / `null`, mapped by `bridge.applyFirstRunOffer`
 onto `guideState`); `glossary_templates`; `settings.recent_questions`; and
@@ -422,7 +475,8 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   (`nemotron-feature.js`, `native-feature.js`, `messages-feature.js`,
   `live-feature.js`, `glossary-feature.js`, …) spread into all 15 locale
   dictionaries so a feature's cross-locale contract stays reviewable in
-  one file. Adding a language = a dictionary + a plural rule +
+  one file (`interview-feature.js` spreads the whole interview contract
+  into all 15 dictionaries). Adding a language = a dictionary + a plural rule +
   `UI_LANGUAGES` + the matching backend `config.UI_LANGUAGES` entry.
 - `i18n.svelte.js` — reactive wrapper: the `locale` writable store and the
   `$t` / `$nt` / `$msg` derived translators (imperative modules use
@@ -450,7 +504,48 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   transcript, analysis/Q&A, save flags, and the current-meeting identity
   plus the ephemeral meeting glossary and them name — persisted history
   and source files are not deleted; `bridge.js` mirrors `meetingGlossary`
-  edits and resets to the backend via `set_meeting_glossary`).
+  edits and resets to the backend via `set_meeting_glossary`). An
+  unsaved interview session (`save_error`) survives this reset — wiping
+  it would discard the in-memory session the SaveRetry action still has
+  to persist; the authoritative Start clear (bridge `state: recording`)
+  owns the fresh-session reset, and a running interview job blocks the
+  reset like any other worker. Interview stores add
+  `getInterviewRevision` / `bumpInterviewRevision`: the authoritative
+  `interview_session` event, the accepted-Start clear, the `meeting_loaded`
+  clear, an explicit clean recording reset, and init hydration bump the revision, so an older API reply that
+  captured a prior revision is dropped instead of restoring a stale view.
+- `interview.js` — the interview scenario's pure contract next to thin
+  API wrappers (`setInterviewProfile`, `refreshInterviewSession`,
+  `askInterviewAnswer`, `retryInterviewAnswer`, `cancelInterviewAnswer`,
+  `saveInterviewSession`, `resetManualEdit`), so Node tests drive it
+  without a window: `INTERVIEW_LIMITS` (cv 40000 / position 2000 /
+  instructions 4000 / question 4000, mirrored from the backend —
+  over-limit rejected, never clipped), `validateProfile`,
+  `normalizeInterviewSnapshot` (history REPLACED wholesale, never
+  appended), `matchInterviewDelta` / `matchInterviewQuestion` (session+job
+  epoch guards: a delta never revives a cancelled task, a question event
+  never touches the manual edit), `effectiveQuestion` (legacy preview helper:
+  manual text or `session.question`; the ordinary request sends `""`),
+  `resetManualEdit` (drops the correction to
+  `null`: blank closed editor, conversation mode again),
+  `latestThemBlock` (readiness / empty-state fallback with the backend's
+  15 s-gap rule: committed `them` text owns Get readiness, never the
+  editable manual value), `applyReply` revision guard (a reply that captured an
+  older `getInterviewRevision` is dropped once an authoritative event,
+  accepted-Start clear, meeting restore, clean recording reset, or hydration bumped it; the
+  settings mirror still applies on successful profile saves) with one
+  shared in-flight job promise (double Get/Retry admits one job; Cancel
+  always passes through), `interviewVisible` (a merely toggled-on scenario stays
+  hidden until the recording produces something to show),
+  `interviewConfigLocked` (scenario toggle locked while capture/save/
+  transcription/batch runs), `interviewReadiness` (`call` + live on +
+  never `native`, else `{reason}`). Stores: `interviewSession` (full
+  snapshot), `interviewEdit` (`null` = conversation mode, a
+  string = the explicit manual clarification, blank until typed), `interviewPending` (local admission
+  guard: profile save / job admission in flight). The DEV browser mock in
+  `bridge.js` (`set_interview_profile`, `ask/retry/cancel/save`,
+  `__interview_demo` strip) is synthetic-data only and never a
+  production fallback.
 - `recorder.js` — recording-control wrappers (`start` / `stop` /
   `retrySave` / `pause` / `transcribe` / `save` / `analyze` /
   `saveAnalysis` / `askQuestion` / `askLiveQuestion`; the ask wrappers fold
@@ -734,7 +829,17 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   failure replaces the lens with retry and mounts the `status.saveError`
   alert; it never relights the recording controls. While live
   transcription is active the centered UI collapses into a compact top
-  transport and the `LivePanel` drawer fills the rest. Idle state: the
+  transport and the `LivePanel` drawer fills the rest. With the interview
+  scenario on, transcript and `InterviewPanel` sit in a bounded
+  `.interview-live-row` grid (`auto-fit, minmax(min(100%, 340px), 1fr)`)
+  inside `recorder.live` (`flex: 1 1 0`, `min-height: 0`,
+  `overflow: hidden`, implicit rows `minmax(0, 1fr)`): wide panes side by
+  side; narrow panes stack, and a Recorder `inline-size` container query
+  at `width < 692px` sets the stacked rows to `minmax(0, 1fr)
+  minmax(0, 2fr)` so the answer pane takes 2/3 of the available stacked
+  height; the row itself never
+  scrolls, each pane's list/body scrolls on its own, and live-off keeps its
+  natural height. Idle state: the
   per-meeting glossary row (quick add, Edit → `GlossaryHubDialog` meeting
   mode, shared counter), the **Transcribe audio files** action (single or
   multi-select picker; an inline card with the optional "Separate
@@ -762,7 +867,66 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   changes and Q&A errors through global feedback. Real processed-part counts
   expose a named progressbar, without repeatedly speaking the transcript.
   Rendered only while `liveActive`, in normal flex flow; no
-  separate recording indicator. Mounted by `Recorder.svelte`.
+  separate recording indicator. Mounted by `Recorder.svelte`. While the
+  interview scenario is enabled the ordinary drawer composer is replaced
+  by the one-click interview answer flow (`InterviewPanel` below).
+- `InterviewSetup.svelte` — the compact scenario row on the idle
+  recorder: the Interview toggle plus the preparation dialog (CV /
+  position / answer preferences / response language, explicit Save —
+  never autosaved per keystroke; a failed save keeps the draft). The next
+  preparation draft always starts from the saved settings profile
+  (`$settings.interview_profile`), never from an old archived frozen
+  session profile. Toggling
+  never mutates mode, live transcription, provider, engine, or downloads.
+  Readiness is computed live (`interviewReadiness`: Call mode + live on +
+  never `native`, each with its own hint and a jump to transcription
+  settings); the scenario switch locks while capture/save/transcription/
+  batch runs. All strings in all 15 locales.
+- `InterviewPanel.svelte` — the one-click answer, the first-person
+  suggestion, and the suggestion history. Live on the recorder in the
+  bounded `.interview-live-row` grid next to the transcript (wide panes
+  adjacent; narrow panes stack with the answer taking 2/3 of the
+  available stacked height via the Recorder `width < 692px` container
+  query `minmax(0, 1fr) minmax(0, 2fr)` on `.with-interview` rows only;
+  ordinary live recording keeps a single full-height transcript pane; answer more
+  prominent than details). Exactly one default primary action lives in
+  `.interview-controls` (`flex: 0 0 auto`, non-shrinking) outside the
+  `.interview-body` scroller: Get answer / Cancel share one stable
+  `.ask-slot`, plus the short transcript hint and the optional
+  clarification. The clarification is a blank closed
+  `details.manual-block` titled Clarify the question (optional) —
+  never auto-filled from speech; empty/whitespace falls back to
+  conversation mode; only typed text is an override. Scroll ownership is per-pane: the `LivePanel`
+  `.live-list` and the `InterviewPanel` `.interview-body` scroll
+  independently, headers never shrink (`flex-shrink: 0`, body `flex: 1`),
+  and the row itself does not scroll; read-only (`readonly`) in the workspace Interview
+  tab after Stop / history restore (that tab exists only while the
+  session owns history). The typed clarification survives snapshots,
+  transcript lines, errors, closing the details, and remount; "Use conversation" shows
+  only while a manual edit exists and resets the store to `null`
+  (blank/closed editor, conversation mode again). Get answer readiness
+  follows committed interviewer speech (`session.question`, falling back
+  to `latestThemBlock`) or a typed manual override — empty is refused
+  only with neither; over-4 000-char manual input blocks with an error
+  that stays visible even when the details block is closed, while a long
+  automatic turn never blocks; empty/whitespace manual text sends `""`;
+  double press admits one job; error cards are local with Retry reusing
+  the frozen snapshot; a sidecar-save failure renders its own SaveRetry
+  card distinct from provider errors, and SaveRetry stays available in
+  the read-only view too (the RAM session survives there). The saved draft
+  is labelled with the frozen `submitted_question` while the automatic
+  choice already advances to the next turn. History rows use a stable key
+  with the backend-order index (`id/question@index`), so duplicate or
+  missing ids can never break the list; answers carry the real
+  provider usage/cost footer. After Stop the panel turns
+  read-only even on the recorder (only a live session accepts jobs).
+  Streaming fills the draft without resetting scroll or text selection;
+  job changes and errors announce through global feedback. All 15 locales
+  carry `transcriptHint` / `manualQuestion` / `manualHint` plus the
+  updated placeholder / wait / useLatest copy; both themes/styles. A DEV-only demo strip
+  (`INTERVIEW_DEMO_STRIP`, Vite dev only) drives the empty / running /
+  delta / error / ready / cancel / retry / save-fail states against the
+  synthetic browser mock — never shipped, never a production fallback.
 - `HistoryView.svelte` — searchable, newest-first ledger: text/date
   search with the shared `focus-halo` wrapper, provenance chips (`transcriptionModelLabel`, omitted without
   provenance), excerpt and badges, copy/rename/delete revealed on row
@@ -1366,7 +1530,13 @@ invocations are development diagnostics only.
   exact saved rectangle on exit. The persisted `window_fullscreen` state is
   applied through the same path after the window is shown — never at create
   time, where pywebview's full screen would cover the taskbar and restore the
-  native border (two title bars) on exit. Tray hiding, minimizing, and
+  native border (two title bars) on exit. Native dragging stays on the
+  existing pywebview title-bar path with an unchanged public API:
+  `gui/window_placement.py` no longer configures the shared
+  `ctypes.windll.user32.SetWindowPos.argtypes` (pywebview drag calls pass
+  `None` width/height with `SWP_NOSIZE`, which raised `ArgumentError`);
+  it uses cached private `ctypes.WinDLL` user32 handles configured
+  64-bit-safe, leaving the shared functions untouched. Tray hiding, minimizing, and
   restoring keep the state, and controls keep their pixel sizes at every
   Windows display scaling — the extra space goes to the content area.
 - Recording, source-audio saving, retryable `save_error`, transcription,

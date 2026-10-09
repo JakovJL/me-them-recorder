@@ -9,6 +9,7 @@ import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
+import interviewFeature from './interview-feature.js';
 
 export default {
   ...feedbackFeature.tr,
@@ -22,6 +23,7 @@ export default {
   ...messagesFeature.tr,
   ...modelsFeature.tr,
   ...soundFeature.tr,
+  ...interviewFeature.tr,
   'dialog.cancel': 'İptal',
   'dialog.download': 'İndir',
   'dialog.delete': 'Sil',
@@ -439,7 +441,6 @@ export default {
   'recorder.themNamePlaceholder': 'Karşı tarafın adı (isteğe bağlı)',
   'recorder.transcribeFile': 'Ses dosyalarını transkript et',
   'recorder.transcribeFileAria': 'Mevcut ses dosyalarını transkript et',
-  'recorder.importHint': 'Başka bir uygulamada yapılmış kaydı transkripte et.',
   'import.title': 'Ses dosyasını transkripte et',
   'import.selectedFile': 'Seçildi: {{name}}',
   'import.splitSpeakers': 'Konuşmacıları ayır',

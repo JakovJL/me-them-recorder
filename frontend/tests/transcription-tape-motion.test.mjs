@@ -17,6 +17,7 @@ before(async () => {
     components = await loadComponents([
         'components/TranscriptionProgress.svelte', 'components/ProgressBar.svelte',
         'components/Recorder.svelte', 'components/LivePanel.svelte', 'components/Dropdown.svelte',
+        'components/InterviewSetup.svelte', 'components/InterviewPanel.svelte',
         'components/Expandable.svelte', 'components/GlossaryCounter.svelte', 'components/GlossaryHubDialog.svelte',
         'components/GlossaryEditor.svelte', 'components/GlossaryExternalDraftDialog.svelte',
         'components/TemplatePickerDialog.svelte', 'components/Dialog.svelte',

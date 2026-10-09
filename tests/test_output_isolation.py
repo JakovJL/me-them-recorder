@@ -35,6 +35,32 @@ def _draft_api() -> "object":
     return api
 
 
+def test_interview_session_writer_defaults_to_isolated_output(isolated_output_dir):
+    import output as output_module
+
+    session = {
+        "profile": {"cv_text": "", "position": "Dev",
+                    "instructions": "", "language": "auto"},
+        "segments": [
+            {"start": 0.0, "end": 1.0, "speaker": "them",
+             "speaker_name": None, "speaker_id": None,
+             "text": "How?", "confidence": None, "language": None}
+        ],
+        "history": [
+            {"question": "Q?", "answer": "A", "details": "",
+             "model": "m", "usage": None, "created_at": "t",
+             "segments_count": 1, "snapshot_end": 1.0}
+        ],
+    }
+    # No explicit out_dir: the conftest guard must redirect the default.
+    path = output_module.write_interview_session("isolation_interview", session)
+
+    assert path.is_file()
+    assert path.parent == isolated_output_dir
+    assert (isolated_output_dir / "isolation_interview.interview.json").is_file()
+    assert not (config.RESOURCE_DIR / "output" / "isolation_interview.interview.json").exists()
+
+
 def test_bridge_draft_save_never_writes_real_output(isolated_output_dir):
     api = _draft_api()
 

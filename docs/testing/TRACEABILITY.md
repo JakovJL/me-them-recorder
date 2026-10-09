@@ -47,6 +47,10 @@ expanded.
 | ANA-006 | AC-ANA-001 | — | Automated: analysis/question cancel tests |
 | ANA-007 | — | — | Automated: analysis/custom-provider tests |
 | ANA-008 | — | — | Automated: cancel/exit-confirm tests |
+| INT-001, INT-002 | AC-INT-001 | TC-INT-001, TC-INT-002 | Automated: `tests/test_interview.py` (profile/conversation-mode/question-override/frozen-retry), `tests/test_interview_settings.py`, `frontend/tests/interview.test.mjs` (profile/readiness/manual-persist/reset) plus `frontend/tests/interview-ui.test.mjs` (one-click closed-editor send, long-speech enable, over-limit block, no automatic request); manual preparation/question pass not yet claimed |
+| INT-003, INT-004 | AC-INT-002 | TC-INT-003, TC-INT-004 | Automated: `tests/test_interview.py` (full-context/history-separation/streaming-schema/providers/budget); remote-provider and manual provider pass not yet claimed |
+| INT-005 | AC-INT-003 | TC-INT-004 | Automated: `tests/test_interview_bridge.py` (cancel/retry/Stop/switch isolation, epoch guards) plus `frontend/tests/interview.test.mjs` (delta/question guards); live-hardware lifecycle pass not yet claimed |
+| INT-006, INT-007 | AC-INT-004 | TC-INT-005, TC-INT-006 | Automated: `tests/test_interview_output.py` (sidecar/export), `tests/test_interview_bridge.py` (persistence/restore), `frontend/tests/interview-ui.test.mjs` (panel); manual persistence/UI pass not yet claimed |
 | NFR-001, NFR-002 | AC-TRN-002, AC-OUT-001 | TC-TRN-003, TC-OUT-001 | Automated: atomic write/download tests |
 | NFR-003 | AC-REC-002, AC-APP-001 | TC-REC-001, TC-APP-001 | Automated: worker/state-lock tests; manual shutdown coverage required |
 | NFR-004 | AC-OUT-002 | TC-OUT-002, TC-TRN-006 | Automated: schema compatibility tests |

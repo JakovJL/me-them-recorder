@@ -65,6 +65,29 @@ a local MCP server (`mcp/`; stdio JSON-RPC via `MeThemRecorder-mcp.exe` or
 list, search, and read `output/` — the surface never writes meeting
 artifacts.
 
+**Interview data flow (INT-001..007).** The interview scenario rides on the
+Call profile above without changing it: `me` is the candidate
+(microphone), `them` is the interviewer (loopback). One recording is one
+session. While capture runs, both live workers feed only committed
+segments into a session archive (`analysis/interview.py` owns the prompt
+and context rules, `gui/webapi/interview.py` owns the lifecycle); every
+answer request is self-contained — the full sorted committed conversation
+plus the whole prior-suggestion history plus the frozen preparation are
+assembled into that one provider call, so no provider-side chat memory is
+assumed. The α.288 flow is one click: the user waits for the committed
+interviewer transcript and presses Get answer once with no question
+input; the frozen request carries the full conversation, profile, and
+prior suggestions, and the model finds the latest interviewer request
+itself — no separate extraction call or classifier. Mere speech, edits,
+or toggles never send a provider request; the full actual candidate
+speech takes priority over prior AI text, suggestions travel explicitly
+tagged NOT spoken, and the per-request CV/preferences/system ride every
+call because the provider is stateless. Recording continues throughout.
+Suggestions persist as an additive `<stem>.interview.json`
+sidecar next to the transcript pair (BACKEND.md "Output"); opening a saved
+meeting restores its session read-only, and Markdown export appends the
+questions/suggestions without repeating the CV/preparation.
+
 ## Core data model
 
 `transcribe/types.Segment` is the single currency between stages:
@@ -205,9 +228,16 @@ states (mic = `me`, loopback = `them`): the coordinator resamples to
 segments plus one mutable tail per channel, flushing durable lines at
 sentence punctuation or real pauses (exact rules, per-stream emit budget,
 lag semantics, and the pause/onset bookkeeping live in BACKEND.md "Native
-Live Runtime"). A generation number prevents late native events from
-changing a later recording. That budget has little headroom — a Call feeds
-two streams at real time through sequential synchronous round-trips — so
+Live Runtime"). The worker drains bounded alternating slices (~320 ms of
+whole capture chunks per channel, no slicing/dropping, repeated to
+exhaustion after Stop) and runs the coordinator with the opt-in live
+silence gate (conservative −60 dBFS floor, 640 ms pre-roll, per-utterance
+native finalize/begin turns after 1920 ms minimum trailing plus three
+agreeing native responses, true-timeline mapping); lag reports
+the worst started channel, using a stronger speech threshold for missing-text
+accounting than for the conservative inference gate. A generation number prevents late native events from
+changing a later recording. Simultaneous speech has little headroom — both
+channels share sequential synchronous native round-trips — so
 the drawer depends on the model actually running on the GPU; the worker
 logs the resolved backend, the power state, and whether a warmed local
 engine is still resident (three facts that separate a throughput problem
@@ -406,6 +436,33 @@ older chat snapshot. A failed write preserves the previous file and the live
 answer, with a localized warning and retry through transcript Save.
 Unlike analysis it survives transcript content changes because it is a
 chat log. History lists `has_qa` alongside `has_analysis`.
+
+**Interview generation** has its own slot beside analysis/Q&A: one daemon
+worker per request under `InterviewMixin`'s own RLock, job epoch, and
+cancel event (lock order `_interview_lock` → `_output_lock`, never
+reversed), so a suggestion never mixes with workspace Q&A. The worker
+closes over an immutable snapshot (segments, history, question, profile,
+provider, key, model) taken at admission; live speech keeps flowing into
+the archive and only reaches the next request. An empty admission is
+conversation mode (the model answers the latest interviewer request from
+the frozen conversation); only an explicit manual clarification ≤4 000
+chars is sent as `current_question`, and a long automatic turn never
+blocks. `select_question` stays readiness / `submitted_question` /
+history metadata, not a model override; the mode (`question_override`)
+freezes with the snapshot for retry. Streaming previews publish
+as `interview_delta` (throttled to 4/s, forced on reset/final), admission
+and completion as `interview_session`, question changes as
+`interview_question` — all three in `transcription_control_events`, with
+frontend-side session/job epoch guards. A second press while running
+admits nothing; cancel frees the slot without deleting history; Stop
+cancels only the unfinished suggestion while keeping finished ones; a
+meeting switch or a new recording invalidates the old job so a late
+answer can never attach to the wrong meeting. The scenario switch itself
+is refused while capture, saving, transcription, or batch owns the
+workspace; profile text stays editable and applies to the next recording.
+Start preflight requires Call mode with live transcription on and refuses
+the final-only `native` engine — without mutating recording config,
+downloading models, or switching providers.
 
 **Analysis/Q&A behavior** (transports, catalogs, streaming, usage, and
 the proxy bootstrap are specified in BACKEND.md "Meeting analysis"):

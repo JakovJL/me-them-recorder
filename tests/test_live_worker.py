@@ -469,7 +469,7 @@ def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_pa
     api._streaming_drain_once = drain
 
     class FakeCoordinator:
-        def __init__(self, _client, _emit, *, generation):
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
             self.generation = generation
             self._segments = []
             self.backend_info = {}
@@ -507,6 +507,155 @@ def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_pa
     assert signal.waits == [0.01]
 
 
+def test_streaming_drain_bounded_interleaves_both_channels_without_loss(monkeypatch):
+    """Bounded slices alternate ME/THEM with no missing or duplicated audio."""
+    from audio.capture import Chunk
+
+    api = _make_api(monkeypatch)
+    frames, count = 480, 40
+    me_chunks = [
+        Chunk(
+            t_start=i * frames / 48_000, t_end=(i + 1) * frames / 48_000,
+            samples=np.full((frames, 1), 1000 + i, dtype=np.int16),
+        )
+        for i in range(count)
+    ]
+    them_chunks = [
+        Chunk(
+            t_start=i * frames / 48_000, t_end=(i + 1) * frames / 48_000,
+            samples=np.full((frames, 1), 2000 + i, dtype=np.int16),
+        )
+        for i in range(count)
+    ]
+    session = SimpleNamespace(
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=list(me_chunks))),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=list(them_chunks))),
+    )
+    session.mic.stream.sample_rate = 48_000
+    session.loopback.stream.sample_rate = 48_000
+
+    fed: dict[str, list[np.ndarray]] = {"me": [], "them": []}
+
+    class RecordingCoordinator:
+        def feed(self, stream_id, samples, _rate, *, timeline_start):
+            fed[stream_id].append(np.asarray(samples, dtype=np.int16).reshape(-1).copy())
+
+    coordinator = RecordingCoordinator()
+    me_start = them_start = 0
+    seen: list[tuple[int, int]] = []
+    for _ in range(10):
+        seen.append((me_start, them_start))
+        me_start, them_start = api._streaming_drain_once(
+            session, coordinator, me_start, them_start,
+        )
+        # Both channels advance together: neither backlog monopolizes the loop.
+        if (me_start, them_start) == seen[-1]:
+            break
+    assert (me_start, them_start) == (count, count)
+    # Indices never go backwards or skip: every chunk consumed exactly once
+    # (the trailing no-progress poll that ends the loop is not a step).
+    steps = list(zip(seen, seen[1:])) + [(seen[-1], (me_start, them_start))]
+    progressing = [
+        (before, after) for before, after in steps if after != before
+    ]
+    assert progressing, "bounded drains must make progress"
+    for (before_me, before_them), (after_me, after_them) in progressing:
+        assert after_me >= before_me and after_them >= before_them
+        assert after_me > before_me and after_them > before_them
+    for stream_id, chunks in (("me", me_chunks), ("them", them_chunks)):
+        joined = np.concatenate(fed[stream_id]) if fed[stream_id] else np.zeros(0, dtype=np.int16)
+        assert joined.shape == (count * frames,)
+        for index in range(count):
+            window = joined[index * frames:(index + 1) * frames]
+            base = 1000 if stream_id == "me" else 2000
+            assert np.all(window == base + index)
+
+
+@pytest.mark.parametrize("total", [3, 10001])
+def test_streaming_stop_drains_to_exhaustion(monkeypatch, tmp_path, total):
+    """After Stop the worker repeats bounded drains until nothing remains.
+
+    The final drain has no pass cap: a finite frozen backlog of any length
+    must be exhausted (a 10000-pass cap stranded long meetings). The mock
+    backlog is index-only (no audio arrays) so the 10001-slice case stays
+    cheap. Generation/session guards are re-checked every pass.
+    """
+    api = _make_api(monkeypatch)
+    api.settings.live_transcription_method = "streaming"
+    api._live_gen = 1
+    api.session = SimpleNamespace(
+        state=SessionState.RECORDING, loopback=object(), elapsed=lambda: 0.0,
+    )
+    session = api.session
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"model")
+    api._live_validated_model = (api.settings.live_streaming_model, model_path)
+
+    class StopSignal:
+        def wait(self, _timeout):
+            return False
+
+    api._live_stop_event = StopSignal()
+    drains: list[tuple[int, int]] = []
+
+    def drain(_session, _coordinator, me_start, them_start):
+        drains.append((me_start, them_start))
+        assert _session is session
+        if len(drains) == 1:
+            # Leave the live loop with most of the backlog still undrained.
+            api._live_running = False
+            return me_start + 1, them_start + 1
+        if me_start < total:
+            return me_start + 1, them_start + 1
+        return me_start, them_start
+
+    api._streaming_drain_once = drain
+
+    class FakeCoordinator:
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
+            self.generation = generation
+            self._segments = []
+            self.backend_info = {}
+
+        @property
+        def segments(self):
+            return list(self._segments)
+
+        @property
+        def model_backend(self):
+            return ""
+
+        def lag_seconds(self, **_kwargs):
+            return 0.0
+
+        def start(self, _path, *, backend, language):
+            pass
+
+        def finalize(self):
+            return []
+
+        def abort(self):
+            pass
+
+    monkeypatch.setattr("transcribe.streaming.StreamingCoordinator", FakeCoordinator)
+    monkeypatch.setattr(
+        "live_runtime_client.get_live_runtime_client", lambda: object(),
+    )
+
+    api._live_running = True
+    api._run_streaming_live("meeting_live")
+
+    # One live-loop pass plus exhaustion to (total, total): progressing
+    # final passes and one confirming no-progress pass. A single final drain
+    # would have stranded most of the backlog; a pass cap would strand the
+    # 10001-slice backlog.
+    assert drains[0] == (0, 0)
+    assert drains[-1] == (total, total)
+    assert len(drains) == total + 1
+    assert api._live_gen == 1
+    assert api.session is session
+
+
 def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_path, caplog):
     """A Nemotron session must report how far behind it is and what it ran on."""
     api = _make_api(monkeypatch)
@@ -528,7 +677,7 @@ def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_pa
     monkeypatch.setattr(api, "_power_plugged", staticmethod(lambda: True))
 
     class FakeCoordinator:
-        def __init__(self, _client, _emit, *, generation):
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
             self.generation = generation
             self._segments = []
             self.backend_info = {"backend": "cpu", "architecture": "parakeet"}
@@ -601,7 +750,7 @@ def test_streaming_failure_before_first_sample_publishes_no_lag(
     api._live_validated_model = (api.settings.live_streaming_model, model_path)
 
     class FailingCoordinator:
-        def __init__(self, _client, _emit, *, generation):
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
             self.generation = generation
             self.backend_info = {}
 
@@ -1061,7 +1210,7 @@ def test_stale_streaming_worker_cannot_touch_new_recording(monkeypatch, tmp_path
     finalize_calls: list[bool] = []
 
     class ZombieCoordinator:
-        def __init__(self, _client, emit, *, generation):
+        def __init__(self, _client, emit, *, generation, enable_live_gate=False):
             self.emit = emit
             self.generation = generation
             self._segments = [Segment(9.0, 10.0, "старая запись", speaker="me")]
@@ -1146,7 +1295,7 @@ def test_stale_streaming_worker_failure_does_not_flag_new_recording(
     exploded: list[bool] = []
 
     class ExplodingCoordinator:
-        def __init__(self, _client, _emit, *, generation):
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
             self.generation = generation
             self.backend_info = {}
 

@@ -13,6 +13,7 @@ import {
   liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   meetingTab, transcriptFocus,
   liveTranscript, liveUnstable, liveState, liveLag, liveLagKnown,
+  interviewSession, interviewEdit, interviewPending, bumpInterviewRevision,
   updateStatus,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
@@ -23,6 +24,12 @@ import {
 import { tNow, initLocale } from './i18n.svelte.js';
 import { applyPhaseEvent } from './analysisPhases.js';
 import { announce, clearAnnouncement } from './feedback.js';
+import {
+  normalizeInterviewSnapshot,
+  matchInterviewDelta,
+  matchInterviewQuestion,
+  emptySession as emptyInterviewSession,
+} from './interview.js';
 import { decodeTranscriptionProgress, transcriptionLabelKey } from './transcription.js';
 import { motionReduced } from './motion.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
@@ -122,6 +129,10 @@ let liveLagWarned = false;
 // it the number still moves and the text is merely a little behind.
 const LIVE_LAG_WARN_SECONDS = 10;
 
+// Session events and lifecycle clears share the store's revision with the
+// explicit recorder reset. Lightweight question/draft events follow a full
+// admission and do not change the authoritative revision.
+
 function installDevApi() {
   const eventQueue = [];
   const state = {
@@ -203,6 +214,24 @@ function installDevApi() {
     question_state: 'idle',
     question_error: '',
     question_history: [],
+    // Interview scenario (INT-001..007). The DEV browser mock only: real
+    // snapshots come from gui/webapi/interview.py in the desktop host.
+    interview_enabled: false,
+    interview_profile: { cv_text: '', position: '', instructions: '', language: 'auto' },
+    interview_session: {
+      enabled: false,
+      session_id: '',
+      active: false,
+      profile: { cv_text: '', position: '', instructions: '', language: 'auto' },
+      state: 'idle',
+      question: '',
+      submitted_question: '',
+      job_id: '',
+      draft: { answer: '', details: '' },
+      history: [],
+      error: '',
+      save_error: '',
+    },
     capture_warning: '',
     meeting_history: [
       {
@@ -255,6 +284,170 @@ function installDevApi() {
     contact: { name: 'Naliahach Yakau', telegram: '@Jkstons', email: 'mr.nalegach@gmail.com' },
   };
   const ok = async () => ({ ok: true });
+  // --- Interview DEV mock helpers (browser only, synthetic data) ---------
+  const interviewSnapshot = () => JSON.parse(JSON.stringify(state.interview_session));
+  const pushInterviewSession = () => {
+    eventQueue.push({ kind: 'interview_session', payload: interviewSnapshot() });
+  };
+  const DEMO_ANSWER = 'I built contract tests for the API, then moved the stable checks into C# so CI runs them on every commit.';
+  const DEMO_DETAILS = 'Example: I started with Postman collections for the new endpoints, then ported the stable checks to xUnit once the contract settled.';
+  function completeDemoInterviewJob(jobId, question) {
+    const live = state.interview_session;
+    if (live.job_id !== jobId || live.state !== 'running') return;
+    live.state = 'ready';
+    live.draft = { answer: DEMO_ANSWER, details: DEMO_DETAILS };
+    live.history = [...live.history, {
+      id: `h${Date.now()}`,
+      question,
+      answer: DEMO_ANSWER,
+      details: DEMO_DETAILS,
+      model: 'dev/model',
+      model_name: 'Dev Model',
+      provider: 'dev',
+      usage: null,
+      created_at: new Date().toISOString(),
+      segments_count: 4,
+      snapshot_end: 96.5,
+    }];
+    pushInterviewSession();
+  }
+  async function runDemoInterviewJob(clean) {
+    const session = state.interview_session;
+    // Deterministic provider-error trigger for the browser demo: ask about
+    // anything containing "fail" and watch the inline error + Retry card.
+    if (!clean.trim()) {
+      session.state = 'error';
+      session.error = { key: 'error.interviewNoQuestion', params: {} };
+      pushInterviewSession();
+      return { ok: false, error: session.error, session: interviewSnapshot() };
+    }
+    if (/fail/i.test(clean)) {
+      session.state = 'error';
+      session.error = { key: 'error.interviewProviderError', params: {} };
+      pushInterviewSession();
+      return { ok: false, error: session.error, session: interviewSnapshot() };
+    }
+    if (!session.session_id) session.session_id = `demo_${Date.now()}`;
+    session.enabled = true;
+    session.active = true;
+    session.state = 'running';
+    session.error = '';
+    session.question = clean;
+    session.submitted_question = clean;
+    session.job_id = `job_${Date.now()}`;
+    session.draft = { answer: '', details: '' };
+    eventQueue.push({
+      kind: 'interview_question',
+      payload: { session_id: session.session_id, question: clean },
+    });
+    pushInterviewSession();
+    const jobId = session.job_id;
+    const sid = session.session_id;
+    setTimeout(() => {
+      if (state.interview_session.job_id !== jobId) return;
+      eventQueue.push({
+        kind: 'interview_delta',
+        payload: {
+          session_id: sid,
+          job_id: jobId,
+          draft: { answer: 'I built contract tests…', details: '' },
+        },
+      });
+    }, 250);
+    setTimeout(() => completeDemoInterviewJob(jobId, clean), 600);
+    return { ok: true, session: interviewSnapshot() };
+  }
+  // One synthetic event per demo strip button: empty / running / delta /
+  // error / ready / cancel / retry / savefail.
+  function pushDemoInterviewEvent(kind) {
+    const session = state.interview_session;
+    if (!session.session_id) session.session_id = `demo_${Date.now()}`;
+    const sid = session.session_id;
+    const idleHistory = session.history;
+    switch (kind) {
+      case 'empty':
+        state.interview_session = {
+          enabled: false, session_id: '', active: false,
+          profile: { cv_text: '', position: '', instructions: '', language: 'auto' },
+          state: 'idle', question: '', submitted_question: '', job_id: '',
+          draft: { answer: '', details: '' }, history: [], error: '', save_error: '',
+        };
+        break;
+      case 'running':
+        session.enabled = true;
+        session.active = true;
+        session.state = 'running';
+        session.error = '';
+        session.question = 'How did you test the API?';
+        session.submitted_question = 'How did you test the API?';
+        session.job_id = 'job_demo';
+        session.draft = { answer: '', details: '' };
+        eventQueue.push({
+          kind: 'interview_question',
+          payload: { session_id: sid, question: session.question },
+        });
+        break;
+      case 'delta':
+        eventQueue.push({
+          kind: 'interview_delta',
+          payload: {
+            session_id: sid,
+            job_id: session.job_id || 'job_demo',
+            draft: { answer: 'I built contract tests…', details: '' },
+          },
+        });
+        return;
+      case 'error':
+        session.enabled = true;
+        session.active = true;
+        session.state = 'error';
+        session.question = 'How did you test the API?';
+        session.submitted_question = 'How did you test the API?';
+        session.error = { key: 'error.interviewProviderError', params: {} };
+        break;
+      case 'ready':
+        session.enabled = true;
+        session.state = 'ready';
+        session.question = 'How did you test the API?';
+        session.submitted_question = 'How did you test the API?';
+        session.job_id = '';
+        session.error = '';
+        session.draft = { answer: DEMO_ANSWER, details: DEMO_DETAILS };
+        session.history = [...idleHistory, {
+          id: `h${Date.now()}`,
+          question: 'How did you test the API?',
+          answer: DEMO_ANSWER,
+          details: DEMO_DETAILS,
+          model: 'dev/model',
+          model_name: 'Dev Model',
+          provider: 'dev',
+          usage: null,
+          created_at: new Date().toISOString(),
+          segments_count: 4,
+          snapshot_end: 96.5,
+        }];
+        break;
+      case 'cancel':
+        session.state = 'idle';
+        session.job_id = '';
+        session.draft = { answer: '', details: '' };
+        session.error = '';
+        break;
+      case 'retry':
+        session.enabled = true;
+        session.active = true;
+        session.state = 'error';
+        session.submitted_question = 'How did you test the API?';
+        session.error = { key: 'error.interviewProviderError', params: {} };
+        break;
+      case 'savefail':
+        session.save_error = { key: 'error.interviewSaveFailed', params: {} };
+        break;
+      default:
+        return;
+    }
+    pushInterviewSession();
+  }
   // The per-entry flags the real backend computes on every list/save.
   const customProfileViews = () => state.custom_api_profiles.map((profile) => ({
     ...profile,
@@ -578,6 +771,63 @@ function installDevApi() {
       cancel_transcription: async () => ({ ok: true, cancelled: true }),
       ask_live_question: async () => ({ ok: true }),
       cancel_live_question: async () => ({ ok: true }),
+      // --- Interview scenario: DEV browser mock only ---------------------
+      // Synthetic session on synthetic data: exercises empty / running /
+      // error / ready / cancel / retry / save-fail without a backend or any
+      // real cloud call. Never a production fallback.
+      set_interview_profile: async (profile, enabled) => {
+        state.interview_enabled = enabled === true;
+        state.interview_profile = {
+          cv_text: '', position: '', instructions: '', language: 'auto',
+          ...((profile && typeof profile === 'object') ? profile : {}),
+        };
+        const session = state.interview_session;
+        session.enabled = state.interview_enabled;
+        session.profile = { ...state.interview_profile };
+        session.error = '';
+        if (session.enabled && !session.session_id) {
+          session.session_id = `demo_${Date.now()}`;
+        }
+        eventQueue.push({ kind: 'interview_session', payload: interviewSnapshot() });
+        return { ok: true, session: interviewSnapshot() };
+      },
+      get_interview_session: async () => interviewSnapshot(),
+      ask_interview_answer: async (question) => runDemoInterviewJob(String(question || '')),
+      retry_interview_answer: async () => {
+        const submitted = String(state.interview_session.submitted_question || '');
+        if (!submitted) {
+          return { ok: false, error: { key: 'error.interviewNoQuestion', params: {} } };
+        }
+        return runDemoInterviewJob(submitted);
+      },
+      cancel_interview_answer: async () => {
+        const session = state.interview_session;
+        session.state = 'idle';
+        session.job_id = '';
+        session.draft = { answer: '', details: '' };
+        session.error = '';
+        eventQueue.push({ kind: 'interview_session', payload: interviewSnapshot() });
+        return { ok: true, session: interviewSnapshot() };
+      },
+      save_interview_session: async () => {
+        const session = state.interview_session;
+        // Deterministic save-failure trigger for the browser demo: put
+        // "fail" in the position field, save, watch the retry card.
+        if (/fail/i.test(String(session.profile?.position || ''))) {
+          session.save_error = { key: 'error.interviewSaveFailed', params: {} };
+          eventQueue.push({ kind: 'interview_session', payload: interviewSnapshot() });
+          return { ok: false, error: session.save_error, session: interviewSnapshot() };
+        }
+        session.save_error = '';
+        eventQueue.push({ kind: 'interview_session', payload: interviewSnapshot() });
+        return { ok: true, session: interviewSnapshot() };
+      },
+      // Direct synthetic event injector for the DEV demo strip
+      // (InterviewPanel, rendered only behind import.meta.env.DEV).
+      __interview_demo: async (kind) => {
+        pushDemoInterviewEvent(kind);
+        return { ok: true };
+      },
       save_outputs: ok,
       analyze_transcript: ok,
       ask_transcript: ok,
@@ -783,12 +1033,13 @@ export function applyEvent(ev) {
     }
     case 'devices': devices.set(ev.payload); break;
     case 'state':
+      const interviewWasPaused = get(recState) === 'paused';
       if (ev.payload !== get(recState)) {
         const key = { recording: 'status.recording', paused: 'status.paused', saving: 'status.savingWav' }[ev.payload];
         if (key) announce({ key }, { channel: 'recording' });
       }
       recState.set(ev.payload);
-      if (ev.payload === 'recording') {
+      if (ev.payload === 'recording' && !interviewWasPaused) {
         // Freeze the interlocutor name for live-draft labels: a name typed
         // mid-call applies to the final transcript, not to already-shown lines.
         liveThemName.set(get(themName));
@@ -819,6 +1070,20 @@ export function applyEvent(ev) {
         liveQuestionState.set('idle');
         liveQuestionError.set('');
         liveQuestionProgress.set([0, 0]);
+        // Authoritative Start clear for the interview scenario: a new capture
+        // owns a new session. The scenario toggle and the saved preparation
+        // survive (they shape the NEXT recording too); the manual question
+        // correction, the pending guard, and any stale error do not. A
+        // rejected Start never reaches this branch, so a failed attempt
+        // cannot discard the previous retryable session.
+        bumpInterviewRevision();
+        interviewSession.update((previous) => ({
+          ...emptyInterviewSession(),
+          enabled: previous.enabled,
+          profile: { ...previous.profile },
+        }));
+        interviewEdit.set(null);
+        interviewPending.set(false);
         analysisFocus.set({
           ...(get(settings).analysis_focus || { sections: ['decisions', 'tasks', 'questions', 'chapters'], emphasis: 'standard' }),
           instructions: '',
@@ -1097,12 +1362,91 @@ export function applyEvent(ev) {
       liveQuestionState.set('idle');
       liveQuestionError.set('');
       break;
+    case 'interview_session': {
+      // Full snapshot replaces history once — never appended to — so a
+      // retried snapshot cannot duplicate entries. Accepts the direct public
+      // snapshot or the {ok, session} wrapper (see normalizeInterviewSnapshot).
+      // Bumps the authoritative revision first so any in-flight method reply
+      // captured before this event reads as stale and cannot overwrite it.
+      bumpInterviewRevision();
+      const next = normalizeInterviewSnapshot(ev.payload);
+      const previous = get(interviewSession);
+      interviewSession.set(next);
+      // Coarse job transitions only: per-token streaming stays silent (no
+      // per-delta announcements, no scroll stealing in the panel).
+      if (next.state === 'running' && previous.state !== 'running') {
+        announce({ key: 'interview.asking' }, { channel: 'interview' });
+      } else if (next.state === 'ready' && previous.state === 'running') {
+        announce({ key: 'interview.ready' }, { channel: 'interview' });
+      } else if (next.state === 'idle' && previous.state === 'running') {
+        // Error completions land on state 'error'; a silent return to idle
+        // with no new history entry is a cancellation (Stop, Exit, or the
+        // user). A grown history means the answer landed just before the
+        // cancel raced it — announce the suggestion, not the cancel.
+        if (next.history.length === previous.history.length) {
+          announce({ key: 'interview.cancelled' }, { channel: 'interview' });
+        } else {
+          announce({ key: 'interview.ready' }, { channel: 'interview' });
+        }
+      }
+      if (next.state === 'error' && next.error
+        && JSON.stringify(next.error) !== JSON.stringify(previous.error)) {
+        clearAnnouncement('interview');
+        announce(next.error, { urgent: true, channel: 'interview' });
+        // The question that failed stays on screen with Retry; the toast is
+        // the transient signal, the inline card is the durable one.
+        showToast(next.error, 'error', { view: 'recorder' });
+      }
+      if (next.save_error
+        && JSON.stringify(next.save_error) !== JSON.stringify(previous.save_error)) {
+        // A sidecar write failure is distinct from a provider error: the
+        // whole session stays in memory and the panel offers "Retry saving".
+        showToast(next.save_error, 'warn', { view: 'recorder' });
+      }
+      break;
+    }
+    case 'interview_delta': {
+      // Streaming draft for the CURRENT running job only. Stale generations
+      // (a late answer of a cancelled task, another meeting) are dropped, so
+      // a delta can never revive a cancelled task or start new state.
+      const draft = matchInterviewDelta(get(interviewSession), ev.payload);
+      if (draft) interviewSession.update((session) => ({ ...session, draft }));
+      break;
+    }
+    case 'interview_question': {
+      // The backend's automatic question choice for the current session.
+      // Manual edits live in a separate store and are never overwritten here.
+      const question = matchInterviewQuestion(get(interviewSession), ev.payload);
+      if (question !== null) {
+        interviewSession.update((session) => ({ ...session, question }));
+      }
+      break;
+    }
     case 'storage': storage.set(ev.payload); break;
     case 'meeting_history': meetings.set(ev.payload || []); break;
     case 'meeting_loaded':
       currentMeeting.set(ev.payload || null);
       transcriptSaveState.set('saved');
       view.set('transcript');
+      // A plain meeting restore removes the stale interview tab: the previous
+      // meeting's suggestions must never read as this meeting's. A live
+      // recording session is never touched here (history stays reachable
+      // while capture runs); its own interview_session snapshot owns it. The
+      // scenario toggle and saved preparation persist — only the session does
+      // not. A restored interview meeting follows up with its own
+      // interview_session event, which re-populates the tab.
+      {
+        const live = get(interviewSession);
+        if (!live.active && live.state !== 'running') {
+          bumpInterviewRevision();
+          interviewSession.update((previous) => ({
+            ...emptyInterviewSession(),
+            enabled: previous.enabled,
+            profile: { ...previous.profile },
+          }));
+          interviewEdit.set(null);
+        }
+      }
       break;
     case 'transcript_draft': transcriptDraft.set(Boolean(ev.payload)); break;
     case 'draft_saved': transcriptDraft.set(true); break;
@@ -1393,6 +1737,15 @@ export async function init() {
   questionCompletion.set(null);
   questionState.set(s.question_state || 'idle');
   questionError.set(s.question_error || '');
+  // Interview snapshot: the direct public snapshot or the {ok, session}
+  // wrapper (normalizeInterviewSnapshot accepts both). Settings carry the
+  // persisted interview_enabled/profile through the generic settings merge.
+  // Counts as authoritative hydration: any reply captured before init must
+  // read as stale so a wrong-meeting snapshot cannot win after reload.
+  if (s.interview_session && typeof s.interview_session === 'object') {
+    bumpInterviewRevision();
+    interviewSession.set(normalizeInterviewSnapshot(s.interview_session));
+  }
   storage.set(s.storage || {
     bytes: 0, limit_bytes: 5 * 1024 ** 3, ratio: 0,
     over_limit: false, count: 0, path: '',

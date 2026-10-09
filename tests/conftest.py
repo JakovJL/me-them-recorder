@@ -131,6 +131,7 @@ def _no_real_output_writes(monkeypatch, isolated_output_dir):
         "write_both",
         "write_analysis",
         "write_qa_history",
+        "write_interview_session",
         "export_markdown",
         "delete_saved_meeting",
         "delete_saved_analysis",

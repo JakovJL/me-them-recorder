@@ -177,7 +177,7 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
     for path in paths:
         # Sidecars share the transcript stem but are not transcripts; loading
         # one only produces a warning and slows large output directories.
-        if path.name.endswith((".analysis.json", ".meta.json", ".qa.json")):
+        if path.name.endswith((".analysis.json", ".meta.json", ".qa.json", ".interview.json")):
             continue
         try:
             loaded = _load_saved_meeting(path.stem, out_dir, for_history=True)
@@ -234,7 +234,7 @@ def delete_saved_meeting(stem: str, out_dir: Path = OUTPUT_DIR) -> list[str]:
     deleted: list[str] = []
     for suffix in (
         ".json", ".txt", ".analysis.json", ".summary.md", ".meta.json", ".export.md",
-        ".qa.json",
+        ".qa.json", ".interview.json",
     ):
         path = out_dir / f"{safe_stem}{suffix}"
         if path.is_file():
@@ -605,6 +605,123 @@ def load_qa_history(stem: str, out_dir: Path = OUTPUT_DIR) -> list[dict]:
         return []
 
 
+INTERVIEW_SIDECAR_VERSION = 1
+
+
+def _serialize_interview_segment(segment: Segment) -> dict:
+    """One Segment as the stable transcript-schema dictionary."""
+    return {
+        "start": float(segment.start),
+        "end": float(segment.end),
+        "speaker": segment.speaker or "unknown",
+        "speaker_name": segment.speaker_name,
+        "speaker_id": segment.speaker_id,
+        "text": segment.text,
+        "confidence": (None if segment.confidence is None else float(segment.confidence)),
+        "language": segment.language,
+    }
+
+
+def _coerce_interview_segments(value: object, stem: str = "") -> list[dict]:
+    """Validate the sidecar segment list; accept Segment objects or dicts."""
+    if not isinstance(value, list):
+        raise ValueError("Файл интервью имеет неверный формат.")
+    coerced: list[dict] = []
+    for item in value:
+        if isinstance(item, Segment):
+            coerced.append(_serialize_interview_segment(item))
+            continue
+        if not isinstance(item, dict):
+            raise ValueError("Файл интервью содержит повреждённый сегмент.")
+        coerced.append(item)
+    # Shape/schema validation reuses the transcript loader so a malformed
+    # segment surfaces the same clear ValueError the bridge can warn about.
+    _segments_from_payload(coerced, stem=stem)
+    return coerced
+
+
+def write_interview_session(
+    stem: str, session: dict, out_dir: Path = OUTPUT_DIR
+) -> Path:
+    """Persist one interview session as additive ``<stem>.interview.json``.
+
+    ``session`` carries ``{"profile", "segments", "history"}`` (plus optional
+    ``version`` which must be 1). Segments are serialized Segment dictionaries
+    in the stable transcript schema; history entries keep question/answer/
+    details/model/usage/created_at/segments_count/snapshot_end snapshot
+    metadata. The write is atomic via ``_atomic_write_text`` (concurrent
+    bridge writers serialize under their ``_output_lock``). Raises ValueError
+    on a bad stem or shape so the bridge can warn.
+    """
+    safe_stem = _safe_stem(stem)
+    if not isinstance(session, dict):
+        raise ValueError("Сессия интервью имеет неверный формат.")
+    version = session.get("version", INTERVIEW_SIDECAR_VERSION)
+    if version != INTERVIEW_SIDECAR_VERSION:
+        raise ValueError("Неподдерживаемая версия сессии интервью.")
+    profile = session.get("profile")
+    raw_segments = session.get("segments")
+    history = session.get("history")
+    if not isinstance(profile, dict):
+        raise ValueError("Сессия интервью не содержит профиль.")
+    if not isinstance(history, list) or not all(
+        isinstance(entry, dict) and isinstance(entry.get("question"), str)
+        for entry in history
+    ):
+        raise ValueError("Сессия интервью содержит повреждённую историю.")
+    segments = _coerce_interview_segments(raw_segments, stem=safe_stem)
+    payload = {
+        "version": INTERVIEW_SIDECAR_VERSION,
+        "profile": profile,
+        "segments": segments,
+        "history": history,
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"{safe_stem}.interview.json"
+    _atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
+    log.info("output: wrote interview session %s (%d history)", path, len(history))
+    return path
+
+
+def load_interview_session(
+    stem: str, out_dir: Path = OUTPUT_DIR
+) -> dict | None:
+    """Return the validated interview session, or None when absent.
+
+    Raises ValueError with a clear message when the sidecar is present but
+    malformed, so the bridge can warn while still opening the plain
+    transcript. Never appears as a transcript in history scans.
+    """
+    safe_stem = _safe_stem(stem)
+    path = out_dir / f"{safe_stem}.interview.json"
+    if not path.is_file():
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("Не удалось прочитать сессию интервью.") from exc
+    if not isinstance(value, dict):
+        raise ValueError("Файл интервью имеет неверный формат.")
+    if value.get("version") != INTERVIEW_SIDECAR_VERSION:
+        raise ValueError("Неподдерживаемая версия сессии интервью.")
+    profile = value.get("profile")
+    history = value.get("history")
+    if not isinstance(profile, dict):
+        raise ValueError("Файл интервью содержит повреждённый профиль.")
+    if not isinstance(history, list) or not all(
+        isinstance(entry, dict) and isinstance(entry.get("question"), str)
+        for entry in history
+    ):
+        raise ValueError("Файл интервью содержит повреждённую историю.")
+    segments = _coerce_interview_segments(value.get("segments"), stem=safe_stem)
+    return {
+        "version": INTERVIEW_SIDECAR_VERSION,
+        "profile": profile,
+        "segments": segments,
+        "history": history,
+    }
+
+
 def export_markdown(
     stem: str,
     out_dir: Path = OUTPUT_DIR,
@@ -703,6 +820,35 @@ def export_markdown(
                     + (f" — {chapter_summary}" if chapter_summary else "")
                 )
             lines.append("")
+
+    try:
+        interview = load_interview_session(safe_stem, out_dir=out_dir)
+    except ValueError as exc:
+        log.warning("interview export skipped for %s: %s", safe_stem, exc)
+        interview = None
+    if isinstance(interview, dict):
+        entries = interview.get("history") or []
+        entries = [entry for entry in entries if isinstance(entry, dict)]
+        if entries:
+            lines.extend(["---", "", "## Interview questions and suggestions", ""])
+            for entry in entries:
+                entry_question = str(entry.get("question") or "").strip()
+                answer = entry.get("answer")
+                answer_text = (
+                    str(answer.get("answer") or "").strip()
+                    if isinstance(answer, dict)
+                    else str(answer or "").strip()
+                )
+                details_text = str(entry.get("details") or "").strip()
+                if entry_question:
+                    lines.append(f"- Q: {entry_question}")
+                if answer_text:
+                    lines.append(f"  - Suggestion: {answer_text}")
+                if details_text:
+                    lines.append(f"  - Details: {details_text}")
+            lines.append("")
+            # Note: CV/profile preparation is intentionally never repeated
+            # in the exported document.
 
     export_path = out_dir / f"{safe_stem}.export.md"
     _atomic_write_text(export_path, "\n".join(lines))

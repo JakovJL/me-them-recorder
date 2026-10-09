@@ -9,6 +9,7 @@ import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
+import interviewFeature from './interview-feature.js';
 
 export default {
   ...feedbackFeature.de,
@@ -22,6 +23,7 @@ export default {
   ...messagesFeature.de,
   ...modelsFeature.de,
   ...soundFeature.de,
+  ...interviewFeature.de,
   'dialog.cancel': 'Abbrechen',
   'dialog.download': 'Herunterladen',
   'dialog.delete': 'Löschen',
@@ -439,7 +441,6 @@ export default {
   'recorder.themNamePlaceholder': 'Name der Gegenseite (optional)',
   'recorder.transcribeFile': 'Audiodateien transkribieren',
   'recorder.transcribeFileAria': 'Vorhandene Audiodateien transkribieren',
-  'recorder.importHint': 'Eine in einer anderen App erstellte Aufnahme transkribieren.',
   'import.title': 'Audiodatei transkribieren',
   'import.selectedFile': 'Ausgewählt: {{name}}',
   'import.splitSpeakers': 'Sprecher trennen',

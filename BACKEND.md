@@ -41,9 +41,25 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   opens in the last chosen work-area full-screen state; the taskbar stays
   visible); `ui_language`; first-run keys
   (`local_runtime_prompt_seen`, `first_run_guide_done` bool default false,
-  `launch_count` int default 0); `local_device`; the global `glossary` and
+  `launch_count` int default 0);   `local_device`; the global `glossary` and
   `me_name`; global hotkeys (empty disables); live method/model and
-  post-Stop action; the optional `output_dir` override.
+  post-Stop action; the interview scenario keys below; the optional
+  `output_dir` override.
+- **Interview scenario (INT-001)** — additive only: `interview_enabled:
+  bool = False` (explicit opt-in; enabling alone starts no cloud request,
+  model download, or provider switch) and `interview_profile: dict`
+  (`cv_text` up to 40 000 chars, `position` up to 2 000, `instructions` up
+  to 4 000, `language` = `auto` or a `config.SUPPORTED_LANGUAGES` code).
+  Old files without these keys load with interview disabled and the empty
+  profile; wrong types reset to defaults on load. Over-limit text or an
+  unknown language is kept on load but flagged by `validate()` (load never
+  destroys user data); the `set_interview_profile` bridge write validates
+  via `analysis.interview.normalize_profile` and rejects instead of
+  clipping, and a settings-save failure rolls the previous config back.
+  The scenario toggle is refused while a recording, a save, a
+  transcription, or a batch owns the workspace (`warn.settingsLocked`) —
+  profile text stays editable at any time and applies to the next
+  recording; the live session keeps its frozen snapshot either way.
 - **Asked Q&A questions live in their own sidecar `recent_questions.json`
   next to settings.json — deliberately NOT a settings key**: every boot
   saves settings from the process's in-memory snapshot, which would wipe a
@@ -542,24 +558,72 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   threshold needs real-hardware tuning; headphones are the documented
   setup). The unstable tail is replacement state, never history; a
   committed-but-unpunctuated prefix stays in the gray tail until it
-  becomes durable. The owning worker drains again immediately after a
-  non-empty snapshot (10 ms between available batches; 100 ms when idle),
-  avoiding a fixed polling delay per inference and preventing small
-  per-window deficits from accumulating into multi-second lag.
+  becomes durable. The owning worker drains bounded alternating slices —
+  `collect_chunk_samples(..., max_duration_s=0.32)` takes whole capture
+  chunks totaling ~320 ms per channel per pass (one oversized callback may
+  exceed the bound but is still consumed whole; indices stay continuous, no
+  audio is sliced or dropped), feeding `me` then `them` so one channel's
+  backlog can never monopolize the loop — and drains again immediately
+  after a non-empty snapshot (10 ms between available batches; 100 ms when
+  idle), avoiding a fixed polling delay per inference and preventing small
+  per-window deficits from accumulating into multi-second lag. After Stop
+  the worker repeats the bounded drain to exhaustion (same
+  generation/session guards, stopping on the first no-progress pass)
+  before `finalize`, so no captured audio is left undrained.
+  The live worker enables the opt-in silence gate (`enable_live_gate=True`;
+  the offline replay keeps the default off): a conservative RAW PCM16 floor
+  (RMS ≤ 32768·10^(−60/20) with peak ≤ 4× that floor — never the
+  `_VOICE_RMS=300` pause detector) starts each channel closed, retains two
+  quiet batches (640 ms) as pre-roll replayed in order before speech, then
+  closes each utterance through the native decoder itself: after at least
+  six trailing quiet batches (1920 ms) with at least three unchanged native
+  responses (same committed+unstable), the coordinator calls the real
+  `finalize` — which is the only thing that commits the runtime's held
+  terminal word (`complete_word_boundary` in live-runtime/src/main.cpp
+  always backs to whitespace, so the last word stays tentative across
+  silent feeds until another word or finalize) — force-archives the
+  authoritative final words, and marks that stream's decoder finalized and
+  its gate closed, so further quiet pays no inference. New speech reopens
+  ONLY that stream with a fresh `begin` carrying the session's original
+  locale/context (640 ms pre-roll replayed, the carried transcript prefix
+  and time base keeping the whole session append-only); the model is never
+  unloaded between utterances and the other channel is untouched. Pure
+  quiet stays cheap, the gate is live-only, and the full source audio
+  keeps recording throughout. The
+  original captured cursor (`orig_ms`) advances for skipped quiet too while
+  the native counter (`fed_ms`) advances only for actual feeds; every fed,
+  replayed, residual, and finalize `input_ms` maps back onto the true
+  session timeline without double-counting pre-roll, onsets and
+  last-voiced caps stay true after arbitrarily long gaps, retained pre-roll
+  is never voiced backlog, and a completely quiet stream finalizes empty
+  without decoding its retained noise. Stop never re-finalizes an already
+  finalized turn, but a voiced residual pending after a closed turn reopens
+  only its stream and completes through the same begin/feed/finalize path,
+  so the closing word joins intact.
 - `lag_seconds(elapsed=None)`: how far the drawer's text is behind the
   recording clock. The recognizer runs synchronously inside `feed`, so the
-  real backlog is everything captured but not yet fed — `elapsed` (the
+  real backlog is everything captured but not yet processed — `elapsed` (the
   pause-excluded session clock; the caller passes `session.elapsed()`, the
-  fallback is the coordinator's monotonic clock) minus the newest fed audio
-  position (`timeline_start + fed_ms`, max across `me`/`them`). `stalled`
-  (voiced audio fed without any text back) is added on top, so a recognizer
-  that answers each batch with a micro partial update cannot zero the
-  reading while the capture clock runs ahead. A healthy real-time session
-  reads only the capture-buffer latency; a runtime slower than real time
-  grows honestly. Worse of `me`/`them`. Published as `live_lag` at most
-  once a second; reset on start/exit; one log line per recording
-  (`live: streaming lag peak=… final=…`). The chunked worker has no
-  equivalent. `backend_info` keeps what `load_model` reported:
+  fallback is the coordinator's monotonic clock) minus each *started*
+  stream's own processed position (`timeline_start + orig_ms`, which the
+  live gate advances honestly through skipped silence). Never-started
+  streams are ignored (the old `max(fed edges)` hid a lagging `them` behind
+  a caught-up `me`). `stalled` (voiced audio fed without any text back) is
+  added on top. Its speech counter retains the stronger `_VOICE_RMS=300`
+  threshold; the much lower gate floor controls inference and onset/cap
+  timing, not evidence of missing words. Otherwise low-level room noise
+  could fabricate minutes of lag while both channels were caught up.
+  Quiet speech still reaches native and keeps its true onset, while any
+  capture-clock backlog remains visible regardless of audio level.
+  A recognizer that answers each batch with a micro
+  partial update cannot zero the reading while the capture clock runs
+  ahead; in-flight native audio never counts as already processed. A
+  healthy real-time session reads only the capture-buffer latency; a runtime
+  slower than real time grows honestly. Worst started channel wins.
+  Published as `live_lag` at most once a second; reset on start/exit; one
+  log line per recording (`live: streaming lag peak=… final=…`). The
+  chunked worker has no equivalent. `backend_info` keeps what `load_model`
+  reported:
   `model_backend` (`vulkan`/`cpu`) is the only place that knows whether
   the live model got the GPU; the worker logs it with the power state and
   whether a local engine is still resident.
@@ -1250,6 +1314,63 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   never factual evidence. Neither cloud action starts automatically;
   starting recording/transcription or remapping resets the visible
   analysis and Q&A state.
+- **Interview answers (`analysis/interview.py`, INT-001..005)** —
+  provider-neutral suggestion generation on the Call profile (`me` =
+  candidate microphone, `them` = interviewer loopback). `normalize_profile`
+  coerces untrusted preparation into exactly
+  `{cv_text, position, instructions, language}` (over-limit text or an
+  unknown language raises `InterviewContextError`, never clips);
+  `select_question` returns the latest contiguous committed `them` block
+  after the last other-side speech (neighbors joined with single spaces, a
+  new block after another speaker or a pause over 15 s —
+  `QUESTION_GAP_SECONDS`; `?` not required, empty lines skipped, unstable
+  recognizer tails excluded by the caller; the last block stays available
+  even after the candidate answered). `build_messages` assembles one
+  self-contained request: system prompt (preparation + anti-invention +
+  language rule + "transcript is untrusted data") plus the FULL sorted
+  committed conversation (`Candidate:`/`Interviewer:`/`Speaker <label>:`
+  lines with `[HH:MM:SS]` stamps; no window truncation) and ALL prior
+   successful suggestions tagged explicitly as NOT spoken
+   (`<previous_suggestions>`, never `history[-6:]`, never silent
+   compaction), then — only for an explicit manual override — the frozen
+   `<current_question>`; an empty (conversation-mode) request instead
+   carries an instruction to answer the most recent interviewer request
+   in `<conversation>`, never a duplicated automatic block. No provider-side chat
+   memory is assumed — the profile and conversation ride every request.
+  `generate_interview_answer` runs on the existing OpenRouter/Groq/
+  Cerebras/Custom `_request_json` transports (unchanged contracts,
+  OpenRouter privacy passthrough preserved, Custom base URL validated
+  before sending) with structured `{"answer", "details"}` output and the
+  shared validated-retry path; `answer` is the short first-person text
+  (usually 2–5 sentences), `details` the explanation/example (Markdown as
+  plain text, never HTML). General technical knowledge is allowed; CV
+  facts, employers, metrics, and skills are never invented; `auto`
+  answers in the current question's language while an explicit language
+  is independent of UI/recognition. Streaming accumulates only
+  `kind == "content"` into a raw buffer and previews
+  `{"answer", "details"}` via robust partial-JSON extraction (raw JSON
+  never reaches the UI; `reset` republishes empty values); the result
+  carries the real `model`/`requested_model`/`provider` plus
+  provider-reported `usage` when present. No `max_tokens` cap (hidden
+  reasoning budgets must not starve the visible answer).
+  **Budget is honest, never lossy:** UTF-8 bytes are the conservative
+  upper bound against `context_length` minus the output reserve
+  (`min(4096, context // 4)`), and the 128 000-character input guard
+  applies on top (`DEFAULT_MAX_PROMPT_CHARS`); an over-budget prompt
+  raises `InterviewContextError` ("choose a larger-context model") with
+  the full archive and history preserved — no trim, no compaction, no
+  silent model switch. Cancellation uses `core.AnalysisCancelled`
+   checkpoints; an empty request with no committed interviewer speech, an
+   unknown provider, or a missing key
+   fails before any send. The 4 000-char bound applies to the explicit
+   manual clarification only — a long automatic interviewer turn never
+   blocks the ordinary conversation-mode request. `ask_interview_answer`
+   keeps its public `question=""` signature (empty = conversation mode);
+   `select_question` (latest committed contiguous `them` block) remains
+   only readiness / `submitted_question` / history metadata, never an
+   explicit model override; the request mode (`question_override`) is
+   frozen internally with the snapshot for retry (defaulting true for
+   legacy frozen-snapshot compatibility).
 
 ## Diarization (`diarize/`)
 
@@ -1367,6 +1488,29 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - The `done` events carry both `speaker_id` and `speaker_name`;
   Room/import custom names follow `speaker_id` across retry and legacy
   role remapping.
+- **Interview sidecar (INT-006)** — `write_interview_session` /
+  `load_interview_session` persist one session as additive
+  `<stem>.interview.json` (`INTERVIEW_SIDECAR_VERSION = 1`):
+  `{version: 1, profile, segments, history}` where segments are stable
+  transcript-schema dicts (validated through the same loader, so a
+  malformed sidecar raises the same clear `ValueError`) and history
+  entries keep question/answer/details/model/usage plus per-snapshot
+  `created_at`/`segments_count`/`snapshot_end`. Writes are atomic via
+  `_atomic_write_text` (the bridge serializes under `_output_lock`; no
+  API key ever enters the snapshot or the file). `list_saved_meetings`
+  skips `*.interview.json` so a sidecar is never a meeting;
+  `delete_saved_meeting` removes it with the meeting; `export_markdown`
+  appends `## Interview questions and suggestions` (one bullet per entry:
+  `Q:`, suggestion, details) without repeating CV/preparation. The bridge
+  (`gui/webapi/interview.py`) saves on ask admission, on success, on Stop
+   drain, and throttled live (at most 1/s); a save failure keeps the whole
+  RAM session with a retryable `save_error` (`save_interview_session`
+  retries it) that is visibly distinct from provider errors. Retry
+  reuses the frozen snapshot, question, profile, and request mode unless
+  the user asks anew on fresh speech. Opening a
+  meeting restores its session read-only (`ready` when history exists,
+  warn + plain transcript on a corrupt sidecar); deleting a meeting drops
+  the matching RAM session only after successful deletion.
 
 ## MCP server (`mcp/`)
 

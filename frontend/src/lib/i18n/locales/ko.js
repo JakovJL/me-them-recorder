@@ -9,6 +9,7 @@ import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
+import interviewFeature from './interview-feature.js';
 
 export default {
   ...feedbackFeature.ko,
@@ -22,6 +23,7 @@ export default {
   ...messagesFeature.ko,
   ...modelsFeature.ko,
   ...soundFeature.ko,
+  ...interviewFeature.ko,
   'dialog.cancel': '취소',
   'dialog.download': '다운로드',
   'dialog.delete': '삭제',
@@ -439,7 +441,6 @@ export default {
   'recorder.themNamePlaceholder': '상대 이름 (선택 사항)',
   'recorder.transcribeFile': '여러 오디오 파일 전사',
   'recorder.transcribeFileAria': '기존 오디오 파일 여러 개 전사',
-  'recorder.importHint': '다른 앱에서 만든 녹음을 전사합니다.',
   'import.title': '오디오 파일 전사',
   'import.selectedFile': '선택됨: {{name}}',
   'import.splitSpeakers': '화자 분리',

@@ -9,6 +9,7 @@ import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
+import interviewFeature from './interview-feature.js';
 
 export default {
   ...feedbackFeature.uk,
@@ -22,6 +23,7 @@ export default {
   ...messagesFeature.uk,
   ...modelsFeature.uk,
   ...soundFeature.uk,
+  ...interviewFeature.uk,
   'dialog.cancel': 'Скасувати',
   'dialog.download': 'Завантажити',
   'dialog.delete': 'Видалити',
@@ -439,7 +441,6 @@ export default {
   'recorder.themNamePlaceholder': 'Ім’я співрозмовника (необов’язково)',
   'recorder.transcribeFile': 'Транскрибувати аудіофайли',
   'recorder.transcribeFileAria': 'Транскрибувати наявні аудіофайли',
-  'recorder.importHint': 'Транскрибувати запис, зроблений в іншій програмі.',
   'import.title': 'Транскрибувати аудіофайл',
   'import.selectedFile': 'Вибрано: {{name}}',
   'import.splitSpeakers': 'Розділити мовців',

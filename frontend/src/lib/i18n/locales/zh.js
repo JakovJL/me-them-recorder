@@ -9,6 +9,7 @@ import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
+import interviewFeature from './interview-feature.js';
 
 export default {
   ...feedbackFeature.zh,
@@ -22,6 +23,7 @@ export default {
   ...messagesFeature.zh,
   ...modelsFeature.zh,
   ...soundFeature.zh,
+  ...interviewFeature.zh,
   'dialog.cancel': '取消',
   'dialog.download': '下载',
   'dialog.delete': '删除',
@@ -439,7 +441,6 @@ export default {
   'recorder.themNamePlaceholder': '对方姓名（可选）',
   'recorder.transcribeFile': '转录多个音频文件',
   'recorder.transcribeFileAria': '转录已有的多个音频文件',
-  'recorder.importHint': '转录在其他应用中创建的录音。',
   'import.title': '转录音频文件',
   'import.selectedFile': '已选择：{{name}}',
   'import.splitSpeakers': '分离说话人',
