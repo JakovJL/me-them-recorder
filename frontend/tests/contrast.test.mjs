@@ -102,6 +102,13 @@ const checks = {
 
 for (const style of Object.keys(styles)) {
   for (const theme of Object.keys(checks)) {
+    test(`${style} ${theme}: keyboard focus contrasts against dialog, field and page surfaces`, () => {
+      assert.match(css, /:focus-visible\s*\{\s*outline: 2px solid var\(--accent-ink\)/);
+      for (const background of ['--bg', '--bg-elev', '--bg-elev-2']) {
+        const ratio = contrast(resolve(style, theme, '--accent-ink'), resolve(style, theme, background));
+        assert.ok(ratio >= 3, `${background}: ${ratio.toFixed(2)}:1`);
+      }
+    });
     for (const [fg, bg, min] of checks[theme]) {
       const f = resolve(style, theme, fg);
       const b = resolve(style, theme, bg);

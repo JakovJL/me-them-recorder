@@ -10,6 +10,7 @@ from audio.capture import CapturedStream, Chunk
 from audio.devices import DeviceInfo
 from audio.io import (
     SessionSaveError,
+    collect_chunk_samples,
     find_recording_audio,
     load_audio_mono,
     save_session,
@@ -107,6 +108,64 @@ def test_source_audio_discovery_supports_mixed_legacy_formats(tmp_path):
     assert set(source_audio_files(tmp_path)) == {wav, opus, flac}
     assert find_recording_audio(tmp_path, "old", "me") == wav
     assert find_recording_audio(tmp_path, "new", "them") == flac
+
+
+def _bounded_stream(*, chunks: int, frames: int, sample_rate: int = 48_000):
+    from conftest import captured_stream
+
+    stream = captured_stream("me")
+    stream.sample_rate = sample_rate
+    stream.channels = 1
+    stream.chunks = [
+        Chunk(
+            t_start=i * frames / sample_rate,
+            t_end=(i + 1) * frames / sample_rate,
+            samples=np.full((frames, 1), 1000 + i, dtype=np.int16),
+        )
+        for i in range(chunks)
+    ]
+    return stream
+
+
+def test_collect_bounded_snapshots_only_whole_chunks_with_continuity():
+    stream = _bounded_stream(chunks=20, frames=1024, sample_rate=48_000)
+    # 20 x 1024 frames at 48 kHz ≈ 426 ms; a 320 ms bound is 15 360 frames.
+    first, next_index = collect_chunk_samples(
+        stream, 0, max_duration_s=0.32,
+    )
+    assert next_index == 15
+    assert first.shape == (15 * 1024,)
+    second, final_index = collect_chunk_samples(
+        stream, next_index, max_duration_s=0.32,
+    )
+    assert final_index == 20
+    assert second.shape == (5 * 1024,)
+    # No missing or duplicated samples across the two interleaved drains:
+    # chunk i is filled with (1000 + i), so the joined buffer must show each
+    # chunk's marker exactly 1024 times in order.
+    joined = np.concatenate([first, second])
+    assert joined.shape == (20 * 1024,)
+    for index in range(20):
+        window = joined[index * 1024:(index + 1) * 1024]
+        assert np.all(window == 1000 + index)
+
+
+def test_collect_bounded_consumes_oversized_callback_whole():
+    stream = _bounded_stream(chunks=1, frames=48_000, sample_rate=48_000)
+    samples, next_index = collect_chunk_samples(
+        stream, 0, max_duration_s=0.32,
+    )
+    # One oversized callback (1 s) exceeds the 320 ms bound but must still be
+    # consumed whole — audio is never sliced or discarded.
+    assert next_index == 1
+    assert samples.shape == (48_000,)
+
+
+def test_collect_unbounded_default_drains_everything():
+    stream = _bounded_stream(chunks=4, frames=480, sample_rate=48_000)
+    samples, next_index = collect_chunk_samples(stream, 0)
+    assert next_index == 4
+    assert samples.shape == (4 * 480,)
 
 
 def test_save_session_preserves_completed_track_when_later_track_fails(

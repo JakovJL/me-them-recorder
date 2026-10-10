@@ -4,12 +4,12 @@
 // Nothing here imports Svelte — the bridge calls applyPhaseEvent and the
 // components read the resulting shape.
 
-// Canonical phase order. The stepper renders these in order; `merge` is only
-// shown (and only emitted by the bridge) when the summary runs in parts > 1.
+// Canonical phase order. The pipeline emits `merge` only for multi-part runs;
+// the scene renders the current real phase rather than inventing intermediate steps.
 export const PHASES = ['send', 'reason', 'write', 'merge', 'finalize'];
 
-// The stepper's visible steps for a run of `parts` requests: a single-part
-// run has nothing to merge, so the merge chip is hidden entirely.
+// Applicable phases for a run of `parts` requests. A single-part run has
+// nothing to merge; retained for phase consumers and contract tests.
 export function visiblePhases(parts) {
   return Math.floor(Number(parts) || 1) > 1
     ? PHASES

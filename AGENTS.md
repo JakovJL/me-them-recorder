@@ -11,7 +11,7 @@ deeper docs before changing the relevant area.
 saves the text in a `me/them` speaker split. Think Granola / Tactiq, but
 local-first.
 
-- Current release: **v0.1.0-alpha.268**. The canonical number lives in
+- Current release: **v0.1.0-alpha.292**. The canonical number lives in
   `config.APP_VERSION` — that constant is the single source of truth; the
   version line here and the `README.md` "Status" section must match it. Do
   NOT grow release narratives in either file: the per-release story through
@@ -47,6 +47,17 @@ local-first.
   Cerebras, or a Custom OpenAI-compatible server: SSE streaming with a live
   phase card, cooperative cancel, per-model chunk ceilings, reasoning on/off
   toggles, and a result footer with real provider token usage and cost.
+- **Interview** — opt-in answer suggestions on Call recordings (implemented
+  α.286, one-click answers α.288, releases not yet published): locally saved
+  CV/position/preferences, one-click Get answer on the committed
+  interviewer transcript with no question input (optional clarification in
+  a blank closed details block, ≤4 000 chars; empty/whitespace falls back
+  to the conversation; a long automatic turn never blocks), one
+  self-contained provider request per press carrying the full
+  conversation plus prior suggestions (the model finds the latest
+  interviewer request; no separate extraction call/classifier), honest per-model context budget
+  (never silent trim), and per-meeting `.interview.json` sessions
+  restored from history and included in Markdown export.
 - **Glossary** — templates with canonical terms + spelling variants (250 max)
   managed from one hub and one shared editor (global / template /
   per-meeting); AI drafting (reasoning-aware), a via-external-AI flow,
@@ -231,7 +242,7 @@ code.
   `pywebview` js_api bridge — the composition root that defines `WebApi` and
   inherits the per-domain mixins from the `gui/webapi/` package (`_common` shared
   helpers, plus `history`, `updates`, `models`, `glossary`, `settings`,
-  `analysis` mixins). The public js_api contract is unchanged by the split.
+  `analysis`, `interview` mixins). The public js_api contract is unchanged by the split.
   Transcription runs in a background daemon thread.
 - **Audio capture:** `sounddevice` + `PyAudioWPatch` (WASAPI loopback).
 - **Transcription:** four engines — WhisperX (local, GPU), native streaming
@@ -254,15 +265,15 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1323 tests; external APIs are mocked; Custom has a local mock-server smoke
-node --test --test-concurrency=1 frontend/tests/*.test.mjs
+pytest tests/ -v      # 1479 tests; external APIs are mocked; Custom has a local mock-server smoke
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 35 files, 771 tests
 ```
 
 `pytest` needs the project virtualenv: activate `.venv` first, or on Windows call
 `.venv\Scripts\python.exe -m pytest tests/ -v` directly. The system Python has
 none of the pinned dependencies, so a bare `pytest` there fails on
 `import webview` / `torch` / etc. — that is an environment problem, not a code
-regression. The `node --test` suite (27 files, 614 tests) is independent of the
+regression. The `node --test` suite (35 files, 771 tests) is independent of the
 virtualenv. Two autouse `conftest.py` guards keep the suite out of the
 developer's real profile: settings saves are stubbed and every `output` writer
 is redirected to a per-test temp directory (`tests/test_output_isolation.py`
@@ -292,7 +303,8 @@ pins this).
 | `live-runtime/` | Pinned transcribe.cpp C++ sidecar source and CMake build |
 | `packaging/` | PyInstaller onedir spec + Inno Setup definition; `packaging/README.md` is the release build runbook (read before changing the pipeline) |
 | `requirements-build.txt` | Pinned release-only build tooling |
-| `gui/` | `host.py` (pywebview window), `tray.py` (Windows tray), and `web_api.py` (js_api bridge composition root) plus `webapi/` (per-domain mixin modules: `_common`, `history`, `updates`, `models`, `glossary`, `settings`, `analysis`), no tkinter |
+| `pytest.ini` | pytest config (`pythonpath = tests` so test modules resolve their imports) |
+| `gui/` | `host.py` (pywebview window), `tray.py` (Windows tray), and `web_api.py` (js_api bridge composition root) plus `webapi/` (per-domain mixin modules: `_common`, `history`, `updates`, `models`, `glossary`, `settings`, `analysis`, `interview`), no tkinter |
 | `mcp/` | Read-only saved-meeting queries (`queries.py`), dependency-free stdio MCP JSON-RPC server (`server.py`, `__main__.py`), cwd-independent spawn launcher (`stdio.py`), and client registration for Claude Desktop, Cursor, ZCode, OpenCode (JSON) and Codex (TOML with parse-verify + rollback) (`registration.py`) |
 | `hotkey.py` | Windows `RegisterHotKey` manager for configurable global recording shortcuts |
 | `frontend/` | Vite + Svelte 5 web UI (recorder plus tabbed transcript/summary/Q&A workspace, sidebars, settings, toasts) |
@@ -301,16 +313,19 @@ pins this).
 | `templates.py` / `templates.json` | Validated atomic glossary-template store plus bundled starter templates |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
 | `audio/` | Device enumeration, `RecordingSession`, first-run mic probe, WAV/FLAC/Ogg Opus I/O, and the loopback media server that streams source audio to the player |
-| `transcribe/` | `pipeline`, WhisperX + Groq engines, `params`, `glossary`, `fallback`, `engine_pool`, `live` (Periodic chunks), `streaming` (native committed/tail coordinator), `native_engine` (final-only Parakeet/GigaAM offline), and `offline.py` (Nemotron offline replay) |
+| `transcribe/` | `pipeline`, WhisperX + Groq engines, `params`, `glossary`, `fallback`, `engine_pool`, `live` (Periodic chunks), `streaming` (native committed/tail coordinator), `silence` (shared raw-level silence gate), `native_engine` (final-only Parakeet/GigaAM offline), and `offline.py` (Nemotron offline replay) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
-| `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports |
+| `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports, plus `interview.py` (provider-neutral interview suggestions) |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1323 tests); `frontend/tests/` has 27 Node test files (614 tests) |
+| `tests/` | pytest suite (1479 tests); `frontend/tests/` has 35 Node test files (771 tests) |
 | `tools/` | Source installer, release builder, opt-in (on-request) review gate, Windows metadata/shortcuts, and `req.py` (requirement context pack + `--check` drift gate) |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the consolidated audit registry (`audits/README.md`), the per-feature superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12, compressed 2026-09-29 |
 | `PLANS.md` | **Working roadmap — the single source for "what's next"**: agreed feature priorities, user requests, research briefs, quick wins, and the per-feature process checklist (version bump, i18n, docs; review gate opt-in). When a planned feature enters development, its step-by-step implementation plan goes to `docs/superpowers/plans/` and its design spec to `docs/superpowers/specs/`; long-term product direction (knowledge base) lives in `docs/PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`. Update `PLANS.md` whenever priorities or user requests change. |
+| `DESIGN.md` | Recorder visual identity (colors, typography, shape, motion roles); runtime truth lives in `frontend/src/styles/theme.css` |
+| `UX-CONTRACT.md` | Durable cross-screen behavior contract (locales, accessibility target, timezone, business-context sources); behavior decisions only, no new runtime truth |
+| `premium-ui.json` | Machine-readable UI profile for the premium UI audit skill (locales, capabilities, unit/build/audit commands) |
 
 ## Deeper docs (read the sections the change touches)
 
@@ -324,6 +339,30 @@ commit as the code:
 - **User-facing overview:** [`README.md`](./README.md)
 - **Product requirements and QA:** [`docs/README.md`](./docs/README.md)
 - **Confluence article automation:** [`docs/CONFLUENCE_PUBLICATION_WORKFLOW.md`](./docs/CONFLUENCE_PUBLICATION_WORKFLOW.md) — read and follow before changing any Confluence article; draft approval and publication approval are separate gates.
+
+## Development workflow — branches and PR review
+
+Important features and fixes start in a descriptive `codex/` branch and reach
+`main` through a reviewed pull request. Preserve unrelated dirty work and stage
+only the task's files. Use the authorization already given for the task; commit,
+push, and PR publication never authorize merge, release, or deployment.
+
+The owner's Hoplite automation uses GitHub PR **Opened** and **Updated** events.
+Hoplite reviews and reports only: no source edits, commits, pushes, or merging.
+Codex remains responsible for independent diff review, appropriate local tests,
+and Windows/GPU/audio verification. A cloud report cannot replace those checks.
+
+**After opening or updating a PR, wait for the human owner to say the review
+finished. Do not poll Hoplite or GitHub review status, schedule monitoring, or
+start repeated reviews.** When notified, read the actual report, verify its PR
+and exact head SHA, investigate every finding, fix confirmed problems in the
+same branch, test and push within the existing authorization, then wait for the
+next human notification. An outdated review does not accept the latest code.
+Merge, release, and deployment need separate owner authorization.
+
+Full workflow and first-pilot checklist:
+[`docs/DEVELOPMENT_WORKFLOW.md`](./docs/DEVELOPMENT_WORKFLOW.md).
+GitHub Actions is proposed, not implemented; `cmdc` remains independently opt-in.
 
 ## Review gate (`cmdc`) — only on the user's explicit request
 

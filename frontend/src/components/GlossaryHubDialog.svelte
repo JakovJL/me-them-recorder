@@ -614,7 +614,7 @@
   .hub-list {
     display: flex; flex-direction: column; gap: 6px;
     padding: 12px; border-right: 1px solid var(--border);
-    overflow-y: auto; min-height: 0;
+    overflow-y: auto; overscroll-behavior: contain; min-height: 0;
   }
   .hub-search { margin-bottom: 2px; }
   .hub-new { justify-content: flex-start; }
@@ -634,7 +634,7 @@
   .hub-empty { margin: 2px 0; }
   .hub-editor {
     display: flex; flex-direction: column; gap: 8px;
-    padding: 12px; min-height: 0; overflow-y: auto;
+    padding: 12px; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   }
   .hub-editor-head { display: flex; align-items: center; gap: 8px; }
   .hub-name { flex: 1; min-width: 0; }

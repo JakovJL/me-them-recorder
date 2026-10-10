@@ -81,7 +81,7 @@ def test_engine_converts_segments_and_uses_hint(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "transcribe.native_engine.validate_model", lambda model_id: model_path
     )
-    monkeypatch.setattr("transcribe.native_engine.load_audio_mono", lambda path: np.ones(16000, dtype=np.float32) * 0.1)
+    monkeypatch.setattr("transcribe.native_engine.load_audio_mono", lambda path, **kwargs: np.ones(16000, dtype=np.float32) * 0.1)
     client = _FakeClient([
         {"t0_ms": 100, "t1_ms": 900, "text": " привет "},
         {"t0_ms": 900, "t1_ms": 1200, "text": "  "},
@@ -108,7 +108,7 @@ def test_engine_uses_hint_for_segment_language_when_runtime_reports_none(
     )
     monkeypatch.setattr(
         "transcribe.native_engine.load_audio_mono",
-        lambda path: np.ones(16000, dtype=np.float32) * 0.1,
+        lambda path, **kwargs: np.ones(16000, dtype=np.float32) * 0.1,
     )
     client = _FakeClient([
         {"t0_ms": 0, "t1_ms": 500, "text": "привет"},
@@ -130,7 +130,7 @@ def test_engine_prefers_runtime_language_for_segments_on_auto(tmp_path, monkeypa
     )
     monkeypatch.setattr(
         "transcribe.native_engine.load_audio_mono",
-        lambda path: np.ones(16000, dtype=np.float32) * 0.1,
+        lambda path, **kwargs: np.ones(16000, dtype=np.float32) * 0.1,
     )
     client = _FakeClient([
         {"t0_ms": 0, "t1_ms": 500, "text": "hello"},
@@ -142,9 +142,10 @@ def test_engine_prefers_runtime_language_for_segments_on_auto(tmp_path, monkeypa
     assert [s.language for s in segments] == ["en"]
 
 
-def test_engine_quiet_track_still_decodes_when_scoped(tmp_path, monkeypatch):
-    """A recording that never clears the silence floor must still reach the
-    model (hard-split at the cap), not silently save an empty transcript."""
+def test_engine_flat_quiet_track_saves_empty_transcript(tmp_path, monkeypatch):
+    """A flat near-silent track (constant noise / silence, no dynamics) must
+    not reach the decoder: normalized +30 dB it would only hallucinate fluent
+    speech across a channel where nobody spoke."""
     from live_model_manager import find_live_model
 
     info = find_live_model("parakeet-tdt-0.6b-v3-Q5_K_M")
@@ -154,7 +155,47 @@ def test_engine_quiet_track_still_decodes_when_scoped(tmp_path, monkeypatch):
     )
     samples = np.ones(16000 * 200, dtype=np.float32) * 0.0001
     monkeypatch.setattr(
-        "transcribe.native_engine.load_audio_mono", lambda path: samples
+        "transcribe.native_engine.load_audio_mono",
+        lambda path, **kwargs: samples,
+    )
+
+    class _SpanClient(_FakeClient):
+        def __init__(self):
+            super().__init__([])
+            self.begins = 0
+
+        def offline_begin(self, language=""):
+            self.begins += 1
+            return {}
+
+    client = _SpanClient()
+    engine = NativeOfflineEngine(info.id, client=client)
+    segments = engine.transcribe("x.wav", TranscribeParams(language="en"))
+
+    assert client.begins == 0
+    assert segments == []
+
+
+def test_engine_quiet_dynamic_track_still_decodes_when_scoped(tmp_path, monkeypatch):
+    """A very quiet recording whose speech still peaks far over its noise
+    floor must still reach the model (hard-split at the cap), not silently
+    save an empty transcript."""
+    from live_model_manager import find_live_model
+
+    info = find_live_model("parakeet-tdt-0.6b-v3-Q5_K_M")
+    monkeypatch.setattr(
+        "transcribe.native_engine.validate_model",
+        lambda model_id: tmp_path / info.filename,
+    )
+    # Speech bursts at -66 dBFS clear neither the absolute -50 dBFS floor
+    # nor the adaptive one (it never drops below -60 dBFS), but the 25+ dB
+    # gap over the -90 dBFS floor marks the track as real speech.
+    samples = np.full(16000 * 200, 3e-5, dtype=np.float32)
+    samples[16000 * 10 : 16000 * 12] = 5e-4
+    samples[16000 * 100 : 16000 * 102] = 5e-4
+    monkeypatch.setattr(
+        "transcribe.native_engine.load_audio_mono",
+        lambda path, **kwargs: samples,
     )
 
     class _SpanClient(_FakeClient):
@@ -183,6 +224,42 @@ def test_engine_quiet_track_still_decodes_when_scoped(tmp_path, monkeypatch):
     assert segments[1].start == 120.0
 
 
+def test_engine_gates_silence_on_raw_levels_not_normalized(
+    tmp_path, monkeypatch,
+):
+    """Regression: a near-silent mic track (silent observer) with one loud
+    blip must decode ONLY the blip's span. The old whole-track normalize
+    (+30 dB) lifted the noise floor above the silence floor and the decoder
+    hallucinated speech across the entire meeting."""
+    from live_model_manager import find_live_model
+
+    info = find_live_model("parakeet-tdt-0.6b-v3-Q5_K_M")
+    monkeypatch.setattr(
+        "transcribe.native_engine.validate_model",
+        lambda model_id: tmp_path / info.filename,
+    )
+    # -74 dBFS noise floor: raw it stays below the -50 dBFS floor; after the
+    # old +30 dB normalize it would clear the floor and decode as "speech".
+    samples = np.full(16000 * 60, 2e-4, dtype=np.float32)
+    samples[16000 * 10 : 16000 * 12] = 0.05  # the only real acoustic event
+    monkeypatch.setattr(
+        "transcribe.native_engine.load_audio_mono",
+        lambda path, **kwargs: samples,
+    )
+
+    client = _FakeClient([
+        {"t0_ms": 0, "t1_ms": 1500, "text": "okay"},
+    ])
+    engine = NativeOfflineEngine(info.id, client=client)
+    segments = engine.transcribe("x.wav", TranscribeParams(language="en"))
+
+    assert client.durations == [2.0]
+    assert [(s.start, s.end, s.text) for s in segments] == [(10.0, 11.5, "okay")]
+    # The selected span is normalized on its own before the decode: the raw
+    # 0.05 amplitude must arrive amplified to a healthy decoding level.
+    assert max(int(abs(client.fed[0]).max()), 1) > 20000
+
+
 def test_engine_caps_unchunked_model_spans(tmp_path, monkeypatch):
     """A final-only Parakeet (chunk_seconds=0) must not decode a whole
     meeting in one offline span: the runtime's Vulkan buffers scale with the
@@ -198,7 +275,7 @@ def test_engine_caps_unchunked_model_spans(tmp_path, monkeypatch):
     minutes = 10
     samples = np.ones(16000 * 60 * minutes, dtype=np.float32) * 0.2
     monkeypatch.setattr(
-        "transcribe.native_engine.load_audio_mono", lambda path: samples
+        "transcribe.native_engine.load_audio_mono", lambda path, **kwargs:samples
     )
 
     class _SpanClient(_FakeClient):
@@ -257,7 +334,7 @@ def test_engine_collapses_client_failures_to_native_offline_error(
     )
     monkeypatch.setattr(
         "transcribe.native_engine.load_audio_mono",
-        lambda path: np.ones(16000, dtype=np.float32) * 0.1,
+        lambda path, **kwargs: np.ones(16000, dtype=np.float32) * 0.1,
     )
 
     class _BrokenClient(_FakeClient):
@@ -288,7 +365,7 @@ def test_engine_surfaces_offline_feed_worker_errors(
     )
     monkeypatch.setattr(
         "transcribe.native_engine.load_audio_mono",
-        lambda path: np.ones(16000, dtype=np.float32) * 0.1,
+        lambda path, **kwargs: np.ones(16000, dtype=np.float32) * 0.1,
     )
     client = LiveRuntimeClient(model_root=tmp_path)
 
@@ -313,7 +390,7 @@ def test_engine_lets_progress_callback_errors_escape(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(
         "transcribe.native_engine.load_audio_mono",
-        lambda path: np.ones(16000, dtype=np.float32) * 0.1,
+        lambda path, **kwargs: np.ones(16000, dtype=np.float32) * 0.1,
     )
 
     class _Cancelled(Exception):
@@ -345,7 +422,7 @@ def test_engine_offsets_each_span_for_a_chunked_model(tmp_path, monkeypatch):
     silence = np.zeros(16000 * 2, dtype=np.float32)
     samples = np.concatenate([loud, silence, loud])
     monkeypatch.setattr(
-        "transcribe.native_engine.load_audio_mono", lambda path: samples
+        "transcribe.native_engine.load_audio_mono", lambda path, **kwargs:samples
     )
 
     class _SpanClient(_FakeClient):

@@ -2,6 +2,7 @@
   import {
     liveTranscript, liveUnstable, liveActive, settings, liveThemName, transcriptionStage, liveState, liveLag, liveLagKnown,
     liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
+    interviewSession,
   } from '../lib/store.js';
   import { speakerLabel } from '../lib/speaker.js';
   import { t, msg } from '../lib/i18n.svelte.js';
@@ -13,6 +14,11 @@
   import { displayModel } from '../lib/format.js';
 
   $: visible = $liveActive;
+  // Interview scenario owns its own question flow (InterviewPanel): the
+  // ordinary live Q&A thread and composer hide while the scenario is on, so
+  // two answer threads never compete. Transcript, tails, lag, and clock are
+  // untouched — the drawer keeps showing the conversation either way.
+  $: ordinaryQa = !$interviewSession.enabled;
   // A cold local engine loads its model on the first chunk; the backend
   // reports it as the loading_model stage so the drawer says what is
   // actually happening instead of "Waiting for the first speech…".
@@ -149,7 +155,7 @@
 </script>
 
 {#if visible}
-  <div class="live-drawer" aria-live="polite">
+  <div class="live-drawer">
     <div class="live-head">
       <span class="hint live-sub">{$t('live.title')}</span>
       <button class="btn btn-icon btn-sm live-copy" on:click={copyLive} title={$t('live.copy')} aria-label={$t('live.copy')}>
@@ -189,7 +195,7 @@
       {#if $liveTranscript.length === 0 && !$liveUnstable.me && !$liveUnstable.them && !modelLoading && !processing}
         <div class="hint live-empty">{$t('live.empty')}</div>
       {/if}
-      {#if $liveQuestionHistory.length || liveAsking || $liveQuestionError}
+      {#if ordinaryQa && ($liveQuestionHistory.length || liveAsking || $liveQuestionError)}
         <div class="qa-thread">
           {#each $liveQuestionHistory as item}
             <div class="qa-exchange">
@@ -221,7 +227,7 @@
               <div class="qa-answer panel">
                 <div class="eyebrow accent qa-label">{$t('questions.searching')}</div>
                 <div class="typing"><span></span><span></span><span></span></div>
-                {#if $liveQuestionProgress[1]}<div class="hint qa-progress">{$t('questions.processed', { done: $liveQuestionProgress[0], total: $liveQuestionProgress[1] })}</div>{/if}
+                {#if $liveQuestionProgress[1] > 0}<div class="hint qa-progress" role="progressbar" aria-label={$t('questions.searching')} aria-valuemin="0" aria-valuemax={$liveQuestionProgress[1]} aria-valuenow={Math.min($liveQuestionProgress[1], Math.max(0, $liveQuestionProgress[0]))}>{$t('questions.processed', { done: $liveQuestionProgress[0], total: $liveQuestionProgress[1] })}</div>{/if}
                 <button class="btn btn-danger btn-sm" on:click={cancelLiveQuestion}><X size={13} />{$t('questions.cancel')}</button>
               </div>
             </div>
@@ -230,7 +236,7 @@
             <!-- The async failure has no other home: the drawer stays open
                  while the user watches the transcript, so the card sits in
                  the thread with the same Retry affordance as QuestionsView. -->
-            <div class="qa-error notice danger" role="alert">
+            <div class="qa-error notice danger">
               <div><strong>{$t('questions.failed')}</strong><span>{$msg($liveQuestionError)}</span></div>
               {#if lastSubmitted}<button class="btn btn-ghost btn-sm" on:click={retryLiveQuestion} disabled={liveAsking}>{$t('questions.retry')}</button>{/if}
             </div>
@@ -238,6 +244,7 @@
         </div>
       {/if}
     </div>
+    {#if ordinaryQa}
     <footer class="qa-composer-wrap">
       <div class="qa-composer focus-halo">
         <textarea
@@ -251,6 +258,7 @@
         <button class="btn btn-primary qa-send" on:click={submitLiveQuestion} disabled={liveAsking || !qaText.trim()} aria-label={$t('questions.send')}><ArrowUp size={16} /></button>
       </div>
     </footer>
+    {/if}
   </div>
 {/if}
 

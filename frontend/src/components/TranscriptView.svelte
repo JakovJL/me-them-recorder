@@ -5,6 +5,7 @@
     transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
     transcriptDraft, transcriptQuality, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
     glossaryTemplates, glossaryAutoApplied, hasWav, modelsState, localSetup,
+    recState, transcriptionStage, transcriptionProgress, view, meetingTab,
   } from '../lib/store.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
   import { glossaryAutoApplyVisible } from '../lib/glossary.js';
@@ -20,6 +21,9 @@
   import Expandable from './Expandable.svelte';
   import TemplatePickerDialog from './TemplatePickerDialog.svelte';
   import ImproveTranscriptDialog from './ImproveTranscriptDialog.svelte';
+  import { floatingPopup } from '../lib/popup.js';
+  import TranscriptionProgress from './TranscriptionProgress.svelte';
+  import { transcriptionSession, postTranscriptionRunning } from '../lib/transcription-presentation.js';
 
   let namesOpen = false;
   let namesSaving = false;
@@ -40,14 +44,37 @@
   // The "Quick transcript is ready" notice behaves like a notification: it
   // auto-dismisses after a few seconds (or on the first transcript scroll or
   // the manual ×), while the persistent "Improve" action stays in the head row
-  // so the capability is never lost. While an improvement runs, the same strip
-  // switches to progress + Cancel and never auto-hides.
+  // so the capability is never lost. The common cassette card owns progress
+  // and Cancel while an improvement/final pass runs; the text stays available.
   let quickDismissed = false;
   let quickTimer;
   let moreOpen = false;
+  let moreEl;
+  let moreButton;
+  let morePanel;
+  const moreId = 'transcript-actions';
+
+  function closeMore(restore = true) {
+    moreOpen = false;
+    if (restore) moreButton?.focus({ preventScroll: true });
+  }
+
+  function moreKeydown(event) {
+    if (moreOpen && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMore();
+    }
+  }
+
+  function outsideMore(event) {
+    if (moreOpen && !moreEl?.contains(event.target) && !morePanel?.contains(event.target)) {
+      closeMore(event.type === 'mousedown');
+    }
+  }
 
   $: quickReady = $transcriptQuality === 'quick' && $transcriptionState !== 'running';
-  $: quickImproving = $transcriptQuality === 'quick' && $transcriptionState === 'running';
+  $: processing = postTranscriptionRunning($transcriptionState, $recState);
   // Nemotron provenance: its quick draft can still be upgraded by a fast
   // offline full-file decode (``transcribe_last`` re-runs the saved sources
   // through the settings engine), so the quick notice carries that action
@@ -105,11 +132,6 @@
     }
     improveOpen = false;
     showToast($t('improve.started'), 'info');
-  }
-
-  async function cancelImprovement() {
-    const result = await call('cancel_transcription');
-    if (!result?.ok) showToast($msg(result?.error), 'error');
   }
 
   function openTemplatePicker() {
@@ -336,6 +358,8 @@
   }
 </script>
 
+<svelte:window on:mousedown={outsideMore} on:focusin={outsideMore} />
+
 <section class="transcript-view">
   <!-- One head row: search grows, the primary Copy + an overflow menu absorb
        the secondary actions, so nothing ever wraps into a ragged second line. -->
@@ -356,32 +380,34 @@
         </button>
       {/if}
       <button class="btn btn-primary" on:click={copyTranscript} disabled={$transcript.length === 0}>{$t('transcript.copy')}</button>
-      <div class="more">
+      <div class="more" bind:this={moreEl}>
         <button
+          bind:this={moreButton}
           class="btn btn-ghost btn-icon"
           on:click={() => (moreOpen = !moreOpen)}
           aria-label={$t('transcript.more')}
           title={$t('transcript.more')}
-          aria-haspopup="menu"
           aria-expanded={moreOpen}
+          aria-controls={moreOpen ? moreId : undefined}
+          on:keydown={moreKeydown}
         ><MoreHorizontal size={17} /></button>
         {#if moreOpen}
-          <button class="menu-backdrop" aria-hidden="true" tabindex="-1" on:click={() => (moreOpen = false)}></button>
-          <div class="more-menu panel" role="menu" aria-label={$t('transcript.more')}>
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+          <div class="more-menu panel" id={moreId} bind:this={morePanel}
+            use:floatingPopup={{ anchor: moreButton, align: 'end', minWidth: 230 }}
+            role="group" aria-label={$t('transcript.more')} on:keydown={moreKeydown}>
             <button
               class="more-item"
-              role="menuitem"
-              on:click={() => { moreOpen = false; openTemplatePicker(); }}
+              on:click={() => { closeMore(); openTemplatePicker(); }}
               disabled={transcriptBusy}
             >{$t('transcript.templateApply')}</button>
             {#if templateUndo}
-              <button class="more-item" role="menuitem" on:click={() => { moreOpen = false; undoTemplateApply(); }}>{$t('transcript.templateUndo')}</button>
+              <button class="more-item" on:click={() => { closeMore(); undoTemplateApply(); }}>{$t('transcript.templateUndo')}</button>
             {/if}
             {#if canNameSpeakers}
               <button
                 class="more-item"
-                role="menuitem"
-                on:click={() => { moreOpen = false; openSpeakerNames(); }}
+                on:click={() => { closeMore(); openSpeakerNames(); }}
                 disabled={$transcriptDraft || $transcriptionState === 'running'}
               >{$t('transcript.speakerNames')}</button>
             {/if}
@@ -476,18 +502,6 @@
       </div>
     {/if}
   </Expandable>
-  <Expandable open={quickImproving}>
-    {#if quickImproving}
-      <div class="quick-notice notice accent" role="status">
-        <div class="quick-copy">
-          <strong>{$t('quick.improvingTitle')}</strong>
-          <span>{$t('quick.improvingDesc')}</span>
-        </div>
-        <button class="btn btn-ghost" on:click={cancelImprovement}>{$t('quick.cancel')}</button>
-      </div>
-    {/if}
-  </Expandable>
-
   <!-- The glossary auto-apply card: the deterministic post pass rewrote
        spelling variants after the last commit (the backend applies before
        the disk write, so this card, the workspace, and the saved files
@@ -515,6 +529,14 @@
   </Expandable>
 
   <div class="transcript-body" on:scroll={() => { if (quickReady && !nemotronEngine) quickDismissed = true; }}>
+    <!-- Share the existing scroller with the text. A short window must not
+         let the cassette collapse the usable transcript area to zero. -->
+    {#if processing && $transcriptionSession}
+      <TranscriptionProgress
+        compact session={$transcriptionSession} stage={$transcriptionStage} progress={$transcriptionProgress}
+        active={$view === 'transcript' && $meetingTab === 'transcript'}
+      />
+    {/if}
     {#each filtered as segment}
       <article
         class="line {speakerClass(segment.speaker)} line-settle"
@@ -566,10 +588,10 @@
   .head-actions { margin-left: auto; display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
   .head-actions .improve { color: var(--accent-ink); }
   .more { position: relative; }
-  .menu-backdrop { position: fixed; inset: 0; z-index: 60; border: none; background: transparent; cursor: default; }
   .more-menu {
-    position: absolute; top: calc(100% + 6px); right: 0; z-index: 61;
-    min-width: 230px; padding: 5px; display: flex; flex-direction: column; gap: 2px;
+    position: fixed; inset: auto; z-index: 61; margin: 0;
+    padding: 5px; display: flex; flex-direction: column; gap: 2px;
+    overflow-y: auto; overscroll-behavior: contain;
     /* A floating popup over live text needs an opaque surface: the shared
        .panel recipe paints --card-bg, which is translucent by design and
        let the transcript bleed through. Same local surface as the
@@ -581,6 +603,7 @@
     display: flex; align-items: center; gap: 9px; padding: 8px 10px;
     border: none; border-radius: var(--radius-sm); background: transparent;
     color: var(--text); font-size: var(--font-size-control); text-align: left; cursor: pointer;
+    overflow-wrap: anywhere;
   }
   .more-item:hover:not(:disabled) { background: var(--surface-subtle); }
   .more-item:active:not(:disabled) { background: var(--surface-chip); }

@@ -16,7 +16,13 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.268"
+APP_VERSION = "0.1.0-alpha.292"
+
+# Single source for the HTTP User-Agent on every outbound request
+# (analysis transports, updater, credential checks). Groq/Cerebras sit
+# behind Cloudflare, which 403s (error 1010) the bare python-urllib
+# signature, so all outbound HTTP must carry this header.
+USER_AGENT = f"MeThemRecorder/{APP_VERSION}"
 
 # Public binary-only repository used by the built-in updater. The private
 # source repository is intentionally not queried by installed applications.

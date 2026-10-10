@@ -25,7 +25,8 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
 - **`gui/web_api.py`** — the `pywebview` js_api composition root: it keeps
   `__init__`, the event pump, and cross-domain plumbing, and inherits the
   domain mixins from `gui/webapi/` (`HistoryMixin`, `UpdatesMixin`,
-  `ModelsMixin`, `GlossaryMixin`, `SettingsMixin`, `AnalysisMixin`; shared
+  `ModelsMixin`, `GlossaryMixin`, `SettingsMixin`, `AnalysisMixin`,
+  `InterviewMixin`; shared
   helpers in `gui/webapi/_common.py`). The public js_api contract is
   unchanged by the split — every method stays reachable on the same
   `WebApi` object, so frontend, tray, and tests are unaffected. Every
@@ -107,7 +108,11 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `download_model` / `download_live_model` fetches exactly it. A call with
   no `model` (the sidebar's Type toggle, which has no confirm behind it)
   therefore keeps the dialog when the remembered model is missing instead of
-  silently activating an engine with nothing to run — `set_model`,
+  silently activating an engine with nothing to run. Picking Groq also fires
+  a background cloud probe: next to the `warn.cloudEngine` toast a failed
+  probe pushes a second localized `warn` (`error.cloudRegionBlocked` /
+  `error.cloudKeyRejected` / `error.cloudUnreachable`), so a region-blocked
+  Groq is known at pick time, before any recording — `set_model`,
   `set_language`
   (the **transcription** language;
   `set_ui_language` is the interface locale), `set_local_device`
@@ -150,6 +155,33 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `set_analysis_reasoning`, `ask_transcript` (→ `{ok, recent_questions}` on
   admission — the freshly updated ring the caller folds into the settings
   store), `cancel_question`, `ask_live_question`, `cancel_live_question`.
+- **Interview (INT-001..007):** `set_interview_profile(profile, enabled)`
+  (explicit preparation save; over-limit text / unknown language rejected,
+  never clipped; the scenario toggle refused while capture/save/
+  transcription/batch owns the workspace), `get_interview_session()`,
+  `ask_interview_answer(question="")` (one-click conversation mode: empty
+  means the model finds the latest interviewer request in the frozen
+  full conversation — no separate extraction call; only non-blank
+  explicit clarification, ≤4 000 chars, travels as `current_question`
+  while a long automatic turn never blocks; one press freezes
+  question/profile/full-conversation snapshot; a second press while
+  running admits nothing),
+  `retry_interview_answer()` (re-runs the frozen failed snapshot),
+  `cancel_interview_answer()` (frees the slot, history survives),
+  `save_interview_session()` (retries a failed sidecar write, RAM
+  survives). Every reply is `{ok, error?, session?}` with the full
+  snapshot (`enabled, session_id, active, profile, state
+  idle/running/ready/error, question, submitted_question, job_id,
+  draft{answer,details}, history, error, save_error`); even a synchronous
+  refusal carries the snapshot so it has a visible place. Errors are the
+  same locale-agnostic `{key, params}` payloads (`error.interview*` /
+  `warn.interviewSidecarIgnored`, new keys translated in all 15 locales).
+  Requires Call mode with live transcription on; the final-only `native`
+  engine is refused (`error.interviewEngineFinalOnly`) — never an
+  automatic switch, download, or provider change. The thin wrappers live
+  in `lib/interview.js` with one shared in-flight job promise, so a
+  double press of Get answer / Retry creates exactly one backend job
+  (Cancel always passes through).
 - **Providers / credentials:** `set_analysis_provider`,
   `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`,
@@ -231,7 +263,8 @@ timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `analysis_progress`, `analysis_phase`, `analysis_error`, `analysis_done`,
 `analysis_saved`, `analysis_job`,
 `question_state`, `question_progress`, `question_error`, `question_done`,
-`question_reset`, `question_restore`, `meeting_history`, `meeting_loaded`,
+`question_reset`, `question_restore`, `interview_session`,
+`interview_delta`, `interview_question`, `meeting_history`, `meeting_loaded`,
 `meeting_context`, `transcript_draft`, `draft_saved`, `transcript_quality`,
 `glossary_auto_applied`, `update`, `models_state`, `model_download`,
 `live_download`, `local_setup`, `glossary_templates`, `mic_test_level`,
@@ -253,12 +286,23 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   `transcription_state=running`, so the meeting-meta fields and view
   navigation stay available for the whole live recording (only the actual
   final pass hides the fields and locks the views).
-- `live_lag` (streaming worker only): seconds the drawer's text is behind
-  the recording clock — captured-but-not-yet-fed audio plus voiced audio fed
-  without text back, so a slow runtime grows honestly instead of resetting on
-  partial updates. `liveLag` / `liveLagKnown` distinguish "caught up" from
-  "not measured" (the chunked worker never sends one); the drawer warns once
-  per recording past 10 s through the message log, shows the reading
+- `live_lag` (streaming worker only): seconds of captured audio awaiting
+  processing/text — the worst started channel's own captured-audio backlog
+  (captured-but-not-yet-processed, with gated quiet counted as processed so
+  skipping silence never fabricates lag; never-started channels ignored).
+  Each reference is the newest captured chunk end, capped at the
+  pause-excluded recording clock: an idle loopback freezes it and resumed
+  compact timestamps leave no permanent offset. The backlog is added to
+  definite voiced audio fed without text back (the stronger RMS speech
+  threshold, separately from the conservative silence gate), so low-level
+  room tone does not accumulate as missing speech. This is an input-backlog /
+  no-text-stall estimate, not measured per-word acoustic latency: native live
+  uses R=13 on compatible runtimes (1040 ms lookahead), and stable-word /
+  sentence commitment can add delay after input is accepted. A slow runtime grows honestly instead
+  of resetting on partial updates and a lagging `them` can no longer hide
+  behind a caught-up `me`. `liveLag` / `liveLagKnown` distinguish "caught up"
+  from "not measured" (the chunked worker never sends one); the drawer warns
+  once per recording past 10 s through the message log, shows the reading
   continuously, and switches to a warning tone past 5 s; one summary line
   is logged per session.
 - `analysis_phase` (two payload shapes): coarse dicts `{"phase":
@@ -272,16 +316,27 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   Deltas are throttled to 4/s by the bridge; `lib/analysisPhases.js` folds
   them into the `analysisPhase` store and ignores unknown `type`/`phase`
   values.
-- `analysis_done` with a **null** payload is not terminal: `load_meeting`
-  re-emits it while the opened meeting's job is still running, so the live
-  `analysisPhase` state — including the run's clock origin — survives the
-  workspace remount; a real result retires it, and terminal paths also
-  clear it via `phase: idle` / `analysis_state` leaving `running`.
+- `question_done` appends `{question, answer}` to the 50-entry history. For a
+  saved transcript, the backend atomically writes its `.qa.json` before this
+  event, independently of summary autosave. Failed writes retain the answer
+  and emit localized `warn.questionSaveFailed`; the transcript's Save retries
+  the chat write. Reopening reads the latest sidecar under the completion locks.
+  Only
+  completion of an active request creates the frontend-only `questionCompletion`
+  marker `{entry, stem, at}`; it is neither persisted nor a new bridge payload.
+  Restore/reset, startup hydration, workspace changes, a new request, error
+  and cancellation clear it. The Questions view uses its identity and expiry
+  to distinguish a fresh result from saved history without delaying ready.
+- `analysis_done` is also a workspace snapshot: `load_meeting` can re-emit
+  either null or a previous saved result during a refresh. Neither retires
+  `analysisPhase` or its clock origin; terminal paths clear it via `phase:
+  idle` / `analysis_state` leaving `running`. Refresh start preserves the
+  previous result; success replaces it, error/cancel keeps it available.
 - `analysis_saved` (bool): whether the summary currently in `$analysis` is
   already on disk. The backend seeds it on meeting load, on a successful
   manual save, and with the fresh-run autosave outcome (so auto-save-on
-  with an unsaved transcript honestly reads unsaved); a new run start or a
-  workspace clear resets it to `false` (fail-open: Save stays possible).
+  with an unsaved transcript honestly reads unsaved). A workspace clear resets
+  it to `false`; a refresh keeps the previous result's saved flag until success.
   The Summary actions row disables with a **Saved** label on `true`.
 - `analysis_job` (bool) / `analysisJobRunning`: whether a summary job is
   running anywhere, independent of `analysis_state` — `load_meeting`
@@ -332,6 +387,21 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   recording (`loaded` false) from editing the open saved meeting
   (prefilled, persisted straight into it). `exit_confirm` opens the
   exit-confirm modal while analysis or Q&A runs.
+- `interview_session` replaces the whole `interviewSession` store
+  (`lib/interview.js:normalizeInterviewSnapshot` accepts the direct
+  snapshot or the `{ok, session}` wrapper; unknown states fall back to
+  `idle`). `interview_delta` (`{session_id, job_id, draft}`) only fills
+  the draft when it matches the CURRENT running job
+  (`matchInterviewDelta`: same session AND job ids while still running —
+  a late answer of a cancelled task can never revive it or start a new
+  one). `interview_question` (`{session_id, question}`) updates the
+  automatic choice for the current session only and never touches the
+  manual edit store (`matchInterviewQuestion`); a typed correction
+  survives new lines, errors, and stale snapshots until "Use conversation"
+  resets it. On `state: recording` the frontend authoritatively clears to
+  an empty session (keeping the toggle + saved preparation); a plain
+  meeting restore clears the stale tab while a restored interview meeting
+  follows with its own `interview_session` event.
 
 ### Initial state
 
@@ -354,7 +424,11 @@ default `true`), `sound_volume` (0..1, default `0.6`),
 `custom_api_profiles` + `custom_api_active_id` — the profile list the panel
 edits, while the two single fields above remain the ACTIVE profile's
 projection — `analysis_focus`); `local_setup`; the global hotkeys; the global
-`glossary` and the ephemeral, non-persisted `meeting_glossary`; the fixed
+`glossary` and the ephemeral, non-persisted `meeting_glossary`; the
+interview preparation (`interview_enabled`, `interview_profile` with
+`cv_text`/`position`/`instructions`/`language`) and the full
+`interview_session` snapshot (direct snapshot or `{ok, session}`
+wrapper); the fixed
 public `contact` payload; `transcript_is_draft`; `first_run_offer`
 (`"fresh"` / `"stuck"` / `null`, mapped by `bridge.applyFirstRunOffer`
 onto `guideState`); `glossary_templates`; `settings.recent_questions`; and
@@ -386,12 +460,18 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 
 - `bridge.js` — wraps `window.pywebview.api`: the `poll()` loop and event
   dispatch into stores; `showToast(message, kind, target)` (the
-  four-second banner; `error`/`warn` also record into the session message
+  banner with four seconds of unpaused reading time; `error`/`warn` also record into the session message
   log via `pushMessage`; `target` = `{view, meetingTab}` jump for the
   log); theme/style/motion/locale application; startup waits for the real
   `pywebviewready` event before reading initial settings. The fake browser
   API exists only behind Vite's compile-time `DEV` flag, so it never ships
   in production bundles.
+- `feedback.js` — independent polite/urgent announcement queues, latest pending
+  stage per operation channel, locale-at-delivery translation, and pauseable
+  toast lifetime (independent pointer/focus reasons). Bridge events announce
+  coarse state changes, not token/clock/byte ticks; terminal summary/Q&A statuses
+  distinguish actual completion from replaying a saved meeting. Inline errors
+  remain readable but do not repeat the shared alert. No focus is moved by speech.
 - `i18n/` — **single source of truth** for all UI text: `index.js` (public
   API: `messages`, `UI_LANGUAGES`, `translate`, `translatePlural`,
   `translateMsg`), `interpolate.js` (`{{param}}`, numeric `{{#if n > 1}}`,
@@ -401,7 +481,8 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   (`nemotron-feature.js`, `native-feature.js`, `messages-feature.js`,
   `live-feature.js`, `glossary-feature.js`, …) spread into all 15 locale
   dictionaries so a feature's cross-locale contract stays reviewable in
-  one file. Adding a language = a dictionary + a plural rule +
+  one file (`interview-feature.js` spreads the whole interview contract
+  into all 15 dictionaries). Adding a language = a dictionary + a plural rule +
   `UI_LANGUAGES` + the matching backend `config.UI_LANGUAGES` entry.
 - `i18n.svelte.js` — reactive wrapper: the `locale` writable store and the
   `$t` / `$nt` / `$msg` derived translators (imperative modules use
@@ -429,7 +510,48 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   transcript, analysis/Q&A, save flags, and the current-meeting identity
   plus the ephemeral meeting glossary and them name — persisted history
   and source files are not deleted; `bridge.js` mirrors `meetingGlossary`
-  edits and resets to the backend via `set_meeting_glossary`).
+  edits and resets to the backend via `set_meeting_glossary`). An
+  unsaved interview session (`save_error`) survives this reset — wiping
+  it would discard the in-memory session the SaveRetry action still has
+  to persist; the authoritative Start clear (bridge `state: recording`)
+  owns the fresh-session reset, and a running interview job blocks the
+  reset like any other worker. Interview stores add
+  `getInterviewRevision` / `bumpInterviewRevision`: the authoritative
+  `interview_session` event, the accepted-Start clear, the `meeting_loaded`
+  clear, an explicit clean recording reset, and init hydration bump the revision, so an older API reply that
+  captured a prior revision is dropped instead of restoring a stale view.
+- `interview.js` — the interview scenario's pure contract next to thin
+  API wrappers (`setInterviewProfile`, `refreshInterviewSession`,
+  `askInterviewAnswer`, `retryInterviewAnswer`, `cancelInterviewAnswer`,
+  `saveInterviewSession`, `resetManualEdit`), so Node tests drive it
+  without a window: `INTERVIEW_LIMITS` (cv 40000 / position 2000 /
+  instructions 4000 / question 4000, mirrored from the backend —
+  over-limit rejected, never clipped), `validateProfile`,
+  `normalizeInterviewSnapshot` (history REPLACED wholesale, never
+  appended), `matchInterviewDelta` / `matchInterviewQuestion` (session+job
+  epoch guards: a delta never revives a cancelled task, a question event
+  never touches the manual edit), `effectiveQuestion` (legacy preview helper:
+  manual text or `session.question`; the ordinary request sends `""`),
+  `resetManualEdit` (drops the correction to
+  `null`: blank closed editor, conversation mode again),
+  `latestThemBlock` (readiness / empty-state fallback with the backend's
+  15 s-gap rule: committed `them` text owns Get readiness, never the
+  editable manual value), `applyReply` revision guard (a reply that captured an
+  older `getInterviewRevision` is dropped once an authoritative event,
+  accepted-Start clear, meeting restore, clean recording reset, or hydration bumped it; the
+  settings mirror still applies on successful profile saves) with one
+  shared in-flight job promise (double Get/Retry admits one job; Cancel
+  always passes through), `interviewVisible` (a merely toggled-on scenario stays
+  hidden until the recording produces something to show),
+  `interviewConfigLocked` (scenario toggle locked while capture/save/
+  transcription/batch runs), `interviewReadiness` (`call` + live on +
+  never `native`, else `{reason}`). Stores: `interviewSession` (full
+  snapshot), `interviewEdit` (`null` = conversation mode, a
+  string = the explicit manual clarification, blank until typed), `interviewPending` (local admission
+  guard: profile save / job admission in flight). The DEV browser mock in
+  `bridge.js` (`set_interview_profile`, `ask/retry/cancel/save`,
+  `__interview_demo` strip) is synthetic-data only and never a
+  production fallback.
 - `recorder.js` — recording-control wrappers (`start` / `stop` /
   `retrySave` / `pause` / `transcribe` / `save` / `analyze` /
   `saveAnalysis` / `askQuestion` / `askLiveQuestion`; the ask wrappers fold
@@ -479,6 +601,34 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   `Parakeet TDT 0.6B v3 · Q5`; derives the engine from `method` /
   `model_id` for meetings saved before provenance existed, `''` when
   nothing can be named), and `effectivePostStopChoice`.
+- `transcription-presentation.js` — one post-capture session per actual worker,
+  including optimistic single-file admission and a separate session per current
+  batch file. Its seed, elapsed-clock origin and decorative transport position
+  survive workspace remounts, locale/theme changes and resize. Live capture and
+  source saving do not start this clock. Shared predicates decide when the
+  main scene owns the sidebar's progress feedback.
+- `tape-mechanics.js` — pure cassette geometry and an unbounded transport cycle.
+  A single Archimedean ribbon conserves material across both packs and the
+  exposed span; the capstan controls transport, with coherent reel rotation,
+  acceleration/braking and ordered cassette exchange (fling out, decelerating
+  seat with one bounded settle rebound before the pinch closes). Three seeded
+  constructions share the same drive socket. This clock never estimates job
+  progress. `rotationFade` turns per-paint rotation into an honest motion blur:
+  periodic details that would alias (read as false slow/reverse spin) fade to
+  ghosts right at their aliasing threshold.
+- `tape-deck.js` — the SVG action rendering two cassette bodies (current/incoming),
+  continuous film, moving guides and fixed deck hardware. Ejection carries the
+  complete ribbon out with its casing. Localized engraving wraps at a fixed type
+  size. A geometry world bounded at 660 px scales the complete mechanism and
+  engraving together in wider presentations. Instance-specific gradient IDs
+  avoid collisions. The capstan/pinch turning basis accumulates across cycles
+  so no exchange teleports their rotation; the read head follows the pinch arm
+  with a short mechanical lag. Material-anchored texture (fine grain plus two
+  long-period sheen bands wider than the per-paint tape advance) makes the
+  ribbon flow readable without strobing. At most 30 paints/s;
+  hidden panes/documents, zero-width scenes, OS reduced motion, Animations off
+  and non-recognition stages park the loop. Unmount removes all observers,
+  listeners and frames; returning never catches up for hidden time.
 - `analysisPhases.js` — the pure phase reducer behind the Summary loading
   card: canonical `PHASES` order, `visiblePhases` (merge only for
   multi-part), `createPhaseState` (stamps `startedAt`, the clock origin the
@@ -488,6 +638,12 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `analysis-providers.js` — `ANALYSIS_PROVIDERS`, the one provider list
   for the AI-models section (product labels untranslated by design so
   surfaces cannot drift).
+- `summary-connections.js` — SVG connection geometry and the scene action:
+  both endpoints and curve tangents follow the cards' and sheet's actual
+  transform matrices. Six paths and their signal overlays update in the same
+  animation frame as CSS motion, without Svelte state writes. The frame loop
+  stops on unmount, document/scene hiding, OS reduced motion and app Animations
+  off; static phase changes and returning to the pane refresh its connections.
 - `models-view.js` — the one store-free module deciding what a model is
   called and how models are grouped (Models tab, history chips, and
   sidebar builders all import from here): `quantShort` /
@@ -567,11 +723,21 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   focus, and cooldown while still honoring the volume). The bridge holds
   one shared player, calls it at the top of `applyEvent`, and exports
   `previewCompletionSound(kind, variant)`.
-- `focus-trap.js`, `shortcuts.js`, `settings-nav.js`, `talktime.js` —
-  first-control/Tab-cycle/focus-restore primitives; the pure
-  `spaceShortcutAllowed` gate (any open modal, text field, or
-  contenteditable owns the Space key); the Settings nav row order; the
-  Participation-tab analytics (pure, frontend-only).
+- `focus-trap.js` — the shared modal stack: available/tabbable controls,
+  radio-group order, initial focus, topmost Escape, background `inert`, and
+  restoration. A mutation observer keeps focus inside when a control is
+  removed, hidden or disabled; a modal with no available controls owns focus.
+  `subscribeModal` moves global feedback into the active dialog before its
+  background becomes inert, then restores it through the nested lifecycle.
+- `popup.js` — shared viewport placement for Dropdown and transcript actions:
+  flips above the trigger, clamps width/height to the viewport, tracks resize
+  and scrolling. Native manual popovers preserve DOM/AT ancestry while escaping
+  clipping; older runtimes fall back to a portal in the owning modal layer
+  (with `aria-owns`) or body.
+- `shortcuts.js`, `settings-nav.js`, `talktime.js` — the pure
+  `spaceShortcutAllowed` gate (any open modal, text field, contenteditable or
+  native interactive control owns Space, including its icon descendants);
+  the Settings nav row order; Participation analytics (pure, frontend-only).
 
 ### `src/components/`
 
@@ -624,7 +790,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   error → result passport → source-ready; `modelDownload`/`modelPrewarm`
   stages are `modelDownloadRelevant`-gated; on the recorder view the
   recording/paused branch hides entirely — the central transport already
-  shows it and the branch has no actions) + the per-channel download
+  shows it and the branch has no actions; the transcribing branch also hides
+  while `TranscriptionProgress` is visible on Recorder or the active Transcript
+  tab. Other tabs retain the sidebar progress/Cancel fallback; download failures,
+  prewarm, source-save errors and result passports keep their existing owners)
+  + the per-channel download
   plates (see the styling note below: one running plate per channel, plus
   a live-failure plate with Retry, all muted while Settings is open; a
   running plate is text + percent + bar, no spinner, and an unknown total
@@ -656,13 +826,26 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   ambient attention meter; the mechanical latch snap and all decorative
   motion are disabled under `prefers-reduced-motion`, and the loop parks
   entirely while idle under reduced motion. **Red strictly means
-  capturing** — prewarm and the post-stop pass keep the standby lens with
-  a spinner at full opacity. The button is disabled (with loader) only
+  capturing** — prewarm keeps the standby lens with a spinner; post-Stop and
+  single-file processing replace that transport with `TranscriptionProgress`.
+  The old dial loop parks while the cassette scene owns the screen. Batch
+  processing shows the same scene for the current file, with cancellation owned
+  by the existing queue card. The button is disabled (with loader) only
   while a `modelDownloadRelevant` download/prewarm runs. A source-save
   failure replaces the lens with retry and mounts the `status.saveError`
   alert; it never relights the recording controls. While live
   transcription is active the centered UI collapses into a compact top
-  transport and the `LivePanel` drawer fills the rest. Idle state: the
+  transport and the `LivePanel` drawer fills the rest. With the interview
+  scenario on, transcript and `InterviewPanel` sit in a bounded
+  `.interview-live-row` grid (`auto-fit, minmax(min(100%, 340px), 1fr)`)
+  inside `recorder.live` (`flex: 1 1 0`, `min-height: 0`,
+  `overflow: hidden`, implicit rows `minmax(0, 1fr)`): wide panes side by
+  side; narrow panes stack, and a Recorder `inline-size` container query
+  at `width < 692px` sets the stacked rows to `minmax(0, 1fr)
+  minmax(0, 2fr)` so the answer pane takes 2/3 of the available stacked
+  height; the row itself never
+  scrolls, each pane's list/body scrolls on its own, and live-off keeps its
+  natural height. Idle state: the
   per-meeting glossary row (quick add, Edit → `GlossaryHubDialog` meeting
   mode, shared counter), the **Transcribe audio files** action (single or
   multi-select picker; an inline card with the optional "Separate
@@ -686,10 +869,72 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   halo is never sliced by the drawer's `overflow: hidden`); the retired
   draft note is gone. A failed live question renders a `notice danger`
   card in the thread with Retry (re-asks the last submitted question).
+  The transcript/lag/clock are not a live region; the bridge announces job
+  changes and Q&A errors through global feedback. Real processed-part counts
+  expose a named progressbar, without repeatedly speaking the transcript.
   Rendered only while `liveActive`, in normal flex flow; no
-  separate recording indicator. Mounted by `Recorder.svelte`.
+  separate recording indicator. Mounted by `Recorder.svelte`. While the
+  interview scenario is enabled the ordinary drawer composer is replaced
+  by the one-click interview answer flow (`InterviewPanel` below).
+- `InterviewSetup.svelte` — the compact scenario row on the idle
+  recorder: the Interview toggle plus the preparation dialog (CV /
+  position / answer preferences / response language, explicit Save —
+  never autosaved per keystroke; a failed save keeps the draft). The next
+  preparation draft always starts from the saved settings profile
+  (`$settings.interview_profile`), never from an old archived frozen
+  session profile. Toggling
+  never mutates mode, live transcription, provider, engine, or downloads.
+  Readiness is computed live (`interviewReadiness`: Call mode + live on +
+  never `native`, each with its own hint and a jump to transcription
+  settings); the scenario switch locks while capture/save/transcription/
+  batch runs. All strings in all 15 locales.
+- `InterviewPanel.svelte` — the one-click answer, the first-person
+  suggestion, and the suggestion history. Live on the recorder in the
+  bounded `.interview-live-row` grid next to the transcript (wide panes
+  adjacent; narrow panes stack with the answer taking 2/3 of the
+  available stacked height via the Recorder `width < 692px` container
+  query `minmax(0, 1fr) minmax(0, 2fr)` on `.with-interview` rows only;
+  ordinary live recording keeps a single full-height transcript pane; answer more
+  prominent than details). Exactly one default primary action lives in
+  `.interview-controls` (`flex: 0 0 auto`, non-shrinking) outside the
+  `.interview-body` scroller: Get answer / Cancel share one stable
+  `.ask-slot`, plus the short transcript hint and the optional
+  clarification. The clarification is a blank closed
+  `details.manual-block` titled Clarify the question (optional) —
+  never auto-filled from speech; empty/whitespace falls back to
+  conversation mode; only typed text is an override. Scroll ownership is per-pane: the `LivePanel`
+  `.live-list` and the `InterviewPanel` `.interview-body` scroll
+  independently, headers never shrink (`flex-shrink: 0`, body `flex: 1`),
+  and the row itself does not scroll; read-only (`readonly`) in the workspace Interview
+  tab after Stop / history restore (that tab exists only while the
+  session owns history). The typed clarification survives snapshots,
+  transcript lines, errors, closing the details, and remount; "Use conversation" shows
+  only while a manual edit exists and resets the store to `null`
+  (blank/closed editor, conversation mode again). Get answer readiness
+  follows committed interviewer speech (`session.question`, falling back
+  to `latestThemBlock`) or a typed manual override — empty is refused
+  only with neither; over-4 000-char manual input blocks with an error
+  that stays visible even when the details block is closed, while a long
+  automatic turn never blocks; empty/whitespace manual text sends `""`;
+  double press admits one job; error cards are local with Retry reusing
+  the frozen snapshot; a sidecar-save failure renders its own SaveRetry
+  card distinct from provider errors, and SaveRetry stays available in
+  the read-only view too (the RAM session survives there). The saved draft
+  is labelled with the frozen `submitted_question` while the automatic
+  choice already advances to the next turn. History rows use a stable key
+  with the backend-order index (`id/question@index`), so duplicate or
+  missing ids can never break the list; answers carry the real
+  provider usage/cost footer. After Stop the panel turns
+  read-only even on the recorder (only a live session accepts jobs).
+  Streaming fills the draft without resetting scroll or text selection;
+  job changes and errors announce through global feedback. All 15 locales
+  carry `transcriptHint` / `manualQuestion` / `manualHint` plus the
+  updated placeholder / wait / useLatest copy; both themes/styles. A DEV-only demo strip
+  (`INTERVIEW_DEMO_STRIP`, Vite dev only) drives the empty / running /
+  delta / error / ready / cancel / retry / save-fail states against the
+  synthetic browser mock — never shipped, never a production fallback.
 - `HistoryView.svelte` — searchable, newest-first ledger: text/date
-  search, provenance chips (`transcriptionModelLabel`, omitted without
+  search with the shared `focus-halo` wrapper, provenance chips (`transcriptionModelLabel`, omitted without
   provenance), excerpt and badges, copy/rename/delete revealed on row
   hover or keyboard focus, themed `ConfirmDialog` for rename (prompt) and
   delete (danger). The calendar panel and the rolling recency segment
@@ -728,17 +973,17 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   exists), `quality=final` is explained at the moment of decision inside
   `ImproveTranscriptDialog` (`improve.finalDraftHint`) with no persistent
   card, and improved is head-row only. Controls disable during
-  recording/transcription/save and while analysis or Q&A runs.
+  recording/transcription/save and while analysis or Q&A runs. More actions
+  is a disclosure (`aria-expanded`/`aria-controls`) containing a named group
+  of ordinary buttons: Tab navigation, Escape/outside dismissal, viewport
+  placement via `popup.js`. Opening a picker restores its trigger first, so
+  closing the picker returns to More actions.
 - `SummaryView.svelte` — empty / loading / ready states. Empty: title +
   description + one icon-free action row (the **Reasoning: on/off**
   toggle persisting `analysis_reasoning`, and Create). Loading: the live
-  phase card — silk-screen stepper (`merge` only when `parts > 1`),
-  crossfading phase icons with a breathing glow, the model's live
-  reasoning tail, a shimmer skeleton with the plural-aware
-  accepted-characters counter, the parts meter and elapsed clock (runs
-  only while `analysisState === 'running'`); all motion disabled under
-  reduced motion; the danger-styled **Cancel** (backend frees the slot at
-  once and emits `analysis_state=idle` + toast). Ready: one continuous
+  `SummaryProgress` scene (described below), with a stable **Cancel** button
+  (backend frees the slot at once and emits `analysis_state=idle` + cancellation
+  status). Ready: one continuous
   document with inline timestamp links; the focus panel (`Expandable`)
   with sections/emphasis/instructions saved via
   `set_analysis_focus_default`; the footer shows the human-friendly model
@@ -753,6 +998,57 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   outcome, manual save, loaded meeting), never inferred from statuses.
   Create, Refresh, and Save stay enabled while a parallel question runs
   (the two jobs no longer block each other, policy 2026-09-30).
+  The parts meter uses `ProgressBar`; a single request or unknown total is
+  indeterminate. Clock, reasoning and prose are outside live regions. After a
+  failed refresh the previous result appears with a compact Retry/error notice;
+  cancellation restores the previous result without an error.
+- `TranscriptionProgress.svelte` — one open cassette/progress scene for post-Stop,
+  single-file/current-batch import and a compact variant beside an existing
+  draft or quick transcript. The normal scene has a centered status above the
+  enlarged mechanism and progress/time/Cancel below, without an outer card or
+  duplicate Transcript/Audio tape captions. The compact scene retains a smaller
+  height and left-aligned status. Loading a model and separating speakers park the
+  deck; only recognition winds the tape. Real stage labels and the shared
+  `ProgressBar` use bridge progress; unknown work never shows a fabricated ratio.
+  Engraving uses all 15 locales. The illustrative SVG
+  and elapsed clock are outside AT; central feedback remains the only live
+  announcer. Cancel uses the existing bridge, blocks repeats while accepted,
+  and recovers from refusal; a batch keeps its existing queue Cancel control.
+  Worker completion/error/cancellation removes the scene immediately, without
+  waiting for an exchange or implying that restored text is a new result.
+  The existing draft remains searchable/copyable. The compact scene shares its
+  existing text scroller, preserving usable height in small windows; the search
+  and action row stays outside it. The scene cannot flex-shrink; Recorder scrolls
+  oversized content and keeps batch queue cancellation reachable throughout
+  admission/processing. Cassette material roles (`--tape-*`) are one `theme.css`
+  recipe derived from existing surfaces/ink in studio and indigo, dark/light.
+- `SummaryProgress.svelte` — an original SVG/CSS conversation-to-document scene:
+  fragments, signal paths and a central sheet reflect actual send/reason/write/
+  merge/finalize phases. The scene and Cancel keep their DOM identity across
+  token updates. Phase changes orchestrate a fragment fan-out, a working sheet,
+  a three-sheet merge and a local outline pulse; no full-screen flashes.
+  Connections follow both paper transforms, including rotation and scaling.
+  A bounded drift keeps reasoning alive after
+  its entrance. Finished pose animations release their transforms (`backwards`
+  fill), allowing the next CSS transition to move the fragments smoothly.
+  Writing keeps the source cards visible, with flowing signals and repeated
+  line reveals, so a provider without reasoning also gets continuous activity.
+  Successful results unfold over 1.8 seconds with a perspective entrance and section
+  reveals; controls, captions and the clock stay outside the large movement.
+  A recorded clock origin survives remounts; reasoning is selectable and follows
+  the newest lines unless the user scrolls back. Accepted characters and part
+  counts use existing localized strings; the scene label exists in all 15 locales.
+  The shared `ProgressBar` exposes only real multi-part progress; its unknown
+  track is subdued and static because the scene already conveys activity.
+  No fabricated completion percentage, text or minimum waiting time. Motion
+  pauses when the document is hidden and stops under OS reduced motion or
+  app Animations off. The result enters once for a successful replacement in
+  the same meeting; opening saved results, cancellation and failure do not
+  trigger that effect. Its 2-second lifetime is consumed even in a hidden pane,
+  preventing a replay on tab return. The scene cannot flex-shrink into clipped
+  content; the hosting view scrolls, and summary action rows wrap in small windows.
+  All illustrative SVG content is hidden from AT; phase
+  announcements still come from the central feedback channel.
 - `QuestionsView.svelte` — chat-style grounded Q&A: the user's own recent
   questions as suggestions (`settings.recent_questions`, seeded at
   startup and folded after each ask) — only in the fully clean empty
@@ -760,27 +1056,88 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   never sends. Fixed composer (blocked only by its own running question or
   a draft transcript — a parallel summary no longer freezes it), retry
   state, per-answer model metadata,
-  clickable evidence excerpts (`speakerLabel`), Cancel.
+  clickable evidence excerpts (`speakerLabel`), Cancel. Loading uses
+  `QuestionProgress`; a user's new submission reveals its card in the scrollable
+  conversation once, while progress updates preserve the reading position and
+  focused Cancel. A newly completed supported answer unfolds over 1.8 seconds,
+  with sources and model metadata appearing in sequence. Only a real ready
+  result for the same meeting qualifies; history restore, cancellation, error
+  and not-found remain still. The 2-second completion window expires even
+  while hidden/off, preventing a later tab return from replaying it.
+  Focusing evidence consumes the reveal immediately so the source remains
+  fully visible and stationary for keyboard interaction.
+- `QuestionProgress.svelte` — the optical search scene: a magnifying lens passes
+  over illustrative transcript strips; signals travel along fixed attached
+  curves into a reply bubble, whose lines appear continuously. All geometry
+  keeps its DOM identity across progress updates; no RAF/canvas loop or new
+  dependency. Existing strings cover all 15 locales. The shared `ProgressBar`
+  reports only real multi-part percentages; unknown/single requests use a
+  neutral rail. SVG is hidden from AT and announcements stay in `feedback.js`.
+  OS reduced motion/app Animations off give static poses without light signals;
+  hidden/offscreen scenes pause CSS cycles. Visibility subscriptions and the
+  intersection observer are cleaned up on unmount. Cancel stays outside the
+  movement, using the shared button recipe and a 32px minimum height.
 - `ParticipationView.svelte` — read-only talk-time analytics computed
-  purely in the frontend by `lib/talktime.js`: speech summary, timeline
-  ribbon, one aligned row per speaker with share of total speech (sums
-  to 100%), talk time, words/min, phrase count, average phrase length.
+  purely in the frontend by `lib/talktime.js`: a speech/silence headline,
+  large speaker shares alongside a multi-lane conversation score on one
+  real time axis, then a full-width semantic metrics table (share, talk time,
+  words/min, phrase count, average phrase length). Percentages/counts use
+  the active locale; timestamps keep their existing digital format. Long
+  names wrap; the inline-size query container explicitly flexes to fill the
+  workspace's horizontal pane (containment removes its intrinsic width).
+  Container queries stack the charts on narrow panels, with a
+  keyboard-scrollable table region. A native speech-interval disclosure
+  lazily renders a chronological text equivalent including unreliable spans;
+  Space scrolls both readouts without reaching the recording shortcut.
+  A 2.4-second entrance runs on the first visible visit to each meeting,
+  not hidden mounting: score unfolds, each lane reveals its real intervals,
+  and the share bars fill. One clip per lane avoids a layer per segment.
+  Data/numbers are final immediately; tab changes, document hiding, OS reduced
+  motion and Animations off settle the scene. Returns/renames/locale changes
+  do not replay it; a bounded 32-meeting session set is never persisted.
+  Timer/media/visibility listeners are cleaned up. Charts are hidden from AT;
+  names and metrics remain in native row/column headers, without live regions.
   Long low-density fragments (≥60 s under 30 words/min) are excluded as
   unreliable. Every diarized `speaker_id` takes its own stable palette
   hue (`participationColor` in `talktime.js`, checked before the role so
   a diarized voice never collapses into the shared them-blue); role-only
-  buckets keep the transcript colors. Nothing is written to disk, sent
+  buckets keep the transcript colors, with contrast outlines in light themes.
+  Unreliable spans have their own hatched lane and translated explanation;
+  an all-unreliable transcript has no invented share bars. Speakerless data
+  uses the shared EmptyState. Nothing is written to disk, sent
   over the bridge, or included in analysis prompts/exports by
   construction.
+  `tools/check_participation_layout.ps1` checks actual `frontend/dist` geometry
+  through an isolated fake bridge in Chromium: three window widths, all four
+  style/theme combinations and long names. It requires PowerShell 7,
+  `agent-browser` and a
+  loopback Vite dev server (`npm run dev -- --host 127.0.0.1`); run the script
+  after `npm run build`, optionally passing `-BaseUrl http://127.0.0.1:PORT`.
+  This supplements jsdom tests, which cannot detect collapsed flex geometry;
+  it does not replace live WebView2/NVDA acceptance.
 
 **Dialogs**
 
 - `Dialog.svelte` — the shared modal shell (title/subtitle, icon, footer
-  slots, backdrop/close wiring, focus handling); an empty footer slot
-  renders no strip.
+  slots). The shell owns initial focus, Tab/Shift+Tab, topmost Escape,
+  background/lower-dialog `inert`, and focus restoration through
+  `focus-trap.js`. Layers mount under `body`, outside scrolling/transformed
+  ancestors; only the newest layer is interactive. `initialFocus` accepts a
+  modal-local selector or an element getter; otherwise the first available
+  control (or the modal itself) receives focus. `returnFocus` optionally
+  supplies an element getter; the default is the opener, then the parent's
+  last control, then a useful control in main. Disconnected/hidden/disabled
+  targets are ignored. `onClose`, `closeDisabled`, `backdropClickable`,
+  `bind:modalEl`, `modalTabindex` and `onModalKeydown` remain supported;
+  the latter is an optional extra handler, not a second Tab trap.
+  `closeDisabled` guards every dismissal path. Backdrops are pointer-only;
+  close names fall back to localized Cancel and subtitles describe the dialog.
+  An empty footer slot renders no strip.
 - `ConfirmDialog.svelte` + `ConfirmHost.svelte` — the themed replacements
   for `window.confirm` / `window.prompt` (shared `Dialog` shell, optional
-  prompt input, danger variant, focus trap, Escape). The history view
+  prompt input, danger variant, shared focus lifecycle). Prompts initially
+  focus their named input; other confirmations start on Cancel. Busy states
+  retain focus even when every button is disabled. The history view
   drives it through component state; the programmatic `confirmDialog()`
   (via `lib/confirm.js`) renders above every other modal and backs all
   remaining confirms — model-download suggestions, source-audio cleanup,
@@ -862,7 +1219,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `UpdateDialog.svelte` — plain-text release notes (never rendered as
   HTML), version/date/size metadata, SHA-256 and unsigned-SmartScreen
   notices, resumable download progress/cancel, explicit
-  install-and-restart.
+  install-and-restart. `ProgressBar` exposes real download percentages only
+  when the total is known; unknown totals are indeterminate. Phase/error
+  announcements are shared with toasts, with inline error text kept for recovery.
 - `ExitConfirmDialog.svelte` — Keep working / Exit now / Wait and save,
   with initial focus on Keep working, focus trap, Escape, and focus
   restore.
@@ -875,6 +1234,8 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   dismissing a repeat prompt preserves the working selection; a failed
   settings persist restores the previous engine/mode and reports the
   error instead of claiming success.
+  Stage changes use the shared announcer; byte ticks do not. Named download
+  progress is indeterminate until the backend reports a total.
 - `FirstRunGuide.svelte` — the icon-free mic → path → personalize wizard
   on the pure `lib/guide.js` machine, framed by a "Step N of 3" counter
   with a three-segment track and a Back button (returning never clears
@@ -952,13 +1313,21 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   (newest-first, per-kind coloring, empty state, Clear, click-through to
   the entry's `{view, meetingTab}`; navigation obeys the capture/transcription
   lock; reachable from every view including History) and the four-second
-  transient toast layer.
+  transient toast layer. Toasts have localized severity text plus icons, wrap
+  long content within the viewport, pause their timer on hover/focus, and dismiss
+  by ID without clearing the log. Dismissal preserves keyboard focus. Two empty
+  announcement regions mount before events; only the changed message is spoken.
+  The feedback host follows the active modal's DOM/AT subtree, while a native
+  manual popover keeps visible toasts above clipping and modal layers (fixed
+  positioning fallback on older runtimes). The log remains session-only.
+- `ProgressBar.svelte` — shared named `progressbar`, 0–100 range and a clamped
+  value only for known totals; unknown progress omits `aria-valuenow`. Uses the
+  `theme.css` progress recipe with OS/app reduced-motion support.
 - `EmptyState.svelte`, `Expandable.svelte`, `Dropdown.svelte` — shared
   primitives: the tinted-icon empty state; the reduced-motion-safe
   `grid-rows` collapsible (its clip hides overflow only while
   animating — once the expand settles it releases to `overflow: visible`,
-  so an open Dropdown list escapes the panel instead of being sliced at
-  its bottom edge, and collapse re-arms the clip; its grid column is
+  and collapse re-arms the clip; its grid column is
   `minmax(0, 1fr)`, so a wide min-content child — the long unbreakable path
   in the manual-setup JSON `<pre>` — cannot inflate the track past the
   container and push panels/buttons out of the dialog); and the themed listbox
@@ -967,8 +1336,15 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   `percent`, `hint`; a hint renders a right-aligned «!» with a hover title
   plus a clipped text twin wired through `aria-describedby`, so keyboard and
   screen-reader users get it too; grouped options, the chosen row accented by
-  color + weight (no check glyph), rotating chevron, keyboard nav,
-  click-outside, a `title` tooltip on the trigger). `logo.ico` in
+  color + weight (no check glyph), rotating chevron, a `title` tooltip on
+  the trigger). Each Dropdown has stable generated IDs when no `id` is
+  provided. The named listbox owns focus and `aria-activedescendant`;
+  arrows/Home/End/typeahead skip headers and disabled options. Native
+  Enter/Space opens once, Enter/Space selects, Tab closes and advances,
+  Escape closes only the list and restores the trigger. Outside pointer or
+  focus dismissal preserves the next control's focus. `popup.js` keeps the
+  list visible at window edges and inside scrolling dialogs; option text
+  wraps and scrolling stays within the list. `logo.ico` in
   `src/assets/` remains the multi-resolution Windows window/shortcut/tray
   icon; the in-app brand mark component is gone (removed from the UI).
 
@@ -1074,8 +1450,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   `.progress-fill` (+ `.progress-sm` / `.progress-lg`) for model,
   transcription, update, local-setup, and batch meters; `.btn-link` for
   text actions; `.btn btn-icon` for icon-only actions; `.focus-halo`
-  (text fields and their wrappers) beside the plain `:focus-visible`
-  ring; `.typing` (the waiting indicator shared by QuestionsView and the
+  (text fields and their wrappers) uses the readable `--accent-ink` border
+  and a soft pointer-focus halo. Keyboard focus uses a solid 2px
+  `--accent-ink` outline with a 2px offset in all four style/theme
+  combinations; a field wrapper owns the outline without a duplicate on
+  its inner input. `.typing` (the waiting indicator shared by QuestionsView and the
   live drawer); the thin 6px hairline scrollbar rail; the silk-screen
   `.eyebrow` family (`.strong`, `.accent`) for section/group/field
   labels; `.hint` (+ `.warn` / `.danger`) for caption prose; `.input` for
@@ -1157,7 +1536,13 @@ invocations are development diagnostics only.
   exact saved rectangle on exit. The persisted `window_fullscreen` state is
   applied through the same path after the window is shown — never at create
   time, where pywebview's full screen would cover the taskbar and restore the
-  native border (two title bars) on exit. Tray hiding, minimizing, and
+  native border (two title bars) on exit. Native dragging stays on the
+  existing pywebview title-bar path with an unchanged public API:
+  `gui/window_placement.py` no longer configures the shared
+  `ctypes.windll.user32.SetWindowPos.argtypes` (pywebview drag calls pass
+  `None` width/height with `SWP_NOSIZE`, which raised `ArgumentError`);
+  it uses cached private `ctypes.WinDLL` user32 handles configured
+  64-bit-safe, leaving the shared functions untouched. Tray hiding, minimizing, and
   restoring keep the state, and controls keep their pixel sizes at every
   Windows display scaling — the extra space goes to the content area.
 - Recording, source-audio saving, retryable `save_error`, transcription,

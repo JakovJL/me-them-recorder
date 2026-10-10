@@ -1,0 +1,504 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { get } from 'svelte/store';
+import { setupPywebviewMock } from './helpers.mjs';
+
+const api = setupPywebviewMock();
+
+const store = await import('../src/lib/store.js');
+const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');
+const { mount, unmount, tick } = await import('./svelte-client.mjs');
+
+const { interviewSession, interviewEdit, recState, liveTranscript } = store;
+const { emptySession } = await import('../src/lib/interview.js');
+const { applyEvent } = await import('../src/lib/bridge.js');
+
+function seedLive(overrides = {}) {
+  interviewSession.set({
+    ...emptySession(),
+    enabled: true,
+    session_id: 's1',
+    active: true,
+    question: 'How did you test the API?',
+    ...overrides,
+  });
+  interviewEdit.set(null);
+  recState.set('recording');
+  liveTranscript.set([]);
+}
+
+async function mountPanel(props = {}) {
+  const dom = setupJsdom();
+  globalThis.window.pywebview = { api };
+  const { InterviewPanel } = await loadComponents([
+    'components/InterviewPanel.svelte',
+  ]);
+  const instance = mount(InterviewPanel, { target: document.body, props });
+  await tick();
+  return { dom, instance };
+}
+
+async function teardown(ctx) {
+  if (ctx.instance) await unmount(ctx.instance);
+  ctx.dom.window.close();
+  globalThis.window = { pywebview: { api } };
+  recState.set('idle');
+  interviewSession.set(emptySession());
+  interviewEdit.set(null);
+  liveTranscript.set([]);
+}
+
+function getButton() {
+  return [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Get answer'));
+}
+
+function useConversationButton() {
+  return [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Use conversation'));
+}
+
+describe('InterviewPanel (compiled)', () => {
+  test('completed answer stays labelled with its frozen question while editor stays blank', async () => {
+    seedLive({ state: 'ready', question: 'New question?', submitted_question: 'Original question?', draft: { answer: 'Answer to original.', details: '' } });
+    const ctx = await mountPanel();
+    try {
+      assert.equal(document.querySelector('#interview-question').value, '', 'optional editor never auto-fills from speech');
+      assert.match(document.querySelector('.job-label').textContent, /Original question/);
+      assert.equal(getButton().disabled, false, 'next speech keeps one-click Get enabled');
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('read-only saved suggestions still offer persistence retry', async () => {
+    seedLive({ active: false, save_error: { key: 'error.interviewSaveFailed' }, history: [{ id: 'h', question: 'Q', answer: 'Saved in RAM' }] });
+    recState.set('idle');
+    const ctx = await mountPanel({ readonly: true });
+    try {
+      assert.ok([...document.querySelectorAll('button')].some(b => b.textContent.includes('Retry saving')));
+      assert.equal(document.querySelector('#interview-question'), null);
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('remount restores the manually edited question with disclosure open', async () => {
+    seedLive({});
+    interviewEdit.set('My corrected question');
+    const ctx = await mountPanel();
+    try {
+      assert.equal(document.querySelector('#interview-question').value, 'My corrected question');
+      assert.equal(document.querySelector('details.manual-block').open, true, 'explicit edit restores open');
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('no speech shows waiting hint with Get disabled and closed blank editor', async () => {
+    seedLive({ question: '' });
+    const ctx = await mountPanel({});
+    try {
+      assert.equal(document.querySelector('#interview-question').value, '', 'blank by default');
+      assert.equal(document.querySelector('details.manual-block').open, false, 'closed by default');
+      assert.match(document.querySelector('.controls-hint').textContent, /Waiting for the interviewer/);
+      assert.equal(getButton().disabled, true, 'no speech disables Get');
+      assert.match(document.querySelector('.manual-block summary').textContent, /Clarify the question/);
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('one click with disclosure closed sends empty conversation request', async () => {
+    seedLive({});
+    const calls = [];
+    api.ask_interview_answer = async (question) => {
+      calls.push(question);
+      return {
+        ok: true,
+        session: {
+          enabled: true, session_id: 's1', active: true, state: 'running',
+          question: 'How did you test the API?', submitted_question: question, job_id: 'j9',
+          draft: { answer: '', details: '' }, history: [],
+        },
+      };
+    };
+    const ctx = await mountPanel({});
+    try {
+      assert.equal(document.querySelector('details.manual-block').open, false, 'default closed');
+      assert.equal(useConversationButton(), undefined, 'default presents one primary action');
+      assert.equal(document.querySelector('#interview-question').value, '', 'blank, never auto-filled');
+      assert.match(document.querySelector('.controls-hint').textContent, /press Get answer/);
+      const getBtn = getButton();
+      assert.equal(getBtn.disabled, false, 'speech enables one-click Get');
+      getBtn.click();
+      await tick();
+      await new Promise((resolve) => setImmediate(resolve));
+      await tick();
+      assert.deepEqual(calls, [''], 'blank editor sends conversation fallback');
+      assert.equal(get(interviewSession).state, 'running');
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('typing an override then Get sends the manual text', async () => {
+    seedLive({});
+    const calls = [];
+    api.ask_interview_answer = async (question) => {
+      calls.push(question);
+      return {
+        ok: true,
+        session: {
+          enabled: true, session_id: 's1', active: true, state: 'running',
+          question: 'How did you test the API?', submitted_question: question, job_id: 'j9',
+          draft: { answer: '', details: '' }, history: [],
+        },
+      };
+    };
+    const ctx = await mountPanel({});
+    try {
+      const details = document.querySelector('details.manual-block');
+      details.open = true;
+      details.dispatchEvent(new Event('toggle', { bubbles: true }));
+      await tick();
+      const area = document.querySelector('#interview-question');
+      area.value = 'Edited wording?';
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+      assert.equal(get(interviewEdit), 'Edited wording?', 'typing freezes a manual correction');
+      const getBtn = getButton();
+      assert.equal(getBtn.disabled, false);
+      getBtn.click();
+      await tick();
+      await new Promise((resolve) => setImmediate(resolve));
+      await tick();
+      assert.deepEqual(calls, ['Edited wording?']);
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('blank manual falls back to conversation', async () => {
+    seedLive({});
+    interviewEdit.set(' '.repeat(4001));
+    const calls = [];
+    api.ask_interview_answer = async (question) => {
+      calls.push(question);
+      return { ok: true, session: { enabled: true, session_id: 's1', active: true, state: 'running', job_id: 'j' } };
+    };
+    const ctx = await mountPanel({});
+    try {
+      assert.equal(getButton().disabled, false, 'whitespace-only manual does not disable when speech exists');
+      getButton().click();
+      await tick();
+      await new Promise((resolve) => setImmediate(resolve));
+      await tick();
+      assert.deepEqual(calls, [''], 'blank manual sends conversation fallback');
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('long automatic turn still enables Get without auto-fill', async () => {
+    seedLive({ question: 'x'.repeat(6500) });
+    const ctx = await mountPanel();
+    try {
+      assert.equal(document.querySelector('#interview-question').value, '', 'long speech never fills editor');
+      assert.equal(get(interviewEdit), null, 'no manual override created');
+      assert.equal(document.querySelector('#interview-question').getAttribute('aria-invalid'), 'false');
+      assert.equal(getButton().disabled, false, 'long automatic turn does not block one-click');
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('manual over 4000 blocks Get', async () => {
+    seedLive({});
+    interviewEdit.set('x'.repeat(4001));
+    const ctx = await mountPanel();
+    try {
+      assert.equal(document.querySelector('#interview-question').getAttribute('aria-invalid'), 'true');
+      assert.equal(getButton().disabled, true, 'oversized manual requires correction');
+      assert.match(document.body.textContent, /4000/);
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('95 transcript updates trigger no automatic requests', async () => {
+    seedLive({ question: '' });
+    const calls = [];
+    api.ask_interview_answer = async (question) => {
+      calls.push(question);
+      return { ok: true, session: { enabled: true, session_id: 's1', active: true, state: 'running', job_id: 'j' } };
+    };
+    const ctx = await mountPanel();
+    try {
+      let question = '';
+      for (let i = 0; i < 95; i++) {
+        const text = `Tell me about API automation and diagnosing failures in project ${i}.`;
+        question += `${question ? ' ' : ''}${text}`;
+        applyEvent({ kind: 'live_delta', payload: {
+          generation: 1, stream: 'them',
+          committed: [{ start: i * 4, end: i * 4 + 3, speaker: 'them', text }],
+          unstable: null,
+        } });
+        applyEvent({ kind: 'interview_question', payload: { session_id: 's1', question } });
+        await tick();
+      }
+      assert.equal(calls.length, 0, 'mere speech updates never call the provider');
+      assert.equal(document.querySelector('#interview-question').value, '', 'speech never auto-fills');
+      assert.equal(get(interviewEdit), null, 'automatic updates do not create a manual override');
+      assert.equal(document.querySelector('details.manual-block').open, false, 'disclosure stays closed');
+      assert.equal(getButton().disabled, false, 'long speech still enables one-click Get');
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('stale and empty backend questions fall back to committed them', async () => {
+    seedLive({ question: '' });
+    liveTranscript.set([
+      { start: 0, end: 1, speaker: 'them', text: 'Tell me about CI.' },
+      { start: 2, end: 3, speaker: 'me', text: 'I used CI.' },
+    ]);
+    const ctx = await mountPanel({});
+    try {
+      assert.equal(getButton().disabled, false, 'committed them enables Get without backend question');
+      assert.equal(document.querySelector('#interview-question').value, '', 'fallback never fills editor');
+      applyEvent({ kind: 'interview_question', payload: { session_id: 'other', question: 'Theirs?' } });
+      await tick();
+      assert.equal(get(interviewSession).question, '', 'other session never overwrites');
+      assert.equal(getButton().disabled, false, 'fallback survives stale events');
+      applyEvent({ kind: 'interview_question', payload: { session_id: 's1', question: '' } });
+      await tick();
+      assert.equal(getButton().disabled, false, 'empty backend still falls back to committed them');
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('Use conversation resets to blank closed default without filling auto', async () => {
+    seedLive({ question: 'Backend question?', state: 'idle' });
+    interviewEdit.set('My correction');
+    const ctx = await mountPanel({});
+    try {
+      assert.equal(document.querySelector('#interview-question').value, 'My correction');
+      const reset = useConversationButton();
+      assert.ok(reset, 'Use conversation renders');
+      assert.equal(reset.disabled, false);
+      reset.click();
+      await tick();
+      assert.equal(get(interviewEdit), null, 'reset clears store');
+      assert.equal(document.querySelector('#interview-question').value, '', 'reset blanks textarea, never fills auto');
+      assert.equal(document.querySelector('details.manual-block').open, false, 'reset returns to closed default');
+      assert.equal(getButton().disabled, false, 'speech still enables Get after reset');
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('manual survives new speech, closing, and remount', async () => {
+    seedLive({ question: 'First?' });
+    interviewEdit.set('My correction');
+    const ctx = await mountPanel({});
+    try {
+      const details = document.querySelector('details.manual-block');
+      assert.equal(details.open, true);
+      details.open = false;
+      details.dispatchEvent(new Event('toggle', { bubbles: true }));
+      await tick();
+      assert.equal(get(interviewEdit), 'My correction', 'closing preserves override');
+      applyEvent({ kind: 'interview_question', payload: { session_id: 's1', question: 'Second?' } });
+      await tick();
+      assert.equal(get(interviewEdit), 'My correction', 'new speech preserves manual');
+      assert.equal(document.querySelector('#interview-question').value, 'My correction');
+    } finally {
+      await teardown(ctx);
+    }
+    seedLive({ question: 'Second?' });
+    interviewEdit.set('My correction');
+    const ctx2 = await mountPanel({});
+    try {
+      assert.equal(document.querySelector('#interview-question').value, 'My correction', 'remount restores manual');
+      assert.equal(document.querySelector('details.manual-block').open, true);
+    } finally {
+      await teardown(ctx2);
+    }
+  });
+
+  test('primary controls live outside the body scroller with a stable ask slot', async () => {
+    seedLive({});
+    const ctx = await mountPanel({});
+    try {
+      const controls = document.querySelector('.interview-controls');
+      const body = document.querySelector('.interview-body');
+      assert.ok(controls, 'controls render');
+      assert.ok(body, 'body renders');
+      assert.equal(controls.contains(body), false, 'controls are not inside the scroller');
+      assert.equal(body.contains(controls), false, 'body does not contain controls');
+      assert.ok(controls.contains(getButton()), 'Get lives in controls');
+      assert.ok(controls.contains(document.querySelector('details.manual-block')), 'optional editor lives in controls');
+      assert.ok(getButton().classList.contains('ask-slot'), 'Get keeps the stable slot');
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('running shows Cancel in the same stable slot', async () => {
+    seedLive({ state: 'running', job_id: 'j1' });
+    let cancelled = 0;
+    api.cancel_interview_answer = async () => {
+      cancelled += 1;
+      return { ok: true, session: { enabled: true, session_id: 's1', active: true, state: 'idle', job_id: '' } };
+    };
+    const ctx = await mountPanel({});
+    try {
+      const cancel = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Cancel'));
+      assert.ok(cancel, 'Cancel renders while running');
+      assert.ok(cancel.classList.contains('ask-slot'), 'Cancel shares the stable slot');
+      assert.equal(document.querySelector('.interview-controls').contains(cancel), true, 'Cancel stays in controls');
+      cancel.click();
+      await tick();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(cancelled, 1);
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('double press shares one bridge request', async () => {
+    seedLive({});
+    let calls = 0;
+    let finish;
+    api.ask_interview_answer = () => {
+      calls += 1;
+      return new Promise((resolve) => { finish = resolve; });
+    };
+    const ctx = await mountPanel({});
+    try {
+      const getBtn = getButton();
+      getBtn.click();
+      getBtn.click();
+      await tick();
+      await tick();
+      assert.equal(calls, 1, 'double press admits one job');
+      finish({ ok: true, session: { enabled: true, session_id: 's1', active: true, state: 'running', job_id: 'j' } });
+      await new Promise((resolve) => setImmediate(resolve));
+      await tick();
+      assert.equal(get(interviewSession).state, 'running');
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('Ctrl+Enter sends but never mid-IME-composition', async () => {
+    seedLive({});
+    let calls = 0;
+    api.ask_interview_answer = async () => {
+      calls += 1;
+      return { ok: true, session: { enabled: true, session_id: 's1', active: true, state: 'running', job_id: 'j' } };
+    };
+    const ctx = await mountPanel({});
+    try {
+      const area = document.querySelector('#interview-question');
+      const composing = new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true });
+      Object.defineProperty(composing, 'isComposing', { value: true });
+      area.dispatchEvent(composing);
+      await tick();
+      assert.equal(calls, 0, 'IME composition must not submit');
+      area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+      await tick();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(calls, 1, 'Ctrl+Enter outside composition sends once');
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('read-only history renders suggestions without a composer', async () => {
+    interviewSession.set({
+      ...emptySession(),
+      enabled: true,
+      session_id: 's1',
+      active: false,
+      state: 'ready',
+      draft: { answer: 'Spoken line.', details: 'Example detail.' },
+      history: [{
+        id: 'h1', question: 'How did you test the API?',
+        answer: 'Spoken line.', details: 'Example detail.',
+        model: 'm', model_name: 'M',
+      }],
+    });
+    recState.set('idle');
+    const ctx = await mountPanel({ readonly: true });
+    try {
+      assert.equal(document.querySelector('#interview-question'), null, 'no composer in read-only mode');
+      assert.match(document.body.textContent, /How did you test the API\?/);
+      assert.match(document.body.textContent, /Spoken line\./);
+      assert.match(document.body.textContent, /Previous suggestions/);
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('provider errors keep Retry with a blank optional editor', async () => {
+    seedLive({ state: 'error', error: { key: 'error.interviewProviderError', params: {} } });
+    const ctx = await mountPanel({});
+    try {
+      assert.match(document.body.textContent, /Could not get a suggestion/);
+      assert.ok(
+        [...document.querySelectorAll('button')].some((b) => b.textContent.includes('Retry')),
+        'Retry reuses the frozen snapshot',
+      );
+      assert.equal(
+        document.querySelector('#interview-question').value,
+        '',
+        'failure never fills the optional editor',
+      );
+      assert.match(
+        document.querySelector('.job-label')?.textContent || document.body.textContent,
+        /How did you test the API\?|Could not get/,
+        'frozen context stays reachable',
+      );
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('ordinary live Q&A hides only in the interview scenario', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const src = await readFile(
+      new URL('../src/components/LivePanel.svelte', import.meta.url),
+      'utf8',
+    );
+    assert.match(src, /ordinaryQa = !\$interviewSession\.enabled/);
+    assert.match(src, /\{#if ordinaryQa && \(\$liveQuestionHistory\.length/);
+    assert.match(src, /\{#if ordinaryQa\}\s*\n\s*<footer class="qa-composer-wrap">/);
+  });
+
+  test('malformed duplicate history ids render without crashing', async () => {
+    interviewSession.set({
+      ...emptySession(),
+      enabled: true,
+      session_id: 's1',
+      active: false,
+      state: 'ready',
+      draft: { answer: 'A', details: '' },
+      history: [
+        { id: 'dup', question: 'Q1 first', answer: 'A1' },
+        { id: 'dup', question: 'Q2 second', answer: 'A2' },
+        { question: 'Q3 no id', answer: 'A3' },
+      ],
+    });
+    recState.set('idle');
+    liveTranscript.set([]);
+    const ctx = await mountPanel({ readonly: true });
+    try {
+      assert.match(document.body.textContent, /Q1 first/);
+      assert.match(document.body.textContent, /Q2 second/);
+      assert.match(document.body.textContent, /Q3 no id/);
+    } finally {
+      await teardown(ctx);
+    }
+  });
+});

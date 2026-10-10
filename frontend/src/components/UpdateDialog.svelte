@@ -5,11 +5,13 @@
   import { formatBytes, formatDateTime } from '../lib/format.js';
   import { AlertTriangle, Download, Loader, RotateCcw, ShieldCheck } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
+  import ProgressBar from './ProgressBar.svelte';
+  import { progressPercent } from '../lib/feedback.js';
 
   $: state = $updateStatus.state;
   $: total = Number($updateStatus.total_bytes || $updateStatus.size || 0);
   $: done = Number($updateStatus.downloaded_bytes || 0);
-  $: progress = total > 0 ? Math.min(100, Math.max(0, done / total * 100)) : 0;
+  $: progress = progressPercent(done, total);
 
   function close() {
     if (state !== 'downloading' && !$updateStatus.installing) updateDialogOpen.set(false);
@@ -57,14 +59,14 @@
 
       {#if state === 'downloading'}
         <div class="download-progress">
-          <div><span>{$t('update.downloading')}</span><strong>{Math.round(progress)}%</strong></div>
-          <div class="progress progress-lg track"><div class="progress-fill" style={`width:${progress}%`}></div></div>
-          <small>{formatBytes(done, $t)} / {formatBytes(total, $t)}</small>
+          <div><span>{$t('update.downloading')}</span>{#if progress !== null}<strong>{Math.round(progress)}%</strong>{/if}</div>
+          <div class="track"><ProgressBar label={$t('update.downloading')} {done} {total} large /></div>
+          <small>{formatBytes(done, $t)}{#if total > 0} / {formatBytes(total, $t)}{/if}</small>
         </div>
       {/if}
 
       {#if $updateStatus.error}
-        <div class="error">{$msg($updateStatus.error)}</div>
+        <div class="error notice danger"><AlertTriangle size={17} aria-hidden="true" /><span>{$msg($updateStatus.error)}</span></div>
       {/if}
 
     <svelte:fragment slot="footer">
@@ -88,11 +90,13 @@
   .meta { display: flex; gap: 8px; margin: 16px 0 10px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .notes { padding: 14px; }
   .notes strong { display: block; margin-bottom: 8px; }
-  .notes div { max-height: 180px; overflow: auto; color: var(--text-dim); white-space: pre-wrap; user-select: text; }
+  .notes div { max-height: 180px; overflow: auto; overflow-wrap: anywhere; color: var(--text-dim); white-space: pre-wrap; user-select: text; }
   .security, .warning { display: flex; align-items: flex-start; gap: 9px; margin-top: 10px; padding: 10px 12px; font-size: var(--font-size-control); }
   .download-progress { margin-top: 16px; }
-  .download-progress > div:first-child { display: flex; justify-content: space-between; }
+  .download-progress > div:first-child { display: flex; justify-content: space-between; gap: 12px; }
+  .download-progress strong { flex-shrink: 0; font-variant-numeric: tabular-nums; }
   .track { margin: 7px 0 5px; }
   .download-progress small { color: var(--text-dim); }
-  .error { margin-top: 12px; padding: 10px; border: 1px solid var(--danger-border); border-radius: var(--radius-sm); color: var(--danger-text); }
+  .error { margin-top: 12px; padding: 10px 12px; display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; user-select: text; }
+  .error :global(svg) { flex-shrink: 0; margin-top: 2px; }
 </style>

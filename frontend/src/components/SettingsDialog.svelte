@@ -1122,7 +1122,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     display: flex; flex-direction: column; gap: 13px; max-width: 540px;
   }
 
-  .settings-content { min-width: 0; overflow-y: auto; padding: 20px 22px 24px; }
+  .settings-content { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 22px 24px; }
   .pref-group { display: flex; flex-direction: column; gap: 10px; }
   .pref-group + .pref-group { margin-top: 8px; }
   label { font-size: var(--font-size-control); color: var(--text-dim); }

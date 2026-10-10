@@ -23,6 +23,10 @@ const feature = {
     'localSetup.componentNemotron': 'Nemotron model',
     'error.unknownModel': 'Choose a valid model.',
     'error.groqKeyMissing': 'A Groq API key is required for this.',
+    'error.cloudRegionBlocked': 'Groq denies access from this network or region (403) — cloud transcription will not work. Switch to a local engine or configure a proxy.',
+    'error.cloudKeyRejected': 'Groq rejected the API key (401). Check the saved key or switch to a local engine.',
+    'error.cloudUnreachable': 'No connection to api.groq.com. Switch to a local engine.',
+
     'error.streamingNotSupported': 'Live streaming is available only with the Nemotron model.',
     'sidebar.type': 'Type',
     'sidebar.typeLocal': 'Local',
@@ -30,7 +34,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Live streaming is always on for Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (offline)',
     'sidebar.modelGroupNemotron': 'Nemotron (streaming)',
-    'sidebar.singleLanguage': 'Only {{language}}',
     'settings.livePerModelNote': 'Nemotron always streams live. Whisper and Groq can run live in chunks or stay off; the model in the sidebar decides.',
   },
   ru: {
@@ -55,6 +58,10 @@ const feature = {
     'localSetup.componentNemotron': 'Модель Nemotron',
     'error.unknownModel': 'Выберите допустимую модель.',
     'error.groqKeyMissing': 'Для этого нужен ключ Groq API.',
+    'error.cloudRegionBlocked': 'Groq запрещает доступ из этой сети или региона (403) — облачная расшифровка не заработает. Переключитесь на локальный движок или настройте прокси.',
+    'error.cloudKeyRejected': 'Groq отклонил ключ API (401). Проверьте сохранённый ключ или переключитесь на локальный движок.',
+    'error.cloudUnreachable': 'Нет соединения с api.groq.com. Переключитесь на локальный движок.',
+
     'error.streamingNotSupported': 'Потоковая транскрипция доступна только с моделью Nemotron.',
     'sidebar.type': 'Тип',
     'sidebar.typeLocal': 'Локально',
@@ -62,7 +69,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Потоковая транскрипция для Nemotron включена всегда.',
     'sidebar.modelGroupWhisper': 'WhisperX (офлайн)',
     'sidebar.modelGroupNemotron': 'Nemotron (потоково)',
-    'sidebar.singleLanguage': 'Только {{language}}',
     'settings.livePerModelNote': 'Nemotron всегда работает потоково. Whisper и Groq могут работать вживую блоками или быть выключены; решает модель в боковой панели.',
   },
   de: {
@@ -87,6 +93,10 @@ const feature = {
     'localSetup.componentNemotron': 'Nemotron-Modell',
     'error.unknownModel': 'Wählen Sie ein gültiges Modell.',
     'error.groqKeyMissing': 'Dafür ist ein Groq-API-Schlüssel erforderlich.',
+    'error.cloudRegionBlocked': 'Groq verweigert den Zugriff aus diesem Netzwerk bzw. dieser Region (403) — Cloud-Transkription funktioniert nicht. Wechseln Sie zur lokalen Engine oder richten Sie einen Proxy ein.',
+    'error.cloudKeyRejected': 'Groq hat den API-Schlüssel abgelehnt (401). Prüfen Sie den gespeicherten Schlüssel oder wechseln Sie zur lokalen Engine.',
+    'error.cloudUnreachable': 'Keine Verbindung zu api.groq.com. Wechseln Sie zur lokalen Engine.',
+
     'error.streamingNotSupported': 'Live-Streaming ist nur mit dem Nemotron-Modell verfügbar.',
     'sidebar.type': 'Typ',
     'sidebar.typeLocal': 'Lokal',
@@ -94,7 +104,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Live-Streaming ist bei Nemotron immer aktiv.',
     'sidebar.modelGroupWhisper': 'WhisperX (offline)',
     'sidebar.modelGroupNemotron': 'Nemotron (Streaming)',
-    'sidebar.singleLanguage': 'Nur {{language}}',
     'settings.livePerModelNote': 'Nemotron streamt immer live. Whisper und Groq können live in Blöcken laufen oder aus bleiben; das Modell in der Seitenleiste entscheidet.',
   },
   es: {
@@ -119,6 +128,10 @@ const feature = {
     'localSetup.componentNemotron': 'Modelo Nemotron',
     'error.unknownModel': 'Elige un modelo válido.',
     'error.groqKeyMissing': 'Para esto se necesita una clave de API de Groq.',
+    'error.cloudRegionBlocked': 'Groq deniega el acceso desde esta red o región (403): la transcripción en la nube no funcionará. Cambia a un motor local o configura un proxy.',
+    'error.cloudKeyRejected': 'Groq rechazó la clave de API (401). Comprueba la clave guardada o cambia a un motor local.',
+    'error.cloudUnreachable': 'Sin conexión con api.groq.com. Cambia a un motor local.',
+
     'error.streamingNotSupported': 'El streaming en vivo solo está disponible con el modelo Nemotron.',
     'sidebar.type': 'Tipo',
     'sidebar.typeLocal': 'Local',
@@ -126,7 +139,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'El streaming en vivo está siempre activo con Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (sin conexión)',
     'sidebar.modelGroupNemotron': 'Nemotron (streaming)',
-    'sidebar.singleLanguage': 'Solo {{language}}',
     'settings.livePerModelNote': 'Nemotron siempre transmite en vivo. Whisper y Groq pueden ejecutarse en vivo por fragmentos o permanecer desactivados; lo decide el modelo de la barra lateral.',
   },
   fr: {
@@ -151,6 +163,10 @@ const feature = {
     'localSetup.componentNemotron': 'Modèle Nemotron',
     'error.unknownModel': 'Choisissez un modèle valide.',
     'error.groqKeyMissing': 'Une clé API Groq est requise pour cela.',
+    'error.cloudRegionBlocked': 'Groq refuse l’accès depuis ce réseau ou cette région (403) — la transcription cloud ne fonctionnera pas. Passez à un moteur local ou configurez un proxy.',
+    'error.cloudKeyRejected': 'Groq a rejeté la clé API (401). Vérifiez la clé enregistrée ou passez à un moteur local.',
+    'error.cloudUnreachable': 'Pas de connexion à api.groq.com. Passez à un moteur local.',
+
     'error.streamingNotSupported': 'La transcription en direct n’est disponible qu’avec le modèle Nemotron.',
     'sidebar.type': 'Type',
     'sidebar.typeLocal': 'Local',
@@ -158,7 +174,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'La transcription en direct est toujours active avec Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (hors ligne)',
     'sidebar.modelGroupNemotron': 'Nemotron (flux continu)',
-    'sidebar.singleLanguage': 'Uniquement {{language}}',
     'settings.livePerModelNote': 'Nemotron diffuse toujours en direct. Whisper et Groq peuvent fonctionner en direct par segments ou rester désactivés ; le modèle choisi dans la barre latérale décide.',
   },
   pt: {
@@ -183,6 +198,10 @@ const feature = {
     'localSetup.componentNemotron': 'Modelo Nemotron',
     'error.unknownModel': 'Escolha um modelo válido.',
     'error.groqKeyMissing': 'É necessária uma chave de API da Groq para isto.',
+    'error.cloudRegionBlocked': 'O Groq nega o acesso desta rede/região (403) — a transcrição na nuvem não funcionará. Mude para um motor local ou configure um proxy.',
+    'error.cloudKeyRejected': 'O Groq rejeitou a chave de API (401). Verifique a chave salva ou mude para um motor local.',
+    'error.cloudUnreachable': 'Sem conexão com api.groq.com. Mude para um motor local.',
+
     'error.streamingNotSupported': 'O streaming ao vivo só está disponível com o modelo Nemotron.',
     'sidebar.type': 'Tipo',
     'sidebar.typeLocal': 'Local',
@@ -190,7 +209,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'O streaming ao vivo está sempre ativo no Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (offline)',
     'sidebar.modelGroupNemotron': 'Nemotron (streaming)',
-    'sidebar.singleLanguage': 'Apenas {{language}}',
     'settings.livePerModelNote': 'O Nemotron transmite sempre ao vivo. O Whisper e o Groq podem funcionar ao vivo em blocos ou ficar desligados; o modelo na barra lateral decide.',
   },
   ja: {
@@ -215,6 +233,10 @@ const feature = {
     'localSetup.componentNemotron': 'Nemotron モデル',
     'error.unknownModel': '有効なモデルを選択してください。',
     'error.groqKeyMissing': 'この操作には Groq API キーが必要です。',
+    'error.cloudRegionBlocked': 'Groq はこのネットワーク／地域からのアクセスを拒否しています（403）。クラウド文字起こしは利用できません。ローカルエンジンに切り替えるか、プロキシを設定してください。',
+    'error.cloudKeyRejected': 'Groq が API キーを拒否しました（401）。保存したキーを確認するか、ローカルエンジンに切り替えてください。',
+    'error.cloudUnreachable': 'api.groq.com に接続できません。ローカルエンジンに切り替えてください。',
+
     'error.streamingNotSupported': 'ライブストリーミングは Nemotron モデルでのみ利用できます。',
     'sidebar.type': 'タイプ',
     'sidebar.typeLocal': 'ローカル',
@@ -222,7 +244,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Nemotron ではライブストリーミングが常に有効です。',
     'sidebar.modelGroupWhisper': 'WhisperX（オフライン）',
     'sidebar.modelGroupNemotron': 'Nemotron（ストリーミング）',
-    'sidebar.singleLanguage': '{{language}} のみ',
     'settings.livePerModelNote': 'Nemotron は常にライブでストリーミングします。Whisper と Groq はチャンク単位のライブ実行もオフも選べます。決めるのはサイドバーのモデルです。',
   },
   zh: {
@@ -247,6 +268,10 @@ const feature = {
     'localSetup.componentNemotron': 'Nemotron 模型',
     'error.unknownModel': '请选择有效的模型。',
     'error.groqKeyMissing': '此操作需要 Groq API 密钥。',
+    'error.cloudRegionBlocked': 'Groq 拒绝来自此网络/地区的访问（403）——云端转写无法使用。请切换到本地引擎或配置代理。',
+    'error.cloudKeyRejected': 'Groq 拒绝了 API 密钥（401）。请检查已保存的密钥或切换到本地引擎。',
+    'error.cloudUnreachable': '无法连接到 api.groq.com。请切换到本地引擎。',
+
     'error.streamingNotSupported': '实时流式转录仅适用于 Nemotron 模型。',
     'sidebar.type': '类型',
     'sidebar.typeLocal': '本地',
@@ -254,7 +279,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Nemotron 的实时流式转录始终开启。',
     'sidebar.modelGroupWhisper': 'WhisperX（离线）',
     'sidebar.modelGroupNemotron': 'Nemotron（流式）',
-    'sidebar.singleLanguage': '仅 {{language}}',
     'settings.livePerModelNote': 'Nemotron 始终实时流式转录。Whisper 和 Groq 可以按块实时运行，也可以保持关闭；由侧边栏中的模型决定。',
   },
   ko: {
@@ -279,6 +303,10 @@ const feature = {
     'localSetup.componentNemotron': 'Nemotron 모델',
     'error.unknownModel': '올바른 모델을 선택하세요.',
     'error.groqKeyMissing': '이 작업에는 Groq API 키가 필요합니다.',
+    'error.cloudRegionBlocked': 'Groq가 이 네트워크/지역에서의 액세스를 거부합니다(403). 클라우드 전사를 사용할 수 없습니다. 로컬 엔진으로 전환하거나 프록시를 설정하세요.',
+    'error.cloudKeyRejected': 'Groq가 API 키를 거부했습니다(401). 저장된 키를 확인하거나 로컬 엔진으로 전환하세요.',
+    'error.cloudUnreachable': 'api.groq.com에 연결할 수 없습니다. 로컬 엔진으로 전환하세요.',
+
     'error.streamingNotSupported': '실시간 스트리밍은 Nemotron 모델에서만 사용할 수 있습니다.',
     'sidebar.type': '유형',
     'sidebar.typeLocal': '로컬',
@@ -286,7 +314,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Nemotron에서는 실시간 스트리밍이 항상 켜져 있습니다.',
     'sidebar.modelGroupWhisper': 'WhisperX(오프라인)',
     'sidebar.modelGroupNemotron': 'Nemotron(스트리밍)',
-    'sidebar.singleLanguage': '{{language}} 전용',
     'settings.livePerModelNote': 'Nemotron은 항상 실시간으로 스트리밍합니다. Whisper와 Groq는 청크 단위로 실시간 실행하거나 꺼둘 수 있으며, 사이드바의 모델이 결정합니다.',
   },
   tr: {
@@ -311,6 +338,10 @@ const feature = {
     'localSetup.componentNemotron': 'Nemotron modeli',
     'error.unknownModel': 'Geçerli bir model seçin.',
     'error.groqKeyMissing': 'Bu işlem için Groq API anahtarı gerekir.',
+    'error.cloudRegionBlocked': 'Groq bu ağdan/bölgeden erişimi engelliyor (403) — bulut transkripsiyon çalışmayacak. Yerel motora geçin veya bir proxy yapılandırın.',
+    'error.cloudKeyRejected': 'Groq API anahtarını reddetti (401). Kayıtlı anahtarı kontrol edin veya yerel motora geçin.',
+    'error.cloudUnreachable': 'api.groq.com ile bağlantı yok. Yerel motora geçin.',
+
     'error.streamingNotSupported': 'Canlı akış yalnızca Nemotron modeliyle kullanılabilir.',
     'sidebar.type': 'Tür',
     'sidebar.typeLocal': 'Yerel',
@@ -318,7 +349,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Nemotron için canlı akış her zaman açıktır.',
     'sidebar.modelGroupWhisper': 'WhisperX (çevrimdışı)',
     'sidebar.modelGroupNemotron': 'Nemotron (akış)',
-    'sidebar.singleLanguage': 'Yalnızca {{language}}',
     'settings.livePerModelNote': 'Nemotron her zaman canlı akış yapar. Whisper ve Groq parçalar hâlinde canlı çalışabilir ya da kapalı kalabilir; kararı kenar çubuğundaki model verir.',
   },
   it: {
@@ -343,6 +373,10 @@ const feature = {
     'localSetup.componentNemotron': 'Modello Nemotron',
     'error.unknownModel': 'Scegli un modello valido.',
     'error.groqKeyMissing': 'Per questo è richiesta una chiave API Groq.',
+    'error.cloudRegionBlocked': 'Groq nega l’accesso da questa rete o regione (403): la trascrizione cloud non funzionerà. Passa a un motore locale o configura un proxy.',
+    'error.cloudKeyRejected': 'Groq ha rifiutato la chiave API (401). Controlla la chiave salvata o passa a un motore locale.',
+    'error.cloudUnreachable': 'Nessuna connessione a api.groq.com. Passa a un motore locale.',
+
     'error.streamingNotSupported': 'Lo streaming live è disponibile solo con il modello Nemotron.',
     'sidebar.type': 'Tipo',
     'sidebar.typeLocal': 'Locale',
@@ -350,7 +384,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Lo streaming live è sempre attivo con Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (offline)',
     'sidebar.modelGroupNemotron': 'Nemotron (streaming)',
-    'sidebar.singleLanguage': 'Solo {{language}}',
     'settings.livePerModelNote': 'Nemotron trasmette sempre in diretta. Whisper e Groq possono funzionare in diretta a blocchi o restare disattivati; decide il modello nella barra laterale.',
   },
   pl: {
@@ -375,6 +408,10 @@ const feature = {
     'localSetup.componentNemotron': 'Model Nemotron',
     'error.unknownModel': 'Wybierz prawidłowy model.',
     'error.groqKeyMissing': 'Do tego potrzebny jest klucz API Groq.',
+    'error.cloudRegionBlocked': 'Groq blokuje dostęp z tej sieci/regionu (403) — transkrypcja w chmurze nie będzie działać. Przełącz się na lokalny silnik lub skonfiguruj proxy.',
+    'error.cloudKeyRejected': 'Groq odrzuciło klucz API (401). Sprawdź zapisany klucz lub przełącz się na lokalny silnik.',
+    'error.cloudUnreachable': 'Brak połączenia z api.groq.com. Przełącz się na lokalny silnik.',
+
     'error.streamingNotSupported': 'Strumieniowanie na żywo jest dostępne tylko z modelem Nemotron.',
     'sidebar.type': 'Typ',
     'sidebar.typeLocal': 'Lokalnie',
@@ -382,7 +419,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Strumieniowanie na żywo jest zawsze włączone w Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (offline)',
     'sidebar.modelGroupNemotron': 'Nemotron (strumieniowo)',
-    'sidebar.singleLanguage': 'Tylko {{language}}',
     'settings.livePerModelNote': 'Nemotron zawsze strumieniuje na żywo. Whisper i Groq mogą działać na żywo w blokach lub pozostać wyłączone; decyduje model na pasku bocznym.',
   },
   uk: {
@@ -407,6 +443,10 @@ const feature = {
     'localSetup.componentNemotron': 'Модель Nemotron',
     'error.unknownModel': 'Виберіть допустиму модель.',
     'error.groqKeyMissing': 'Для цього потрібен ключ Groq API.',
+    'error.cloudRegionBlocked': 'Groq блокує доступ із цієї мережі чи регіону (403) — хмарна розшифровка не працюватиме. Перейдіть на локальний рушій або налаштуйте проксі.',
+    'error.cloudKeyRejected': 'Groq відхилив ключ API (401). Перевірте збережений ключ або перейдіть на локальний рушій.',
+    'error.cloudUnreachable': 'Немає з’єднання з api.groq.com. Перейдіть на локальний рушій.',
+
     'error.streamingNotSupported': 'Потокова транскрипція доступна лише з моделлю Nemotron.',
     'sidebar.type': 'Тип',
     'sidebar.typeLocal': 'Локально',
@@ -414,7 +454,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Потокова транскрипція для Nemotron завжди увімкнена.',
     'sidebar.modelGroupWhisper': 'WhisperX (офлайн)',
     'sidebar.modelGroupNemotron': 'Nemotron (потоково)',
-    'sidebar.singleLanguage': 'Лише {{language}}',
     'settings.livePerModelNote': 'Nemotron завжди працює потоково. Whisper і Groq можуть працювати наживо блоками або бути вимкненими; вирішує модель на бічній панелі.',
   },
   id: {
@@ -439,6 +478,10 @@ const feature = {
     'localSetup.componentNemotron': 'Model Nemotron',
     'error.unknownModel': 'Pilih model yang valid.',
     'error.groqKeyMissing': 'Tindakan ini memerlukan kunci API Groq.',
+    'error.cloudRegionBlocked': 'Groq menolak akses dari jaringan/wilayah ini (403) — transkripsi cloud tidak akan berfungsi. Beralihlah ke mesin lokal atau atur proxy.',
+    'error.cloudKeyRejected': 'Groq menolak kunci API (401). Periksa kunci yang disimpan atau beralihlah ke mesin lokal.',
+    'error.cloudUnreachable': 'Tidak ada koneksi ke api.groq.com. Beralihlah ke mesin lokal.',
+
     'error.streamingNotSupported': 'Streaming langsung hanya tersedia dengan model Nemotron.',
     'sidebar.type': 'Tipe',
     'sidebar.typeLocal': 'Lokal',
@@ -446,7 +489,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Streaming langsung selalu aktif untuk Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (offline)',
     'sidebar.modelGroupNemotron': 'Nemotron (streaming)',
-    'sidebar.singleLanguage': 'Hanya {{language}}',
     'settings.livePerModelNote': 'Nemotron selalu streaming langsung. Whisper dan Groq dapat berjalan langsung per potongan atau tetap nonaktif; model di bilah samping yang menentukan.',
   },
   vi: {
@@ -471,6 +513,10 @@ const feature = {
     'localSetup.componentNemotron': 'Mô hình Nemotron',
     'error.unknownModel': 'Chọn mô hình hợp lệ.',
     'error.groqKeyMissing': 'Thao tác này cần khóa API Groq.',
+    'error.cloudRegionBlocked': 'Groq chặn truy cập từ mạng/khu vực này (403) — tính năng chép lời trên đám mây sẽ không hoạt động. Chuyển sang công cụ cục bộ hoặc cấu hình proxy.',
+    'error.cloudKeyRejected': 'Groq đã từ chối khóa API (401). Kiểm tra khóa đã lưu hoặc chuyển sang công cụ cục bộ.',
+    'error.cloudUnreachable': 'Không kết nối được với api.groq.com. Chuyển sang công cụ cục bộ.',
+
     'error.streamingNotSupported': 'Luồng trực tiếp chỉ khả dụng với mô hình Nemotron.',
     'sidebar.type': 'Loại',
     'sidebar.typeLocal': 'Cục bộ',
@@ -478,7 +524,6 @@ const feature = {
     'sidebar.liveAlwaysOn': 'Luồng trực tiếp luôn bật với Nemotron.',
     'sidebar.modelGroupWhisper': 'WhisperX (ngoại tuyến)',
     'sidebar.modelGroupNemotron': 'Nemotron (luồng trực tiếp)',
-    'sidebar.singleLanguage': 'Chỉ {{language}}',
     'settings.livePerModelNote': 'Nemotron luôn phát trực tiếp. Whisper và Groq có thể chạy trực tiếp theo từng đoạn hoặc tắt hẳn; mô hình trên thanh bên quyết định.',
   },
 };

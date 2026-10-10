@@ -21,7 +21,7 @@ SWP_NOACTIVATE = 0x0010
 
 Rect = tuple[int, int, int, int]
 
-_user32_ready = False
+_user32_dll = None
 
 
 class _RECT(ctypes.Structure):
@@ -43,30 +43,31 @@ class _MONITORINFO(ctypes.Structure):
 
 
 def _user32():
-    """The configured user32; argtypes keep 64-bit handles intact."""
-    global _user32_ready
-    user32 = ctypes.windll.user32
-    if not _user32_ready:
-        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(_RECT)]
-        user32.GetWindowRect.restype = wintypes.BOOL
-        user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
-        user32.MonitorFromWindow.restype = wintypes.HMONITOR
-        user32.GetMonitorInfoW.argtypes = [
-            wintypes.HMONITOR,
-            ctypes.POINTER(_MONITORINFO),
-        ]
-        user32.GetMonitorInfoW.restype = wintypes.BOOL
-        user32.SetWindowPos.argtypes = [
-            wintypes.HWND,
-            wintypes.HWND,
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_int,
-            wintypes.UINT,
-        ]
-        user32.SetWindowPos.restype = wintypes.BOOL
-        _user32_ready = True
+    """Private user32 handle; prototypes never touch shared ctypes.windll."""
+    global _user32_dll
+    if _user32_dll is not None:
+        return _user32_dll
+    user32 = ctypes.WinDLL("user32")
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(_RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
+    user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    user32.MonitorFromWindow.restype = wintypes.HMONITOR
+    user32.GetMonitorInfoW.argtypes = [
+        wintypes.HMONITOR,
+        ctypes.POINTER(_MONITORINFO),
+    ]
+    user32.GetMonitorInfoW.restype = wintypes.BOOL
+    user32.SetWindowPos.argtypes = [
+        wintypes.HWND,
+        wintypes.HWND,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.UINT,
+    ]
+    user32.SetWindowPos.restype = wintypes.BOOL
+    _user32_dll = user32
     return user32
 
 

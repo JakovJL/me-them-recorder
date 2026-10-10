@@ -212,10 +212,12 @@ describe('bridge analysis_phase wiring', () => {
     applyEvent({ kind: 'analysis_state', payload: 'error' });
     assert.equal(get(analysisPhase), null);
   });
-  test('analysis_done clears the phase', () => {
+  test('only the terminal state clears the phase, not a replayed saved result', () => {
     applyEvent({ kind: 'analysis_state', payload: 'running' });
     applyEvent({ kind: 'analysis_phase', payload: { phase: 'send', part: 1, parts: 1 } });
     applyEvent({ kind: 'analysis_done', payload: { summary: 'done' } });
+    assert.equal(get(analysisPhase).phase, 'send');
+    applyEvent({ kind: 'analysis_state', payload: 'ready' });
     assert.equal(get(analysisPhase), null);
   });
   test('analysis_done with a null payload keeps the live phase while running', () => {
@@ -227,8 +229,10 @@ describe('bridge analysis_phase wiring', () => {
     const before = get(analysisPhase);
     applyEvent({ kind: 'analysis_done', payload: null });
     assert.deepEqual(get(analysisPhase), before);
-    // A real result still retires the phase immediately.
+    // A saved result can be replayed during a refresh, too.
     applyEvent({ kind: 'analysis_done', payload: { summary: 'done' } });
+    assert.deepEqual(get(analysisPhase), before);
+    applyEvent({ kind: 'analysis_state', payload: 'ready' });
     assert.equal(get(analysisPhase), null);
   });
 });

@@ -3,6 +3,17 @@
 The post-Stop Nemotron final is a replay: the same StreamingCoordinator that
 powers the live drawer is fed the decoded source files and finalized, so the
 final pass reuses one proven segmentation/timestamping implementation.
+
+The replay feeds only speech spans (α.281). Silence is gated on RAW levels
+(``transcribe.silence``): peak-normalizing a saved track first adds up to
++30 dB, lifting a quiet mic's room noise above any floor, and the streaming
+decoder then hallucinates a fluent speaking "me" across minutes where nobody
+spoke (the α.280 native-offline bug class — on a silent observer's 34-minute
+interview the old whole-track feed produced hundreds of phantom lines). The
+selected spans are normalized on their own, concatenated into one continuous
+stream, and the decoded timestamps are mapped back onto the true meeting
+timeline. A below-floor track with real speech dynamics still decodes whole;
+a flat one (silence / constant noise) contributes nothing.
 """
 from __future__ import annotations
 
@@ -14,14 +25,15 @@ import numpy as np
 import soundfile as sf
 
 from audio.io import load_audio_mono
+from config import MODEL_SAMPLE_RATE as _SAMPLE_RATE
 from live_model_manager import LiveModelError, validate_model
 from live_runtime_client import get_live_runtime_client
 from live_runtime_manager import supports_offline_context
+from transcribe.silence import prepare_speech_feed, remap_segment
 from transcribe.streaming import StreamingCoordinator
 from transcribe.types import Segment
 
 _FEED_SECONDS = 1.0
-_SAMPLE_RATE = 16_000
 _OFFLINE_CONTEXT_RIGHT = 13
 
 
@@ -70,23 +82,39 @@ def decode_recording(
         total = sum(weights.values())
         completed = 0.0
         chunk_samples = int(_FEED_SECONDS * _SAMPLE_RATE)
+        span_maps: dict[str, list[tuple[float, float, float]]] = {}
+        saw_audio = False
         for stream_id, path in paths.items():
             if cancel is not None and cancel.is_set():
                 raise OfflineDecodeCancelled()
-            pcm = load_audio_mono(Path(path))
+            pcm = feed_audio = None
             try:
+                pcm = load_audio_mono(Path(path), normalize=False)
                 if cancel is not None and cancel.is_set():
                     raise OfflineDecodeCancelled()
-                if pcm.size and not coordinator._active:
+                if pcm.size:
+                    saw_audio = True
+                prepared = prepare_speech_feed(pcm) if pcm.size else None
+                pcm = None
+                if prepared is None or not prepared[0].size:
+                    # Flat silence/noise: contribute nothing, but keep the
+                    # progress accounting monotonic for the other channels.
+                    completed += weights[stream_id]
+                    if coordinator._active and progress is not None:
+                        progress(min(1.0, completed / total))
+                    continue
+                feed_audio, span_map = prepared
+                span_maps[stream_id] = span_map
+                if not coordinator._active:
                     coordinator.start(
                         model_path, backend="auto", language=language, context_right=right
                     )
-                for offset in range(0, pcm.size, chunk_samples):
+                for offset in range(0, feed_audio.size, chunk_samples):
                     if cancel is not None and cancel.is_set():
                         raise OfflineDecodeCancelled()
-                    end = min(offset + chunk_samples, pcm.size)
+                    end = min(offset + chunk_samples, feed_audio.size)
                     samples = np.clip(
-                        np.rint(np.asarray(pcm[offset:end], dtype=np.float32) * 32767.0),
+                        np.rint(np.asarray(feed_audio[offset:end], dtype=np.float32) * 32767.0),
                         -32768, 32767,
                     ).astype(np.int16)
                     try:
@@ -96,17 +124,29 @@ def decode_recording(
                     finally:
                         del samples
                     if progress is not None:
-                        progress(min(1.0, (completed + weights[stream_id] * end / pcm.size) / total))
+                        progress(min(1.0, (completed + weights[stream_id] * end / feed_audio.size) / total))
                 completed += weights[stream_id]
-                if not pcm.size and coordinator._active and progress is not None:
-                    progress(min(1.0, completed / total))
             finally:
-                del pcm
+                # Release each track's buffers before the next one loads
+                # (peak memory stays at one prepared track, not two).
+                pcm = feed_audio = None
         if cancel is not None and cancel.is_set():
             raise OfflineDecodeCancelled()
         if not coordinator._active:
+            if saw_audio:
+                # Every channel was flat silence/noise: an honest empty
+                # final, not a hallucinated transcript.
+                return []
             raise OfflineDecodeError("no decodable audio")
-        return coordinator.finalize()
+        segments = coordinator.finalize()
+        # Only fed channels contribute: a stream whose track was gated away
+        # (or never present) has no timeline to map onto, and any result the
+        # runtime still reports for it is decode noise, not meeting speech.
+        return [
+            remap_segment(segment, span_maps[segment.speaker])
+            for segment in segments
+            if segment.speaker in span_maps
+        ]
     except (OfflineDecodeCancelled, OfflineDecodeError):
         raise
     except Exception as exc:

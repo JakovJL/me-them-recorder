@@ -75,8 +75,9 @@ def test_whisperx_options_are_passed_at_model_load(monkeypatch, tmp_path):
     assert captured["asr_options"]["no_speech_threshold"] == params.no_speech_threshold
     # WhisperX 3.3.1 transcribe accepts language but not faster-whisper options.
     assert model.transcribe_kwargs == {"language": "en"}
-    # Robust normalization with a 30 dB gain cap produces a peak around 0.633
-    # for this input; a range stays stable across libsndfile/soxr minor changes.
+    # The 1 s track is one speech span, so per-span robust normalization
+    # (30 dB gain cap) still peaks around 0.633 for this input; a range stays
+    # stable across libsndfile/soxr minor changes.
     assert 0.62 < float(np.max(np.abs(model.audio))) < 0.65
     assert segments[0].text == "hello"
     assert Path(os.environ["HF_HOME"]) == tmp_path
@@ -314,7 +315,7 @@ def test_align_and_diarize_passes_full_result_to_whisperx(monkeypatch, tmp_path)
     monkeypatch.setattr(
         audio.io,
         "load_audio_mono",
-        lambda path: np.zeros(160, dtype=np.float32),
+        lambda path, normalize=True: np.zeros(160, dtype=np.float32),
     )
 
     class FakeDiarizer:
@@ -366,7 +367,7 @@ def _fused_pass_harness(monkeypatch, tmp_path, *, free_vram_bytes, diarizer):
     monkeypatch.setattr(
         audio.io,
         "load_audio_mono",
-        lambda path: np.zeros(160, dtype=np.float32),
+        lambda path, normalize=True: np.zeros(160, dtype=np.float32),
     )
 
     engine = WhisperXEngine(models_cache=tmp_path)
@@ -456,3 +457,190 @@ def test_fused_pass_rewarms_asr_even_when_diarization_fails(monkeypatch, tmp_pat
     assert len(ensure_calls) == 2, ensure_calls
     assert engine._model is not None
     assert engine._align_model_cache == {}
+
+
+# -- raw-level silence gating (α.280 bug class) ------------------------------
+
+def _spanned_track() -> np.ndarray:
+    """2 s speech, 6 s silence, 2 s speech, at raw (unamplified) levels."""
+    track = np.full(16000 * 10, 1e-5, dtype=np.float32)
+    tone = np.sin(np.linspace(0.0, 440 * 2 * np.pi, 2 * 16000)) * 0.3
+    track[: 2 * 16000] = tone
+    track[8 * 16000:] = tone
+    return track
+
+
+def _gated_engine(tmp_path, model) -> WhisperXEngine:
+    engine = WhisperXEngine(models_cache=tmp_path)
+    engine._device_choice = DeviceChoice("cpu", "int8", "test")
+    engine._model = model
+    return engine
+
+
+class _SpanResultModel:
+    """Captures the fed audio and returns scripted feed-time segments."""
+
+    def __init__(self, segments) -> None:
+        self.segments = segments
+        self.audio = None
+
+    def transcribe(self, audio, **kwargs):
+        self.audio = audio
+        return {"segments": self.segments}
+
+
+class _NeverCalledModel:
+    def transcribe(self, *args, **kwargs):
+        raise AssertionError("a gated-away track must not reach the decoder")
+
+
+def test_transcribe_gates_raw_silence_and_maps_timestamps_back(monkeypatch, tmp_path):
+    """The gate must see RAW levels: only speech spans are fed, and decoded
+    timestamps land back on the true meeting timeline (a peak-normalized
+    quiet track would hallucinate fluent speech across the silence)."""
+    seen = {}
+
+    def load(path, normalize=True):
+        seen["normalize"] = normalize
+        return _spanned_track()
+
+    monkeypatch.setattr("audio.io.load_audio_mono", load)
+    model = _SpanResultModel([
+        {"start": 0.2, "end": 1.0, "text": " hello ", "avg_logprob": -0.2},
+        {"start": 2.5, "end": 3.2, "text": " again ", "avg_logprob": -0.3},
+    ])
+    engine = _gated_engine(tmp_path, model)
+
+    segments = engine.transcribe(Path("meeting.opus"), default_params("en"))
+
+    assert seen["normalize"] is False
+    assert model.audio.size == 4 * 16000, "the 6 s silence gap must not be fed"
+    # Each span is normalized on its own (gain ~2.4 on a 0.3 peak).
+    assert 0.5 < float(np.max(np.abs(model.audio))) < 0.75
+    assert [
+        (round(s.start, 2), round(s.end, 2), s.text) for s in segments
+    ] == [
+        (0.2, 1.0, "hello"),   # first span: fed time == true time
+        (8.5, 9.2, "again"),   # second span: fed 2.5-3.2 -> true 8.5-9.2
+    ]
+
+
+def test_transcribe_flat_silent_track_returns_empty(monkeypatch, tmp_path):
+    """Constant noise clears no floor and has no dynamics: an honest empty
+    transcript instead of a hallucinated fluent one."""
+    monkeypatch.setattr(
+        "audio.io.load_audio_mono",
+        lambda path, normalize=True: np.full(16000 * 5, 3e-4, dtype=np.float32),
+    )
+    engine = _gated_engine(tmp_path, _NeverCalledModel())
+
+    assert engine.transcribe(Path("silent.opus"), default_params("en")) == []
+
+
+def test_transcribe_empty_track_returns_empty(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "audio.io.load_audio_mono",
+        lambda path, normalize=True: np.zeros(0, dtype=np.float32),
+    )
+    engine = _gated_engine(tmp_path, _NeverCalledModel())
+
+    assert engine.transcribe(Path("empty.opus"), default_params("en")) == []
+
+
+def test_transcribe_quiet_speech_decodes_whole_track(monkeypatch, tmp_path):
+    """Below-floor speech that still peaks far over its own noise floor is
+    real audio: the whole track decodes, normalized (nothing is lost)."""
+    samples = np.full(16000 * 4, 3e-5, dtype=np.float32)
+    samples[16000:32000] = 5e-4  # -66 dBFS: below even the adaptive floor
+    monkeypatch.setattr(
+        "audio.io.load_audio_mono", lambda path, normalize=True: samples
+    )
+    model = _SpanResultModel([
+        {"start": 1.0, "end": 2.0, "text": " hi ", "avg_logprob": -0.4},
+    ])
+    engine = _gated_engine(tmp_path, model)
+
+    segments = engine.transcribe(Path("quiet.opus"), default_params("en"))
+
+    assert model.audio.size == 4 * 16000, "the whole track must be fed"
+    # Whole-track fallback normalizes with the full +30 dB gain cap
+    # (raw peak 5e-4 -> ~0.016), not at its inaudible raw level.
+    assert 0.01 < float(np.max(np.abs(model.audio))) < 0.022
+    assert [(round(s.start, 2), round(s.end, 2)) for s in segments] == [(1.0, 2.0)]
+
+
+def test_align_and_diarize_gates_and_maps_timestamps(monkeypatch, tmp_path):
+    """The fused pass feeds alignment AND diarization the same span-
+    concatenated audio, then maps the merged timestamps back."""
+    seen = {}
+
+    def assign_word_speakers(diarized, transcript_result):
+        for index, speaker in enumerate(("SPEAKER_00", "SPEAKER_01")):
+            transcript_result["segments"][index]["speaker"] = speaker
+        return transcript_result
+
+    fake_whisperx = SimpleNamespace(
+        align=lambda segments, *args, **kwargs: {"segments": segments},
+        assign_word_speakers=assign_word_speakers,
+    )
+    monkeypatch.setitem(sys.modules, "whisperx", fake_whisperx)
+    monkeypatch.setattr(
+        "audio.io.load_audio_mono",
+        lambda path, normalize=True: _spanned_track(),
+    )
+
+    class FeedDiarizer:
+        def __call__(self, audio, **kwargs):
+            seen["diarizer_audio_size"] = int(audio.size)
+            return "diarized-frame"
+
+    engine = WhisperXEngine(models_cache=tmp_path)
+    engine._device_choice = DeviceChoice("cpu", "int8", "test")
+    engine._model = object()
+    engine._transcribe_model = lambda audio, params: {
+        "language": "en",
+        "segments": [
+            {"start": 0.2, "end": 1.0, "text": "hello"},
+            {"start": 2.5, "end": 3.2, "text": "again"},
+        ],
+    }
+    engine._get_align_model = lambda language: (object(), {})
+    engine._get_diarizer = lambda: FeedDiarizer()
+
+    segments = engine.align_and_diarize(
+        tmp_path / "room.opus", default_params("en"),
+    )
+
+    assert seen["diarizer_audio_size"] == 4 * 16000, (
+        "pyannote must see the gated feed, not the raw track"
+    )
+    assert [
+        (round(s.start, 2), round(s.end, 2), s.speaker) for s in segments
+    ] == [
+        (0.2, 1.0, "SPEAKER_00"),
+        (8.5, 9.2, "SPEAKER_01"),
+    ]
+
+
+def test_align_and_diarize_flat_silent_track_returns_empty(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "audio.io.load_audio_mono",
+        lambda path, normalize=True: np.full(16000 * 5, 3e-4, dtype=np.float32),
+    )
+    engine = WhisperXEngine(models_cache=tmp_path)
+    engine._device_choice = DeviceChoice("cpu", "int8", "test")
+    engine._model = object()
+
+    def forbidden(name):
+        def fail(*args, **kwargs):
+            raise AssertionError(f"{name} must not run on a gated-away track")
+
+        return fail
+
+    engine._transcribe_model = forbidden("transcribe")
+    engine._get_align_model = forbidden("align model load")
+    engine._get_diarizer = forbidden("diarizer load")
+
+    assert engine.align_and_diarize(
+        tmp_path / "silent.opus", default_params("en"),
+    ) == []

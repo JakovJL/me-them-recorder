@@ -1,0 +1,26 @@
+{
+  "profile": "product-admin",
+  "sourceRoots": ["frontend/src"],
+  "locale": "en",
+  "locales": ["en", "ru", "de", "es", "fr", "pt", "zh", "ja", "ko", "tr", "it", "pl", "uk", "id", "vi"],
+  "canonicalMap": "UX-CONTRACT.md",
+  "requiredCapabilities": ["Select/Listbox", "Form", "Scrollbar", "Toast"],
+  "ownership": {
+    "Select/Listbox": "authored",
+    "Form": "explicit-commit",
+    "Scrollbar": "global-stylesheet",
+    "Toast": "shared-provider"
+  },
+  "requiredCommands": ["unit", "build", "premium"],
+  "commands": {
+    "unit": "node --test --test-concurrency=1 frontend/tests/interview.test.mjs frontend/tests/interview-ui.test.mjs",
+    "unitAll": "node --test --test-concurrency=1 frontend/tests/*.test.mjs",
+    "build": "cd frontend && npm run build",
+    "premium": "python <skill-dir>/scripts/audit_project.py . --mode strict --output .codex-tmp/interview-premium-audit.json"
+  },
+  "evidence": {
+    "interviewUnit": "frontend/tests/interview.test.mjs",
+    "interviewComponent": "frontend/tests/interview-ui.test.mjs",
+    "interviewI18n": "frontend/src/lib/i18n/locales/interview-feature.js"
+  }
+}

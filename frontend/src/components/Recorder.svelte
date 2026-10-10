@@ -1,12 +1,15 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, recState, displayDuration, transcriptionState, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState } from '../lib/store.js';
+  import { level, channelHealth, recState, displayDuration, transcriptionState, transcriptionStage, transcriptionProgress, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState, interviewSession } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { start, stop, retrySave, pause, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
   import { recordingReadout } from '../lib/format.js';
   import { Loader2, Pause, Square, Play, FileAudio, Files, Check, X, Layers3, RotateCcw } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
+  import InterviewSetup from './InterviewSetup.svelte';
+  import InterviewPanel from './InterviewPanel.svelte';
+  import { interviewVisible } from '../lib/interview.js';
   import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
@@ -16,6 +19,8 @@
   import GlossaryHubDialog from './GlossaryHubDialog.svelte';
   import { addGlossaryEntry } from '../lib/glossary.js';
   import TemplatePickerDialog from './TemplatePickerDialog.svelte';
+  import TranscriptionProgress from './TranscriptionProgress.svelte';
+  import { transcriptionSession, batchTranscriptionSession, postTranscriptionRunning } from '../lib/transcription-presentation.js';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -28,8 +33,13 @@
   $: capturing = recording || paused;
   // Under reduced motion the loop parks while idle; capture must wake it.
   $: if (capturing) wakeDial();
+  $: if (!tapeVisible) wakeDial();
   $: levelPct = capturing ? Math.min(1, $level) : 0;
   $: live = $liveActive;
+  // Interview answer panel: visible whenever the scenario owns something to
+  // show (a live/paused session, a job, history, or an error) — independent
+  // of the ordinary live Q&A drawer, which the panel never replaces.
+  $: showInterview = interviewVisible($interviewSession);
   // The explicit bridge state keeps progress/error/ready UI independent from
   // localized status-message wording.
   $: transcribing = $transcriptionState === 'running';
@@ -42,8 +52,12 @@
   // ``transcribing`` is also true during live recording, so both derived
   // states explicitly exclude recording/paused.
   $: preparing = modelPreparing && !recording && !paused && !saveError;
-  $: processing = transcribing && !recording && !paused && !saving && !saveError;
-  $: idle = !recording && !paused && !saving && !saveError && !transcribing && !modelPreparing;
+  $: processing = postTranscriptionRunning($transcriptionState, $recState);
+  $: currentBatchJob = $batch.state === 'running' && $batch.current !== null
+    ? $batch.jobs[$batch.current] : null;
+  $: tapeVisible = processing || !!currentBatchJob;
+  $: idle = !recording && !paused && !saving && !saveError && !transcribing && !modelPreparing
+    && $batch.state !== 'running';
   // Prewarm is the no-progress half of model preparation (weights being
   // loaded into memory); a download has real progress and keeps the plain
   // spinner. Prewarm gets the "Spark": the lens filament breathes while an
@@ -639,7 +653,7 @@
     if (was && !reducedMotion) wakeDial();
   }
   function wakeDial() {
-    if (dialRaf) return;
+    if (dialRaf || tapeVisible) return;
     dialLastT = null;
     dialRaf = requestAnimationFrame(dialFrame);
   }
@@ -716,7 +730,7 @@
     // motion disabled (the reduced-motion signal), the only remaining job of
     // this loop is the live level ring, which matters only while capturing.
     // Idle → zero frames. Capture start or re-enabling animations wakes it.
-    if (reducedMotion && !capturing) {
+    if (tapeVisible || (reducedMotion && !capturing)) {
       dialRaf = 0;
     } else {
       dialRaf = requestAnimationFrame(dialFrame);
@@ -724,7 +738,18 @@
   }
 </script>
 
-<section class="recorder" class:live>
+<section class="recorder" class:live={live && !tapeVisible}>
+  {#if processing && $transcriptionSession}
+    <TranscriptionProgress session={$transcriptionSession} stage={$transcriptionStage} progress={$transcriptionProgress} />
+  {:else if currentBatchJob && $batchTranscriptionSession}
+    <TranscriptionProgress
+      session={$batchTranscriptionSession}
+      progress={currentBatchJob.progress || [0, 0]}
+      title={$batch.current_name || currentBatchJob.name}
+      cancellable={false}
+    />
+  {/if}
+  {#if !tapeVisible}
   <div class="topbar">
   <div class="recbar">
   <div class="console">
@@ -869,7 +894,7 @@
         on:click={pause}
         aria-label={$t(paused ? 'rightbar.resume' : 'rightbar.pause')}
       >
-        {#if paused}<Play size={16} color="#fff" />{:else}<Pause size={16} color="#fff" />{/if}
+        {#if paused}<Play size={16} />{:else}<Pause size={16} />{/if}
         {$t(paused ? 'rightbar.resume' : 'rightbar.pause')}
       </button>
     </div>
@@ -916,7 +941,10 @@
   {/if}
   </div>
 
-  {#if idle}
+  {/if}
+  {#if idle || $batch.state !== 'idle'}
+    {#if idle}
+    <InterviewSetup />
     {#if ['room', 'online'].includes($settings.mode) && !$importChoice}
       <label class="hint speaker-limit">
         <span>{$t('diarization.maxSpeakers')}</span>
@@ -950,13 +978,13 @@
         on:click={() => (glossaryEditorOpen = true)}
       >{$t('glossary.edit')}</button>
       <GlossaryCounter entries={glossaryCounterEntries} />
-      <span class="hint meeting-glossary-hint">{$t('recorder.glossaryHint')}</span>
     </div>
     <GlossaryHubDialog
       mode="meeting"
       open={glossaryEditorOpen}
       onClose={() => (glossaryEditorOpen = false)}
     />
+    {/if}
 
     <div class="import-block">
       <Expandable open={!$importChoice && !$batchChoice && $batch.state === 'idle'}>
@@ -971,7 +999,6 @@
             <FileAudio size={16} />
             <span>{$t('recorder.transcribeFile')}</span>
           </button>
-          <span class="hint import-hint">{$t('recorder.importHint')}</span>
         </div>
       </Expandable>
       <Expandable open={!!$importChoice}>
@@ -1122,7 +1149,12 @@
     </div>
   {/if}
 
-  <LivePanel />
+  <div class="interview-live-row" class:with-interview={showInterview}>
+    <LivePanel />
+    {#if showInterview}
+      <InterviewPanel />
+    {/if}
+  </div>
 
   <TemplatePickerDialog
     open={templatePickerOpen}
@@ -1160,13 +1192,59 @@
     overflow: hidden;
     padding: 14px 0 0;
     gap: 12px;
+    container-type: inline-size;
+    container-name: recorder;
+  }
+  /* Interview scenario: the answer panel sits next to the live transcript
+     drawer at wide content widths and stacks below it in the default ~540px
+     centre column. A content-width grid (not a media query) decides: each pane
+     claims at least 340px, so narrow windows and 200% zoom stack instead of
+     clipping. The row itself never scrolls — it stays bounded (overflow hidden)
+     and each pane keeps its own existing scroller (.live-list,
+     .interview-body). Stacked, the answer gets two thirds of the available
+     height so the primary controls still leave room to read the suggestion. */
+  .interview-live-row {
+    display: grid;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    flex: 0 1 auto;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    justify-content: center;
+    align-items: stretch;
+  }
+  .recorder.live .interview-live-row {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    grid-auto-rows: minmax(0, 1fr);
+  }
+  @container recorder (width < 692px) {
+    .interview-live-row.with-interview {
+      grid-template-rows: minmax(0, 1fr) minmax(0, 2fr);
+    }
+  }
+  .interview-live-row > :global(.live-drawer) {
+    min-width: 0;
+    min-height: 0;
+    margin-top: 0;
+    width: 100%;
+  }
+  .interview-live-row > :global(.interview) {
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
   }
   .topbar { display: contents; }
   .recorder.live .topbar {
     display: flex;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 18px;
+    justify-content: center;
+    width: 100%;
+    gap: 8px 18px;
   }
   .recbar {
     display: flex;
@@ -1527,7 +1605,6 @@
   .glossary-apply, .glossary-edit { flex: 0 0 auto; white-space: nowrap; }
   .glossary-quick-add { flex: 1 1 12ch; min-width: 0; }
   .meeting-glossary :global(.glossary-counter) { flex-basis: 100%; order: 4; }
-  .meeting-glossary-hint { flex-basis: 100%; order: 5; text-align: center; }
   .meeting-glossary.has-terms :global(.glossary-counter) { flex-basis: auto; width: 100%; }
   .import-btn {
     min-height: 38px; padding: 0 16px; border-radius: var(--radius-full);
@@ -1535,7 +1612,6 @@
   }
   .import-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
   .import-btn:active { background: rgba(var(--accent-rgb), 0.08); }
-  .import-hint { text-align: center; margin-top: -6px; }
   /* The recorder column is centered with a flex gap, so the pick button and
      the import card live inside a single flex item: a collapsed Expandable
      would otherwise add phantom gap space around itself. The Expandables

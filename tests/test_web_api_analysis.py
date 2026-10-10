@@ -1438,6 +1438,43 @@ def _cancel_api(monkeypatch):
     return api
 
 
+@pytest.mark.parametrize("outcome", ["cancel", "error"])
+def test_summary_refresh_preserves_previous_result_on_failure(monkeypatch, outcome):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from tests.conftest import DeferredThread
+
+    api = _cancel_api(monkeypatch)
+    previous = {"summary": "Previous saved summary", "model": "test"}
+    api._last_analysis = previous
+    api._analysis_saved = True
+
+    def replacement(*args, **kwargs):
+        if outcome == "error":
+            raise RuntimeError("Provider unavailable")
+        return {"summary": "Cancelled replacement", "model": "test"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", replacement)
+    monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+    assert api.analyze_transcript() == {"ok": True}
+    assert api._last_analysis is previous
+    assert api._analysis_saved is True
+    assert not any(
+        event["kind"] in ("analysis_done", "analysis_saved")
+        for event in api.poll()
+    ), "starting a refresh must not clear the visible saved result"
+
+    if outcome == "cancel":
+        api.cancel_analysis()
+    api._analysis_thread.target()
+    assert api._last_analysis is previous
+    assert api._analysis_saved is True
+    assert api._analysis_state == ("idle" if outcome == "cancel" else "error")
+    assert not any(
+        event["kind"] == "analysis_done" for event in api.poll()
+    ), "neither a failed nor a late cancelled result may replace the old one"
+
+
 def test_cancel_analysis_releases_slot_immediately(monkeypatch):
     """cancel_analysis() frees the slot at once, without waiting for the worker.
 

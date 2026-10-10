@@ -331,6 +331,7 @@ class SettingsMixin:
         })
         if key == "groq":
             self._put("warn", msg("warn.cloudEngine"))
+            self._warn_if_cloud_unreachable()
         if key != "local":
             # Leaving the local engine makes an in-flight Whisper prewarm
             # irrelevant to the UI. The daemon thread cannot be cancelled (the
@@ -364,6 +365,37 @@ class SettingsMixin:
             "live_transcription": self.settings.live_transcription,
             "live_transcription_method": self.settings.live_transcription_method,
         }
+
+    def _warn_if_cloud_unreachable(self) -> None:
+        """Probe the cloud engine in the background right after selection.
+
+        The transcription worker probes again before its own pass, but that
+        is after the recording: a region-blocked Groq must be known at
+        selection time. probe_cloud blocks up to its join timeout, so it
+        runs in a daemon thread and never stalls the bridge call; the
+        failure surfaces as a second, localized warn next to
+        warn.cloudEngine.
+        """
+        if not getattr(self, "_groq_key", ""):
+            # No key: the selection stands, and the worker's probe (or the
+            # key dialog) covers it later. Skipping also keeps bridge
+            # fixtures without credentials offline.
+            return
+        if getattr(self, "_cloud_probe_active", False):
+            return
+        self._cloud_probe_active = True
+
+        def _run() -> None:
+            try:
+                from transcribe.fallback import probe_cloud
+
+                probe = probe_cloud("groq")
+                if not probe.ok:
+                    self._put("warn", probe.message)
+            finally:
+                self._cloud_probe_active = False
+
+        threading.Thread(target=_run, name="cloud-select-probe", daemon=True).start()
 
     def set_ui_language(self, value: str) -> dict | None:
         if value not in UI_LANGUAGES:

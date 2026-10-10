@@ -23,6 +23,16 @@ leaves the machine unless you explicitly pick a cloud engine.**
   phase card, real token usage, and cost in the result footer.
 - **Live Q&A during the call** — ask about the draft straight from the recorder
   drawer; the whole Q&A chat is saved with the meeting.
+- **Interview answer suggestions** — opt-in scenario on Call recordings:
+  save CV, position, and answer preferences locally, then wait for the
+  committed interviewer transcript and press Get answer once with no
+  question input. One provider request freezes the full conversation,
+  profile, and prior suggestions while recording continues; the model
+  finds the latest interviewer request and answers short first-person
+  with expandable details. An optional blank clarification (≤4 000
+  chars, closed by default) overrides conversation mode; empty falls
+  back to the conversation. Sessions persist per meeting and restore
+  from history.
 - **Meeting history** — searchable by title, date, text, speaker, and model;
   calendar, recency groups, copy, rename, Markdown export, a source-audio
   player that seeks from transcript timestamps, and per-meeting provenance
@@ -62,7 +72,8 @@ is SHA-256 verified before launch.
 ## Output
 
 `output/meeting_….txt` / `.json` (transcript with speaker, timestamps,
-confidence), plus optional `.summary.md`, `.analysis.json`, and one-file
+confidence), plus optional `.summary.md`, `.analysis.json`, `.qa.json`,
+`.interview.json` (interview answer suggestions), and one-file
 `.export.md`. Cloud keys live in a private, git-ignored `.env`.
 
 ## Where your data lives
@@ -89,8 +100,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1323 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 27 files, 614 tests
+pytest tests/ -v               # 1479 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 35 files, 771 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -98,17 +109,28 @@ Verified stack: Windows 11, Python 3.12, NVIDIA CUDA 12.6 via the bundled
  cuDNN 9 torch 2.8 wheels (RTX 3050 class); all versions pinned in
 `requirements.txt`. The repository map and the deeper
 docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
-`BACKEND.md`); product requirements and QA in [`docs/README.md`](./docs/README.md).
+`BACKEND.md`; visual identity in `DESIGN.md`, cross-screen behavior in
+`UX-CONTRACT.md`, machine-readable UI profile in `premium-ui.json`);
+product requirements and QA in [`docs/README.md`](./docs/README.md).
+
+Important features and fixes use dedicated `codex/` branches and PR review.
+The owner reports when Hoplite finishes; Codex then verifies its findings.
+See the [development workflow](docs/DEVELOPMENT_WORKFLOW.md).
+
+## Structure
+
+Full file responsibilities: [`AGENTS.md` repository map](./AGENTS.md#repository-map).
+Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
+`frontend/src/styles/theme.css`), cross-screen behavior in
+[`UX-CONTRACT.md`](./UX-CONTRACT.md), machine-readable UI profile in
+[`premium-ui.json`](./premium-ui.json).
 
 ## Status
 
-Current release: **v0.1.0-alpha.268** — first-run and uninstall cleanup: the
-setup guide and local-component consent are icon-free (step counter,
-title + description cards, Back, explicit ready line), and uninstalling now
-removes the app-generated WebView2 cache and offers, defaulting to No, to
-delete the user-data root (settings, meetings, recordings, downloaded
-models). A reinstall after that cleanup starts fresh with the setup guide.
-Verified: 1323 Python tests, 614 frontend tests.
+Planned, not yet published: **v0.1.0-alpha.292** — accurate native live lag:
+idle loopback no longer accumulates false delay, and resumed audio leaves no
+permanent offset. Real captured backlog and unanswered speech stay visible.
+Compatible Nemotron sessions also use R=13 for fewer encoder jobs.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

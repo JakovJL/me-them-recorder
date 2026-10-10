@@ -16,7 +16,7 @@ from typing import Callable, Iterable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from config import APP_VERSION, IS_FROZEN, UPDATE_REPOSITORY, UPDATES_DIR
+from config import APP_VERSION, IS_FROZEN, UPDATE_REPOSITORY, UPDATES_DIR, USER_AGENT
 
 log = logging.getLogger(__name__)
 
@@ -151,7 +151,7 @@ def _request(url: str, *, range_start: int | None = None) -> Request:
         raise UpdateError("error.updateInsecureUrl", url)
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": f"MeThemRecorder/{APP_VERSION}",
+        "User-Agent": USER_AGENT,
         "X-GitHub-Api-Version": GITHUB_API_VERSION,
     }
     if range_start is not None and range_start > 0:

@@ -57,8 +57,10 @@ class _LagClient:
         pass
 
 
-def _coordinator(client: _LagClient) -> StreamingCoordinator:
-    coordinator = StreamingCoordinator(client, lambda event: None, generation=0)
+def _coordinator(client: _LagClient, *, gated: bool = False) -> StreamingCoordinator:
+    coordinator = StreamingCoordinator(
+        client, lambda event: None, generation=0, enable_live_gate=gated,
+    )
     coordinator.start("model", backend="auto", language="en")
     return coordinator
 
@@ -76,8 +78,9 @@ def test_lag_is_zero_while_the_text_keeps_up():
     assert coordinator.lag_seconds() == pytest.approx(0.0, abs=0.05)
 
 
-def test_lag_reports_speech_that_produced_no_text():
-    coordinator = _coordinator(_LagClient(commit=False))
+@pytest.mark.parametrize("gated", [False, True])
+def test_lag_reports_speech_that_produced_no_text(gated):
+    coordinator = _coordinator(_LagClient(commit=False), gated=gated)
 
     _feed(coordinator, VOICED, 10)  # 10 * 320 ms of speech fed, nothing committed
 
@@ -184,6 +187,72 @@ def test_lag_starts_at_zero_before_any_audio():
     coordinator = _coordinator(_LagClient(commit=False))
 
     assert coordinator.lag_seconds() == 0.0
+
+
+def test_lag_uses_worst_started_channel_not_max_fed_edge():
+    """A lagging THEM must surface even when ME already caught up.
+
+    The old ``max(fed edges)`` hid the slower channel behind the faster one:
+    ME fed to the current clock gave a zero shared backlog while THEM was
+    still seconds behind. Each started stream is now measured on its own
+    capture-clock backlog.
+    """
+    client = _LagClient(commit=True)
+    coordinator = _coordinator(client)
+    for _ in range(10):
+        coordinator.feed("me", VOICED, 16000, timeline_start=0.0)
+    for _ in range(2):
+        coordinator.feed("them", VOICED, 16000, timeline_start=0.0)
+
+    # ME is caught up (3.2 s fed against a 3.2 s clock); THEM only fed 0.64 s.
+    assert coordinator.lag_seconds(elapsed=3.2) == pytest.approx(2.56, abs=0.1)
+
+
+def test_lag_ignores_never_started_channel():
+    coordinator = _coordinator(_LagClient(commit=True))
+
+    # No audio consumed on either channel: an explicit recording clock far
+    # ahead must not fabricate lag from streams that never started.
+    assert coordinator.lag_seconds(elapsed=10.0) == 0.0
+
+
+def test_quiet_gate_advances_honest_cursor_without_fabricating_lag():
+    """Skipped silence counts as processed; it never becomes backlog."""
+    client = _LagClient(commit=True)
+    coordinator = StreamingCoordinator(
+        client, lambda event: None, generation=0, enable_live_gate=True,
+    )
+    coordinator.start("model", backend="auto", language="en")
+
+    for _ in range(100):
+        coordinator.feed("me", SILENT, 16000, timeline_start=0.0)
+
+    # 32 s of gated quiet consumed: the original cursor advanced honestly,
+    # no native inference ran, and no lag is reported.
+    assert client.fed_ms == 0
+    assert coordinator.lag_seconds(elapsed=32.0) == pytest.approx(0.0, abs=0.1)
+    segments = coordinator.finalize()
+    assert segments == []
+
+
+def test_low_level_mic_noise_is_processed_without_fabricated_missing_speech():
+    """Room tone must not turn into minutes of missing-text lag.
+
+    Weak audio above the conservative gate floor is still sent to native
+    so a quiet reply is not discarded. Without recognized text it is not
+    definite speech, though: the lag indicator must show the real queue,
+    not accumulate every low-level window as missing words.
+    """
+    client = _LagClient(commit=False)
+    coordinator = _coordinator(client, gated=True)
+    room_tone = np.full(BATCH_SAMPLES, 100, dtype=np.int16)
+    _feed(coordinator, room_tone, 1000)
+
+    assert client.fed_ms == 320_000, "weak audio must still reach native"
+    assert coordinator.segments == []
+    assert coordinator.lag_seconds(elapsed=320.0) == pytest.approx(0.0)
+    # A real capture-clock gap remains visible for the same weak input.
+    assert coordinator.lag_seconds(elapsed=326.5) == pytest.approx(6.5)
 
 
 def test_model_backend_reports_what_the_runtime_selected():

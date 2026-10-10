@@ -22,13 +22,12 @@ from collections.abc import Callable
 from typing import Any
 
 from analysis import core
-from config import APP_VERSION, DEFAULT_CEREBRAS_ANALYSIS_MODEL, cerebras_analysis_model
+from config import DEFAULT_CEREBRAS_ANALYSIS_MODEL, USER_AGENT, cerebras_analysis_model
 from transcribe.types import Segment
 
 log = logging.getLogger(__name__)
 
 CEREBRAS_URL = "https://api.cerebras.ai/v1/chat/completions"
-USER_AGENT = f"MeThemRecorder/{APP_VERSION}"
 
 AnalysisCancelled = core.AnalysisCancelled
 AnalysisError = core.AnalysisError

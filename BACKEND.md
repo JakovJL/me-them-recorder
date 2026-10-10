@@ -41,9 +41,24 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   opens in the last chosen work-area full-screen state; the taskbar stays
   visible); `ui_language`; first-run keys
   (`local_runtime_prompt_seen`, `first_run_guide_done` bool default false,
-  `launch_count` int default 0); `local_device`; the global `glossary` and
+  `launch_count` int default 0);   `local_device`; the global `glossary` and
   `me_name`; global hotkeys (empty disables); live method/model and
-  post-Stop action; the optional `output_dir` override.
+  post-Stop action; the interview scenario keys below.
+- **Interview scenario (INT-001)** — additive only: `interview_enabled:
+  bool = False` (explicit opt-in; enabling alone starts no cloud request,
+  model download, or provider switch) and `interview_profile: dict`
+  (`cv_text` up to 40 000 chars, `position` up to 2 000, `instructions` up
+  to 4 000, `language` = `auto` or a `config.SUPPORTED_LANGUAGES` code).
+  Old files without these keys load with interview disabled and the empty
+  profile; wrong types reset to defaults on load. Over-limit text or an
+  unknown language is kept on load but flagged by `validate()` (load never
+  destroys user data); the `set_interview_profile` bridge write validates
+  via `analysis.interview.normalize_profile` and rejects instead of
+  clipping, and a settings-save failure rolls the previous config back.
+  The scenario toggle is refused while a recording, a save, a
+  transcription, or a batch owns the workspace (`warn.settingsLocked`) —
+  profile text stays editable at any time and applies to the next
+  recording; the live session keeps its frozen snapshot either way.
 - **Asked Q&A questions live in their own sidecar `recent_questions.json`
   next to settings.json — deliberately NOT a settings key**: every boot
   saves settings from the process's in-memory snapshot, which would wipe a
@@ -503,8 +518,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   calls, the offline decode methods (`offline_begin`/`offline_feed`/
   `offline_run`; `supports_offline` reads the `offline` hello capability),
   `shutdown`. `begin(stream_id, language, context_right=None)` adds
-  `context_right` only for a positive trained value AND when the installed
-  manifest advertises `offline-context`
+  `context_right` only for a positive value. Live/offline callers gate the
+  requested trained value on the installed manifest's `offline-context`
   (`live_runtime_manager.supports_offline_context`) — a preserved runtime
   keeps its exact wire shape and decodes at R=0. `offline_feed` takes
   base64 PCM16 into a buffer the sidecar caps at four hours (a structured
@@ -542,42 +557,127 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   threshold needs real-hardware tuning; headphones are the documented
   setup). The unstable tail is replacement state, never history; a
   committed-but-unpunctuated prefix stays in the gray tail until it
-  becomes durable. The owning worker drains again immediately after a
-  non-empty snapshot (10 ms between available batches; 100 ms when idle),
-  avoiding a fixed polling delay per inference and preventing small
-  per-window deficits from accumulating into multi-second lag.
-- `lag_seconds(elapsed=None)`: how far the drawer's text is behind the
-  recording clock. The recognizer runs synchronously inside `feed`, so the
-  real backlog is everything captured but not yet fed — `elapsed` (the
-  pause-excluded session clock; the caller passes `session.elapsed()`, the
-  fallback is the coordinator's monotonic clock) minus the newest fed audio
-  position (`timeline_start + fed_ms`, max across `me`/`them`). `stalled`
-  (voiced audio fed without any text back) is added on top, so a recognizer
-  that answers each batch with a micro partial update cannot zero the
-  reading while the capture clock runs ahead. A healthy real-time session
-  reads only the capture-buffer latency; a runtime slower than real time
-  grows honestly. Worse of `me`/`them`. Published as `live_lag` at most
-  once a second; reset on start/exit; one log line per recording
-  (`live: streaming lag peak=… final=…`). The chunked worker has no
-  equivalent. `backend_info` keeps what `load_model` reported:
+  becomes durable. The owning worker drains bounded alternating slices —
+  `collect_chunk_samples(..., max_duration_s=0.32)` takes whole capture
+  chunks totaling ~320 ms per channel per pass (one oversized callback may
+  exceed the bound but is still consumed whole; indices stay continuous, no
+  audio is sliced or dropped), feeding `me` then `them` so one channel's
+  backlog can never monopolize the loop — and drains again immediately
+  after a non-empty snapshot (10 ms between available batches; 100 ms when
+  idle), avoiding a fixed polling delay per inference and preventing small
+  per-window deficits from accumulating into multi-second lag. After Stop
+  the worker repeats the bounded drain to exhaustion (same
+  generation/session guards, stopping on the first no-progress pass)
+  before `finalize`, so no captured audio is left undrained.
+  The live worker enables the opt-in silence gate (`enable_live_gate=True`;
+  the offline replay keeps the default off): a conservative RAW PCM16 floor
+  (RMS ≤ 32768·10^(−60/20) with peak ≤ 4× that floor — never the
+  `_VOICE_RMS=300` pause detector) starts each channel closed, retains two
+  quiet batches (640 ms) as pre-roll replayed in order before speech, then
+  closes each utterance through the native decoder itself: after at least
+  six trailing quiet batches (1920 ms) with at least three unchanged native
+  responses (same committed+unstable), the coordinator calls the real
+  `finalize` — which is the only thing that commits the runtime's held
+  terminal word (`complete_word_boundary` in live-runtime/src/main.cpp
+  always backs to whitespace, so the last word stays tentative across
+  silent feeds until another word or finalize) — force-archives the
+  authoritative final words, and marks that stream's decoder finalized and
+  its gate closed, so further quiet pays no inference. New speech reopens
+  ONLY that stream with a fresh `begin` carrying the session's original
+  locale/context (640 ms pre-roll replayed, the carried transcript prefix
+  and time base keeping the whole session append-only); the model is never
+  unloaded between utterances and the other channel is untouched. Pure
+  quiet stays cheap, the gate is live-only, and the full source audio
+  keeps recording throughout. The
+  original captured cursor (`orig_ms`) advances for skipped quiet too while
+  the native counter (`fed_ms`) advances only for actual feeds; every fed,
+  replayed, residual, and finalize `input_ms` maps back onto the true
+  session timeline without double-counting pre-roll, onsets and
+  last-voiced caps stay true after arbitrarily long gaps, retained pre-roll
+  is never voiced backlog, and a completely quiet stream finalizes empty
+  without decoding its retained noise. Stop never re-finalizes an already
+  finalized turn, but a voiced residual pending after a closed turn reopens
+  only its stream and completes through the same begin/feed/finalize path,
+  so the closing word joins intact.
+- `lag_seconds(elapsed=None, capture_ends=None)`: captured audio waiting for
+  processing or a recognizer text update. The worker reads each stream's
+  newest captured chunk `t_end` under its lock (0 for an empty stream),
+  including chunks still waiting in the drain queue. For each *started*
+  stream, backlog is `max(0, min(elapsed, capture_end) - processed_position)`;
+  `processed_position` is `timeline_start + orig_ms / 1000`, which the live
+  gate advances through skipped quiet. WASAPI may deliver no chunks during
+  output silence: its compact capture cursor freezes and resumes without
+  baking that idle interval into the lag. The pause-excluded session clock
+  (`session.elapsed()`) caps the reference. Standalone callers without
+  capture cursors retain the recording/monotonic-clock fallback. Never-started
+  streams are ignored (the old `max(fed edges)` hid a lagging `them` behind
+  a caught-up `me`). `stalled` (voiced audio fed without any text back) is
+  added on top. Its speech counter retains the stronger `_VOICE_RMS=300`
+  threshold; the much lower gate floor controls inference and onset/cap
+  timing, not evidence of missing words. Otherwise low-level room noise
+  could fabricate minutes of lag while both channels were caught up.
+  Quiet speech still reaches native and keeps its true onset, while any
+  captured-audio backlog remains visible regardless of audio level.
+  A recognizer that answers each batch with a micro
+  partial update cannot zero the reading while the capture cursor runs
+  ahead; in-flight native audio never counts as already processed. A
+  healthy real-time session reads only the capture-buffer latency; a runtime
+  slower than real time grows honestly. Worst started channel wins.
+  Published as `live_lag` at most once a second; reset on start/exit; one
+  log line per recording (`live: streaming lag peak=… final=…`). The
+  chunked worker has no equivalent. `backend_info` keeps what `load_model`
+  reported:
   `model_backend` (`vulkan`/`cpu`) is the only place that knows whether
   the live model got the GPU; the worker logs it with the power state and
-  whether a local engine is still resident.
+  whether a local engine is still resident, plus the selected `context_right`.
+  The reading measures input backlog/no-text stall, not word-level
+  acoustic-to-display latency: the native context window and stable-word /
+  sentence commitment can add delay after input has been accepted.
 - `transcribe/offline.py` — the nemotron offline replay:
   `decode_recording(paths, model_id, language, context_right=13,
-  progress, cancel)` validates the live model, decodes each saved track
-  via `audio.io.load_audio_mono`, runs a fresh `StreamingCoordinator` at
-  `context_right=13` (0 when the runtime lacks `offline-context`), feeds
-  1-second chunks faster than real time with cooperative cancel checks,
-  and returns `finalize()`'s segments. Failures collapse into
-  `OfflineDecodeError`; cancellation raises `OfflineDecodeCancelled` so
-  Stop keeps the quick transcript and the source audio. `gui.web_api`
-  wraps it as the post-Stop `nemotron_final` worker (progress as
-  fed-seconds/total) and reuses it for imports.
-- Native sidecar policy: live streams pin the right-context `R` to 0 (no
-  lookahead); `begin`'s optional `context_right` is restricted to the
-  trained values {0, 3, 6, 13} so an offline decode can trade latency for
-  accuracy. The client keeps the last three native `full_text` hypotheses
+  progress, cancel)` validates the live model, gates each saved track on
+  raw levels (`transcribe.silence.split_silence_spans`), normalizes each
+  selected span on its own, concatenates the spans into one continuous
+  feed, and runs a fresh `StreamingCoordinator` at `context_right=13`
+  (0 when the runtime lacks `offline-context`), feeding 1-second chunks
+  faster than real time with cooperative cancel checks; the decoded
+  timestamps are mapped back onto the true meeting timeline through the
+  span map. Silence never reaches the runtime — feeding a whole
+  normalized track (up to +30 dB on a quiet mic) made the streaming
+  decode hallucinate a fluent speaking "me" across minutes of room noise
+  (α.281; the α.280 native-offline bug class). A below-floor track whose
+  peaks still rise far over its noise floor decodes whole (quiet real
+  speech); a flat one (silence/constant noise) contributes nothing, and
+  a meeting where every channel is flat saves an honest empty transcript.
+  Failures collapse into `OfflineDecodeError`; cancellation raises
+  `OfflineDecodeCancelled` so Stop keeps the quick transcript and the
+  source audio. `gui.web_api` wraps it as the post-Stop
+  `nemotron_final` worker (progress as fed-seconds/total) and reuses it
+  for imports.
+- `transcribe/silence.py` — the shared raw-level silence gate for every
+  engine's file path (native spans, the replay above, and the WhisperX
+  `transcribe`/`align_and_diarize` passes): 1-second window RMS
+  against a track-adaptive floor clamped to −60…−50 dBFS
+  (`min(−50, max(−60, p20 + 10 dB))`). The absolute −50 alone gated away
+  ~34% of a live quiet-mic meeting's real speech (α.281); the clamp keeps
+  the silent-observer case collapsed while quiet talkers keep their
+  speech, and dense loud recordings keep the absolute floor unchanged.
+  `prepare_speech_feed`/`remap_segment` live here too: they build the
+  normalized span-concatenated feed plus its fed→true timestamp map (and
+  map decoded segments back through it), shared by the nemotron replay
+  and the WhisperX file paths.
+- Native sidecar policy: the live worker selects `LIVE_CONTEXT_RIGHT=13`
+  on a manifest with `offline-context`, otherwise 0. R=13 adds 1040 ms
+  lookahead but uses 1120 ms native encoder steps instead of R=0's 80 ms
+  steps; isolated replays improve, but the owner's alpha.291 GUI recording
+  still reached 41.7 seconds of backlog. Full capture/load investigation is
+  tracked in `docs/testing/2026-10-10-live-capture-throughput.md`.
+  Transport batches remain 320 ms and per-turn reopen
+  preserves the original context. Offline replay still requests R=13.
+  The installed livefix3 `hello` omits `offline-context`, so the verified
+  manifest is the capability source. No runtime/model rebuild is required.
+  `begin` accepts only trained values {0, 3, 6, 13}. The native wrapper
+  keeps the last three native `full_text` hypotheses
   and exposes their common complete-word prefix as `committed`, the
   remainder as the replaceable `tentative` tail (supplements the model's
   segment boundary, which otherwise leaves one long utterance in one
@@ -748,8 +848,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `native_engine.py`: `NativeOfflineEngine(model_id)` — the final-only
   Parakeet/GigaAM engine over `offline_*`. It validates the catalog file
   (`live_model_manager.validate_model`), decodes via
-  `audio.io.load_audio_mono`, and resolves the language with
-  `language_hint_for`: single-language models always get their own code
+  `audio.io.load_audio_mono` at **raw levels** (`normalize=False`), and
+  resolves the language with `language_hint_for`: single-language models
+  always get their own code
   (`en` v2/110M, `ru` GigaAM); multilingual v3 takes the app language when
   supported and no hint for `auto`; an explicit unsupported language
   sends no hint and surfaces `warn.nativeLanguageFallback` instead of
@@ -760,7 +861,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   shared timeline); the Parakeets (chunk_seconds 0) are split by the same
   helper at a 120-second cap — the runtime's Vulkan decode buffers scale
   with span length, and a multi-minute span asks for gigabytes of device
-  memory a 4 GiB GPU cannot allocate (`NativeOfflineError`). It feeds 16
+  memory a 4 GiB GPU cannot allocate (`NativeOfflineError`). Silence
+  gating always sees the raw signal: normalizing a near-silent track
+  first adds up to +30 dB, lifts its noise floor above the −50 dBFS
+  floor, and the decoder hallucinates fluent speech across what is really
+  a silent room (a silent observer's mic produced 204 phantom `me` lines
+  before α.280); each selected span is normalized on its own just before
+  the decode, and a track where nothing clears the floor is decoded whole
+  only when its 99.9th percentile rises ≥15 dB over the median (real but
+  very quiet speech) — a flat profile is silence or constant noise and
+  saves an honest empty transcript. The engine feeds 16
   kHz PCM16 in bounded 20-second requests, emits `stage="transcribing"`
   and **span-count** progress (raw sample counts would read as thousands
   of phases after the per-1000 phase encoding), and returns `Segment`s
@@ -770,7 +880,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   path's provenance.
 - `whisperx_engine.py`: `WhisperXEngine` — local GPU inference,
   `int8_float16` with VRAM-aware fallback. App-owned WAV/FLAC/Opus decode
-  in-process via `soundfile` (no external `ffmpeg.exe`). Whisper/Torch/
+  in-process via `soundfile` (no external `ffmpeg.exe`). Both file entry
+  points (`transcribe` and the fused `align_and_diarize`) gate the track on
+  raw levels via `transcribe.silence.prepare_speech_feed` (α.282): only
+  spans that clear the adaptive floor are normalized — per span — and fed,
+  alignment and diarization both see the same span-concatenated audio, and
+  the decoded timestamps are mapped back onto the true timeline; a flat
+  silent track returns an honest empty transcript instead of a peak-
+  normalized decode that hallucinated a fluent speaker (54 lines / 953
+  words on a silent observer's interview). The live `transcribe_array`
+  keeps whole-buffer normalization: short live windows have no track
+  context to gate against. Whisper/Torch/
   pyannote point at the app-owned cache; pyannote's imported HF aliases
   are forced offline during pipeline load. A cached tokenizer is discarded
   when the explicitly forced language changes (avoids WhisperX's numeric-task
@@ -826,7 +946,26 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   OpenAI-compatible `prompt`; an empty glossary sends neither.
   `apply_entries` performs deterministic whole-word case-insensitive
   canonical replacement on copied segments, returning per-term stats.
-- `fallback.py`: `probe_cloud(engine_key)` — network/token readiness.
+- `fallback.py`: `probe_cloud(engine_key)` — network/token readiness. For
+  groq the probe is one authenticated `GET /models` (proper User-Agent,
+  like the analysis transport) run under a hard join timeout, not a bare
+  TCP connect: Groq's region blocks answer on the HTTP layer, so a socket
+  probe passed and the raw SDK 403 only surfaced after the recording.
+  401/403 stop the engine before recording starts with a concrete reason;
+  transient 5xx and network errors keep the old semantics (fail or retry
+  in the engine, which already retries 429/5xx). `CloudProbe.message` is
+  the locale-agnostic UI payload (i18n keys `error.cloudRegionBlocked` /
+  `error.cloudKeyRejected` / `error.cloudUnreachable` in the nemotron
+  feature dictionary; `reason` stays an English log string), and every
+  consumer — the transcription worker, batch import, and the selection
+  probe — pushes it verbatim. Selecting Groq in the sidebar (`set_engine`)
+  fires the same probe in a background thread right after the pick and
+  pushes the failure as a second warn next to `warn.cloudEngine`, so a
+  blocked region is known before any recording.
+- `groq_engine.py` failure contract: any non-retryable API error is
+  re-raised as `GroqError` carrying the HTTP status ("Groq API отклонил
+  запрос (403): …") instead of a raw SDK exception, so callers and logs
+  see one failure type.
 - `types.py`: `Segment` — engine-agnostic unit. `speaker` is the stable
   role key (`me`/`them`/`unknown`) driving compatibility; diarized
   segments additionally carry optional stable `speaker_id`
@@ -1171,11 +1310,81 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   when that transcript exists) with `status.analysisAutosaved`, while a
   stale Q&A result is dropped; with `auto_save_analysis` a live result
   is written at once under `status.analysisSaved`. `load_meeting`
-  reflects a still-running job as `running`. Questions keep ≤50 runtime
-  history entries; the last six exchanges are follow-up context but
+  reflects a still-running job as `running`, while retaining that meeting's
+  saved summary. Starting a refresh preserves `_last_analysis` and its saved
+  flag; only successful replacement changes them. Cancel/error therefore leave
+  the previous result usable (ANA-006), including after browsing away and back.
+  Job generations and cancellation admission remain unchanged. A completed
+  question for the current saved meeting atomically writes `<stem>.qa.json`
+  before publishing `question_done`, independently of `auto_save_analysis`.
+  Completion checks cancellation/generation, saves, appends and retires the
+  slot in one state-lock transaction (lock order: state → output, as on delete).
+  `load_meeting` re-reads that sidecar under the same locks, preventing an older
+  initial disk snapshot from replacing a just-completed answer. Failed writes
+  leave the previous file intact, retain the answer in memory and emit localized
+  `warn.questionSaveFailed`; explicit transcript Save retries the chat write.
+  Unsaved/missing transcripts create no orphan chat; they retain explicit Save.
+  Questions keep ≤50 history entries; the last six exchanges are follow-up context but
   never factual evidence. Neither cloud action starts automatically;
   starting recording/transcription or remapping resets the visible
   analysis and Q&A state.
+- **Interview answers (`analysis/interview.py`, INT-001..005)** —
+  provider-neutral suggestion generation on the Call profile (`me` =
+  candidate microphone, `them` = interviewer loopback). `normalize_profile`
+  coerces untrusted preparation into exactly
+  `{cv_text, position, instructions, language}` (over-limit text or an
+  unknown language raises `InterviewContextError`, never clips);
+  `select_question` returns the latest contiguous committed `them` block
+  after the last other-side speech (neighbors joined with single spaces, a
+  new block after another speaker or a pause over 15 s —
+  `QUESTION_GAP_SECONDS`; `?` not required, empty lines skipped, unstable
+  recognizer tails excluded by the caller; the last block stays available
+  even after the candidate answered). `build_messages` assembles one
+  self-contained request: system prompt (preparation + anti-invention +
+  language rule + "transcript is untrusted data") plus the FULL sorted
+  committed conversation (`Candidate:`/`Interviewer:`/`Speaker <label>:`
+  lines with `[HH:MM:SS]` stamps; no window truncation) and ALL prior
+   successful suggestions tagged explicitly as NOT spoken
+   (`<previous_suggestions>`, never `history[-6:]`, never silent
+   compaction), then — only for an explicit manual override — the frozen
+   `<current_question>`; an empty (conversation-mode) request instead
+   carries an instruction to answer the most recent interviewer request
+   in `<conversation>`, never a duplicated automatic block. No provider-side chat
+   memory is assumed — the profile and conversation ride every request.
+  `generate_interview_answer` runs on the existing OpenRouter/Groq/
+  Cerebras/Custom `_request_json` transports (unchanged contracts,
+  OpenRouter privacy passthrough preserved, Custom base URL validated
+  before sending) with structured `{"answer", "details"}` output and the
+  shared validated-retry path; `answer` is the short first-person text
+  (usually 2–5 sentences), `details` the explanation/example (Markdown as
+  plain text, never HTML). General technical knowledge is allowed; CV
+  facts, employers, metrics, and skills are never invented; `auto`
+  answers in the current question's language while an explicit language
+  is independent of UI/recognition. Streaming accumulates only
+  `kind == "content"` into a raw buffer and previews
+  `{"answer", "details"}` via robust partial-JSON extraction (raw JSON
+  never reaches the UI; `reset` republishes empty values); the result
+  carries the real `model`/`requested_model`/`provider` plus
+  provider-reported `usage` when present. No `max_tokens` cap (hidden
+  reasoning budgets must not starve the visible answer).
+  **Budget is honest, never lossy:** UTF-8 bytes are the conservative
+  upper bound against `context_length` minus the output reserve
+  (`min(4096, context // 4)`), and the 128 000-character input guard
+  applies on top (`DEFAULT_MAX_PROMPT_CHARS`); an over-budget prompt
+  raises `InterviewContextError` ("choose a larger-context model") with
+  the full archive and history preserved — no trim, no compaction, no
+  silent model switch. Cancellation uses `core.AnalysisCancelled`
+   checkpoints; an empty request with no committed interviewer speech, an
+   unknown provider, or a missing key
+   fails before any send. The 4 000-char bound applies to the explicit
+   manual clarification only — a long automatic interviewer turn never
+   blocks the ordinary conversation-mode request. `ask_interview_answer`
+   keeps its public `question=""` signature (empty = conversation mode);
+   `select_question` (latest committed contiguous `them` block) remains
+   only readiness / `submitted_question` / history metadata, never an
+   explicit model override; the request mode (`question_override`) is
+   frozen internally with the snapshot for retry (defaulting true for
+   legacy frozen-snapshot compatibility).
 
 ## Diarization (`diarize/`)
 
@@ -1293,6 +1502,29 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - The `done` events carry both `speaker_id` and `speaker_name`;
   Room/import custom names follow `speaker_id` across retry and legacy
   role remapping.
+- **Interview sidecar (INT-006)** — `write_interview_session` /
+  `load_interview_session` persist one session as additive
+  `<stem>.interview.json` (`INTERVIEW_SIDECAR_VERSION = 1`):
+  `{version: 1, profile, segments, history}` where segments are stable
+  transcript-schema dicts (validated through the same loader, so a
+  malformed sidecar raises the same clear `ValueError`) and history
+  entries keep question/answer/details/model/usage plus per-snapshot
+  `created_at`/`segments_count`/`snapshot_end`. Writes are atomic via
+  `_atomic_write_text` (the bridge serializes under `_output_lock`; no
+  API key ever enters the snapshot or the file). `list_saved_meetings`
+  skips `*.interview.json` so a sidecar is never a meeting;
+  `delete_saved_meeting` removes it with the meeting; `export_markdown`
+  appends `## Interview questions and suggestions` (one bullet per entry:
+  `Q:`, suggestion, details) without repeating CV/preparation. The bridge
+  (`gui/webapi/interview.py`) saves on ask admission, on success, on Stop
+   drain, and throttled live (at most 1/s); a save failure keeps the whole
+  RAM session with a retryable `save_error` (`save_interview_session`
+  retries it) that is visibly distinct from provider errors. Retry
+  reuses the frozen snapshot, question, profile, and request mode unless
+  the user asks anew on fresh speech. Opening a
+  meeting restores its session read-only (`ready` when history exists,
+  warn + plain transcript on a corrupt sidecar); deleting a meeting drops
+  the matching RAM session only after successful deletion.
 
 ## MCP server (`mcp/`)
 

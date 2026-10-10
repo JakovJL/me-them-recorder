@@ -38,7 +38,6 @@ const feature = {
     'settings.modelsModeRoom': 'Room',
     'settings.modelsModeOnline': 'Online room',
     'settings.modelsShow': 'Show',
-    'settings.modelsQuantFitsVram': 'Fits your GPU',
     'settings.modelsRowsAria': '{{name}} models',
   },
   ru: {
@@ -76,7 +75,6 @@ const feature = {
     'settings.modelsModeRoom': 'Комната',
     'settings.modelsModeOnline': 'Онлайн-комната',
     'settings.modelsShow': 'Показать',
-    'settings.modelsQuantFitsVram': 'Подходит вашей GPU',
     'settings.modelsRowsAria': 'Модели {{name}}',
   },
   de: {
@@ -114,7 +112,6 @@ const feature = {
     'settings.modelsModeRoom': 'Raum',
     'settings.modelsModeOnline': 'Online-Raum',
     'settings.modelsShow': 'Anzeigen',
-    'settings.modelsQuantFitsVram': 'Passt zu Ihrer GPU',
     'settings.modelsRowsAria': 'Modelle {{name}}',
   },
   es: {
@@ -152,7 +149,6 @@ const feature = {
     'settings.modelsModeRoom': 'Sala',
     'settings.modelsModeOnline': 'Sala en línea',
     'settings.modelsShow': 'Mostrar',
-    'settings.modelsQuantFitsVram': 'Apto para tu GPU',
     'settings.modelsRowsAria': 'Modelos de {{name}}',
   },
   fr: {
@@ -190,7 +186,6 @@ const feature = {
     'settings.modelsModeRoom': 'Salle',
     'settings.modelsModeOnline': 'Salle en ligne',
     'settings.modelsShow': 'Afficher',
-    'settings.modelsQuantFitsVram': 'Adapté à votre GPU',
     'settings.modelsRowsAria': 'Modèles {{name}}',
   },
   pt: {
@@ -228,7 +223,6 @@ const feature = {
     'settings.modelsModeRoom': 'Sala',
     'settings.modelsModeOnline': 'Sala online',
     'settings.modelsShow': 'Mostrar',
-    'settings.modelsQuantFitsVram': 'Compatível com a sua GPU',
     'settings.modelsRowsAria': 'Modelos {{name}}',
   },
   zh: {
@@ -266,7 +260,6 @@ const feature = {
     'settings.modelsModeRoom': '房间',
     'settings.modelsModeOnline': '在线房间',
     'settings.modelsShow': '查看',
-    'settings.modelsQuantFitsVram': '适合你的 GPU',
     'settings.modelsRowsAria': '{{name}} 模型',
   },
   ja: {
@@ -304,7 +297,6 @@ const feature = {
     'settings.modelsModeRoom': '会議室',
     'settings.modelsModeOnline': 'オンライン会議室',
     'settings.modelsShow': '表示',
-    'settings.modelsQuantFitsVram': 'GPU に適合',
     'settings.modelsRowsAria': '{{name}} のモデル',
   },
   ko: {
@@ -342,7 +334,6 @@ const feature = {
     'settings.modelsModeRoom': '회의실',
     'settings.modelsModeOnline': '온라인 회의실',
     'settings.modelsShow': '표시',
-    'settings.modelsQuantFitsVram': 'GPU에 적합',
     'settings.modelsRowsAria': '{{name}} 모델',
   },
   tr: {
@@ -380,7 +371,6 @@ const feature = {
     'settings.modelsModeRoom': 'Oda',
     'settings.modelsModeOnline': 'Çevrimiçi oda',
     'settings.modelsShow': 'Göster',
-    'settings.modelsQuantFitsVram': 'GPU\u2019nuz için uygun',
     'settings.modelsRowsAria': '{{name}} modelleri',
   },
   it: {
@@ -418,7 +408,6 @@ const feature = {
     'settings.modelsModeRoom': 'Stanza',
     'settings.modelsModeOnline': 'Stanza online',
     'settings.modelsShow': 'Mostra',
-    'settings.modelsQuantFitsVram': 'Adatto alla tua GPU',
     'settings.modelsRowsAria': 'Modelli {{name}}',
   },
   pl: {
@@ -456,7 +445,6 @@ const feature = {
     'settings.modelsModeRoom': 'Pokój',
     'settings.modelsModeOnline': 'Pokój online',
     'settings.modelsShow': 'Pokaż',
-    'settings.modelsQuantFitsVram': 'Pasuje do twojej GPU',
     'settings.modelsRowsAria': 'Modele {{name}}',
   },
   uk: {
@@ -494,7 +482,6 @@ const feature = {
     'settings.modelsModeRoom': 'Кімната',
     'settings.modelsModeOnline': 'Онлайн-кімната',
     'settings.modelsShow': 'Показати',
-    'settings.modelsQuantFitsVram': 'Підходить вашій GPU',
     'settings.modelsRowsAria': 'Моделі {{name}}',
   },
   id: {
@@ -532,7 +519,6 @@ const feature = {
     'settings.modelsModeRoom': 'Ruang',
     'settings.modelsModeOnline': 'Ruang online',
     'settings.modelsShow': 'Tampilkan',
-    'settings.modelsQuantFitsVram': 'Cocok untuk GPU Anda',
     'settings.modelsRowsAria': 'Model {{name}}',
   },
   vi: {
@@ -570,7 +556,6 @@ const feature = {
     'settings.modelsModeRoom': 'Phòng',
     'settings.modelsModeOnline': 'Phòng trực tuyến',
     'settings.modelsShow': 'Xem',
-    'settings.modelsQuantFitsVram': 'Phù hợp GPU của bạn',
     'settings.modelsRowsAria': 'Mô hình {{name}}',
   },
 };

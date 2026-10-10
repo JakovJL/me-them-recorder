@@ -21,6 +21,7 @@ class ReplayFakeClient:
         self.fed_ms = 0
         self.loaded = None
         self.begins = []
+        self.peaks = []
 
     def hello(self): ...
     def load_model(self, path, backend):
@@ -31,6 +32,7 @@ class ReplayFakeClient:
 
     def feed(self, stream, samples):
         self.fed_ms += int(samples.size / 16)  # 16 samples per ms
+        self.peaks.append(int(np.abs(samples).max()) if samples.size else 0)
         chunk = self.text * max(1, samples.size // 16000)
         return {
             "committed": chunk,
@@ -59,9 +61,77 @@ def _audio(seconds=1.0):
     return (np.sin(np.linspace(0.0, 440 * 2 * np.pi, int(16000 * seconds))) * 9000)
 
 
+def _spanned_track(loud_seconds=2.0, gap_seconds=8.0):
+    """Loud — silence — loud at raw speech level (0.25 ≈ −12 dBFS)."""
+    loud = np.full(int(16000 * loud_seconds), 0.25, dtype=np.float32)
+    quiet = np.zeros(int(16000 * gap_seconds), dtype=np.float32)
+    return np.concatenate([loud, quiet, loud])
+
+
+def test_decode_feeds_only_speech_spans(monkeypatch, wired):
+    """Silence between speech runs never reaches the runtime: the streaming
+    decoder fed 34 minutes of amplified room noise hallucinates a speaking
+    "me" (α.281). 12 s of audio with an 8 s gap must feed just 4 s."""
+    monkeypatch.setattr(
+        offline, "load_audio_mono",
+        lambda path, normalize=True: _spanned_track(),
+    )
+    offline.decode_recording({"me": Path("a.opus")}, "model", "ru")
+    assert wired.fed_ms == 4000  # 2 s + 2 s, the 8 s gap is gone
+
+
+def test_decode_flat_silent_track_saves_empty_transcript(monkeypatch, wired):
+    """A flat below-floor track (silence / constant noise) decodes nothing:
+    an honest empty final instead of hallucinated lines, and the model is
+    never even loaded."""
+    monkeypatch.setattr(
+        offline, "load_audio_mono",
+        lambda path, normalize=True: np.full(16000 * 30, 1e-4, dtype=np.float32),
+    )
+    segments = offline.decode_recording({"me": Path("a.opus")}, "model", "ru")
+    assert segments == []
+    assert wired.loaded is None
+    assert wired.fed_ms == 0
+
+
+def test_decode_quiet_dynamic_track_falls_back_to_whole_track(monkeypatch, wired):
+    """Speech below the floor that still peaks far over its noise floor is
+    real (if quiet) audio: the whole track decodes, normalized."""
+    samples = np.full(16000 * 4, 3e-5, dtype=np.float32)
+    samples[16000:32000] = 5e-4  # -66 dBFS: below even the adaptive floor
+    monkeypatch.setattr(
+        offline, "load_audio_mono", lambda path, normalize=True: samples
+    )
+    offline.decode_recording({"me": Path("a.opus")}, "model", "ru")
+    assert wired.fed_ms == 4000
+    # The whole-track fallback normalizes: the quiet speech is amplified by
+    # the full +30 dB gain cap (raw int16 peak ~18 -> ~580), not fed at its
+    # inaudible raw level.
+    assert max(wired.peaks) > 400
+
+
+def test_decode_maps_segments_back_over_removed_silence(monkeypatch, wired):
+    """Timestamps survive span concatenation: a line decoded from the second
+    span lands at its true position, and no segment body sits inside the
+    removed gap."""
+    monkeypatch.setattr(
+        offline, "load_audio_mono",
+        lambda path, normalize=True: _spanned_track(),
+    )
+    segments = offline.decode_recording({"me": Path("a.opus")}, "model", "ru")
+    assert segments, "the scripted fake must produce at least one line"
+    for segment in segments:
+        in_first = segment.start < 3.6 and segment.end < 3.6
+        in_second = segment.start >= 9.4
+        assert in_first or in_second, (
+            f"segment {segment.start:.1f}-{segment.end:.1f} "
+            "leaks into the removed silence gap"
+        )
+
+
 def test_decode_replays_both_channels_with_context(monkeypatch, wired, tmp_path):
     monkeypatch.setattr(
-        offline, "load_audio_mono", lambda path: _audio(1.0)
+        offline, "load_audio_mono", lambda path, normalize=True: _audio(1.0)
     )
     segments = offline.decode_recording(
         {"me": Path("a.opus"), "them": Path("b.opus")},
@@ -76,7 +146,7 @@ def test_decode_replays_both_channels_with_context(monkeypatch, wired, tmp_path)
 
 def test_decode_drops_context_without_capability(monkeypatch, wired, tmp_path):
     monkeypatch.setattr(offline, "supports_offline_context", lambda: False)
-    monkeypatch.setattr(offline, "load_audio_mono", lambda path: _audio(1.0))
+    monkeypatch.setattr(offline, "load_audio_mono", lambda path, normalize=True: _audio(1.0))
     offline.decode_recording(
         {"me": Path("a.opus")}, "nemotron-3.5-asr-streaming-0.6b-Q8_0", "ru"
     )
@@ -84,7 +154,7 @@ def test_decode_drops_context_without_capability(monkeypatch, wired, tmp_path):
 
 
 def test_decode_cancel_raises_between_chunks(monkeypatch, wired, tmp_path):
-    monkeypatch.setattr(offline, "load_audio_mono", lambda path: _audio(4.0))
+    monkeypatch.setattr(offline, "load_audio_mono", lambda path, normalize=True: _audio(4.0))
     cancel = threading.Event()
     seen = []
 
@@ -115,7 +185,7 @@ def test_decode_rejects_unknown_model(monkeypatch, wired):
 
 
 def test_decode_wraps_runtime_feed_failure(monkeypatch, wired):
-    monkeypatch.setattr(offline, "load_audio_mono", lambda path: _audio(1.0))
+    monkeypatch.setattr(offline, "load_audio_mono", lambda path, normalize=True: _audio(1.0))
 
     class ExplodingClient(ReplayFakeClient):
         def feed(self, stream, samples):
@@ -151,7 +221,7 @@ def test_decode_feeds_and_releases_each_track_before_loading_next(monkeypatch, r
     refs = []
     released_before_load = []
 
-    def load(path):
+    def load(path, normalize=True):
         released_before_load.append(all(ref() is None for ref in refs))
         replay_events.append(("load", path.name))
         pcm = np.full(20000, 0.25, dtype=np.float32)
@@ -175,7 +245,7 @@ def test_decode_feeds_and_releases_each_track_before_loading_next(monkeypatch, r
 
 def test_decode_converts_only_bounded_chunks_with_identical_pcm(monkeypatch, wired):
     pcm = np.resize(np.array([-2, -1, -0.5, 0, 0.5, 1, 2], dtype=np.float64), 32007)
-    monkeypatch.setattr(offline, "load_audio_mono", lambda path: pcm)
+    monkeypatch.setattr(offline, "load_audio_mono", lambda path, normalize=True: pcm)
     conversion_sizes = []
     fed = []
     original_rint = np.rint
@@ -194,10 +264,16 @@ def test_decode_converts_only_bounded_chunks_with_identical_pcm(monkeypatch, wir
     offline.decode_recording({"me": Path("a.opus")}, "model", "ru")
     assert conversion_sizes == [16000, 16000, 7]
     assert all(samples.dtype == np.int16 for samples in fed)
-    np.testing.assert_array_equal(
-        np.concatenate(fed),
-        np.resize(np.array([-32768, -32767, -16384, 0, 16384, 32767, 32767]), 32007),
-    )
+    # The prepared feed is span-normalized before the bounded chunk
+    # conversion: the expectation applies the same normalization, then the
+    # identical int16 round-trip must hold for every chunk.
+    from audio.preprocess import robust_normalize
+
+    expected = np.clip(
+        np.rint(robust_normalize(pcm.astype(np.float32)) * 32767.0),
+        -32768, 32767,
+    ).astype(np.int16)
+    np.testing.assert_array_equal(np.concatenate(fed), expected)
 
 
 def test_decode_progress_weights_durations_and_counts_partial_chunks(monkeypatch, wired):
@@ -209,9 +285,9 @@ def test_decode_progress_weights_durations_and_counts_partial_chunks(monkeypatch
         probes.append(Path(path).name)
         return SimpleNamespace(duration=1.25 if Path(path).name == "a.opus" else 2.75)
 
-    def load(path):
+    def load(path, normalize=True):
         loads.append(path.name)
-        return np.zeros(20000 if path.name == "a.opus" else 44000, dtype=np.float32)
+        return np.full(20000 if path.name == "a.opus" else 44000, 0.25, dtype=np.float32)
 
     monkeypatch.setattr(sf, "info", info)
     monkeypatch.setattr(offline, "load_audio_mono", load)
@@ -235,9 +311,9 @@ def test_decode_unknown_metadata_uses_fixed_track_progress(monkeypatch, wired, d
             raise RuntimeError("metadata unavailable")
         return SimpleNamespace(duration=duration)
 
-    def load(path):
+    def load(path, normalize=True):
         loads.append(path.name)
-        return np.zeros(20000 if path.name == "a.opus" else 44000, dtype=np.float32)
+        return np.full(20000 if path.name == "a.opus" else 44000, 0.25, dtype=np.float32)
 
     monkeypatch.setattr(sf, "info", info)
     monkeypatch.setattr(offline, "load_audio_mono", load)
@@ -249,8 +325,8 @@ def test_decode_unknown_metadata_uses_fixed_track_progress(monkeypatch, wired, d
 
 
 def test_decode_metadata_mismatch_cannot_finish_before_last_track(monkeypatch, wired):
-    monkeypatch.setattr(sf, "info", lambda path: SimpleNamespace(duration=0.1))
-    monkeypatch.setattr(offline, "load_audio_mono", lambda path: np.zeros(32000, dtype=np.float32))
+    monkeypatch.setattr(sf, "info", lambda path, normalize=True: SimpleNamespace(duration=0.1))
+    monkeypatch.setattr(offline, "load_audio_mono", lambda path, normalize=True: np.full(32000, 0.25, dtype=np.float32))
     seen = []
     offline.decode_recording(
         {"me": Path("a.opus"), "them": Path("b.opus")}, "model", "ru", progress=seen.append,
@@ -271,11 +347,11 @@ def test_decode_cancel_stops_before_more_work(monkeypatch, replay_events, when):
             cancel.set()
         return SimpleNamespace(duration=1.0)
 
-    def load(path):
+    def load(path, normalize=True):
         loads.append(path.name)
         if when == "load":
             cancel.set()
-        return np.zeros(16000, dtype=np.float32)
+        return np.full(16000, 0.25, dtype=np.float32)
 
     def progress(fraction):
         seen.append(fraction)
@@ -306,10 +382,10 @@ def test_decode_cancel_stops_before_more_work(monkeypatch, replay_events, when):
 
 
 def test_decode_later_audio_failure_aborts_without_finalizing(monkeypatch, replay_events):
-    def load(path):
+    def load(path, normalize=True):
         if path.name == "b.opus":
             raise OSError("later track failed")
-        return np.zeros(16000, dtype=np.float32)
+        return np.full(16000, 0.25, dtype=np.float32)
 
     monkeypatch.setattr(offline, "load_audio_mono", load)
     with pytest.raises(offline.OfflineDecodeError, match="later track failed") as caught:
@@ -320,7 +396,7 @@ def test_decode_later_audio_failure_aborts_without_finalizing(monkeypatch, repla
 
 @pytest.mark.parametrize("paths", [{}, {"me": Path("a.opus"), "them": Path("b.opus")}])
 def test_decode_empty_audio_does_not_start_runtime(monkeypatch, replay_events, paths):
-    monkeypatch.setattr(offline, "load_audio_mono", lambda path: np.zeros(0, dtype=np.float32))
+    monkeypatch.setattr(offline, "load_audio_mono", lambda path, normalize=True: np.zeros(0, dtype=np.float32))
     seen = []
     with pytest.raises(offline.OfflineDecodeError, match="no decodable audio"):
         offline.decode_recording(paths, "model", "ru", progress=seen.append)
@@ -332,7 +408,7 @@ def test_decode_empty_audio_does_not_start_runtime(monkeypatch, replay_events, p
 def test_decode_empty_track_keeps_other_track_and_completes_progress(monkeypatch, replay_events, empty):
     monkeypatch.setattr(
         offline, "load_audio_mono",
-        lambda path: np.zeros(0 if path.name == empty else 16000, dtype=np.float32),
+        lambda path, normalize=True: np.zeros(0, dtype=np.float32) if path.name == empty else np.full(16000, 0.25, dtype=np.float32),
     )
     seen = []
     offline.decode_recording(
@@ -346,7 +422,7 @@ def test_decode_empty_track_keeps_other_track_and_completes_progress(monkeypatch
 
 
 def test_decode_wraps_audio_decode_failure(monkeypatch, wired):
-    def broken(path):
+    def broken(path, normalize=True):
         raise OSError("cannot decode opus")
 
     monkeypatch.setattr(offline, "load_audio_mono", broken)

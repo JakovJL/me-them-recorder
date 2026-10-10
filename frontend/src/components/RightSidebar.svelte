@@ -19,6 +19,7 @@
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
   import AudioPlayer from './AudioPlayer.svelte';
+  import { transcriptionSceneOwnsProgress } from '../lib/transcription-presentation.js';
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -26,7 +27,10 @@
   // shows the red record state (and pause); the stage card's recording branch
   // has no actions of its own, so the plate hides entirely there. On every
   // other view the plate is the only recording signal and stays.
-  $: stageCardHidden = $view === 'recorder' && (recording || paused);
+  $: stageCardHidden = ($view === 'recorder' && (recording || paused))
+    || (stage === 'transcribing' && transcriptionSceneOwnsProgress(
+      $view, $meetingTab, $transcriptionState, $recState,
+    ));
   $: saving = $recState === 'saving';
   $: saveError = $recState === 'save_error';
   $: transcribing = $transcriptionState === 'running';
@@ -283,7 +287,7 @@
     </section>
   {/if}
   {#if modelDlPlate}
-    <section class="download-plate panel mount-fade" role="status">
+    <section class="download-plate panel mount-fade">
       <div class="download-head">
         <span class="download-name">
           {modelDlName ? $t('rightbar.modelDownloading', { name: modelDlName }) : $t('rightbar.downloadingGeneric')}
@@ -298,11 +302,11 @@
           title={$t('settings.localModelsCancel')}
         ><X size={13} /></button>
       </div>
-      <div class="progress progress-sm" class:indeterminate={platePct(modelDl) === null}><span class="progress-fill" style="width: {platePct(modelDl) ?? 0}%"></span></div>
+      <div class="progress progress-sm" class:indeterminate={platePct(modelDl) === null} role="progressbar" aria-label={$t('rightbar.downloadingGeneric')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={platePct(modelDl) ?? undefined}><span class="progress-fill" style="width: {platePct(modelDl) ?? 0}%"></span></div>
     </section>
   {/if}
   {#if liveDlPlate}
-    <section class="download-plate panel mount-fade" role="status">
+    <section class="download-plate panel mount-fade">
       <div class="download-head">
         <span class="download-name">
           {liveDlName ? $t('rightbar.modelDownloading', { name: liveDlName }) : $t('rightbar.downloadingGeneric')}
@@ -317,7 +321,7 @@
           title={$t('settings.localModelsCancel')}
         ><X size={13} /></button>
       </div>
-      <div class="progress progress-sm" class:indeterminate={platePct(liveDl) === null}><span class="progress-fill" style="width: {platePct(liveDl) ?? 0}%"></span></div>
+      <div class="progress progress-sm" class:indeterminate={platePct(liveDl) === null} role="progressbar" aria-label={$t('rightbar.downloadingGeneric')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={platePct(liveDl) ?? undefined}><span class="progress-fill" style="width: {platePct(liveDl) ?? 0}%"></span></div>
     </section>
   {/if}
   {#if liveDlErrorPlate}
@@ -325,7 +329,7 @@
          sidebar: the Models tab may be closed for hours, and a toast is gone
          in four seconds. Cancel dismisses it backend-side, so the plate
          disappears with one click. -->
-    <section class="download-plate panel error mount-fade" role="alert">
+    <section class="download-plate panel error mount-fade">
       <div class="download-head">
         <span class="download-name">
           <AlertTriangle size={12} aria-hidden="true" />
@@ -343,7 +347,7 @@
     </section>
   {/if}
   {#if !stageCardHidden}
-  <section class="stage-card panel" aria-live="polite">
+  <section class="stage-card panel">
     {#key stage}
       <div class="stage-body">
         {#if recording || paused}
@@ -379,7 +383,7 @@
                bar, and cancel take the full width. -->
           <span class="button-copy grow">
             <strong>{$t('rightbar.' + transcribingLabel)}</strong>
-            <div class="progress" class:indeterminate={transcribingIndeterminate}><span class="progress-fill" style="width: {decoded.percent}%"></span></div>
+            <div class="progress" class:indeterminate={transcribingIndeterminate} role="progressbar" aria-label={$t('rightbar.' + transcribingLabel)} aria-valuemin="0" aria-valuemax="100" aria-valuenow={transcribingIndeterminate ? undefined : decoded.percent}><span class="progress-fill" style="width: {decoded.percent}%"></span></div>
             {#if !transcribingIndeterminate}<small>{decoded.percent}%</small>{/if}
             <button class="btn btn-danger btn-sm retry" on:click={cancelTranscription}>{$t('rightbar.cancelTranscription')}</button>
           </span>
@@ -387,7 +391,7 @@
           <span class="action-icon"><Loader2 class="spin" size={18} /></span>
           <span class="button-copy grow">
             <strong>{$t('rightbar.' + transcribingLabel)}</strong>
-            <div class="progress" class:indeterminate={transcribingIndeterminate}><span class="progress-fill" style="width: {decoded.percent}%"></span></div>
+            <div class="progress" class:indeterminate={transcribingIndeterminate} role="progressbar" aria-label={$t('rightbar.' + transcribingLabel)} aria-valuemin="0" aria-valuemax="100" aria-valuenow={transcribingIndeterminate ? undefined : decoded.percent}><span class="progress-fill" style="width: {decoded.percent}%"></span></div>
             {#if !transcribingIndeterminate}<small>{decoded.percent}%</small>{/if}
             <button class="btn btn-danger btn-sm retry" on:click={cancelTranscription}>{$t('rightbar.cancelTranscription')}</button>
           </span>
@@ -456,7 +460,7 @@
              ratio is known, the shared indeterminate shimmer when a
              single-request job (total <= 1) has no meaningful percent — it
              keeps the chip visibly working instead of reading as a stuck 0%. -->
-        <span class="progress bg-meter" class:indeterminate={bgPct === null}><span class="progress-fill" style="width: {bgPct ?? 0}%"></span></span>
+        <span class="progress bg-meter" class:indeterminate={bgPct === null} role="progressbar" aria-label={$t('status.analyzing')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={bgPct ?? undefined}><span class="progress-fill" style="width: {bgPct ?? 0}%"></span></span>
       </span>
     </div>
   {:else if questionChipVisible}
@@ -465,7 +469,7 @@
     <div class="hint background-job mount-fade">
       <span class="bg-copy">
         <span class="bg-text">{$t('rightbar.answerInQuestions')} {#if bgPct !== null}· {bgPct}%{/if}</span>
-        <span class="progress bg-meter" class:indeterminate={bgPct === null}><span class="progress-fill" style="width: {bgPct ?? 0}%"></span></span>
+        <span class="progress bg-meter" class:indeterminate={bgPct === null} role="progressbar" aria-label={$t('status.searchingAnswer')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={bgPct ?? undefined}><span class="progress-fill" style="width: {bgPct ?? 0}%"></span></span>
       </span>
     </div>
   {:else if questionReadyAway}

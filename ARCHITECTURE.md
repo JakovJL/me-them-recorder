@@ -65,6 +65,29 @@ a local MCP server (`mcp/`; stdio JSON-RPC via `MeThemRecorder-mcp.exe` or
 list, search, and read `output/` — the surface never writes meeting
 artifacts.
 
+**Interview data flow (INT-001..007).** The interview scenario rides on the
+Call profile above without changing it: `me` is the candidate
+(microphone), `them` is the interviewer (loopback). One recording is one
+session. While capture runs, both live workers feed only committed
+segments into a session archive (`analysis/interview.py` owns the prompt
+and context rules, `gui/webapi/interview.py` owns the lifecycle); every
+answer request is self-contained — the full sorted committed conversation
+plus the whole prior-suggestion history plus the frozen preparation are
+assembled into that one provider call, so no provider-side chat memory is
+assumed. The α.288 flow is one click: the user waits for the committed
+interviewer transcript and presses Get answer once with no question
+input; the frozen request carries the full conversation, profile, and
+prior suggestions, and the model finds the latest interviewer request
+itself — no separate extraction call or classifier. Mere speech, edits,
+or toggles never send a provider request; the full actual candidate
+speech takes priority over prior AI text, suggestions travel explicitly
+tagged NOT spoken, and the per-request CV/preferences/system ride every
+call because the provider is stateless. Recording continues throughout.
+Suggestions persist as an additive `<stem>.interview.json`
+sidecar next to the transcript pair (BACKEND.md "Output"); opening a saved
+meeting restores its session read-only, and Markdown export appends the
+questions/suggestions without repeating the CV/preparation.
+
 ## Core data model
 
 `transcribe/types.Segment` is the single currency between stages:
@@ -205,13 +228,29 @@ states (mic = `me`, loopback = `them`): the coordinator resamples to
 segments plus one mutable tail per channel, flushing durable lines at
 sentence punctuation or real pauses (exact rules, per-stream emit budget,
 lag semantics, and the pause/onset bookkeeping live in BACKEND.md "Native
-Live Runtime"). A generation number prevents late native events from
-changing a later recording. That budget has little headroom — a Call feeds
-two streams at real time through sequential synchronous round-trips — so
-the drawer depends on the model actually running on the GPU; the worker
-logs the resolved backend, the power state, and whether a warmed local
-engine is still resident (three facts that separate a throughput problem
-from a device-selection one). Leaving the local engine releases its pooled
+Live Runtime"). The worker drains bounded alternating slices (~320 ms of
+whole capture chunks per channel, no slicing/dropping, repeated to
+exhaustion after Stop) and runs the coordinator with the opt-in live
+silence gate (conservative −60 dBFS floor, 640 ms pre-roll, per-utterance
+native finalize/begin turns after 1920 ms minimum trailing plus three
+agreeing native responses, true-timeline mapping). The live worker selects
+trained right context R=13 (1040 ms lookahead, 1120 ms encoder steps) when
+the installed manifest advertises `offline-context`; older runtimes keep
+R=0. This reduces R=0's repeated 80 ms encoder jobs across the two
+sequential channels; it does not guarantee sufficient headroom under load.
+Decoder restarts retain the selected context; the
+transport still feeds every 320 ms. Lag reports
+the worst started channel against its newest captured chunk end, capped at
+the pause-excluded recording clock. Idle WASAPI delivery freezes that cursor;
+resumed compact timestamps leave no permanent lag offset. Captured-but-unfed
+audio stays visible. A stronger speech threshold is used for missing-text
+accounting than for the conservative inference gate. A generation number prevents late native events from
+changing a later recording. Simultaneous speech has little headroom — both
+channels share sequential synchronous native round-trips — so
+the native backend and CPU decoder capacity both matter. The worker
+logs the resolved backend, selected right context, power state, and whether
+a warmed local engine is still resident. These distinguish throughput
+from device-selection problems. Leaving the local engine releases its pooled
 WhisperX instance instead of keeping it resident against the sidecar.
 
 The same coordinator powers the post-Stop offline finals:
@@ -221,7 +260,14 @@ pairing code (not a second ASR implementation) at `context_right=13`
 (Nemotron's trained maximum: −5…−7 pp WER and a faster decode versus live
 R=0), capability-gated so a preserved runtime still decodes at R=0; the
 `native` engine decodes through the same sidecar's buffered `offline_*`
-protocol (span chunking and timeout scaling in BACKEND.md).
+protocol (span chunking and timeout scaling in BACKEND.md). Since α.281
+the replay feeds only speech spans, gated on raw levels by the shared
+`transcribe/silence.py` helpers (both offline engines, and since α.282
+the WhisperX file paths too): silence never reaches the decoder, each
+span is normalized on its own, and the decoded timestamps are mapped back
+onto the true timeline. The gate's floor is
+track-adaptive (window-RMS p20 + 10 dB, clamped to −60…−50 dBFS) so a
+quiet microphone's real speech survives while flat noise stays out.
 
 **Stop and after.** Stop freezes capture and the timer, performs the last
 live drain/finalize, saves the uninterrupted source tracks, and commits
@@ -286,7 +332,11 @@ each raw channel is checked without peak normalization: digital silence
 and very low room tone skip ASR/diarization (hallucination guard), while
 the −50 dBFS boundary, short files, and a final partial window preserve
 quiet or closing speech (BACKEND.md "Transcription" has the exact
-preflight).
+preflight). The native engine's span split (α.280) and the WhisperX file
+paths (α.282) follow the same raw-level rule: the silence floor sees the
+un-normalized signal, each selected span is normalized on its own before
+the decode, and a flat below-floor track saves an empty transcript
+instead of decoded noise.
 
 ## Threading model (important)
 
@@ -300,6 +350,13 @@ loop in `frontend/src/lib/bridge.js`). The Svelte frontend is
 single-threaded; all state crosses the bridge one way. Startup waits for
 `pywebviewready`; the plain-browser fake API is Vite-dev-only, compiled
 out of production.
+
+Frontend announcements use a separate feedback queue: coarse stages and terminal
+statuses are spoken, while streaming prose, clocks and numeric progress remain
+readable without repeated announcements. The feedback host follows the active
+modal's accessible subtree. Summary refreshes keep the prior result until a new
+one succeeds; cancellation/error does not clear it or its saved flag, and meeting
+load restores the saved result even when a replacement job is still running.
 
 **Recording start** has one non-blocking backend admission lock, and the
 frontend shares one in-flight Start promise across button, Space-key, and
@@ -380,9 +437,41 @@ composer snapshots `_live_segments` and answers through the same transport
 adopts the live thread into the workspace history
 (`_adopt_live_questions`). Q&A chat persists with the meeting as
 `<stem>.qa.json` (`output.write_qa_history` / `load_qa_history`), is
-restored on load via `question_restore`, and is deleted with the meeting;
-unlike analysis it survives transcript content changes because it is a
+restored on load via `question_restore`, and is deleted with the meeting.
+Each completed question for the current saved meeting writes this sidecar
+atomically before its answer is published. Completion and the sidecar re-read
+on load share the state → output lock order, so reopening cannot restore an
+older chat snapshot. A failed write preserves the previous file and the live
+answer, with a localized warning and retry through transcript Save.
+Unlike analysis it survives transcript content changes because it is a
 chat log. History lists `has_qa` alongside `has_analysis`.
+
+**Interview generation** has its own slot beside analysis/Q&A: one daemon
+worker per request under `InterviewMixin`'s own RLock, job epoch, and
+cancel event (lock order `_interview_lock` → `_output_lock`, never
+reversed), so a suggestion never mixes with workspace Q&A. The worker
+closes over an immutable snapshot (segments, history, question, profile,
+provider, key, model) taken at admission; live speech keeps flowing into
+the archive and only reaches the next request. An empty admission is
+conversation mode (the model answers the latest interviewer request from
+the frozen conversation); only an explicit manual clarification ≤4 000
+chars is sent as `current_question`, and a long automatic turn never
+blocks. `select_question` stays readiness / `submitted_question` /
+history metadata, not a model override; the mode (`question_override`)
+freezes with the snapshot for retry. Streaming previews publish
+as `interview_delta` (throttled to 4/s, forced on reset/final), admission
+and completion as `interview_session`, question changes as
+`interview_question` — all three in `transcription_control_events`, with
+frontend-side session/job epoch guards. A second press while running
+admits nothing; cancel frees the slot without deleting history; Stop
+cancels only the unfinished suggestion while keeping finished ones; a
+meeting switch or a new recording invalidates the old job so a late
+answer can never attach to the wrong meeting. The scenario switch itself
+is refused while capture, saving, transcription, or batch owns the
+workspace; profile text stays editable and applies to the next recording.
+Start preflight requires Call mode with live transcription on and refuses
+the final-only `native` engine — without mutating recording config,
+downloading models, or switching providers.
 
 **Analysis/Q&A behavior** (transports, catalogs, streaming, usage, and
 the proxy bootstrap are specified in BACKEND.md "Meeting analysis"):

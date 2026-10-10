@@ -438,7 +438,8 @@ def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_pa
     api._live_gen = 1
     api.session = SimpleNamespace(
         state=SessionState.RECORDING,
-        loopback=object(),
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=[])),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=[])),
         elapsed=lambda: 0.0,
     )
     model_path = tmp_path / "model.gguf"
@@ -469,7 +470,7 @@ def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_pa
     api._streaming_drain_once = drain
 
     class FakeCoordinator:
-        def __init__(self, _client, _emit, *, generation):
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
             self.generation = generation
             self._segments = []
             self.backend_info = {}
@@ -485,7 +486,7 @@ def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_pa
         def lag_seconds(self, **_kwargs):
             return 0.0
 
-        def start(self, _path, *, backend, language):
+        def start(self, _path, *, backend, language, context_right=0):
             pass
 
         def finalize(self):
@@ -507,13 +508,275 @@ def test_streaming_worker_uses_short_yield_after_audio_drain(monkeypatch, tmp_pa
     assert signal.waits == [0.01]
 
 
+@pytest.mark.parametrize("supported,expected", [(True, 13), (False, 0)])
+def test_streaming_live_selects_context_right_from_manifest(
+    monkeypatch, tmp_path, supported, expected
+):
+    """The live worker gates R=13 on the installed manifest, not native hello.
+
+    ``_run_streaming_live`` must pass ``context_right=13`` when
+    ``live_runtime_manager.supports_offline_context()`` is true and ``0``
+    for a legacy runtime. The fake native's hello advertises no
+    capabilities (livefix3), so a 13 here proves the manifest mock decided —
+    not hello. The worker must still reach its normal exit in both cases.
+    """
+    from transcribe.streaming import BATCH_MS, LIVE_CONTEXT_RIGHT
+
+    assert LIVE_CONTEXT_RIGHT == 13
+    assert BATCH_MS == 320  # the feed cadence this path keeps
+
+    api = _make_api(monkeypatch)
+    api.settings.live_transcription_method = "streaming"
+    api._live_gen = 1
+    api.session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=[])),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=[])),
+        elapsed=lambda: 0.0,
+    )
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"model")
+    api._live_validated_model = (api.settings.live_streaming_model, model_path)
+
+    class FakeNative:
+        def __init__(self):
+            self.hello_calls = 0
+
+        def hello(self):
+            self.hello_calls += 1
+            return {}  # livefix3: no offline-context advertisement
+
+    class StopSignal:
+        def wait(self, _timeout):
+            api._live_running = False
+            return False
+
+    api._live_stop_event = StopSignal()
+    api._streaming_drain_once = lambda _session, _coordinator, me, them: (me, them)
+
+    seen: dict = {}
+    finalized: list[bool] = []
+
+    class FakeCoordinator:
+        def __init__(self, client, _emit, *, generation, enable_live_gate=False):
+            self._client = client
+            self.generation = generation
+            self._segments = []
+            self.backend_info = {}
+            client.hello()
+
+        @property
+        def segments(self):
+            return list(self._segments)
+
+        @property
+        def model_backend(self):
+            return ""
+
+        def lag_seconds(self, **_kwargs):
+            return 0.0
+
+        def start(self, _path, *, backend, language, context_right=0):
+            seen["backend"] = backend
+            seen["language"] = language
+            seen["context_right"] = context_right
+
+        def finalize(self):
+            finalized.append(True)
+            return []
+
+        def abort(self):
+            pass
+
+    monkeypatch.setattr("transcribe.streaming.StreamingCoordinator", FakeCoordinator)
+    native = FakeNative()
+    monkeypatch.setattr(
+        "live_runtime_client.get_live_runtime_client", lambda: native,
+    )
+    monkeypatch.setattr(
+        "live_runtime_manager.supports_offline_context",
+        lambda *args, **kwargs: supported,
+    )
+
+    api._live_running = True
+    api._run_streaming_live("meeting_live")
+
+    assert seen["context_right"] == expected
+    assert seen["context_right"] == (LIVE_CONTEXT_RIGHT if supported else 0)
+    assert seen["backend"] == "auto"
+    assert seen["language"] == api.settings.language
+    assert native.hello_calls >= 1
+    assert finalized == [True], "the worker must reach its final drain"
+    assert api._live_running is False
+    assert api._live_stop_event is None
+    assert getattr(api, "_live_failed", False) is False
+    assert not any(e["kind"] == "warn" for e in api.poll())
+
+
+def test_streaming_drain_bounded_interleaves_both_channels_without_loss(monkeypatch):
+    """Bounded slices alternate ME/THEM with no missing or duplicated audio."""
+    from audio.capture import Chunk
+
+    api = _make_api(monkeypatch)
+    frames, count = 480, 40
+    me_chunks = [
+        Chunk(
+            t_start=i * frames / 48_000, t_end=(i + 1) * frames / 48_000,
+            samples=np.full((frames, 1), 1000 + i, dtype=np.int16),
+        )
+        for i in range(count)
+    ]
+    them_chunks = [
+        Chunk(
+            t_start=i * frames / 48_000, t_end=(i + 1) * frames / 48_000,
+            samples=np.full((frames, 1), 2000 + i, dtype=np.int16),
+        )
+        for i in range(count)
+    ]
+    session = SimpleNamespace(
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=list(me_chunks))),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=list(them_chunks))),
+    )
+    session.mic.stream.sample_rate = 48_000
+    session.loopback.stream.sample_rate = 48_000
+
+    fed: dict[str, list[np.ndarray]] = {"me": [], "them": []}
+
+    class RecordingCoordinator:
+        def feed(self, stream_id, samples, _rate, *, timeline_start):
+            fed[stream_id].append(np.asarray(samples, dtype=np.int16).reshape(-1).copy())
+
+    coordinator = RecordingCoordinator()
+    me_start = them_start = 0
+    seen: list[tuple[int, int]] = []
+    for _ in range(10):
+        seen.append((me_start, them_start))
+        me_start, them_start = api._streaming_drain_once(
+            session, coordinator, me_start, them_start,
+        )
+        # Both channels advance together: neither backlog monopolizes the loop.
+        if (me_start, them_start) == seen[-1]:
+            break
+    assert (me_start, them_start) == (count, count)
+    # Indices never go backwards or skip: every chunk consumed exactly once
+    # (the trailing no-progress poll that ends the loop is not a step).
+    steps = list(zip(seen, seen[1:])) + [(seen[-1], (me_start, them_start))]
+    progressing = [
+        (before, after) for before, after in steps if after != before
+    ]
+    assert progressing, "bounded drains must make progress"
+    for (before_me, before_them), (after_me, after_them) in progressing:
+        assert after_me >= before_me and after_them >= before_them
+        assert after_me > before_me and after_them > before_them
+    for stream_id, chunks in (("me", me_chunks), ("them", them_chunks)):
+        joined = np.concatenate(fed[stream_id]) if fed[stream_id] else np.zeros(0, dtype=np.int16)
+        assert joined.shape == (count * frames,)
+        for index in range(count):
+            window = joined[index * frames:(index + 1) * frames]
+            base = 1000 if stream_id == "me" else 2000
+            assert np.all(window == base + index)
+
+
+@pytest.mark.parametrize("total", [3, 10001])
+def test_streaming_stop_drains_to_exhaustion(monkeypatch, tmp_path, total):
+    """After Stop the worker repeats bounded drains until nothing remains.
+
+    The final drain has no pass cap: a finite frozen backlog of any length
+    must be exhausted (a 10000-pass cap stranded long meetings). The mock
+    backlog is index-only (no audio arrays) so the 10001-slice case stays
+    cheap. Generation/session guards are re-checked every pass.
+    """
+    api = _make_api(monkeypatch)
+    api.settings.live_transcription_method = "streaming"
+    api._live_gen = 1
+    api.session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=[])),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=[])),
+        elapsed=lambda: 0.0,
+    )
+    session = api.session
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"model")
+    api._live_validated_model = (api.settings.live_streaming_model, model_path)
+
+    class StopSignal:
+        def wait(self, _timeout):
+            return False
+
+    api._live_stop_event = StopSignal()
+    drains: list[tuple[int, int]] = []
+
+    def drain(_session, _coordinator, me_start, them_start):
+        drains.append((me_start, them_start))
+        assert _session is session
+        if len(drains) == 1:
+            # Leave the live loop with most of the backlog still undrained.
+            api._live_running = False
+            return me_start + 1, them_start + 1
+        if me_start < total:
+            return me_start + 1, them_start + 1
+        return me_start, them_start
+
+    api._streaming_drain_once = drain
+
+    class FakeCoordinator:
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
+            self.generation = generation
+            self._segments = []
+            self.backend_info = {}
+
+        @property
+        def segments(self):
+            return list(self._segments)
+
+        @property
+        def model_backend(self):
+            return ""
+
+        def lag_seconds(self, **_kwargs):
+            return 0.0
+
+        def start(self, _path, *, backend, language, context_right=0):
+            pass
+
+        def finalize(self):
+            return []
+
+        def abort(self):
+            pass
+
+    monkeypatch.setattr("transcribe.streaming.StreamingCoordinator", FakeCoordinator)
+    monkeypatch.setattr(
+        "live_runtime_client.get_live_runtime_client", lambda: object(),
+    )
+
+    api._live_running = True
+    api._run_streaming_live("meeting_live")
+
+    # One live-loop pass plus exhaustion to (total, total): progressing
+    # final passes and one confirming no-progress pass. A single final drain
+    # would have stranded most of the backlog; a pass cap would strand the
+    # 10001-slice backlog.
+    assert drains[0] == (0, 0)
+    assert drains[-1] == (total, total)
+    assert len(drains) == total + 1
+    assert api._live_gen == 1
+    assert api.session is session
+
+
 def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_path, caplog):
     """A Nemotron session must report how far behind it is and what it ran on."""
     api = _make_api(monkeypatch)
     api.settings.live_transcription_method = "streaming"
     api.settings.live_streaming_model = "nemotron-3.5-asr-streaming-0.6b-Q4_K_M"
     api._live_gen = 1
-    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object(), elapsed=lambda: 0.0)
+    api.session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=[])),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=[])),
+        elapsed=lambda: 0.0,
+    )
     model_path = tmp_path / "model.gguf"
     model_path.write_bytes(b"model")
     api._live_validated_model = (api.settings.live_streaming_model, model_path)
@@ -528,7 +791,7 @@ def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_pa
     monkeypatch.setattr(api, "_power_plugged", staticmethod(lambda: True))
 
     class FakeCoordinator:
-        def __init__(self, _client, _emit, *, generation):
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
             self.generation = generation
             self._segments = []
             self.backend_info = {"backend": "cpu", "architecture": "parakeet"}
@@ -544,7 +807,7 @@ def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_pa
         def lag_seconds(self, **_kwargs):
             return 12.5
 
-        def start(self, _path, *, backend, language):
+        def start(self, _path, *, backend, language, context_right=0):
             pass
 
         def finalize(self):
@@ -595,13 +858,18 @@ def test_streaming_failure_before_first_sample_publishes_no_lag(
     api = _make_api(monkeypatch)
     api.settings.live_transcription_method = "streaming"
     api._live_gen = 1
-    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object(), elapsed=lambda: 0.0)
+    api.session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=[])),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=[])),
+        elapsed=lambda: 0.0,
+    )
     model_path = tmp_path / "model.gguf"
     model_path.write_bytes(b"model")
     api._live_validated_model = (api.settings.live_streaming_model, model_path)
 
     class FailingCoordinator:
-        def __init__(self, _client, _emit, *, generation):
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
             self.generation = generation
             self.backend_info = {}
 
@@ -1053,7 +1321,12 @@ def test_stale_streaming_worker_cannot_touch_new_recording(monkeypatch, tmp_path
     api._live_failed = False
     api.settings.live_transcription_method = "streaming"
     api._live_gen = 1
-    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object(), elapsed=lambda: 0.0)
+    api.session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=[])),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=[])),
+        elapsed=lambda: 0.0,
+    )
     model_path = tmp_path / "model.gguf"
     model_path.write_bytes(b"m")
     api._live_validated_model = (api.settings.live_streaming_model, model_path)
@@ -1061,7 +1334,7 @@ def test_stale_streaming_worker_cannot_touch_new_recording(monkeypatch, tmp_path
     finalize_calls: list[bool] = []
 
     class ZombieCoordinator:
-        def __init__(self, _client, emit, *, generation):
+        def __init__(self, _client, emit, *, generation, enable_live_gate=False):
             self.emit = emit
             self.generation = generation
             self._segments = [Segment(9.0, 10.0, "старая запись", speaker="me")]
@@ -1137,7 +1410,12 @@ def test_stale_streaming_worker_failure_does_not_flag_new_recording(
     api._live_failed = False
     api.settings.live_transcription_method = "streaming"
     api._live_gen = 1
-    api.session = SimpleNamespace(state=SessionState.RECORDING, loopback=object(), elapsed=lambda: 0.0)
+    api.session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=[])),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=[])),
+        elapsed=lambda: 0.0,
+    )
     model_path = tmp_path / "model.gguf"
     model_path.write_bytes(b"m")
     api._live_validated_model = (api.settings.live_streaming_model, model_path)
@@ -1146,7 +1424,7 @@ def test_stale_streaming_worker_failure_does_not_flag_new_recording(
     exploded: list[bool] = []
 
     class ExplodingCoordinator:
-        def __init__(self, _client, _emit, *, generation):
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
             self.generation = generation
             self.backend_info = {}
 
@@ -1340,3 +1618,178 @@ def test_partial_events_carry_only_new_window_segments(monkeypatch):
     assert len(partials) == 2
     assert len(partials[0]["payload"][1]) == 2
     assert len(partials[1]["payload"][1]) == 2
+
+
+def test_stream_capture_end_returns_last_edge_or_zero():
+    """The worker's capture cursor is the newest chunk end, or 0 when empty.
+
+    WASAPI delivers no chunks while output is idle, so an empty stream must
+    read 0 (and lag caps it at elapsed) instead of raising or reusing a stale
+    edge. A stream with chunks reads its newest ``t_end`` under the lock.
+    """
+    from audio.capture import Chunk
+
+    empty = captured_stream("me", chunks=[])
+    assert web_api.WebApi._stream_capture_end(empty) == 0.0
+
+    buzz = np.zeros(480, dtype=np.int16) + 1000
+    chunks = [
+        Chunk(t_start=i * 0.1, t_end=(i + 1) * 0.1, samples=buzz)
+        for i in range(3)
+    ]
+    stream = captured_stream("them", chunks=list(chunks))
+    assert web_api.WebApi._stream_capture_end(stream) == pytest.approx(0.3)
+    with stream.lock:
+        stream.chunks.append(Chunk(t_start=0.3, t_end=0.45, samples=buzz))
+    assert web_api.WebApi._stream_capture_end(stream) == pytest.approx(0.45)
+
+
+def test_streaming_worker_passes_fresh_capture_ends_to_lag(
+    monkeypatch, tmp_path, caplog
+):
+    """The worker hands lag_seconds the newest capture edge per channel.
+
+    The me stream keeps capturing (its newest edge grows between lag
+    samples) while the them stream stays capture-idle (frozen edge) and the
+    session clock runs far ahead (65 s). The drain mock never advances, so
+    every captured chunk is still undrained — the edges must still reach
+    lag_seconds. Log/reset behavior stays intact: the drawer sees the sampled
+    values while running and 0.0 on exit, plus one peak/final log line.
+    """
+    from audio.capture import Chunk
+
+    api = _make_api(monkeypatch)
+    api.settings.live_transcription_method = "streaming"
+    api._live_gen = 1
+    buzz = np.zeros(480, dtype=np.int16) + 1000
+    me_stream = captured_stream(
+        "me",
+        chunks=[
+            Chunk(t_start=i * 0.1, t_end=(i + 1) * 0.1, samples=buzz)
+            for i in range(5)
+        ],
+    )
+    them_stream = captured_stream(
+        "them",
+        chunks=[
+            Chunk(t_start=i * 0.1, t_end=(i + 1) * 0.1, samples=buzz)
+            for i in range(2)
+        ],
+    )
+    session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        mic=SimpleNamespace(stream=me_stream),
+        loopback=SimpleNamespace(stream=them_stream),
+        elapsed=lambda: 65.0,
+    )
+    api.session = session
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"model")
+    api._live_validated_model = (api.settings.live_streaming_model, model_path)
+
+    class StopSignal:
+        def __init__(self):
+            self.waits: list[float] = []
+
+        def wait(self, timeout):
+            self.waits.append(timeout)
+            if len(self.waits) == 1:
+                # More mic audio arrives before the second lag sample; them
+                # stays idle with its frozen 0.2 s edge.
+                with me_stream.lock:
+                    base = me_stream.chunks[-1].t_end if me_stream.chunks else 0.0
+                    for i in range(5):
+                        me_stream.chunks.append(
+                            Chunk(
+                                t_start=base + i * 0.1,
+                                t_end=base + (i + 1) * 0.1,
+                                samples=buzz,
+                            )
+                        )
+                return False
+            api._live_running = False
+            return False
+
+    signal = StopSignal()
+    api._live_stop_event = signal
+    drains: list[tuple[int, int]] = []
+    api._streaming_drain_once = lambda _s, _c, me, them: (
+        drains.append((me, them)) or (me, them)
+    )
+    monkeypatch.setattr(api, "_power_plugged", staticmethod(lambda: True))
+
+    lag_calls: list[dict] = []
+    lag_values = [0.8, 1.5]
+    finalized: list[bool] = []
+
+    class FakeCoordinator:
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
+            self.generation = generation
+            self._segments = []
+            self.backend_info = {}
+
+        @property
+        def segments(self):
+            return list(self._segments)
+
+        @property
+        def model_backend(self):
+            return ""
+
+        def lag_seconds(self, *, elapsed=None, capture_ends=None):
+            lag_calls.append(
+                {
+                    "elapsed": elapsed,
+                    "capture_ends": dict(capture_ends) if capture_ends else None,
+                }
+            )
+            index = len(lag_calls) - 1
+            return lag_values[index] if index < len(lag_values) else 0.0
+
+        def start(self, _path, *, backend, language, context_right=0):
+            pass
+
+        def finalize(self):
+            finalized.append(True)
+            return []
+
+        def abort(self):
+            pass
+
+    monkeypatch.setattr("transcribe.streaming.StreamingCoordinator", FakeCoordinator)
+    monkeypatch.setattr(
+        "live_runtime_client.get_live_runtime_client", lambda: object()
+    )
+    times = iter([100.0, 101.5, 103.0, 104.5])
+    monkeypatch.setattr(time, "monotonic", lambda: next(times, 105.0))
+
+    api._live_running = True
+    with caplog.at_level("INFO", logger="gui.web_api"):
+        api._run_streaming_live("meeting_live")
+
+    assert len(lag_calls) >= 2, "the worker must sample lag more than once"
+    first, second = lag_calls[0], lag_calls[1]
+    assert first["elapsed"] == pytest.approx(65.0)
+    assert first["capture_ends"] == pytest.approx({"me": 0.5, "them": 0.2})
+    # The second sample sees the newest me edge (1.0) while them stays frozen.
+    assert second["capture_ends"]["me"] == pytest.approx(1.0)
+    assert second["capture_ends"]["them"] == pytest.approx(0.2)
+    assert second["elapsed"] == pytest.approx(65.0)
+    # Nothing was drained, so every captured chunk was still undrained when
+    # its edge was reported.
+    assert drains and all(pair == (0, 0) for pair in drains)
+
+    events = api.poll()
+    lag = [ev["payload"] for ev in events if ev["kind"] == "live_lag"]
+    assert 0.8 in lag
+    assert 1.5 in lag
+    assert lag[-1] == 0.0
+    assert finalized == [True]
+    assert api._live_running is False
+    assert api._live_stop_event is None
+    assert getattr(api, "_live_failed", False) is False
+    assert not any(ev["kind"] == "warn" for ev in events)
+    assert any(
+        "streaming lag peak=1.5s final=1.5s" in record.message
+        for record in caplog.records
+    )

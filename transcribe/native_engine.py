@@ -5,6 +5,12 @@ and runs one ``transcribe_run`` per span. Single-language models always get
 their own language; the multilingual Parakeet v3 gets the app's language when
 supported and no hint otherwise. GigaAM is split at silence because it is
 trained for utterances up to ~25 s.
+
+Silence gating operates on RAW levels, before any normalization: normalizing
+a near-silent track first (up to +30 dB) lifts its noise floor above the
+absolute silence floor, and the decoder then hallucinates fluent text across
+what is really room noise. Each selected span is normalized on its own just
+before the decode.
 """
 from __future__ import annotations
 
@@ -14,15 +20,17 @@ from typing import Callable, Optional
 import numpy as np
 
 from audio.io import load_audio_mono
+from audio.preprocess import robust_normalize
+from config import MODEL_SAMPLE_RATE as _SAMPLE_RATE
 from live_model_manager import LiveModelError, find_live_model, validate_model
 from transcribe.params import TranscribeParams
+from transcribe.silence import (
+    flat_dynamics as _flat_dynamics,
+    split_silence_spans,
+)
 from transcribe.types import Segment
 
-_SAMPLE_RATE = 16_000
 _FEED_SECONDS = 20.0
-_SILENCE_WINDOW_SECONDS = 1.0
-_SILENCE_FLOOR = 10.0 ** (-50.0 / 20.0)
-_MIN_SPAN_SECONDS = 0.5
 # The runtime's offline encoder/decoder buffers scale with the span length,
 # and on Vulkan a single multi-minute span asks for gigabytes of device
 # memory (a 3050-class 4 GiB GPU fails the ~3 GiB allocation and the worker
@@ -64,45 +72,6 @@ def language_hint_for(model_id: str, requested: Optional[str]) -> tuple[str, boo
     return "", False
 
 
-def split_silence_spans(samples: np.ndarray, max_seconds: float) -> list[tuple[int, int]]:
-    """Split audio into speech runs no longer than ``max_seconds``.
-
-    Silence-delimited runs are kept whole, so the split never cuts through a
-    pause; a single run longer than the cap is hard-split.
-    """
-    if samples.size and samples.size < int(_SAMPLE_RATE * _MIN_SPAN_SECONDS):
-        return [(0, int(samples.size))]
-    window = max(1, int(_SAMPLE_RATE * _SILENCE_WINDOW_SECONDS))
-    max_samples = max(1, int(_SAMPLE_RATE * max_seconds))
-    runs: list[tuple[int, int]] = []
-    start: int | None = None
-    count = (samples.size + window - 1) // window
-    for index in range(count):
-        frame = np.asarray(
-            samples[index * window:min(samples.size, (index + 1) * window)],
-            dtype=np.float32,
-        )
-        loud = float(np.sqrt(np.mean(np.square(frame)))) > _SILENCE_FLOOR
-        if loud and start is None:
-            start = index * window
-        if not loud and start is not None:
-            end = index * window
-            if end - start >= int(_SAMPLE_RATE * _MIN_SPAN_SECONDS):
-                runs.append((start, end))
-            start = None
-    if start is not None:
-        end = min(samples.size, count * window)
-        if end - start >= int(_SAMPLE_RATE * _MIN_SPAN_SECONDS):
-            runs.append((start, end))
-    if not runs:
-        return []
-    spans: list[tuple[int, int]] = []
-    for run_start, run_end in runs:
-        for offset in range(run_start, run_end, max_samples):
-            spans.append((offset, min(run_end, offset + max_samples)))
-    return spans
-
-
 class NativeOfflineEngine:
     """Engine-compatible wrapper over the Live Runtime offline protocol."""
 
@@ -134,7 +103,11 @@ class NativeOfflineEngine:
 
         requested = params.language_for("native") if params is not None else None
         hint, _fell_back = language_hint_for(self.model_id, requested)
-        samples = load_audio_mono(Path(audio_path))
+        # RAW levels: the silence floor below is absolute, so the track must
+        # not be amplified (robust_normalize adds up to +30 dB) before the
+        # gate runs — a quiet mic track would have its noise floor lifted
+        # above the floor and decode as hallucinated speech.
+        samples = load_audio_mono(Path(audio_path), normalize=False)
         if samples is None or samples.size == 0:
             return []
 
@@ -148,10 +121,15 @@ class NativeOfflineEngine:
         )
         max_samples = max(1, int(_SAMPLE_RATE * cap_seconds))
         spans = split_silence_spans(samples, max_seconds=cap_seconds)
+        if not spans and _flat_dynamics(samples):
+            # Nothing clears the floor and the level is flat: constant noise
+            # or silence. Decoding it normalized would only produce fluent
+            # hallucinated text, so save an honest empty transcript instead.
+            return []
         if not spans:
-            # Nothing clears the silence floor (a very quiet recording):
-            # decode the whole input in cap-sized slices instead of skipping
-            # the model and silently saving an empty transcript.
+            # A real but very quiet recording: decode the whole input in
+            # cap-sized slices instead of skipping the model and silently
+            # saving an empty transcript.
             size = int(samples.size)
             spans = [
                 (offset, min(size, offset + max_samples))
@@ -164,7 +142,9 @@ class NativeOfflineEngine:
         segments: list[Segment] = []
         feed_samples = int(_FEED_SECONDS * _SAMPLE_RATE)
         for span_start, span_end in spans:
-            chunk = np.asarray(samples[span_start:span_end], dtype=np.float32)
+            chunk = robust_normalize(
+                np.asarray(samples[span_start:span_end], dtype=np.float32)
+            )
             _collapse_runtime_call(client.offline_begin, hint)
             for offset in range(0, chunk.size, feed_samples):
                 piece = chunk[offset:offset + feed_samples]

@@ -5,6 +5,7 @@
     messagesOpen, updateDialogOpen, exitConfirmOpen, fullscreen,
   } from './lib/store.js';
   import { confirmRequest } from './lib/confirm.js';
+  import { hasOpenDialog } from './lib/focus-trap.js';
   import { spaceShortcutAllowed } from './lib/shortcuts.js';
   import { fullscreenShortcut } from './lib/fullscreen.js';
   import { init, setFullscreen } from './lib/bridge.js';
@@ -27,11 +28,12 @@
   onMount(() => init());
 
   function onKeydown(event) {
+    if (event.defaultPrevented) return;
     // Any open modal owns the keyboard: the focused control behind it would
     // otherwise receive Space and start/stop a recording the user cannot see.
     const modalOpen = $settingsOpen || $localSetupDialog.open || $guideState.open
       || $messagesOpen || $updateDialogOpen || $exitConfirmOpen
-      || Boolean($confirmRequest);
+      || Boolean($confirmRequest) || hasOpenDialog();
     // F11 toggles the window; Escape leaves full screen only while no dialog
     // owns the key (an open dialog closes its topmost instance instead).
     const action = fullscreenShortcut(event, { fullscreen: $fullscreen, modalOpen });

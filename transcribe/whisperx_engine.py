@@ -24,6 +24,7 @@ from typing import Callable, Optional
 
 from config import DEFAULT_COMPUTE_TYPE, DEFAULT_WHISPER_MODEL, MODELS_CACHE
 from transcribe.params import TranscribeParams
+from transcribe.silence import prepare_speech_feed, remap_segment
 from transcribe.types import DiarizationFailure, Segment
 
 log = logging.getLogger(__name__)
@@ -280,6 +281,14 @@ class WhisperXEngine:
     ) -> list[Segment]:
         """Transcribe a supported source-audio file into Segments.
 
+        The file is gated on RAW levels (``transcribe.silence``): peak-
+        normalizing a quiet track first adds up to +30 dB, lifting room noise
+        above any silence floor until Whisper's decoder hallucinates a fluent
+        speaker across minutes of silence (the α.280 bug class). Only the
+        spans that clear the adaptive floor are normalized and fed, and the
+        decoded timestamps are mapped back onto the true timeline. A flat
+        silent track returns an honest empty transcript.
+
         `progress(done_segments, total_segments_or_unknown)` is called as
         segments are produced; total may be 0 if unknown. `stage` reports
         coarse pipeline phases (``loading_model`` while a cold model loads,
@@ -288,8 +297,14 @@ class WhisperXEngine:
         self._ensure_model(params, stage=stage)
         from audio.io import load_audio_mono
 
-        audio = load_audio_mono(audio_path)
-        return self._transcribe_audio(audio, params, progress=progress)
+        raw = load_audio_mono(audio_path, normalize=False)
+        prepared = prepare_speech_feed(raw) if raw.size else None
+        if prepared is None:
+            return []
+        audio, span_map = prepared
+        return self._transcribe_audio(
+            audio, params, progress=progress, span_map=span_map
+        )
 
     def transcribe_array(
         self,
@@ -305,8 +320,9 @@ class WhisperXEngine:
         transcription, where the audio already lives in memory and a
         round-trip through a WAV file would be pure overhead.
 
-        Robust normalization is applied here exactly as in ``transcribe`` so
-        the two entry points share the same inference path and results.
+        The buffer is peak-normalized as one piece: the file entry point
+        normalizes per gated speech span instead (see ``transcribe``), while
+        short live windows have no track context to gate against.
         """
         self._ensure_model(params, stage=stage)
         import numpy as np
@@ -320,11 +336,14 @@ class WhisperXEngine:
         audio: "np.ndarray",
         params: TranscribeParams,
         progress: Optional[Callable[[int, int], None]] = None,
+        span_map: Optional[list[tuple[float, float, float]]] = None,
     ) -> list[Segment]:
         """Shared inference body for file- and array-based transcription.
 
         Both public entry points converge here: the only difference is where
-        the raw audio came from. The model must already be loaded.
+        the raw audio came from. The model must already be loaded. When the
+        caller gated a file into concatenated speech spans, ``span_map``
+        moves the decoded timestamps back onto the true timeline.
         """
         result = self._transcribe_model(audio, params)
 
@@ -346,6 +365,9 @@ class WhisperXEngine:
                     language=language,
                 )
             )
+        if span_map is not None:
+            for segment in segments:
+                remap_segment(segment, span_map)
         if progress is not None:
             progress(len(segments), 0)
         return segments
@@ -435,13 +457,23 @@ class WhisperXEngine:
         where the ASR + alignment residency would push pyannote into shared
         system memory (4 GB class), the pass releases both before diarization
         and re-warms the ASR model afterwards.
+
+        The file is gated on RAW levels exactly like ``transcribe``: only
+        speech spans that clear the adaptive floor are normalized and fed,
+        alignment and diarization both see the same span-concatenated audio,
+        and the final timestamps are mapped back onto the true timeline. A
+        flat silent track returns an honest empty transcript.
         """
         self._ensure_model(params, stage=stage)
         import whisperx  # type: ignore
 
         from audio.io import load_audio_mono
 
-        audio = load_audio_mono(audio_path)
+        raw = load_audio_mono(audio_path, normalize=False)
+        prepared = prepare_speech_feed(raw) if raw.size else None
+        if prepared is None:
+            return []
+        audio, span_map = prepared
         result = self._transcribe_model(audio, params)
 
         # Forced alignment tightens segment boundaries to word level and is
@@ -510,6 +542,8 @@ class WhisperXEngine:
                 confidence=_avg_logprob_as_conf(seg.get("avg_logprob")),
                 language=lang,
             ))
+        for segment in segments:
+            remap_segment(segment, span_map)
         if progress is not None:
             progress(len(segments), 0)
         if diarization_error is not None:

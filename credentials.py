@@ -14,7 +14,7 @@ import contextlib
 import os
 from pathlib import Path
 
-from config import ENV_FILE
+from config import ENV_FILE, USER_AGENT
 
 from settings import CUSTOM_PROFILE_KEY_PREFIX, LEGACY_CUSTOM_KEY_ENV
 
@@ -343,7 +343,7 @@ def verify_cerebras(api_key: str) -> dict:
             "Authorization": f"Bearer {api_key.strip()}",
             # Cloudflare fronts the API and 403s (error 1010) the bare
             # python-urllib signature before the key is ever checked.
-            "User-Agent": f"MeThemRecorder/{APP_VERSION}",
+            "User-Agent": USER_AGENT,
         },
     )
     try:

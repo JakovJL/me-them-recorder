@@ -315,8 +315,6 @@ class Settings:
     sound_summary_variant: int = 1
     sound_transcription_variant: int = 1
     sound_qa_variant: int = 1
-    # Output directory override; None = config.OUTPUT_DIR.
-    output_dir: Any = None
     # Live (semi-streaming) transcription: transcribe Call/Online audio in
     # ~live chunks during the recording instead of only after stopping.
     live_transcription: bool = False
@@ -366,6 +364,18 @@ class Settings:
     # Display name shown for the local user ("me") in transcripts and saved
     # files. Empty string means "show the role label 'me'".
     me_name: str = ""
+    # Interview scenario (INT-001): explicit opt-in plus the persisted
+    # preparation profile. Additive only — old files without these keys load
+    # with interview disabled and the default empty profile.
+    interview_enabled: bool = False
+    interview_profile: dict = field(
+        default_factory=lambda: {
+            "cv_text": "",
+            "position": "",
+            "instructions": "",
+            "language": "auto",
+        }
+    )
 
     # ---- validation -------------------------------------------------------
     def validate(self) -> list[str]:
@@ -522,6 +532,17 @@ class Settings:
                 problems.append(f"{name} должно быть числом 1, 2 или 3")
         if self.ui_language not in UI_LANGUAGES:
             problems.append("Неизвестный язык интерфейса: %r" % (self.ui_language,))
+        if not isinstance(self.interview_enabled, bool):
+            problems.append("interview_enabled должно быть true или false")
+        if not isinstance(self.interview_profile, dict):
+            problems.append("interview_profile должно быть словарём")
+        else:
+            try:
+                from analysis.interview import normalize_profile
+
+                normalize_profile(self.interview_profile)
+            except Exception as exc:  # noqa: BLE001 - surface bounds/language as a problem
+                problems.append(f"interview_profile: {exc}")
         return problems
 
     # ---- (de)serialization ------------------------------------------------
@@ -653,6 +674,29 @@ def _recover_backup_raw(path: Path) -> dict | None:
     return None
 
 
+def _interview_preparation_configured(profile: object) -> bool:
+    """Whether an interview profile carries user-configured preparation.
+
+    Counts a non-empty textual ``cv_text``/``position``/``instructions`` value,
+    or an explicit (non-``"auto"``) supported response language. Mangled shapes
+    (a non-dict profile, non-string fields, an unknown language) read as
+    garbage, never as irreplaceable user data — the same load-grade validation
+    policy the glossary/me-name checks below use.
+    """
+    if not isinstance(profile, dict):
+        return False
+    for key in ("cv_text", "position", "instructions"):
+        value = profile.get(key)
+        if isinstance(value, str) and value.strip():
+            return True
+    language = profile.get("language")
+    if isinstance(language, str):
+        clean = language.strip().lower()
+        if clean and clean != "auto" and clean in SUPPORTED_LANGUAGES:
+            return True
+    return False
+
+
 def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
     """Never let a first-launch snapshot replace a lived-in file.
 
@@ -670,6 +714,10 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
     if int(settings.launch_count or 0) > 1:
         return
     if settings.custom_api_profiles or settings.glossary or settings.me_name:
+        return
+    if settings.interview_enabled is True or _interview_preparation_configured(
+        settings.interview_profile
+    ):
         return
     on_disk = _read_settings_object(path)
     if on_disk is None:
@@ -691,6 +739,8 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
             and all(_valid_glossary_entry(item) for item in disk_glossary)
         )
         or (isinstance(disk_me, str) and bool(disk_me.strip()))
+        or on_disk.get("interview_enabled") is True
+        or _interview_preparation_configured(on_disk.get("interview_profile"))
     )
     if not lived_in:
         return
@@ -942,6 +992,33 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["me_name"] = ""
     else:
         merged["me_name"] = merged["me_name"].strip()
+
+    if not isinstance(merged.get("interview_enabled"), bool):
+        merged["interview_enabled"] = False
+    raw_profile = merged.get("interview_profile")
+    if not isinstance(raw_profile, dict):
+        merged["interview_profile"] = {
+            "cv_text": "",
+            "position": "",
+            "instructions": "",
+            "language": "auto",
+        }
+    else:
+        # Missing fields default safely; provided values are kept as-is so
+        # validate() (via normalize_profile) can flag over-limit text or an
+        # unknown language instead of silently clipping user data here.
+        profile: dict[str, Any] = {
+            "cv_text": "",
+            "position": "",
+            "instructions": "",
+            "language": "auto",
+        }
+        for key in ("cv_text", "position", "instructions", "language"):
+            if key in raw_profile and raw_profile[key] is not None:
+                profile[key] = raw_profile[key]
+        if not isinstance(profile.get("language"), str):
+            profile["language"] = "auto"
+        merged["interview_profile"] = profile
 
     settings = Settings(**merged)
     # Round-trip stash for keys this build does not know (see the merge

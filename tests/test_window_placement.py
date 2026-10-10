@@ -1,6 +1,11 @@
 """WorkAreaMaximizer: expand to the monitor work area, restore exactly."""
 from __future__ import annotations
 
+import ctypes
+import os
+
+import pytest
+
 import gui.window_placement as placement
 
 SAVED = (120, 80, 1100, 760)
@@ -85,3 +90,12 @@ def test_restore_failure_stays_retryable(monkeypatch):
     assert maximizer.set(False) is True
     assert maximizer.active is False
     assert calls[-1] == (42, SAVED)
+
+
+def test_shared_setwindowpos_still_accepts_none_after_placement_init():
+    if os.name != "nt":
+        pytest.skip("Windows-only native drag compatibility check")
+    placement._user32()
+    shared = ctypes.windll.user32.SetWindowPos
+    flags = 0x0001 | 0x0004 | 0x0010  # SWP_NOSIZE | NOZORDER | NOACTIVATE
+    assert shared(0, None, 0, 0, None, None, flags) == 0

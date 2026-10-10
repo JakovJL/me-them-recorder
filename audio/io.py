@@ -244,6 +244,7 @@ def load_audio_mono(path: Path, *, normalize: bool = True) -> np.ndarray:
 def collect_chunk_samples(
     stream: CapturedStream,
     start_index: int = 0,
+    max_duration_s: float | None = None,
 ) -> tuple[np.ndarray, int]:
     """Concatenate chunks ``[start_index:]`` into a single int16 mono buffer.
 
@@ -252,24 +253,63 @@ def collect_chunk_samples(
     ``stream.lock`` so it stays consistent with the writer in the audio
     callback thread.
 
+    ``max_duration_s`` optionally bounds the snapshot to whole capture
+    chunks totaling about that duration (the streaming drain passes
+    ~0.32 s so one channel's backlog can never monopolize the loop).
+    Only whole chunks are ever consumed — audio is never sliced or
+    discarded — and at least one chunk is always consumed when any is
+    available, so a single oversized callback may exceed the bound.
+    ``None`` (the default) drains everything, preserving the existing
+    chunked-live callers unchanged.
+
     Returns ``(samples, next_index)``. ``samples`` is int16 mono with shape
     ``(frames,)``; ``next_index`` is the new ``start_index`` to pass on the
-    next call (== ``len(stream.chunks)`` at the moment of the snapshot). If
-    no new chunks are available, returns an empty array and the unchanged
-    index.
+    next call (== ``len(stream.chunks)`` for an unbounded drain, or
+    ``start_index + consumed`` for a bounded one). If no new chunks are
+    available, returns an empty array and the unchanged index.
     """
     with stream.lock:
         chunks_snapshot = stream.chunks[start_index:]
-        next_index = len(stream.chunks)
+        total_len = len(stream.chunks)
+        sample_rate = int(getattr(stream, "sample_rate", 0) or 0)
 
     if not chunks_snapshot:
-        return np.zeros(0, dtype=np.int16), next_index
+        return np.zeros(0, dtype=np.int16), total_len
+
+    consumed = chunks_snapshot
+    if (
+        max_duration_s is not None
+        and max_duration_s > 0
+        and sample_rate > 0
+    ):
+        max_frames = int(sample_rate * float(max_duration_s))
+        if max_frames > 0:
+            picked: list = []
+            frames = 0
+            for chunk in chunks_snapshot:
+                picked.append(chunk)
+                samples_shape = getattr(chunk.samples, "shape", None)
+                try:
+                    count = (
+                        int(samples_shape[0])
+                        if samples_shape is not None and len(samples_shape)
+                        else len(chunk.samples)
+                    )
+                except TypeError:
+                    count = 0
+                frames += max(0, count)
+                if frames >= max_frames:
+                    break
+            consumed = picked
+        next_index = start_index + len(consumed)
+    else:
+        next_index = total_len
 
     # Each chunk's samples are int16 with shape (frames, channels). Collapse
     # to mono by averaging when channels > 1 so downstream preprocess always
     # receives a 1-D signal.
     arrays: list[np.ndarray] = []
-    for chunk in chunks_snapshot:
+    for chunk in consumed:
         s = chunk.samples
         if s.ndim == 2 and s.shape[-1] > 1:
             s = s.mean(axis=-1)

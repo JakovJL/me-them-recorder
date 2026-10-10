@@ -55,8 +55,10 @@ class HistoryMixin:
 
         Browsing stays available while an analysis or question runs in the
         background: the in-flight job detects the workspace change on completion
-        and persists its result for the meeting it belongs to. Recording, saving,
-        and transcription still block loading (they mutate the workspace live).
+        and a summary persists for its original meeting; an unfinished question
+        publishes only if its meeting is current again. Completed answers are
+        saved before publication. Recording, saving, and transcription still
+        block loading (they mutate the workspace live).
         """
         if (
             getattr(self, "_saving_recording", False)
@@ -64,6 +66,13 @@ class HistoryMixin:
             or getattr(self, "_transcribing", False)
         ):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
+        # An unsaved interview RAM session is flushed first; when persistence
+        # still fails the open is refused and the old RAM session is kept.
+        # A successful switch invalidates in-flight interview jobs so a late
+        # answer can never attach to the wrong meeting.
+        interview_block = self._interview_check_switch_for_load()
+        if interview_block is not None:
+            return {"ok": False, "error": interview_block}
         try:
             from output import load_saved_meeting
 
@@ -77,7 +86,6 @@ class HistoryMixin:
         # Resolve the saved analysis (and its display model name) before taking
         # the state lock so the lock is held only briefly.
         saved_analysis = loaded["analysis"]
-        saved_qa = list(loaded.get("qa_history", []))
         if isinstance(saved_analysis, dict):
             # Analyses saved before provider selection were necessarily OpenRouter.
             saved_analysis.setdefault("provider", "openrouter")
@@ -87,6 +95,15 @@ class HistoryMixin:
                     str(saved_analysis["model"]),
                 )
         with self._transcribe_state_lock:
+            # A question can finish after the initial disk read but before
+            # this lock is acquired. Re-read its sidecar under the same locks
+            # as completion so reopening never replaces a fresh answer with
+            # an older snapshot. Lock order is state -> output, as on delete.
+            from config import OUTPUT_DIR
+            from output import load_qa_history
+
+            with self._output_guard():
+                saved_qa = load_qa_history(loaded_stem, out_dir=OUTPUT_DIR)
             # Opening a meeting deliberately does NOT bump ``_content_gen``: a
             # background job that belongs to this very meeting stays live and
             # publishes its result here on completion, so returning to a meeting
@@ -135,15 +152,14 @@ class HistoryMixin:
             question_running_here = (
                 self._asking_question and self._question_job_stem == loaded_stem
             )
-            if analysis_running_here:
-                self._last_analysis = None
-                self._analysis_state = "running"
-                self._analysis_saved = False
-            else:
-                self._last_analysis = saved_analysis
-                self._analysis_state = "ready" if saved_analysis else "idle"
-                # Loaded from the meeting's sidecar files: already on disk.
-                self._analysis_saved = bool(saved_analysis)
+            self._last_analysis = saved_analysis
+            self._analysis_state = (
+                "running" if analysis_running_here else
+                "ready" if saved_analysis else "idle"
+            )
+            # Even during a refresh, the sidecar remains the usable previous
+            # result until the active worker publishes its replacement.
+            self._analysis_saved = bool(saved_analysis)
             self._analysis_error = ""
             self._question_state = "running" if question_running_here else "idle"
             self._question_error = ""
@@ -259,6 +275,12 @@ class HistoryMixin:
         self._put("transcription_warning", "")
         self._put("meeting_loaded", meeting)
         self._put("status", msg("status.openedMeeting", stem=self._last_stem))
+        # Restore the read-only interview session for this meeting. A missing
+        # sidecar resets the viewing state (prep config untouched); a
+        # malformed one warns and still leaves the transcript open.
+        self._interview_ensure()
+        with self._interview_lock:
+            self._interview_restore_for_stem(loaded_stem)
         return {"ok": True, "meeting": meeting}
 
     def delete_meeting(self, stem: str) -> dict:
@@ -284,6 +306,9 @@ class HistoryMixin:
                     self._transcript_content_dirty = False
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        # The sidecar leaves with the meeting (``output`` also deletes
+        # ``.interview.json``); the RAM session drops only after that success.
+        self._interview_discard_for_deleted(stem)
         if current:
             self._has_transcript = False
             self._last_analysis = None
@@ -441,4 +466,3 @@ class HistoryMixin:
             log.warning("copy saved meeting failed: %s", exc)
             return {"ok": False, "error": msg("error.copyFailed", message=str(exc))}
         return {"ok": True}
-

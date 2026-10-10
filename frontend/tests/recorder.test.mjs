@@ -58,7 +58,11 @@ test('level ring skips unchanged writes and initializes a remounted SVG', async 
   try {
     const { Recorder } = await loadComponents([
       'components/Recorder.svelte',
+      'components/TranscriptionProgress.svelte',
+      'components/ProgressBar.svelte',
       'components/LivePanel.svelte',
+      'components/InterviewSetup.svelte',
+      'components/InterviewPanel.svelte',
       'components/Dropdown.svelte',
       'components/Expandable.svelte',
       'components/GlossaryCounter.svelte',
