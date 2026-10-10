@@ -100,7 +100,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1469 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1479 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 35 files, 771 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -127,12 +127,11 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.290** — fleet-audit fixes:
-Play/Pause transport icons are visible in the light theme, six UI strings
-gained real translations in all 13 non-English locales, 50 dead locale keys
-and the unused `output_dir` setting were removed, and duplicated constants
-(sample rate, User-Agent, interview ceiling) were consolidated. The single
-source of truth
+Planned, not yet published: **v0.1.0-alpha.292** — accurate native live lag:
+idle loopback no longer accumulates false delay, and resumed audio leaves no
+permanent offset. Real captured backlog and unanswered speech stay visible.
+Compatible Nemotron sessions also use R=13 for fewer encoder jobs.
+The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in
 [`docs/RELEASE_HISTORY.md`](./docs/RELEASE_HISTORY.md).

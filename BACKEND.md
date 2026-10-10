@@ -518,8 +518,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   calls, the offline decode methods (`offline_begin`/`offline_feed`/
   `offline_run`; `supports_offline` reads the `offline` hello capability),
   `shutdown`. `begin(stream_id, language, context_right=None)` adds
-  `context_right` only for a positive trained value AND when the installed
-  manifest advertises `offline-context`
+  `context_right` only for a positive value. Live/offline callers gate the
+  requested trained value on the installed manifest's `offline-context`
   (`live_runtime_manager.supports_offline_context`) — a preserved runtime
   keeps its exact wire shape and decodes at R=0. `offline_feed` takes
   base64 PCM16 into a buffer the sidecar caps at four hours (a structured
@@ -599,13 +599,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   finalized turn, but a voiced residual pending after a closed turn reopens
   only its stream and completes through the same begin/feed/finalize path,
   so the closing word joins intact.
-- `lag_seconds(elapsed=None)`: how far the drawer's text is behind the
-  recording clock. The recognizer runs synchronously inside `feed`, so the
-  real backlog is everything captured but not yet processed — `elapsed` (the
-  pause-excluded session clock; the caller passes `session.elapsed()`, the
-  fallback is the coordinator's monotonic clock) minus each *started*
-  stream's own processed position (`timeline_start + orig_ms`, which the
-  live gate advances honestly through skipped silence). Never-started
+- `lag_seconds(elapsed=None, capture_ends=None)`: captured audio waiting for
+  processing or a recognizer text update. The worker reads each stream's
+  newest captured chunk `t_end` under its lock (0 for an empty stream),
+  including chunks still waiting in the drain queue. For each *started*
+  stream, backlog is `max(0, min(elapsed, capture_end) - processed_position)`;
+  `processed_position` is `timeline_start + orig_ms / 1000`, which the live
+  gate advances through skipped quiet. WASAPI may deliver no chunks during
+  output silence: its compact capture cursor freezes and resumes without
+  baking that idle interval into the lag. The pause-excluded session clock
+  (`session.elapsed()`) caps the reference. Standalone callers without
+  capture cursors retain the recording/monotonic-clock fallback. Never-started
   streams are ignored (the old `max(fed edges)` hid a lagging `them` behind
   a caught-up `me`). `stalled` (voiced audio fed without any text back) is
   added on top. Its speech counter retains the stronger `_VOICE_RMS=300`
@@ -613,9 +617,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   timing, not evidence of missing words. Otherwise low-level room noise
   could fabricate minutes of lag while both channels were caught up.
   Quiet speech still reaches native and keeps its true onset, while any
-  capture-clock backlog remains visible regardless of audio level.
+  captured-audio backlog remains visible regardless of audio level.
   A recognizer that answers each batch with a micro
-  partial update cannot zero the reading while the capture clock runs
+  partial update cannot zero the reading while the capture cursor runs
   ahead; in-flight native audio never counts as already processed. A
   healthy real-time session reads only the capture-buffer latency; a runtime
   slower than real time grows honestly. Worst started channel wins.
@@ -625,7 +629,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   reported:
   `model_backend` (`vulkan`/`cpu`) is the only place that knows whether
   the live model got the GPU; the worker logs it with the power state and
-  whether a local engine is still resident.
+  whether a local engine is still resident, plus the selected `context_right`.
+  The reading measures input backlog/no-text stall, not word-level
+  acoustic-to-display latency: the native context window and stable-word /
+  sentence commitment can add delay after input has been accepted.
 - `transcribe/offline.py` — the nemotron offline replay:
   `decode_recording(paths, model_id, language, context_right=13,
   progress, cancel)` validates the live model, gates each saved track on
@@ -659,10 +666,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   normalized span-concatenated feed plus its fed→true timestamp map (and
   map decoded segments back through it), shared by the nemotron replay
   and the WhisperX file paths.
-- Native sidecar policy: live streams pin the right-context `R` to 0 (no
-  lookahead); `begin`'s optional `context_right` is restricted to the
-  trained values {0, 3, 6, 13} so an offline decode can trade latency for
-  accuracy. The client keeps the last three native `full_text` hypotheses
+- Native sidecar policy: the live worker selects `LIVE_CONTEXT_RIGHT=13`
+  on a manifest with `offline-context`, otherwise 0. R=13 adds 1040 ms
+  lookahead but uses 1120 ms native encoder steps instead of R=0's 80 ms
+  steps; isolated replays improve, but the owner's alpha.291 GUI recording
+  still reached 41.7 seconds of backlog. Full capture/load investigation is
+  tracked in `docs/testing/2026-10-10-live-capture-throughput.md`.
+  Transport batches remain 320 ms and per-turn reopen
+  preserves the original context. Offline replay still requests R=13.
+  The installed livefix3 `hello` omits `offline-context`, so the verified
+  manifest is the capability source. No runtime/model rebuild is required.
+  `begin` accepts only trained values {0, 3, 6, 13}. The native wrapper
+  keeps the last three native `full_text` hypotheses
   and exposes their common complete-word prefix as `committed`, the
   remainder as the replaceable `tentative` tail (supplements the model's
   segment boundary, which otherwise leaves one long utterance in one

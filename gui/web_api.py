@@ -2010,7 +2010,8 @@ class WebApi(
         from audio.capture import SessionState
         from live_model_manager import validate_model
         from live_runtime_client import get_live_runtime_client
-        from transcribe.streaming import StreamingCoordinator
+        from live_runtime_manager import supports_offline_context
+        from transcribe.streaming import LIVE_CONTEXT_RIGHT, StreamingCoordinator
 
         session = self.session
         if session is None or session.loopback is None:
@@ -2065,6 +2066,9 @@ class WebApi(
                 path,
                 backend="auto",
                 language=self.settings.language,
+                # The manifest capability covers the begin field in both live
+                # and offline sessions. Preserved older runtimes keep R=0.
+                context_right=LIVE_CONTEXT_RIGHT if supports_offline_context() else 0,
             )
             self._log_live_start_conditions(coordinator)
             self._put("live_lag", 0.0)
@@ -2086,10 +2090,16 @@ class WebApi(
                 now = time.monotonic()
                 if now - last_lag_at >= 1.0:
                     last_lag_at = now
-                    # The capture clock (pause-excluded) is the reference the
-                    # lag is measured against: the recognizer is synchronous,
-                    # so captured-but-not-yet-fed audio is the real backlog.
-                    last_lag = coordinator.lag_seconds(elapsed=session.elapsed())
+                    # WASAPI may deliver no chunks while output is idle. Each
+                    # stream's newest capture edge exposes real unfed audio
+                    # without treating an idle loopback as growing backlog.
+                    last_lag = coordinator.lag_seconds(
+                        elapsed=session.elapsed(),
+                        capture_ends={
+                            "me": self._stream_capture_end(session.mic.stream),
+                            "them": self._stream_capture_end(session.loopback.stream),
+                        },
+                    )
                     peak_lag = max(peak_lag, last_lag)
                     self._put("live_lag", round(last_lag, 1))
                 drained = (me_start, them_start) != before
@@ -2178,6 +2188,11 @@ class WebApi(
                     )
 
     @staticmethod
+    def _stream_capture_end(stream) -> float:
+        with stream.lock:
+            return float(stream.chunks[-1].t_end) if stream.chunks else 0.0
+
+    @staticmethod
     def _stream_timeline_start(stream, start_index: int) -> float:
         with stream.lock:
             index = min(start_index, len(stream.chunks))
@@ -2238,12 +2253,13 @@ class WebApi(
         resident = has_cached("local")
         log.info(
             "live: streaming model loaded backend=%s arch=%s model=%s "
-            "local_engine_resident=%s power_plugged=%s",
+            "local_engine_resident=%s power_plugged=%s context_right=%s",
             backend or "<unknown>",
             architecture or "<unknown>",
             self.settings.live_streaming_model,
             resident,
             self._power_plugged(),
+            getattr(coordinator, "_context_right", 0),
         )
 
     def _streaming_drain_once(

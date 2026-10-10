@@ -2,6 +2,11 @@
 
 Covers: TRN-003, REC-004, NFR-008.
 
+Follow-up: the owner reproduced growing lag in alpha.290 after restart.
+The short replay below was insufficient to establish capacity for that
+scenario. See [the alpha.291 throughput investigation](2026-10-09-native-live-throughput-validation.md)
+for the new measurements and native-context policy.
+
 ## Failing path and independent review
 
 The source app used Nemotron Q4 on `Vulkan1`, with no cached WhisperX

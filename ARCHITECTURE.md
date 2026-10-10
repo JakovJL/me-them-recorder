@@ -233,15 +233,24 @@ whole capture chunks per channel, no slicing/dropping, repeated to
 exhaustion after Stop) and runs the coordinator with the opt-in live
 silence gate (conservative −60 dBFS floor, 640 ms pre-roll, per-utterance
 native finalize/begin turns after 1920 ms minimum trailing plus three
-agreeing native responses, true-timeline mapping); lag reports
-the worst started channel, using a stronger speech threshold for missing-text
+agreeing native responses, true-timeline mapping). The live worker selects
+trained right context R=13 (1040 ms lookahead, 1120 ms encoder steps) when
+the installed manifest advertises `offline-context`; older runtimes keep
+R=0. This reduces R=0's repeated 80 ms encoder jobs across the two
+sequential channels; it does not guarantee sufficient headroom under load.
+Decoder restarts retain the selected context; the
+transport still feeds every 320 ms. Lag reports
+the worst started channel against its newest captured chunk end, capped at
+the pause-excluded recording clock. Idle WASAPI delivery freezes that cursor;
+resumed compact timestamps leave no permanent lag offset. Captured-but-unfed
+audio stays visible. A stronger speech threshold is used for missing-text
 accounting than for the conservative inference gate. A generation number prevents late native events from
 changing a later recording. Simultaneous speech has little headroom — both
 channels share sequential synchronous native round-trips — so
-the drawer depends on the model actually running on the GPU; the worker
-logs the resolved backend, the power state, and whether a warmed local
-engine is still resident (three facts that separate a throughput problem
-from a device-selection one). Leaving the local engine releases its pooled
+the native backend and CPU decoder capacity both matter. The worker
+logs the resolved backend, selected right context, power state, and whether
+a warmed local engine is still resident. These distinguish throughput
+from device-selection problems. Leaving the local engine releases its pooled
 WhisperX instance instead of keeping it resident against the sidecar.
 
 The same coordinator powers the post-Stop offline finals:

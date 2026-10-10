@@ -1334,6 +1334,12 @@ def test_streaming_reentrant_lag_includes_inflight_quiet(tmp_path, gated):
                     coordinator = holder.get("coord")
                     assert coordinator is not None
                     holder["lag"] = coordinator.lag_seconds(elapsed=0.64)
+                    # The capture-cursor path must agree: the second batch is
+                    # captured (0.64) but not yet processed (0.32).
+                    holder["lag_capture"] = coordinator.lag_seconds(
+                        elapsed=0.64,
+                        capture_ends={"me": 0.64, "them": 0.0},
+                    )
                     self.fed[stream] += duration_ms
                     return {
                         "committed": self.text[stream],
@@ -1372,10 +1378,12 @@ def test_streaming_reentrant_lag_includes_inflight_quiet(tmp_path, gated):
     assert client.me_feeds == 2
     assert "lag" in holder
     assert holder["lag"] == pytest.approx(0.32, abs=0.05)
+    assert holder["lag_capture"] == pytest.approx(0.32, abs=0.05)
     coordinator.finalize()
 
 
-def test_live_gate_reopen_uses_original_locale_and_context(tmp_path):
+@pytest.mark.parametrize("context_right", [6, 13])
+def test_live_gate_reopen_uses_original_locale_and_context(tmp_path, context_right):
     """A reopened turn re-begins with the original locale/context only.
 
     ``begin`` must carry the session's original language locale and offline
@@ -1387,7 +1395,7 @@ def test_live_gate_reopen_uses_original_locale_and_context(tmp_path):
         + ["", "", "net"] + ["net"] * 6
     )
     client = _GateScriptClient({"me": fulls})
-    coordinator = _gated(tmp_path, client, language="ru", context_right=13)
+    coordinator = _gated(tmp_path, client, language="ru", context_right=context_right)
     voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
     quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
 
@@ -1402,9 +1410,9 @@ def test_live_gate_reopen_uses_original_locale_and_context(tmp_path):
         coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
 
     assert client.begin_calls == [
-        ("me", "ru-RU", 13),
-        ("them", "ru-RU", 13),
-        ("me", "ru-RU", 13),
+        ("me", "ru-RU", context_right),
+        ("them", "ru-RU", context_right),
+        ("me", "ru-RU", context_right),
     ]
     assert client.finalize_calls == ["me", "me"]
     combined = " ".join(item.text for item in coordinator.segments)
@@ -1412,3 +1420,218 @@ def test_live_gate_reopen_uses_original_locale_and_context(tmp_path):
 
     segments = coordinator.finalize()
     assert [item.text for item in segments] == ["da", "net"]
+
+
+class _IdleCaptureClient:
+    """Deterministic recognizer that commits a sentence per voiced batch.
+
+    Per-stream cumulative ``input_ms`` plus a ``hello``/``begin``/``finalize``
+    surface that matches the production native contract. Voiced is
+    ``max(abs) >= 300`` (the same threshold the lag metric uses for speech),
+    so silent batches advance the processed cursor without producing text or
+    stall — exactly what the idle-loopback regression needs.
+    """
+
+    def __init__(self, *, commit: bool = True) -> None:
+        self.commit = commit
+        self.fed: dict[str, int] = {"me": 0, "them": 0}
+        self.text: dict[str, str] = {"me": "", "them": ""}
+
+    def hello(self):
+        pass
+
+    def load_model(self, _path, _backend):
+        return {}
+
+    def begin(self, _stream, _language, context_right=None):
+        pass
+
+    def feed(self, stream, samples):
+        arr = np.asanyarray(samples)
+        duration_ms = int(arr.size * 1000 // 16_000)
+        voiced = bool(arr.size and np.max(np.abs(arr)) >= 300)
+        if self.commit and voiced:
+            self.text[stream] += "ok. "
+        self.fed[stream] += duration_ms
+        return {
+            "committed": self.text[stream],
+            "unstable": "",
+            "input_ms": self.fed[stream],
+        }
+
+    def finalize(self, stream):
+        return {
+            "committed": self.text.get(stream, ""),
+            "unstable": "",
+            "input_ms": self.fed.get(stream, 0),
+        }
+
+    def unload_model(self):
+        pass
+
+
+def _idle_coordinator(tmp_path, *, commit: bool = True) -> StreamingCoordinator:
+    coordinator = StreamingCoordinator(
+        _IdleCaptureClient(commit=commit),
+        lambda _event: None,
+        generation=1,
+    )
+    coordinator.start(tmp_path / "model.gguf", backend="auto", language="en")
+    return coordinator
+
+
+def test_lag_capture_idle_them_stays_zero_while_elapsed_advances(tmp_path):
+    """An idle loopback cursor must not fabricate lag as the clock advances.
+
+    Regression for the WASAPI idle fix: while the system outputs silence the
+    loopback delivers no chunks, so its compact capture cursor freezes at the
+    last speech (3.2 s) while the pause-excluded session clock keeps running.
+    The mic keeps capturing and the worker keeps draining it, so both
+    channels' capture cursors stay at their processed edges and the public
+    lag stays ~0 even 60 s later. The legacy clock-only fallback still reads
+    the frozen gap as ~60 s of backlog — the lie the fix removes.
+    """
+    coordinator = _idle_coordinator(tmp_path, commit=True)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+
+    for _ in range(10):
+        coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+        coordinator.feed("them", voiced, 16_000, timeline_start=0.0)
+    assert coordinator.lag_seconds(
+        elapsed=3.2, capture_ends={"me": 3.2, "them": 3.2}
+    ) == pytest.approx(0.0, abs=0.1)
+
+    # 60.8 s of mic audio while them stays capture-idle (no new chunks).
+    for _ in range(190):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+
+    assert coordinator.lag_seconds(
+        elapsed=64.0, capture_ends={"me": 64.0, "them": 3.2}
+    ) == pytest.approx(0.0, abs=0.2)
+    assert coordinator.lag_seconds(elapsed=64.0) > 50.0
+    coordinator.finalize()
+
+
+def test_lag_them_resumes_after_idle_gap_without_permanent_offset(tmp_path):
+    """Speech after an idle gap lands on compact time with no stuck offset.
+
+    Capture chunks after the gap keep compact timestamps (3.2 -> 3.84 s, not
+    64 s), and the recognizer answers with fresh text. The capture-cursor lag
+    stays ~0; only the legacy fallback keeps the ~60 s gap forever.
+    """
+    coordinator = _idle_coordinator(tmp_path, commit=True)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+
+    for _ in range(10):
+        coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+        coordinator.feed("them", voiced, 16_000, timeline_start=0.0)
+    for _ in range(190):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    them_before = [item for item in coordinator.segments if item.speaker == "them"]
+    assert them_before, "the idle channel must have caught-up text first"
+
+    # Two compact batches after the gap (3.2 -> 3.84 s) with fresh speech.
+    for _ in range(2):
+        coordinator.feed("them", voiced, 16_000, timeline_start=0.0)
+
+    assert coordinator.lag_seconds(
+        elapsed=64.64, capture_ends={"me": 64.0, "them": 3.84}
+    ) == pytest.approx(0.0, abs=0.2)
+    assert coordinator.lag_seconds(elapsed=64.64) > 50.0
+    them_after = [item for item in coordinator.segments if item.speaker == "them"]
+    assert len(them_after) > len(them_before), "resume must produce fresh text"
+    coordinator.finalize()
+
+
+def test_lag_capture_cursor_reports_genuine_backlog(tmp_path):
+    """A capture edge ahead of processing is real backlog, even much later.
+
+    Undrained audio (captured but not yet fed) keeps its compact edge. The
+    metric reports ``capture - processed`` per channel and caps the reference
+    at the capture edge, so a 2.56 s backlog reads 2.56 s at elapsed 100 s —
+    on either channel — instead of the ~99 s the wall clock would claim.
+    """
+    coordinator = _idle_coordinator(tmp_path, commit=True)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+
+    for _ in range(2):
+        coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+        coordinator.feed("them", voiced, 16_000, timeline_start=0.0)
+
+    # Me captured to 3.2 s but only processed 0.64 s; them is caught up.
+    assert coordinator.lag_seconds(
+        elapsed=100.0, capture_ends={"me": 3.2, "them": 0.64}
+    ) == pytest.approx(2.56, abs=0.1)
+    # The mirror case: a lagging them surfaces even when me caught up.
+    assert coordinator.lag_seconds(
+        elapsed=100.0, capture_ends={"me": 0.64, "them": 3.2}
+    ) == pytest.approx(2.56, abs=0.1)
+    coordinator.finalize()
+
+
+def test_lag_pending_and_voiced_stall_remain_visible_with_capture_ends(tmp_path):
+    """The capture cursor never hides unfed audio or unanswered speech.
+
+    ``pending`` (a partial batch not yet fed) and ``stalled`` (voiced audio
+    the recognizer answered nothing for) ride on top of the capture backlog:
+    with the capture edge equal to the processed edge the lag still reads the
+    partial and the missing text, even when the session clock is far ahead.
+    """
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+
+    pending_coord = _idle_coordinator(tmp_path, commit=True)
+    pending_coord.feed("me", voiced, 16_000, timeline_start=0.0)
+    pending_coord.feed(
+        "me", np.zeros(1000, dtype=np.int16), 16_000, timeline_start=0.0
+    )
+    assert pending_coord.lag_seconds(
+        elapsed=0.32, capture_ends={"me": 0.32}
+    ) == pytest.approx(1000 / 16_000, abs=0.02)
+    pending_coord.finalize()
+
+    stalled_coord = _idle_coordinator(tmp_path, commit=False)
+    for _ in range(4):
+        stalled_coord.feed("me", voiced, 16_000, timeline_start=0.0)
+    assert stalled_coord.lag_seconds(
+        elapsed=1.28, capture_ends={"me": 1.28}
+    ) == pytest.approx(1.28, abs=0.1)
+    assert stalled_coord.lag_seconds(
+        elapsed=100.0, capture_ends={"me": 1.28}
+    ) == pytest.approx(1.28, abs=0.1)
+    stalled_coord.finalize()
+
+
+def test_lag_mic_only_advancing_capture_keeps_backlog_and_caps_reference(tmp_path):
+    """A mic-only session keeps genuine backlog; elapsed caps the reference.
+
+    Them never started, so it contributes nothing even with a far capture
+    edge. Me reports ``capture - processed`` when capture runs ahead, and an
+    explicit pause-excluded elapsed smaller than a skewed capture edge wins
+    (``min(elapsed, capture)``), preserving pause semantics. Without
+    capture edges the legacy fallback is unchanged.
+    """
+    coordinator = _idle_coordinator(tmp_path, commit=True)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+
+    for _ in range(10):
+        coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+
+    assert coordinator.lag_seconds(
+        elapsed=3.2, capture_ends={"me": 3.2}
+    ) == pytest.approx(0.0, abs=0.1)
+    # 1.8 s of genuine undrained mic audio, even though elapsed is far later.
+    assert coordinator.lag_seconds(
+        elapsed=100.0, capture_ends={"me": 5.0}
+    ) == pytest.approx(1.8, abs=0.1)
+    # A skewed capture edge cannot outrun an explicit pause-excluded clock.
+    assert coordinator.lag_seconds(
+        elapsed=5.0, capture_ends={"me": 10.0}
+    ) == pytest.approx(1.8, abs=0.1)
+    assert coordinator.lag_seconds(elapsed=5.0) == pytest.approx(1.8, abs=0.1)
+    # A never-started them contributes nothing, however far its edge claims.
+    assert coordinator.lag_seconds(
+        elapsed=100.0, capture_ends={"me": 3.2, "them": 100.0}
+    ) == pytest.approx(0.0, abs=0.1)
+    coordinator.finalize()

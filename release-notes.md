@@ -1,4 +1,4 @@
-# Me/Them Recorder 0.1.0-alpha.290
+# Me/Them Recorder 0.1.0-alpha.292
 
 > Planned — not yet a published release.
 
@@ -18,6 +18,8 @@ Changes since the previous published release, **0.1.0-alpha.266**.
 - Independent bounded scroll panes for the live transcript and the interview panel.
 - Native window placement no longer changes shared ctypes function signatures used by pywebview dragging.
 - Live native worker uses bounded alternating channel drains, conservative quiet-input handling with pre-roll, held-word finalization at real pauses, and per-channel honest lag. Source audio remains fully recorded throughout.
+- Compatible native live sessions now use Nemotron's trained R=13 context: 1.04 seconds of lookahead replaces excessive tiny encoder jobs and reduces cumulative two-channel backlog. Older runtimes retain R=0; model/runtime assets and offline behavior stay compatible.
+- Live lag now measures each channel against its newest captured audio. Pausing browser playback or a silent remote speaker no longer creates growing fake loopback delay; resuming leaves no permanent offset. Genuine captured backlog, pending audio, unanswered speech, and app-pause handling remain visible.
 
 ## Setup, accessibility, and workspace
 
@@ -38,7 +40,9 @@ Changes since the previous published release, **0.1.0-alpha.266**.
 
 ## Validation
 
-- Local full Python suite: **1469 passed**; Node: **771 passed** in 35 files; frontend build passed; `req.py --check`: 61 requirements / 36 acceptance criteria / 43 manual scenarios.
+- Alpha.292: **1479 Python tests passed**; the focused coordinator/worker/lag run passed 91 cases. `req.py --check`: 61 requirements / 36 acceptance criteria / 43 manual scenarios. Prior unchanged alpha.290 frontend baseline: **771 Node tests** in 35 files and frontend build passed. This backend-only update does not require a frontend rebuild.
 - Native evidence in `docs/testing/2026-10-09-live-streaming-lag-validation.md`: real native 38m19s accelerated replay plus final production live-worker 300-second capture-paced replay with 3.2s max lag and no sustained growth.
+- That earlier alpha.289 replay did not cover the owner's alpha.290 failure. The follow-up throughput report documents the reproduced backlog, context comparisons, and final R=13 paced verification on both source channels.
+- Alpha.292 physical WebView2/Call verification stopped loopback playback for 65 seconds while the microphone continued speaking, then resumed playback and paused/resumed the application. Production lag peak/final was 1.6/0.6 seconds; the old formula would retain 65.8 seconds after playback resumed. Evidence: `docs/testing/2026-10-10-live-lag-idle-loopback-validation.md`.
 - Interview evidence in `docs/testing/2026-10-09-interview-one-click-validation.md`: synthetic WebView2/bridge mock-provider validation only.
-- Still pending: physical devices, pause/resume, NVDA, paid-provider quality, and live owner acceptance. These checks are not production acceptance.
+- Still pending outside the counter fix: sustained throughput under load, NVDA, paid-provider quality, and broad owner acceptance. The idle/resume counter has physical-device and app-pause coverage; this does not establish every other release gate.

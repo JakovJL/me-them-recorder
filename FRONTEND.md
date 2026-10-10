@@ -286,13 +286,19 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   `transcription_state=running`, so the meeting-meta fields and view
   navigation stay available for the whole live recording (only the actual
   final pass hides the fields and locks the views).
-- `live_lag` (streaming worker only): seconds the drawer's text is behind
-  the recording clock — the worst started channel's own capture-clock backlog
+- `live_lag` (streaming worker only): seconds of captured audio awaiting
+  processing/text — the worst started channel's own captured-audio backlog
   (captured-but-not-yet-processed, with gated quiet counted as processed so
-  skipping silence never fabricates lag; never-started channels ignored) plus
+  skipping silence never fabricates lag; never-started channels ignored).
+  Each reference is the newest captured chunk end, capped at the
+  pause-excluded recording clock: an idle loopback freezes it and resumed
+  compact timestamps leave no permanent offset. The backlog is added to
   definite voiced audio fed without text back (the stronger RMS speech
   threshold, separately from the conservative silence gate), so low-level
-  room tone does not accumulate as missing speech. A slow runtime grows honestly instead
+  room tone does not accumulate as missing speech. This is an input-backlog /
+  no-text-stall estimate, not measured per-word acoustic latency: native live
+  uses R=13 on compatible runtimes (1040 ms lookahead), and stable-word /
+  sentence commitment can add delay after input is accepted. A slow runtime grows honestly instead
   of resetting on partial updates and a lagging `them` can no longer hide
   behind a caught-up `me`. `liveLag` / `liveLagKnown` distinguish "caught up"
   from "not measured" (the chunked worker never sends one); the drawer warns

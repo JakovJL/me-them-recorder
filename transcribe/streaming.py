@@ -16,6 +16,10 @@ from transcribe.types import Segment
 
 BATCH_MS = 320
 BATCH_SAMPLES = MODEL_SAMPLE_RATE * BATCH_MS // 1000
+# R=0 makes the native encoder run every 80 ms, overscheduling small GPU/CPU
+# jobs across two channels. The trained R=13 mode uses 1120-ms encoder steps
+# with 1040 ms lookahead, reducing encoder dispatch overhead.
+LIVE_CONTEXT_RIGHT = 13
 LANGUAGE_LOCALES = {
     "en": "en-US",
     "es": "es-ES",
@@ -240,8 +244,11 @@ class StreamingCoordinator:
         """Backend the runtime actually selected (``vulkan`` / ``cpu`` / "")."""
         return str(self.backend_info.get("backend") or "")
 
-    def lag_seconds(self, *, elapsed: float | None = None) -> float:
-        """How far the drawer's text is behind the recording clock.
+    def lag_seconds(
+        self, *, elapsed: float | None = None,
+        capture_ends: dict[str, float] | None = None,
+    ) -> float:
+        """Captured audio awaiting processing or a recognizer text update.
 
         The recognizer runs synchronously inside ``feed``: when a batch
         returns, its text covers the audio handed over so far. What the old
@@ -249,15 +256,19 @@ class StreamingCoordinator:
         on a slow CPU each synchronous feed takes longer than the audio it
         consumes, the drain loop falls behind the capture clock, and the text
         for a batch arrives when that audio is already tens of seconds old.
-        That distance is ``elapsed - processed position``, the true backlog,
+        That distance is ``capture end - processed position``, the true backlog,
         and a micro partial update cannot zero it. ``stalled`` (voiced audio
         fed without any text back) is added on top for a recognizer that
         answers nothing.
 
         ``elapsed`` is the recording clock in seconds (pause-excluded, the
-        session's own timeline). Callers with a live session pass
-        ``session.elapsed()``; the fallback is the injected monotonic clock
-        so standalone tests stay deterministic. The worst *started* stream
+        session's own timeline). Live callers also pass each stream's newest
+        captured chunk end in ``capture_ends``: WASAPI can stop delivering
+        chunks while output is idle, so its compact capture cursor freezes
+        and must not be compared with an advancing session clock. The cursor
+        is capped at ``elapsed`` to retain pause semantics. Callers without
+        capture cursors keep the injected recording-clock fallback.
+        The worst *started* stream
         wins: a call is only as live as its slower channel, a never-started
         channel contributes nothing, and quiet audio consumed by the live
         gate advances the processed cursor honestly so skipping silence never
@@ -267,7 +278,7 @@ class StreamingCoordinator:
             elapsed = self.clock() - self._started_at
         worst = 0.0
         with self._lock:
-            for state in self._states.values():
+            for channel, state in self._states.items():
                 if state.timeline_start is None:
                     # Never-started channels (no audio consumed yet) are not
                     # behind; the old max(fed edges) hid a lagging THEM behind
@@ -275,7 +286,10 @@ class StreamingCoordinator:
                     # its own capture-clock backlog.
                     continue
                 processed_s = (state.timeline_start or 0.0) + state.orig_ms / 1000.0
-                backlog_s = max(0.0, elapsed - processed_s)
+                captured_s = elapsed
+                if capture_ends is not None:
+                    captured_s = min(elapsed, capture_ends.get(channel, elapsed))
+                backlog_s = max(0.0, captured_s - processed_s)
                 stalled_s = max(
                     0.0, state.voiced_ms - state.text_voiced_ms
                 ) / 1000.0
