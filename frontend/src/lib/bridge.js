@@ -1523,7 +1523,7 @@ export function applyEvent(ev) {
       // false). Either way the workspace is mid-transcription and must stay
       // in the running state so the quick-card keeps its Cancel action.
       const finalizing = Boolean(meta.finalizing);
-      const quality = draft ? '' : (meta.quality || 'improved');
+      const quality = draft ? '' : (meta.quality || 'unknown');
       if (!finalizing && ev.payload[2] !== 'saved' && get(transcriptionState) === 'running') {
         announce({ key: 'status.savedSegments', params: { count: ev.payload[1].length } }, { channel: 'transcription' });
       }

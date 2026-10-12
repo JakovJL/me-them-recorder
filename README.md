@@ -100,7 +100,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1485 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1493 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 35 files, 771 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -127,11 +127,12 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.293** — draft-retry data safety:
-source audio of draft meetings (retry pending after a failed final pass)
-survives the "clear recordings" sweep even when its meeting is not open,
-renaming the interlocutor or applying a glossary template on a draft is
-refused instead of silently stripping its on-disk draft marker.
+Planned, not yet published: **v0.1.0-alpha.294** — meeting metadata schema
+v2: honest `quality: unknown` for legacy meetings (never a fabricated
+"improved"), a persisted `saved_at` (history dates stop following file
+mtimes), the capture mode (`call`/`room`/`online`) stored in the sidecar
+instead of inferred on reopen, `schema_version`/`app_version` stamps, and
+a visible draft badge in meeting history.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

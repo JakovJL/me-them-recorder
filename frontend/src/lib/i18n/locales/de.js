@@ -672,6 +672,7 @@ export default {
   'history.openAria': 'Besprechung vom {{date}} öffnen',
   'history.segments': '{{count}} Seg.',
   'history.hasSummary': 'Zusammenfassung',
+  'history.draftBadge': 'Entwurf',
   'history.hasQa': 'Fragen',
   'history.noExcerpt': 'Abschrift ohne Textausschnitt',
   'history.refreshFailed': 'Der Verlauf konnte nicht aktualisiert werden: {{error}}',

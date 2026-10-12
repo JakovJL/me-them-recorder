@@ -669,6 +669,7 @@ export default {
   'history.openAria': 'Открыть встречу от {{date}}',
   'history.segments': '{{count}} сегм.',
   'history.hasSummary': 'Резюме',
+  'history.draftBadge': 'Черновик',
   'history.hasQa': 'Вопросы',
   'history.noExcerpt': 'Транскрипт без текстового фрагмента',
   'history.refreshFailed': 'Не удалось обновить историю: {{error}}',

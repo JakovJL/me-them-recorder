@@ -672,6 +672,7 @@ export default {
   'history.openAria': '打开 {{date}} 的会议',
   'history.segments': '{{count}} 段',
   'history.hasSummary': '摘要',
+  'history.draftBadge': '草稿',
   'history.hasQa': '问题',
   'history.noExcerpt': '无文本片段的转录稿',
   'history.refreshFailed': '无法刷新历史：{{error}}',

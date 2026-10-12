@@ -672,6 +672,7 @@ export default {
   'history.openAria': 'Mở cuộc họp từ {{date}}',
   'history.segments': '{{count}} đoạn',
   'history.hasSummary': 'Tóm tắt',
+  'history.draftBadge': 'Bản nháp',
   'history.hasQa': 'Câu hỏi',
   'history.noExcerpt': 'Bản phiên âm không có đoạn văn bản',
   'history.refreshFailed': 'Không thể làm mới lịch sử: {{error}}',

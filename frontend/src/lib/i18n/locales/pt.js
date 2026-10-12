@@ -672,6 +672,7 @@ export default {
   'history.openAria': 'Abrir reunião de {{date}}',
   'history.segments': '{{count}} seg.',
   'history.hasSummary': 'Resumo',
+  'history.draftBadge': 'Rascunho',
   'history.hasQa': 'Perguntas',
   'history.noExcerpt': 'Transcrição sem trecho de texto',
   'history.refreshFailed': 'Não foi possível atualizar o histórico: {{error}}',

@@ -672,6 +672,7 @@ export default {
   'history.openAria': 'Відкрити зустріч від {{date}}',
   'history.segments': '{{count}} сегм.',
   'history.hasSummary': 'Підсумок',
+  'history.draftBadge': 'Чернетка',
   'history.hasQa': 'Питання',
   'history.noExcerpt': 'Транскрипт без фрагмента тексту',
   'history.refreshFailed': 'Не вдалося оновити історію: {{error}}',

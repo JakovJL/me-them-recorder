@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 
-from config import OUTPUT_DIR
+from config import APP_VERSION, OUTPUT_DIR
 from analysis.core import ICON_IDS as ANALYSIS_ICON_IDS
 from transcribe.types import Segment, segment_speaker_label
 
@@ -133,23 +133,35 @@ def _load_saved_meeting(
                 analysis = value
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             log.warning("saved analysis read failed for %s: %s", safe_stem, exc)
-    try:
-        saved_dt = datetime.strptime(
-            safe_stem, "meeting_%Y-%m-%d_%H-%M-%S"
-        ).astimezone()
-    except ValueError:
-        # Stems without the date pattern (imports, copies) fall back to the
-        # file mtime — interpreted in the LOCAL timezone, like the parsed
-        # stem above, so the history day never shifts by the UTC offset.
-        saved_dt = datetime.fromtimestamp(
-            transcript_path.stat().st_mtime
-        ).astimezone()
+    metadata = _load_meeting_metadata_payload(safe_stem, out_dir)
+    # Date chain: the persisted sidecar value wins (stable across rewrites —
+    # a rename or re-save cannot move the meeting in history), then the
+    # ``meeting_`` stem's local timestamp, then the file mtime for legacy
+    # stems — interpreted in the LOCAL timezone, like the parsed stem above,
+    # so the history day never shifts by the UTC offset.
+    saved_dt: datetime | None = None
+    persisted_saved_at = metadata.get("saved_at")
+    if isinstance(persisted_saved_at, str) and persisted_saved_at.strip():
+        try:
+            saved_dt = datetime.fromisoformat(persisted_saved_at.strip())
+        except ValueError:
+            saved_dt = None
+    if saved_dt is None:
+        try:
+            saved_dt = datetime.strptime(
+                safe_stem, "meeting_%Y-%m-%d_%H-%M-%S"
+            )
+        except ValueError:
+            saved_dt = datetime.fromtimestamp(
+                transcript_path.stat().st_mtime
+            )
+    saved_dt = saved_dt.astimezone()
     saved_at = saved_dt.isoformat()
     # The local calendar day (YYYY-MM-DD) is derived from the same instant as
     # ``saved_at`` so the history calendar never re-parses timestamps or does
     # timezone math on the client.
     day = saved_dt.strftime("%Y-%m-%d")
-    metadata = _load_meeting_metadata_payload(safe_stem, out_dir)
+    mode_value = metadata.get("mode")
     result = {
         "stem": safe_stem,
         "segments": segments,
@@ -157,6 +169,7 @@ def _load_saved_meeting(
         "saved_at": saved_at,
         "day": day,
         "draft": is_draft,
+        "mode": mode_value if mode_value in _RECORDING_MODES else "",
         "transcription": _transcription_metadata_from_payload(metadata),
     }
     if for_history:
@@ -174,6 +187,15 @@ TRANSCRIPT_SIDECAR_SUFFIXES = (
     ".qa.json",
     ".interview.json",
 )
+
+# Sidecar schema history:
+#   1 (implicit, pre-alpha.294): title + optional transcription block only.
+#   2 (alpha.294): adds schema_version/app_version stamps, an optional
+#      persisted recording ``mode`` (call/room/online — reopen no longer
+#      guesses it from files), and a persisted ``saved_at`` (history dates
+#      stop following the file mtime on every rewrite).
+META_SCHEMA_VERSION = 2
+_RECORDING_MODES = {"call", "room", "online"}
 
 
 def list_draft_stems(out_dir: Path = OUTPUT_DIR) -> set[str]:
@@ -239,6 +261,7 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
                 "stem": path.stem,
                 "saved_at": saved_at,
                 "day": str(loaded["day"]),
+                "draft": bool(loaded["draft"]),
                 "segment_count": len(segments),
                 "duration": round(max(0.0, duration), 3),
                 "excerpt": excerpt[:180],
@@ -340,7 +363,10 @@ def load_meeting_title(stem: str, out_dir: Path = OUTPUT_DIR) -> str:
 
 _DEFAULT_TRANSCRIPTION_METADATA = {
     "engine": "",
-    "quality": "improved",
+    # Legacy meetings without a sidecar are honestly unknown — never a
+    # fabricated "improved" that unlocks source-audio deletion and hides the
+    # Improve prompt.
+    "quality": "unknown",
     "method": "",
     "model_id": "",
     "language": "",
@@ -373,7 +399,7 @@ def load_transcription_metadata(
 def _transcription_metadata_from_payload(payload: dict[str, object]) -> dict[str, object]:
     value = payload.get("transcription")
     if not isinstance(value, dict) or value.get("quality") not in {
-        "quick", "improved", "final"
+        "quick", "improved", "final", "unknown"
     }:
         return {**_DEFAULT_TRANSCRIPTION_METADATA, "meeting_glossary": []}
     return {
@@ -402,13 +428,32 @@ def save_transcription_metadata(
     engine: str = "",
     remote_speakers_combined: bool = False,
     meeting_glossary: object = None,
+    mode: str = "",
+    stamp_saved_at: bool = False,
 ) -> Path:
-    """Atomically persist transcript provenance beside the meeting title."""
-    if quality not in {"quick", "improved", "final"}:
+    """Atomically persist transcript provenance beside the meeting title.
+
+    Also stamps the sidecar versions, and the recording ``mode`` when a known
+    one is given (an unknown/``"saved"`` value never erases a stored mode).
+    ``stamp_saved_at=True`` (transcription completions) records this save as
+    the meeting's moment; the default preserves an existing ``saved_at`` and
+    only stamps a legacy sidecar that never had one, so re-saves and renames
+    cannot move a meeting's history date.
+    """
+    if quality not in {"quick", "improved", "final", "unknown"}:
         raise ValueError(f"invalid transcription quality: {quality!r}")
     safe_stem = _safe_stem(stem)
     meta_path = out_dir / f"{safe_stem}.meta.json"
     payload = _load_meeting_metadata_payload(safe_stem, out_dir)
+    existing_saved_at = payload.get("saved_at")
+    if stamp_saved_at or not (
+        isinstance(existing_saved_at, str) and existing_saved_at.strip()
+    ):
+        payload["saved_at"] = datetime.now().astimezone().isoformat()
+    if mode in _RECORDING_MODES:
+        payload["mode"] = mode
+    payload["schema_version"] = META_SCHEMA_VERSION
+    payload["app_version"] = APP_VERSION
     payload["transcription"] = {
         "engine": str(engine or ""),
         "quality": quality,
@@ -424,6 +469,38 @@ def save_transcription_metadata(
         json.dumps(payload, ensure_ascii=False, indent=2),
     )
     return meta_path
+
+
+def stamp_recording_metadata(
+    stem: str, out_dir: Path = OUTPUT_DIR, *, mode: str = ""
+) -> Path:
+    """Persist recording facts without provenance (draft saves).
+
+    Draft saves stay retryable and deliberately write no provenance; they
+    still stamp the capture mode, the save moment, and the sidecar versions
+    so reopening a draft and listing history stay honest.
+    """
+    safe_stem = _safe_stem(stem)
+    meta_path = out_dir / f"{safe_stem}.meta.json"
+    payload = _load_meeting_metadata_payload(safe_stem, out_dir)
+    payload["saved_at"] = datetime.now().astimezone().isoformat()
+    if mode in _RECORDING_MODES:
+        payload["mode"] = mode
+    payload["schema_version"] = META_SCHEMA_VERSION
+    payload["app_version"] = APP_VERSION
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _atomic_write_text(
+        meta_path,
+        json.dumps(payload, ensure_ascii=False, indent=2),
+    )
+    return meta_path
+
+
+def load_recording_mode(stem: str, out_dir: Path = OUTPUT_DIR) -> str:
+    """Persisted capture mode; ``""`` for legacy/absent/invalid values."""
+    payload = _load_meeting_metadata_payload(_safe_stem(stem), out_dir)
+    value = payload.get("mode")
+    return value if value in _RECORDING_MODES else ""
 
 
 def _hhmmss(seconds: float) -> str:

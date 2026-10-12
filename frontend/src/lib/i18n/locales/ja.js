@@ -672,6 +672,7 @@ export default {
   'history.openAria': '{{date}} の会議を開く',
   'history.segments': '{{count}} セグ.',
   'history.hasSummary': '要約',
+  'history.draftBadge': '下書き',
   'history.hasQa': '質問',
   'history.noExcerpt': 'テキスト断片のないトランスクリプト',
   'history.refreshFailed': '履歴を更新できませんでした：{{error}}',

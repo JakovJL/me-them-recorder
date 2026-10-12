@@ -669,6 +669,7 @@ export default {
   'history.openAria': 'Open meeting from {{date}}',
   'history.segments': '{{count}} seg.',
   'history.hasSummary': 'Summary',
+  'history.draftBadge': 'Draft',
   'history.hasQa': 'Questions',
   'history.noExcerpt': 'Transcript without a text fragment',
   'history.refreshFailed': 'Could not refresh history: {{error}}',

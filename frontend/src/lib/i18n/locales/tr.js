@@ -672,6 +672,7 @@ export default {
   'history.openAria': '{{date}} tarihli toplantıyı aç',
   'history.segments': '{{count}} seg.',
   'history.hasSummary': 'Özet',
+  'history.draftBadge': 'Taslak',
   'history.hasQa': 'Sorular',
   'history.noExcerpt': 'Metin parçası olmayan transkript',
   'history.refreshFailed': 'Geçmiş yenilenemedi: {{error}}',

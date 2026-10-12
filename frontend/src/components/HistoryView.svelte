@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import {
-    AudioLines, BookOpen, Briefcase, Calendar as CalendarIcon, ChevronRight, Clock3, Coffee, Copy, Cpu, FileText, MessageCircle, Mic, NotebookText, Pencil, RefreshCw, Search, Sparkles, Trash2, Users,
+    AudioLines, BookOpen, Briefcase, Calendar as CalendarIcon, ChevronRight, Clock3, Coffee, Copy, Cpu, FileText, MessageCircle, Mic, NotebookText, Pencil, PencilLine, RefreshCw, Search, Sparkles, Trash2, Users,
   } from 'lucide-svelte';
   import MeetingsCalendar from './MeetingsCalendar.svelte';
   import EmptyState from './EmptyState.svelte';
@@ -300,6 +300,7 @@
                   <Cpu size={13} />{modelLabel}
                 </span>
               {/if}
+              {#if meeting.draft}<span class="draft" title={$t('history.draftBadge')}><PencilLine size={12} />{$t('history.draftBadge')}</span>{/if}
               {#if meeting.has_analysis}<span class="summary"><Sparkles size={12} />{$t('history.hasSummary')}</span>{/if}
               {#if meeting.has_qa}<span class="summary"><MessageCircle size={12} />{$t('history.hasQa')}</span>{/if}
             </span>
@@ -407,6 +408,9 @@
   .meta { display: flex; align-items: center; gap: 11px; }
   .meta span { display: inline-flex; align-items: center; gap: 4px; }
   .meta .summary { color: var(--accent-ink); }
+  /* A draft still owes its final pass: the badge is the honest "retry
+     pending" marker, styled as a quiet warning rather than a chip. */
+  .meta .draft { color: var(--warning-text); }
   /* Which engine/model produced this transcript. Quieter than the summary/QA
      chips: it is reference information, not a call to action. */
   .meta .model { color: var(--text-dim); font-family: var(--font-mono); }

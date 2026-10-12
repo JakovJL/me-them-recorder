@@ -1467,3 +1467,27 @@ def test_set_them_name_refuses_loaded_draft():
 
     assert result["ok"] is False
     assert result["error"]["key"] == "error.draftNotFinal"
+
+
+def test_restore_last_recording_prefers_persisted_mode(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    me = tmp_path / "meeting_r_me.flac"
+    them = tmp_path / "meeting_r_them.flac"
+    me.write_bytes(b"audio")
+    them.write_bytes(b"audio")
+    output_dir = tmp_path / "output"
+    output_dir.mkdir(exist_ok=True)
+    # Two source tracks would restore as "call"; the sidecar says "room".
+    (output_dir / "meeting_r.meta.json").write_text(
+        '{"mode": "room", "schema_version": 2}', encoding="utf-8"
+    )
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    monkeypatch.setattr(web_api, "OUTPUT_DIR", output_dir)
+    api = WebApi.__new__(WebApi)
+    api._last_wavs = {}
+
+    api._restore_last_recording()
+
+    assert api._last_stem == "meeting_r"
+    assert api._last_mode == "room"

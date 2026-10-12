@@ -99,6 +99,7 @@ class McpQueries:
                 "duration_seconds": meeting["duration"],
                 "segment_count": meeting["segment_count"],
                 "speakers": meeting["speakers"],
+                "draft": bool(meeting.get("draft", False)),
                 "has_analysis": meeting["has_analysis"],
                 "excerpt": meeting["excerpt"],
             }

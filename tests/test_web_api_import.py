@@ -638,7 +638,7 @@ def test_transcribe_imported_batch_writes_native_provenance(monkeypatch, tmp_pat
     assert calls == [
         (
             ("call", "final", "offline", "gigaam-v3-e2e-rnnt-Q8_0", "ru"),
-            {"engine": "native"},
+            {"engine": "native", "mode": "room", "stamp_saved_at": True},
         )
     ]
 

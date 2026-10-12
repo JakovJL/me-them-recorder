@@ -1433,14 +1433,27 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   source audio; audio is never deleted on a write failure.
 - `<stem>.meta.json` retains the title and a nested `transcription`
   provenance block: `engine` ∈ `local`/`groq`/`nemotron`, `quality` ∈
-  `quick`/`final`/`improved`, `method`, `model_id`, `language`, optional
-  `remote_speakers_combined`, and the normalized per-meeting glossary a
-  later Quick improvement needs. Old sidecars load as improved; a
-  sidecar predating `engine` reads back empty (the frontend derives it
-  from `method`/`model_id`). **Automatic source deletion is suppressed
-  for `quality=quick` and `quality=final`** (Improve needs the tracks);
-  the preference applies only after `quality=improved`, and an explicit
-  cleanup confirmation warns that it removes the improvement path.
+  `quick`/`final`/`improved`/`unknown`, `method`, `model_id`, `language`,
+  optional `remote_speakers_combined`, and the normalized per-meeting
+  glossary a later Quick improvement needs. Schema v2 (α.294) also stamps
+  `schema_version`/`app_version`, the recording `mode`
+  (`call`/`room`/`online` — reopen and startup restore treat it as the
+  fact and keep the file-shape inference only as the legacy fallback), and
+  `saved_at` (the history date chain is the persisted field, then the
+  `meeting_` stem timestamp, then the file mtime — a rewrite or rename can
+  no longer move an import's history date; transcription completions
+  re-stamp the moment, re-saves preserve it). Meetings without a sidecar
+  (or with an unrecognized quality) load as `quality="unknown"` — the
+  honest value, never a fabricated `improved`; a sidecar predating
+  `engine` reads back empty (the frontend derives it from
+  `method`/`model_id`). **Automatic source deletion applies only after
+  `quality=improved`** — `quick` still owes an Improve pass, `final`
+  keeps the tracks for a re-transcribe, and `unknown` (legacy sidecar)
+  must never silently delete the only retry input; an explicit cleanup
+  confirmation warns that it removes the improvement path. Draft saves
+  write no provenance but do stamp `mode`/`saved_at`/versions
+  (`stamp_recording_metadata`), and every history row carries the
+  `draft` flag.
 - The bridge freezes display names onto segments (`apply_display_names`)
   immediately before `write_both`, for manual and auto saves alike.
   `delete_saved_analysis` removes only derived analysis/summary/Markdown

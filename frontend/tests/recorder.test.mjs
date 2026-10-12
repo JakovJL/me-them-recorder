@@ -400,12 +400,12 @@ describe('recorder', () => {
     assert.deepEqual(get(transcript), quick);
   });
 
-  test('legacy done events default to improved quality', () => {
+  test('legacy done events default to unknown quality', () => {
     applyEvent({
       kind: 'done',
       payload: ['meeting_old', [{ start: 0, speaker: 'me', text: 'Old' }], 'call'],
     });
-    assert.equal(get(transcriptQuality), 'improved');
+    assert.equal(get(transcriptQuality), 'unknown');
   });
 
   test('streaming deltas append committed text and replace mutable channel tails', () => {

@@ -1791,3 +1791,47 @@ def test_get_meeting_audio_is_empty_without_source_audio(monkeypatch):
     api = _api_with_initial_state(monkeypatch)
 
     assert api.get_meeting_audio() == {"ok": True, "tracks": []}
+
+
+def test_load_meeting_prefers_persisted_mode_over_inference(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+    import output as output_module
+    from transcribe.types import Segment
+
+    segments = [Segment(0, 5, "Онлайн без speaker_id", speaker="them")]
+    monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    (tmp_path / "meeting_online_me.opus").write_bytes(b"OggS")
+    (tmp_path / "meeting_online_them.opus").write_bytes(b"OggS")
+    monkeypatch.setattr(
+        output_module,
+        "load_saved_meeting",
+        lambda stem: {
+            "stem": stem,
+            "segments": segments,
+            "analysis": None,
+            "saved_at": "2026-07-17T10:00:00+00:00",
+            "draft": False,
+            "mode": "online",
+            "transcription": {},
+        },
+    )
+    monkeypatch.setattr(output_module, "load_meeting_title", lambda stem: "")
+    api = WebApi.__new__(WebApi)
+    api.session = None
+    api._saving_recording = False
+    api._transcribing = False
+    api._analyzing = False
+    api._asking_question = False
+    api._them_name = ""
+    api._meeting_glossary = []
+    api._transcribe_state_lock = threading.Lock()
+    api._content_gen = 0
+    api._events = queue.Queue()
+    api._meeting_history = lambda: []
+
+    result = api.load_meeting("meeting_online")
+
+    # Two wav tracks with no speaker_id would infer "call"; the persisted
+    # sidecar mode is the fact.
+    assert result["ok"] is True
+    assert api._last_mode == "online"

@@ -672,6 +672,7 @@ export default {
   'history.openAria': 'Buka rapat dari {{date}}',
   'history.segments': '{{count}} seg.',
   'history.hasSummary': 'Ringkasan',
+  'history.draftBadge': 'Draf',
   'history.hasQa': 'Pertanyaan',
   'history.noExcerpt': 'Transkrip tanpa fragmen teks',
   'history.refreshFailed': 'Tidak dapat menyegarkan riwayat: {{error}}',

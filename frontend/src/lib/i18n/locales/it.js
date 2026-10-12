@@ -672,6 +672,7 @@ export default {
   'history.openAria': 'Apri riunione del {{date}}',
   'history.segments': '{{count}} seg.',
   'history.hasSummary': 'Riepilogo',
+  'history.draftBadge': 'Bozza',
   'history.hasQa': 'Domande',
   'history.noExcerpt': 'Trascrizione senza frammento di testo',
   'history.refreshFailed': 'Impossibile aggiornare la cronologia: {{error}}',

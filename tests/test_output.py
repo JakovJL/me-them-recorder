@@ -362,6 +362,7 @@ def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
         "stem": "meeting_2026-07-17_10-00-00",
         "saved_at": loaded["saved_at"],
         "day": "2026-07-17",
+        "draft": False,
         "segment_count": 2,
         "duration": 8.0,
         "excerpt": "Обсудили релиз",
@@ -624,12 +625,12 @@ def test_title_update_preserves_transcription_metadata(tmp_path):
     }
 
 
-def test_missing_or_corrupt_transcription_metadata_defaults_to_improved(tmp_path):
+def test_missing_or_corrupt_transcription_metadata_defaults_to_unknown(tmp_path):
     from output import load_transcription_metadata
 
     expected = {
         "engine": "",
-        "quality": "improved",
+        "quality": "unknown",
         "method": "",
         "model_id": "",
         "language": "",
@@ -862,3 +863,98 @@ def test_list_draft_stems_flags_only_draft_wrappers(tmp_path):
     (tmp_path / "meeting_e.analysis.json").write_text("{}", encoding="utf-8")
 
     assert list_draft_stems(out_dir=tmp_path) == {"meeting_a"}
+
+
+def test_save_transcription_metadata_stamps_schema_mode_and_saved_at(tmp_path):
+    import config
+    from output import (
+        load_recording_mode,
+        load_saved_meeting,
+        save_transcription_metadata,
+    )
+
+    write_both([Segment(0, 1, "hi", speaker="me")], "import_123", out_dir=tmp_path)
+    save_transcription_metadata(
+        "import_123", "final", "offline", "m", "ru",
+        out_dir=tmp_path, engine="nemotron", mode="online", stamp_saved_at=True,
+    )
+
+    payload = json.loads(
+        (tmp_path / "import_123.meta.json").read_text(encoding="utf-8")
+    )
+    assert payload["schema_version"] == 2
+    assert payload["app_version"] == config.APP_VERSION
+    assert payload["mode"] == "online"
+    assert payload["saved_at"]
+    assert load_recording_mode("import_123", out_dir=tmp_path) == "online"
+    loaded = load_saved_meeting("import_123", out_dir=tmp_path)
+    assert loaded["mode"] == "online"
+    # The persisted instant wins over the mtime fallback for import stems.
+    assert loaded["saved_at"] == payload["saved_at"]
+
+
+def test_saved_at_is_stable_across_resaves_for_import_stems(tmp_path):
+    import os
+
+    from output import save_transcription_metadata
+
+    write_both([Segment(0, 1, "hi", speaker="me")], "import_9", out_dir=tmp_path)
+    save_transcription_metadata(
+        "import_9", "improved", "", "", "", out_dir=tmp_path, stamp_saved_at=True
+    )
+    first = load_saved_meeting("import_9", out_dir=tmp_path)["saved_at"]
+
+    # A later rewrite moves the mtime far into the future; the persisted
+    # date (and the history day) must not follow it.
+    write_both([Segment(0, 1, "changed", speaker="me")], "import_9", out_dir=tmp_path)
+    os.utime(tmp_path / "import_9.json", (2000000000, 2000000000))
+    save_transcription_metadata("import_9", "improved", "", "", "", out_dir=tmp_path)
+
+    assert load_saved_meeting("import_9", out_dir=tmp_path)["saved_at"] == first
+
+
+def test_unknown_quality_round_trips(tmp_path):
+    from output import load_transcription_metadata, save_transcription_metadata
+
+    save_transcription_metadata("m_u", "unknown", "", "", "", out_dir=tmp_path)
+    assert (
+        load_transcription_metadata("m_u", out_dir=tmp_path)["quality"] == "unknown"
+    )
+
+
+def test_draft_flag_reaches_history_rows(tmp_path):
+    write_both(
+        [Segment(0, 1, "draft text", speaker="me")],
+        "meeting_d",
+        out_dir=tmp_path,
+        draft=True,
+    )
+
+    rows = {row["stem"]: row for row in list_saved_meetings(out_dir=tmp_path)}
+
+    assert rows["meeting_d"]["draft"] is True
+
+
+def test_stamp_recording_metadata_writes_mode_without_provenance(tmp_path):
+    from output import (
+        load_recording_mode,
+        load_transcription_metadata,
+        stamp_recording_metadata,
+    )
+
+    write_both(
+        [Segment(0, 1, "x", speaker="me")], "meeting_s", out_dir=tmp_path, draft=True
+    )
+    stamp_recording_metadata("meeting_s", out_dir=tmp_path, mode="call")
+
+    assert load_recording_mode("meeting_s", out_dir=tmp_path) == "call"
+    # A draft stamp never invents provenance.
+    assert (
+        load_transcription_metadata("meeting_s", out_dir=tmp_path)["quality"]
+        == "unknown"
+    )
+    payload = json.loads(
+        (tmp_path / "meeting_s.meta.json").read_text(encoding="utf-8")
+    )
+    assert payload["schema_version"] == 2
+    assert payload["saved_at"]

@@ -113,7 +113,7 @@ class HistoryMixin:
             self._last_segments_raw = []
             self._last_transcript_is_draft = bool(loaded.get("draft", False))
             self._last_transcript_quality = str(
-                transcription.get("quality", "improved")
+                transcription.get("quality", "unknown")
             )
             self._last_transcription_engine = str(
                 transcription.get("engine", "")
@@ -200,11 +200,15 @@ class HistoryMixin:
             self._last_wavs["me"] = str(me_path)
         if them_path is not None:
             self._last_wavs["them"] = str(them_path)
-        if "me" in self._last_wavs and "them" in self._last_wavs:
+        persisted_mode = str(loaded.get("mode") or "")
+        if persisted_mode in {"call", "room", "online"}:
+            # The sidecar mode is the recorded fact; the file-shape inference
+            # below stays as the legacy fallback for meetings saved before it.
+            self._last_mode = persisted_mode
+        elif "me" in self._last_wavs and "them" in self._last_wavs:
             # Online meetings have the same two source tracks as Call, but
             # their remote turns retain speaker_id values. Use that persisted
-            # shape when reopening a meeting because mode itself is not stored
-            # in the transcript JSON schema.
+            # shape when reopening a legacy meeting with no stored mode.
             self._last_mode = (
                 "online"
                 if any(getattr(segment, "speaker_id", None) for segment in segments)

@@ -1138,6 +1138,13 @@ class WebApi(
         else:
             self._last_mode = "room"
         self._last_stem = stem
+        # The persisted mode (when the meeting has one) is the fact; the
+        # wav-layout guess above stays the legacy fallback.
+        from output import load_recording_mode
+
+        persisted_mode = load_recording_mode(stem, out_dir=OUTPUT_DIR)
+        if persisted_mode:
+            self._last_mode = persisted_mode
 
     # ---------------------------------------------------------- recording
     @staticmethod
@@ -1899,6 +1906,8 @@ class WebApi(
                         engine=engine,
                         remote_speakers_combined=remote_speakers_combined,
                         meeting_glossary=frozen_glossary,
+                        mode=mode_key,
+                        stamp_saved_at=True,
                     )
                     write_qa_history(
                         list(getattr(self, "_question_history", [])), stem
@@ -3107,6 +3116,8 @@ class WebApi(
                                         self._current_model_for("native"),
                                         self.settings.language,
                                         engine="native",
+                                        mode="room",
+                                        stamp_saved_at=True,
                                     )
                         except Exception as exc:  # noqa: BLE001
                             log.exception("batch save failed for %s", job["name"])
@@ -4161,8 +4172,12 @@ class WebApi(
             self._last_segments,
             preserve_existing=True,
         )
-        quality = getattr(self, "_last_transcript_quality", "") or "improved"
-        delete_source = bool(delete_wav) and quality not in {"quick", "final"}
+        quality = getattr(self, "_last_transcript_quality", "") or "unknown"
+        # Only a fully improved transcript may take the source audio with it:
+        # quick still owes an Improve pass, final keeps the audio for a
+        # re-transcribe, and unknown (legacy sidecar) must never silently
+        # delete the only retry input.
+        delete_source = bool(delete_wav) and quality == "improved"
         try:
             with self._output_guard():
                 paths = write_both(
@@ -4180,6 +4195,7 @@ class WebApi(
                     remote_speakers_combined=bool(
                         getattr(self, "_last_remote_speakers_combined", False)
                     ),
+                    mode=getattr(self, "_last_mode", ""),
                     meeting_glossary=(
                         getattr(self, "_last_meeting_glossary", [])
                         if quality == "quick"
@@ -4274,6 +4290,8 @@ class WebApi(
                                 False,
                             )
                         ),
+                        mode=getattr(self, "_last_mode", ""),
+                        stamp_saved_at=True,
                         meeting_glossary=(
                             getattr(self, "_last_meeting_glossary", [])
                             if quality == "quick"
@@ -4351,6 +4369,11 @@ class WebApi(
                 write_qa_history(
                     list(getattr(self, "_question_history", [])),
                     stem,
+                )
+                from output import stamp_recording_metadata
+
+                stamp_recording_metadata(
+                    stem, mode=str(getattr(self, "_last_mode", ""))
                 )
             put("status", msg("status.draftSaved", name=paths["txt"].name))
             put("draft_saved", True)

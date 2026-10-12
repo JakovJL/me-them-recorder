@@ -672,6 +672,7 @@ export default {
   'history.openAria': '{{date}}의 회의 열기',
   'history.segments': '{{count}} 세그.',
   'history.hasSummary': '요약',
+  'history.draftBadge': '초안',
   'history.hasQa': '질문',
   'history.noExcerpt': '텍스트 조각이 없는 전사본',
   'history.refreshFailed': '기록을 새로 고칠 수 없습니다: {{error}}',

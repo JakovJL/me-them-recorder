@@ -126,3 +126,21 @@ def test_search_empty_query_returns_empty(tmp_path):
     _meeting(tmp_path)
 
     assert McpQueries(tmp_path).search_meetings("   ") == []
+
+
+def test_list_meetings_reports_draft_flag(tmp_path):
+    from output import write_both
+    from transcribe.types import Segment
+
+    write_both(
+        [Segment(0, 1, "draft", speaker="me")], "meeting_dr", out_dir=tmp_path,
+        draft=True,
+    )
+    write_both(
+        [Segment(0, 1, "done", speaker="me")], "meeting_fn", out_dir=tmp_path
+    )
+
+    rows = {row["stem"]: row for row in McpQueries(out_dir=tmp_path).list_meetings()}
+
+    assert rows["meeting_dr"]["draft"] is True
+    assert rows["meeting_fn"]["draft"] is False
