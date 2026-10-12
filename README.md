@@ -100,7 +100,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1495 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1497 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 35 files, 771 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -127,13 +127,11 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.295** — metadata audit fixes:
-draft-retry audio survives the "clear recordings" sweep, draft status can
-no longer be silently stripped; meeting metadata schema v2 (honest
-`quality: unknown`, persisted `saved_at` and capture `mode`,
-`schema_version`/`app_version` stamps, draft badge in history); the MCP
-read surface exposes provenance, the me/them role, and stable speaker
-identities.
+Planned, not yet published: **v0.1.0-alpha.296** — metadata audit fixes
+(draft-retry data safety, meeting metadata schema v2, MCP provenance/role
+exposure) plus a low-VRAM diarization fix: pyannote batch sizes are capped
+on GPUs with ≤ 6 GB, so diarization no longer spills into WDDM shared
+memory and dies with a cuDNN "no engine" error on 4 GB laptop cards.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

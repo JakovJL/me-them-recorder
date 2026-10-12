@@ -644,3 +644,34 @@ def test_align_and_diarize_flat_silent_track_returns_empty(monkeypatch, tmp_path
     assert engine.align_and_diarize(
         tmp_path / "silent.opus", default_params("en"),
     ) == []
+
+
+def test_diarization_batch_caps_apply_on_low_vram_total():
+    from transcribe.whisperx_engine import (
+        DIARIZATION_LOW_VRAM_BATCH_CAP,
+        apply_diarization_batch_caps,
+    )
+
+    pipeline = SimpleNamespace(embedding_batch_size=32, segmentation_batch_size=32)
+
+    changes = apply_diarization_batch_caps(pipeline, 4 * 1024 ** 3)
+
+    assert changes == [
+        ("embedding_batch_size", 32, DIARIZATION_LOW_VRAM_BATCH_CAP),
+        ("segmentation_batch_size", 32, DIARIZATION_LOW_VRAM_BATCH_CAP),
+    ]
+    assert pipeline.embedding_batch_size == DIARIZATION_LOW_VRAM_BATCH_CAP
+    assert pipeline.segmentation_batch_size == DIARIZATION_LOW_VRAM_BATCH_CAP
+
+
+def test_diarization_batch_caps_skip_big_gpu_cpu_and_bad_values():
+    from transcribe.whisperx_engine import apply_diarization_batch_caps
+
+    big_gpu = SimpleNamespace(embedding_batch_size=32, segmentation_batch_size=32)
+    assert apply_diarization_batch_caps(big_gpu, 8 * 1024 ** 3) == []
+    assert big_gpu.embedding_batch_size == 32
+    assert apply_diarization_batch_caps(big_gpu, None) == []
+
+    odd = SimpleNamespace(embedding_batch_size="32", segmentation_batch_size=4)
+    assert apply_diarization_batch_caps(odd, 4 * 1024 ** 3) == []
+    assert odd.segmentation_batch_size == 4

@@ -40,6 +40,40 @@ MIN_VRAM_BYTES = 2 * 1024 ** 3
 # residency before pyannote and re-warms the ASR model afterwards.
 DIARIZATION_MIN_FREE_BYTES = 4 * 1024 ** 3
 
+# pyannote checkpoint configs (speaker-diarization-3.1 and community-1 alike)
+# ship embedding/segmentation batch sizes of 32, tuned for big desktop GPUs.
+# On a small card those batches alone push the diarizer past dedicated VRAM
+# into WDDM shared memory, where cuDNN cannot create engines at all ("GET
+# was unable to find an engine to execute this computation") — observed as
+# dedicated 4/4 GB plus shared 8/8 GB filled on a 4 GB laptop GPU before the
+# pass died. Cap the batches on devices with little total VRAM; the stage is
+# small next to the spill it prevents.
+DIARIZATION_LOW_VRAM_TOTAL_BYTES = 6 * 1024 ** 3
+DIARIZATION_LOW_VRAM_BATCH_CAP = 8
+_DIARIZATION_BATCH_ATTRS = ("embedding_batch_size", "segmentation_batch_size")
+
+
+def apply_diarization_batch_caps(
+    pipeline: object, total_vram_bytes: "int | None"
+) -> "list[tuple[str, int, int]]":
+    """Cap pyannote batch sizes on small GPUs.
+
+    Returns the applied changes as ``(attr, old, new)`` so the caller can
+    log them; an empty list means nothing needed capping (big GPU, CPU
+    device, or a pipeline without the attributes).
+    """
+    if total_vram_bytes is None:
+        return []
+    if total_vram_bytes > DIARIZATION_LOW_VRAM_TOTAL_BYTES:
+        return []
+    changes: "list[tuple[str, int, int]]" = []
+    for attr in _DIARIZATION_BATCH_ATTRS:
+        current = getattr(pipeline, attr, None)
+        if isinstance(current, int) and current > DIARIZATION_LOW_VRAM_BATCH_CAP:
+            setattr(pipeline, attr, DIARIZATION_LOW_VRAM_BATCH_CAP)
+            changes.append((attr, current, DIARIZATION_LOW_VRAM_BATCH_CAP))
+    return changes
+
 
 @dataclass
 class DeviceChoice:
@@ -599,6 +633,20 @@ class WhisperXEngine:
             if model is None:
                 raise RuntimeError("pyannote returned no pipeline")
             model.to(torch.device(self.device_choice.device))
+            if self.device_choice.device == "cuda":
+                total_vram: "int | None"
+                try:
+                    total_vram = torch.cuda.get_device_properties(
+                        torch.cuda.current_device()
+                    ).total_memory
+                except Exception:  # noqa: BLE001 - probing must not break the load
+                    total_vram = None
+                for attr, old, new in apply_diarization_batch_caps(model, total_vram):
+                    log.info(
+                        "whisperx: capped %s %d -> %d for low-VRAM GPU "
+                        "(%.1f GB total)",
+                        attr, old, new, (total_vram or 0) / 1024 ** 3,
+                    )
             # whisperx 3.8.6 removed DiarizationPipeline from the top-level
             # namespace (it lives in whisperx.diarize and its __call__ expects
             # pyannote 4's DiarizeOutput). Own thin wrapper here instead: it

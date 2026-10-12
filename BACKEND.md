@@ -478,7 +478,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   CTranslate2 ASR model, then re-warms the ASR model after pyannote is gone —
   otherwise Windows WDDM pages the diarizer into shared system memory
   (~8x slower; measured 24.7 min → 78 s for a 25-minute track). With enough
-  free VRAM the hot ASR model is left untouched. The `diarizing` stage is
+  free VRAM the hot ASR model is left untouched. Independently of free
+  memory, on CUDA devices with ≤ 6 GB total VRAM the diarizer's pyannote
+  batch sizes are capped at 8 (`apply_diarization_batch_caps`) — checkpoint
+  configs ship 32/32 for big desktop GPUs, and on a 4 GB laptop that filled
+  dedicated 4/4 GB plus shared 8/8 GB before cuDNN failed with "GET was
+  unable to find an engine to execute this computation". The `diarizing` stage is
   emitted at that same moment, so the label covers pyannote only, not the
   system-track transcription. Published Local Runtime v3 has no auxiliary-release
   protocol and caches pyannote in-process, so Room/Online diarization
