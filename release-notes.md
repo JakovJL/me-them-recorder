@@ -1,7 +1,5 @@
 # Me/Them Recorder 0.1.0-alpha.292
 
-> Planned — not yet a published release.
-
 Changes since the previous published release, **0.1.0-alpha.266**.
 
 ## Interview suggestions (opt-in, Call only)
