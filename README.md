@@ -100,7 +100,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1493 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1495 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 35 files, 771 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -127,12 +127,13 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.294** — meeting metadata schema
-v2: honest `quality: unknown` for legacy meetings (never a fabricated
-"improved"), a persisted `saved_at` (history dates stop following file
-mtimes), the capture mode (`call`/`room`/`online`) stored in the sidecar
-instead of inferred on reopen, `schema_version`/`app_version` stamps, and
-a visible draft badge in meeting history.
+Planned, not yet published: **v0.1.0-alpha.295** — metadata audit fixes:
+draft-retry audio survives the "clear recordings" sweep, draft status can
+no longer be silently stripped; meeting metadata schema v2 (honest
+`quality: unknown`, persisted `saved_at` and capture `mode`,
+`schema_version`/`app_version` stamps, draft badge in history); the MCP
+read surface exposes provenance, the me/them role, and stable speaker
+identities.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

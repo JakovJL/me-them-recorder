@@ -1552,7 +1552,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `queries.py` wraps `output.py` reads into `list_meetings` /
   `search_meetings` / `get_meeting`; `server.py` implements the
   newline-delimited JSON-RPC 2.0 subset (`initialize`, `tools/list`,
-  `tools/call`, `ping`) with no dependencies. Source-mode clients spawn
+  `tools/call`, `ping`) with no dependencies. Rows and details expose the
+  transcription provenance, the `draft` flag, and (detail only) the
+  per-segment `role` (`me`/`them`) and stable `speaker_id` beside the
+  display label, so an agent can answer "what did I say" and "was this a
+  quick pass" without guessing from names. Source-mode clients spawn
   `python mcp/stdio.py` (cwd-independent launcher that forces the console
   interpreter over the GUI's `pythonw.exe`); frozen releases ship the
   bundled one-file `MeThemRecorder-mcp.exe` (`packaging/McpServer.spec`);

@@ -101,6 +101,9 @@ class McpQueries:
                 "speakers": meeting["speakers"],
                 "draft": bool(meeting.get("draft", False)),
                 "has_analysis": meeting["has_analysis"],
+                # Provenance so an agent can tell a quick draft-quality
+                # capture from a final pass (and which engine made it).
+                "transcription": meeting["transcription"],
                 "excerpt": meeting["excerpt"],
             }
             for meeting in list_saved_meetings(out_dir=self.out_dir)
@@ -116,6 +119,7 @@ class McpQueries:
             "saved_at": loaded["saved_at"],
             "day": loaded["day"],
             "draft": loaded["draft"],
+            "mode": str(loaded.get("mode") or ""),
             "duration_seconds": round(max((s.end for s in segments), default=0.0), 3),
             "speakers": _speakers_in_order(segments),
             "transcript": [
@@ -123,10 +127,15 @@ class McpQueries:
                     "start": segment.start,
                     "end": segment.end,
                     "speaker": segment_speaker_label(segment),
+                    # The display label loses the me/them role and the stable
+                    # identity once a name is set; agents need both.
+                    "role": segment.speaker or "unknown",
+                    "speaker_id": segment.speaker_id,
                     "text": segment.text,
                 }
                 for segment in segments
             ],
+            "transcription": loaded.get("transcription"),
             "analysis": _analysis_payload(loaded.get("analysis")),
         }
 

@@ -55,6 +55,8 @@ def test_get_meeting_returns_transcript_and_analysis(tmp_path):
         "start": 2.0,
         "end": 4.5,
         "speaker": "Аня",
+        "role": "them",
+        "speaker_id": None,
         "text": "Здорово, начинаем",
     }
     assert meeting["analysis"]["summary"] == "Краткое резюме"
@@ -144,3 +146,47 @@ def test_list_meetings_reports_draft_flag(tmp_path):
 
     assert rows["meeting_dr"]["draft"] is True
     assert rows["meeting_fn"]["draft"] is False
+
+
+def test_get_meeting_exposes_role_identity_and_provenance(tmp_path):
+    from output import save_transcription_metadata
+
+    stem = "meeting_2026-09-01_11-00-00"
+    segments = [
+        Segment(0.0, 2.0, "Вопрос", speaker="them", speaker_name="Аня"),
+        Segment(2.0, 4.0, "Ответ", speaker="me", speaker_id="speaker_1"),
+    ]
+    write_both(segments, stem, out_dir=tmp_path)
+    save_transcription_metadata(
+        stem, "quick", "chunked", "large-v3-turbo", "ru",
+        out_dir=tmp_path, engine="local", mode="call",
+    )
+
+    meeting = McpQueries(tmp_path).get_meeting(stem)
+
+    first, second = meeting["transcript"]
+    # The display label stays, but the role and stable identity survive it.
+    assert first["speaker"] == "Аня"
+    assert first["role"] == "them"
+    assert first["speaker_id"] is None
+    assert second["role"] == "me"
+    assert second["speaker_id"] == "speaker_1"
+    assert meeting["transcription"]["quality"] == "quick"
+    assert meeting["transcription"]["engine"] == "local"
+    assert meeting["mode"] == "call"
+
+
+def test_list_meetings_carries_provenance(tmp_path):
+    from output import save_transcription_metadata
+
+    stem = "meeting_2026-09-01_12-00-00"
+    write_both([Segment(0.0, 1.0, "ok", speaker="me")], stem, out_dir=tmp_path)
+    save_transcription_metadata(
+        stem, "final", "streaming", "qwen3-nemotron-q8", "auto",
+        out_dir=tmp_path, engine="nemotron",
+    )
+
+    row = McpQueries(tmp_path).list_meetings()[0]
+
+    assert row["transcription"]["quality"] == "final"
+    assert row["transcription"]["engine"] == "nemotron"
