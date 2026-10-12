@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': '清理范围',
   'sidebar.confirmClearOlder': '删除文件夹中早于 {{days}} 天的源音频？\n\n较新的录音会保留。已完成的 TXT 和 JSON 不会被删除。',
     'sidebar.clearedSkipped': '保留 {{skipped}} 个',
+    'sidebar.clearedProtectedDrafts': '草稿录音已保留待重试：{{count}}',
   'sidebar.quickImproveLost': '快速转录会保留，但之后无法再改进。',
   'error.invalidCleanupAge': '清理期限无效。请指定正数天数。',
   'sidebar.liveRoomWarning': 'Room 模式不运行实时转录。请使用 Call 或 Online 查看 Me/Them 实时文本。',

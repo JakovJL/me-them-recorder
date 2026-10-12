@@ -145,7 +145,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `glossary_auto_applied` (`{applied, stats, stem}`) fires only when at
   least one replacement was made; recovery drafts and loaded saved meetings
   are never rewritten; an explicit Improve "no glossary" skips the pass;
-  one-level Undo reuses `undo_template_apply`; `saved_after_apply` records
+  one-level Undo reuses `undo_template_apply`; an explicit apply/undo on
+  a recovery draft is refused with `error.draftNotFinal` (preview stays
+  available — it mutates nothing); `saved_after_apply` records
   whether the applied text reached disk so Undo marks the workspace dirty
   exactly when a manual save is needed.
 - **AI glossary drafting** (`analysis/glossary_draft.py`):
@@ -233,7 +235,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   same setters persist into that meeting: `set_meeting_title` writes
   `.meta.json` (the store `rename_meeting` uses); `set_them_name` renames
   every Call "them" role segment and rewrites the `.txt`/`.json` pair,
-  returning the updated segments; both emit `meeting_history` and treat an
+  returning the updated segments (refused with `error.draftNotFinal`
+  while the open meeting is a recovery draft, so the rewrite cannot strip
+  the on-disk draft marker); both emit `meeting_history` and treat an
   unchanged value as an idempotent no-op.
 - `hotkey.py` owns the `RegisterHotKey` message-window loop (`Alt+R` /
   `Alt+S` defaults; invalid or occupied combos are skipped with a warning).
@@ -757,7 +761,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   blocked during active work or a recovery draft, deletes source audio
   only (never transcript TXT/JSON); invalid ages are rejected, files that
   fail `stat` under a scoped sweep are skipped, and the result reports
-  `skipped` beside `deleted`.
+  `skipped` beside `deleted`. Source audio of **draft** meetings (retry
+  pending after a failed final pass) is never swept — protected even when
+  its meeting is not the open one (`list_draft_stems` scan; the result
+  reports the count as `protected_drafts`).
 - Stop gate: the recording stop publishes `saving`, freezes the timer,
   and closes capture before waiting for the final live drain or any disk
   I/O; captured chunks stay readable after device close; repeated Stops

@@ -364,6 +364,11 @@ class HistoryMixin:
     def clear_recordings(self, max_age_days: Optional[int] = None) -> dict:
         """Delete source audio only; completed transcript files are untouched.
 
+        Source audio of *draft* meetings (final pass failed, retry pending) is
+        never deleted: it is the retry input, so it survives the sweep even
+        when its meeting is not the one currently open (REC-005). ``draft``
+        transcripts keep their audio on purpose at save time.
+
         ``max_age_days`` narrows the sweep to files whose modification time
         (the moment the recording finished writing) is at least that many days
         old; ``None`` keeps the historic behavior of deleting every
@@ -388,10 +393,19 @@ class HistoryMixin:
             cutoff = time.time() - days * 86400.0
         deleted = 0
         skipped = 0
+        protected_drafts = 0
         freed_bytes = 0
         errors = []
         import gui.web_api as _root
 
+        # Prefix match (not exact stem+label) so every channel file of a draft
+        # is covered; a coincidental longer stem only over-protects a file,
+        # which is the safe direction for a destructive sweep. Scan failures
+        # are logged inside and yield an empty set — same tolerance as the
+        # history listing.
+        from output import list_draft_stems
+
+        protected_stems = list_draft_stems(_root.OUTPUT_DIR)
         try:
             from audio.io import source_audio_files
 
@@ -403,6 +417,9 @@ class HistoryMixin:
                 "error": msg("error.folderReadFailed", message=str(exc)),
             }
         for path in paths:
+            if any(path.name.startswith(f"{stem}_") for stem in protected_stems):
+                protected_drafts += 1
+                continue
             try:
                 stat = path.stat()
                 size = stat.st_size
@@ -435,6 +452,7 @@ class HistoryMixin:
             "ok": not errors,
             "deleted": deleted,
             "skipped": skipped,
+            "protected_drafts": protected_drafts,
             "freed_bytes": freed_bytes,
             "storage": storage,
         }

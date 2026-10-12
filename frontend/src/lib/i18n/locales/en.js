@@ -479,6 +479,7 @@ export default {
   'sidebar.cleanupScopeAria': 'Cleanup scope',
   'sidebar.confirmClearOlder': 'Delete source audio older than {{days}} days from the folder?\n\nNewer recordings are kept. Completed TXT and JSON will not be deleted.',
     'sidebar.clearedSkipped': '{{skipped}} kept',
+    'sidebar.clearedProtectedDrafts': 'Draft recordings kept for retry: {{count}}',
   'sidebar.quickImproveLost': 'The current quick transcript will remain, but it can no longer be improved.',
   'error.invalidCleanupAge': 'Invalid cleanup period. Use a positive number of days.',
   'sidebar.liveRoomWarning': 'Live transcription does not run in Room mode. Use Call or Online for Me/Them live text.',

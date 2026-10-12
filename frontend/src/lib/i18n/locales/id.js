@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': 'Cakupan pembersihan',
   'sidebar.confirmClearOlder': 'Hapus audio sumber yang berumur lebih dari {{days}} hari dari folder?\n\nRekaman yang lebih baru tetap disimpan. TXT dan JSON yang sudah selesai tidak akan dihapus.',
     'sidebar.clearedSkipped': '{{skipped}} disimpan',
+    'sidebar.clearedProtectedDrafts': 'Rekaman draf disimpan untuk dicoba ulang: {{count}}',
   'sidebar.quickImproveLost': 'Transkrip cepat tetap ada tetapi tidak dapat ditingkatkan lagi.',
   'error.invalidCleanupAge': 'Periode pembersihan tidak valid. Gunakan jumlah hari yang positif.',
   'sidebar.liveRoomWarning': 'Transkripsi langsung tidak berjalan dalam mode Room. Gunakan Call atau Online untuk teks Me/Them langsung.',

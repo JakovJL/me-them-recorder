@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': 'Zakres czyszczenia',
   'sidebar.confirmClearOlder': 'Usunąć z folderu pliki źródłowe dźwięku starsze niż {{days}} dni?\n\nNowsze nagrania zostaną zachowane. Gotowe pliki TXT i JSON nie zostaną usunięte.',
     'sidebar.clearedSkipped': 'Zachowano {{skipped}}',
+    'sidebar.clearedProtectedDrafts': 'Nagrania wersji roboczych zachowane do ponowienia: {{count}}',
   'sidebar.quickImproveLost': 'Szybka transkrypcja zostanie, ale nie będzie można jej ulepszyć.',
   'error.invalidCleanupAge': 'Nieprawidłowy okres czyszczenia. Podaj dodatnią liczbę dni.',
   'sidebar.liveRoomWarning': 'Transkrypcja na żywo nie działa w trybie Room. Użyj Call lub Online dla tekstu Me/Them.',

@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': 'Portée du nettoyage',
   'sidebar.confirmClearOlder': 'Supprimer du dossier les audios sources de plus de {{days}} jours ?\n\nLes enregistrements plus récents sont conservés. Les TXT et JSON finalisés ne seront pas supprimés.',
     'sidebar.clearedSkipped': '{{skipped}} conservé(s)',
+    'sidebar.clearedProtectedDrafts': 'Enregistrements brouillons conservés pour réessai : {{count}}',
   'sidebar.quickImproveLost': 'La transcription rapide restera, mais ne pourra plus être améliorée.',
   'error.invalidCleanupAge': 'Période de nettoyage invalide. Indiquez un nombre positif de jours.',
   'sidebar.liveRoomWarning': 'La transcription en direct ne fonctionne pas en mode Salle. Utilisez Appel ou En ligne pour le texte Me/Them.',

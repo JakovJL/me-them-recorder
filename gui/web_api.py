@@ -883,7 +883,12 @@ class WebApi(
         Rewrites the .txt/.json pair under the meeting's own stem so the
         rename survives and is reflected in history. ``me`` role segments are
         left untouched (the local name is global settings, not per-meeting).
+        Refused while the loaded meeting is still a draft: the rewrite would
+        strip the ``draft`` marker from disk and unlock destructive actions
+        (source-audio cleanup, save) that drafts must keep blocked.
         """
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": msg("error.draftNotFinal")}
         with self._transcribe_state_lock:
             segments = getattr(self, "_last_segments", None)
             if not segments:

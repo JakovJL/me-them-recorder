@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': 'Escopo da limpeza',
   'sidebar.confirmClearOlder': 'Excluir da pasta o áudio de origem com mais de {{days}} dias?\n\nGravações mais recentes serão mantidas. Os TXT e JSON concluídos não serão excluídos.',
     'sidebar.clearedSkipped': '{{skipped}} mantidos',
+    'sidebar.clearedProtectedDrafts': 'Gravações de rascunho mantidas para repetir: {{count}}',
   'sidebar.quickImproveLost': 'A transcrição rápida permanece, mas já não poderá ser melhorada.',
   'error.invalidCleanupAge': 'Período de limpeza inválido. Informe um número positivo de dias.',
   'sidebar.liveRoomWarning': 'A transcrição ao vivo não funciona em Sala. Use Chamada ou Online para texto Me/Them em direto.',

@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': 'Bereinigungsumfang',
   'sidebar.confirmClearOlder': 'Quellaudio aus dem Ordner löschen, das älter als {{days}} Tage ist?\n\nJüngere Aufnahmen bleiben erhalten. Fertige TXT- und JSON-Dateien werden nicht gelöscht.',
     'sidebar.clearedSkipped': '{{skipped}} behalten',
+    'sidebar.clearedProtectedDrafts': 'Zur Wiederholung behalten (Entwürfe): {{count}}',
   'sidebar.quickImproveLost': 'Das Schnelltranskript bleibt, kann danach aber nicht mehr verbessert werden.',
   'error.invalidCleanupAge': 'Ungültiger Bereinigungszeitraum. Bitte eine positive Anzahl von Tagen angeben.',
   'sidebar.liveRoomWarning': 'Live-Transkription läuft nicht im Room-Modus. Nutzen Sie Call oder Online für Me/Them-Livetext.',

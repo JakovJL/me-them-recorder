@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': 'Phạm vi dọn dẹp',
   'sidebar.confirmClearOlder': 'Xóa các tệp âm thanh nguồn cũ hơn {{days}} ngày khỏi thư mục?\n\nCác bản ghi mới hơn sẽ được giữ lại. Tệp TXT và JSON đã hoàn thành sẽ không bị xóa.',
     'sidebar.clearedSkipped': 'Đã giữ {{skipped}}',
+    'sidebar.clearedProtectedDrafts': 'Bản ghi nháp được giứ để thử lại: {{count}}',
   'sidebar.quickImproveLost': 'Bản chép nhanh vẫn còn nhưng không thể cải thiện nữa.',
   'error.invalidCleanupAge': 'Khoảng thời gian dọn dẹp không hợp lệ. Hãy chỉ định số ngày dương.',
   'sidebar.liveRoomWarning': 'Phiên âm trực tiếp không chạy trong Room. Hãy dùng Call hoặc Online cho văn bản Me/Them trực tiếp.',

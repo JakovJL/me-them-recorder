@@ -100,7 +100,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1479 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1485 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 35 files, 771 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -127,10 +127,11 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.292** — accurate native live lag:
-idle loopback no longer accumulates false delay, and resumed audio leaves no
-permanent offset. Real captured backlog and unanswered speech stay visible.
-Compatible Nemotron sessions also use R=13 for fewer encoder jobs.
+Planned, not yet published: **v0.1.0-alpha.293** — draft-retry data safety:
+source audio of draft meetings (retry pending after a failed final pass)
+survives the "clear recordings" sweep even when its meeting is not open,
+renaming the interlocutor or applying a glossary template on a draft is
+refused instead of silently stripping its on-disk draft marker.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': 'クリーンアップの範囲',
   'sidebar.confirmClearOlder': '{{days}}日より前に録音されたソース音声をフォルダーから削除しますか？\n\nより新しい録音は残ります。完成したTXTとJSONは削除されません。',
     'sidebar.clearedSkipped': '{{skipped}}件を保持',
+    'sidebar.clearedProtectedDrafts': '再試行用に保持された下書き録音: {{count}}',
   'sidebar.quickImproveLost': 'クイック版は残りますが、以後改善できません。',
   'error.invalidCleanupAge': 'クリーンアップ期間が無効です。正の日数を指定してください。',
   'sidebar.liveRoomWarning': 'Room モードではライブ文字起こしは動作しません。Me/Them のライブ表示には Call または Online を使ってください。',

@@ -1184,3 +1184,37 @@ def test_generate_glossary_draft_refuses_unready_provider(monkeypatch):
     result = api.generate_glossary_draft("desc")
     assert result["ok"] is False
     assert result["error"] == _msg("error.draftProviderNotReady")
+
+
+def test_apply_template_to_transcript_refuses_draft_commit(monkeypatch):
+    api = _transcript_api(monkeypatch)
+    api._last_transcript_is_draft = True
+    before = [s.text for s in api._last_segments]
+
+    result = api.apply_template_to_transcript("Acme")
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.draftNotFinal"
+    assert [s.text for s in api._last_segments] == before
+
+
+def test_apply_template_preview_remains_available_on_draft(monkeypatch):
+    api = _transcript_api(monkeypatch)
+    api._last_transcript_is_draft = True
+
+    result = api.apply_template_to_transcript("Acme", preview_only=True)
+
+    assert result["ok"] is True
+    assert result["preview"] is True
+    assert result["applied"] == 2
+
+
+def test_undo_template_apply_refuses_draft(monkeypatch):
+    api = _transcript_api(monkeypatch)
+    api._last_transcript_is_draft = True
+    api._template_apply_undo = {"segments": []}
+
+    result = api.undo_template_apply()
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.draftNotFinal"

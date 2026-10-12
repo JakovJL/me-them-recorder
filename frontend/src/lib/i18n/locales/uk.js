@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': 'Область очищення',
   'sidebar.confirmClearOlder': 'Видалити з папки вихідне аудіо старші за {{days}} дн.?\n\nБільш свіжі записи залишаться. Готові TXT і JSON не буде видалено.',
     'sidebar.clearedSkipped': 'Залишено: {{skipped}}',
+    'sidebar.clearedProtectedDrafts': 'Записи чернеток збережено для повтору: {{count}}',
   'sidebar.quickImproveLost': 'Швидкий транскрипт залишиться, але його вже не можна буде покращити.',
   'error.invalidCleanupAge': 'Некоректний період очищення. Вкажіть додатне число днів.',
   'sidebar.liveRoomWarning': 'У режимі Room транскрипція наживо не працює. Для тексту Me/Them використовуйте Call або Online.',

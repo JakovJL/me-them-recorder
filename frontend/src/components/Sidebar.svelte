@@ -203,9 +203,14 @@
     if (result.storage) storage.set(result.storage);
     if (result.ok) {
       const skipped = Number(result.skipped) || 0;
-      const note = days !== null && skipped > 0
-        ? ` ${$t('sidebar.clearedSkipped', { skipped })}`
-        : '';
+      const protectedDrafts = Number(result.protected_drafts) || 0;
+      let note = '';
+      if (days !== null && skipped > 0) {
+        note += ` ${$t('sidebar.clearedSkipped', { skipped })}`;
+      }
+      if (protectedDrafts > 0) {
+        note += ` ${$t('sidebar.clearedProtectedDrafts', { count: protectedDrafts })}`;
+      }
       showToast(
         $t('sidebar.clearedWav', { deleted: result.deleted, freed: formatBytes(result.freed_bytes, $t) }) + note,
         'ok',

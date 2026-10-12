@@ -211,7 +211,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` media-server URLs
   for the open meeting's existing source tracks; drives the right-sidebar
   player), `clear_recordings(maxAgeDays?)` (the sidebar picks the scope:
-  everything or older than 7/30/90 days).
+  everything or older than 7/30/90 days; draft-retry audio is always kept
+  and reported as `protected_drafts` in the result).
 - **Improve:** `improve_transcript(glossary_mode, template_name,
   with_diarization, engine=None, model=None)` — the trailing pair is the
   one-off Improve-picker override (`local` + a Whisper size, `groq`,

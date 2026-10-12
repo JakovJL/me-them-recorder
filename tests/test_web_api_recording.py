@@ -1424,3 +1424,46 @@ def test_stop_live_worker_returns_quickly_when_worker_wedged():
     )
     assert api._live_stop_event.is_set()
     release.set()
+
+
+def test_clear_recordings_protects_draft_source_audio(monkeypatch, tmp_path):
+    import gui.web_api as web_api
+
+    output_dir = tmp_path / "output"
+    recordings_dir = tmp_path / "recordings"
+    output_dir.mkdir(exist_ok=True)
+    recordings_dir.mkdir(exist_ok=True)
+    draft_me = recordings_dir / "meeting_draft_me.wav"
+    draft_them = recordings_dir / "meeting_draft_them.opus"
+    final_me = recordings_dir / "meeting_final_me.wav"
+    draft_me.write_bytes(b"a")
+    draft_them.write_bytes(b"b")
+    final_me.write_bytes(b"cc")
+    # A draft whose retry audio must survive the sweep even though its
+    # meeting is NOT the one currently open in the workspace.
+    (output_dir / "meeting_draft.json").write_text(
+        '{"draft": true, "segments": []}', encoding="utf-8"
+    )
+    (output_dir / "meeting_final.json").write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(web_api, "OUTPUT_DIR", output_dir)
+    api = _cleanup_api(monkeypatch, recordings_dir)
+
+    result = api.clear_recordings()
+
+    assert result["ok"] is True
+    assert result["deleted"] == 1
+    assert result["protected_drafts"] == 2
+    assert result["freed_bytes"] == 2
+    assert draft_me.exists()
+    assert draft_them.exists()
+    assert not final_me.exists()
+
+
+def test_set_them_name_refuses_loaded_draft():
+    api = WebApi.__new__(WebApi)
+    api._last_transcript_is_draft = True
+
+    result = api._apply_loaded_them_name("meeting_x", "Bob")
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.draftNotFinal"

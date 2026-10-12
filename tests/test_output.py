@@ -14,6 +14,7 @@ from output import (
     _hhmmss,
     delete_saved_meeting,
     export_markdown,
+    list_draft_stems,
     list_saved_meetings,
     load_saved_meeting,
     write_analysis,
@@ -843,3 +844,21 @@ def test_mtime_fallback_dates_use_local_time(tmp_path):
     expected = datetime.fromtimestamp(ts).astimezone()
     assert loaded["saved_at"] == expected.isoformat()
     assert loaded["day"] == expected.strftime("%Y-%m-%d")
+
+
+def test_list_draft_stems_flags_only_draft_wrappers(tmp_path):
+    (tmp_path / "meeting_a.json").write_text(
+        json.dumps({"draft": True, "segments": []}), encoding="utf-8"
+    )
+    (tmp_path / "meeting_b.json").write_text(
+        json.dumps([{"start": 0.0, "end": 1.0, "speaker": "me", "text": "hi"}]),
+        encoding="utf-8",
+    )
+    # Corrupt transcript and sidecars must never crash or protect the sweep.
+    (tmp_path / "meeting_c.json").write_text("{not json", encoding="utf-8")
+    (tmp_path / "meeting_d.meta.json").write_text(
+        json.dumps({"transcription": {"draft": True}}), encoding="utf-8"
+    )
+    (tmp_path / "meeting_e.analysis.json").write_text("{}", encoding="utf-8")
+
+    assert list_draft_stems(out_dir=tmp_path) == {"meeting_a"}

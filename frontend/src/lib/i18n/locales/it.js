@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': 'Ambito di pulizia',
   'sidebar.confirmClearOlder': 'Eliminare dalla cartella i file audio sorgente più vecchi di {{days}} giorni?\n\nLe registrazioni più recenti restano. I file TXT e JSON completati non verranno eliminati.',
     'sidebar.clearedSkipped': '{{skipped}} conservati',
+    'sidebar.clearedProtectedDrafts': 'Registrazioni in bozza conservate per un nuovo tentativo: {{count}}',
   'sidebar.quickImproveLost': 'La trascrizione rapida resterà ma non potrà più essere migliorata.',
   'error.invalidCleanupAge': 'Periodo di pulizia non valido. Specificare un numero positivo di giorni.',
   'sidebar.liveRoomWarning': 'La trascrizione live non funziona in modalità Room. Usa Call o Online per il testo Me/Them.',

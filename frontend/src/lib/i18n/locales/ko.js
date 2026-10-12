@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': '정리 범위',
   'sidebar.confirmClearOlder': '{{days}}일보다 오래된 원본 오디오를 폴더에서 삭제할까요?\n\n더 최근 녹음은 유지됩니다. 완성된 TXT와 JSON은 삭제되지 않습니다.',
     'sidebar.clearedSkipped': '{{skipped}}개 유지',
+    'sidebar.clearedProtectedDrafts': '재시도를 위해 보관된 초안 녹음: {{count}}',
   'sidebar.quickImproveLost': '빠른 전사는 남지만 더 이상 개선할 수 없습니다.',
   'error.invalidCleanupAge': '잘못된 정리 기간입니다. 양수 일수를 지정하세요.',
   'sidebar.liveRoomWarning': 'Room 모드에서는 실시간 전사가 실행되지 않습니다. Me/Them 실시간 텍스트에는 Call 또는 Online을 사용하세요.',

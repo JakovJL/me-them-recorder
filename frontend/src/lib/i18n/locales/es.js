@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': 'Alcance de la limpieza',
   'sidebar.confirmClearOlder': '¿Eliminar de la carpeta el audio fuente con más de {{days}} días?\n\nLas grabaciones más recientes se conservan. Los TXT y JSON completados no se eliminarán.',
     'sidebar.clearedSkipped': 'Se conservaron {{skipped}}',
+    'sidebar.clearedProtectedDrafts': 'Grabaciones de borrador conservadas para reintentar: {{count}}',
   'sidebar.quickImproveLost': 'La transcripción rápida seguirá disponible, pero ya no podrá mejorarse.',
   'error.invalidCleanupAge': 'Periodo de limpieza no válido. Indique un número positivo de días.',
   'sidebar.liveRoomWarning': 'La transcripción en vivo no funciona en Sala. Usa Llamada u Online para el texto Me/Them en vivo.',

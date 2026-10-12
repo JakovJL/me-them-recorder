@@ -482,6 +482,7 @@ export default {
   'sidebar.cleanupScopeAria': 'Temizleme kapsamı',
   'sidebar.confirmClearOlder': 'Klasörden {{days}} günden eski kaynak sesleri silmek istiyor musunuz?\n\nDaha yeni kayıtlar korunur. Tamamlanmış TXT ve JSON dosyaları silinmez.',
     'sidebar.clearedSkipped': '{{skipped}} korundu',
+    'sidebar.clearedProtectedDrafts': 'Yeniden deneme için tutulan taslak kayıtlar: {{count}}',
   'sidebar.quickImproveLost': 'Hızlı döküm kalır ancak artık iyileştirilemez.',
   'error.invalidCleanupAge': 'Temizleme dönemi geçersiz. Pozitif bir gün sayısı belirtin.',
   'sidebar.liveRoomWarning': 'Canlı transkripsiyon Room modunda çalışmaz. Me/Them canlı metni için Call veya Online kullanın.',

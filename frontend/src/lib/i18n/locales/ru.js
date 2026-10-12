@@ -479,6 +479,7 @@ export default {
   'sidebar.cleanupScopeAria': 'Область очистки',
   'sidebar.confirmClearOlder': 'Удалить из папки исходное аудио старше {{days}} дней?\n\nБолее свежие записи останутся. Готовые TXT и JSON не будут удалены.',
     'sidebar.clearedSkipped': 'Оставлено: {{skipped}}',
+    'sidebar.clearedProtectedDrafts': 'Записи черновиков оставлены для повтора: {{count}}',
   'sidebar.quickImproveLost': 'Текущий быстрый транскрипт останется, но улучшить его будет уже нельзя.',
   'error.invalidCleanupAge': 'Некорректный период очистки. Укажите положительное число дней.',
   'sidebar.liveRoomWarning': 'В режиме «Комната» живая транскрипция не работает. Для Me/Them в реальном времени используйте «Звонок» или «Онлайн».',

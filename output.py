@@ -166,6 +166,41 @@ def _load_saved_meeting(
     return result
 
 
+# Sidecars share the transcript stem but are not transcripts; loading one
+# only produces a warning and slows large output directories.
+TRANSCRIPT_SIDECAR_SUFFIXES = (
+    ".analysis.json",
+    ".meta.json",
+    ".qa.json",
+    ".interview.json",
+)
+
+
+def list_draft_stems(out_dir: Path = OUTPUT_DIR) -> set[str]:
+    """Stems whose saved transcript is still a draft (retry pending).
+
+    Reads only the ``draft`` wrapper flag, so a large transcript is parsed
+    but its segments are not materialized. Corrupt or unreadable files are
+    skipped: cleanup protection must never crash on a damaged meeting.
+    """
+    stems: set[str] = set()
+    try:
+        paths = list(out_dir.glob("*.json"))
+    except OSError as exc:
+        log.warning("draft transcript scan failed: %s", exc)
+        return stems
+    for path in paths:
+        if path.name.endswith(TRANSCRIPT_SIDECAR_SUFFIXES):
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        if isinstance(payload, dict) and payload.get("draft") is True:
+            stems.add(path.stem)
+    return stems
+
+
 def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
     """Return readable saved transcripts, newest first, for the history UI."""
     meetings: list[dict[str, object]] = []
@@ -177,7 +212,7 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
     for path in paths:
         # Sidecars share the transcript stem but are not transcripts; loading
         # one only produces a warning and slows large output directories.
-        if path.name.endswith((".analysis.json", ".meta.json", ".qa.json", ".interview.json")):
+        if path.name.endswith(TRANSCRIPT_SIDECAR_SUFFIXES):
             continue
         try:
             loaded = _load_saved_meeting(path.stem, out_dir, for_history=True)

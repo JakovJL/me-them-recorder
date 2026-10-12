@@ -320,6 +320,11 @@ class GlossaryMixin:
             self, "_asking_question", False
         ):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
+        if not preview_only and getattr(self, "_last_transcript_is_draft", False):
+            # A draft's segments belong to the pending retry pass; committing a
+            # rewrite over them would present unsaved text the retry then
+            # discards. Preview stays allowed — it mutates nothing.
+            return {"ok": False, "error": msg("error.draftNotFinal")}
         store = getattr(self, "_templates", None)
         template = find_template(store, str(name or "")) if store is not None else None
         if template is None:
@@ -414,6 +419,8 @@ class GlossaryMixin:
         """
         if getattr(self, "session", None) is not None:
             return {"ok": False, "error": msg("error.stopRecordingFirst")}
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": msg("error.draftNotFinal")}
         if (
             getattr(self, "_transcribing", False)
             or getattr(self, "_saving_recording", False)
