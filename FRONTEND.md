@@ -848,16 +848,18 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   minmax(0, 2fr)` so the answer pane takes 2/3 of the available stacked
   height; the row itself never
   scrolls, each pane's list/body scrolls on its own, and live-off keeps its
-  natural height. Idle state: the
-  per-meeting glossary row (quick add, Edit → `GlossaryHubDialog` meeting
-  mode, shared counter), the **Transcribe audio files** action (single or
+  natural height. Idle state: one shared center-column width
+  (`min(480px, 86%)`) across the interview card, the per-meeting glossary
+  row (quick add, Edit → `GlossaryHubDialog` meeting
+  mode, shared counter), and the **Transcribe audio files** action (single or
   multi-select picker; an inline card with the optional "Separate
   speakers" toggle — shown only when diarization is available; the chosen
   file is copied into `recordings/` as `import_<unix_ts>_me.<ext>` so
   retry/save/cleanup match the normal flow; the batch card adds per-file
-  progress, Stop, and an Open link per saved result), and the Room/Online
+  progress, Stop, and an Open link per saved result); the Room/Online
   preflight **Maximum speakers** selector (Auto or 2–10, frozen into the
-  recording at start from button, Space-key, and hotkey alike).
+  recording at start from button, Space-key, and hotkey alike) joins the
+  same column.
 - `LivePanel.svelte` — the live drawer over the Recorder: the accumulating
   me/them transcript (labels resolved against the `liveThemName` snapshot
   frozen at recording start — a name typed mid-call never rewrites shown
@@ -879,8 +881,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   separate recording indicator. Mounted by `Recorder.svelte`. While the
   interview scenario is enabled the ordinary drawer composer is replaced
   by the one-click interview answer flow (`InterviewPanel` below).
-- `InterviewSetup.svelte` — the compact scenario row on the idle
-  recorder: the Interview toggle plus the preparation dialog (CV /
+- `InterviewSetup.svelte` — the compact scenario card on the idle
+  recorder: one row with the Interview toggle on the left and the
+  always-visible **Prepare…** button on the right (opens the preparation
+  dialog: CV /
   position / answer preferences / response language, explicit Save —
   never autosaved per keystroke; a failed save keeps the draft). The next
   preparation draft always starts from the saved settings profile

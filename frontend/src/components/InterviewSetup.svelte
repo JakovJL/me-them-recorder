@@ -112,27 +112,27 @@
      (readiness "engine"), so Start is never blocked there either. -->
 {#if readiness?.reason !== 'engine'}
 <div class="interview-setup">
-  <label class="check-row multi scenario-row">
-    <input
-      type="checkbox"
-      checked={$interviewSession.enabled}
-      disabled={locked || $interviewPending}
-      on:change={toggleScenario}
-      aria-describedby={locked ? 'interview-scenario-hint' : undefined}
-    />
-    <span>
-      <span class="scenario-label">{$t('interview.scenario')}</span>
-      {#if locked}
-        <small class="hint" id="interview-scenario-hint">{$t('interview.configLocked')}</small>
-      {/if}
-    </span>
-  </label>
+  <div class="scenario-head">
+    <label class="check-row multi scenario-row">
+      <input
+        type="checkbox"
+        checked={$interviewSession.enabled}
+        disabled={locked || $interviewPending}
+        on:change={toggleScenario}
+        aria-describedby={locked ? 'interview-scenario-hint' : undefined}
+      />
+      <span>
+        <span class="scenario-label">{$t('interview.scenario')}</span>
+        {#if locked}
+          <small class="hint" id="interview-scenario-hint">{$t('interview.configLocked')}</small>
+        {/if}
+      </span>
+    </label>
+    <button class="btn btn-ghost btn-sm prepare" type="button" on:click={openDialog} disabled={locked || $interviewPending}>
+      {$t('interview.prepare')}
+    </button>
+  </div>
   {#if $interviewSession.enabled}
-    <div class="setup-actions">
-      <button class="btn btn-ghost btn-sm" type="button" on:click={openDialog} disabled={locked || $interviewPending}>
-        {$t('interview.prepare')}
-      </button>
-    </div>
     {#if readiness && !locked}
       <div class="notice warn readiness" role="note">
         <span>
@@ -249,8 +249,9 @@
 
 <style>
   .interview-setup {
-    width: 100%;
-    max-width: 560px;
+    /* Same column discipline as the glossary row and the import CTA below:
+       one shared center-column width so the idle stack reads as one form. */
+    width: min(480px, 86%);
     padding: 10px 12px;
     display: flex;
     flex-direction: column;
@@ -259,10 +260,17 @@
     border-radius: var(--radius-md);
     background: var(--card-bg);
   }
+  .scenario-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+  .scenario-head .scenario-row { min-width: 0; flex: 1; }
   .scenario-row { cursor: pointer; }
   .scenario-row input:disabled { cursor: default; }
   .scenario-label { font-weight: var(--font-weight-semibold); }
-  .setup-actions { display: flex; gap: 8px; }
   .readiness {
     padding: 9px 10px;
     display: flex;

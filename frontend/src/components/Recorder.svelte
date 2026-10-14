@@ -1588,7 +1588,7 @@
     transform: translateX(-50%);
   }
 
-  .speaker-limit { width: min(320px, 80%); display: flex; flex-direction: column; gap: 5px; text-align: center; }
+  .speaker-limit { width: min(480px, 86%); display: flex; flex-direction: column; gap: 5px; text-align: center; }
   .speaker-limit > span { color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
   .speaker-limit small { line-height: 1.35; }
   .import-speaker-limit { width: 100%; text-align: left; }
@@ -1597,9 +1597,9 @@
      terms exist. */
   .meeting-glossary {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-    /* Same column discipline as the import block below: a full-width row
-       reads as a separate form, not a sidebar block (review 2026-09-14). */
-    width: min(420px, 86%);
+    /* One shared center-column width across the idle stack (interview card,
+       this row, the import CTA) so the blocks read as a single form. */
+    width: min(480px, 86%);
     margin-inline: auto;
   }
   .glossary-apply, .glossary-edit { flex: 0 0 auto; white-space: nowrap; }
@@ -1616,7 +1616,7 @@
      the import card live inside a single flex item: a collapsed Expandable
      would otherwise add phantom gap space around itself. The Expandables
      inside swap (pick out, card in) without any inter-gap. */
-  .import-block { width: min(360px, 86%); display: flex; flex-direction: column; align-items: center; }
+  .import-block { width: min(480px, 86%); display: flex; flex-direction: column; align-items: center; }
   .import-block :global(.expandable) { width: 100%; }
   .import-pick { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 18px; }
   .import-card {
