@@ -669,7 +669,7 @@ export default {
   'history.noResultsTitle': 'Sonuç bulunamadı',
   'history.noResultsDesc': 'Arama sorgusunu değiştirmeyi deneyin.',
   'history.unknownDate': 'Bilinmeyen tarih',
-  'history.openAria': '{{date}} tarihli toplantıyı aç',
+  'a11y.skipToMain': 'Ana içeriğe geç',
   'history.segments': '{{count}} seg.',
   'history.hasSummary': 'Özet',
   'history.draftBadge': 'Taslak',

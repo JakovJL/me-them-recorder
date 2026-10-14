@@ -128,6 +128,48 @@ export function shiftMonth(year, month, delta) {
 }
 
 /**
+ * The month grid chunked into calendar weeks (arrays of monthGrid cells), so
+ * the component can render one role="row" per week without duplicating the
+ * grid math. Same cells as monthGrid, same Monday start.
+ */
+export function monthWeeks(year, month, weekStart = 1) {
+  const cells = monthGrid(year, month, weekStart);
+  const weeks = [];
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+  return weeks;
+}
+
+/**
+ * Live "today" key for calendar views: pushed immediately, again at every
+ * local midnight, and on each return to visibility (a sleeping machine skips
+ * timers). Returns a stop() that clears the timer and the listener.
+ * schedule/clear are injectable for the fake-clock test.
+ */
+export function watchTodayKey(onChange, now = () => new Date(), schedule = setTimeout, clear = clearTimeout) {
+  let timer = null;
+  const tick = () => {
+    const current = now();
+    onChange(dayKey(current));
+    const nextMidnight = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1, 0, 0, 2);
+    if (timer) clear(timer);
+    timer = schedule(tick, Math.max(0, nextMidnight - current));
+  };
+  tick();
+  const onVisibility = () => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') tick();
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibility);
+  }
+  return () => {
+    if (timer) clear(timer);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibility);
+    }
+  };
+}
+
+/**
  * Fixed, month-independent heat buckets: a given day count always renders the
  * same intensity no matter which month is visible (1 → 4, 0 = no meetings).
  */

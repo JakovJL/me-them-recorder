@@ -669,7 +669,7 @@ export default {
   'history.noResultsTitle': 'Không tìm thấy gì',
   'history.noResultsDesc': 'Thử thay đổi truy vấn tìm kiếm.',
   'history.unknownDate': 'Ngày không xác định',
-  'history.openAria': 'Mở cuộc họp từ {{date}}',
+  'a11y.skipToMain': 'Tới nội dung chính',
   'history.segments': '{{count}} đoạn',
   'history.hasSummary': 'Tóm tắt',
   'history.draftBadge': 'Bản nháp',

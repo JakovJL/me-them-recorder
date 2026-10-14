@@ -669,7 +669,7 @@ export default {
   'history.noResultsTitle': 'No se encontró nada',
   'history.noResultsDesc': 'Pruebe a cambiar la consulta de búsqueda.',
   'history.unknownDate': 'Fecha desconocida',
-  'history.openAria': 'Abrir reunión del {{date}}',
+  'a11y.skipToMain': 'Ir al contenido principal',
   'history.segments': '{{count}} seg.',
   'history.hasSummary': 'Resumen',
   'history.draftBadge': 'Borrador',

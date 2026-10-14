@@ -66,3 +66,37 @@ describe('workspace tabs signal readiness without width-shifting pills', () => {
     assert.doesNotMatch(row, /class:fits=|Sparkles size=\{11\}|quant-fit/);
   });
 });
+
+describe('stage 2: APG tabs and shell wiring', () => {
+  test('workspace tabs link ids, rove tabindex and answer arrow/Home/End keys', () => {
+    const src = component('MeetingWorkspace.svelte');
+    for (const name of ['transcript', 'summary', 'questions', 'participation']) {
+      assert.match(src, new RegExp(`id="workspace-tab-${name}"`), `${name} tab id`);
+      assert.match(src, new RegExp(`aria-controls="workspace-panel-${name}"`), `${name} tab controls`);
+      assert.match(src, new RegExp(`id="workspace-panel-${name}"`), `${name} panel id`);
+      assert.match(src, new RegExp(`aria-labelledby="workspace-tab-${name}"`), `${name} panel labelledby`);
+      assert.match(src, new RegExp(`tabindex=\\{\\$meetingTab === '${name}' \\? 0 : -1\\}`), `${name} roving tabindex`);
+    }
+    // Automatic activation with permanently mounted panes: focus and store
+    // move together; Enter/Space stay native.
+    assert.match(src, /onTablistKeydown/);
+    assert.match(src, /'ArrowLeft', 'ArrowRight', 'Home', 'End'/);
+    assert.match(src, /meetingTab\.set\(tabs\[next\]\.dataset\.tab\)/);
+    assert.doesNotMatch(src, /on:keydown=\{[^}]*Enter/, 'no synthetic Enter handling on tabs');
+  });
+
+  test('the shell offers skip-to-main and per-view headings', () => {
+    const app = readFileSync(join(here, '..', 'src', 'App.svelte'), 'utf8');
+    // A button (not an anchor): the handler must never touch location.hash,
+    // which carries the boot theme/locale fragment.
+    assert.match(app, /<button class="skip-link" type="button" on:click=\{skipToMain\}/);
+    assert.match(app, /mainEl\?\.focus\(\)/);
+    assert.match(app, /<main class="content" bind:this=\{mainEl\} tabindex="-1">/);
+    assert.doesNotMatch(app, /href="#/);
+    const recorder = component('Recorder.svelte');
+    assert.match(recorder, /<h2 class="sr-only">\{\$t\('recorder\.ariaRecord'\)\}<\/h2>/);
+    // History and the meeting workspace render their own visible h2s.
+    assert.match(component('HistoryView.svelte'), /<h2>\{\$t\('history\.title'\)\}<\/h2>/);
+    assert.match(component('MeetingWorkspace.svelte'), /<h2 class="head-name"/);
+  });
+});

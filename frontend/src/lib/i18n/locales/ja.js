@@ -669,7 +669,7 @@ export default {
   'history.noResultsTitle': '見つかりませんでした',
   'history.noResultsDesc': '検索条件を変更してみてください。',
   'history.unknownDate': '日付不明',
-  'history.openAria': '{{date}} の会議を開く',
+  'a11y.skipToMain': 'メインコンテンツへスキップ',
   'history.segments': '{{count}} セグ.',
   'history.hasSummary': '要約',
   'history.draftBadge': '下書き',

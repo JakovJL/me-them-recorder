@@ -1,11 +1,11 @@
 <script>
-  import { createEventDispatcher } from 'svelte';
+  import { createEventDispatcher, onMount, tick } from 'svelte';
   import { Calendar, ChevronLeft, ChevronRight } from 'lucide-svelte';
   import { t, nt, locale } from '../lib/i18n.svelte.js';
   import { meetings } from '../lib/store.js';
   import Expandable from './Expandable.svelte';
   import {
-    dateLabel, dayHeat, dayKey, meetingsByDay, monthGrid, monthLabel, shiftMonth, weekdayLabels,
+    dateLabel, dayHeat, dayKey, meetingsByDay, monthWeeks, monthLabel, shiftMonth, weekdayLabels, watchTodayKey,
   } from '../lib/calendar.js';
 
   // YYYY-MM-DD day selected in the parent HistoryView, or null for "all days".
@@ -20,14 +20,38 @@
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
   })();
+  // Day to focus after the next month render (arrow navigation that crossed
+  // a month edge): the {#key} remount destroys the focused button, so the
+  // focus request waits for the fresh DOM. Cleared once consumed.
+  let pendingFocusKey = null;
+  let gridEl = null;
+  // "Today" follows the wall clock: refreshed on mount, at each local
+  // midnight, and when the window becomes visible again (sleeping machines
+  // skip timers).
+  let todayKey = dayKey(new Date());
 
   $: counts = meetingsByDay($meetings);
-  $: grid = monthGrid(cursor.year, cursor.month);
-  $: todayKey = dayKey(new Date());
+  $: weeks = monthWeeks(cursor.year, cursor.month);
   $: weekdays = weekdayLabels($locale);
   // Re-keyed on month change so the grid replays the quiet .mount-fade
   // entrance (killed by motion-off / prefers-reduced-motion).
   $: monthKey = `${cursor.year}-${cursor.month}`;
+  // Roving tabindex anchor: the selected day when visible, else today, else
+  // the first of the month — exactly one day button per grid is tabbable.
+  $: dayCells = weeks.flat().filter((cell) => cell.key);
+  $: rovingKey = dayCells.some((c) => c.key === selectedDate)
+    ? selectedDate
+    : dayCells.some((c) => c.key === todayKey)
+      ? todayKey
+      : dayCells[0]?.key || null;
+  // Focus hand-off after a month remount (see pendingFocusKey).
+  $: if (pendingFocusKey) {
+    const key = pendingFocusKey;
+    pendingFocusKey = null;
+    focusDayNow(key);
+  }
+
+  onMount(() => watchTodayKey((key) => (todayKey = key)));
 
   function toggle() {
     open = !open;
@@ -48,6 +72,40 @@
 
   function selectDay(key) {
     dispatch('select', key);
+  }
+
+  async function focusDayNow(key) {
+    await tick();
+    gridEl?.querySelector(`[data-day="${key}"]`)?.focus();
+  }
+
+  // APG calendar keys on the day buttons: arrows step a day / a week, Home /
+  // End jump to the week's first / last day. Crossing a month edge switches
+  // the month and moves focus to the same date in the fresh grid; the month
+  // nav buttons keep focus on themselves.
+  function onGridKeydown(event) {
+    const button = event.target.closest?.('.day:not(.blank)');
+    if (!button) return;
+    const [year, month, day] = button.dataset.day.split('-').map(Number);
+    const date = new Date(year, month - 1, day);
+    let target = null;
+    switch (event.key) {
+      case 'ArrowLeft': target = new Date(year, month - 1, day - 1); break;
+      case 'ArrowRight': target = new Date(year, month - 1, day + 1); break;
+      case 'ArrowUp': target = new Date(year, month - 1, day - 7); break;
+      case 'ArrowDown': target = new Date(year, month - 1, day + 7); break;
+      case 'Home': target = new Date(year, month - 1, day - ((date.getDay() + 6) % 7)); break;
+      case 'End': target = new Date(year, month - 1, day - ((date.getDay() + 6) % 7) + 6); break;
+      default: return;
+    }
+    event.preventDefault();
+    const key = dayKey(target);
+    if (target.getFullYear() !== cursor.year || target.getMonth() !== cursor.month) {
+      pendingFocusKey = key;
+      cursor = { year: target.getFullYear(), month: target.getMonth() };
+    } else {
+      focusDayNow(key);
+    }
   }
 </script>
 
@@ -77,7 +135,9 @@
           aria-label={$t('history.calendarPrevMonth')}
           title={$t('history.calendarPrevMonth')}
         ><ChevronLeft size={15} /></button>
-        <strong>{monthLabel(cursor.year, cursor.month, $locale)}</strong>
+        <!-- aria-live: a month switched from the nav buttons (focus stays on
+             them) is still announced to assistive tech. -->
+        <strong aria-live="polite">{monthLabel(cursor.year, cursor.month, $locale)}</strong>
         <button
           class="btn btn-icon btn-sm nav"
           on:click={() => shift(1)}
@@ -91,33 +151,51 @@
           <div class="cal-weekdays" aria-hidden="true">
             {#each weekdays as label}<span class="eyebrow">{label}</span>{/each}
           </div>
-          <div class="cal-grid" role="grid" aria-label={monthLabel(cursor.year, cursor.month, $locale)}>
-            {#each grid as cell, i (cell.key || `blank-${i}`)}
-              {#if cell.key}
-                {@const count = counts[cell.key] || 0}
-                {@const heat = dayHeat(count)}
-                <button
-                  class="day"
-                  class:heat-1={heat === 1}
-                  class:heat-2={heat === 2}
-                  class:heat-3={heat === 3}
-                  class:heat-4={heat === 4}
-                  class:today={cell.key === todayKey}
-                  class:selected={cell.key === selectedDate}
-                  role="gridcell"
-                  aria-label={$nt('history.calendarDayMeetings', count, {
-                    date: dateLabel(cell.key, $locale),
-                    count,
-                  })}
-                  title={$nt('history.calendarDayMeetings', count, {
-                    date: dateLabel(cell.key, $locale),
-                    count,
-                  })}
-                  on:click={() => selectDay(cell.key)}
-                >{cell.day}</button>
-              {:else}
-                <span class="day blank" role="gridcell" aria-hidden="true"></span>
-              {/if}
+          <div
+            class="cal-grid"
+            role="grid"
+            aria-label={monthLabel(cursor.year, cursor.month, $locale)}
+            bind:this={gridEl}
+            on:keydown={onGridKeydown}
+          >
+            {#each weeks as week}
+              <div class="cal-row" role="row">
+                {#each week as cell}
+                  {#if cell.key}
+                    {@const count = counts[cell.key] || 0}
+                    {@const heat = dayHeat(count)}
+                    <div
+                      class="cal-cell"
+                      role="gridcell"
+                      aria-selected={cell.key === selectedDate || undefined}
+                      aria-current={cell.key === todayKey ? 'date' : undefined}
+                    >
+                      <button
+                        class="day"
+                        class:heat-1={heat === 1}
+                        class:heat-2={heat === 2}
+                        class:heat-3={heat === 3}
+                        class:heat-4={heat === 4}
+                        class:today={cell.key === todayKey}
+                        class:selected={cell.key === selectedDate}
+                        data-day={cell.key}
+                        tabindex={cell.key === rovingKey ? 0 : -1}
+                        aria-label={$nt('history.calendarDayMeetings', count, {
+                          date: dateLabel(cell.key, $locale),
+                          count,
+                        })}
+                        title={$nt('history.calendarDayMeetings', count, {
+                          date: dateLabel(cell.key, $locale),
+                          count,
+                        })}
+                        on:click={() => selectDay(cell.key)}
+                      >{cell.day}</button>
+                    </div>
+                  {:else}
+                    <div class="cal-cell" role="gridcell"><span class="day blank" aria-hidden="true"></span></div>
+                  {/if}
+                {/each}
+              </div>
             {/each}
           </div>
         </div>
@@ -171,15 +249,20 @@
 
   .cal-weekdays, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
   .cal-weekdays { margin-bottom: 4px; }
+  /* One role="row" per calendar week; rows lay out through the parent grid. */
+  .cal-row { display: contents; }
   /* Silk-screen weekday initials: mono, uppercase, tracked — the label voice
      of the desk. */
   .cal-weekdays span {
     text-align: center;
   }
 
+  .cal-cell { min-width: 0; aspect-ratio: 1; display: grid; }
+
   .day {
+    width: 100%;
+    height: 100%;
     min-width: 0;
-    aspect-ratio: 1;
     display: grid;
     place-items: center;
     border-radius: var(--radius-sm);
@@ -191,8 +274,11 @@
     font-variant-numeric: tabular-nums;
   }
   .day.blank { cursor: default; }
-  .day:hover:not(.blank) { background: var(--surface-subtle); }
-  .day:active:not(.blank) { background: var(--surface-chip); }
+  .day:not(.blank):hover { background: var(--surface-subtle); }
+  .day:not(.blank):active { background: var(--surface-chip); }
+  /* Roving focus ring in the same accent inset the selected day uses. */
+  .day:not(.blank):focus-visible { box-shadow: inset 0 0 0 2px var(--accent); outline: none; }
+  /* "Today" is the wall-clock marker; .selected is the user's active filter. */
   .day.today { box-shadow: inset 0 0 0 1px var(--accent); }
   .day.selected { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
   /* Heat lives on the number first: the more meetings in a day, the warmer and

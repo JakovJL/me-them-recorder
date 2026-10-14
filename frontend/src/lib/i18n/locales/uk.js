@@ -669,7 +669,7 @@ export default {
   'history.noResultsTitle': 'Нічого не знайдено',
   'history.noResultsDesc': 'Спробуйте змінити пошуковий запит.',
   'history.unknownDate': 'Невідома дата',
-  'history.openAria': 'Відкрити зустріч від {{date}}',
+  'a11y.skipToMain': 'Перейти до основного',
   'history.segments': '{{count}} сегм.',
   'history.hasSummary': 'Підсумок',
   'history.draftBadge': 'Чернетка',

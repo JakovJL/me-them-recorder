@@ -39,6 +39,24 @@
 
   let exporting = false;
 
+  // APG tabs: one tab stop (the active tab), Arrow/Home/End move focus and
+  // activate — automatic activation is safe here because every pane stays
+  // mounted, so switching never loses scroll/search/selection.
+  function onTablistKeydown(event) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const current = event.target.closest('[role="tab"]');
+    if (!current) return;
+    const tabs = [...event.currentTarget.querySelectorAll('[role="tab"]')];
+    const index = tabs.indexOf(current);
+    let next;
+    if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = tabs.length - 1;
+    else next = (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    event.preventDefault();
+    meetingTab.set(tabs[next].dataset.tab);
+    tabs[next].focus();
+  }
+
   async function exportMeeting() {
     if (exporting || !$currentMeeting?.stem || !$transcript.length) return;
     exporting = true;
@@ -80,10 +98,14 @@
     {/if}
   </header>
 
-  <div class="tabs" role="tablist" aria-label={$t('workspace.title')}>
+  <div class="tabs" role="tablist" aria-label={$t('workspace.title')} on:keydown={onTablistKeydown}>
     <button
       class:active={$meetingTab === 'transcript'}
+      id="workspace-tab-transcript"
+      data-tab="transcript"
       aria-selected={$meetingTab === 'transcript'}
+      aria-controls="workspace-panel-transcript"
+      tabindex={$meetingTab === 'transcript' ? 0 : -1}
       role="tab"
       on:click={() => meetingTab.set('transcript')}
     >
@@ -92,7 +114,11 @@
     <button
       class:active={$meetingTab === 'summary'}
       class:ready={!!$analysis}
+      id="workspace-tab-summary"
+      data-tab="summary"
       aria-selected={$meetingTab === 'summary'}
+      aria-controls="workspace-panel-summary"
+      tabindex={$meetingTab === 'summary' ? 0 : -1}
       role="tab"
       title={$analysis ? $t('workspace.summaryReady') : undefined}
       on:click={() => meetingTab.set('summary')}
@@ -102,7 +128,11 @@
     <button
       class:active={$meetingTab === 'questions'}
       class:ready={questionCount > 0}
+      id="workspace-tab-questions"
+      data-tab="questions"
       aria-selected={$meetingTab === 'questions'}
+      aria-controls="workspace-panel-questions"
+      tabindex={$meetingTab === 'questions' ? 0 : -1}
       role="tab"
       on:click={() => meetingTab.set('questions')}
     >
@@ -112,7 +142,11 @@
       <button
         class:active={$meetingTab === 'interview'}
         class:ready={interviewCount > 0}
+        id="workspace-tab-interview"
+        data-tab="interview"
         aria-selected={$meetingTab === 'interview'}
+        aria-controls="workspace-panel-interview"
+        tabindex={$meetingTab === 'interview' ? 0 : -1}
         role="tab"
         on:click={() => meetingTab.set('interview')}
       >
@@ -121,7 +155,11 @@
     {/if}
     <button
       class:active={$meetingTab === 'participation'}
+      id="workspace-tab-participation"
+      data-tab="participation"
       aria-selected={$meetingTab === 'participation'}
+      aria-controls="workspace-panel-participation"
+      tabindex={$meetingTab === 'participation' ? 0 : -1}
       role="tab"
       on:click={() => meetingTab.set('participation')}
     >
@@ -130,21 +168,21 @@
   </div>
 
   <div class="panel">
-    <div class="pane mount-fade" class:active={$meetingTab === 'transcript'} role="tabpanel">
+    <div class="pane mount-fade" class:active={$meetingTab === 'transcript'} id="workspace-panel-transcript" aria-labelledby="workspace-tab-transcript" role="tabpanel">
       <TranscriptView />
     </div>
-    <div class="pane mount-fade" class:active={$meetingTab === 'summary'} role="tabpanel">
+    <div class="pane mount-fade" class:active={$meetingTab === 'summary'} id="workspace-panel-summary" aria-labelledby="workspace-tab-summary" role="tabpanel">
       <SummaryView />
     </div>
-    <div class="pane mount-fade" class:active={$meetingTab === 'questions'} role="tabpanel">
+    <div class="pane mount-fade" class:active={$meetingTab === 'questions'} id="workspace-panel-questions" aria-labelledby="workspace-tab-questions" role="tabpanel">
       <QuestionsView />
     </div>
     {#if interviewTab}
-      <div class="pane mount-fade interview-pane" class:active={$meetingTab === 'interview'} role="tabpanel">
+      <div class="pane mount-fade interview-pane" class:active={$meetingTab === 'interview'} id="workspace-panel-interview" aria-labelledby="workspace-tab-interview" role="tabpanel">
         <InterviewPanel readonly />
       </div>
     {/if}
-    <div class="pane mount-fade" class:active={$meetingTab === 'participation'} role="tabpanel">
+    <div class="pane mount-fade" class:active={$meetingTab === 'participation'} id="workspace-panel-participation" aria-labelledby="workspace-tab-participation" role="tabpanel">
       <ParticipationView />
     </div>
   </div>

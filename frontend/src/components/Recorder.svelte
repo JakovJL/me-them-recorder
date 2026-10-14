@@ -739,6 +739,10 @@
 </script>
 
 <section class="recorder" class:live={live && !tapeVisible}>
+  <!-- Screen-reader view heading: each view owns an h2 (history and the
+       meeting workspace render their own), so heading navigation covers the
+       recorder too without adding visible chrome. -->
+  <h2 class="sr-only">{$t('recorder.ariaRecord')}</h2>
   {#if processing && $transcriptionSession}
     <TranscriptionProgress session={$transcriptionSession} stage={$transcriptionStage} progress={$transcriptionProgress} />
   {:else if currentBatchJob && $batchTranscriptionSession}

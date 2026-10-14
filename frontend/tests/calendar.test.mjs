@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import {
   dateLabel, dayHeat, dayKey, intlLocale, meetingDay, meetingInPeriod,
   meetingRecencyBucket, meetingRecencyGroups, meetingsByDay,
-  monthGrid, monthLabel, periodStartKey, shiftMonth, weekdayLabels,
+  monthGrid, monthLabel, monthWeeks, periodStartKey, shiftMonth, weekdayLabels,
+  watchTodayKey,
 } from '../src/lib/calendar.js';
 import { formatDateTime } from '../src/lib/format.js';
 import { translatePlural } from '../src/lib/i18n/index.js';
@@ -537,6 +538,76 @@ describe('mounted history search', () => {
       await unmount(instance);
     }
   });
+
+  test('meeting rows expose one native open button and sibling actions (stage 2)', async () => {
+    const instance = await openHistory([
+      { stem: 'row-a', title: 'Row A', saved_at: '2026-08-08T10:30:00', duration: 61, segment_count: 3 },
+    ]);
+    try {
+      document.querySelectorAll('.period-seg button')[0].click();
+      await tick();
+      const row = document.querySelector('.meeting');
+      assert.ok(row, 'a meeting row renders');
+      assert.notEqual(row.getAttribute('role'), 'button', 'the container is not interactive');
+      const open = row.querySelector('.meeting-open');
+      assert.equal(open.tagName, 'BUTTON', 'opening is a native button');
+      for (const action of row.querySelectorAll('.copy-btn, .rename-btn, .delete-btn')) {
+        assert.equal(action.tagName, 'BUTTON');
+        assert.ok(!open.contains(action), 'actions are siblings, never nested in the open button');
+      }
+      const labelled = open.getAttribute('aria-labelledby');
+      assert.ok(labelled && document.getElementById(labelled), 'aria-labelledby resolves to the title');
+      const described = open.getAttribute('aria-describedby');
+      assert.ok(described && document.getElementById(described), 'aria-describedby resolves to the metadata');
+    } finally {
+      await unmount(instance);
+    }
+  });
+
+  test('the day grid roves with arrow keys and crosses the month edge (stage 2)', async () => {
+    const instance = await openHistory([]);
+    const settle = async () => {
+      await tick();
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    try {
+      document.querySelector('.calendar-toggle').click();
+      await settle();
+      const grid = document.querySelector('.cal-grid');
+      assert.ok(grid, 'the grid renders once the panel opens');
+      assert.equal(grid.getAttribute('role'), 'grid');
+      assert.ok(grid.querySelector('[role="row"]'), 'weeks render as rows');
+      // Exactly one roving tab stop (today, in the current month).
+      const roving = [...grid.querySelectorAll('.day[data-day][tabindex="0"]')];
+      assert.equal(roving.length, 1);
+      // ArrowRight steps one calendar day, month edge included.
+      const now = new Date();
+      const plusDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      const expected = keyOf(plusDay.getFullYear(), plusDay.getMonth(), plusDay.getDate());
+      roving[0].focus();
+      roving[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      await settle();
+      assert.equal(document.activeElement?.dataset.day, expected);
+      // ArrowRight from the last day of the month switches the month and
+      // lands focus on the 1st (the remounted grid must not eat the focus).
+      const monthBefore = document.querySelector('.cal-head strong').textContent;
+      const days = [...document.querySelectorAll('.cal-grid .day[data-day]')];
+      const last = days[days.length - 1];
+      const [y, m, d] = last.dataset.day.split('-').map(Number);
+      const nextFirst = new Date(y, m - 1, d + 1);
+      const nextKey = keyOf(nextFirst.getFullYear(), nextFirst.getMonth(), nextFirst.getDate());
+      last.focus();
+      last.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      await settle();
+      const monthAfter = document.querySelector('.cal-head strong').textContent;
+      assert.notEqual(monthAfter, monthBefore, 'the visible month shifted at the edge');
+      assert.equal(document.activeElement?.dataset.day, nextKey);
+      assert.equal(document.activeElement?.tagName, 'BUTTON');
+    } finally {
+      await unmount(instance);
+    }
+  });
 });
 
 describe('plural calendar day labels (translatePlural)', () => {
@@ -603,5 +674,62 @@ describe('plural calendar day labels (translatePlural)', () => {
     assert.match(composed('de', 1), /^1 Besprechung — Samstag, 8\. August 2026$/);
     assert.equal(composed('zh', 1), '1 次会议 — 2026年8月8日星期六');
     assert.equal(composed('ja', 1), '1 件の会議 — 2026年8月8日土曜日');
+  });
+});
+
+describe('monthWeeks (stage 2 grid rows)', () => {
+  test('chunks the month grid into whole 7-cell weeks with the same cells', () => {
+    const weeks = monthWeeks(2026, 9); // October 2026 starts on a Thursday
+    const flat = monthGrid(2026, 9);
+    assert.equal(weeks.length, flat.length / 7);
+    assert.deepEqual(weeks.flat(), flat);
+    for (const week of weeks) assert.equal(week.length, 7);
+  });
+
+  test('December and January chunk without leftovers across the year edge', () => {
+    assert.equal(monthWeeks(2026, 11).flat().length % 7, 0);
+    assert.equal(monthWeeks(2027, 0).flat().length % 7, 0);
+    assert.equal(monthWeeks(2026, 11).length, 5); // Dec 2026: Mon start, 31 days
+    assert.equal(monthWeeks(2027, 0).length, 5);  // Jan 2027: Friday start
+  });
+});
+
+describe('watchTodayKey (stage 2 live today)', () => {
+  test('pushes the current key and recomputes at each local midnight', () => {
+    let now = new Date(2026, 9, 14, 23, 59, 0);
+    const seen = [];
+    const timers = [];
+    const stop = watchTodayKey(
+      (key) => seen.push(key),
+      () => now,
+      (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+      () => {},
+    );
+    try {
+      assert.deepEqual(seen, ['2026-10-14']);
+      // Scheduled just past the next midnight (the 2 s guard past 00:00).
+      assert.equal(timers.length, 1);
+      assert.equal(timers[0].ms, 62_000);
+      // 23:59:00 fires → 00:00:02 of the next day, then schedules a full day.
+      now = new Date(2026, 9, 15, 0, 0, 2);
+      timers[0].fn();
+      assert.deepEqual(seen, ['2026-10-14', '2026-10-15']);
+      assert.equal(timers.length, 2);
+      assert.equal(timers[1].ms, 86_400_000);
+    } finally {
+      stop();
+    }
+  });
+
+  test('stop() clears the pending midnight timer', () => {
+    const cleared = [];
+    const stop = watchTodayKey(
+      () => {},
+      () => new Date(2026, 0, 1, 12),
+      (fn, ms) => ({ fn, ms }),
+      (t) => cleared.push(t),
+    );
+    stop();
+    assert.equal(cleared.length, 1);
   });
 });

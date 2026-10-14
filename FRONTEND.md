@@ -455,7 +455,13 @@ untouched. The backend never performs translation.
 
 Layout shell: `TopBar` + flex `layout` (`Sidebar` + `content` +
 `RightSidebar`) + the dialogs + the single global `Toasts` layer above
-modal dialogs. The Space-bar start/stop shortcut is suppressed while the
+modal dialogs. A skip-to-content button is the document's first tab
+stop — off-screen until focused, then a real pill; it is a button (not
+an anchor) so its handler never touches `location.hash`, which carries
+the boot theme/locale fragment, and it focuses the programmatically
+focusable `main`. Every view owns an `h2` (History and the meeting
+workspace render their own; the recorder's is screen-reader-only via
+`recorder.ariaRecord`). The Space-bar start/stop shortcut is suppressed while the
 first-run guide is open. Switching `view` replays the shared `.mount-fade`
 quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 
@@ -945,7 +951,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   search with the shared `focus-halo` wrapper, provenance chips (`transcriptionModelLabel`, omitted without
   provenance), excerpt and badges, copy/rename/delete revealed on row
   hover or keyboard focus, themed `ConfirmDialog` for rename (prompt) and
-  delete (danger). The calendar panel and the rolling recency segment
+  delete (danger). Each row is a plain card: one native **open** button
+  (named `aria-labelledby` the title-or-date heading, metadata and excerpt
+  via `aria-describedby`, disabled while busy/opening so Enter/Space are
+  platform-native and fire exactly once) with copy/rename/delete as
+  SIBLING icon buttons — never nested interactives. The calendar panel and the rolling recency segment
   compose with the text search as AND; every entry into the view starts
   on `week` (the view remounts per `{#key $view}`), so a long history
   renders in full only when the user picks «Всё»; a picked calendar day
@@ -960,9 +970,23 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `MeetingsCalendar.svelte` — the month heat plate: fixed
   month-independent buckets, a warm digit plus a faint same-hue tint,
   Monday-start grid, localized labels, month navigation, `.mount-fade`
-  on month change.
+  on month change. APG day grid (`grid`/`row`/`gridcell` with a button
+  per day, `aria-selected` on the selected cell and `aria-current="date"`
+  on today): one roving tab stop (selected day, else today, else the
+  1st), Arrow keys step a day/week and Home/End jump to the week's
+  edges — crossing a month edge switches the month and refocuses the
+  same date in the remounted grid, while the nav buttons keep focus on
+  themselves and the month heading is `aria-live` so the switch is
+  announced. "Today" follows the wall clock (`watchTodayKey`: refreshed
+  at each local midnight and on visibility return; cleaned up on
+  unmount) instead of freezing at the mount-time key.
 - `MeetingWorkspace.svelte` — the persistent tab shell (transcript /
-  summary / questions / participation). Readiness is the label color, not
+  summary / questions / participation). Tabs follow the APG pattern:
+  tab↔panel ids are wired through `aria-controls`/`aria-labelledby`, one
+  roving tab stop, and Arrow/Home/End move focus with automatic
+  activation (every pane stays mounted, so switching never loses
+  scroll/search/selection; hidden panes are `display:none` and out of
+  the focus/AT tree). Readiness is the label color, not
   a badge — the row never shifts. Markdown export includes the current
   generated analysis even before its separate save (the one-file
   `.export.md`); the actions also open the results folder containing it.

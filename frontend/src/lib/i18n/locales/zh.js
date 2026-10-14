@@ -669,7 +669,7 @@ export default {
   'history.noResultsTitle': '未找到结果',
   'history.noResultsDesc': '请尝试更改搜索条件。',
   'history.unknownDate': '未知日期',
-  'history.openAria': '打开 {{date}} 的会议',
+  'a11y.skipToMain': '跳到主要内容',
   'history.segments': '{{count}} 段',
   'history.hasSummary': '摘要',
   'history.draftBadge': '草稿',

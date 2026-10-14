@@ -669,7 +669,7 @@ export default {
   'history.noResultsTitle': 'Nic nie znaleziono',
   'history.noResultsDesc': 'Spróbuj zmienić zapytanie.',
   'history.unknownDate': 'Nieznana data',
-  'history.openAria': 'Otwórz spotkanie z {{date}}',
+  'a11y.skipToMain': 'Przejdź do treści głównej',
   'history.segments': '{{count}} segm.',
   'history.hasSummary': 'Podsumowanie',
   'history.draftBadge': 'Wersja robocza',

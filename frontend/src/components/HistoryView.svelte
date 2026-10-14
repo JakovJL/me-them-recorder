@@ -139,8 +139,7 @@
     }
   }
 
-  function deleteMeeting(meeting, event) {
-    event.stopPropagation();
+  function deleteMeeting(meeting) {
     if (locked) return;
     deleteTarget = meeting;
   }
@@ -165,8 +164,7 @@
     }
   }
 
-  async function copyMeeting(meeting, event) {
-    event.stopPropagation();
+  async function copyMeeting(meeting) {
     try {
       const result = await call('copy_saved_meeting', meeting.stem);
       showToast(
@@ -180,8 +178,7 @@
     }
   }
 
-  function renameMeeting(meeting, event) {
-    event.stopPropagation();
+  function renameMeeting(meeting) {
     if (locked) return;
     renameTarget = meeting;
   }
@@ -275,56 +272,55 @@
         {#each group.items as meeting (meeting.stem)}
         {@const glyph = GLYPH_BY_ID[meeting.analysis_icon] || FileText}
         {@const modelLabel = transcriptionModelLabel(meeting.transcription)}
-        <div
-          class="meeting panel"
-          role="button"
-          tabindex="0"
-          on:click={() => openMeeting(meeting)}
-          on:keydown={(e) => {
-            if (e.currentTarget !== e.target) return;
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMeeting(meeting); }
-          }}
-          aria-disabled={busy || Boolean(opening)}
-          aria-label={$t('history.openAria', {
-            date: formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate'),
-          })}
-        >
-          <span class="file-icon"><svelte:component this={glyph} size={20} /></span>
-          <span class="meeting-copy">
-            <strong>{meeting.title || formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate')}</strong>
-            <span class="hint meta">
-              <span><Clock3 size={13} />{formatDuration(meeting.duration)}</span>
-              <span>{$t('history.segments', { count: meeting.segment_count })}</span>
-              {#if modelLabel}
-                <span class="model" title={$t('sidebar.model')} aria-label={$t('sidebar.model')}>
-                  <Cpu size={13} />{modelLabel}
-                </span>
-              {/if}
-              {#if meeting.draft}<span class="draft" title={$t('history.draftBadge')}><PencilLine size={12} />{$t('history.draftBadge')}</span>{/if}
-              {#if meeting.has_analysis}<span class="summary"><Sparkles size={12} />{$t('history.hasSummary')}</span>{/if}
-              {#if meeting.has_qa}<span class="summary"><MessageCircle size={12} />{$t('history.hasQa')}</span>{/if}
+        {@const metaId = `meeting-meta-${meeting.stem}`}
+        {@const titleId = `meeting-title-${meeting.stem}`}
+        {@const name = meeting.title || formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate')}
+        <div class="meeting panel">
+          <button
+            class="meeting-open focus-halo"
+            type="button"
+            on:click={() => openMeeting(meeting)}
+            disabled={busy || opening === meeting.stem}
+            aria-labelledby={titleId}
+            aria-describedby={metaId}
+          >
+            <span class="file-icon"><svelte:component this={glyph} size={20} /></span>
+            <span class="meeting-copy">
+              <strong id={titleId}>{name}</strong>
+              <span class="hint meta" id={metaId}>
+                <span><Clock3 size={13} />{formatDuration(meeting.duration)}</span>
+                <span>{$t('history.segments', { count: meeting.segment_count })}</span>
+                {#if modelLabel}
+                  <span class="model" title={$t('sidebar.model')} aria-label={$t('sidebar.model')}>
+                    <Cpu size={13} />{modelLabel}
+                  </span>
+                {/if}
+                {#if meeting.draft}<span class="draft" title={$t('history.draftBadge')}><PencilLine size={12} />{$t('history.draftBadge')}</span>{/if}
+                {#if meeting.has_analysis}<span class="summary"><Sparkles size={12} />{$t('history.hasSummary')}</span>{/if}
+                {#if meeting.has_qa}<span class="summary"><MessageCircle size={12} />{$t('history.hasQa')}</span>{/if}
+              </span>
+              <span class="excerpt">{meeting.excerpt || $t('history.noExcerpt')}</span>
             </span>
-            <span class="excerpt">{meeting.excerpt || $t('history.noExcerpt')}</span>
-          </span>
-          <span class="open-state">
-            {#if opening === meeting.stem}<RefreshCw size={17} class="spin" />{:else}<ChevronRight size={19} />{/if}
-          </span>
+            <span class="open-state">
+              {#if opening === meeting.stem}<RefreshCw size={17} class="spin" />{:else}<ChevronRight size={19} />{/if}
+            </span>
+          </button>
           <button
             class="btn btn-icon copy-btn"
-            on:click={(e) => copyMeeting(meeting, e)}
+            on:click={() => copyMeeting(meeting)}
             aria-label={$t('history.copyAll')}
             title={$t('history.copyAll')}
           ><Copy size={14} /></button>
           <button
             class="btn btn-icon rename-btn"
-            on:click={(e) => renameMeeting(meeting, e)}
+            on:click={() => renameMeeting(meeting)}
             disabled={locked}
             aria-label={$t('history.rename')}
             title={$t('history.rename')}
           ><Pencil size={14} /></button>
           <button
             class="btn btn-icon delete-btn"
-            on:click={(e) => deleteMeeting(meeting, e)}
+            on:click={() => deleteMeeting(meeting)}
             disabled={locked}
             aria-label={$t('history.delete')}
             title={$t('history.delete')}
@@ -400,8 +396,21 @@
   }
   .day-head:first-child { padding-top: 4px; }
   .day-count { color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-size-micro); }
-  .meeting { width: 100%; padding: 14px; display: flex; align-items: center; gap: 13px; color: var(--text); text-align: left; }
-  .meeting:hover:not(:disabled) { border-color: var(--accent-border-mid); transform: translateY(-1px); }
+  /* The card is a plain container: the whole text area is one native "open"
+     button (Enter/Space come from the platform, exactly one activation),
+     copy/rename/delete are SIBLING buttons — never nested interactives. */
+  .meeting { width: 100%; display: flex; align-items: center; gap: 6px; padding-right: 10px; color: var(--text); }
+  .meeting:hover { border-color: var(--accent-border-mid); transform: translateY(-1px); }
+  .meeting-open {
+    flex: 1; min-width: 0;
+    display: flex; align-items: center; gap: 13px;
+    padding: 14px;
+    border: none; background: transparent;
+    color: inherit; font: inherit; text-align: left;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .meeting-open:disabled { cursor: default; }
   .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(var(--accent-rgb), 0.13); color: var(--accent-ink); }
   .meeting-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
   .meeting-copy strong { font-size: var(--font-size-subheading); letter-spacing: var(--tracking-head); line-height: var(--line-height-tight); }

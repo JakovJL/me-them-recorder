@@ -669,7 +669,7 @@ export default {
   'history.noResultsTitle': '결과를 찾을 수 없습니다',
   'history.noResultsDesc': '검색어를 변경해 보세요.',
   'history.unknownDate': '알 수 없는 날짜',
-  'history.openAria': '{{date}}의 회의 열기',
+  'a11y.skipToMain': '본문으로 건너뛰기',
   'history.segments': '{{count}} 세그.',
   'history.hasSummary': '요약',
   'history.draftBadge': '초안',

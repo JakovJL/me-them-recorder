@@ -666,7 +666,7 @@ export default {
   'history.noResultsTitle': 'Nothing found',
   'history.noResultsDesc': 'Try changing the search query.',
   'history.unknownDate': 'Unknown date',
-  'history.openAria': 'Open meeting from {{date}}',
+  'a11y.skipToMain': 'Skip to main content',
   'history.segments': '{{count}} seg.',
   'history.hasSummary': 'Summary',
   'history.draftBadge': 'Draft',

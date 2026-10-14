@@ -10,6 +10,7 @@
   import { fullscreenShortcut } from './lib/fullscreen.js';
   import { init, setFullscreen } from './lib/bridge.js';
   import { start, stop } from './lib/recorder.js';
+  import { t } from './lib/i18n.svelte.js';
   import TopBar from './components/TopBar.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Recorder from './components/Recorder.svelte';
@@ -56,6 +57,13 @@
 
   function onHotkeyStart() { start('hotkey'); }
   function onHotkeyStop() { stop('hotkey'); }
+
+  let mainEl = null;
+  // Skip-to-content: a button (not an anchor) so the handler never touches
+  // location.hash, which carries the boot theme/locale fragment.
+  function skipToMain() {
+    mainEl?.focus();
+  }
 </script>
 
 <svelte:window
@@ -65,10 +73,11 @@
 />
 
 <div class="app">
+  <button class="skip-link" type="button" on:click={skipToMain}>{$t('a11y.skipToMain')}</button>
   <TopBar />
   <div class="layout">
     <Sidebar />
-    <main class="content">
+    <main class="content" bind:this={mainEl} tabindex="-1">
       {#key $view}
         <div class="view-fade mount-fade">
           {#if $view === 'recorder'}
@@ -95,8 +104,23 @@
 
 <style>
   .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  /* First tab stop: parked off-screen until focused, then a real pill over
+     the top bar. A transform (not display:none) keeps it keyboard-reachable. */
+  .skip-link {
+    position: absolute; top: 8px; left: 10px; z-index: 60;
+    padding: 8px 14px;
+    border: 1px solid var(--accent-border-mid);
+    border-radius: var(--radius-md);
+    background: var(--bg-elev);
+    color: var(--text);
+    font-size: var(--font-size-control);
+    transform: translateY(-300%);
+    transition: transform var(--dur-fast) ease;
+  }
+  .skip-link:focus { transform: none; outline: none; box-shadow: 0 0 0 2px var(--accent); }
   .layout { flex: 1; display: flex; overflow: hidden; }
   .content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .content:focus { outline: none; }
   /* Layout role only; the quiet entrance comes from the shared .mount-fade
      utility in theme.css (killed by motion-off / prefers-reduced-motion). */
   .view-fade {

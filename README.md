@@ -101,7 +101,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1498 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 36 files, 774 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 36 files, 782 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -127,16 +127,21 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.299** — metadata audit fixes
+Planned, not yet published: **v0.1.0-alpha.300** — metadata audit fixes
 (draft-retry data safety, metadata schema v2, MCP provenance/role exposure),
 a low-VRAM pyannote batch cap (no more cuDNN "no engine" deaths on 4 GB
 cards), a compact one-line glossary budget counter in the recording
 panel (the prompt-size fraction and truncation note move to its tooltip),
 interview answer suggestions scoped to the Nemotron streaming engine
 only (the scenario row is hidden on every other engine and Start is
-never blocked there), and a unified idle-column layout (interview card,
+never blocked there), a unified idle-column layout (interview card,
 glossary row, and the transcribe-files action share one width, with
-Prepare… moved onto the Interview toggle row).
+Prepare… moved onto the Interview toggle row), and the UI/a11y stage 2
+pass: history rows rebuilt as one native open button plus sibling
+copy/rename/delete, APG workspace tabs (roving focus, Arrow/Home/End),
+a keyboard-navigable meetings calendar (arrow day navigation, live
+month announcement, wall-clock "today"), and a skip-to-main-content
+first tab stop.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

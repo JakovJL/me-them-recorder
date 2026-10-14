@@ -669,7 +669,7 @@ export default {
   'history.noResultsTitle': 'Tidak ada yang ditemukan',
   'history.noResultsDesc': 'Coba ubah kueri pencarian.',
   'history.unknownDate': 'Tanggal tidak diketahui',
-  'history.openAria': 'Buka rapat dari {{date}}',
+  'a11y.skipToMain': 'Lompat ke konten utama',
   'history.segments': '{{count}} seg.',
   'history.hasSummary': 'Ringkasan',
   'history.draftBadge': 'Draf',

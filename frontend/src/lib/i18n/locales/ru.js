@@ -666,7 +666,7 @@ export default {
   'history.noResultsTitle': 'Ничего не найдено',
   'history.noResultsDesc': 'Попробуйте изменить поисковый запрос.',
   'history.unknownDate': 'Дата неизвестна',
-  'history.openAria': 'Открыть встречу от {{date}}',
+  'a11y.skipToMain': 'Перейти к основному',
   'history.segments': '{{count}} сегм.',
   'history.hasSummary': 'Резюме',
   'history.draftBadge': 'Черновик',
