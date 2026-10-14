@@ -101,7 +101,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1497 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 35 files, 771 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 36 files, 774 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -127,11 +127,11 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.296** — metadata audit fixes
-(draft-retry data safety, meeting metadata schema v2, MCP provenance/role
-exposure) plus a low-VRAM diarization fix: pyannote batch sizes are capped
-on GPUs with ≤ 6 GB, so diarization no longer spills into WDDM shared
-memory and dies with a cuDNN "no engine" error on 4 GB laptop cards.
+Planned, not yet published: **v0.1.0-alpha.297** — metadata audit fixes
+(draft-retry data safety, metadata schema v2, MCP provenance/role exposure),
+a low-VRAM pyannote batch cap (no more cuDNN "no engine" deaths on 4 GB
+cards), and a compact one-line glossary budget counter in the recording
+panel (the prompt-size fraction and truncation note move to its tooltip).
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

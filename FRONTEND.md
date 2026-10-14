@@ -1306,7 +1306,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `GlossaryCounter.svelte` — the read-only budget readout rendered by
   every glossary surface: `Terms N/250 · Prompt M/1024 · Reach the model:
   X/Y`, switching to the warning tone + truncation sentence once the
-  1024-character budget drops terms, plus `Excluded: K`. Consumes
+  1024-character budget drops terms, plus `Excluded: K`. A `compact` prop
+  (the recorder panel's right-aligned one-liner) moves the fraction and
+  the sentence into the `title` tooltip — the fraction measures the
+  already-truncated prompt, so inline it always reads as "fits". Consumes
   `glossaryBudget`; never mutates the list.
 - `TemplatePickerDialog.svelte` — the shared searchable picker for prompt
   seeding, transcript apply, and source-audio re-transcription.

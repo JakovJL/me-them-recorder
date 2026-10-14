@@ -977,7 +977,7 @@
         type="button"
         on:click={() => (glossaryEditorOpen = true)}
       >{$t('glossary.edit')}</button>
-      <GlossaryCounter entries={glossaryCounterEntries} />
+      <GlossaryCounter entries={glossaryCounterEntries} compact />
     </div>
     <GlossaryHubDialog
       mode="meeting"
@@ -1604,8 +1604,8 @@
   }
   .glossary-apply, .glossary-edit { flex: 0 0 auto; white-space: nowrap; }
   .glossary-quick-add { flex: 1 1 12ch; min-width: 0; }
-  .meeting-glossary :global(.glossary-counter) { flex-basis: 100%; order: 4; }
-  .meeting-glossary.has-terms :global(.glossary-counter) { flex-basis: auto; width: 100%; }
+  .meeting-glossary :global(.glossary-counter) { flex-basis: 100%; order: 4; text-align: right; }
+  .meeting-glossary.has-terms :global(.glossary-counter) { flex-basis: auto; width: 100%; text-align: right; }
   .import-btn {
     min-height: 38px; padding: 0 16px; border-radius: var(--radius-full);
     color: var(--text); font-weight: var(--font-weight-semibold);
