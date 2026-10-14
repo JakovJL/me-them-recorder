@@ -10,7 +10,7 @@
   import { settings, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
-  import { t, msg } from '../lib/i18n.svelte.js';
+  import { locale, t, msg } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import { modelCapabilityReadiness, selectTranscriptionModel } from '../lib/local-models.js';
   import {
@@ -156,8 +156,8 @@
   // only bytes and (when the channel reports a real one) speed.
   function progressText(done, total, speedText = '') {
     const line = $t('settings.localModelsProgress', {
-      done: formatBytes(done, $t),
-      total: formatBytes(total, $t),
+      done: formatBytes(done, $t, $locale),
+      total: formatBytes(total, $t, $locale),
       speed: speedText,
     });
     return speedText ? line : line.replace(/[\s·]+$/, '');
@@ -165,7 +165,7 @@
 
   function downloadSpeedText(dl) {
     if (!dl || !Number.isFinite(dl.speed_bps) || dl.speed_bps <= 0) return '';
-    return `${formatBytes(Math.round(dl.speed_bps), $t)}${$t('unit.perSecond')}`;
+    return `${formatBytes(Math.round(dl.speed_bps), $t, $locale)}${$t('unit.perSecond')}`;
   }
 
   // A streaming/native family's live progress or failure. The live download
@@ -309,7 +309,7 @@
       title: $t('dialog.titleDeleteModel'),
       message: $t('settings.localModelsConfirmDelete', {
         name: quant.id,
-        bytes: formatBytes(quant.sizeBytes || quant.downloadBytes, $t),
+        bytes: formatBytes(quant.sizeBytes || quant.downloadBytes, $t, $locale),
       }),
       confirmLabel: $t('dialog.delete'),
       cancelLabel: $t('dialog.cancel'),
@@ -323,7 +323,7 @@
   async function deleteLocalModel(m) {
     const confirmed = await confirmDialog({
       title: $t('dialog.titleDeleteModel'),
-      message: $t('settings.localModelsConfirmDelete', { name: m.name, bytes: formatBytes(m.disk_bytes, $t) }),
+      message: $t('settings.localModelsConfirmDelete', { name: m.name, bytes: formatBytes(m.disk_bytes, $t, $locale) }),
       confirmLabel: $t('dialog.delete'),
       cancelLabel: $t('dialog.cancel'),
       danger: true,
@@ -331,7 +331,7 @@
     if (!confirmed) return;
     const r = await call('delete_model', m.id);
     if (r.ok) {
-      showToast($t('settings.localModelsDeleted', { bytes: formatBytes(r.freed_bytes, $t) }), 'ok');
+      showToast($t('settings.localModelsDeleted', { bytes: formatBytes(r.freed_bytes, $t, $locale) }), 'ok');
     } else {
       showToast($msg(r.error), 'error');
     }
@@ -348,7 +348,7 @@
     if (!confirmed) return;
     const r = await call('clear_all_models');
     if (r.ok) {
-      showToast($t('settings.localModelsDeleted', { bytes: formatBytes(r.freed_bytes, $t) }), 'ok');
+      showToast($t('settings.localModelsDeleted', { bytes: formatBytes(r.freed_bytes, $t, $locale) }), 'ok');
     } else {
       showToast($msg(r.error), 'error');
     }
@@ -524,7 +524,7 @@
     <Expandable open={advancedOpen}>
       <div class="advanced-body">
         <span class="hint">
-          {$t('settings.modelsAdvancedDisk', { bytes: formatBytes(($modelsState.total_bytes || 0) + (liveStreaming.total_bytes || 0), $t) })}
+          {$t('settings.modelsAdvancedDisk', { bytes: formatBytes(($modelsState.total_bytes || 0) + (liveStreaming.total_bytes || 0), $t, $locale) })}
           {#if liveStreaming.runtime?.version}
             · {$t('settings.modelsAdvancedRuntime', { version: liveStreaming.runtime.version })}
           {/if}

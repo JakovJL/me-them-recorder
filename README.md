@@ -101,7 +101,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1498 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 36 files, 789 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 37 files, 799 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -127,7 +127,7 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.301** — metadata audit fixes
+Planned, not yet published: **v0.1.0-alpha.302** — metadata audit fixes
 (draft-retry data safety, metadata schema v2, MCP provenance/role exposure),
 a low-VRAM pyannote batch cap (no more cuDNN "no engine" deaths on 4 GB
 cards), a compact one-line glossary budget counter in the recording
@@ -146,7 +146,12 @@ became keyboard-activatable seek buttons, the audio scrub slider
 announces human time, both question composers carry accessible names,
 Custom API field errors are announced (aria-invalid + alert), stored-key
 and message-log deletion now ask through the themed confirm, delete
-buttons are named as actions, and the clipboard fallback restores focus.
+buttons are named as actions, and the clipboard fallback restores focus,
+plus the UI/a11y stage 5 pass: byte sizes, provider costs (USD, never
+converted), and token counts render their digits in the interface
+language (binary units and precision unchanged), and history/transcript
+search folds with the interface locale so Turkish "İlk" matches a typed
+"ilk".
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

@@ -40,7 +40,7 @@
 
       <div class="meta">
         {#if $updateStatus.published_at}<span class="status-pill">{formatDateTime($updateStatus.published_at, $locale)}</span>{/if}
-        {#if total}<span class="status-pill">{formatBytes(total, $t)}</span>{/if}
+        {#if total}<span class="status-pill">{formatBytes(total, $t, $locale)}</span>{/if}
       </div>
 
       <div class="notes panel">
@@ -61,7 +61,7 @@
         <div class="download-progress">
           <div><span>{$t('update.downloading')}</span>{#if progress !== null}<strong>{Math.round(progress)}%</strong>{/if}</div>
           <div class="track"><ProgressBar label={$t('update.downloading')} {done} {total} large /></div>
-          <small>{formatBytes(done, $t)}{#if total > 0} / {formatBytes(total, $t)}{/if}</small>
+          <small>{formatBytes(done, $t, $locale)}{#if total > 0} / {formatBytes(total, $t, $locale)}{/if}</small>
         </div>
       {/if}
 

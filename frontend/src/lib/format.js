@@ -61,10 +61,59 @@ export function displayModel(modelName, modelId, translate, fallbackKey = 'commo
   return value || translate(fallbackKey);
 }
 
-export function formatBytes(value, translate) {
-  if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(2)} ${translate('unit.gib')}`;
-  if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} ${translate('unit.mib')}`;
-  return `${Math.round(value / 1024)} ${translate('unit.kib')}`;
+// Locale-aware number formatting shared by the byte/currency/token helpers:
+// every formatter keeps its existing precision (the shape users know) and
+// only the digits themselves follow the interface language (de 1,5 / en 1.5).
+function localeNumber(value, activeLocale, digits) {
+  const number = new Intl.NumberFormat(intlLocale(activeLocale), {
+    minimumFractionDigits: digits.min,
+    maximumFractionDigits: digits.max,
+  });
+  return number.format(value);
+}
+
+/**
+ * Binary byte size with the number rendered in the active locale. Units stay
+ * the binary KiB/MiB/GiB (1024 divisors, existing translations); precision is
+ * the historical one: 2 digits in GiB, 1 in MiB, whole KiB.
+ */
+export function formatBytes(value, translate, activeLocale = 'en') {
+  if (value >= 1024 ** 3) return `${localeNumber(value / 1024 ** 3, activeLocale, { min: 2, max: 2 })} ${translate('unit.gib')}`;
+  if (value >= 1024 ** 2) return `${localeNumber(value / 1024 ** 2, activeLocale, { min: 1, max: 1 })} ${translate('unit.mib')}`;
+  return `${localeNumber(Math.round(value / 1024), activeLocale, { min: 0, max: 0 })} ${translate('unit.kib')}`;
+}
+
+/**
+ * Provider cost in USD, never converted: the currency is fixed, the number
+ * follows the locale. Precision is the footer's rule — 3 decimals below a
+ * cent, 2 otherwise.
+ */
+export function formatUsd(value, activeLocale = 'en') {
+  const digits = value < 0.01 ? { min: 3, max: 3 } : { min: 2, max: 2 };
+  return new Intl.NumberFormat(intlLocale(activeLocale), {
+    style: 'currency', currency: 'USD',
+    minimumFractionDigits: digits.min, maximumFractionDigits: digits.max,
+  }).format(value);
+}
+
+/** Compact token total: "12.3k"-style thousands bucket, localized number. */
+export function formatCompactThousands(value, activeLocale = 'en') {
+  const number = Math.max(0, Number(value) || 0);
+  if (number >= 1000) {
+    return localeNumber(number / 1000, activeLocale, {
+      min: 0, max: number >= 10000 ? 0 : 1,
+    });
+  }
+  return localeNumber(Math.round(number), activeLocale, { min: 0, max: 0 });
+}
+
+/**
+ * Case-folding for search: query and haystack must fold with the SAME locale
+ * so the Turkish dotted I works ("İlk".toLocaleLowerCase('tr') → "ilk"
+ * matches a typed "ilk", while host-locale folding yields "i̇lk" and misses).
+ */
+export function localeLower(text, activeLocale = 'en') {
+  return String(text ?? '').toLocaleLowerCase(intlLocale(activeLocale));
 }
 
 export function mask(v) {

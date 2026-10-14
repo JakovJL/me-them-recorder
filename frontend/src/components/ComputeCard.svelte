@@ -6,7 +6,7 @@
   // the `view` prop (models-view.js computeView), actions go out as events.
   import { createEventDispatcher } from 'svelte';
   import { settings } from '../lib/store.js';
-  import { t } from '../lib/i18n.svelte.js';
+  import { locale, t } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import Dropdown from './Dropdown.svelte';
   import { Cpu, Download, HardDrive } from 'lucide-svelte';
@@ -46,7 +46,7 @@
       {#if view.adapterName}
         <span class="adapter-name">{view.adapterName}</span>
         {#if view.vramBytes}
-          <small class="hint">{$t('settings.modelsComputeVram', { size: formatBytes(view.vramBytes, $t) })}</small>
+          <small class="hint">{$t('settings.modelsComputeVram', { size: formatBytes(view.vramBytes, $t, $locale) })}</small>
         {/if}
       {:else}
         <span class="adapter-name">{$t('settings.modelsComputeAdapterNone')}</span>

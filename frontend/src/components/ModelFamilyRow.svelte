@@ -7,7 +7,7 @@
   // row itself carries no engine logic, and it always renders (the tab is
   // never gated by the live toggle).
   import { createEventDispatcher } from 'svelte';
-  import { t } from '../lib/i18n.svelte.js';
+  import { locale, t } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import { languageSummary } from '../lib/models-view.js';
   import { ArrowDownToLine, Trash2, X } from 'lucide-svelte';
@@ -86,7 +86,7 @@
     </span>
     {#if shownQuant}
       <span class="model-size">
-        {formatBytes(sizeOf(shownQuant), $t)}
+        {formatBytes(sizeOf(shownQuant), $t, $locale)}
         <small>{shownQuant.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')}</small>
       </span>
     {/if}
@@ -118,7 +118,7 @@
           disabled={locked || quant.downloading}
           title={quant.downloaded
             ? $t('settings.modelsUse')
-            : `${$t('settings.localModelsDownload')} · ${formatBytes(quant.downloadBytes, $t)}`}
+            : `${$t('settings.localModelsDownload')} · ${formatBytes(quant.downloadBytes, $t, $locale)}`}
           on:click={() => select(quant)}
         >
           {quant.short}

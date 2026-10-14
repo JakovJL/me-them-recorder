@@ -9,7 +9,7 @@
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
-  import { t, msg } from '../lib/i18n.svelte.js';
+  import { locale, t, msg } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import { modelSelectionLocked, whisperModelOptions, liveModelOptions, nativeModelOptions, groqModelOptions, selectTranscriptionModel } from '../lib/local-models.js';
 
@@ -186,7 +186,7 @@
     const days = cleanupDays;
     const message = $t(
       days === null ? 'sidebar.confirmClear' : 'sidebar.confirmClearOlder',
-      { count: current.count, bytes: formatBytes(current.bytes, $t), path: current.path, days },
+      { count: current.count, bytes: formatBytes(current.bytes, $t, $locale), path: current.path, days },
     );
     const confirmed = await confirmDialog({
       title: $t('dialog.titleClearAudio'),
@@ -212,7 +212,7 @@
         note += ` ${$t('sidebar.clearedProtectedDrafts', { count: protectedDrafts })}`;
       }
       showToast(
-        $t('sidebar.clearedWav', { deleted: result.deleted, freed: formatBytes(result.freed_bytes, $t) }) + note,
+        $t('sidebar.clearedWav', { deleted: result.deleted, freed: formatBytes(result.freed_bytes, $t, $locale) }) + note,
         'ok',
       );
     } else {
@@ -247,8 +247,8 @@
   function downloadProgress(dl) {
     return {
       percent: dl.total_bytes ? Math.min(100, Math.round((dl.done_bytes / dl.total_bytes) * 100)) : 0,
-      done: formatBytes(dl.done_bytes, $t),
-      total: formatBytes(dl.total_bytes, $t),
+      done: formatBytes(dl.done_bytes, $t, $locale),
+      total: formatBytes(dl.total_bytes, $t, $locale),
       speed: '',
     };
   }
@@ -449,7 +449,7 @@
   <section class="module storage" class:over={$storage.over_limit}>
     <div class="row-head">
       <span class="eyebrow">{$t('sidebar.sourceRecordings')}</span>
-      <span class="storage-value">{formatBytes($storage.bytes, $t)}</span>
+      <span class="storage-value">{formatBytes($storage.bytes, $t, $locale)}</span>
     </div>
     <div
       class="storage-track"
@@ -463,7 +463,7 @@
         <span class="seg" class:on={i < storageLit} style={i < storageLit ? `background: ${gaugeColor}` : ''}></span>
       {/each}
     </div>
-    <div class="storage-meta">{$t('sidebar.storageMeta', { count: $storage.count, limit: formatBytes($storage.limit_bytes, $t) })}</div>
+    <div class="storage-meta">{$t('sidebar.storageMeta', { count: $storage.count, limit: formatBytes($storage.limit_bytes, $t, $locale) })}</div>
     {#if $storage.over_limit}
       <p class="hint danger storage-warning" role="alert">{$t('sidebar.storageWarning', { path: $storage.path })}</p>
     {/if}

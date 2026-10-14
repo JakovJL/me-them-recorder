@@ -12,8 +12,8 @@
   import EmptyState from './EmptyState.svelte';
   import Expandable from './Expandable.svelte';
   import SummaryProgress from './SummaryProgress.svelte';
-  import { t, nt, msg } from '../lib/i18n.svelte.js';
-  import { displayModel } from '../lib/format.js';
+  import { t, nt, msg, locale } from '../lib/i18n.svelte.js';
+  import { displayModel, formatUsd, formatCompactThousands } from '../lib/format.js';
 
   $: analyzing = $analysisState === 'running';
 
@@ -101,8 +101,8 @@
   // no `usage` and the footer renders exactly as before.
   function formatTokens(value) {
     const number = Math.max(0, Number(value) || 0);
-    if (number >= 1000) return $t('number.thousand', { value: (number / 1000).toFixed(number >= 10000 ? 0 : 1) });
-    return `${Math.round(number)}`;
+    if (number >= 1000) return $t('number.thousand', { value: formatCompactThousands(number, $locale) });
+    return formatCompactThousands(number, $locale);
   }
 
   function usageLabel(usage) {
@@ -110,8 +110,10 @@
     const tokens = formatTokens(usage.total_tokens);
     let label = $nt('summary.token', usage.total_tokens, { tokens });
     const cost = usage.cost_usd;
+    // USD stays USD (never converted); the digits follow the locale and the
+    // footer's precision rule: three decimals below a cent, two otherwise.
     if (typeof cost === 'number' && cost > 0) {
-      label += ' · $' + (cost < 0.01 ? cost.toFixed(3) : cost.toFixed(2));
+      label += ' · ' + formatUsd(cost, $locale);
     }
     return label;
   }

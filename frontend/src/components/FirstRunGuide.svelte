@@ -498,7 +498,7 @@
                 {#each plan.components as component}
                   <li class="hint">
                     <span>{$t(component.name_key, { name: component.name || '' })}</span>
-                    <small>{formatBytes(component.download_bytes, $t)}</small>
+                    <small>{formatBytes(component.download_bytes, $t, $locale)}</small>
                   </li>
                 {/each}
               </ul>
@@ -519,7 +519,7 @@
                 disabled={localBusy}
                 on:click={confirmLocalDownload}
               >
-                {$t('guide.startDownload', { size: formatBytes(localTotalBytes, $t) })}
+                {$t('guide.startDownload', { size: formatBytes(localTotalBytes, $t, $locale) })}
               </button>
             {/if}
             {#if localError}
@@ -543,7 +543,7 @@
                   {#each plan.components as component}
                     <li class="hint">
                       <span>{$t(component.name_key, { name: component.name || '' })}</span>
-                      <small>{formatBytes(component.download_bytes, $t)}</small>
+                      <small>{formatBytes(component.download_bytes, $t, $locale)}</small>
                     </li>
                   {/each}
                 </ul>
@@ -556,7 +556,7 @@
                   disabled={localBusy}
                   on:click={confirmNemotronDownload}
                 >
-                  {$t('guide.startDownload', { size: formatBytes(localTotalBytes, $t) })}
+                  {$t('guide.startDownload', { size: formatBytes(localTotalBytes, $t, $locale) })}
                 </button>
               {/if}
               {#if localError}

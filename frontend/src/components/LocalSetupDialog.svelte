@@ -11,7 +11,7 @@
     settingsOpen,
   } from '../lib/store.js';
   import { formatBytes } from '../lib/format.js';
-  import { msg, t } from '../lib/i18n.svelte.js';
+  import { locale, msg, t } from '../lib/i18n.svelte.js';
 
   $: job = $localSetup.job || { state: 'idle' };
   $: running = job.state === 'running';
@@ -97,14 +97,14 @@
         {#each $localSetup.components as component}
           <div class="component panel">
             <strong>{componentName(component)}</strong>
-            <span>{formatBytes(component.download_bytes, $t)}</span>
+            <span>{formatBytes(component.download_bytes, $t, $locale)}</span>
           </div>
         {/each}
       </section>
 
       <div class="totals">
-        <span>{$t('localSetup.downloadTotal', { size: formatBytes($localSetup.download_bytes, $t) })}</span>
-        <span>{$t('localSetup.diskTotal', { size: formatBytes($localSetup.disk_bytes, $t) })}</span>
+        <span>{$t('localSetup.downloadTotal', { size: formatBytes($localSetup.download_bytes, $t, $locale) })}</span>
+        <span>{$t('localSetup.diskTotal', { size: formatBytes($localSetup.disk_bytes, $t, $locale) })}</span>
       </div>
 
       <div class="privacy notice success" role="note">{$t('localSetup.localPrivacy')}</div>
@@ -120,7 +120,7 @@
         <div class="download-progress">
           <div><span>{stageLabel(job.stage)}</span>{#if progress !== null}<strong>{Math.round(progress)}%</strong>{/if}</div>
           <div class="track"><ProgressBar label={stageLabel(job.stage)} {done} {total} large /></div>
-          {#if total > 0}<small>{formatBytes(done, $t)} / {formatBytes(total, $t)}</small>{/if}
+          {#if total > 0}<small>{formatBytes(done, $t, $locale)} / {formatBytes(total, $t, $locale)}</small>{/if}
         </div>
       {/if}
 
@@ -137,7 +137,7 @@
         </button>
         <button class="btn btn-primary" on:click={download}>
           {$t(initial ? 'localSetup.downloadEnable' : 'localSetup.downloadSwitch', {
-            size: formatBytes($localSetup.download_bytes, $t),
+            size: formatBytes($localSetup.download_bytes, $t, $locale),
           })}
         </button>
       {/if}

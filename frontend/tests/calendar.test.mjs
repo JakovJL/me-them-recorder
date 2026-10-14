@@ -8,7 +8,7 @@ import {
   monthGrid, monthLabel, monthWeeks, periodStartKey, shiftMonth, weekdayLabels,
   watchTodayKey,
 } from '../src/lib/calendar.js';
-import { formatDateTime } from '../src/lib/format.js';
+import { formatDateTime, localeLower } from '../src/lib/format.js';
 import { translatePlural } from '../src/lib/i18n/index.js';
 
 const keyOf = (year, month, day) =>
@@ -373,7 +373,7 @@ describe('mounted history search', () => {
     const instance = await openHistory([
       {
         stem: 'unique-stem', title: 'İSTANBUL Planning', excerpt: 'Résumé BRIDGE',
-        saved_at: '2026-08-08T10:30:00', speakers: ['ALICE', 'БОРИС'],
+        saved_at: '2026-08-08T10:30:00', speakers: ['Alice', 'БОРИС'],
         transcription: { engine: 'nemotron', model_id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M' },
       },
       { stem: 'legacy', title: 'Legacy', saved_at: 'invalid' },
@@ -383,7 +383,10 @@ describe('mounted history search', () => {
       // the full list, so restore the unbounded window first.
       document.querySelectorAll('.period-seg button')[0].click();
       await tick();
-      for (const query of ['UNIQUE-STEM', 'Planning', 'RÉSUMÉ', '2026-08-08T10:30', 'Ağustos', 'Nemotron', 'Q4', 'alice', 'борис', 'alice борис', 'unique-stem İSTANBUL', 'İSTANBUL'.toLocaleLowerCase()]) {
+      // Queries fold through the same localeLower the view uses (tr): the
+      // dotted-İ title matches a plain "istanbul", and mixed-case queries
+      // fold per tr rules (no ASCII I in these terms — tr folds I→ı).
+      for (const query of ['Unique-Stem', 'Planning', 'RÉSUMÉ', '2026-08-08T10:30', 'Ağustos', 'Nemotron', 'Q4', 'alice', 'борис', 'alice борис', 'unique-stem İSTANBUL', 'istanbul', 'İSTANBUL']) {
         await searchFor(`  ${query}  `);
         assert.deepEqual(titles(), ['İSTANBUL Planning'], query);
       }
@@ -499,6 +502,26 @@ describe('mounted history search', () => {
       document.querySelector('.day.today').click();
       await tick();
       assert.deepEqual(titles(), ['Other match']);
+    } finally {
+      await unmount(instance);
+    }
+  });
+
+  test('tr search: a typed "ilk" matches the dotted "İlk" (stage 5)', async () => {
+    const instance = await openHistory([
+      { stem: 'ilk-meeting', title: 'İlk Toplantı', saved_at: '2026-08-08T10:30:00' },
+    ], 'tr');
+    try {
+      document.querySelectorAll('.period-seg button')[0].click();
+      await tick();
+      await searchFor('ilk');
+      assert.deepEqual(titles(), ['İlk Toplantı']);
+      await searchFor('İLK');
+      assert.deepEqual(titles(), ['İlk Toplantı']);
+      // tr folds I→ı: the caps query matches "Toplantı", while a dotted-i
+      // spelling ("toplanti") is a different word in Turkish and must not.
+      await searchFor('TOPLANTI');
+      assert.deepEqual(titles(), ['İlk Toplantı']);
     } finally {
       await unmount(instance);
     }

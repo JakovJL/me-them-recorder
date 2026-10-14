@@ -20,7 +20,7 @@
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
-  import { formatDateTime, formatDuration } from '../lib/format.js';
+  import { formatDateTime, formatDuration, intlLocale, localeLower } from '../lib/format.js';
   import { transcriptionModelLabel } from '../lib/transcription.js';
 
   let search = '';
@@ -56,7 +56,9 @@
   $: busy = ['recording', 'paused', 'saving', 'save_error'].includes($recState)
     || $transcriptionState === 'running';
   $: locked = busy || $analysisState === 'running' || $questionState === 'running';
-  $: query = search.trim().toLocaleLowerCase();
+  // Query and haystack fold with the interface locale (tr İ/ı rules): both
+  // depend on $locale, so a language switch re-folds both sides.
+  $: query = localeLower(search.trim(), $locale);
   $: periodMeetings = selectedPeriod === 'all'
     ? $meetings
     : $meetings.filter((meeting) => meetingInPeriod(meeting, selectedPeriod));
@@ -75,7 +77,7 @@
       // "which meetings did Nemotron transcribe" is answerable.
       transcriptionModelLabel(meeting.transcription),
       ...(meeting.speakers || []),
-    ].join(' ').toLocaleLowerCase(),
+    ].join(' ').toLocaleLowerCase(intlLocale($locale)),
   ]));
   $: filtered = dayMeetings.filter((meeting) => !query || searchHaystacks.get(meeting).includes(query));
   // The list renders as recency groups (Today / Yesterday / This week / …);
@@ -91,7 +93,7 @@
   // as a cyclical dependency in Svelte 5.
   function onSearchInput(event) {
     search = event.target.value;
-    const q = search.trim().toLocaleLowerCase();
+    const q = localeLower(search.trim(), $locale);
     if (
       q && periodStartKey(selectedPeriod, new Date())
       && $meetings.some(

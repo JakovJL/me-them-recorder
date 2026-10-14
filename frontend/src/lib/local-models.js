@@ -2,8 +2,8 @@ import { get } from 'svelte/store';
 
 import { call, showToast } from './bridge.js';
 import { confirmDialog } from './confirm.js';
-import { formatBytes } from './format.js';
-import { tNow as t } from './i18n.svelte.js';
+import { formatBytes, intlLocale } from './format.js';
+import { tNow as t, locale } from './i18n.svelte.js';
 import { modelDownload, modelsState, settings, showLocalSetup } from './store.js';
 import { nativeModelLabel, nemotronModelLabel } from './models-view.js';
 
@@ -202,7 +202,7 @@ export async function selectWhisperModel(value) {
       title: t('dialog.titleDownloadModel'),
       message: t('sidebar.confirmModelDownload', {
         name: entry.name,
-        size: formatBytes(entry.approx_bytes, t),
+        size: formatBytes(entry.approx_bytes, t, intlLocale(get(locale))),
       }),
       confirmLabel: t('dialog.download'),
       cancelLabel: t('dialog.cancel'),
@@ -313,7 +313,7 @@ export async function selectTranscriptionModel(option) {
       title: t('dialog.titleDownloadModel'),
       message: t('sidebar.confirmModelDownload', {
         name: option.label,
-        size: formatBytes(option.downloadBytes, t),
+        size: formatBytes(option.downloadBytes, t, intlLocale(get(locale))),
       }),
       confirmLabel: t('dialog.download'),
       cancelLabel: t('dialog.cancel'),

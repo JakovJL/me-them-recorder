@@ -587,7 +587,15 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `format.js` — `_hhmmss`, `recordingReadout` (floors while capturing and
   rounds after, so the readout and the sidebar duration never differ by a
   second), `formatDateTime`, `formatDuration`, `displayModel`
-  (human-friendly model name with `fallbackKey`), `formatBytes`, `mask`.
+  (human-friendly model name with `fallbackKey`), `mask`, and the
+  locale-number helpers: `formatBytes(value, translate, activeLocale)`
+  keeps the binary KiB/MiB/GiB units and the historical precision (2/1/0
+  digits) while the digits follow the interface language;
+  `formatUsd(value, activeLocale)` renders provider cost as USD — never
+  converted — with three decimals below a cent and two otherwise;
+  `formatCompactThousands` localizes the "12.3k" token bucket;
+  `localeLower(text, activeLocale)` folds search text with the interface
+  locale (query and haystack both, so Turkish "İlk" matches "ilk").
 - `clipboard.js` — `buildTranscriptText(segments, {withTimestamp})` (the
   one `speaker: text` / `[HH:MM:SS] speaker: text` assembly) and
   `copyText` (clipboard write with a hidden-textarea fallback: the

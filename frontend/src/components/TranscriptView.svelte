@@ -9,7 +9,7 @@
   } from '../lib/store.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
   import { glossaryAutoApplyVisible } from '../lib/glossary.js';
-  import { _hhmmss } from '../lib/format.js';
+  import { _hhmmss, localeLower } from '../lib/format.js';
   import { buildTranscriptText } from '../lib/clipboard.js';
   import { itemTimestamp } from '../lib/meeting.js';
   import { requestAudioSeek, audioAvailable } from '../lib/audio.js';
@@ -17,7 +17,7 @@
   import { confirmDialog } from '../lib/confirm.js';
   import { transcribe, improveTranscript } from '../lib/recorder.js';
   import { improveOptions } from '../lib/local-models.js';
-  import { t, msg } from '../lib/i18n.svelte.js';
+  import { t, msg, locale } from '../lib/i18n.svelte.js';
   import Expandable from './Expandable.svelte';
   import TemplatePickerDialog from './TemplatePickerDialog.svelte';
   import ImproveTranscriptDialog from './ImproveTranscriptDialog.svelte';
@@ -217,12 +217,15 @@
     showToast($t('transcript.templateUndone'), 'ok');
   }
 
-  $: query = search.trim().toLocaleLowerCase();
+  // Both sides fold with the interface locale, so a Turkish "İlk" matches a
+  // typed "ilk" (host-locale folding would produce "i̇lk" and miss).
+  $: query = localeLower(search.trim(), $locale);
   $: filtered = query
     ? $transcript.filter((segment) => (
-      `${displaySpeaker(segment)} ${segment.speaker || ''} ${segment.text || ''} ${_hhmmss(segment.start)}`
-        .toLocaleLowerCase()
-        .includes(query)
+      localeLower(
+        `${displaySpeaker(segment)} ${segment.speaker || ''} ${segment.text || ''} ${_hhmmss(segment.start)}`,
+        $locale,
+      ).includes(query)
     ))
     : $transcript;
   $: if ($transcriptFocus) revealTimestamp($transcriptFocus);
