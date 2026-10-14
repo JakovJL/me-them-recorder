@@ -222,6 +222,16 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   }
 
   async function del(name) {
+    // Deleting a stored key is irreversible (the user must re-paste it), so
+    // it goes through the themed confirm; the status toast only after.
+    const confirmed = await confirmDialog({
+      title: $t('settings.deleteApiKey'),
+      message: $t('settings.confirmDeleteKey'),
+      confirmLabel: $t('dialog.delete'),
+      cancelLabel: $t('dialog.cancel'),
+      danger: true,
+    });
+    if (!confirmed) return;
     const r = await call('delete_credential', name);
     if (r.ok) {
       if (name === 'GROQ_API_KEY') { groq = ''; groqReal = ''; groqStatus = null; }
@@ -534,7 +544,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <button class="btn btn-icon reveal" on:click={revealOpenrouter} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showOpenrouter}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="btn btn-icon danger" on:click={() => del('OPENROUTER_API_KEY')} disabled={!openrouterReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                  <button class="btn btn-icon danger" on:click={() => del('OPENROUTER_API_KEY')} disabled={!openrouterReal} aria-label={$t('settings.deleteApiKey')} title={$t('settings.deleteApiKey')}><Trash2 size={16} /></button>
                 </div>
                 {#if openrouterStatus || saving}
                   <div class="status" class:ok={openrouterStatus?.ok} class:bad={openrouterStatus && !openrouterStatus.ok}>
@@ -554,7 +564,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <button class="btn btn-icon reveal" on:click={revealGroq} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showGroq}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="btn btn-icon danger" on:click={() => del('GROQ_API_KEY')} disabled={!groqReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                  <button class="btn btn-icon danger" on:click={() => del('GROQ_API_KEY')} disabled={!groqReal} aria-label={$t('settings.deleteApiKey')} title={$t('settings.deleteApiKey')}><Trash2 size={16} /></button>
                 </div>
                 {#if groqStatus || saving}
                   <div class="status" class:ok={groqStatus?.ok} class:bad={groqStatus && !groqStatus.ok}>
@@ -574,7 +584,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <button class="btn btn-icon reveal" on:click={revealCerebras} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showCerebras}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="btn btn-icon danger" on:click={() => del('CEREBRAS_API_KEY')} disabled={!cerebrasReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                  <button class="btn btn-icon danger" on:click={() => del('CEREBRAS_API_KEY')} disabled={!cerebrasReal} aria-label={$t('settings.deleteApiKey')} title={$t('settings.deleteApiKey')}><Trash2 size={16} /></button>
                 </div>
                 {#if cerebrasStatus || saving}
                   <div class="status" class:ok={cerebrasStatus?.ok} class:bad={cerebrasStatus && !cerebrasStatus.ok}>
@@ -594,7 +604,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <button class="btn btn-icon reveal" on:click={revealHf} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showHf}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
-                  <button class="btn btn-icon danger" on:click={() => del('HF_TOKEN')} disabled={!hfReal} aria-label={$t('settings.keyDeleted')} title={$t('settings.keyDeleted')}><Trash2 size={16} /></button>
+                  <button class="btn btn-icon danger" on:click={() => del('HF_TOKEN')} disabled={!hfReal} aria-label={$t('settings.deleteApiKey')} title={$t('settings.deleteApiKey')}><Trash2 size={16} /></button>
                 </div>
                 {#if hfStatus || saving}
                   <div class="status" class:ok={hfStatus?.ok} class:bad={hfStatus && !hfStatus.ok}>

@@ -6,6 +6,7 @@
     messages, messagesOpen, markMessagesRead, clearMessages,
     view, meetingTab, recState, transcriptionState,
   } from '../lib/store.js';
+  import { confirmDialog } from '../lib/confirm.js';
   import Dialog from './Dialog.svelte';
 
   // Same lock the left sidebar applies to navigation: while a capture or a
@@ -20,6 +21,21 @@
 
   function close() {
     messagesOpen.set(false);
+  }
+
+  // The log is the durable error trail (errors vanish from toasts after four
+  // seconds), so clearing all of it is irreversible and gets a themed
+  // confirm — never a one-click wipe.
+  async function onClear() {
+    if (!$messages.length) return;
+    const confirmed = await confirmDialog({
+      title: $t('messages.clear'),
+      message: $t('messages.clearConfirm'),
+      confirmLabel: $t('messages.clear'),
+      cancelLabel: $t('messages.close'),
+      danger: true,
+    });
+    if (confirmed) clearMessages();
   }
 
   function openEntry(entry) {
@@ -72,7 +88,7 @@
 
     <svelte:fragment slot="footer">
       <button class="btn btn-ghost" on:click={close}>{$t('messages.close')}</button>
-      <button class="btn btn-ghost" on:click={clearMessages} disabled={$messages.length === 0}>
+      <button class="btn btn-ghost" on:click={onClear} disabled={$messages.length === 0}>
         <Trash2 size={15} />{$t('messages.clear')}
       </button>
     </svelte:fragment>

@@ -1,5 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
 import { formatPlaybackTime, requestAudioSeek, seekRequest } from '../src/lib/audio.js';
 
@@ -41,5 +42,22 @@ describe('requestAudioSeek', () => {
     requestAudioSeek(NaN);
     requestAudioSeek('bogus');
     assert.equal(get(seekRequest).seconds, 7);
+  });
+});
+
+describe('stage 4: player and timestamp seek semantics', () => {
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+  test('the scrub slider announces human time via aria-valuetext', () => {
+    const src = read('../src/components/AudioPlayer.svelte');
+    assert.match(src, /aria-valuetext=\{formatPlaybackTime\(current\)\}/);
+  });
+
+  test('the transcript timestamp is a native button with one seek per activation', () => {
+    const src = read('../src/components/TranscriptView.svelte');
+    assert.match(src, /<button\s+type="button"\s+class="timestamp"/);
+    assert.match(src, /on:click=\{\(\) => requestAudioSeek\(segment\.start\)\}/);
+    assert.doesNotMatch(src, /on:dblclick=\{\(\) => \{ if \(\$audioAvailable\)/,
+      'no dblclick-only seek: keyboard activation must exist');
   });
 });

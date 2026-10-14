@@ -22,9 +22,15 @@ export async function copyText(text) {
       return true;
     }
   } catch { /* clipboard API may be blocked; fall through */ }
+  // execCommand fallback: the temporary textarea must never join the tab
+  // order or the AT tree, and focus returns to where it was — select() in
+  // Chromium moves focus, and a modal caller would otherwise lose it.
+  const previous = document.activeElement;
   try {
     const ta = document.createElement('textarea');
     ta.value = text;
+    ta.setAttribute('aria-hidden', 'true');
+    ta.tabIndex = -1;
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
     document.body.appendChild(ta);
@@ -34,5 +40,9 @@ export async function copyText(text) {
     return ok;
   } catch {
     return false;
+  } finally {
+    if (previous && previous.isConnected && document.activeElement !== previous) {
+      previous.focus();
+    }
   }
 }

@@ -1011,6 +1011,8 @@
     id="custom-profile-name-input"
     class="input model-input"
     class:field-error={customFieldError === 'name'}
+    aria-invalid={customFieldError === 'name' || undefined}
+    aria-describedby={customError ? 'custom-profile-error' : undefined}
     bind:value={customProfileName}
     on:input={() => (customFieldError = '')}
     placeholder={$t('settings.customProfileNamePlaceholder')}
@@ -1021,6 +1023,8 @@
     id="custom-api-url"
     class="input model-input"
     class:field-error={customFieldError === 'base_url'}
+    aria-invalid={customFieldError === 'base_url' || undefined}
+    aria-describedby={customError ? 'custom-profile-error' : undefined}
     bind:value={customApiBaseUrl}
     on:input={() => { customModelsLoaded = false; customError = ''; customFieldError = ''; }}
     placeholder="http://127.0.0.1:11434/v1"
@@ -1033,6 +1037,8 @@
       id="custom-api-key"
       class="input"
       type={showCustomApiKey ? 'text' : 'password'}
+      aria-invalid={customFieldError === 'key' || undefined}
+      aria-describedby={customError ? 'custom-profile-error' : undefined}
       bind:value={customApiKey}
       on:input={() => (customError = '')}
       placeholder={customStoredKey ? mask(customStoredKey) : $t('settings.customApiKeyOptional')}
@@ -1044,8 +1050,8 @@
       class="btn btn-icon danger"
       on:click={deleteCustomProfileKey}
       disabled={!customStoredKey}
-      aria-label={$t('settings.keyDeleted')}
-      title={$t('settings.keyDeleted')}
+      aria-label={$t('settings.deleteApiKey')}
+      title={$t('settings.deleteApiKey')}
     ><Trash2 size={16} /></button>
   </div>
 
@@ -1083,6 +1089,8 @@
       id="custom-api-model-input"
       class="input model-input"
       class:field-error={customFieldError === 'model'}
+      aria-invalid={customFieldError === 'model' || undefined}
+      aria-describedby={customError ? 'custom-profile-error' : undefined}
       bind:value={customApiModel}
       on:input={() => (customError = '')}
       placeholder={$t('settings.customApiModelPlaceholder')}
@@ -1093,7 +1101,7 @@
     <span class="hint">{$t('settings.customProfileIncomplete')}</span>
   {/if}
 
-  {#if customError}<div class="hint model-error">{customError}</div>{/if}
+  {#if customError}<div class="hint model-error" id="custom-profile-error" role="alert">{customError}</div>{/if}
 
   <div class="notice">
     <strong>{$t('settings.customApiCompatibilityTitle')}</strong>

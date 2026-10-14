@@ -253,6 +253,7 @@
           maxlength="2000"
           rows="1"
           placeholder={$t('live.askPlaceholder')}
+          aria-label={$t('live.askPlaceholder')}
           disabled={liveAsking}
         ></textarea>
         <button class="btn btn-primary qa-send" on:click={submitLiveQuestion} disabled={liveAsking || !qaText.trim()} aria-label={$t('questions.send')}><ArrowUp size={16} /></button>

@@ -11,6 +11,7 @@
 // model; validation returns the offending field; keys live per profile).
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
 import { mount, unmount, tick } from './svelte-client.mjs';
 import { setupJsdom, loadComponents } from './svelte-components.mjs';
@@ -530,5 +531,37 @@ describe('named Custom API profiles', () => {
     } finally {
       unmountAll(instance);
     }
+  });
+});
+
+describe('stage 4: key deletion is named as an action and confirmed', () => {
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+  test('credential delete buttons name the action, not the aftermath', () => {
+    const dialog = read('../src/components/SettingsDialog.svelte');
+    assert.doesNotMatch(dialog, /aria-label=\{\$t\('settings\.keyDeleted'\)\}/,
+      'keyDeleted is a status toast text, never a button name');
+    assert.match(dialog, /aria-label=\{\$t\('settings\.deleteApiKey'\)\}/);
+    const ai = read('../src/components/SettingsAiSection.svelte');
+    assert.match(ai, /aria-label=\{\$t\('settings\.deleteApiKey'\)\}/);
+  });
+
+  test('deleting a stored key goes through the themed confirm first', () => {
+    const dialog = read('../src/components/SettingsDialog.svelte');
+    const del = dialog.slice(dialog.indexOf('async function del(name)'));
+    const confirmPos = del.indexOf('confirmDialog');
+    const callPos = del.indexOf("call('delete_credential'");
+    assert.ok(confirmPos !== -1 && confirmPos < callPos,
+      'the confirm must resolve before the bridge call');
+    assert.match(del, /if \(!confirmed\) return;/);
+  });
+
+  test('custom profile fields announce validation state', () => {
+    const ai = read('../src/components/SettingsAiSection.svelte');
+    for (const field of ['name', 'base_url', 'key', 'model']) {
+      assert.match(ai, new RegExp(`aria-invalid=\{customFieldError === '${field}' \|\| undefined\}`), field);
+    }
+    assert.match(ai, /id="custom-profile-error" role="alert"/);
+    assert.match(ai, /aria-describedby=\{customError \? 'custom-profile-error' : undefined\}/);
   });
 });

@@ -194,7 +194,11 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `set_cerebras_reasoning_effort` (`low`/`medium`/`high`; the Summary
   reasoning toggle still owns on/off), `save_credentials` /
   `verify_credentials` / `get_credentials` / `delete_credential` (optional
-  `cerebras` field beside `groq`/`hf`/`openrouter`).
+  `cerebras` field beside `groq`/`hf`/`openrouter`). The UI never
+  deletes a stored key in one click: the trash buttons are named with
+  the action (`settings.deleteApiKey`, not the aftermath toast) and the
+  themed confirm (`settings.confirmDeleteKey`) resolves before the
+  bridge call.
 - **Custom API profiles:** `save_custom_profile(id,
   name, base_url, model, api_key)` (creates when `id` is empty, updates
   otherwise; **no** `/models` request, so the configuration saves with the
@@ -586,7 +590,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   (human-friendly model name with `fallbackKey`), `formatBytes`, `mask`.
 - `clipboard.js` — `buildTranscriptText(segments, {withTimestamp})` (the
   one `speaker: text` / `[HH:MM:SS] speaker: text` assembly) and
-  `copyText` (clipboard write with a hidden-textarea fallback).
+  `copyText` (clipboard write with a hidden-textarea fallback: the
+  helper textarea is `aria-hidden` and never tabbable, and the caller's
+  focus is restored after the copy — `select()` moves focus in
+  Chromium, which a modal caller must not lose).
 - `meeting.js` — timestamp normalization + navigation from a summary item
   or Q&A evidence back to the highlighted transcript segment.
 - `audio.js` — player helpers: `seekRequest` / `requestAudioSeek`
@@ -810,7 +817,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   renders the shared indeterminate shimmer without a fake 0%) + the
   compact source-audio
   player (`AudioPlayer.svelte`, fed by `get_meeting_audio`; the Call
-  me/them tracks play in sync; hidden once the audio is gone) + the
+  me/them tracks play in sync; hidden once the audio is gone; the scrub
+  slider announces its position as human time through
+  `aria-valuetext={formatPlaybackTime(current)}`) + the
   background-job chip: the summary chip and the question chip both appear
   only once the user is actually away from their tab (the workspace is the
   active view AND the tab is selected) — except that a summary job running
@@ -877,7 +886,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   event and the next `afterUpdate` could re-pin the list, so manual
   scrolling works while lines keep arriving. The composer is the Questions
   recipe (a bordered footer holding a rounded `focus-halo` field, so the
-  halo is never sliced by the drawer's `overflow: hidden`); the retired
+  halo is never sliced by the drawer's `overflow: hidden`; both the
+  Questions and live composers carry `aria-label` from their placeholder
+  key, so the name survives typing); the retired
   draft note is gone. A failed live question renders a `notice danger`
   card in the thread with Retry (re-asks the last submitted question).
   The transcript/lag/clock are not a live region; the bridge announces job
@@ -995,7 +1006,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   detected `speaker_id` as localized `Speaker N` with sample turn and
   custom name; one field + an explicit whole-transcript warning when
   diarization is absent), the persistent `transcriptionWarning`, draft
-  badge and live-draft banners, timestamp double-click → player seek
+  badge and live-draft banners, timestamp seek: every `[HH:MM:SS]` chip
+  is a native button (Enter/Space, one `requestAudioSeek` per
+  activation; disabled without source audio) → player seek
   (only while source audio exists), speaker colors keyed off the stable
   role while the displayed name follows `speakerLabel`, decision/task
   segment accents, the glossary-template apply preview with one-level
@@ -1345,7 +1358,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 - `TemplatePickerDialog.svelte` — the shared searchable picker for prompt
   seeding, transcript apply, and source-audio re-transcription.
 - `MessagesDialog.svelte` / `Toasts.svelte` — the durable message log
-  (newest-first, per-kind coloring, empty state, Clear, click-through to
+  (newest-first, per-kind coloring, empty state, Clear — clearing the
+  whole durable log goes through the themed confirm first
+  (`messages.clearConfirm`), click-through to
   the entry's `{view, meetingTab}`; navigation obeys the capture/transcription
   lock; reachable from every view including History) and the four-second
   transient toast layer. Toasts have localized severity text plus icons, wrap

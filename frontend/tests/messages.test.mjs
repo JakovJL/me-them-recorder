@@ -122,3 +122,13 @@ describe('showToast funnel', () => {
     assert.deepEqual(get(messages)[0].target, { view: 'transcript' });
   });
 });
+
+describe('stage 4: clearing the durable log asks first', () => {
+  test('Clear runs through the themed confirm before clearMessages', async () => {
+    const src = await import('node:fs').then((fs) => fs.readFileSync(new URL('../src/components/MessagesDialog.svelte', import.meta.url), 'utf8'));
+    assert.match(src, /import \{ confirmDialog \} from '\.\.\/lib\/confirm\.js';/);
+    assert.match(src, /onClear/);
+    assert.match(src, /if \(confirmed\) clearMessages\(\);/);
+    assert.doesNotMatch(src, /on:click=\{clearMessages\}/, 'no direct one-click wipe');
+  });
+});

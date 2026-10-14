@@ -159,6 +159,7 @@
         value={current}
         disabled={!duration}
         aria-label={$t('player.seek')}
+        aria-valuetext={formatPlaybackTime(current)}
         on:input={onScrub}
         on:pointerdown={() => (scrubbing = true)}
         on:pointerup={() => (scrubbing = false)}

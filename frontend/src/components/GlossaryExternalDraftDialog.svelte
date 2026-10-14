@@ -97,6 +97,7 @@
         class="input ext-area"
         rows="10"
         readonly
+        aria-label={$t('glossary.externalPromptLabel')}
         value={prompt}
       ></textarea>
     </div>
@@ -107,6 +108,7 @@
         rows="9"
         bind:value={paste}
         placeholder={PASTE_PLACEHOLDER}
+        aria-label={$t('glossary.externalPaste')}
       ></textarea>
     </div>
     {#if errorMessage || errorDetail}

@@ -1443,3 +1443,29 @@ describe('first-run surfaces stay icon-free', () => {
     }
   });
 });
+
+describe('stage 4: clipboard execCommand fallback', () => {
+  test('hides the helper textarea from AT, copies, and restores caller focus', async () => {
+    setupJsdom();
+    const { copyText } = await import('../src/lib/clipboard.js');
+    const anchor = document.createElement('button');
+    document.body.appendChild(anchor);
+    anchor.focus();
+    // jsdom has no navigator.clipboard, so copyText falls through to the
+    // execCommand path; capture the helper while it exists.
+    let captured = null;
+    document.execCommand = () => {
+      captured = {
+        value: document.querySelector('textarea[aria-hidden="true"]')?.value,
+        tabbable: Boolean(document.querySelector('textarea[tabindex="-1"]')),
+      };
+      return true;
+    };
+    const ok = await copyText('hello stage 4');
+    assert.equal(ok, true);
+    assert.equal(captured.value, 'hello stage 4');
+    assert.equal(captured.tabbable, true, 'the helper never joins the tab order');
+    assert.equal(document.querySelector('textarea'), null, 'the helper is removed');
+    assert.equal(document.activeElement, anchor, 'focus returns to the caller');
+  });
+});

@@ -545,12 +545,14 @@
         class:task={lineAnnotation(segment) === 'task'}
         data-transcript-timestamp={_hhmmss(segment.start)}
       >
-        <span
+        <button
+          type="button"
           class="timestamp"
           class:seekable={$audioAvailable}
-          on:dblclick={() => { if ($audioAvailable) requestAudioSeek(segment.start); }}
+          disabled={!$audioAvailable}
+          on:click={() => requestAudioSeek(segment.start)}
           title={$audioAvailable ? $t('transcript.playFromHere') : undefined}
-        >[{_hhmmss(segment.start)}]</span>
+        >[{_hhmmss(segment.start)}]</button>
         <span class="speaker">{displaySpeaker(segment)}:</span>
         <span class="text">{segment.text}</span>
       </article>
@@ -639,9 +641,15 @@
   .line.highlighted { background: rgba(var(--accent-rgb), 0.18); box-shadow: inset 3px 0 var(--accent) !important; }
   .line.decision { box-shadow: inset 3px 0 var(--decision-color); background: color-mix(in srgb, var(--decision-color) 7%, transparent); }
   .line.task { box-shadow: inset 3px 0 var(--task-color); background: color-mix(in srgb, var(--task-color) 7%, transparent); }
-  .timestamp { display: inline; margin-right: 7px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+  .timestamp {
+    display: inline; margin-right: 7px; padding: 0;
+    border: none; background: none;
+    color: var(--text-dim); font: inherit;
+    font-variant-numeric: tabular-nums;
+  }
   .timestamp.seekable { cursor: pointer; }
-  .timestamp.seekable:hover { color: var(--accent-ink); }
+  .timestamp.seekable:not(:disabled):hover { color: var(--accent-ink); }
+  .timestamp.seekable:focus-visible { outline: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent); }
   .speaker { display: inline; margin-right: 6px; font-weight: var(--font-weight-semibold); }
   .me .speaker { color: var(--me-color); }
   .them .speaker { color: var(--them-color); }

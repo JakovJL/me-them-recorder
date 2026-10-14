@@ -153,6 +153,7 @@
         maxlength="2000"
         rows="2"
         placeholder={$t('questions.placeholder')}
+        aria-label={$t('questions.placeholder')}
         disabled={asking || $transcriptDraft}
       ></textarea>
       <button class="btn btn-primary send" on:click={() => submitQuestion()} disabled={asking || $transcriptDraft || !questionText.trim()} aria-label={$t('questions.send')}><ArrowUp size={18} /></button>

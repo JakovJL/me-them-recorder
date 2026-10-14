@@ -129,6 +129,7 @@
             class="quant-chip-x"
             class:active={quant.id === activeQuantId}
             disabled={locked}
+            aria-label={$t('settings.localModelsDelete')}
             title={$t('settings.localModelsDelete')}
             on:click={() => dispatch('delete', quant)}
           ><X size={10} aria-hidden="true" /></button>
@@ -181,6 +182,7 @@
           class="row-delete"
           on:click={remove}
           disabled={locked}
+          aria-label={$t('settings.localModelsDelete')}
           title={$t('settings.localModelsDelete')}
         ><Trash2 size={14} aria-hidden="true" /></button>
       {/if}
