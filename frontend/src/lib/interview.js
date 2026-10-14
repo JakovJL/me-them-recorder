@@ -229,12 +229,14 @@ export function interviewConfigLocked(recState, transcriptionState, batchState) 
   return false;
 }
 
-// Pre-Start readiness: an interview records a Call (mic + loopback) with live
-// transcription on, and never on the final-only native engine. Returns null
-// when ready, otherwise {reason} with reason one of "call" | "live" | "native".
+// Pre-Start readiness: an interview is a Nemotron-streaming scenario — on
+// every other engine the setup row is hidden entirely ("engine" reason, no
+// notice). On Nemotron it records a Call (mic + loopback) with live
+// transcription on. Returns null when ready, otherwise {reason} with reason
+// one of "engine" | "call" | "live".
 export function interviewReadiness({ mode, live, engine }) {
+  if (engine !== 'nemotron') return { reason: 'engine' };
   if (mode !== 'call') return { reason: 'call' };
-  if (engine === 'native') return { reason: 'native' };
   if (!live) return { reason: 'live' };
   return null;
 }

@@ -20,11 +20,11 @@ All user-visible failures are locale-agnostic ``msg(key, **params)`` payloads.
 Keys already translated in the frontend are reused; interview-only keys are
 listed here for the frontend worker: ``error.interviewNotEnabled``,
 ``error.interviewNotRecording``, ``error.interviewNeedsCall``,
-``error.interviewNeedsLive``, ``error.interviewEngineFinalOnly``,
-``error.interviewNoQuestion``, ``error.interviewQuestionTooLong``,
-``error.interviewContextTooLarge``, ``error.interviewSaveFailed``,
-``error.interviewNothingToRetry``, ``error.interviewSessionChanged``,
-``warn.interviewSidecarIgnored``. No API key ever enters a snapshot or the
+``error.interviewNeedsLive``, ``error.interviewNoQuestion``,
+``error.interviewQuestionTooLong``, ``error.interviewContextTooLarge``,
+``error.interviewSaveFailed``, ``error.interviewNothingToRetry``,
+``error.interviewSessionChanged``, ``warn.interviewSidecarIgnored``. No API
+key ever enters a snapshot or the
 saved sidecar.
 """
 from __future__ import annotations
@@ -534,7 +534,13 @@ class InterviewMixin:
 
     # ---------------------------------------------------------- Start/Stop hooks
     def _interview_check_start(self) -> dict | None:
-        """Preflight before capture/reset; never mutates recording config."""
+        """Preflight before capture/reset; never mutates recording config.
+
+        Interview is a Nemotron-streaming feature: on every other engine the
+        setup row is hidden, so Start must not block there — the session
+        simply never opens and the enabled flag waits for the next Nemotron
+        session.
+        """
         self._interview_ensure()
         settings = getattr(self, "settings", None)
         with self._interview_lock:
@@ -543,12 +549,12 @@ class InterviewMixin:
                 return blocked
         if not bool(getattr(settings, "interview_enabled", False)):
             return None
+        if str(getattr(settings, "engine", "") or "") != "nemotron":
+            return None
         if str(getattr(settings, "mode", "call") or "call") != "call":
             return msg("error.interviewNeedsCall")
         if not bool(getattr(settings, "live_transcription", False)):
             return msg("error.interviewNeedsLive")
-        if str(getattr(settings, "engine", "") or "") == "native":
-            return msg("error.interviewEngineFinalOnly")
         try:
             _interview_core.normalize_profile(getattr(settings, "interview_profile", None))
         except _interview_core.InterviewContextError as exc:
@@ -567,7 +573,13 @@ class InterviewMixin:
                 ) + 1
                 self._interview_cancel = threading.Event()
                 self._interview_thread = None
-                if not bool(getattr(settings, "interview_enabled", False)):
+                # Nemotron-only activation: on any other engine the scenario
+                # row is hidden, so the session never opens (no Start block).
+                interview_ready = (
+                    bool(getattr(settings, "interview_enabled", False))
+                    and str(getattr(settings, "engine", "") or "") == "nemotron"
+                )
+                if not interview_ready:
                     self._interview_reset_viewing_locked()
                     self._interview_emit_session_locked()
                     return

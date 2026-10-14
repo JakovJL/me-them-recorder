@@ -176,8 +176,10 @@ The complete method list (grouped; every name is a real `WebApi` method):
   refusal carries the snapshot so it has a visible place. Errors are the
   same locale-agnostic `{key, params}` payloads (`error.interview*` /
   `warn.interviewSidecarIgnored`, new keys translated in all 15 locales).
-  Requires Call mode with live transcription on; the final-only `native`
-  engine is refused (`error.interviewEngineFinalOnly`) — never an
+  Requires the Nemotron streaming engine — on every other engine the setup
+  row is hidden and Start is never blocked (the session simply never opens;
+  the enabled flag waits for the next Nemotron session); on Nemotron it
+  further requires Call mode with live transcription on — never an
   automatic switch, download, or provider change. The thin wrappers live
   in `lib/interview.js` with one shared in-flight job promise, so a
   double press of Get answer / Retry creates exactly one backend job
@@ -545,8 +547,8 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   always passes through), `interviewVisible` (a merely toggled-on scenario stays
   hidden until the recording produces something to show),
   `interviewConfigLocked` (scenario toggle locked while capture/save/
-  transcription/batch runs), `interviewReadiness` (`call` + live on +
-  never `native`, else `{reason}`). Stores: `interviewSession` (full
+  transcription/batch runs), `interviewReadiness` (Nemotron engine, else
+  `{reason: 'engine'}` and the row hides; then `call` + live on). Stores: `interviewSession` (full
   snapshot), `interviewEdit` (`null` = conversation mode, a
   string = the explicit manual clarification, blank until typed), `interviewPending` (local admission
   guard: profile save / job admission in flight). The DEV browser mock in
@@ -885,8 +887,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   (`$settings.interview_profile`), never from an old archived frozen
   session profile. Toggling
   never mutates mode, live transcription, provider, engine, or downloads.
-  Readiness is computed live (`interviewReadiness`: Call mode + live on +
-  never `native`, each with its own hint and a jump to transcription
+  Readiness is computed live (`interviewReadiness`: Nemotron engine — on
+  any other engine the whole row hides, no notice — plus Call mode and
+  live transcription, each with its own hint and a jump to transcription
   settings); the scenario switch locks while capture/save/transcription/
   batch runs. All strings in all 15 locales.
 - `InterviewPanel.svelte` — the one-click answer, the first-person

@@ -108,6 +108,9 @@
   }
 </script>
 
+<!-- Nemotron-only scenario: the whole row is hidden on every other engine
+     (readiness "engine"), so Start is never blocked there either. -->
+{#if readiness?.reason !== 'engine'}
 <div class="interview-setup">
   <label class="check-row multi scenario-row">
     <input
@@ -135,9 +138,7 @@
         <span>
           {$t(readiness.reason === 'call'
             ? 'interview.requireCall'
-            : readiness.reason === 'native'
-              ? 'interview.requireNative'
-              : 'interview.requireLive')}
+            : 'interview.requireLive')}
         </span>
         <button class="btn btn-ghost btn-sm" type="button" on:click={openTranscriptionSettings}>
           {$t('interview.openTranscriptionSettings')}
@@ -146,6 +147,7 @@
     {/if}
   {/if}
 </div>
+{/if}
 
 {#if dialogOpen && draft}
   <Dialog

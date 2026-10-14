@@ -100,7 +100,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1497 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1498 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 36 files, 774 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -127,11 +127,14 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.297** — metadata audit fixes
+Planned, not yet published: **v0.1.0-alpha.298** — metadata audit fixes
 (draft-retry data safety, metadata schema v2, MCP provenance/role exposure),
 a low-VRAM pyannote batch cap (no more cuDNN "no engine" deaths on 4 GB
-cards), and a compact one-line glossary budget counter in the recording
-panel (the prompt-size fraction and truncation note move to its tooltip).
+cards), a compact one-line glossary budget counter in the recording
+panel (the prompt-size fraction and truncation note move to its tooltip),
+and interview answer suggestions scoped to the Nemotron streaming engine
+only (the scenario row is hidden on every other engine and Start is
+never blocked there).
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

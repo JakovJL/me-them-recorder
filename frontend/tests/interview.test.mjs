@@ -268,10 +268,11 @@ describe('configuration locking and readiness', () => {
   });
 
   test('readiness names the blocker without mutating anything', () => {
-    assert.equal(interviewReadiness({ mode: 'call', live: true, engine: 'local' }), null);
-    assert.equal(interviewReadiness({ mode: 'room', live: true, engine: 'local' }).reason, 'call');
-    assert.equal(interviewReadiness({ mode: 'call', live: false, engine: 'local' }).reason, 'live');
-    assert.equal(interviewReadiness({ mode: 'call', live: true, engine: 'native' }).reason, 'native');
+    assert.equal(interviewReadiness({ mode: 'call', live: true, engine: 'nemotron' }), null);
+    assert.equal(interviewReadiness({ mode: 'room', live: true, engine: 'nemotron' }).reason, 'call');
+    assert.equal(interviewReadiness({ mode: 'call', live: false, engine: 'nemotron' }).reason, 'live');
+    assert.equal(interviewReadiness({ mode: 'call', live: true, engine: 'native' }).reason, 'engine');
+    assert.equal(interviewReadiness({ mode: 'room', live: true, engine: 'local' }).reason, 'engine');
   });
 });
 
@@ -533,7 +534,7 @@ describe('interview i18n contract', () => {
     'interview.localNote', 'interview.sendNote',
     'interview.save', 'interview.discard', 'interview.saved',
     'interview.charCount', 'interview.frozenNote',
-    'interview.requireCall', 'interview.requireLive', 'interview.requireNative',
+    'interview.requireCall', 'interview.requireLive',
     'interview.openTranscriptionSettings', 'interview.configLocked',
     'interview.questionPlaceholder',
     'interview.useLatest', 'interview.transcriptHint',

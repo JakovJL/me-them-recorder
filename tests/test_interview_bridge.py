@@ -34,7 +34,7 @@ PROFILE = {
 def _settings(**over) -> Settings:
     base = {
         "mode": "call",
-        "engine": "local",
+        "engine": "nemotron",
         "live_transcription": True,
         "interview_enabled": True,
         "interview_profile": dict(PROFILE),
@@ -242,7 +242,7 @@ def test_enabled_switch_locked_while_recording_but_text_is_not(monkeypatch):
     assert frozen["profile"]["position"] == "QA engineer"
 
 
-def test_start_preflight_needs_call_live_non_native(monkeypatch):
+def test_start_preflight_needs_call_live(monkeypatch):
     api = _make_api(monkeypatch)
     assert api._interview_check_start() is None
     api.settings.mode = "room"
@@ -251,16 +251,26 @@ def test_start_preflight_needs_call_live_non_native(monkeypatch):
     api.settings.live_transcription = False
     assert api._interview_check_start()["key"] == "error.interviewNeedsLive"
     api.settings.live_transcription = True
-    api.settings.engine = "native"
-    assert api._interview_check_start()["key"] == "error.interviewEngineFinalOnly"
     # Preflight never mutates recording config.
-    api.settings.engine = "local"
     assert api.settings.mode == "call"
     assert api._interview_check_start() is None
     # Disabled interview skips every check.
     api.settings.interview_enabled = False
     api.settings.mode = "room"
     assert api._interview_check_start() is None
+
+
+def test_start_skips_interview_silently_off_nemotron(monkeypatch):
+    # Interview is a Nemotron-only scenario: every other engine neither
+    # blocks Start nor opens a session (the setup row is hidden there too,
+    # so a stale enabled flag must not trap the user).
+    api = _make_api(monkeypatch, settings_over={"engine": "native"})
+    assert api._interview_check_start() is None
+    _begin_session(api, "meeting_2026-10-07_15-00-00")
+    frozen = api.get_interview_session()["session"]
+    assert frozen["active"] is False
+    assert frozen["session_id"] == ""
+    assert frozen["enabled"] is True
 
 
 def test_missing_key_rejects_ask_not_preflight(monkeypatch):

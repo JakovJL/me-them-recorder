@@ -67,7 +67,9 @@ artifacts.
 
 **Interview data flow (INT-001..007).** The interview scenario rides on the
 Call profile above without changing it: `me` is the candidate
-(microphone), `them` is the interviewer (loopback). One recording is one
+(microphone), `them` is the interviewer (loopback). It exists only on the
+Nemotron streaming engine — elsewhere the setup row is hidden, Start is
+never blocked, and the session never opens. One recording is one
 session. While capture runs, both live workers feed only committed
 segments into a session archive (`analysis/interview.py` owns the prompt
 and context rules, `gui/webapi/interview.py` owns the lifecycle); every
