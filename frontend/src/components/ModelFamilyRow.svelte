@@ -232,6 +232,9 @@
   .quant-chip.joined { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
   .quant-chip-x {
     display: inline-flex; align-items: center; justify-content: center;
+    /* 24px minimum hit width (WCAG 2.5.8): the bare 0 6px padding left the
+       target ~22px wide against the abutting chip. */
+    min-width: 24px;
     padding: 0 6px;
     border: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
     background: transparent; color: var(--text-dim);
@@ -266,6 +269,4 @@
     display: flex; flex-direction: column; gap: 2px; padding: 9px 10px;
     font-size: var(--font-size-caption); line-height: 1.4;
   }
-  .save { padding: 8px 12px; }
-  .save:disabled, .btn-danger:disabled { opacity: 0.45; cursor: not-allowed; }
 </style>

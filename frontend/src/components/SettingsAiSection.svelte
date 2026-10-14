@@ -1057,7 +1057,7 @@
 
   <div class="actions custom-model-actions">
     <button
-      class="check"
+      class="btn btn-ghost check"
       on:click={() => loadCustomModels(true)}
       disabled={customModelsLoading || !customApiBaseUrl.trim()}
     >
@@ -1142,11 +1142,11 @@
   .section-head h3 { margin: 0; font-size: var(--font-size-subheading); letter-spacing: var(--tracking-head); line-height: var(--line-height-tight); }
   .section-head p { margin: 4px 0 0; color: var(--text-dim); font-size: var(--font-size-control); }
   label { font-size: var(--font-size-control); color: var(--text-dim); }
-  .btn-icon.refresh, .btn-icon.reveal, .btn-icon.danger { color: var(--text-dim); }
+  /* Key/profile icons keep only their dim rest tone and hover shade; the
+     danger tone and the disabled weight come from theme.css (.btn-icon.danger,
+     the shared .btn disabled state). */
+  .btn-icon.refresh, .btn-icon.reveal { color: var(--text-dim); }
   .btn-icon.refresh:hover:not(:disabled), .btn-icon.reveal:hover:not(:disabled) { color: var(--text); background: var(--hover-strong); }
-  .btn-icon.danger:hover:not(:disabled) { color: var(--danger-text); background: var(--hover-strong); }
-  .btn-icon.danger:active:not(:disabled) { color: var(--danger-text); background: var(--hover-pressed); }
-  .btn-icon:disabled { opacity: 0.35; cursor: default; }
   .provider-list { display: flex; flex-direction: column; gap: 8px; }
   .provider-item { display: flex; flex-direction: column; }
   .provider-btn {
@@ -1172,7 +1172,7 @@
   }
   .provider-btn:hover :global(svg.chev) { color: var(--text); }
   .provider-btn.open :global(svg.chev) { color: var(--on-accent); transform: rotate(180deg); }
-  .provider-btn.open .active-provider { color: var(--on-accent); background: rgba(38, 34, 27, 0.14); }
+  .provider-btn.open .active-provider { color: var(--on-accent); background: color-mix(in srgb, var(--accent-active) 40%, transparent); }
   /* A profile name can be long, and the pill shares the row with the provider
      label: cap it and keep the full text in the title attribute. */
   .active-provider { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
@@ -1216,7 +1216,7 @@
   .profile-row { display: flex; flex-wrap: wrap; gap: 6px; }
   .profile-chip {
     display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
-    padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border);
+    padding: 5px 11px; border-radius: var(--radius-full); border: 1px solid var(--border);
     background: var(--bg-elev-2); color: var(--text-dim); cursor: pointer;
     font-size: var(--font-size-caption); overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap;

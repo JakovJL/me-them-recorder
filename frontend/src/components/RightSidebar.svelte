@@ -551,7 +551,7 @@
   .action-row.wav-ready { border-color: transparent; background: transparent; }
   .action-row.wav-ready:hover:not(:disabled) { border-color: transparent; background: var(--surface-subtle); }
   .action-row.wav-ready:active:not(:disabled) { background: var(--surface-chip); }
-  .action-row.wav-ready:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .action-row.wav-ready:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
   .action-row.secondary { min-height: 38px; color: var(--text-dim); }
   .action-row.secondary:hover:not(:disabled) { color: var(--text); background: var(--surface-subtle); }
   .action-row.secondary:active:not(:disabled) { background: var(--surface-chip); }

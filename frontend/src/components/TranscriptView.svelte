@@ -652,7 +652,7 @@
   }
   .timestamp.seekable { cursor: pointer; }
   .timestamp.seekable:not(:disabled):hover { color: var(--accent-ink); }
-  .timestamp.seekable:focus-visible { outline: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent); }
+  .timestamp.seekable:focus-visible { outline: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent-ink); }
   .speaker { display: inline; margin-right: 6px; font-weight: var(--font-weight-semibold); }
   .me .speaker { color: var(--me-color); }
   .them .speaker { color: var(--them-color); }

@@ -56,6 +56,7 @@
      tinted alert boxes render identically to the former hardcoded #b94949. */
   --danger-border: #b94949;
   --danger-fill: #b94949;
+  --on-danger: #ffffff;
 
   /* Unified corner-radius scale: sm for controls, md for cards (legacy
      --radius alias), lg for large surfaces, full for pills/dots. Consoles
@@ -202,6 +203,7 @@
   --task-color: #67c48a;
   --danger-border: #b94949;
   --danger-fill: #b94949;
+  --on-danger: #ffffff;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius: var(--radius-md);
@@ -437,6 +439,14 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   .btn-primary:active:not(:disabled) { background: var(--accent-active); color: var(--on-accent); }
   .btn-ghost:active:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev-2)); }
   .btn-danger:active:not(:disabled) { background: color-mix(in srgb, var(--danger-border) 32%, var(--bg-elev-2)); }
+
+  /* Quiet danger icon button - the shared recipe behind key/profile/glossary
+     deletes: rest stays neutral, interaction reveals the danger tone. Scoped
+     to .btn-icon on purpose: the exit dialog's wide ".btn danger" button must
+     keep its own transport-red palette (a separate, allowed exception). */
+  .btn-icon.danger { color: var(--text-dim); }
+  .btn-icon.danger:hover:not(:disabled) { color: var(--danger-text); background: var(--hover-strong); }
+  .btn-icon.danger:active:not(:disabled) { color: var(--danger-text); background: var(--hover-pressed); }
 
   .btn-icon { width: 32px; height: 32px; flex: 0 0 32px; padding: 0; }
   .btn-sm { min-height: 26px; padding: 0 9px; font-size: var(--font-size-caption); }

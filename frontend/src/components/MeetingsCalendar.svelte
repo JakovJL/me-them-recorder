@@ -277,7 +277,7 @@
   .day:not(.blank):hover { background: var(--surface-subtle); }
   .day:not(.blank):active { background: var(--surface-chip); }
   /* Roving focus ring in the same accent inset the selected day uses. */
-  .day:not(.blank):focus-visible { box-shadow: inset 0 0 0 2px var(--accent); outline: none; }
+  .day:not(.blank):focus-visible { box-shadow: inset 0 0 0 2px var(--accent-ink); outline: none; }
   /* "Today" is the wall-clock marker; .selected is the user's active filter. */
   .day.today { box-shadow: inset 0 0 0 1px var(--accent); }
   .day.selected { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }

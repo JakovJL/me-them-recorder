@@ -1069,12 +1069,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
 <style>
   /* Settings key icons compose the shared .btn btn-icon recipe; only the
-     dim-at-rest tone, the hover shade and the disabled weight stay local. */
-  .btn-icon.reveal, .btn-icon.danger { color: var(--text-dim); }
+     dim-at-rest tone and the hover shade stay local — the danger tone and the
+     disabled weight come from theme.css (.btn-icon.danger, shared disabled). */
+  .btn-icon.reveal { color: var(--text-dim); }
   .btn-icon.reveal:hover:not(:disabled) { color: var(--text); background: var(--hover-strong); }
-  .btn-icon.danger:hover:not(:disabled) { color: var(--danger-text); background: var(--hover-strong); }
-  .btn-icon.danger:active:not(:disabled) { color: var(--danger-text); background: var(--hover-pressed); }
-  .btn-icon:disabled { opacity: 0.35; cursor: default; }
 
   .settings-layout { display: grid; grid-template-columns: 208px minmax(0, 1fr); flex: 1; min-height: 0; }
   /* The nav is the patch-bay strip of the console: every section is a channel

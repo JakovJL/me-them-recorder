@@ -174,7 +174,7 @@
   .engine-card, .cloud-note { padding: 11px 12px; display: flex; flex-direction: column; gap: 3px; }
   .engine-card strong, .cloud-note strong { font-size: var(--font-size-control); }
   fieldset { margin: 0; padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-md); }
-  legend { padding: 0 5px; font-weight: 650; }
+  legend { padding: 0 5px; font-weight: var(--font-weight-semibold); }
   fieldset .input { margin-top: 2px; }
   .diarization-option { padding: 10px 12px; }
   .diarization-option.disabled { opacity: 0.66; }

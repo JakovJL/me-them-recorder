@@ -1469,3 +1469,72 @@ describe('stage 4: clipboard execCommand fallback', () => {
     assert.equal(document.activeElement, anchor, 'focus returns to the caller');
   });
 });
+
+describe('stage 6: shared recipes and token discipline', () => {
+  const theme = () => readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('the quiet-danger recipe is scoped to icon buttons so exit keeps its palette', () => {
+    const css = theme();
+    // Scoped to .btn-icon: the exit dialog's wide ".btn danger" button must
+    // NOT match this recipe (its transport-red palette is the exception), so
+    // a bare .btn.danger hover rule would be the V-1 regression.
+    assert.match(css, /\.btn-icon\.danger \{ color: var\(--text-dim\); \}/);
+    assert.match(css, /\.btn-icon\.danger:hover:not\(:disabled\) \{ color: var\(--danger-text\); background: var\(--hover-strong\); \}/);
+    assert.match(css, /\.btn-icon\.danger:active:not\(:disabled\)/);
+    assert.doesNotMatch(css, /\.btn\.danger:/, 'no bare .btn.danger rule may exist');
+    // The exit button keeps its own class pair and the local rest styling.
+    const exit = component('ExitConfirmDialog.svelte');
+    assert.match(exit, /class="btn danger"/);
+    assert.match(exit, /\.danger \{ color: var\(--on-danger\); background: var\(--danger-fill\); \}/);
+  });
+
+  test('settings sections no longer duplicate the danger tone or disabled weight', () => {
+    for (const name of ['SettingsDialog.svelte', 'SettingsAiSection.svelte']) {
+      const src = component(name);
+      assert.doesNotMatch(src, /\.btn-icon\.danger \{ color:/,
+        `${name} must compose the shared .btn-icon.danger recipe`);
+      assert.doesNotMatch(src, /\.btn-icon\.danger:/,
+        `${name} must not re-declare danger hover/active either`);
+      // The disabled weight comes from the shared .btn:disabled (0.45).
+      assert.doesNotMatch(src, /\.btn-icon:disabled \{ opacity: 0\.35/, `${name} disabled weight`);
+    }
+    // The load-models button composites the shared button recipe.
+    const ai = component('SettingsAiSection.svelte');
+    assert.match(ai, /class="btn btn-ghost check"/);
+    assert.doesNotMatch(ai, /class="check"\s*$/m);
+  });
+
+  test('text on solid danger fills uses the on-danger token, not literals', () => {
+    const css = theme();
+    assert.equal((css.match(/--on-danger: #ffffff;/g) || []).length, 2,
+      'the token is defined in both theme blocks');
+    assert.match(component('ExitConfirmDialog.svelte'), /color: var\(--on-danger\); background: var\(--danger-fill\);/);
+    assert.match(component('TopBar.svelte'), /background: var\(--record-deep\); color: var\(--on-danger\);/);
+    for (const name of ['ExitConfirmDialog.svelte', 'TopBar.svelte']) {
+      assert.doesNotMatch(component(name), /color: #fff[;\s]/, `${name} keeps no white literals`);
+    }
+  });
+
+  test('the accent pill pressed wash derives from the active token', () => {
+    assert.match(component('SettingsAiSection.svelte'),
+      /color-mix\(in srgb, var\(--accent-active\) 40%, transparent\)/);
+    assert.doesNotMatch(component('SettingsAiSection.svelte'), /rgba\(38, 34, 27/);
+  });
+
+  test('small remove targets meet the 24px minimum', () => {
+    assert.match(component('GlossaryEditor.svelte'),
+      /width: 24px; height: 24px; margin: -4px; border-radius: 50%;/);
+    assert.match(component('ModelFamilyRow.svelte'), /min-width: 24px;\r?\n\s*padding: 0 6px;/);
+  });
+
+  test('focus rings use the accent ink per the focus contract', () => {
+    assert.doesNotMatch(component('TranscriptView.svelte'),
+      /seekable:focus-visible[^}]*var\(--accent\)[^}]/, 'timestamp ring');
+    assert.doesNotMatch(component('RightSidebar.svelte'),
+      /wav-ready:focus-visible[^}]*var\(--accent\)[^}]/, 'action-row ring');
+    assert.match(component('TranscriptView.svelte'), /box-shadow: 0 0 0 2px var\(--accent-ink\); \}/);
+    assert.match(component('RightSidebar.svelte'), /outline: 2px solid var\(--accent-ink\);/);
+    assert.match(component('MeetingsCalendar.svelte'), /inset 0 0 0 2px var\(--accent-ink\)/);
+  });
+});

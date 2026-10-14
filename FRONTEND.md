@@ -1469,7 +1469,13 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   come from two tokens — `--dur-fast` (0.15 s hover/focus/press) and
   `--dur-med` (0.28 s small layout moves). Danger vocabulary: the record
   red is transport / window-close / exit only; everything destructive
-  speaks the `--danger-*` tokens.
+  speaks the `--danger-*` tokens. Quiet icon deletes (API keys, Custom
+  API profiles, glossary terms) compose the shared `.btn-icon.danger`
+  recipe — neutral at rest, danger tone on hover/press — scoped to icon
+  buttons so the exit dialog's wide `.btn danger` keeps its own
+  transport-red palette; text on solid danger fills reads
+  `--on-danger`, and focus rings use `--accent-ink` (the readable ink),
+  never bare `--accent`.
 - Workspace tabs mark readiness with the label color (`.tabs
   button.ready`), never badges — the row never shifts. The right sidebar
   renders one `.download-plate` per download channel (the Whisper/pyannote

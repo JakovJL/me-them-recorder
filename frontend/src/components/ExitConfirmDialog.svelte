@@ -52,6 +52,6 @@
 
 <style>
   .notice { margin-top: 16px; padding: 12px 14px; }
-  .danger { color: #fff; background: var(--danger-fill); }
+  .danger { color: var(--on-danger); background: var(--danger-fill); }
   .danger:hover:not(:disabled) { background: var(--record-deep); }
 </style>

@@ -172,5 +172,5 @@
   }
   .tb:hover { background: var(--hover-strong); color: var(--text); }
   .tb:active { background: var(--hover-pressed); color: var(--text); }
-  .tb.close:hover { background: var(--record-deep); color: #fff; }
+  .tb.close:hover { background: var(--record-deep); color: var(--on-danger); }
 </style>

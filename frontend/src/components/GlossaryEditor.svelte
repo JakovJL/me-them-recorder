@@ -346,8 +346,10 @@
     font-size: var(--font-size-caption);
   }
   .variant-remove {
+    /* 24×24 hit box (WCAG 2.5.8) around the 11px glyph: the negative margin
+       refunds the extra footprint so the row rhythm stays unchanged. */
     display: inline-flex; align-items: center; justify-content: center;
-    width: 16px; height: 16px; border-radius: 50%;
+    width: 24px; height: 24px; margin: -4px; border-radius: 50%;
     color: var(--text-dim); background: transparent;
   }
   .variant-remove:hover:not(:disabled) { color: var(--text); background: rgba(var(--track-rgb), 0.18); }
