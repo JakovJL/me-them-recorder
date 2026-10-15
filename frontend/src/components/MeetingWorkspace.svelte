@@ -24,6 +24,10 @@
   // A plain meeting restore clears the stale session while the tab is open:
   // fall back to the transcript instead of stranding an empty tab.
   $: if (!interviewTab && $meetingTab === 'interview') meetingTab.set('transcript');
+  // Readiness for the participation tab mirrors the sibling tabs' label-color
+  // signal: there is something to break down once speaker data exists.
+  $: participationReady = $transcript.some((segment) => segment && (
+    segment.speaker_id || (segment.speaker && segment.speaker !== 'unknown')));
 
   // The workspace title names the open meeting exactly like history does:
   // the explicit title wins, otherwise the saved date/time becomes the name.
@@ -155,12 +159,14 @@
     {/if}
     <button
       class:active={$meetingTab === 'participation'}
+      class:ready={participationReady}
       id="workspace-tab-participation"
       data-tab="participation"
       aria-selected={$meetingTab === 'participation'}
       aria-controls="workspace-panel-participation"
       tabindex={$meetingTab === 'participation' ? 0 : -1}
       role="tab"
+      title={participationReady ? $t('workspace.participationReady') : undefined}
       on:click={() => meetingTab.set('participation')}
     >
       {$t('workspace.participation')}

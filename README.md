@@ -101,7 +101,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1498 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 37 files, 811 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 37 files, 820 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -127,7 +127,13 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.305** — metadata audit fixes
+Planned, not yet published: **v0.1.0-alpha.306** — the Participation tab
+became interactive (click any timeline block, moment card, or interval row
+to seek the saved audio, or to jump to the highlighted transcript line
+without it; a lit block plus an accent playhead track playback; honest
+moment records — longest monologue, longest pause, overlapping speech —
+and a per-speaker words column join the table), plus the pending α.305
+batch: metadata audit fixes
 (draft-retry data safety, metadata schema v2, MCP provenance/role exposure),
 a low-VRAM pyannote batch cap (no more cuDNN "no engine" deaths on 4 GB
 cards), a compact one-line glossary budget counter in the recording

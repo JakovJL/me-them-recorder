@@ -3,7 +3,7 @@
   import { Pause, Play } from 'lucide-svelte';
   import { call } from '../lib/bridge.js';
   import { hasWav, currentMeeting } from '../lib/store.js';
-  import { formatPlaybackTime, seekRequest, audioAvailable } from '../lib/audio.js';
+  import { formatPlaybackTime, seekRequest, audioAvailable, playbackPosition } from '../lib/audio.js';
   import { t } from '../lib/i18n.svelte.js';
 
   let tracks = [];
@@ -53,6 +53,7 @@
     reset();
     tracks = next;
     audioAvailable.set(tracks.length > 0);
+    playbackPosition.set(tracks.length > 0 ? 0 : null);
   }
 
   function reset() {
@@ -64,6 +65,7 @@
     scrubbing = false;
     pendingSeek = null;
     audioAvailable.set(false);
+    playbackPosition.set(null);
   }
 
   // Every source track shares one timeline origin, so seek and play apply to
@@ -102,6 +104,8 @@
   // A timestamp double-click (or any future caller) asks for a fresh seek.
   $: if ($seekRequest && $seekRequest !== handledSeek) {
     handledSeek = $seekRequest;
+    current = $seekRequest.seconds;
+    playbackPosition.set(current);
     playAll($seekRequest.seconds);
   }
 
@@ -124,6 +128,7 @@
       (furthest, element) => Math.max(furthest, element.currentTime),
       0,
     );
+    playbackPosition.set(current);
   }
 
   function onEnded() {
@@ -133,6 +138,7 @@
   function onScrub(event) {
     const at = Number(event.currentTarget.value) || 0;
     current = at;
+    playbackPosition.set(current);
     seekAll(at);
   }
 
